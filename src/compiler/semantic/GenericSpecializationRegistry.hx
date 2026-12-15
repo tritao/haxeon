@@ -16,9 +16,10 @@ typedef GenericSpecialization = {
 }
 
 /**
- * Transient diagnostic inputs to generic function specialization. The registry compares
- * their canonical spellings within one build. Replay will also require resolving the
- * current declaration, applying iteration substitutions and restoring key-path constants.
+ * The inputs generic function specialization types a body from, without its caller: the producer
+ * (`GenericInstantiation.typeSpecializationBody`) reads them alone, and with request checks on resolves
+ * the declaration from `origin` and the iteration substitutions. Key-path constants are set before the
+ * body is typed. Transient: the registry compares canonical spellings within one build; none is stored.
  */
 typedef GenericSpecializationRequest = {
 	final name:String;
@@ -44,8 +45,12 @@ class GenericSpecializationRegistry {
 	inline function get_checkRequests():Bool
 		return requests != null;
 
-	public function beginRequestCheck():Void
+	var replays:Null<Map<String, Bool>>;
+
+	public function beginRequestCheck():Void {
 		requests = [];
+		replays = [];
+	}
 
 	public function new(?state:Bytes) {
 		if (state != null)
@@ -70,7 +75,25 @@ class GenericSpecializationRegistry {
 		if (checkRequests && observed != null)
 			for (name => spelled in observed)
 				checkSpelled(name, spelled);
+		var replayed = other.replays;
+		if (replayed != null)
+			for (name => fromDeclarations in replayed)
+				recordReplay(name, fromDeclarations);
 	}
+
+	/**
+	 * Records, while `checkRequests`, whether the body of `name` was typed from its request replayed against the current
+	 * declarations (`fromDeclarations`), or from its first requester's declaration where replay is not supported yet.
+	 */
+	public function recordReplay(name:String, fromDeclarations:Bool):Void {
+		var observed = replays;
+		if (observed != null && !observed.exists(name))
+			observed.set(name, fromDeclarations);
+	}
+
+	/** Whether the body of `name` was typed by replay (`recordReplay`), null when its body was not typed with checks on. */
+	public function replayed(name:String):Null<Bool>
+		return replays?.get(name);
 
 	/**
 	 * Records `request` while `checkRequests`, and fails when another request of its emitted name gave different inputs: the

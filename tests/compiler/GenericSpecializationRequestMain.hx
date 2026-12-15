@@ -3,10 +3,14 @@ import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 
+using compiler.compilation.BackendArtifact;
+
 /**
  * A generic function specialization's request holds the inputs its producer reads besides the caller's typing stack
  * (docs/design/INCREMENTAL_COMPILATION_PLAN.md, phase 1). With request checks on, every caller of one emitted name must give
- * the same inputs, whatever their order and whichever worker typed them, and a disagreement fails the compile.
+ * the same inputs, whatever their order and whichever worker typed them, and a disagreement fails the compile. With checks on,
+ * the producer types each supported body from its request replayed against the current declarations, without the caller,
+ * and the emitted module is the one an unchecked build emits.
  */
 class GenericSpecializationRequestMain {
 	static final LIBRARY = [
@@ -36,31 +40,44 @@ class GenericSpecializationRequestMain {
 	static function main():Void {
 		registryChecks();
 		// Both callers share each key; the order they are typed in does not change any request.
-		var forward = build([FIRST, SECOND]), reversed = build([SECOND, FIRST]);
+		var forward = build([FIRST, SECOND], true), reversed = build([SECOND, FIRST], true);
 		for (name => spelled in forward)
-			if (reversed.get(name) != spelled)
+			if (name != EMITTED && reversed.get(name) != spelled)
 				throw 'request of $name depends on caller order: $spelled; ${reversed.get(name)}';
 		if (Lambda.count(forward) != Lambda.count(reversed))
 			throw "caller order changed the specializations requested";
+		var unchecked = build([FIRST, SECOND], false);
+		if (unchecked.get(EMITTED) != forward.get(EMITTED))
+			throw "replaying requests changed the emitted module";
 		Sys.println("PASS: generic specialization requests agree across callers and workers");
 	}
 
-	/** The recorded request of each generic function specialization a program with `callers` requests. */
-	static function build(callers:Array<String>):Map<String, String> {
+	/** The key of the emitted module's bytes in what `build` returns. */
+	static final EMITTED = "emitted";
+
+	/**
+	 * The emitted module (at `EMITTED`) of a program with `callers` and, when `check`, the recorded request of each generic
+	 * function specialization it requests, which must have been typed by replay: an ordinary instance method (`Holder.pair`),
+	 * a static method and one with an iteration parameter (`Library.total`) are supported.
+	 */
+	static function build(callers:Array<String>, check:Bool):Map<String, String> {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		var registry:GenericSpecializationRegistry = @:privateAccess compiler.state.genericSpecializations;
-		registry.beginRequestCheck();
+		if (check)
+			registry.beginRequestCheck();
 		compiler.update("Library.hx", LIBRARY);
 		compiler.update("Holder.hx", HOLDER);
 		compiler.update("Main.hx", ["class Main {"].concat(callers).concat([
 			"	static function main():Int return first() + second();",
 			"}"
 		]).join("\n"));
-		compiler.compile("Main");
+		var emitted = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var result:Map<String, String> = [EMITTED => emitted.toHex()];
+		if (!check)
+			return result;
 		registry = @:privateAccess compiler.state.genericSpecializations;
-		var result:Map<String, String> = [];
 		for (origin in ["Library.identity", "Library.total", "Holder.pair"]) {
 			var found = false;
 			for (name in @:privateAccess registry.names)
@@ -68,6 +85,8 @@ class GenericSpecializationRequestMain {
 					var spelled = registry.recordedRequest(name);
 					if (spelled == null)
 						throw 'no request recorded for $name';
+					if (registry.replayed(name) != true)
+						throw '$name was not typed from its replayed request: ${registry.replayed(name)}';
 					result.set(name, spelled);
 					found = true;
 				}
@@ -93,10 +112,20 @@ class GenericSpecializationRequestMain {
 		expectConflict("a worker's merge", () -> registry.mergeFrom(worker));
 		registry.beginRequestCheck();
 		registry.recordRequest(request(made.name, ["T" => TFloat]));
+		registry.recordReplay(made.name, true);
+		registry.recordReplay(made.name, false);
+		if (registry.replayed(made.name) != true)
+			throw "the first replay outcome was not kept";
+		var replayWorker = registry.copy();
+		replayWorker.recordReplay("$generic:fallback", false);
+		registry.mergeFrom(replayWorker);
+		if (registry.replayed("$generic:fallback") != false)
+			throw "a worker's replay outcome was not merged";
 		var unchecked = new GenericSpecializationRegistry();
 		unchecked.recordRequest(request(made.name, ["T" => TInt]));
 		unchecked.recordRequest(request(made.name, ["T" => TFloat]));
-		if (unchecked.recordedRequest(made.name) != null)
+		unchecked.recordReplay(made.name, true);
+		if (unchecked.recordedRequest(made.name) != null || unchecked.replayed(made.name) != null)
 			throw "a request was kept with checks off";
 	}
 
