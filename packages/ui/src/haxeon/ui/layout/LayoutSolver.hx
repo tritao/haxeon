@@ -1118,7 +1118,7 @@ internal class LayoutSolver {
 	 */
 	function visit(node:LayoutNode, parent:Null<LayoutBox>):LayoutBox {
 		var box = boxOf(node);
-		node.settleReplacement();
+		if (node.replaced != null) node.settleReplacement();
 		var marks = node.marks;
 		// Under another parent, it and its subtree inherit anew what they publish of where they paint.
 		if (ownsNodes && box.laidOut && box.parentBox != parent && parent != null) {
@@ -1173,7 +1173,15 @@ internal class LayoutSolver {
 			for (child in node.children) {
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 				signature = signature * 31 + child.id;
-				var childBox = visit(child, box);
+				var childBox:Null<LayoutBox> = null;
+				if (!everything && ownsNodes && child.replaced == null
+					&& child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) == 0) {
+					var existing = child.layoutBox;
+					if (existing != null && existing.solver == this && existing.attached && existing.laidOut
+						&& existing.node == child && existing.parentBox == box && existing.changeStamp != solveStamp)
+						childBox = existing;
+				}
+				if (childBox == null) childBox = visit(child, box);
 				childBox.attachStamp = solveStamp;
 				if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
 				else lastFlow = child.id;

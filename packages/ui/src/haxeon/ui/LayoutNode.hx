@@ -107,6 +107,7 @@ class LayoutNode {
 	 * finds the children it had, and its removal records, through it.
 	 */
 	@:allow(haxeon.ui.LayoutTransaction)
+	@:allow(haxeon.ui.layout)
 	var replaced:Null<LayoutNode> = null;
 
 	static final NoChildren:Array<LayoutNode> = [];
