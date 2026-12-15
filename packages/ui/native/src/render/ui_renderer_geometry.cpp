@@ -197,14 +197,22 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Prepa
         vertex_data = placed.data();
     }
     const auto &fragment_uniforms = geometry.block(head.fragment_block);
-    if (!emit_pipeline(state, head.pipeline) || !emit_vertex_buffer(state, 0, vertex_buffer, vertex_offset) ||
+    const bool use_base_instance =
+        head.instanced && state.supports_base_instance && (vertex_offset % sizeof(QuadInstance) == 0);
+    const uint32_t bind_vertex_offset = use_base_instance ? 0u : vertex_offset;
+    const uint32_t base_instance =
+        use_base_instance ? static_cast<uint32_t>(vertex_offset / sizeof(QuadInstance)) : 0u;
+    if (!emit_pipeline(state, head.pipeline) || !emit_vertex_buffer(state, 0, vertex_buffer, bind_vertex_offset) ||
         (index_buffer.id && !emit_index_buffer(state, index_buffer, index_offset)) ||
         (head.image.id && !emit_image(state, 0, head.image)) ||
         (head.sampler.id && !emit_sampler(state, 0, head.sampler)) ||
         !emit_uniforms(state, 0, vertex_data, static_cast<uint32_t>(vertex_uniforms.size())) ||
         (!fragment_uniforms.empty() &&
          !emit_uniforms(state, 1, fragment_uniforms.data(), static_cast<uint32_t>(fragment_uniforms.size()))) ||
-        !(head.instanced ? emit_draw(state, 0, 6, batch.count) : emit_draw(state, 0, batch.count, 1)))
+        !(head.instanced
+              ? (base_instance ? emit_draw_ex(state, 0, 6, batch.count, 0, base_instance)
+                               : emit_draw(state, 0, 6, batch.count))
+              : emit_draw(state, 0, batch.count, 1)))
         return false;
     if (!state.encoding_pass) {
         ++state.stats.pipeline_changes;

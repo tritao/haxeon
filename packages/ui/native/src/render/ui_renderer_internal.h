@@ -523,6 +523,7 @@ struct UiRendererImpl::State {
     int width = 0;
     int height = 0;
     bool initialized = false;
+    bool supports_base_instance = false;
     bool in_frame = false;
     bool in_pass = false;
     /* Last GPU state emitted in the active pass so identical state is not re-emitted between batches. */
@@ -530,6 +531,9 @@ struct UiRendererImpl::State {
         bool scissor_known = false;
         std::array<int32_t, 5> scissor{};
         nkgpu_pipeline pipeline{};
+        nkgpu_buffer vertex_buffer0{};
+        uint32_t vertex_offset0 = 0;
+        bool vertex_buffer0_known = false;
         std::array<nkgpu_image, 2> images{};
         std::array<nk_graphics_image, 2> graphics_images{};
         std::array<nkgpu_sampler, 2> samplers{};
@@ -540,6 +544,9 @@ struct UiRendererImpl::State {
         void reset() {
             scissor_known = false;
             pipeline = {};
+            vertex_buffer0 = {};
+            vertex_offset0 = 0;
+            vertex_buffer0_known = false;
             images = {};
             graphics_images = {};
             samplers = {};
@@ -652,6 +659,15 @@ inline bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline)
 
 inline bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffer buffer,
                         uint32_t offset) {
+    if (slot == 0) {
+        if (state.emit_state.vertex_buffer0_known &&
+            state.emit_state.vertex_buffer0.id == buffer.id &&
+            state.emit_state.vertex_offset0 == offset)
+            return true;
+        state.emit_state.vertex_buffer0 = buffer;
+        state.emit_state.vertex_offset0 = offset;
+        state.emit_state.vertex_buffer0_known = true;
+    }
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_VERTEX_BUFFER,
                       {slot, buffer.id, offset});
@@ -760,6 +776,17 @@ inline bool emit_draw(UiRendererImpl::State &state, uint32_t base, uint32_t coun
         return true;
     }
     return gpu_result(state, nkgpu_draw(state.renderer, base, count, instances));
+}
+
+inline bool emit_draw_ex(UiRendererImpl::State &state, uint32_t base, uint32_t count, uint32_t instances,
+                         uint32_t base_vertex, uint32_t base_instance) {
+    if (render_cost_enabled()) ++render_cost_draw_count();
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_DRAW_EX,
+                      {base, count, instances, base_vertex, base_instance});
+        return true;
+    }
+    return gpu_result(state, nkgpu_draw_ex(state.renderer, base, count, instances, base_vertex, base_instance));
 }
 
 inline bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,

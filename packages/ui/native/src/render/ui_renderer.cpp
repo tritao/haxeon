@@ -372,6 +372,7 @@ bool UiRendererImpl::initialize() {
         !create_stream(3, config.index_page_bytes, NKGPU_BUFFER_INDEX, state_->indices))
         return false;
     state_->stats.gpu_resources = 31;
+    state_->supports_base_instance = nkgpu_supports_base_instance(state_->renderer) != 0;
     state_->initialized = true;
     return true;
 }
