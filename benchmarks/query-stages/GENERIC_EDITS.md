@@ -53,3 +53,11 @@ The first argument gives the number of generic declarations. The second gives th
 from the entry point. The compiler also checks uncalled generic declarations for errors.
 Each run prints cold milliseconds, bytes allocated and the number of specializations typed.
 The benchmark checks the last column against the requested call count.
+
+## CI work counts
+
+The `compiler-guards` workflow runs `GenericEditMain 100 200 6 --check-counts` and prints the
+measurements in the job summary. The check requires one shared specialization on every build,
+all 100 callers on the cold build and signature change, and zero callers on each body edit.
+Wall time and GC counters are informational. Omit `--check-counts` when comparing historical
+compiler revisions that predate independent specialization rebuilding.

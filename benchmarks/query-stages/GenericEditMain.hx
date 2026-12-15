@@ -9,13 +9,14 @@ import compiler.Compiler;
 class GenericEditMain {
 	static function main():Void {
 		var args = Sys.args();
-		if (args.length != 3)
-			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS";
+		var check = args.length == 4 && args[3] == "--check-counts";
+		if (!check && args.length != 3)
+			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS [--check-counts]";
 		var count = Std.parseInt(args[0]) ?? 0;
 		var declarations = Std.parseInt(args[1]) ?? 0;
 		var edits = Std.parseInt(args[2]) ?? -1;
 		if (count < 1 || declarations < 1 || edits < 0)
-			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS";
+			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS [--check-counts]";
 		var rest = [for (i in 1...declarations)
 			'public static function pick$i<T>(a:T,b:T):T { var value = a; return value; }'].join("\n");
 		function library(result:String, extra:String):String
@@ -34,11 +35,16 @@ class GenericEditMain {
 			var ms = (Sys.time() - start) * 1000;
 			var allocated = hl.Gc.totalAllocated() - bytes;
 			var major = hl.Gc.collections() - collections, marking = hl.Gc.markMicros() - mark;
-			var callers = 0;
+			var callers = 0, specializations = 0;
 			for (name in built.retyped)
 				if (StringTools.startsWith(name, "User"))
 					callers++;
+				else if (StringTools.startsWith(name, "$generic:Lib.pick["))
+					specializations++;
 			Sys.println('$kind $ms $callers $allocated $major $marking');
+			var expected = kind == "body" ? 0 : count;
+			if (check && (callers != expected || specializations != 1))
+				throw '$kind expected $expected callers and one specialization, retyped $callers and $specializations';
 			bytes = hl.Gc.totalAllocated();
 			collections = hl.Gc.collections();
 			mark = hl.Gc.markMicros();
