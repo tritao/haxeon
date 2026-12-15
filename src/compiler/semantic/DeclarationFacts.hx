@@ -714,6 +714,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return unitGroup(unit.module);
 	}
 
+	/** Candidates may occur twice or have moved. Check the current record's module before using it. */
+	public function unitCandidates(module:String):Array<Int> {
+		ensureLoaded();
+		var group = unitGroups.get(module);
+		return group == null ? [] : readers.membersOf(group);
+	}
+
+	public function unitRecordsVersion(module:String):Int {
+		ensureLoaded();
+		var group = unitGroups.get(module);
+		return group == null ? 0 : groupVersion(group);
+	}
+
 	/** A unit's readers are kept exactly: a unit that read a change changed itself, for the units that read it. */
 	override function readsResult(key:Int):Bool
 		return aspects[key] == (FactAspect.Unit:Int);

@@ -67,12 +67,33 @@ class SpecializationLifecycleMain {
 		for (live in [false, true])
 			editSequence(live);
 		restartSequence();
+		initializerRequests();
 		if (failures.length > 0) {
 			for (failure in failures)
 				Sys.println("FAIL: " + failure);
 			Sys.exit(1);
 		}
 		Sys.println("PASS: generic function specializations follow their roots across edits and restarts");
+	}
+
+	/** An existing initializer gains a request without gaining a function or a new fact id. */
+	static function initializerRequests():Void {
+		var holder = "class Holder { public final value:Int = 0; public function new() {} }";
+		var files = [
+			"Lib.hx" => LIB,
+			"Holder.hx" => holder,
+			"Control.hx" => CONTROL,
+			"Main.hx" => "class Main { static function main():Int { var holder = new Holder(); "
+				+ "var read = () -> holder.value; return read() + Control.run(); } }"
+		];
+		var warm = newCompiler(files, false, true);
+		step(warm, files, false, "initializer before request", 100, [], [PICK], 0);
+		edit(warm, files, "Holder.hx", StringTools.replace(holder, "= 0", "= Lib.pick(1, 2, true)"));
+		step(warm, files, false, "initializer gains request", 101, [PICK], [], 1);
+		edit(warm, files, "Control.hx", StringTools.replace(CONTROL, "100", "200"));
+		step(warm, files, false, "initializer keeps request", 201, [PICK], [], 1);
+		edit(warm, files, "Holder.hx", holder);
+		step(warm, files, false, "initializer drops request", 200, [], [PICK], 0);
 	}
 
 	static function baseFiles():Map<String, String>

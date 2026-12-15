@@ -214,6 +214,7 @@ class RecordedQueryKind extends QueryKindBase {
 		while (index > 0 && undoCommits[index - 1] > commit) {
 			index--;
 			var key = undoKeys[index];
+			touchGroups(results[key], undoResults[index]);
 			results[key] = undoResults[index];
 			written(key);
 		}
@@ -238,6 +239,28 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Which results may have read a key, by group (`readerGroup`). */
 	final readers = new ReadFilter();
 
+	/** A summary of a group's current records must also notice replacements with identical reads,
+	 * moves, removals and rollback. Filter membership alone is deliberately conservative. */
+	final groupVersions:Array<Int> = [];
+
+	inline function groupVersion(group:Int):Int
+		return group < groupVersions.length ? groupVersions[group] : 0;
+
+	function touchGroup(group:Int):Void {
+		if (group < 0)
+			return;
+		while (groupVersions.length <= group)
+			groupVersions.push(0);
+		groupVersions[group]++;
+	}
+
+	function touchGroups(before:Null<RecordedResult>, after:Null<RecordedResult>):Void {
+		if (before != null)
+			touchGroup(readerGroup(before));
+		if (after != null)
+			touchGroup(readerGroup(after));
+	}
+
 	/** By a key with a result of its own (`readsResult`), the keys whose results read it, each once. */
 	final resultReaders:Map<Int, Array<Int>> = [];
 
@@ -255,12 +278,13 @@ class RecordedQueryKind extends QueryKindBase {
 
 	/** Adds what `key`'s result `after` read to the index, where its result `before` did not. */
 	function indexReads(key:Int, before:Null<RecordedResult>, after:Null<RecordedResult>):Void {
-		if (after == null)
+		var oldGroup = before == null ? -1 : readerGroup(before), group = after == null ? -1 : readerGroup(after);
+		if (oldGroup != group)
+			touchGroup(oldGroup);
+		if (after == null || group < 0)
 			return;
-		var group = readerGroup(after);
-		if (group < 0)
-			return;
-		var sameGroup = before != null && readerGroup(before) == group,
+		touchGroup(group);
+		var sameGroup = oldGroup == group,
 			sameReads = before != null && before.sameReadsAs(after);
 		// A result written again to the same reads adds nothing the index does not hold.
 		if (!sameGroup || !sameReads)
@@ -473,6 +497,7 @@ class RecordedQueryKind extends QueryKindBase {
 	function clearKeys():Void {
 		clearRecorded();
 		readers.clear();
+		groupVersions.truncate(0);
 		resultReaders.clear();
 		results = [];
 		writtenAt = [];

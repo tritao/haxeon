@@ -65,16 +65,14 @@ class RetentionCache {
 	public var declarations:compiler.types.TypedDeclarations;
 	public final declarationsChangedAt:Int;
 	public final moduleOrder:Array<String>;
-	public final inBuild:Map<String, Bool>;
 	public var specializedClasses:Array<compiler.types.TypedAst.TypedClass>;
 	public final known:Map<String, Bool>;
 	public final knownCount:Int;
 	public final knownEnums:Map<String, Bool>;
 	public final knownEnumCount:Int;
 	public final enumsByHash:Map<String, String>;
-	public var factsResultLimit:Int;
 	/** A module added during a build can receive its generated functions after it was indexed, in place. */
-	public final moduleStates:Map<String, {state:ModuleState, unitsVersion:Int}> = [];
+	public final moduleStates:Map<String, {state:ModuleState, unitsVersion:Int, recordsVersion:Int}> = [];
 	public final summaries:Map<String, ModuleRetentionSummary> = [];
 	public final allHelpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 	public final rootClassCounts:Map<String, Int> = [];
@@ -86,20 +84,18 @@ class RetentionCache {
 	public final helperCallsByModule:Map<String, ModuleFunctionEdges.ModuleHelperCalls> = [];
 
 	public function new(declarations:compiler.types.TypedDeclarations, declarationsChangedAt:Int,
-			moduleOrder:Array<String>, inBuild:Map<String, Bool>,
+			moduleOrder:Array<String>,
 			specializedClasses:Array<compiler.types.TypedAst.TypedClass>, known:Map<String, Bool>, knownCount:Int,
-			knownEnums:Map<String, Bool>, knownEnumCount:Int, enumsByHash:Map<String, String>, factsResultLimit:Int) {
+			knownEnums:Map<String, Bool>, knownEnumCount:Int, enumsByHash:Map<String, String>) {
 		this.declarations = declarations;
 		this.declarationsChangedAt = declarationsChangedAt;
 		this.moduleOrder = moduleOrder;
-		this.inBuild = inBuild;
 		this.specializedClasses = specializedClasses;
 		this.known = known;
 		this.knownCount = knownCount;
 		this.knownEnums = knownEnums;
 		this.knownEnumCount = knownEnumCount;
 		this.enumsByHash = enumsByHash;
-		this.factsResultLimit = factsResultLimit;
 	}
 }
 
@@ -1924,7 +1920,7 @@ class FrontendTypingPhase {
 				decInt(target.rootSpecCounts, s);
 		}
 		function indexModule(target:RetentionCache, module:String, state:ModuleState,
-				candidateSpecIds:Null<Array<Int>>, hasKnown:Bool):Void {
+				hasKnown:Bool):Void {
 			var modHelpers:Array<RetentionHelperEntry> = [];
 			for (name in ModuleFunctionEdges.madeHelpers(state).keys()) {
 				var fn = state.units.typed(name);
@@ -1980,30 +1976,30 @@ class FrontendTypingPhase {
 						}
 					}
 				}
-				if (candidateSpecIds != null) {
-					var seenId:Map<Int, Bool> = [];
-					for (id in candidateSpecIds) {
-						if (id < 0 || seenId.exists(id))
-							continue;
-						seenId.set(id, true);
-						var record = facts.unitRecord(id);
-						var specs = record == null ? null : record.specializations;
-						if (record == null || specs == null || record.module != module)
-							continue;
-						var unit = facts.name(id), fn = state.units.typed(unit);
-						if (!isDemandRoot(unit, fn, owners))
-							continue;
-						specUnitIds.push(id);
-						for (factId in specs)
-							if (!seenRootSpec.exists(factId)) {
-								seenRootSpec.set(factId, true);
-								rootSpecs.push(factId);
-								incInt(target.rootSpecCounts, factId);
-							}
-					}
+				var seenId:Map<Int, Bool> = [];
+				for (id in facts.unitCandidates(module)) {
+					var record = facts.unitRecord(id);
+					var specs = record == null ? null : record.specializations;
+					if (record == null || specs == null || record.module != module || seenId.exists(id))
+						continue;
+					var unit = facts.name(id), fn = state.units.typed(unit);
+					if (!isDemandRoot(unit, fn, owners))
+						continue;
+					seenId.set(id, true);
+					specUnitIds.push(id);
+					for (factId in specs)
+						if (!seenRootSpec.exists(factId)) {
+							seenRootSpec.set(factId, true);
+							rootSpecs.push(factId);
+							incInt(target.rootSpecCounts, factId);
+						}
 				}
 			}
-			target.moduleStates.set(module, {state: state, unitsVersion: state.units.version});
+			target.moduleStates.set(module, {
+				state: state,
+				unitsVersion: state.units.version,
+				recordsVersion: facts.unitRecordsVersion(module)
+			});
 			if (modHelpers.length > 0 || rootEntries.length > 0 || ownerKeys.length > 0 || enumKeys.length > 0
 				|| specKeys.length > 0 || specUnitIds.length > 0)
 				target.summaries.set(module, {
@@ -2093,98 +2089,31 @@ class FrontendTypingPhase {
 						enumsByHash.set(hash, entry.name);
 				}
 			var hasKnown = !Maps.isEmpty(known) || !Maps.isEmpty(knownEnums);
-			var inBuild:Map<String, Bool> = [for (module in modules) module => true];
-			var next = new RetentionCache(previous, facts.declarationsChangedAt, modules.copy(), inBuild,
-				specializedClasses, known, knownCount, knownEnums, knownEnumCount, enumsByHash, facts.resultLimit);
-			var initialSpecIds:Map<String, Array<Int>> = [];
-			if (hasKnown)
-				for (id in 0...facts.resultLimit) {
-					var record = facts.unitRecord(id);
-					if (record == null || record.specializations == null || !inBuild.exists(record.module))
-						continue;
-					var list = initialSpecIds.get(record.module);
-					if (list == null) {
-						list = [];
-						initialSpecIds.set(record.module, list);
-					}
-					list.push(id);
-				}
+			var next = new RetentionCache(previous, facts.declarationsChangedAt, modules.copy(),
+				specializedClasses, known, knownCount, knownEnums, knownEnumCount, enumsByHash);
 			for (module in modules) {
 				var state = session.modules.get(module);
 				if (state != null)
-					indexModule(next, module, state, initialSpecIds.get(module), hasKnown);
+					indexModule(next, module, state, hasKnown);
 			}
 			activeCache = next;
 			scope.retentionCache = activeCache;
 		} else {
 			activeCache = cache;
 			var hasKnown = !Maps.isEmpty(activeCache.known) || !Maps.isEmpty(activeCache.knownEnums);
-			var dirtyStateModules:Map<String, Bool> = [];
-			var newSpecIdsByMod:Null<Map<String, Array<Int>>> = null;
-			if (hasKnown && facts.resultLimit > activeCache.factsResultLimit) {
-				for (id in activeCache.factsResultLimit...facts.resultLimit) {
-					var record = facts.unitRecord(id);
-					if (record == null || record.specializations == null || !activeCache.inBuild.exists(record.module))
-						continue;
-					dirtyStateModules.set(record.module, true);
-					if (newSpecIdsByMod == null)
-						newSpecIdsByMod = [];
-					var list = newSpecIdsByMod.get(record.module);
-					if (list == null) {
-						list = [];
-						newSpecIdsByMod.set(record.module, list);
-					}
-					list.push(id);
-				}
-			}
-			activeCache.factsResultLimit = facts.resultLimit;
 			for (module in modules) {
 				var state = session.modules.get(module), indexed = activeCache.moduleStates.get(module);
-				if (state == null ? indexed != null : indexed == null || indexed.state != state
-					|| indexed.unitsVersion != state.units.version)
-					dirtyStateModules.set(module, true);
-			}
-			for (module in dirtyStateModules.keys()) {
-				var oldSummary = activeCache.summaries.get(module);
-				var candidateIds:Null<Array<Int>> = null;
-				if (hasKnown) {
-					var ids:Array<Int> = oldSummary == null ? [] : oldSummary.specUnitIds.copy();
-					var extra = newSpecIdsByMod == null ? null : newSpecIdsByMod.get(module);
-					if (extra != null)
-						for (id in extra)
-							ids.push(id);
-					var state = session.modules.get(module);
-					if (state != null) {
-						for (unitName in state.units.all.keys()) {
-							var id = facts.existing(unitAspect, unitName);
-							if (id >= 0)
-								ids.push(id);
-						}
-						for (cls in state.canonicalClasses)
-							for (field in cls.fields)
-								if (field.isStatic && field.initializer != null) {
-									var id = facts.existing(unitAspect, cls.name + "." + field.name);
-									if (id >= 0)
-										ids.push(id);
-								}
-						for (iface in state.canonicalInterfaces)
-							for (method in iface.methods)
-								if (method.isDefault == true) {
-									var id = facts.existing(unitAspect, iface.name + "." + method.name);
-									if (id >= 0)
-										ids.push(id);
-								}
-					}
-					candidateIds = ids;
-				}
+				if (state == null ? indexed == null : indexed != null && indexed.state == state
+					&& indexed.unitsVersion == state.units.version
+					&& indexed.recordsVersion == facts.unitRecordsVersion(module))
+					continue;
 				removeModSummary(activeCache, module);
 				activeCache.helperCallsByModule.remove(module);
 				if (refreshedHelperMods == null)
 					refreshedHelperMods = [];
 				refreshedHelperMods.set(module, true);
-				var state = session.modules.get(module);
 				if (state != null)
-					indexModule(activeCache, module, state, candidateIds, hasKnown);
+					indexModule(activeCache, module, state, hasKnown);
 				else
 					activeCache.moduleStates.remove(module);
 			}
