@@ -80,8 +80,7 @@ class ConversionResolver {
 			?use:NullSafetyUse):TypedExpression
 		return switch value.type {
 			case TNullable(element) if (TypeRelations.hasNullDefault(element)): bodyTyper.coerce(value, element,
-				"operand",
-				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, use);
+				"operand", DiagnosticCode.VALUE_CONVERSION, use);
 			default: value;
 		};
 
@@ -248,87 +247,42 @@ class ConversionResolver {
 	function convertId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
-		if (session.monomorphs.active()) {
-			Monomorphs.unify(actual, expected);
-			expected = Monomorphs.resolve(expected);
-			var protocol = IterationProtocol.name(expected);
-			if (protocol != null) {
-				var actualElement = IterationProtocol.protocolElement(session.declarations, actual, protocol),
-					expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
-				if (actualElement != null && expectedElement != null) {
-					Monomorphs.unify(actualElement, expectedElement);
-					expected = Monomorphs.resolve(expected);
-				}
-			}
-			if (Monomorphs.contains(actual)) {
-				actual = Monomorphs.resolve(actual);
-				b.setExprTypeAt(valueId, actual);
-			}
+		expected = unifyAt(actual, expected);
+		if (session.monomorphs.active() && Monomorphs.contains(actual)) {
+			actual = Monomorphs.resolve(actual);
+			b.setExprTypeAt(valueId, actual);
 		}
-		session.monomorphs.gain(actual, expected);
-		if (actual.match(TNever))
-			return neverAsId(b, valueId, expected);
-		recordStructureOpenings(actual, expected);
-		if (mentionsTypeParameter(actual, expected) && !isNullIntoNullable(actual, expected)
-			&& !session.relations.conversion(actual, expected).match(Incompatible))
-			return b.emitParameterConversionId(valueId, Coerce, expected, b.exprSpanAt(valueId),
-				b.exprStableFlowAt(valueId));
-		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
-		if (IterationProtocol.name(expected) != null && !actual.match(TNull)
-			&& !TypeRelations.equals(actual, expected)) {
-			if (!session.relations.isAssignable(actual, expected))
-				fail(code,
-					'Type mismatch for ${subject(context, position)}: iteration requires compatible iterator(), hasNext():Bool and next() methods',
-					b.exprSpanAt(valueId));
-			return iterationAdapterId(b, valueId, expected);
-		}
-		switch actual {
-			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
-				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
-				var interfaceType = switch expected {
-					case TInstance(NominalKind.Interface, _, _): expected;
-					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
-						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
-					default: null;
-				};
-				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType)) {
-					var span = b.exprSpanAt(valueId),
-						id = new TypedLocal('$'
-							+ 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}');
-					var stmtMark = b.markStmts();
-					b.pushStmt(b.emitVarId(id, valueId, span));
-					var stmtStart = b.commitStmts(stmtMark);
-					var local = b.emitLocal(id, actual, span),
-						nilValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
-						isNull = b.emitBinary(KEqual, local, nilValue, TBool, span),
-						present = convertId(b, b.emitCastId(local, element, span), interfaceType, context, position,
-							code),
-						nilResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
-						result = switch expected {
-							case TNullable(_): b.emitNullableWrapId(present, expected, span);
-							default: present;
-						};
-					return b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span),
-						expected, span);
-				}
-			case TNullable(TNativeScalar("u32")) if (TypeRelations.equals(expected, TDynamic)):
-				return b.emitToDynamicId(valueId, b.exprSpanAt(valueId));
-			default:
-		}
-		switch expected {
-			case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
-				var converted = convertId(b, valueId, element, context, position, code);
-				return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
-			default:
-		}
-		switch [actual, expected] {
-			case [TNullable(element), TNullable(target)]
-				if (target.match(TAbstract(_, _, _))
-				&& session.relations.conversion(element, target).match(AbstractCast)):
-				var span = b.exprSpanAt(valueId),
-					id = new TypedLocal('$'
-						+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}');
+		var span = b.exprSpanAt(valueId);
+		return switch step(actual, expected, context, position, code, span) {
+			case AsNever:
+				neverAsId(b, valueId, expected);
+			case ParameterConversion:
+				b.emitParameterConversionId(valueId, Coerce, expected, span, b.exprStableFlowAt(valueId));
+			case DynamicCast(checked):
+				b.emitCastId(valueId, expected, span, checked);
+			case IterationAdapter:
+				iterationAdapterId(b, valueId, expected);
+			case NullableEnumToInterface(element, interfaceType):
+				var id =
+					new TypedLocal('$' + 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}');
+				var stmtMark = b.markStmts();
+				b.pushStmt(b.emitVarId(id, valueId, span));
+				var stmtStart = b.commitStmts(stmtMark);
+				var local = b.emitLocal(id, actual, span),
+					nilValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
+					isNull = b.emitBinary(KEqual, local, nilValue, TBool, span),
+					present = convertId(b, b.emitCastId(local, element, span), interfaceType, context, position, code),
+					nilResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
+					result = isNullable(expected) ? b.emitNullableWrapId(present, expected, span) : present;
+				b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span), expected,
+					span);
+			case NullableUInt32ToDynamic:
+				b.emitToDynamicId(valueId, span);
+			case ConvertAndWrap(element):
+				b.emitNullableWrapId(convertId(b, valueId, element, context, position, code), expected, span);
+			case NullableAbstract(element, target):
+				var id = new TypedLocal('$'
+					+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}');
 				var stmtMark = b.markStmts();
 				b.pushStmt(b.emitVarId(id, valueId, span));
 				var stmtStart = b.commitStmts(stmtMark);
@@ -338,38 +292,19 @@ class ConversionResolver {
 					present = convertId(b, b.emitCastId(local, element, span), target, context, position, code),
 					nilResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
 					result = b.emitNullableWrapId(present, expected, span);
-				return b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span),
-					expected, span);
-			case [TNullable(element), TAbstract(_, _, _)]
-				if (session.relations.conversion(element, expected).match(AbstractCast)):
-				return convertId(b, b.emitCastId(valueId, element, b.exprSpanAt(valueId)), expected, context, position,
-					code);
-			default:
-		}
-		return switch session.relations.conversion(actual, expected) {
-			case Identity:
-				switch expected {
-					case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
-						var converted = convertId(b, valueId, element, context, position, code);
-						return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
-					default:
-				}
-				switch [actual, expected] {
-					case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
-						if (aArgs.length > 0 || eArgs.length > 0):
-						var rebuilt = enumSpecializationConversionId(b, valueId, expected, b.exprSpanAt(valueId));
-						rebuilt != TypedExprId.NONE ? rebuilt : ValueCopy.bindId(session, b, valueId, expected);
-					default:
-						ValueCopy.bindId(session, b, valueId, expected);
-				}
+				b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span), expected,
+					span);
+			case UnwrapToAbstract(element):
+				convertId(b, b.emitCastId(valueId, element, span), expected, context, position, code);
+			case Same(enumInstantiations):
+				var rebuilt = enumInstantiations ? enumSpecializationConversionId(b, valueId, expected,
+					span) : TypedExprId.NONE;
+				rebuilt != TypedExprId.NONE ? rebuilt : ValueCopy.bindId(session, b, valueId, expected);
 			case IntToFloat:
-				b.emitIntToFloatId(valueId, b.exprSpanAt(valueId));
+				b.emitIntToFloatId(valueId, span);
 			case IntToInt64:
-				b.emitIntToInt64Id(valueId, b.exprSpanAt(valueId));
-			case Float32ToFloat:
-				b.emitCastId(valueId, TFloat, b.exprSpanAt(valueId));
-			case IntegerWidening if (TypeRelations.narrowIntegerRange(actual) != null):
-				var span = b.exprSpanAt(valueId);
+				b.emitIntToInt64Id(valueId, span);
+			case NarrowIntegerWidening:
 				var integer = b.emitCastId(valueId, TInt, span);
 				switch expected {
 					case TInt64: b.emitIntToInt64Id(integer, span);
@@ -377,12 +312,9 @@ class ConversionResolver {
 					case TInt: integer;
 					default: b.emitCastId(valueId, expected, span);
 				}
-			case FromDynamic:
-				b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
-			case IntegerWidening | UnwrapNullable:
-				b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
+			case PlainCast:
+				b.emitCastId(valueId, expected, span);
 			case ToDynamic:
-				var span = b.exprSpanAt(valueId);
 				var owned = ValueCopy.bindId(session, b, valueId, actual);
 				var enumType = EnumDynamicBox.enumType(actual);
 				if (enumType != null)
@@ -400,7 +332,6 @@ class ConversionResolver {
 						b.emitToDynamicId(owned, span, expected);
 				}
 			case ToInterface(name):
-				var span = b.exprSpanAt(valueId);
 				var converted = switch actual {
 					case TInstance(NominalKind.Enum, _, _):
 						var adapter = EnumInterfaceAdapter.request(session, actual, expected, span);
@@ -416,29 +347,139 @@ class ConversionResolver {
 			case WrapNullable:
 				wrapNullableId(b, valueId, expected);
 			case ReferenceCast:
-				adaptFunctionId(b, valueId, expected, b.exprSpanAt(valueId));
+				adaptFunctionId(b, valueId, expected, span);
 			case AbstractCast:
 				abstractCastId(b, valueId, expected, context, position, code);
-			case UnwrapNullableDefault:
+			case NullableDefault:
 				nullableWithDefaultId(b, valueId, expected, context, position, code);
+		};
+	}
+
+	/**
+	 * `expected` where a value of `actual` meets it: an empty type variable on either side takes the other's type, and a value
+	 * that iterates meets an iteration structure element by element (an Array<String> fills `Iterable<?>`).
+	 */
+	function unifyAt(actual:CompilerType, expected:CompilerType):CompilerType {
+		if (!session.monomorphs.active())
+			return expected;
+		Monomorphs.unify(actual, expected);
+		expected = Monomorphs.resolve(expected);
+		var protocol = IterationProtocol.name(expected);
+		if (protocol != null) {
+			var actualElement = IterationProtocol.protocolElement(session.declarations, actual, protocol),
+				expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
+			if (actualElement != null && expectedElement != null) {
+				Monomorphs.unify(actualElement, expectedElement);
+				expected = Monomorphs.resolve(expected);
+			}
+		}
+		return expected;
+	}
+
+	/**
+	 * What converting a value of `actual` to `expected` makes, for the tree (`convert`) and the flat body (`convertId`) alike, so
+	 * the two cannot disagree on a rule: each makes the step's code and nothing else. A mismatch fails here, naming `context`
+	 * (argument `position` of it, when set) with `code`. Both types are resolved; an object literal's open structure gains the
+	 * optional fields it lacks, and the structures the conversion opens are recorded.
+	 */
+	function step(actual:CompilerType, expected:CompilerType, context:String, position:Int, code:DiagnosticCode,
+			span:SourceSpan):ConversionStep {
+		session.monomorphs.gain(actual, expected);
+		if (actual.match(TNever))
+			return AsNever;
+		// Where a type parameter is on either side, what the conversion is physically depends on what the parameter stands for:
+		// it is recorded, and the elaboration pass makes it for each representation (`GenericElaboration`).
+		recordStructureOpenings(actual, expected);
+		if (mentionsTypeParameter(actual, expected) && !isNullIntoNullable(actual, expected)
+			&& !session.relations.conversion(actual, expected).match(Incompatible))
+			return ParameterConversion;
+		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
+			return DynamicCast(requiresNonNullDynamicCast(expected));
+		if (IterationProtocol.name(expected) != null && !actual.match(TNull)
+			&& !TypeRelations.equals(actual, expected)) {
+			if (!session.relations.isAssignable(actual, expected))
+				fail(code,
+					'Type mismatch for ${subject(context, position)}: iteration requires compatible iterator(), hasNext():Bool and next() methods',
+					span);
+			return IterationAdapter;
+		}
+		switch actual {
+			// An optional enum needs an adapter only when present.
+			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
+				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
+				var interfaceType = switch expected {
+					case TInstance(NominalKind.Interface, _, _): expected;
+					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
+						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
+					default: null;
+				};
+				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType))
+					return NullableEnumToInterface(element, interfaceType);
+			// A Null<UInt32> boxes as null or a UInt32 box, as a UInt32 does (IR generation makes the box): its Nullable(Int) holds
+			// the bits, which a box of Int would read signed.
+			case TNullable(TNativeScalar("u32")) if (TypeRelations.equals(expected, TDynamic)):
+				return NullableUInt32ToDynamic;
+			default:
+		}
+		switch expected {
+			// A Dynamic converts to a nullable by one cast, below. Converting it to the element first would turn a null into a zero.
+			case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
+				return ConvertAndWrap(element);
+			default:
+		}
+		switch [actual, expected] {
+			// Null is kept while a present nullable element converts through the abstract's @:from.
+			case [TNullable(element), TNullable(target)]
+				if (target.match(TAbstract(_, _, _))
+				&& session.relations.conversion(element, target).match(AbstractCast)):
+				return NullableAbstract(element, target);
+			// A nullable converts through the abstract's @:from function for its element, so it is unwrapped first, as Haxe does.
+			case [TNullable(element), TAbstract(_, _, _)]
+				if (session.relations.conversion(element, expected).match(AbstractCast)):
+				return UnwrapToAbstract(element);
+			default:
+		}
+		return switch session.relations.conversion(actual, expected) {
+			// Two instantiations of a generic enum are one type to the relation, two storages to the runtime.
+			case Identity: Same(isEnumInstantiationPair(actual, expected));
+			case IntToFloat: IntToFloat;
+			case IntToInt64: IntToInt64;
+			case Float32ToFloat: PlainCast;
+			// A narrow integer is an Int already, sign- or zero-extended; it widens from there.
+			case IntegerWidening if (TypeRelations.narrowIntegerRange(actual) != null): NarrowIntegerWidening;
+			// A UInt32 or UInt64 widens as unsigned: zero-extended, or converted to a Float as unsigned.
+			case IntegerWidening | UnwrapNullable: PlainCast;
+			case FromDynamic: DynamicCast(requiresNonNullDynamicCast(expected));
+			case ToDynamic: ToDynamic;
+			case ToInterface(name): ToInterface(name);
+			case WrapNullable: WrapNullable;
+			case ReferenceCast: ReferenceCast;
+			case AbstractCast: AbstractCast;
+			case UnwrapNullableDefault: NullableDefault;
 			case Incompatible:
 				var closed = closedLiteralMismatch(actual, expected),
 					mismatch =
 						'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(actual)}',
 					generic = genericInstanceMismatch(actual, expected);
-				fail(code, closed ?? (generic == null ? mismatch : '$mismatch; $generic'), b.exprSpanAt(valueId));
-				valueId;
+				throw new CompileError(new Diagnostic(code,
+					closed ?? (generic == null ? mismatch : '$mismatch; $generic'),
+					span));
 		};
 	}
 
-	function requiresNonNullDynamicCast(expected:CompilerType):Bool
-		return session.nullSafety.isStrictContext() && !session.nullSafety.hasNaturalDefault(expected);
+	/** Whether `actual` and `expected` are instantiations of generic enums, which `enumSpecializationConversion` may rebuild. */
+	static function isEnumInstantiationPair(actual:CompilerType, expected:CompilerType):Bool
+		return switch [Monomorphs.follow(actual), Monomorphs.follow(expected)] {
+			case [TInstance(NominalKind.Enum, _, actualArguments), TInstance(NominalKind.Enum, _, expectedArguments)]:
+				actualArguments.length > 0 && expectedArguments.length > 0;
+			default: false;
+		};
 
-	/**
-	 * `value`, a Dynamic, cast to `expected`; in strict code the cast rejects null where `expected` does not take it (ADR 0041,
-	 * boundary 3), as `convertId` marks its casts. The IR trusts declared non-null arguments, fields and returns, so an unmarked
-	 * cast would let null reach a dereference whose check was dropped.
-	 */
+	/** Whether a Dynamic cast to `expected` here rejects null (`NullSafety.checksDynamicCast`). */
+	function requiresNonNullDynamicCast(expected:CompilerType):Bool
+		return session.nullSafety.checksDynamicCast(expected);
+
+	/** `value`, a Dynamic, cast to `expected`, rejecting null where `requiresNonNullDynamicCast` says so and `checkNonNull`. */
 	function dynamicCast(value:TypedExpression, expected:CompilerType, span:SourceSpan,
 			checkNonNull = true):TypedExpression
 		return new TypedExpression(TCast(value), expected, span, false, null, null, null, null,
@@ -755,205 +796,110 @@ class ConversionResolver {
 
 	function convert(value:TypedExpression, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExpression {
-		// Where a value meets the type it must have, an empty type variable on either side takes the other's type.
-		if (session.monomorphs.active()) {
-			Monomorphs.unify(value.type, expected);
-			expected = Monomorphs.resolve(expected);
-			// A value that iterates meets an iteration structure element by element: an Array<String> fills `Iterable<?>`.
-			var protocol = IterationProtocol.name(expected);
-			if (protocol != null) {
-				var actualElement = IterationProtocol.protocolElement(session.declarations, value.type, protocol),
-					expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
-				if (actualElement != null && expectedElement != null) {
-					Monomorphs.unify(actualElement, expectedElement);
-					expected = Monomorphs.resolve(expected);
-				}
-			}
-			if (Monomorphs.contains(value.type))
-				value = new TypedExpression(value.expression, Monomorphs.resolve(value.type), value.span,
-					value.stableFlowValue,
-					value.mapKeySource, value.storageType, value.semanticReference);
-		}
-		// An object literal's open structure meeting a structure gains the optional fields it lacks, in place (MonomorphFrames).
-		session.monomorphs.gain(value.type, expected);
-		if ((switch (value.type) {
-			case TNever: true;
-			default: false;
-		}))
-			return neverAs(value, expected);
-		// Where a type parameter is on either side, what the conversion is physically depends on what the parameter stands for:
-		// it is recorded, and the elaboration pass makes it for each representation (`GenericElaboration`).
-		recordStructureOpenings(value.type, expected);
-		if (mentionsTypeParameter(value.type, expected) && !isNullIntoNullable(value.type, expected)
-			&& !session.relations.conversion(value.type, expected).match(Incompatible))
-			return new TypedExpression(TParameterConversion(value, Coerce), expected, value.span,
-				value.stableFlowValue);
-		if ((switch (value.type) {
-			case TDynamic: true;
-			default: false;
-		}) && anonymousTarget(expected) != null)
-			return dynamicCast(value, expected, value.span);
-		if (IterationProtocol.name(expected) != null && (switch (value.type) {
-			case TNull: false;
-			default: true;
-		}) && !TypeRelations.equals(value.type, expected)) {
-			if (!session.relations.isAssignable(value.type, expected))
-				fail(code,
-					'Type mismatch for ${subject(context, position)}: iteration requires compatible iterator(), hasNext():Bool and next() methods',
-					value.span);
-			return iterationAdapter(value, expected);
-		}
-		// An optional enum needs an adapter only when present. Bind its expression once before the presence check.
-		switch value.type {
-			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
-				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
-				var interfaceType = switch expected {
-					case TInstance(NominalKind.Interface, _, _): expected;
-					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
-						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
-					default: null;
-				};
-				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType)) {
-					var span = value.span,
-						id = new TypedLocal('$'
-							+ 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}'),
-						local = new TypedExpression(TLocal(id), value.type, span),
-						nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-							value.type, span),
-						isNull = new TypedExpression(TEqual(local, nilValue), TBool, span),
-						present = convert(new TypedExpression(TCast(local), element, span), interfaceType, context,
-							position,
-							code),
-						nilResult = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-							expected, span),
-						result = (switch expected {
-							case TNullable(_): new TypedExpression(TNullableWrap(present), expected, span);
-							default: present;
-						});
-					return new TypedExpression(TBlockExpression([TVar(id, value, span)],
-						new TypedExpression(TConditional(isNull, nilResult, result), expected, span)), expected, span);
-				}
-			default:
-		}
-		switch expected {
-			// A Dynamic converts to a nullable by one cast, below. Converting it to the element first would turn a null into a zero.
-			case TNullable(element) if ((switch (value.type) {
-				case TNull: false;
-				default: true;
-			}) && (switch (value.type) {
-				case TDynamic: false;
-				default: true;
-			}) && !isNullable(value.type)): var converted = convert(value, element, context, position, code);
-			return new TypedExpression(TNullableWrap(converted), expected, value.span);
-			default:
-		}
-		// Preserve null while converting a present nullable element through the abstract's @:from.
-		switch [value.type, expected] {
-			case [TNullable(element), TNullable(target)] if ((switch (target) {
-				case TAbstract(_, _, _): true;
-				default: false;
-			}) && (switch (session.relations.conversion(element, target)) {
-				case AbstractCast: true;
-				default: false;
-			})): var span = value.span,
-				id =
-				new TypedLocal('$' + 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}'),
-				local = new TypedExpression(TLocal(id), value.type, span),
-				nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-				value.type, span),
-				isNull = new TypedExpression(TEqual(local, nilValue), TBool, span),
-				present = convert(new TypedExpression(TCast(local), element, span), target, context, position, code),
-				nilResult = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), expected,
-				span),
-				result = new TypedExpression(TNullableWrap(present), expected, span);
-			return new TypedExpression(TBlockExpression([TVar(id, value, span)],
-				new TypedExpression(TConditional(isNull, nilResult, result), expected, span)), expected, span);
-			default:
-		}
-		// A nullable converts through the abstract's @:from function for its element, so unwrap it first, as Haxe does.
-		switch [value.type, expected] {
-			case [TNullable(element),
-				TAbstract(_, _, _)] if ((switch (session.relations.conversion(element, expected)) {
-					case AbstractCast: true;
-					default: false;
-				})): return convert(new TypedExpression(TCast(value), element, value.span), expected, context, position,
-					code);
-			default:
-		}
-		// A Null<UInt32> boxes as null or a UInt32 box, as a UInt32 does (IR generation makes the box): its Nullable(Int) holds
-		// the bits, which a box of Int would read signed.
-		if (value.type.match(TNullable(TNativeScalar("u32"))) && TypeRelations.equals(expected, TDynamic))
-			return new TypedExpression(TToDynamic(value), expected, value.span);
-		return switch session.relations.conversion(value.type, expected) {
-			// Two instantiations of a generic enum are one type to the relation, two storages to the runtime.
-			case Identity:
-				var rebuilt = enumSpecializationConversion(value, expected, value.span);
+		expected = unifyAt(value.type, expected);
+		if (session.monomorphs.active() && Monomorphs.contains(value.type))
+			value = new TypedExpression(value.expression, Monomorphs.resolve(value.type), value.span,
+				value.stableFlowValue, value.mapKeySource, value.storageType, value.semanticReference, null,
+				value.nonNullCast);
+		var actual = value.type, span = value.span;
+		return switch step(actual, expected, context, position, code, span) {
+			case AsNever:
+				neverAs(value, expected);
+			case ParameterConversion:
+				new TypedExpression(TParameterConversion(value, Coerce), expected, span, value.stableFlowValue);
+			case DynamicCast(checked):
+				new TypedExpression(TCast(value), expected, span, false, null, null, null, null, checked);
+			case IterationAdapter:
+				iterationAdapter(value, expected);
+			case NullableEnumToInterface(element, interfaceType):
+				var id =
+					new TypedLocal('$' + 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}'),
+					local = new TypedExpression(TLocal(id), actual, span),
+					isNull = new TypedExpression(TEqual(local, nullOf(actual, span)), TBool, span),
+					present = convert(new TypedExpression(TCast(local), element, span), interfaceType, context,
+						position,
+						code),
+					result = isNullable(expected) ? new TypedExpression(TNullableWrap(present), expected,
+						span) : present;
+				new TypedExpression(TBlockExpression([TVar(id, value, span)],
+					new TypedExpression(TConditional(isNull, nullOf(expected, span), result), expected, span)),
+					expected,
+					span);
+			case NullableUInt32ToDynamic:
+				new TypedExpression(TToDynamic(value), expected, span);
+			case ConvertAndWrap(element):
+				new TypedExpression(TNullableWrap(convert(value, element, context, position, code)), expected, span);
+			case NullableAbstract(element, target):
+				var id = new TypedLocal('$'
+					+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}'),
+					local = new TypedExpression(TLocal(id), actual, span),
+					isNull = new TypedExpression(TEqual(local, nullOf(actual, span)), TBool, span),
+					present = convert(new TypedExpression(TCast(local), element, span), target, context, position,
+						code),
+					result = new TypedExpression(TNullableWrap(present), expected, span);
+				new TypedExpression(TBlockExpression([TVar(id, value, span)],
+					new TypedExpression(TConditional(isNull, nullOf(expected, span), result), expected, span)),
+					expected,
+					span);
+			case UnwrapToAbstract(element):
+				convert(new TypedExpression(TCast(value), element, span), expected, context, position, code);
+			case Same(enumInstantiations):
+				var rebuilt = enumInstantiations ? enumSpecializationConversion(value, expected, span) : null;
 				rebuilt != null ? rebuilt : ValueCopy.bind(session, value, expected);
 			case IntToFloat:
-				new TypedExpression(TIntToFloat(value), TFloat, value.span);
+				new TypedExpression(TIntToFloat(value), TFloat, span);
 			case IntToInt64:
-				new TypedExpression(TIntToInt64(value), TInt64, value.span);
-			case Float32ToFloat:
-				new TypedExpression(TCast(value), TFloat, value.span);
-			case IntegerWidening if (TypeRelations.narrowIntegerRange(value.type) != null):
-				// A narrow integer is an Int already, sign- or zero-extended; it widens from there.
-				var integer = new TypedExpression(TCast(value), TInt, value.span);
+				new TypedExpression(TIntToInt64(value), TInt64, span);
+			case NarrowIntegerWidening:
+				var integer = new TypedExpression(TCast(value), TInt, span);
 				switch expected {
-					case TInt64: new TypedExpression(TIntToInt64(integer), TInt64, value.span);
-					case TFloat: new TypedExpression(TIntToFloat(integer), TFloat, value.span);
+					case TInt64: new TypedExpression(TIntToInt64(integer), TInt64, span);
+					case TFloat: new TypedExpression(TIntToFloat(integer), TFloat, span);
 					case TInt: integer;
-					default: new TypedExpression(TCast(value), expected, value.span);
+					default: new TypedExpression(TCast(value), expected, span);
 				}
-			// A UInt32 or UInt64 widens as unsigned: zero-extended, or converted to a Float as unsigned.
-			case IntegerWidening:
-				new TypedExpression(TCast(value), expected, value.span);
-			case FromDynamic:
-				dynamicCast(value, expected, value.span);
-			case ReferenceCast:
-				adaptFunction(value, expected, value.span);
-			case AbstractCast:
-				abstractCast(value, expected, context, position, code);
+			case PlainCast:
+				new TypedExpression(TCast(value), expected, span);
 			case ToDynamic:
 				// A dynamic box stores a pointer, not an inline copy. Own a value-class payload before boxing it.
-				var owned = ValueCopy.bind(session, value, value.type), enumType = EnumDynamicBox.enumType(value.type);
-				if (enumType != null) EnumDynamicBox.box(session, owned, enumType, value.span, expected);
-				else switch value.type {
+				var owned = ValueCopy.bind(session, value, actual), enumType = EnumDynamicBox.enumType(actual);
+				if (enumType != null) EnumDynamicBox.box(session, owned, enumType, span, expected);
+				else switch actual {
 					case TArray(element):
 						var arrayEnum = EnumDynamicBox.enumType(element);
-						if (arrayEnum == null) new TypedExpression(TToDynamic(owned), expected, value.span);
+						if (arrayEnum == null) new TypedExpression(TToDynamic(owned), expected, span);
 						else {
-							var view = new TypedExpression(TCast(owned), CompilerTypes.ARRAY_DYNAMIC, value.span);
-							new TypedExpression(TToDynamic(EnumDynamicBox.view(session, view, arrayEnum, value.span)),
-								expected, value.span);
+							var view = new TypedExpression(TCast(owned), CompilerTypes.ARRAY_DYNAMIC, span);
+							new TypedExpression(TToDynamic(EnumDynamicBox.view(session, view, arrayEnum, span)),
+								expected,
+								span);
 						}
-					default: new TypedExpression(TToDynamic(owned), expected, value.span);
+					default: new TypedExpression(TToDynamic(owned), expected, span);
 				};
 			case ToInterface(name):
 				// The interface value owns a boxed copy of a struct, not the source place.
-				var converted = switch value.type {
+				var converted = switch actual {
 					case TInstance(NominalKind.Enum, _, _):
-						var adapter = EnumInterfaceAdapter.request(session, value.type, expected, value.span);
+						var adapter = EnumInterfaceAdapter.request(session, actual, expected, span);
 						new TypedExpression(TNew(adapter, [value], true),
-							CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(adapter)),
-							value.span);
-					default: ValueCopy.bind(session, value, value.type);
+							CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(adapter)), span);
+					default: ValueCopy.bind(session, value, actual);
 				};
-				new TypedExpression(TToInterface(converted, name), expected, value.span);
+				new TypedExpression(TToInterface(converted, name), expected, span);
 			case WrapNullable:
 				wrapNullable(value, expected);
-			case UnwrapNullable:
-				new TypedExpression(TCast(value), expected, value.span);
-			case UnwrapNullableDefault:
+			case ReferenceCast:
+				adaptFunction(value, expected, span);
+			case AbstractCast:
+				abstractCast(value, expected, context, position, code);
+			case NullableDefault:
 				nullableWithDefault(value, expected, context, position, code);
-			case Incompatible:
-				var closed = closedLiteralMismatch(value.type, expected),
-					mismatch =
-						'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(value.type)}',
-					generic = genericInstanceMismatch(value.type, expected);
-				fail(code, closed ?? (generic == null ? mismatch : '$mismatch; $generic'), value.span);
-				value;
 		};
 	}
+
+	/** A null of the nullable `type`. */
+	static function nullOf(type:CompilerType, span:SourceSpan):TypedExpression
+		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
 
 	/**
 	 * Why a structure that comes from an object literal of another unit does not convert to `expected`, when gaining optional fields
@@ -1605,4 +1551,62 @@ class ConversionResolver {
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void
 		throw new CompileError(new Diagnostic(code, message, span));
+}
+
+/**
+ * What a conversion makes of a value (`ConversionResolver.step`): chosen from the two types once, made by the tree and the flat
+ * body alike. The relation's plans (`TypeRelations.conversion`) appear here as the code each makes.
+ */
+private enum ConversionStep {
+	/** A Never value takes the expected type. */
+	AsNever;
+
+	/** A type parameter on either side: recorded, and made by the elaboration pass for what the parameter stands for. */
+	ParameterConversion;
+
+	/** A Dynamic cast to the expected type; `checked` rejects null (ADR 0041, boundary 3). */
+	DynamicCast(checked:Bool);
+
+	/** A value that iterates, as an iteration structure of closures over it. */
+	IterationAdapter;
+
+	/** An optional enum as an interface its `element` satisfies: adapted when present, null otherwise. */
+	NullableEnumToInterface(element:CompilerType, interfaceType:CompilerType);
+
+	/** A Null<UInt32> boxed as null or a UInt32 box. */
+	NullableUInt32ToDynamic;
+
+	/** A value that is not nullable as a nullable: converted to its `element`, then wrapped. */
+	ConvertAndWrap(element:CompilerType);
+
+	/** A nullable as a nullable abstract `target` its `element` converts to by @:from: converted when present. */
+	NullableAbstract(element:CompilerType, target:CompilerType);
+
+	/** A nullable as an abstract its `element` converts to: unwrapped first. */
+	UnwrapToAbstract(element:CompilerType);
+
+	/** The value as it is, copied where it is a value type; two `enumInstantiations` may need it rebuilt case by case. */
+	Same(enumInstantiations:Bool);
+
+	IntToFloat;
+	IntToInt64;
+
+	/** A narrow integer widened from the Int it is. */
+	NarrowIntegerWidening;
+
+	/** A cast with no other work: a Float32 or unsigned integer widened, or a nullable unwrapped. */
+	PlainCast;
+
+	ToDynamic;
+	ToInterface(name:String);
+	WrapNullable;
+
+	/** A reference cast, through an adapter where the two function types differ. */
+	ReferenceCast;
+
+	/** An abstract's implicit conversion. */
+	AbstractCast;
+
+	/** A nullable number read as the plain type, null giving its default (W1001). */
+	NullableDefault;
 }

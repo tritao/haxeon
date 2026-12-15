@@ -102,7 +102,7 @@ class PurityInference {
 		var found = try {
 			var index = 0;
 			while (index < own.length) {
-				note(cast own[index], own[index + 1]);
+				note(cast own[index], cast own[index + 1]);
 				index += 2;
 			}
 			compute();

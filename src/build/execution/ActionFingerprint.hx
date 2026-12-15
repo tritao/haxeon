@@ -217,7 +217,7 @@ class ActionFingerprint {
 				continue;
 			}
 			try {
-				var rows:Array<Array<String>> = Json.parse(File.getContent(path));
+				var rows:Array<Array<String>> = cast Json.parse(File.getContent(path));
 				for (row in rows) {
 					if (row.length != 3)
 						throw new InternalError("Invalid compiler input row");

@@ -5,8 +5,8 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.IrOpcode;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
@@ -133,7 +133,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		var split = key.indexOf("\n"),
-			parts:Array<String> = haxe.Json.parse(key.substr(0, split));
+			parts:Array<String> = cast haxe.Json.parse(key.substr(0, split));
 		return switch declaredType(parts[0], parts[1], parts.slice(2)) {
 			case Nullable(Obj(name)) if (IrTypeIdentity.text(Obj(name)) == key.substr(split + 1)): 1;
 			default: 0;

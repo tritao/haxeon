@@ -266,7 +266,7 @@ class CompilerServerProtocol {
 		var value:Dynamic = try Json.parse(text) catch (_:Dynamic) null;
 		if (value == null || !(value.port is Int) || !(value.token is String))
 			return null;
-		var port:Int = value.port, token:String = value.token;
+		var port:Int = value.port, token:String = cast value.token;
 		if (port <= 0 || port > 65535 || token.length != 64)
 			return null;
 		var pid:Null<Int> = (value.pid is Int) ? value.pid : null,
@@ -334,7 +334,7 @@ class CompilerServerProtocol {
 			throw new InternalError("Invalid lint request: not a rule a server lints");
 		if (!(items is Array))
 			throw new InternalError("Invalid lint request: no files");
-		var entries:Array<Dynamic> = items, files:Array<LintedFile> = [];
+		var entries:Array<Dynamic> = cast items, files:Array<LintedFile> = [];
 		for (entry in entries) {
 			var absolute:Dynamic = entry == null ? null : entry.absolute,
 				display:Dynamic = entry == null ? null : entry.display;
@@ -349,7 +349,7 @@ class CompilerServerProtocol {
 		var items:Dynamic = value.files;
 		if (!(items is Array))
 			throw new InternalError("Invalid analysis request: no files");
-		var paths:Array<Dynamic> = items, files:Array<String> = [];
+		var paths:Array<Dynamic> = cast items, files:Array<String> = [];
 		for (path in paths) {
 			if (!(path is String))
 				throw new InternalError("Invalid analysis request: a file is not a path");
@@ -361,7 +361,7 @@ class CompilerServerProtocol {
 	static function readOverlays(value:Dynamic):Array<SourceOverlay> {
 		if (!(value is Array))
 			throw new InternalError("Invalid editor request: no overlays");
-		var given:Array<Dynamic> = value, overlays:Array<SourceOverlay> = [];
+		var given:Array<Dynamic> = cast value, overlays:Array<SourceOverlay> = [];
 		for (entry in given) {
 			var path:Dynamic = entry == null ? null : entry.path, text:Dynamic = entry == null ? null : entry.text;
 			if (!(path is String) || !(text is String))
@@ -435,7 +435,7 @@ class CompilerServerProtocol {
 	static function readList(value:Dynamic):Array<Dynamic> {
 		if (!(value is Array))
 			throw new InternalError("Invalid compiler response: a list is malformed");
-		return value;
+		return cast value;
 	}
 
 	static function requiredString(value:Dynamic):String {
@@ -456,7 +456,7 @@ class CompilerServerProtocol {
 	static function readDiagnostics(value:Dynamic):Array<ServedDiagnostic> {
 		if (!(value is Array))
 			throw new InternalError("Invalid compiler response: file diagnostics are not a list");
-		var items:Array<Dynamic> = value, diagnostics:Array<ServedDiagnostic> = [];
+		var items:Array<Dynamic> = cast value, diagnostics:Array<ServedDiagnostic> = [];
 		for (item in items) {
 			var start:Dynamic = item.start,
 				end:Dynamic = item.end,
@@ -497,7 +497,7 @@ class CompilerServerProtocol {
 		if (value.diagnostics != null)
 			return Diagnostics(Std.string(value.diagnostics));
 		if (value.file is String)
-			return FileDiagnostics(value.file, readDiagnostics(value.fileDiagnostics));
+			return FileDiagnostics(cast value.file, readDiagnostics(value.fileDiagnostics));
 		if (value.answer != null)
 			return QueryAnswer(readAnswer(value.answer));
 		throw new InternalError("Invalid compiler response");

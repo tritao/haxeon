@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.ParameterConversionKind;
 import compiler.types.TypedAst.ParameterDecision;
@@ -113,8 +114,7 @@ class GenericElaboration extends TypedTypeMap {
 
 	static function withKind(item:TypedExpression, kind:compiler.types.TypedAst.TypedExpressionKind):TypedExpression
 		return new TypedExpression(kind, item.type, item.span, item.stableFlowValue, item.mapKeySource,
-			item.storageType,
-			item.semanticReference, item.parameterSource);
+			item.storageType, item.semanticReference, item.parameterSource, item.nonNullCast);
 
 	function conversion(item:TypedExpression, value:TypedExpression, kind:ParameterConversionKind):TypedExpression {
 		var source = switch item.expression {
@@ -124,14 +124,16 @@ class GenericElaboration extends TypedTypeMap {
 		var made = switch kind {
 			case Coerce: typer.coerce(value, type(item.type), "a generic body's conversion");
 			case Boundary: typer.elaborateBoundary(value, type(item.type));
-			case Cast: typer.elaborateCast(value, type(item.type), item.span);
+			case Cast: typer.elaborateCast(value, type(item.type), item.span,
+				Monomorphs.follow(source).match(TDynamic));
 			case Bind: typer.elaborateBinding(value, type(item.type));
 		};
 		if (made == value)
 			return made;
+		// The conversion keeps what it made, a cast's null check too (ADR 0041), and gains where it came from.
 		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
 			made.storageType, made.semanticReference,
-			{source: source, target: item.type, substitutions: substitutions});
+			{source: source, target: item.type, substitutions: substitutions}, made.nonNullCast);
 	}
 
 	static function mentionsParameter(call:compiler.types.TypedAst.ParameterGenericCall):Bool {

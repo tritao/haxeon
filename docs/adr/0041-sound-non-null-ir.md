@@ -52,7 +52,10 @@ in typed arrays. Four remaining boundaries are sealed:
 
 3. **`Dynamic` / `SafeCast` to a non-nullable reference type (runtime boundary check).**
    In strict-checked code, converting `Dynamic` (implicitly or via `cast`) to a non-nullable reference type `T` rejects
-   `null` at the boundary with a `RuntimeError`. Casting to `Null<T>` continues to accept `null`.
+   `null` at the boundary with a `RuntimeError`. Casting to `Null<T>` continues to accept `null`. A generic body's conversion
+   or cast of a `Dynamic` to a type that holds a type parameter (`Array<T>`) is checked in each body the elaboration pass
+   makes; to a bare type parameter it cannot be, as one body serves `T = String` and `T = Null<String>`, so strict code may
+   not write it implicitly (a null-safety error). An implicit conversion warns `W1009` where it is checked.
 
 4. **Legacy (`nullSafety: off`) to strict calls and field writes (boundary check).**
    When an unchecked module calls a strict function's non-nullable parameter or writes a strict non-nullable field, the

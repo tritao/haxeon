@@ -268,8 +268,12 @@ class LspProtocol {
 		return exitRequested;
 
 	public function enableProfilerNotifications(@:escaping emit:String->Void):Void
-		profiler.setEmitter(message -> emit(notification(Reflect.field(message, "method"),
-			Reflect.field(message, "params"))));
+		profiler.setEmitter(message -> {
+			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
+			var method:Null<String> = Reflect.field(message, "method");
+			if (method != null)
+				emit(notification(method, Reflect.field(message, "params")));
+		});
 
 	public function dispose():Void
 		profiler.close();

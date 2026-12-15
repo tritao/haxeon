@@ -1081,12 +1081,18 @@ class BodyTyper implements BodyTyping {
 	public function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression
 		return session.representation.boundaryCast(value, target);
 
-	/** `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
-	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression {
-		if (!ConversionResolver.isNullValue(value))
+	/**
+	 * `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). The function
+	 * made is in its body's context, so the cast of a value the code wrote as a Dynamic (`fromDynamic`) rejects null in strict code
+	 * as the same cast outside a generic body does (`ExpressionTyper.finishCastId`). A value of a type parameter is not one, even
+	 * where its representation is Dynamic: the parameter may stand for a nullable type.
+	 */
+	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
+			fromDynamic:Bool):TypedExpression {
+		var castsNull = ConversionResolver.isNullValue(value);
+		if (!castsNull)
 			conversionResolver.recordStructureOpenings(value.type, target);
-		// A type parameter's cast is made after the body was typed, outside the strictness of the code that wrote it.
-		return conversionResolver.adaptFunction(value, target, span, false);
+		return conversionResolver.adaptFunction(value, target, span, fromDynamic && !castsNull);
 	}
 
 	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */

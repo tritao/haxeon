@@ -1809,7 +1809,7 @@ class TypeRepresentation {
 				target: made.type,
 				substitutions: nominalSubstitutions(projectNominal(receiver, owner)),
 				proven: declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
-			});
+			}, made.nonNullCast);
 	}
 
 	/** Columnar version of `memberFieldBoundary`. */

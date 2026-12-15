@@ -743,13 +743,13 @@ class CompilerClient {
 		var value:Dynamic = try Json.parse(File.getContent(path)) catch (_:Dynamic) null;
 		if (value == null || !(value.state is String) || !(value.arguments is Array))
 			return null;
-		var items:Array<Dynamic> = value.arguments, arguments:Array<String> = [];
+		var items:Array<Dynamic> = cast value.arguments, arguments:Array<String> = [];
 		for (item in items) {
 			if (!(item is String))
 				return null;
-			arguments.push(item);
+			arguments.push(cast item);
 		}
-		return {state: value.state, arguments: arguments};
+		return {state: cast value.state, arguments: arguments};
 	}
 
 	/**

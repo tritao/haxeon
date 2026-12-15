@@ -400,7 +400,7 @@ class PackageManifest {
 		if (json is Array) {
 			if (!(toml is Array))
 				return false;
-			var left:Array<Dynamic> = json, right:Array<Dynamic> = toml;
+			var left:Array<Dynamic> = cast json, right:Array<Dynamic> = cast toml;
 			if (left.length != right.length)
 				return false;
 			for (index in 0...left.length)

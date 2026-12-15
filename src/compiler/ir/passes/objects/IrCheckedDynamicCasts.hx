@@ -4,13 +4,13 @@ import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.IrOpcode;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrRuntimeFailure;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
-import compiler.ir.IrRuntimeFailure;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -52,7 +52,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 
 	/** With `stageMemos` (and the `builder` of its bodies), the helpers are derived in the memo of `stage`. */
 	public function new(index:IrProgramIndex, checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>,
-			checkValueObjects:Bool, checkFunctionCasts:Bool, stage = STAGE, ?stageMemos:IrStageMemos,
+			checkValueObjects:Bool, checkFunctionCasts:Bool, stage:String = STAGE, ?stageMemos:IrStageMemos,
 			?builder:IrBodyBuilder) {
 		indexRef = index;
 		declarations = IrObjectTable.ofIndex(index);

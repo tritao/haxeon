@@ -175,8 +175,7 @@ class NullSafety {
 				return null;
 			final methods = abstractDecl.methods;
 			final fields = abstractDecl.fields;
-			return {
-				metadata: abstractDecl.metadata == null ? [] : abstractDecl.metadata,
+			return {metadata: abstractDecl.metadata == null ? [] : abstractDecl.metadata,
 				span: abstractDecl.span,
 				member: name -> {
 					for (method in methods)
@@ -418,6 +417,10 @@ class NullSafety {
 		var expectedType = Monomorphs.follow(expected);
 		if (acceptsNull(expectedType))
 			return;
+		if (Monomorphs.follow(value.type).match(TDynamic)) {
+			checkDynamic(use, expectedType, value.span);
+			return;
+		}
 		if (isNullable(value)) {
 			reportUse(use, value.type, value.span, expectedType);
 			return;
@@ -429,6 +432,30 @@ class NullSafety {
 					case Assignment(span), Return(span), Cast(span), FieldInitializer(_, span): span;
 					default: value.span;
 				});
+	}
+
+	/**
+	 * A Dynamic, which may hold null, meeting `expected`, which does not take it; an explicit cast says the conversion is meant.
+	 * In strict code a type with no natural default rejects the null at run time (`checksDynamicCast`), so a missing value throws
+	 * where it converts rather than where it is used: W1009 says so, as `Null<...>` and a check, or a cast, says what is meant.
+	 * A type parameter cannot reject it: the body made for a parameter that stands for a reference is shared by `T = String` and
+	 * `T = Null<String>` (`GenericElaboration`), a `@:generic` class's too, so the null would reach a `T` that is not nullable
+	 * unchecked, and that is an error.
+	 */
+	function checkDynamic(use:NullSafetyUse, expected:CompilerType, valueSpan:SourceSpan):Void {
+		if (use.match(Cast(_)))
+			return;
+		var display = SemanticSignature.display(expected);
+		switch expected {
+			case TTypeParameter(_, _):
+				report('Cannot use a Dynamic value as $display: the body is shared by every type $display stands for, so a null it holds is not checked; cast it to say it is present, or use Null<$display>',
+					valueSpan);
+			default:
+				if (checksDynamicCast(expected))
+					session.warn(new Diagnostic(DiagnosticCode.DYNAMIC_NON_NULL,
+						'Dynamic converts to $display, which is not nullable, so a null it holds throws here; read it as Null<$display> and check it, or cast it to say it is present',
+						valueSpan, Warning));
+		}
 	}
 
 	function reportUse(use:NullSafetyUse, valueType:CompilerType, valueSpan:SourceSpan, expected:CompilerType):Void
@@ -603,6 +630,10 @@ class NullSafety {
 		var expectedType = Monomorphs.follow(expected);
 		if (acceptsNull(expectedType))
 			return;
+		if (Monomorphs.follow(b.exprTypeAt(id)).match(TDynamic)) {
+			checkDynamic(use, expectedType, b.exprSpanAt(id));
+			return;
+		}
 		if (isNullableId(b, id)) {
 			reportUse(use, b.exprTypeAt(id), b.exprSpanAt(id), expectedType);
 			return;
@@ -625,7 +656,8 @@ class NullSafety {
 		if (!active())
 			return;
 		var current:Null<compiler.types.DeclarationIndex.DeclarationId> =
-			compiler.types.DeclarationIndex.DeclarationId.of(className), depth = 0;
+			compiler.types.DeclarationIndex.DeclarationId.of(className),
+			depth = 0;
 		while (current != null && depth++ < 64) {
 			var declaration = session.classDecls.getById(current.symbol);
 			if (declaration == null)
@@ -657,6 +689,14 @@ class NullSafety {
 				&& hasNaturalDefault(representation);
 			default: false;
 		};
+
+	/**
+	 * Whether a Dynamic converted to `expected` here rejects null at run time (ADR 0041, boundary 3): in strict code, where
+	 * `expected` has no natural default. The IR trusts declared non-null arguments, fields and returns, so an unchecked
+	 * conversion would let null reach a dereference whose check was dropped.
+	 */
+	public function checksDynamicCast(expected:CompilerType):Bool
+		return isStrictContext() && !hasNaturalDefault(expected);
 
 	/** Whether the current typing context is enforced strict null safety (not warn-only, not inside `@:nullSafety(Off)`). */
 	public function isStrictContext():Bool {

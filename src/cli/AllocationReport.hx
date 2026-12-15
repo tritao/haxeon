@@ -69,7 +69,7 @@ class AllocationReport {
 			throw new InternalError(USAGE);
 		if (!FileSystem.exists(path))
 			throw new InternalError('No allocation census at $path');
-		var census:CensusFile = Json.parse(File.getContent(path));
+		var census:CensusFile = cast Json.parse(File.getContent(path));
 		Sys.print(report(census, top));
 		return 0;
 	}

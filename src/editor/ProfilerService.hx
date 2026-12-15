@@ -246,10 +246,7 @@ class ProfilerService {
 		for (sample in newSamples)
 			if (!emittedTimelineStacks.exists(sample.stackKey))
 				requiredStacks.set(sample.stackKey, true);
-		var newStacks = [
-			for (stack in value.stacks)
-				if (requiredStacks.exists(stack.key)) stackValue(stack)
-		];
+		var newStacks = [for (stack in value.stacks) if (requiredStacks.exists(stack.key)) stack];
 		for (stack in newStacks)
 			emittedTimelineStacks.set(stack.key, true);
 		if (newSamples.length > 0)
@@ -303,7 +300,7 @@ class ProfilerService {
 						threadId: sample.threadId,
 						stackKey: sample.stackKey
 					}],
-				stacks: newStacks,
+				stacks: [for (stack in newStacks) stackValue(stack)],
 				counters: downsampleGc(newGcStats, 128),
 				allocations: [for (sample in newAllocations)
 					{

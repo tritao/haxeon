@@ -177,6 +177,47 @@ class NullSafetyMain {
 		var emptyWarned = compile(emptyNonNull, [new NullSafetyRule("Main", Warn)]);
 		if (emptyWarned.failed || emptyWarned.diagnostics.length != 1 || emptyWarned.diagnostics[0].code != "W1003")
 			throw 'Type.createEmptyInstance under warn should build with one W1003, got ${describe(emptyWarned.diagnostics)}';
+		// W1009: strict code converting a Dynamic to a type that is not nullable rejects a null there at run time, and says so; a
+		// Null<...> target, a type with a natural default, an explicit cast and code that is not strict do not warn.
+		var dynamicUses = "@:nullSafety(MODE) class Main {\n"
+			+ "\tstatic function len(s:String):Int return s.length;\n"
+			+ "\tstatic function main() {\n"
+			+ "\t\tvar d:Dynamic = {};\n"
+			+ "\t\tvar x:String = d;\n"
+			+ "\t\tlen(Reflect.field(d, \"k\"));\n"
+			+ "\t\tvar y:Null<String> = d;\n"
+			+ "\t\tvar n:Int = d;\n"
+			+ "\t\tvar z:String = cast d;\n"
+			+ "\t\ttrace(x); trace(y); trace(n); trace(z);\n"
+			+ "\t}\n"
+			+ "}";
+		expectDynamicWarnings("Dynamic to String, Strict", mode(dynamicUses, "Strict"), ["5:18", "6:7"]);
+		expectDynamicWarnings("Dynamic to String, Off", mode(dynamicUses, "Off"), []);
+		expectDynamicWarnings("Dynamic to String, no metadata",
+			StringTools.replace(dynamicUses, "@:nullSafety(MODE) ", ""), []);
+		// A type parameter's body is shared by the types it stands for, String and Null<String> alike (a @:generic class's too),
+		// so no check can reject the null there: strict code may not convert a Dynamic to one.
+		var dynamicToParameter = "@:nullSafety(Strict) class Main {\n"
+			+ "\tstatic function fromDynamic<T>(d:Dynamic):T return d;\n"
+			+ "\tstatic function asserted<T>(d:Dynamic):T return cast d;\n"
+			+ "\tstatic function nullable<T>(d:Dynamic):Null<T> return d;\n"
+			+ "\tstatic function main() {\n"
+			+ "\t\tvar s:String = fromDynamic(\"a\"), t:String = asserted(\"b\"), u:Null<String> = nullable(\"c\");\n"
+			+ "\t\ttrace(s); trace(t); trace(u);\n"
+			+ "\t}\n"
+			+ "}";
+		expectFindings("a Dynamic as a type parameter", dynamicToParameter,
+			["2:53 Cannot use a Dynamic value as T: the body is shared by every type T stands for, so a null it holds is not checked; cast it to say it is present, or use Null<T>"]);
+		expectFindings("a Dynamic as a type parameter of a @:generic class",
+			"@:generic @:nullSafety(Strict) class Box<T> { public final value:T; public function new(d:Dynamic) value = d; }\n"
+			+ "@:nullSafety(Strict) class Main { static function main() trace(new Box<String>(\"a\").value); }",
+			["1:108 Cannot use a Dynamic value as T: the body is shared by every type T stands for, so a null it holds is not checked; cast it to say it is present, or use Null<T>"]);
+		// A type that holds a parameter is checked as any other: the cast rejects the null in the body made for it.
+		expectDynamicWarnings("a Dynamic as an array of a type parameter",
+			"@:nullSafety(Strict) class Main {\n"
+			+ "\tstatic function items<T>(d:Dynamic):Array<T> return d;\n"
+			+ "\tstatic function main() { var a:Array<String> = items([\"a\"]); trace(a); }\n"
+			+ "}", ["2:54"]);
 		Sys.println("PASS: null safety reports what Haxe reports, per mode, metadata and rule");
 	}
 
@@ -227,6 +268,22 @@ class NullSafetyMain {
 			throw '$label: missing [${missing.join("; ")}], unexpected [${extra.join("; ")}]';
 		if (result.failed != (expected.length > 0))
 			throw '$label: the compile ${result.failed ? "failed" : "succeeded"} with ${describe(result.diagnostics)}';
+	}
+
+	/** That compiling `source` succeeds with W1009 at each of `locations` (`line:column`), and no other warning. */
+	static function expectDynamicWarnings(label:String, source:String, locations:Array<String>):Void {
+		var result = compile(source);
+		if (result.failed)
+			throw '$label: the compile failed with ${describe(result.diagnostics)}';
+		var found:Array<String> = [];
+		for (diagnostic in result.diagnostics) {
+			if (diagnostic.code != "W1009" || !diagnostic.severity.match(Warning))
+				throw '$label: unexpected ${diagnostic.format()}';
+			var location = diagnostic.span.file.lineColumnAt(diagnostic.span.start);
+			found.push('${location.line}:${location.column}');
+		}
+		if (found.join(",") != locations.join(","))
+			throw '$label: expected W1009 at [${locations.join(", ")}], got ${describe(result.diagnostics)}';
 	}
 
 	static function describe(diagnostics:Array<Diagnostic>):String

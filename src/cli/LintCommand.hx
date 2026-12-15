@@ -433,8 +433,8 @@ class LintCommand {
 			raw = PackageManifest.decode(key, File.getContent(key))
 		catch (_:Dynamic) {}
 		if (raw != null) {
-			var sourceRoots:Array<String> = raw.sourceRoots == null ? ["src"] : raw.sourceRoots;
-			for (sourceRoot in sourceRoots)
+			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
+			for (sourceRoot in sourceRoots ?? ["src"])
 				addTo(roots, Path.join([directory, sourceRoot]));
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)

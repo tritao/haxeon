@@ -146,7 +146,8 @@ interface BodyTyping {
 			ownerTypeArguments:Null<Array<CompilerType>>, elaboration:GenericElaboration):TypedFunction;
 	function argumentTypesOf(fn:AstFunction, ?substitutions:Map<String, CompilerType>):Array<CompilerType>;
 	function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression;
-	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression;
+	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
+			fromDynamic:Bool):TypedExpression;
 	function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan):TypedExpression;

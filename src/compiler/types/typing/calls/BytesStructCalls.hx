@@ -287,7 +287,7 @@ class BytesStructCalls {
 					TBool, span);
 				case TInt | TInt64 | TFloat: carried;
 				// A narrow integer wraps the bits read to its width, as a cast does; a Float32 was one already.
-				default: bodyTyper.elaborateCast(carried, type, span);
+				default: bodyTyper.elaborateCast(carried, type, span, false);
 			};
 		}
 		var declaration = structDeclaration(type);
@@ -319,7 +319,7 @@ class BytesStructCalls {
 				case TBool: new TypedExpression(TConditional(value, int(1, span), int(0, span)), TInt, span);
 				case TInt | TInt64 | TFloat: value;
 				// The unsigned 32 and 64-bit integers keep their bits in the signed carrier, as a cast does.
-				case TNativeScalar("u32" | "u64"): bodyTyper.elaborateCast(value, scalar.carrier, span);
+				case TNativeScalar("u32" | "u64"): bodyTyper.elaborateCast(value, scalar.carrier, span, false);
 				// The narrow integers and Float32 widen to their carrier with no loss.
 				default: bodyTyper.coerce(value, scalar.carrier, "stored struct field",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);

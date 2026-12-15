@@ -20,7 +20,7 @@ class ShaderBuild {
 			target = args[2],
 			style = args[3],
 			variants:Dynamic = Json.parse(args[4]),
-			roots:Array<String> = Json.parse(args[5]);
+			roots:Array<String> = cast Json.parse(args[5]);
 		var sources:Map<String, String> = [];
 		for (root in roots)
 			discover(root, root, sources);
@@ -104,7 +104,7 @@ class ShaderBuild {
 		var key = Json.stringify([identity, source, target, settings]);
 		var record = Path.join([cacheRoot, name + ".json"]);
 		var old:Dynamic = try Json.parse(File.getContent(record)) catch (_:Dynamic) null;
-		var previous:Array<String> = old == null ? [] : old.dependencies;
+		var previous:Null<Array<String>> = old == null ? [] : old.dependencies;
 		if (previous != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
 			&& old.signature == fingerprint(key, previous) && old.output == digest(output))
 			return previous;

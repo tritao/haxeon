@@ -512,9 +512,13 @@ code it lets through is the code a build without it makes (a later step is to le
   narrows no field but a `final` one. In a checked body, a field read through a nullable is the checker's finding, not the
   plain build's `E1005` ("requires an object"), so `Loose` accepts what Haxe accepts there.
 
+`Dynamic` (and so a `Reflect` result) converts to anything, as in Haxe. In `Strict` code a conversion of one to a type that
+does not take null and has no natural default rejects a null at run time (ADR 0041) and warns (`W1009`, `dynamic-non-null`)
+unless written as a `cast`; to a bare type parameter it is an error, since the body shared by the types the parameter stands
+for cannot check it.
+
 Known gaps, where Haxe's checker has holes and Haxeon matches it for now (the step that lets code generation trust the checker
-treats these values as unproven): `Dynamic` converts to anything, and `Reflect` results are `Dynamic`; an untyped `cast`; a type
-parameter, which a call fills with whatever it is given; a value from unchecked code typed `String` is trusted, and a callback
+treats these values as unproven): an untyped `cast`; a type parameter, which a call fills with whatever it is given; a value from unchecked code typed `String` is trusted, and a callback
 unchecked code calls may be passed null; `a[i]` is an element, never null; overrides and interface implementations are not
 checked for nullability (Haxeon's own rule requires their signatures to match anyway, `E1020`).
 

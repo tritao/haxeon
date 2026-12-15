@@ -1,6 +1,8 @@
 // A Dynamic that is null never reaches a non-nullable reference in @:nullSafety(Strict) code unchecked (ADR 0041, boundary 3):
 // a local or an argument rejects it where it converts, with an error the program can catch, so the IR's trust in declared
 // non-null arguments cannot turn it into a crash. A defensive `== null` on a `Null<T>` read of the Dynamic stays and runs.
+// Through generic code too: where a type parameter stands for String the null is rejected where it converts, in the caller,
+// and a generic body's conversion or cast of a Dynamic to a type that holds the parameter is checked as one outside it is.
 
 @:nullSafety(Strict)
 class Strict {
@@ -40,7 +42,30 @@ class Strict {
 }
 
 @:nullSafety(Strict)
+class Generic<T> {
+	public var value:T;
+
+	public function new(value:T)
+		this.value = value;
+
+	public function set(value:T):Void
+		this.value = value;
+
+	public static function id<T>(x:T):T
+		return x;
+
+	public static function items<T>(d:Dynamic):Array<T>
+		return d;
+
+	public static function castItems<T>(d:Dynamic):Array<T>
+		return cast d;
+}
+
+@:nullSafety(Strict)
 class Checks {
+	/** Set after a conversion that should have thrown: the null got past it. */
+	static var reached = false;
+
 	static function throws(run:() -> Void):Bool {
 		try {
 			run();
@@ -75,6 +100,39 @@ class Checks {
 			return 7;
 		if (Strict.ternaryName(empty) != "none" || Strict.ternaryName(named) != "x")
 			return 8;
+
+		// A type parameter that stands for String rejects the null at the call that passes it.
+		if (!throws(() -> {
+			var kind:String = Generic.id(Reflect.field(empty, "kind"));
+			reached = true;
+		}) || reached)
+			return 9;
+		if (!throws(() -> {
+			new Generic<String>(Reflect.field(empty, "kind"));
+			reached = true;
+		}) || reached)
+			return 10;
+		var box = new Generic("x");
+		if (!throws(() -> {
+			box.set(Reflect.field(empty, "kind"));
+			reached = true;
+		}) || reached || box.value != "x")
+			return 11;
+		// The generic body's own conversion and cast of a Dynamic to Array<T> reject it.
+		if (!throws(() -> {
+			var items:Array<String> = Generic.items(Reflect.field(empty, "kind"));
+			reached = true;
+		}) || reached)
+			return 12;
+		if (!throws(() -> {
+			var items:Array<String> = Generic.castItems(Reflect.field(empty, "kind"));
+			reached = true;
+		}) || reached)
+			return 13;
+		var present:Dynamic = {kind: ["a"]};
+		var items:Array<String> = Generic.castItems(Reflect.field(present, "kind"));
+		if (Generic.id(Reflect.field(named, "kind")) != "Decl" || items[0] != "a")
+			return 14;
 		return 0;
 	}
 }

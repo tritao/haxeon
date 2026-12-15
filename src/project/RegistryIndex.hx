@@ -132,7 +132,7 @@ class RegistryIndex {
 				if (!Reflect.isObject(rawVersion) || (rawVersion is Array))
 					throw new InternalError('$path package "$name" contains an invalid release');
 				var version = requiredString(rawVersion, "version", path),
-					livePath:Dynamic = Reflect.field(rawVersion, "path"),
+					livePath = optionalString(rawVersion, "path", '$path package "$name" release "$version"'),
 					checksum = livePath == null ? requiredString(rawVersion, "checksum", path) : null,
 					yankedValue:Dynamic = Reflect.field(rawVersion, "yanked"),
 					yanked = yankedValue == null ? false : castBool(yankedValue),
@@ -141,8 +141,6 @@ class RegistryIndex {
 						targets: Reflect.field(rawVersion, "targets"),
 						runtimeAbi: Reflect.field(rawVersion, "runtimeAbi")
 					};
-				if (livePath != null && !(livePath is String))
-					throw new InternalError('$path package "$name" release "$version" has a "path" that is not a string');
 				versions.push(new RegistryVersion(version, checksum, yanked,
 					PackageCompatibility.parse(compatibilityRaw, '$path package "$name" release "$version"'),
 					livePath == null ? null : Path.normalize(Path.isAbsolute(livePath) ? livePath : Path.join([
@@ -254,6 +252,14 @@ class RegistryIndex {
 		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
+	}
+
+	/** `raw`'s `field`, a string when it is present; `owner` names `raw` in the error for another value. */
+	static function optionalString(raw:Dynamic, field:String, owner:String):Null<String> {
+		var value:Dynamic = Reflect.field(raw, field);
+		if (value != null && !(value is String))
+			throw new InternalError('$owner has a "$field" that is not a string');
+		return value;
 	}
 
 	static function castBool(value:Dynamic):Bool {
