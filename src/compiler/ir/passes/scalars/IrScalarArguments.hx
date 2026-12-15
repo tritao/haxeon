@@ -1056,7 +1056,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * one from the clone's result slots on every call that reaches it.
 	 */
 	function forwarder(source:IrBody):Null<IrFunction> {
-		if (isValue(IrTypeIds.type(source.result)))
+		if (!argumentsOnly && isValue(IrTypeIds.type(source.result)))
 			return null;
 		var builder = IrBodyBuilder.worker(), count = source.argumentCount(), first = source.firstRow(0);
 		builder.reset();

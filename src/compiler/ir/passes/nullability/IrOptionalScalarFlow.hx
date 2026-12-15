@@ -374,8 +374,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function mayBeCandidate(fn:IrFunction):Bool {
-		if (fn.kind.match(OptionalScalar(_, _)))
-			return false;
+		switch fn.kind {
+			case OptionalScalar(_, _):
+				return false;
+			case Provider(_, operation) if (IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)):
+				return false;
+			default:
+		}
 		if (optional(fn.result) != null)
 			return true;
 		for (arg in fn.arguments)
@@ -510,7 +515,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				for (arg in fn.arguments)
 					if (optional(arg.type) != null)
 						signature = true;
-				if (!signature && hasOptional(fn) && eligible(fn))
+				if (signature) {
+					if (canForward(fn) && isCandidate(fn.name))
+						result = forwarder(fn);
+				} else if (hasOptional(fn) && eligible(fn))
 					result = scalarForm(fn, false);
 			}
 			// The helpers the function calls: the rewritten one's are read from its body, which the stages after this one read.
@@ -518,6 +526,43 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				helpers.scan(result.encodedBody(), reader);
 			result;
 		});
+	}
+
+	/** Value-class methods keep their body so `IrValueArrayPlaceMethods` can rewrite their receiver in place. */
+	function canForward(fn:IrFunction):Bool {
+		if (fn.arguments.length > 0)
+			switch fn.arguments[0].type {
+				case Obj(name) if (isValueName(name)):
+					return false;
+				default:
+			}
+		return true;
+	}
+
+	/** Replaces a candidate's boxed-ABI original with a forwarding stub to its `$optional-scalar:` clone. */
+	function forwarder(fn:IrFunction):IrFunction {
+		var b = new IrBuilder(),
+			callArgs:Array<IrValue> = [];
+		for (arg in fn.arguments) {
+			var param = b.argument(arg.name, arg.type),
+				valueName = optional(arg.type);
+			if (valueName != null) {
+				ask(WRAPPER_REQUEST, valueName);
+				declareWrapper(valueName);
+				callArgs.push(b.call(IrOptionalValueFlow.unboxName(valueName), [param], Obj(WRAPPER + valueName)));
+			} else
+				callArgs.push(param);
+		}
+		var resultName = optional(fn.result),
+			callResultType = resultName != null ? Obj(WRAPPER + resultName) : fn.result,
+			called = b.call(PREFIX + fn.name, callArgs, callResultType);
+		if (resultName != null) {
+			ask(WRAPPER_REQUEST, resultName);
+			declareWrapper(resultName);
+			b.returnValue(b.call(IrOptionalValueFlow.boxName(resultName), [called], fn.result));
+		} else
+			b.returnValue(called);
+		return b.finish(fn.name, fn.result, fn.kind, null, fn.inlineHint, fn.retention, fn.nonNullMask);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {

@@ -209,8 +209,10 @@ class WasmLinearModuleBuilder {
 					}
 				}
 		}
-		for (value in ["null", "true", "false",
-			"Object"].concat(WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors))
+		var usesDynamicString = usedNatives.exists("__std_string"),
+			usesClassNames = usesDynamicString || WasmLinearDynamicArrays.uses(program);
+		for (value in ["null", "true", "false", "Object"]
+			.concat(usesDynamicString ? WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors) : [])
 			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
 			if (!strings.exists(value)) {
 				var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds),
@@ -221,7 +223,12 @@ class WasmLinearModuleBuilder {
 			}
 		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, strings, nextData);
 		nextData = enumStrings.end;
-		var classNames = WasmLinearRuntime.placeClassNameTable(module, program, strings, nextData);
+		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, strings,
+			nextData) : {
+				address: 0,
+				count: 0,
+				end: nextData
+			};
 		nextData = classNames.end;
 		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData);
 		nextData = arrayTypeNameSparse.end;

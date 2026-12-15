@@ -91,7 +91,7 @@ class WasmLinearDynamicArrays {
 		unboxed = unboxedStorage(program);
 	}
 
-	static function uses(program:IrProgram):Bool {
+	public static function uses(program:IrProgram):Bool {
 		for (native in program.natives)
 			if (OPERATIONS.indexOf(native.name) >= 0)
 				return true;
@@ -556,73 +556,17 @@ class WasmLinearDynamicArrays {
 				mid = builder.local("mid", I32),
 				row = builder.local("row", I32),
 				key = builder.local("key", I32);
-			if (context.classNameCount > 0) {
-				builder.localGet(id);
-				builder.i32Const(WasmTypeIdPlan.CLASS_BASE);
-				builder.i32Sub();
-				builder.localTee(key);
-				builder.i32Const(context.classNameCount);
-				builder.emit(I32LtU);
-				builder.if_(builder -> {
-					builder.i32Const(context.classNameTable);
-					builder.localGet(key);
-					builder.i32Const(2);
-					builder.emit(I32Shl);
-					builder.i32Add();
-					builder.emit(I32Load(0));
-					builder.localTee(row);
-					builder.if_(builder -> {
-						builder.localGet(row);
-						builder.return_();
-					});
+			WasmLinearTables.emitDenseClassLookup(builder, id, context.classNameTable, context.classNameCount, key,
+				found -> {
+					builder.localGet(found);
+					builder.return_();
 				});
-			}
-			if (context.arrayTypeNameSparseCount > 0) {
-				builder.i32Const(0);
-				builder.localSet(low);
-				builder.i32Const(context.arrayTypeNameSparseCount);
-				builder.localSet(high);
-				builder.block(builder -> builder.loop(builder -> {
-					builder.localGet(low);
-					builder.localGet(high);
-					builder.emit(I32LtS);
-					builder.i32Eqz();
-					builder.emit(BrIf(1));
-					builder.localGet(low);
-					builder.localGet(high);
-					builder.i32Add();
-					builder.i32Const(1);
-					builder.emit(I32ShrU);
-					builder.localTee(mid);
-					builder.i32Const(3);
-					builder.emit(I32Shl);
-					builder.i32Const(context.arrayTypeNameSparseTable);
-					builder.i32Add();
-					builder.localTee(row);
-					builder.emit(I32Load(0));
-					builder.localTee(key);
-					builder.localGet(id);
-					builder.emit(I32Eq);
-					builder.if_(builder -> {
-						builder.localGet(row);
-						builder.emit(I32Load(4));
-						builder.return_();
-					});
-					builder.localGet(key);
-					builder.localGet(id);
-					builder.emit(I32LtS);
-					builder.ifElse(builder -> {
-						builder.localGet(mid);
-						builder.i32Const(1);
-						builder.i32Add();
-						builder.localSet(low);
-					}, builder -> {
-						builder.localGet(mid);
-						builder.localSet(high);
-					});
-					builder.emit(Br(0));
-				}));
-			}
+			WasmLinearTables.emitSortedPairLookup(builder, id, context.arrayTypeNameSparseTable,
+				context.arrayTypeNameSparseCount, low, high, mid, row, key, foundRow -> {
+					builder.localGet(foundRow);
+					builder.emit(I32Load(4));
+					builder.return_();
+				});
 			builder.i32Const(string("Object"));
 			builder.return_();
 			return module.addFunction(builder.finish());

@@ -3148,23 +3148,10 @@ class WasmLinearRuntime {
 		if (classNameCount > 0) {
 			builder.localGet(value);
 			builder.emit(I32Load(0));
-			builder.i32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE);
-			builder.i32Sub();
-			builder.localTee(kind);
-			builder.i32Const(classNameCount);
-			builder.emit(I32LtU);
-			builder.if_(builder -> {
-				builder.i32Const(classNameTable);
-				builder.localGet(kind);
-				builder.i32Const(2);
-				builder.emit(I32Shl);
-				builder.i32Add();
-				builder.emit(I32Load(0));
-				builder.localTee(kind);
-				builder.if_(builder -> {
-					builder.localGet(kind);
-					builder.return_();
-				});
+			builder.localSet(kind);
+			WasmLinearTables.emitDenseClassLookup(builder, kind, classNameTable, classNameCount, kind, found -> {
+				builder.localGet(found);
+				builder.return_();
 			});
 		}
 		builder.localGet(value);
