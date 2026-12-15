@@ -7,6 +7,10 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstBodyArgument;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstStmtId;
 
 /** A local inline function's body as the value of an expression: its statements, then its result. */
 typedef InlineBody = {
@@ -33,6 +37,118 @@ class LocalInlineFunctions {
 				&& inlineBody(body, span) != null;
 			default: false;
 		};
+
+	/** Columnar equivalent of `expands`, reading `AstBody` directly without decoding the lambda expression. */
+	public static function expandsBody(body:AstBody, id:AstExprId):Bool {
+		if (body.exprKindAt(id) != KLambda)
+			return false;
+		var coldData = body.cold;
+		var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(id)] : null;
+		if (lam == null || lam.isInline != 2 || lam.generic != null)
+			return false;
+		if (!plainColumnarArguments(lam.arguments))
+			return false;
+		var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+		return canTailColumnar(body, start, count, AstScan.returnsColumnarBlock(body, start, count, true));
+	}
+
+	static function plainColumnarArguments(arguments:Array<AstBodyArgument>):Bool {
+		for (argument in arguments)
+			if (argument.optional || argument.defaultValue != AstExprId.NONE)
+				return false;
+		return true;
+	}
+
+	static function canTailColumnar(body:AstBody, start:Int, count:Int, value:Bool):Bool {
+		for (index in 0...count) {
+			var id:AstStmtId = body.poolAt(start + index);
+			var last = index == count - 1;
+			switch body.stmtKindAt(id) {
+				case SReturn if (value && last):
+					return true;
+				case SReturnVoid if (!value && last):
+					return true;
+				case SThrow if (last):
+					return true;
+				case SIf:
+					var arg2 = body.stmtArg2At(id);
+					var yesStart:Int, yesCount:Int, noStart:Int, noCount:Int;
+					if (arg2 >= 0) {
+						yesStart = body.stmtArg1At(id);
+						yesCount = arg2;
+						noStart = 0;
+						noCount = 0;
+					} else {
+						var meta = body.stmtArg1At(id);
+						yesStart = body.poolAt(meta);
+						yesCount = body.poolAt(meta + 1);
+						noStart = body.poolAt(meta + 2);
+						noCount = body.poolAt(meta + 3);
+					}
+					if (AstScan.returnsColumnarBlock(body, yesStart, yesCount, false)
+						|| AstScan.returnsColumnarBlock(body, noStart, noCount, false)) {
+						var whenTrueStart = -1, whenTrueCount = 0;
+						var whenFalseStart = -1, whenFalseCount = 0;
+						if (last) {
+							whenTrueStart = yesStart;
+							whenTrueCount = yesCount;
+							whenFalseStart = noStart;
+							whenFalseCount = noCount;
+						} else if (noCount == 0 && exitsColumnar(body, yesStart, yesCount)) {
+							whenTrueStart = yesStart;
+							whenTrueCount = yesCount;
+							whenFalseStart = start + index + 1;
+							whenFalseCount = count - (index + 1);
+						} else {
+							return false;
+						}
+						return canTailColumnar(body, whenTrueStart, whenTrueCount, value)
+							&& canTailColumnar(body, whenFalseStart, whenFalseCount, value);
+					}
+					if (AstScan.returnsColumnarStmt(body, id, false))
+						return false;
+				case SSwitch if (last && AstScan.returnsColumnarStmt(body, id, false)):
+					var meta = body.stmtArg1At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var defStart = body.poolAt(meta + 2), defCount = body.poolAt(meta + 3);
+					var hasDefault = body.stmtArg2At(id) != 0;
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchCases;
+					if (caseTable != null)
+						for (j in 0...cCount) {
+							var entry = caseTable[cStart + j];
+							if (!canTailColumnar(body, entry.stmtsStart, entry.stmtsCount, value))
+								return false;
+						}
+					if (value)
+						return !hasDefault || canTailColumnar(body, defStart, defCount, true);
+					return canTailColumnar(body, defStart, defCount, false);
+				default:
+					if (AstScan.returnsColumnarStmt(body, id, false))
+						return false;
+			}
+		}
+		return !value;
+	}
+
+	static function exitsColumnar(body:AstBody, start:Int, count:Int):Bool {
+		if (count == 0)
+			return false;
+		var lastId:AstStmtId = body.poolAt(start + count - 1);
+		return switch body.stmtKindAt(lastId) {
+			case SReturn | SReturnVoid | SThrow: true;
+			case SIf:
+				var arg2 = body.stmtArg2At(lastId);
+				if (arg2 >= 0)
+					false;
+				else {
+					var meta = body.stmtArg1At(lastId);
+					exitsColumnar(body, body.poolAt(meta), body.poolAt(meta + 1))
+						&& exitsColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				}
+			default: false;
+		};
+	}
 
 	/** `body` as an expression's statements and result, or null when a `return` in it cannot become the result. */
 	public static function inlineBody(body:Array<AstStatement>, span:SourceSpan):Null<InlineBody>

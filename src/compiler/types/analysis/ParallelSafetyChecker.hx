@@ -11,6 +11,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedProgram;
@@ -235,8 +236,7 @@ class ParallelSafetyChecker {
 				continue;
 			}
 			perFn = null;
-			var body = bodyOf(fn);
-			if (body != null) {
+			TypedAstTools.withBody(fn, body -> {
 				var strings = body.strings;
 				var maybeCallsParallel = false;
 				for (s in strings)
@@ -269,7 +269,7 @@ class ParallelSafetyChecker {
 						}
 					}
 				}
-			}
+			});
 			if (checkedSources != null && closuresByFn != null) {
 				checkedSources.set(fn.name, fn);
 				if (perFn != null)
@@ -284,19 +284,13 @@ class ParallelSafetyChecker {
 		return collected;
 	}
 
-	static function bodyOf(fn:TypedFunction):Null<TypedBody>
-		return fn.body != null ? fn.body : (fn.statements.length > 0 ? TypedBody.encode(fn.statements) : null);
-
 	function checkCaptures(fn:TypedFunction, captures:Array<compiler.types.TypedAst.TypedCapture>):Void {
-		var fnBody = bodyOf(fn);
-		if (fnBody == null)
-			return;
 		var threadSafeCaptures:Map<String, Bool> = [];
 		for (capture in captures)
 			if (isThreadSafeType(capture.type))
 				threadSafeCaptures.set(capture.field, true);
 		var indexParam:Null<TypedLocal> = fn.arguments.length > 0 ? fn.arguments[0].local : null;
-		final body:TypedBody = fnBody;
+		TypedAstTools.withBody(fn, body -> {
 		var strings = body.strings;
 		body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
 			case SCapturedAssign:
@@ -401,17 +395,15 @@ class ParallelSafetyChecker {
 				}
 			default:
 		}, false);
+		});
 	}
 
 	function checkStaticGraph(fn:TypedFunction, entryName:String):Void {
 		if (checkedStaticCallers.exists(fn.name))
 			return;
 		checkedStaticCallers.set(fn.name, true);
-		var fnBody = bodyOf(fn);
-		if (fnBody == null)
-			return;
 		var callees:Array<String> = [];
-		final body:TypedBody = fnBody;
+		TypedAstTools.withBody(fn, body -> {
 		var strings = body.strings;
 		body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
 			case SStaticFieldAssign:
@@ -485,6 +477,7 @@ class ParallelSafetyChecker {
 				callees.push(strings[body.exprArg0At(exprId)]);
 			default:
 		}, false);
+		});
 		for (callee in callees) {
 			var target = functionsByName.get(callee);
 			if (target != null && !checkedStaticCallers.exists(target.name))
@@ -519,9 +512,7 @@ class ParallelSafetyChecker {
 			ownerSafe = owner != null && !threadSafeClasses.isEmpty()
 				&& threadSafeClasses.exists(SymbolTable.known(owner));
 		var mask = 0;
-		var fnBody = bodyOf(fn);
-		if (fnBody != null) {
-			final body:TypedBody = fnBody;
+		TypedAstTools.withBody(fn, body -> {
 			var strings = body.strings;
 			inline function noteTargetId(exprId:TypedExprId):Void {
 				var local = localRootId(body, exprId);
@@ -574,7 +565,7 @@ class ParallelSafetyChecker {
 					}
 				default:
 			}, false);
-		}
+		});
 		visitingParamMutations.remove(fnName);
 		paramMutations.set(fnName, mask);
 		return mask;

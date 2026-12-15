@@ -4,6 +4,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.Ast.AstCatch;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
@@ -17,11 +18,12 @@ class AbstractConstructorNormalizer {
 	public static final RESULT_PREFIX = '$' + 'abstract-constructor-result';
 
 	public static function normalize(constructor:AstFunction, representation:AstType):AstFunction {
-		var resultName = uniqueResultName(constructor),
+		var body = constructor.body,
+			resultName = uniqueResultName(constructor),
 			statements = [UninitializedDeclaration(resultName, representation, constructor.span, constructor.span)];
-		for (statement in constructor.body.decode())
+		for (statement in body.decode())
 			statements.push(rewriteStatement(statement, resultName));
-		if (!alwaysExits(constructor.body.decode()))
+		if (!alwaysExitsBody(body, body.rootStart, body.rootCount))
 			statements.push(Return(Variable(resultName, constructor.span), constructor.span));
 		return AstFunctions.copy(constructor, constructor.name, true, constructor.metadata,
 			constructor.typeParameters == null ? [] : constructor.typeParameters, constructor.typeConstraints,
@@ -93,7 +95,8 @@ class AbstractConstructorNormalizer {
 		var used:Map<String, Bool> = [];
 		for (argument in constructor.arguments)
 			used.set(argument.name, true);
-		collectDeclarations(constructor.body.decode(), used);
+		var body = constructor.body;
+		collectDeclarationsBody(body, body.rootStart, body.rootCount, used);
 		var name = RESULT_PREFIX, suffix = 0;
 		while (used.exists(name)) {
 			suffix++;
@@ -102,52 +105,106 @@ class AbstractConstructorNormalizer {
 		return name;
 	}
 
-	static function collectDeclarations(statements:Array<AstStatement>, used:Map<String, Bool>):Void
-		for (statement in statements)
-			switch statement {
-				case AnnotatedStatement(_, inner, _):
-					collectDeclarations([inner], used);
-				case UninitializedDeclaration(name, _, _, _), VarDeclaration(name, _, _, _, _):
-					used.set(name, true);
-				case If(_, yes, no, _):
-					collectDeclarations(yes, used);
-					collectDeclarations(no, used);
-				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _):
-					collectDeclarations(body, used);
-				case Try(body, catches, _):
-					collectDeclarations(body, used);
-					for (entry in catches)
-						collectDeclarations(entry.statements, used);
-				case Switch(_, cases, fallback, _, _):
-					for (entry in cases)
-						collectDeclarations(entry.statements, used);
-					collectDeclarations(fallback, used);
-				default:
-			}
+	static function collectDeclarationsBody(body:AstBody, start:Int, count:Int, used:Map<String, Bool>):Void
+		for (i in 0...count)
+			collectDeclarationStmt(body, body.poolAt(start + i), used);
 
-	static function alwaysExits(statements:Array<AstStatement>):Bool {
-		for (statement in statements)
-			if (statementAlwaysExits(statement))
+	static function collectDeclarationStmt(body:AstBody, id:AstStmtId, used:Map<String, Bool>):Void
+		switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				collectDeclarationStmt(body, body.stmtArg1At(id), used);
+			case SUninitializedDeclaration | SVarDeclaration:
+				used.set(body.strings[body.stmtArg0At(id)], true);
+			case SIf:
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					collectDeclarationsBody(body, body.stmtArg1At(id), arg2, used);
+				} else {
+					var meta = body.stmtArg1At(id);
+					collectDeclarationsBody(body, body.poolAt(meta), body.poolAt(meta + 1), used);
+					collectDeclarationsBody(body, body.poolAt(meta + 2), body.poolAt(meta + 3), used);
+				}
+			case SWhile | SDoWhile:
+				collectDeclarationsBody(body, body.stmtArg1At(id), body.stmtArg2At(id), used);
+			case SForIn:
+				var meta = body.stmtArg1At(id);
+				collectDeclarationsBody(body, body.poolAt(meta + 4), body.poolAt(meta + 5), used);
+			case STry:
+				collectDeclarationsBody(body, body.stmtArg0At(id), body.stmtArg1At(id), used);
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (j in 0...cCount) {
+							var entry = catchTable[cStart + j];
+							collectDeclarationsBody(body, entry.stmtsStart, entry.stmtsCount, used);
+						}
+				}
+			case SSwitch:
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (j in 0...cCount) {
+						var entry = caseTable[cStart + j];
+						collectDeclarationsBody(body, entry.stmtsStart, entry.stmtsCount, used);
+					}
+				collectDeclarationsBody(body, body.poolAt(meta + 2), body.poolAt(meta + 3), used);
+			default:
+		}
+
+	static function alwaysExitsBody(body:AstBody, start:Int, count:Int):Bool {
+		for (i in 0...count)
+			if (statementAlwaysExitsBody(body, body.poolAt(start + i)))
 				return true;
 		return false;
 	}
 
-	static function statementAlwaysExits(statement:AstStatement):Bool
-		return switch statement {
-			case AnnotatedStatement(_, inner, _): statementAlwaysExits(inner);
-			case Return(_, _), ReturnVoid(_), Throw(_, _): true;
-			case If(_, yes, no, _): no.length > 0 && alwaysExits(yes) && alwaysExits(no);
-			case Try(body, catches, _):
-				var exits = alwaysExits(body);
-				for (entry in catches)
-					if (!alwaysExits(entry.statements))
-						exits = false;
+	static function statementAlwaysExitsBody(body:AstBody, id:AstStmtId):Bool
+		return switch body.stmtKindAt(id) {
+			case SAnnotatedStatement: statementAlwaysExitsBody(body, body.stmtArg1At(id));
+			case SReturn | SReturnVoid | SThrow: true;
+			case SIf:
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0)
+					false;
+				else {
+					var meta = body.stmtArg1At(id);
+					var noCount = body.poolAt(meta + 3);
+					noCount > 0 && alwaysExitsBody(body, body.poolAt(meta), body.poolAt(meta + 1))
+						&& alwaysExitsBody(body, body.poolAt(meta + 2), noCount);
+				}
+			case STry:
+				var exits = alwaysExitsBody(body, body.stmtArg0At(id), body.stmtArg1At(id));
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (j in 0...cCount) {
+							var entry = catchTable[cStart + j];
+							if (!alwaysExitsBody(body, entry.stmtsStart, entry.stmtsCount))
+								exits = false;
+						}
+				}
 				exits;
-			case Switch(_, cases, fallback, hasDefault, _):
-				var exits = hasDefault && alwaysExits(fallback);
-				for (entry in cases)
-					if (!alwaysExits(entry.statements))
-						exits = false;
+			case SSwitch:
+				var meta = body.stmtArg1At(id);
+				var hasDefault = body.stmtArg2At(id) != 0;
+				var exits = hasDefault && alwaysExitsBody(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (j in 0...cCount) {
+						var entry = caseTable[cStart + j];
+						if (!alwaysExitsBody(body, entry.stmtsStart, entry.stmtsCount))
+							exits = false;
+					}
 				exits;
 			default: false;
 		};

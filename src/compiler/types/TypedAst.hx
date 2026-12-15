@@ -907,6 +907,23 @@ class TypedAstTools {
 		return body != null ? body.decode() : fn.statements;
 	}
 
+	/** Runs `run` on `fn.body` directly, or on a temporary encoded `TypedBody` when only `fn.statements` is populated. */
+	public static function withBody(fn:TypedFunction, run:TypedBody->Void):Void {
+		var body = fn.body;
+		if (body != null) {
+			run(body);
+		} else if (fn.statements.length > 0) {
+			var encoded = TypedBody.encode(fn.statements);
+			try {
+				run(encoded);
+			} catch (e) {
+				encoded.release();
+				throw e;
+			}
+			encoded.release();
+		}
+	}
+
 	public static function releaseBody(fn:TypedFunction):Void {
 		if (fn.statements.length > 0)
 			fn.statements.truncate(0);

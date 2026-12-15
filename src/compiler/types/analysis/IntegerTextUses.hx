@@ -1,11 +1,9 @@
 package compiler.types.analysis;
 
 import compiler.types.TypedAst.IntegerTextUse;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
-import compiler.types.TypedChildren;
 
 /**
  * The uses of String's integer positions and sizes in a typed body (`IntegerTextUse`), which `haxeon lint --only integer-text`
@@ -15,13 +13,8 @@ import compiler.types.TypedChildren;
 @:nullSafety(Strict)
 class IntegerTextUses {
 	/** Adds the uses in `fn`'s body to `out`, as written in `unit`. */
-	public static function inFunction(fn:TypedFunction, unit:String, out:Array<IntegerTextUse>):Void {
-		var body = fn.body;
-		if (body != null)
-			inBody(body, unit, out);
-		else
-			inStatements(fn.statements, unit, out);
-	}
+	public static function inFunction(fn:TypedFunction, unit:String, out:Array<IntegerTextUse>):Void
+		TypedAstTools.withBody(fn, body -> inBody(body, unit, out));
 
 	static function inBody(body:TypedBody, unit:String, out:Array<IntegerTextUse>):Void
 		body.walk(_ -> {}, id -> {
@@ -39,29 +32,6 @@ class IntegerTextUses {
 				out.push({span: body.decodeExprSpan(id), operation: op, unit: unit});
 			}
 		});
-
-	static function inStatements(items:Array<TypedStatement>, unit:String, out:Array<IntegerTextUse>):Void
-		for (item in items)
-			TypedChildren.ofStatement(item, value -> inExpression(value, unit, out),
-				nested -> inStatements(nested, unit, out));
-
-	static function inExpression(value:TypedExpression, unit:String, out:Array<IntegerTextUse>):Void {
-		var operation = switch value.expression {
-			case TStringLength(_): "length";
-			case TStringCharCodeAt(_, _): "charCodeAt";
-			case TStringCharAt(_, _): "charAt";
-			case TStringSubstring(_, _, _): "substr/substring";
-			case TStringIndexOf(_, _): "indexOf";
-			case TCall(name, _): called(name);
-			default: null;
-		}
-		if (operation != null) {
-			var op:String = operation;
-			out.push({span: value.span, operation: op, unit: unit});
-		}
-		TypedChildren.ofExpression(value.expression, child -> inExpression(child, unit, out),
-			nested -> inStatements(nested, unit, out));
-	}
 
 	/** The operation a call of the function `name` is: the runtime's integer searches, and StringBuf's member (an abstract's). */
 	static function called(name:String):Null<String> {

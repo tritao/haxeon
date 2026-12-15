@@ -24,14 +24,14 @@ class AstScan {
 		return returnsColumnarBlock(body, body.rootStart, body.rootCount, true);
 	}
 
-	static function returnsColumnarBlock(body:AstBody, start:Int, count:Int, valueOnly:Bool):Bool {
+	public static function returnsColumnarBlock(body:AstBody, start:Int, count:Int, valueOnly:Bool):Bool {
 		for (i in 0...count)
 			if (returnsColumnarStmt(body, body.poolAt(start + i), valueOnly))
 				return true;
 		return false;
 	}
 
-	static function returnsColumnarStmt(body:AstBody, id:AstStmtId, valueOnly:Bool):Bool {
+	public static function returnsColumnarStmt(body:AstBody, id:AstStmtId, valueOnly:Bool):Bool {
 		return switch body.stmtKindAt(id) {
 			case SReturn:
 				true;

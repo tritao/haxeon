@@ -6,6 +6,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstBodyArgument;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
@@ -113,8 +114,8 @@ class BindingWalker implements AstChildVisitor {
 			index--;
 			if (isRoot(bindingNames[index], name, rootLength)) {
 				for (declaration in calls.expanding) {
-					var called = calls.functions.get(declaration);
-					if (called != null && lambdaDepth > called.lambdaDepth)
+					var depth = calls.lambdaDepthOf(declaration);
+					if (depth >= 0 && lambdaDepth > depth)
 						closureInline(declaration);
 				}
 				return;
@@ -124,6 +125,9 @@ class BindingWalker implements AstChildVisitor {
 
 	/** Reports a local inline function whose calls cannot all be walked in place (`checkShadowed`). */
 	function closureInline(declaration:Int):Void {}
+
+	/** Called immediately after declaring a parameter of a columnar inline call. */
+	function declaredInlineArgument():Void {}
 
 	/**
 	 * Walks the body of the inline function `declaration` names, if it is one, where it is called with `values`: its parameters
@@ -147,6 +151,33 @@ class BindingWalker implements AstChildVisitor {
 		}
 		for (statement in called.body)
 			this.statement(statement);
+		calls.hidden.resize(calls.hidden.length - 2);
+		leaveScope(scope);
+		calls.expanding.pop();
+	}
+
+	function inlineCallColumnar(declaration:Int, callBody:AstBody, argsStart:Int, argsCount:Int):Void {
+		var calls = inlining;
+		if (calls == null)
+			return;
+		var called = calls.columnarFunctions.get(declaration);
+		if (called == null || calls.expanding.indexOf(declaration) >= 0)
+			return;
+		calls.expanding.push(declaration);
+		var scope = enterScope();
+		calls.hidden.push(called.height);
+		calls.hidden.push(scope);
+		var fnBody = called.body;
+		for (index in 0...called.arguments.length) {
+			var argument = called.arguments[index];
+			var argSpan = fnBody.extraSpanAt(argument.span);
+			var valueId:AstExprId = index < argsCount ? callBody.poolAt(argsStart + index) : AstExprId.NONE;
+			declareColumnar(callBody, fnBody.strings[argument.name], argSpan.start, Local,
+				fnBody.typeAt(argument.type), valueId, null);
+			declaredInlineArgument();
+		}
+		for (i in 0...called.stmtsCount)
+			columnarStatement(fnBody, fnBody.poolAt(called.stmtsStart + i));
 		calls.hidden.resize(calls.hidden.length - 2);
 		leaveScope(scope);
 		calls.expanding.pop();
@@ -304,32 +335,31 @@ class BindingWalker implements AstChildVisitor {
 					var lam = coldData != null
 						&& coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initId)] : null;
 					if (lam != null && lam.isInline == 2
-						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))) {
-						var decodedInit = body.decodeExpression(initId);
-						if (LocalInlineFunctions.expands(decodedInit)) {
-							switch decodedInit {
-								case Lambda(lamArgs, lamBody, _, _, _):
-									var declaration = declareColumnar(body, name, nameSpan.start, Local, declaredType,
-										initId, nameSpan);
-									if (inlining == null)
-										inlining = new InlineCalls();
-									inlining.functions.set(declaration, {
-										arguments: lamArgs,
-										body: lamBody,
-										height: bindingNames.length,
-										lambdaDepth: lambdaDepth
-									});
-									// Resolve references in the body at declaration too so uncalled inline functions can be type-checked.
-									var inlineScope = enterScope();
-									for (argument in lamArgs)
-										declare(argument.name, argument.span, Local, argument.type, null,
-											argument.span);
-									statements(lamBody);
-									leaveScope(inlineScope);
-									handled = true;
-								default:
-							}
+						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))
+						&& LocalInlineFunctions.expandsBody(body, initId)) {
+						var declaration = declareColumnar(body, name, nameSpan.start, Local, declaredType, initId,
+							nameSpan);
+						var lamStart = body.exprArg1At(initId), lamCount = body.exprAuxAt(initId);
+						if (inlining == null)
+							inlining = new InlineCalls();
+						inlining.columnarFunctions.set(declaration, {
+							body: body,
+							arguments: lam.arguments,
+							stmtsStart: lamStart,
+							stmtsCount: lamCount,
+							height: bindingNames.length,
+							lambdaDepth: lambdaDepth
+						});
+						// Resolve references in the body at declaration too so uncalled inline functions can be type-checked.
+						var inlineScope = enterScope();
+						for (argument in lam.arguments) {
+							var argSpan = body.extraSpanAt(argument.span);
+							declareColumnar(body, body.strings[argument.name], argSpan.start, Local,
+								body.typeAt(argument.type), AstExprId.NONE, argSpan);
 						}
+						columnarStatements(body, lamStart, lamCount);
+						leaveScope(inlineScope);
+						handled = true;
 					} else if (lam != null && lam.isNamed == 2) {
 						declareColumnar(body, name, nameSpan.start, Local, declaredType, initId, nameSpan);
 						columnarExpression(body, initId);
@@ -501,12 +531,8 @@ class BindingWalker implements AstChildVisitor {
 				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
 				for (i in 0...count)
 					columnarExpression(body, body.poolAt(start + i));
-				if (called != NONE && inlining != null && inlining.functions.exists(called)) {
-					var decodedArgs:Array<AstExpression> = [];
-					for (i in 0...count)
-						decodedArgs.push(body.decodeExpression(body.poolAt(start + i)));
-					inlineCall(called, decodedArgs);
-				}
+				if (called != NONE && inlining != null && inlining.columnarFunctions.exists(called))
+					inlineCallColumnar(called, body, start, count);
 			case KMethodCall:
 				columnarReceiver(body, body.exprArg0At(id), body.strings[body.exprArg1At(id)]);
 				var meta = body.exprAuxAt(id);
@@ -1013,6 +1039,24 @@ private class InlineCalls {
 		height:Int,
 		lambdaDepth:Int
 	}> = [];
+
+	/** Columnar equivalent of `functions`, used when walking an `AstBody` directly. */
+	public final columnarFunctions:Map<Int, {
+		body:AstBody,
+		arguments:Array<AstBodyArgument>,
+		stmtsStart:Int,
+		stmtsCount:Int,
+		height:Int,
+		lambdaDepth:Int
+	}> = [];
+
+	public function lambdaDepthOf(declaration:Int):Int {
+		var fn = functions.get(declaration);
+		if (fn != null)
+			return fn.lambdaDepth;
+		var col = columnarFunctions.get(declaration);
+		return col != null ? col.lambdaDepth : -1;
+	}
 
 	/** The declarations of the functions whose bodies are being walked at a call, innermost last. */
 	public final expanding:Array<Int> = [];

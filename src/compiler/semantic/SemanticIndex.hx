@@ -8,9 +8,13 @@ import compiler.syntax.TokenTable;
 import compiler.syntax.Token.TokenKind;
 import compiler.types.DeclarationIndex;
 import compiler.types.DeclarationIndex.DeclarationKind;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyCapture;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.Type.CompilerType;
 import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.syntax.Ast.AstType;
@@ -322,12 +326,13 @@ class SemanticIndex {
 		if (fn.owner != null)
 			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
 		var functionId = indexTypedSignature(fn, resolve);
-		var fnStatements = compiler.types.TypedAst.TypedAstTools.statementsOf(fn);
-		declareLocals(fn, fnStatements);
-		indexCompletionLocals(fnStatements, fn.span, 0);
-		currentCaller = functionId;
-		indexStatements(fn, fnStatements, resolve, resolveEnumCase);
-		currentCaller = null;
+		TypedAstTools.withBody(fn, body -> {
+			declareLocals(fn, body, body.rootStart, body.rootCount);
+			indexCompletionLocals(body, body.rootStart, body.rootCount, fn.span, 0);
+			currentCaller = functionId;
+			indexStatements(fn, body, body.rootStart, body.rootCount, resolve, resolveEnumCase);
+			currentCaller = null;
+		});
 		// The captures of lambdas indexed earlier that this function declares, or one it is written in.
 		var index = pendingCaptures.length;
 		while (index-- > 0) {
@@ -458,7 +463,15 @@ class SemanticIndex {
 			cellCaptures: [],
 			span: expression.span
 		};
-		indexExpression(synthetic, expression, resolve, resolveEnumCase);
+		var encoded = TypedBody.encode([TExpression(expression, expression.span)]);
+		try {
+			var rootExpr:TypedExprId = encoded.stmtArg0At(encoded.poolAt(encoded.rootStart));
+			indexExpression(synthetic, encoded, rootExpr, resolve, resolveEnumCase);
+		} catch (e) {
+			encoded.release();
+			throw e;
+		}
+		encoded.release();
 		currentCaller = null;
 	}
 
@@ -554,78 +567,129 @@ class SemanticIndex {
 			});
 	}
 
-	function indexCompletionLocals(statements:Array<TypedStatement>, scope:SourceSpan, depth:Int):Void {
-		for (statement in statements) {
+	function indexCompletionLocals(body:TypedBody, start:Int, count:Int, scope:SourceSpan, depth:Int):Void {
+		for (i in 0...count) {
 			checkpoint();
-			switch statement {
-				case TDeclare(local, type, span):
-					addCompletionLocal(local.text, type, span, scope, depth);
-				case TVar(local, value, span):
-					addCompletionLocal(local.text, value.type, span, scope, depth);
-				case TIf(_, yes, no, span):
-					indexCompletionLocals(yes, span, depth + 1);
-					indexCompletionLocals(no, span, depth + 1);
-				case TWhile(_, body, span), TDoWhile(body, _, span):
-					indexCompletionLocals(body, span, depth + 1);
-				case TForIn(keyLocal, valueLocal, iterable, body, span):
-					var keyType = switch iterable.type {
-						case TArray(element), TMap(element, _): element;
-						default: TDynamic;
-					};
-					if (keyLocal != null)
-						addCompletionLocal(keyLocal.text, keyType, span, span, depth + 1);
-					if (valueLocal != null) {
-						var valueType = switch iterable.type {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SDeclare:
+					addCompletionLocal(body.locals[body.stmtArg0At(id)].text, body.types[body.stmtArg1At(id)],
+						body.decodeStmtSpan(id), scope, depth);
+				case SVar:
+					addCompletionLocal(body.locals[body.stmtArg0At(id)].text,
+						body.types[body.exprTypeAt(body.stmtArg1At(id))], body.decodeStmtSpan(id), scope, depth);
+				case SIf:
+					var span = body.decodeStmtSpan(id);
+					var meta = body.stmtArg1At(id);
+					indexCompletionLocals(body, body.poolAt(meta), body.poolAt(meta + 1), span, depth + 1);
+					indexCompletionLocals(body, body.poolAt(meta + 2), body.poolAt(meta + 3), span, depth + 1);
+				case SWhile | SDoWhile:
+					indexCompletionLocals(body, body.stmtArg1At(id), body.stmtArg2At(id), body.decodeStmtSpan(id),
+						depth + 1);
+				case SForIn:
+					var span = body.decodeStmtSpan(id);
+					var iterableType = body.types[body.exprTypeAt(body.stmtArg0At(id))];
+					var meta = body.stmtArg1At(id);
+					var kId = body.poolAt(meta), vId = body.poolAt(meta + 1);
+					if (kId >= 0) {
+						var keyType = switch iterableType {
+							case TArray(element), TMap(element, _): element;
+							default: TDynamic;
+						};
+						addCompletionLocal(body.locals[kId].text, keyType, span, span, depth + 1);
+					}
+					if (vId >= 0) {
+						var valueType = switch iterableType {
 							case TMap(_, value): value;
 							default: TDynamic;
 						};
-						addCompletionLocal(valueLocal.text, valueType, span, span, depth + 1);
+						addCompletionLocal(body.locals[vId].text, valueType, span, span, depth + 1);
 					}
-					indexCompletionLocals(body, span, depth + 1);
-				case TTry(body, catches, span):
-					indexCompletionLocals(body, span, depth + 1);
-					for (caught in catches) {
-						addCompletionLocal(caught.local.text, caught.type, caught.span, caught.span, depth + 1);
-						indexCompletionLocals(caught.statements, caught.span, depth + 1);
-					}
-				case TDefer(body, span, _):
-					indexCompletionLocals(body, span, depth + 1);
-				case TSwitch(_, cases, fallback, _, span):
-					for (item in cases) {
-						// The patterns of a case bind the same names to the same locals: the first's are the case's.
-						var first = item.arms[0];
-						for (binding in first.bindings)
-							addCompletionLocal(binding.local.text, binding.type, first.span, first.span, depth + 1);
-						indexCompletionLocals(item.statements, first.span, depth + 1);
-					}
-					indexCompletionLocals(fallback, span, depth + 1);
+					indexCompletionLocals(body, body.poolAt(meta + 2), body.poolAt(meta + 3), span, depth + 1);
+				case STry:
+					var span = body.decodeStmtSpan(id);
+					indexCompletionLocals(body, body.stmtArg0At(id), body.stmtArg1At(id), span, depth + 1);
+					var meta = body.stmtArg2At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (j in 0...cCount) {
+							var caught = catchTable[cStart + j];
+							var caughtSpan = new SourceSpan(body.files[caught.spanFile], caught.spanStart,
+								caught.spanEnd);
+							addCompletionLocal(body.locals[caught.local].text, body.types[caught.type], caughtSpan,
+								caughtSpan, depth + 1);
+							indexCompletionLocals(body, caught.stmtsStart, caught.stmtsCount, caughtSpan, depth + 1);
+						}
+				case SDefer:
+					indexCompletionLocals(body, body.stmtArg0At(id), body.stmtArg1At(id), body.decodeStmtSpan(id),
+						depth + 1);
+				case SSwitch:
+					var span = body.decodeStmtSpan(id);
+					var meta = body.stmtArg1At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchCases;
+					var armTable = coldData == null ? null : coldData.switchArms;
+					if (caseTable != null && armTable != null)
+						for (j in 0...cCount) {
+							var item = caseTable[cStart + j];
+							// The patterns of a case bind the same names to the same locals: the first's are the case's.
+							var first = armTable[item.armsStart];
+							var firstSpan = new SourceSpan(body.files[first.spanFile], first.spanStart, first.spanEnd);
+							for (binding in first.bindings)
+								addCompletionLocal(binding.local.text, binding.type, firstSpan, firstSpan, depth + 1);
+							indexCompletionLocals(body, item.stmtsStart, item.stmtsCount, firstSpan, depth + 1);
+						}
+					indexCompletionLocals(body, body.poolAt(meta + 2), body.poolAt(meta + 3), span, depth + 1);
 				default:
 			}
 		}
 	}
 
-	function declareLocals(fn:TypedFunction, statements:Array<TypedStatement>):Void {
-		for (statement in statements)
-			switch statement {
-				case TDeclare(local, _, span), TVar(local, _, span):
-					declareLocal(fn, local.text, span);
-				case TIf(_, yes, no, _):
-					declareLocals(fn, yes);
-					declareLocals(fn, no);
-				case TWhile(_, body, _), TDoWhile(body, _, _), TForIn(_, _, _, body, _):
-					declareLocals(fn, body);
-				case TDefer(body, _, _):
-					declareLocals(fn, body);
-				case TTry(body, catches, _):
-					declareLocals(fn, body);
-					for (caught in catches)
-						declareLocals(fn, caught.statements);
-				case TSwitch(_, cases, fallback, _, _):
-					for (item in cases)
-						declareLocals(fn, item.statements);
-					declareLocals(fn, fallback);
+	function declareLocals(fn:TypedFunction, body:TypedBody, start:Int, count:Int):Void {
+		for (i in 0...count) {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SDeclare | SVar:
+					declareLocal(fn, body.locals[body.stmtArg0At(id)].text, body.decodeStmtSpan(id));
+				case SIf:
+					var meta = body.stmtArg1At(id);
+					declareLocals(fn, body, body.poolAt(meta), body.poolAt(meta + 1));
+					declareLocals(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				case SWhile | SDoWhile:
+					declareLocals(fn, body, body.stmtArg1At(id), body.stmtArg2At(id));
+				case SForIn:
+					var meta = body.stmtArg1At(id);
+					declareLocals(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				case SDefer:
+					declareLocals(fn, body, body.stmtArg0At(id), body.stmtArg1At(id));
+				case STry:
+					declareLocals(fn, body, body.stmtArg0At(id), body.stmtArg1At(id));
+					var meta = body.stmtArg2At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (j in 0...cCount) {
+							var caught = catchTable[cStart + j];
+							declareLocals(fn, body, caught.stmtsStart, caught.stmtsCount);
+						}
+				case SSwitch:
+					var meta = body.stmtArg1At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchCases;
+					if (caseTable != null)
+						for (j in 0...cCount) {
+							var item = caseTable[cStart + j];
+							declareLocals(fn, body, item.stmtsStart, item.stmtsCount);
+						}
+					declareLocals(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3));
 				default:
 			}
+		}
 	}
 
 	function declareLocal(fn:TypedFunction, identity:String, within:SourceSpan):Void {
@@ -646,186 +710,252 @@ class SemanticIndex {
 		bind(id, token.span);
 	}
 
-	function indexStatements(fn:TypedFunction, statements:Array<TypedStatement>, resolve:String->Null<SemanticSymbolId>,
+	function indexStatements(fn:TypedFunction, body:TypedBody, start:Int, count:Int,
+			resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
-		for (statement in statements)
-			switch statement {
-				case TVar(_, value, _), TReturn(value, _), TThrow(value, _), TExpression(value, _):
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TAssign(local, value, span):
-					bindLocalUse(fn, local.text, span);
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TCapturedAssign(name, value, span):
-					bindCapturedUse(fn, name, span);
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TIncrement(local, _, _, span):
-					bindLocalUse(fn, local.text, span);
-				case TCapturedIncrement(name, _, _, span):
-					bindCapturedUse(fn, name, span);
-				case TFieldAssign(object, name, value, span):
-					bindMember(resolve, object.type, name, span);
-					indexExpression(fn, object, resolve, resolveEnumCase);
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TIndexAssign(object, _, value, _), TMapAssign(object, _, value, _):
-					indexExpression(fn, object, resolve, resolveEnumCase);
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TStaticFieldAssign(owner, name, value, span):
-					bindNamed(resolve, owner + "." + name, span);
-					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TIf(condition, yes, no, _):
-					indexExpression(fn, condition, resolve, resolveEnumCase);
-					indexStatements(fn, yes, resolve, resolveEnumCase);
-					indexStatements(fn, no, resolve, resolveEnumCase);
-				case TWhile(condition, body, _):
-					indexExpression(fn, condition, resolve, resolveEnumCase);
-					indexStatements(fn, body, resolve, resolveEnumCase);
-				case TDoWhile(body, condition, _):
-					indexStatements(fn, body, resolve, resolveEnumCase);
-					indexExpression(fn, condition, resolve, resolveEnumCase);
-				case TForIn(_, _, iterable, body, _):
-					indexExpression(fn, iterable, resolve, resolveEnumCase);
-					indexStatements(fn, body, resolve, resolveEnumCase);
-				case TTry(body, catches, _):
-					indexStatements(fn, body, resolve, resolveEnumCase);
-					for (caught in catches)
-						indexStatements(fn, caught.statements, resolve, resolveEnumCase);
-				case TDefer(body, _, _):
-					indexStatements(fn, body, resolve, resolveEnumCase);
-				case TSwitch(value, cases, fallback, _, _):
-					indexExpression(fn, value, resolve, resolveEnumCase);
-					for (item in cases) {
-						for (arm in item.arms) {
-							indexExpression(fn, arm.value, resolve, resolveEnumCase);
-							bindEnumCase(resolveEnumCase, arm.enumName, arm.constructorIndex, arm.span);
+		for (i in 0...count) {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SVar:
+					indexExpression(fn, body, body.stmtArg1At(id), resolve, resolveEnumCase);
+				case SReturn | SThrow | SExpression:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+				case SAssign:
+					bindLocalUse(fn, body.locals[body.stmtArg0At(id)].text, body.decodeStmtSpan(id));
+					indexExpression(fn, body, body.stmtArg1At(id), resolve, resolveEnumCase);
+				case SCapturedAssign:
+					bindCapturedUse(fn, body.strings[body.stmtArg0At(id)], body.decodeStmtSpan(id));
+					indexExpression(fn, body, body.stmtArg1At(id), resolve, resolveEnumCase);
+				case SIncrement:
+					bindLocalUse(fn, body.locals[body.stmtArg0At(id)].text, body.decodeStmtSpan(id));
+				case SCapturedIncrement:
+					bindCapturedUse(fn, body.strings[body.stmtArg0At(id)], body.decodeStmtSpan(id));
+				case SFieldAssign:
+					var objId:TypedExprId = body.stmtArg0At(id);
+					bindMember(resolve, body.types[body.exprTypeAt(objId)], body.strings[body.stmtArg1At(id)],
+						body.decodeStmtSpan(id));
+					indexExpression(fn, body, objId, resolve, resolveEnumCase);
+					indexExpression(fn, body, body.stmtArg2At(id), resolve, resolveEnumCase);
+				case SIndexAssign | SMapAssign:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+					indexExpression(fn, body, body.stmtArg2At(id), resolve, resolveEnumCase);
+				case SStaticFieldAssign:
+					bindNamed(resolve, body.strings[body.stmtArg0At(id)] + "." + body.strings[body.stmtArg1At(id)],
+						body.decodeStmtSpan(id));
+					indexExpression(fn, body, body.stmtArg2At(id), resolve, resolveEnumCase);
+				case SIf:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+					var meta = body.stmtArg1At(id);
+					indexStatements(fn, body, body.poolAt(meta), body.poolAt(meta + 1), resolve, resolveEnumCase);
+					indexStatements(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3), resolve, resolveEnumCase);
+				case SWhile:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+					indexStatements(fn, body, body.stmtArg1At(id), body.stmtArg2At(id), resolve, resolveEnumCase);
+				case SDoWhile:
+					indexStatements(fn, body, body.stmtArg1At(id), body.stmtArg2At(id), resolve, resolveEnumCase);
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+				case SForIn:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+					var meta = body.stmtArg1At(id);
+					indexStatements(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3), resolve, resolveEnumCase);
+				case STry:
+					indexStatements(fn, body, body.stmtArg0At(id), body.stmtArg1At(id), resolve, resolveEnumCase);
+					var meta = body.stmtArg2At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (j in 0...cCount) {
+							var caught = catchTable[cStart + j];
+							indexStatements(fn, body, caught.stmtsStart, caught.stmtsCount, resolve, resolveEnumCase);
 						}
-						indexStatements(fn, item.statements, resolve, resolveEnumCase);
-					}
-					indexStatements(fn, fallback, resolve, resolveEnumCase);
+				case SDefer:
+					indexStatements(fn, body, body.stmtArg0At(id), body.stmtArg1At(id), resolve, resolveEnumCase);
+				case SSwitch:
+					indexExpression(fn, body, body.stmtArg0At(id), resolve, resolveEnumCase);
+					var meta = body.stmtArg1At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchCases;
+					var armTable = coldData == null ? null : coldData.switchArms;
+					if (caseTable != null)
+						for (j in 0...cCount) {
+							var item = caseTable[cStart + j];
+							if (armTable != null)
+								for (k in 0...item.armsCount) {
+									var arm = armTable[item.armsStart + k];
+									indexExpression(fn, body, arm.valueExpr, resolve, resolveEnumCase);
+									var enumName = arm.enumName < 0 ? null : body.strings[arm.enumName];
+									var armSpan = new SourceSpan(body.files[arm.spanFile], arm.spanStart, arm.spanEnd);
+									bindEnumCase(resolveEnumCase, enumName, arm.constructorIndex, armSpan);
+								}
+							indexStatements(fn, body, item.stmtsStart, item.stmtsCount, resolve, resolveEnumCase);
+						}
+					indexStatements(fn, body, body.poolAt(meta + 2), body.poolAt(meta + 3), resolve, resolveEnumCase);
 				default:
 			}
+		}
 	}
 
-	function indexExpression(fn:TypedFunction, expression:TypedExpression, resolve:String->Null<SemanticSymbolId>,
+	function indexExpression(fn:TypedFunction, body:TypedBody, id:TypedExprId,
+			resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
-		var semanticReference = expression.semanticReference;
-		if (semanticReference != null)
-			bindNamed(resolve, semanticReference, expression.span);
-		completionTypes.push({span: expression.span, type: expression.type});
-		switch expression.expression {
-			case TLocal(local):
-				var id = localId(fn, local.text);
-				var token = referenceToken(tokens, expression.span, sourceLocalName(local.text));
-				if (symbols.exists(id) && token != null)
-					bind(id, token.span);
-			case TCaptured(name):
-				bindCapturedUse(fn, name, expression.span);
-			case TLambda(lambda, _, captures):
-				for (capture in captures) {
-					var source:Null<CaptureSource> = switch capture.source {
-						case CaptureLocal(local), CaptureCellLocal(local, _): {
-							from: fn.name,
-							local: local.text,
-							capture: null
+		var span = body.decodeExprSpan(id);
+		var extraIdx = body.exprExtraAt(id);
+		if (extraIdx >= 0) {
+			var coldData = body.cold;
+			if (coldData != null && coldData.extras != null) {
+				var semRef = coldData.extras[extraIdx].semanticReference;
+				if (semRef >= 0)
+					bindNamed(resolve, body.strings[semRef], span);
+			}
+		}
+		completionTypes.push({span: span, type: body.types[body.exprTypeAt(id)]});
+		switch body.exprKindAt(id) {
+			case KLocal:
+				var local = body.locals[body.exprArg0At(id)];
+				var sym = localId(fn, local.text);
+				var token = referenceToken(tokens, span, sourceLocalName(local.text));
+				if (symbols.exists(sym) && token != null)
+					bind(sym, token.span);
+			case KCaptured:
+				bindCapturedUse(fn, body.strings[body.exprArg0At(id)], span);
+			case KLambda:
+				var lambda = body.strings[body.exprArg0At(id)];
+				var meta = body.exprAuxAt(id);
+				var coldData = body.cold;
+				var capTable = coldData == null ? null : coldData.captures;
+				if (meta >= 0 && capTable != null) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					for (i in 0...cCount) {
+						var capture = capTable[cStart + i];
+						var source:Null<CaptureSource> = switch capture.sourceKind {
+							case TypedBodyCapture.SRC_LOCAL | TypedBodyCapture.SRC_CELL_LOCAL: {
+								from: fn.name,
+								local: body.locals[capture.sourceArg0].text,
+								capture: null
+							};
+							case TypedBodyCapture.SRC_ENV_FIELD | TypedBodyCapture.SRC_CELL_ENV_FIELD:
+								{from: fn.name, local: null, capture: body.strings[capture.sourceArg0]};
+							default: null;
 						};
-						case CaptureEnvironmentField(field), CaptureCellEnvironmentField(field, _):
-							{from: fn.name, local: null, capture: field};
-						case CaptureReceiver, CaptureExpression(_): null;
+						if (source != null)
+							captureSources.set(captureKey(lambda, body.strings[capture.field]), source);
 					}
-					if (source != null)
-						captureSources.set(captureKey(lambda, capture.field), source);
 				}
-			case TEnumDynamicBox(value, _), TEnumDynamicView(value, _), TCopy(value, _), TNullableWrap(value),
-				TIntToFloat(value), TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TNegate(value),
-				TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value), TAbiCast(value),
-				TToInterface(value, _), TParameterConversion(value, _), TArrayLength(value),
-				TStringLength(value):
-				indexExpression(fn, value, resolve, resolveEnumCase);
-			case TAdd(left, right), TSub(left, right), TMul(left, right), TDiv(left, right), TMod(left, right),
-				TBitAnd(left, right), TBitXor(left, right),
-				TBitOr(left, right), TShiftLeft(left, right), TShiftRight(left, right),
-				TUnsignedShiftRight(left, right), TLess(left, right),
-				TLessEqual(left, right), TEqual(left, right), TAnd(left, right), TOr(left, right), TIndex(left, right),
-				TMapGet(left, right),
-				TStringIndexOf(left, right), TStringCharAt(left, right), TStringCharCodeAt(left, right),
-				TArrayPush(left, right), TArrayUnshift(left, right):
-				indexExpression(fn, left, resolve, resolveEnumCase);
-				indexExpression(fn, right, resolve, resolveEnumCase);
-			case TConditional(condition, yes, no):
-				indexExpression(fn, condition, resolve, resolveEnumCase);
-				indexExpression(fn, yes, resolve, resolveEnumCase);
-				indexExpression(fn, no, resolve, resolveEnumCase);
-			case TBlockExpression(statements, result):
-				indexStatements(fn, statements, resolve, resolveEnumCase);
-				indexExpression(fn, result, resolve, resolveEnumCase);
-			case TField(object, name):
-				bindMember(resolve, object.type, name, expression.span);
-				indexExpression(fn, object, resolve, resolveEnumCase);
-			case TPostfixField(object, name, _):
-				bindMember(resolve, object.type, name, expression.span);
-				indexExpression(fn, object, resolve, resolveEnumCase);
-			case TMethodCall(object, method, arguments):
-				addCall(bindNamed(resolve, method, expression.span), expression.span, method);
-				indexExpression(fn, object, resolve, resolveEnumCase);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TCollectionCall(object, _, arguments):
-				indexExpression(fn, object, resolve, resolveEnumCase);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TCall(name, arguments), TCNativeCall(name, arguments):
-				addCall(bindNamed(resolve, specializationOrigin(name), expression.span), expression.span, name);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TFunctionRef(name):
-				bindNamed(resolve, name, expression.span);
-			case TMethodRef(object, name):
-				bindNamed(resolve, name, expression.span);
-				indexExpression(fn, object, resolve, resolveEnumCase);
-			case TClassRef(name):
-				bindNamed(resolve, name, expression.span);
-			case TTypeTest(value, target, _):
-				indexExpression(fn, value, resolve, resolveEnumCase);
-				switch target {
-					case TInstance(_, declaration, _): bindNamed(resolve, declaration.name, expression.span);
+			case KEnumDynamicBox | KEnumDynamicView | KCopy | KNullableWrap | KIntToFloat | KIntToInt64 | KFloatToInt
+				| KToDynamic | KNegate | KNot | KThrowExpression | KNoReturn | KCast | KAbiCast | KToInterface
+				| KParameterConversion | KArrayLength | KStringLength | KEnumIndex | KEnumField:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KEqual | KAnd | KOr | KIndex | KMapGet | KStringIndexOf
+				| KStringCharAt | KStringCharCodeAt | KArrayPush | KArrayUnshift:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				indexExpression(fn, body, body.exprArg1At(id), resolve, resolveEnumCase);
+			case KConditional:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				indexExpression(fn, body, body.exprArg1At(id), resolve, resolveEnumCase);
+				indexExpression(fn, body, body.exprAuxAt(id), resolve, resolveEnumCase);
+			case KBlockExpression:
+				indexStatements(fn, body, body.exprArg0At(id), body.exprArg1At(id), resolve, resolveEnumCase);
+				indexExpression(fn, body, body.exprAuxAt(id), resolve, resolveEnumCase);
+			case KField | KPostfixField:
+				var objId:TypedExprId = body.exprArg0At(id);
+				bindMember(resolve, body.types[body.exprTypeAt(objId)], body.strings[body.exprArg1At(id)], span);
+				indexExpression(fn, body, objId, resolve, resolveEnumCase);
+			case KMethodCall:
+				var method = body.strings[body.exprArg1At(id)];
+				addCall(bindNamed(resolve, method, span), span, method);
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
+				}
+			case KCollectionCall:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
+				}
+			case KCall | KCNativeCall:
+				var name = body.strings[body.exprArg0At(id)];
+				addCall(bindNamed(resolve, specializationOrigin(name), span), span, name);
+				var aStart = body.exprArg1At(id), aCount = body.exprAuxAt(id);
+				for (i in 0...aCount)
+					indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
+			case KFunctionRef | KClassRef:
+				bindNamed(resolve, body.strings[body.exprArg0At(id)], span);
+			case KMethodRef:
+				bindNamed(resolve, body.strings[body.exprArg1At(id)], span);
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+			case KTypeTest:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				switch body.types[body.exprArg1At(id)] {
+					case TInstance(_, declaration, _): bindNamed(resolve, declaration.name, span);
 					default:
 				}
-			case TStaticField(owner, name):
-				bindNamed(resolve, owner + "." + name, expression.span);
-			case TPostfixStaticField(owner, name, _):
-				bindNamed(resolve, owner + "." + name, expression.span);
-			case TNew(name, arguments, _):
-				addCall(bindNamed(resolve, name, expression.span), expression.span, name);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TEnumLiteral(name, index):
-				bindEnumCase(resolveEnumCase, name, index, expression.span);
-			case TEnumConstruct(name, index, arguments):
-				bindEnumCase(resolveEnumCase, name, index, expression.span);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TEnumIndex(value), TEnumField(value, _, _):
-				indexExpression(fn, value, resolve, resolveEnumCase);
-			case TSwitchExpression(value, cases, fallback):
-				indexExpression(fn, value, resolve, resolveEnumCase);
-				for (item in cases) {
-					for (arm in item.arms) {
-						bindEnumCase(resolveEnumCase, arm.enumName, arm.constructorIndex, arm.value.span);
-						indexExpression(fn, arm.value, resolve, resolveEnumCase);
-					}
-					var guard = item.arms[0].guard;
-					if (guard != null)
-						indexExpression(fn, guard, resolve, resolveEnumCase);
-					indexExpression(fn, item.result, resolve, resolveEnumCase);
+			case KStaticField | KPostfixStaticField:
+				bindNamed(resolve, body.strings[body.exprArg0At(id)] + "." + body.strings[body.exprArg1At(id)], span);
+			case KNew:
+				var name = body.strings[body.exprArg0At(id)];
+				addCall(bindNamed(resolve, name, span), span, name);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
 				}
-				if (fallback != null)
-					indexExpression(fn, fallback, resolve, resolveEnumCase);
-			case TClosureCall(callee, arguments):
-				indexExpression(fn, callee, resolve, resolveEnumCase);
-				for (argument in arguments)
-					indexExpression(fn, argument, resolve, resolveEnumCase);
-			case TArrayLiteral(values), TTuple(values):
-				for (value in values)
-					indexExpression(fn, value, resolve, resolveEnumCase);
+			case KEnumLiteral:
+				bindEnumCase(resolveEnumCase, body.strings[body.exprArg0At(id)], body.exprArg1At(id), span);
+			case KEnumConstruct:
+				bindEnumCase(resolveEnumCase, body.strings[body.exprArg0At(id)], body.exprArg1At(id), span);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
+				}
+			case KSwitchExpression:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				var meta = body.exprAuxAt(id);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchExprCases;
+				var armTable = coldData == null ? null : coldData.switchArms;
+				if (meta >= 0 && caseTable != null) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					for (i in 0...cCount) {
+						var item = caseTable[cStart + i];
+						if (armTable != null) {
+							for (j in 0...item.armsCount) {
+								var arm = armTable[item.armsStart + j];
+								var enumName = arm.enumName < 0 ? null : body.strings[arm.enumName];
+								bindEnumCase(resolveEnumCase, enumName, arm.constructorIndex,
+									body.decodeExprSpan(arm.valueExpr));
+								indexExpression(fn, body, arm.valueExpr, resolve, resolveEnumCase);
+							}
+							var guard = armTable[item.armsStart].guardExpr;
+							if (guard != TypedExprId.NONE)
+								indexExpression(fn, body, guard, resolve, resolveEnumCase);
+						}
+						indexExpression(fn, body, item.resultExpr, resolve, resolveEnumCase);
+					}
+				}
+				var fallback = body.exprArg1At(id);
+				if (fallback != TypedExprId.NONE)
+					indexExpression(fn, body, fallback, resolve, resolveEnumCase);
+			case KClosureCall:
+				indexExpression(fn, body, body.exprArg0At(id), resolve, resolveEnumCase);
+				var aStart = body.exprArg1At(id), aCount = body.exprAuxAt(id);
+				for (i in 0...aCount)
+					indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
+			case KArrayLiteral | KTuple:
+				var aStart = body.exprArg0At(id), aCount = body.exprArg1At(id);
+				for (i in 0...aCount)
+					indexExpression(fn, body, body.poolAt(aStart + i), resolve, resolveEnumCase);
 			default:
 		}
 	}

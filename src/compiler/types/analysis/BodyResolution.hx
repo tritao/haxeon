@@ -124,6 +124,7 @@ class BodyResolution {
 	static final DUMMY_EMPTY_EXPRS:Array<AstExpression> = [];
 	static final DUMMY_ARRAY_LITERAL:AstExpression = AstExpression.ArrayLiteral(DUMMY_EMPTY_EXPRS, DUMMY_SPAN);
 	static final DUMMY_OBJECT_LITERAL:AstExpression = AstExpression.ObjectLiteral([], DUMMY_SPAN);
+	static final DUMMY_OTHER_EXPR:AstExpression = AstExpression.EmptyExpression(DUMMY_SPAN);
 
 	/** Whether the body, lambdas included, declares a scoped binding (`scoped var`), which `ScopedEscapeChecker` checks. */
 	public var declaresScoped(default, null) = false;
@@ -147,6 +148,9 @@ class BodyResolution {
 
 	/** The position of the lambda each local function is, by the declaration of its name. */
 	var localFunctions:Null<Map<Int, Int>> = null;
+
+	/** Declarations of columnar inline call arguments, lazily materialized by `treeInitializerAt`. */
+	var inlineArguments:Null<Map<Int, Bool>> = null;
 
 	static inline final KIND_MASK = 7;
 
@@ -215,10 +219,19 @@ class BodyResolution {
 		}
 	}
 
-	/** An initializer recorded as syntax rather than an expression ID. */
-	public function treeInitializerAt(declaration:Int):Null<AstExpression>
-		return declarationInitializers == null || declaration >= declarationInitializers.length
-			? null : declarationInitializers[declaration];
+	/** An initializer recorded as syntax rather than an expression ID (or a columnar inline call argument). */
+	public function treeInitializerAt(declaration:Int):Null<AstExpression> {
+		if (declarationInitializers != null && declaration < declarationInitializers.length)
+			return declarationInitializers[declaration];
+		if (inlineArguments != null && inlineArguments.exists(declaration)
+			&& columnarBody != null && declarationInitializerIds != null
+			&& declaration < declarationInitializerIds.length) {
+			var initId = declarationInitializerIds[declaration];
+			if (initId != AstExprId.NONE)
+				return columnarBody.decodeExpression(initId);
+		}
+		return null;
+	}
 
 	/**
 	 * Lightweight initializer shape for `StorageRequirements` (`mayHoldValue` / `mayBeKeyPath`), avoiding tree decoding
@@ -240,6 +253,16 @@ class BodyResolution {
 			default: null;
 		};
 	}
+
+	/** Lightweight target shape for `PathSet` (`StorageRequirements.pathReceiver`), avoiding `decodeExpression`. */
+	public static function pathTargetShape(body:AstBody, exprId:AstExprId):AstExpression
+		return switch body.exprKindAt(exprId) {
+			case KVariable: AstExpression.Variable(body.strings[body.exprArg0At(exprId)], DUMMY_SPAN);
+			case KNew: AstExpression.New(body.strings[body.exprArg0At(exprId)], DUMMY_EMPTY_EXPRS, DUMMY_SPAN);
+			case KArrayLiteral | KLambda | KObjectInitializer: DUMMY_ARRAY_LITERAL;
+			case KObjectLiteral: DUMMY_OBJECT_LITERAL;
+			default: DUMMY_OTHER_EXPR;
+		};
 
 	/** The resolution of a function with `arguments` and `body`. */
 	public static function of(arguments:Array<AstArgument>, body:Array<AstStatement>,
@@ -395,6 +418,14 @@ class BodyResolution {
 		if (functions == null)
 			localFunctions = functions = [];
 		functions.set(declaration, lambdaPosition);
+	}
+
+	/** Records that `declaration` is an inline call argument whose initializer lives in `declarationInitializerIds`. */
+	public function recordInlineArgument(declaration:Int):Void {
+		var args = inlineArguments;
+		if (args == null)
+			inlineArguments = args = [];
+		args.set(declaration, true);
 	}
 
 	/** Called while recording (`of`). */
@@ -627,6 +658,9 @@ private class BodyResolver extends BindingWalker {
 		declarationTryDepths.push(tryDepth);
 	}
 
+	override function declaredInlineArgument():Void
+		bindings.recordInlineArgument(bindings.declarationIdentities.length - 1);
+
 	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
 		switch body.stmtKindAt(id) {
 			case SWhile | SDoWhile | SForIn:
@@ -746,7 +780,7 @@ private class BodyResolver extends BindingWalker {
 		if (resolve(root) == BindingWalker.NONE)
 			return;
 		add(PathSet, root, span);
-		bindings.recordPathTarget(body.decodeExpression(targetId), targetIdResolved);
+		bindings.recordPathTarget(BodyResolution.pathTargetShape(body, targetId), targetIdResolved);
 	}
 
 	function pathSetTargetExprColumnar(body:AstBody, target:AstExpression, keyId:AstExprId, span:SourceSpan):Void {
