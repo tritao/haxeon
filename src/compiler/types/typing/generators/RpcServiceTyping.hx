@@ -15,7 +15,7 @@ import compiler.syntax.AstExprList;
 import compiler.syntax.RpcServiceDeclaration;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
@@ -26,9 +26,9 @@ import compiler.types.typing.TypingSession;
 @:access(compiler.types.typing.BodyTyper)
 @:nullSafety(Strict)
 class RpcServiceTyping {
-	public static function typeCall(session:TypingSession, body:BodyTyping, receiver:TypedExpression, methodKey:String,
+	public static function typeCallId(session:TypingSession, body:BodyTyping, receiverId:TypedExprId, methodKey:String,
 			operation:String, serviceType:Null<CompilerType>, arguments:AstExprList, span:SourceSpan,
-			scope:Scope):TypedExpression {
+			scope:Scope):TypedExprId {
 		var serving = operation == "serve";
 		if (serviceType == null)
 			throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
@@ -66,10 +66,12 @@ class RpcServiceTyping {
 			id;
 		}];
 
-		var connection = session.temporary("$rpc:connection"),
+		var b = body.activeBuilder,
+			receiverType = b.exprTypeAt(receiverId),
+			connection = session.temporary("$rpc:connection"),
 			inner = new Scope(scope),
-			binding = inner.define(connection.name, receiver.type, span, true, null, false, null, connection);
-		body.bindCell(binding, receiver.type);
+			binding = inner.define(connection.name, receiverType, span, true, null, false, null, connection);
+		body.bindCell(binding, receiverType);
 		var connectionValue = TemporaryVariable(connection, span),
 			argument = session.temporary(serving ? "$rpc:implementation" : "$rpc:timeout"),
 			argumentValue = TemporaryVariable(argument, span),
@@ -120,11 +122,13 @@ class RpcServiceTyping {
 		var result = serving ? AnnotatedExpression(PrivateAccess,
 			MethodCall(connectionValue, "installRoutes", [ArrayLiteral(routes, span)], span), span)
 			: ObjectLiteral(fields, span),
-			typed = body.typeExpression(BlockExpression(bindings, result, span), inner);
+			typedId = body.typeExpressionId(BlockExpression(bindings, result, span), inner);
 		session.invalidateUnknownCall(scope);
-		return new TypedExpression(TBlockExpression([TVar(binding.local, receiver, span)], typed), typed.type, span,
-			false,
-			null, null, methodKey);
+		var stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(binding.local, receiverId, span));
+		var blockId = b.emitBlockSince(stmtMark, typedId, b.exprTypeAt(typedId), span);
+		b.attachExprExtra(blockId, TypedExprId.NONE, null, methodKey);
+		return blockId;
 	}
 
 	static function futurePayload(session:TypingSession, result:AstType):Null<AstType> {

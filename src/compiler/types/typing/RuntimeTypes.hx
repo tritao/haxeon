@@ -11,7 +11,8 @@ import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * Which type names have a runtime type (docs/design/TYPE_VALUES.md): a value held as `Dynamic` can be tested against them
@@ -80,19 +81,20 @@ class RuntimeTypes {
 	 * The value the typedef `name` is, written where a value goes: the runtime type it stands for, as that type's own name is.
 	 * A sized number is not a value yet; every other type fails as a type test's does.
 	 */
-	public static function aliasValue(session:TypingSession, name:String, span:SourceSpan):TypedExpression
+	public static function aliasValueId(session:TypingSession, b:TypedBodyBuilder, name:String,
+			span:SourceSpan):TypedExprId
 		return switch of(session, name, span) {
-			case TInstance(NominalKind.Class, declaration, _): TypeValues.classReference(declaration.name, span);
-			case TInstance(NominalKind.Interface, declaration, _): TypeValues.interfaceReference(declaration.name,
+			case TInstance(NominalKind.Class, declaration, _): TypeValues.classReferenceId(b, declaration.name, span);
+			case TInstance(NominalKind.Interface, declaration, _): TypeValues.interfaceReferenceId(b, declaration.name,
 				span);
-			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReference(declaration.name, span);
-			case TString: TypeValues.stringReference(span);
-			case TInt: coreValue("Int", span);
-			case TFloat: coreValue("Float", span);
-			case TBool: coreValue("Bool", span);
-			case TArray(_): coreValue("Array", span);
-			case TInt64: coreValue(StdlibNames.INT64, span);
-			case TBytes: coreValue(StdlibNames.BYTES, span);
+			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReferenceId(b, declaration.name, span);
+			case TString: TypeValues.stringReferenceId(b, span);
+			case TInt: coreValueId(b, "Int", span);
+			case TFloat: coreValueId(b, "Float", span);
+			case TBool: coreValueId(b, "Bool", span);
+			case TArray(_): coreValueId(b, "Array", span);
+			case TInt64: coreValueId(b, StdlibNames.INT64, span);
+			case TBytes: coreValueId(b, StdlibNames.BYTES, span);
 			case TNativeScalar(_): throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
 				'"$name" stands for a number type, which is not a value yet', span));
 			default: throw new InternalError('"$name" names a runtime type that is no value');
@@ -111,11 +113,11 @@ class RuntimeTypes {
 		};
 
 	/** The core type `name` (`coreType`) written where a value goes: a `TypeValue` of it, named as `of` reads the name. */
-	public static function coreValue(name:String, span:SourceSpan):TypedExpression {
+	public static function coreValueId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId {
 		var type = coreType(name);
 		if (type == null)
 			throw new InternalError('"$name" is no core type');
-		return TypeValues.reference(Parser.widthAlias(name) ?? name, TypeValues.typeValueType(type), span);
+		return TypeValues.referenceId(b, Parser.widthAlias(name) ?? name, TypeValues.typeValueType(type), span);
 	}
 
 	static final CHECK_SPAN = SourceSpan.generated("runtime-type-check");

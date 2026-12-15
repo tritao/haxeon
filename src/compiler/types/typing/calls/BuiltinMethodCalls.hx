@@ -644,15 +644,14 @@ class BuiltinMethodCalls {
 				fixed = false;
 				break;
 			}
-		// Generic argument inference types its arguments as trees, the receiver leading them.
 		var callName = '$kind.$name',
-			prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span,
-				[b.decodeExpr(receiverId)], preset, fixed, callName),
-			expected = genericInstantiation.instantiateExpanded(callName, method, prepared.arguments, span, scope,
+			prepared = calls.callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, [receiverId],
+				preset, fixed, callName),
+			expected = genericInstantiation.instantiateExpandedId(callName, method, prepared.argumentIds, span, scope,
 				prepared.substitutions);
 		var typed = [
-			for (index in 1...prepared.arguments.length)
-				bodyTyper.coerceArgumentId(b.encodeExpr(prepared.arguments[index]), expected[index], callName, index)
+			for (index in 1...prepared.argumentIds.length)
+				bodyTyper.coerceArgumentId(prepared.argumentIds[index], expected[index], callName, index)
 		];
 		// The declaration includes the receiver. The written arguments start at parameter one.
 		for (index in 0...typed.length)
@@ -727,15 +726,15 @@ class BuiltinMethodCalls {
 	 * the name, as a member does in Haxe. Ported code written for an extension of the name (`using Lambda` and an array's
 	 * `fold`, whose arguments differ) then fails to type, and the error names the extension it can call instead.
 	 */
-	public function typeBuiltinMethod(library:String, kind:String, receiver:TypedExpression, name:String,
-			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+	public function typeBuiltinMethodId(library:String, kind:String, receiverId:TypedExprId, name:String,
+			arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExprId {
 		if (!BuiltinMethods.provides(library, name))
-			return null;
-		var extension = calls.staticExtensions.find(receiver.type, name, span);
+			return TypedExprId.NONE;
+		var extension = calls.staticExtensions.find(bodyTyper.activeBuilder.exprTypeAt(receiverId), name, span);
 		if (extension == null)
-			return typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+			return typeLibraryMethodId(library, kind, receiverId, name, arguments, span, scope);
 		try {
-			return typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+			return typeLibraryMethodId(library, kind, receiverId, name, arguments, span, scope);
 		} catch (error:CompileError) {
 			error.diagnostic.notes.push('$kind\'s own $name comes before the static extension ${extension.key}; '
 				+ 'to call the extension, write ${extension.key}(value, ...)');
@@ -743,26 +742,13 @@ class BuiltinMethodCalls {
 		}
 	}
 
-	/**
-	 * `typeBuiltinMethod` of a columnar receiver; `TypedExprId.NONE` when the module does not give `name`. The method is a
-	 * generic function's specialization (`GenericInstantiation.specialize`), which types trees.
-	 */
-	public function typeBuiltinMethodId(library:String, kind:String, receiverId:TypedExprId, name:String,
+	/** `receiverId.name(arguments)` as `library.name(receiverId, arguments)` when the stdlib module `library` declares it. */
+	function typeLibraryMethodId(library:String, kind:String, receiverId:TypedExprId, name:String,
 			arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExprId {
-		if (!BuiltinMethods.provides(library, name))
-			return TypedExprId.NONE;
-		var b = bodyTyper.activeBuilder,
-			typed = typeBuiltinMethod(library, kind, b.decodeExpr(receiverId), name, arguments, span, scope);
-		return typed == null ? TypedExprId.NONE : b.encodeExpr(typed);
-	}
-
-	/** `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` declares it. */
-	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
-			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		var methodKey = library + "." + name,
 			method = session.signatureOf(methodKey);
 		if (method == null)
-			return null;
+			return TypedExprId.NONE;
 		if (arguments.length + 1 > method.arguments.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'$kind.$name expects ${method.arguments.length - 1} arguments, got ${arguments.length}',
@@ -771,9 +757,9 @@ class BuiltinMethodCalls {
 		var preset:Map<String, CompilerType> = [];
 		var written = calls.callArguments.bindReceiverCallTypeArguments(method,
 			BodyTyper.functionTypeParameters(method), preset, span);
-		var prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span, [receiver], preset,
-			written);
-		return genericInstantiation.specialize(methodKey, method, prepared.arguments, span, scope, library, true,
+		var prepared = calls.callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, [receiverId],
+			preset, written);
+		return genericInstantiation.specializeId(methodKey, method, prepared.argumentIds, span, scope, library, true,
 			prepared.substitutions);
 	}
 
@@ -784,60 +770,8 @@ class BuiltinMethodCalls {
 	}
 
 	/**
-	 * The map a loop or comprehension over `iterable` walks in place (ADR 0029), with what it binds, or null. A loop over
-	 * a map binds each value, or each key and value when it names both; one over `map.keys()` binds the keys, and one over
-	 * `map.values()` or `map.iterator()` the values.
+	 * The map a loop or comprehension over `iterableId` walks in place (ADR 0029), with what it binds, or null.
 	 */
-	public static function mapLoopSource(iterable:TypedExpression, valueName:Null<String>):Null<MapLoopSource> {
-		switch iterable.type {
-			case TMap(_, _): return {map: iterable, bindsKey: valueName != null, bindsValue: true};
-			default:
-		}
-		if (valueName != null)
-			return null;
-		var projection = switch iterable.expression {
-			case TCall("__iterator_new", [source]): switch source.expression {
-					case TToDynamic(inner): inner;
-					default: source;
-				}
-			default: null;
-		};
-		return projection == null ? null : switch projection.expression {
-			case TCollectionCall(map, operation = "keys" | "values", []) if (map.type.match(TMap(_, _))): {
-				map: map,
-				bindsKey: operation == "keys",
-				bindsValue: operation == "values"
-			};
-			default: null;
-		};
-	}
-
-	/**
-	 * What a loop over `iterable` reads. An iteration parameter that a specialized body holds as a map is read as a copy of
-	 * the values, which the `iterator()` an unspecialized body calls gives: only a loop over a map itself walks it.
-	 */
-	public static function iterationParameterSource(iterable:TypedExpression, scope:Scope):TypedExpression {
-		var value = switch iterable.type {
-			case TMap(_, value): value;
-			default: return iterable;
-		};
-		var binding = switch iterable.expression {
-			case TLocal(local): scope.localBinding(local);
-			default: null;
-		};
-		return binding != null && binding.iterationParameter ? new TypedExpression(TCollectionCall(iterable,
-			"valueArray", []), CompilerTypes.array(value), iterable.span) : iterable;
-	}
-
-	public static function mapKeyIteratorSource(value:TypedExpression):Null<TypedExpression>
-		return switch value.expression {
-			case TCollectionCall(map, "keys", []): map;
-			case TCall("__iterator_new", [source]), TToDynamic(source), TCast(source),
-				TAbiCast(source): mapKeyIteratorSource(source);
-			default: null;
-		};
-
-	/** Columnar version of `mapLoopSource`. */
 	public static function mapLoopSourceId(b:TypedBodyBuilder, iterableId:TypedExprId,
 			valueName:Null<String>):Null<{
 				mapId:TypedExprId,

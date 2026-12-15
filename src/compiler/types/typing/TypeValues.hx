@@ -19,17 +19,10 @@ import compiler.types.TypedBody.TypedExprId;
 @:nullSafety(Strict)
 class TypeValues {
 	/** The class `name` written as an expression. */
-	public static function classReference(name:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef(name), CompilerTypes.classValue(DeclarationId.of(name)), span);
+	public static function classReferenceId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId
+		return b.emitClassRef(name, CompilerTypes.classValue(DeclarationId.of(name)), span);
 
 	/** The interface `name` written as an expression: a `Class<T>`, as in Haxe; `EnumValue` is none (`RuntimeTypes`). */
-	public static function interfaceReference(name:String, span:SourceSpan):TypedExpression {
-		if (name == StdlibNames.ENUM_VALUE)
-			throw RuntimeTypes.enumValueError(span);
-		return new TypedExpression(TClassRef(name),
-			classType(CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(name))), span);
-	}
-
 	public static function interfaceReferenceId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId {
 		if (name == StdlibNames.ENUM_VALUE)
 			throw RuntimeTypes.enumValueError(span);
@@ -38,19 +31,16 @@ class TypeValues {
 	}
 
 	/** `String` written as an expression: `Class<String>`. */
-	public static function stringReference(span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef("String"), classType(TString), span);
+	public static function stringReferenceId(b:TypedBodyBuilder, span:SourceSpan):TypedExprId
+		return b.emitClassRef("String", classType(TString), span);
 
 	/** The enum `name` written as an expression: `Enum<Name>`. */
-	public static function enumReference(name:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef(name), CompilerTypes.enumValue(DeclarationId.of(name)), span);
-
 	public static function enumReferenceId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId
 		return b.emitClassRef(name, CompilerTypes.enumValue(DeclarationId.of(name)), span);
 
 	/** `name`'s runtime descriptor, named where a value goes, typed `type`. */
-	public static function reference(name:String, type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef(name), type, span);
+	public static function referenceId(b:TypedBodyBuilder, name:String, type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitClassRef(name, type, span);
 
 	/** `std.Class`, `std.Enum` or `std.TypeValue` when `type` is a type value, nullable or not; null otherwise. */
 	public static function descriptorKind(type:CompilerType):Null<String>
@@ -78,15 +68,9 @@ class TypeValues {
 		};
 
 	/**
-	 * The owner of `receiver`'s members: the class it names when it is a class named as a receiver (its statics'), else the
+	 * The owner of `receiverId`'s members: the class it names when it is a class named as a receiver (its statics'), else the
 	 * nominal type of its value.
 	 */
-	public static function memberOwner(receiver:TypedExpression):Null<String>
-		return switch receiver.expression {
-			case TClassRef(name): name;
-			default: compiler.types.NominalInheritance.name(receiver.type);
-		};
-
 	public static function memberOwnerId(builder:TypedBodyBuilder, receiverId:TypedExprId):Null<String>
 		return builder.exprKindAt(receiverId) == KClassRef
 			? builder.stringAt(builder.exprArg0At(receiverId))

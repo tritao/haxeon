@@ -15,6 +15,8 @@ import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
@@ -65,6 +67,21 @@ class LocalGenericFunction {
 		var span = family.span;
 		return TExpression(new TypedExpression(TArrayPush(family,
 			new TypedExpression(TToDynamic(closure), TDynamic, span)), TInt, span), span);
+	}
+
+	/** Select the closure after inference fixes its ABI, including types fixed by later statements. */
+	public function valueId(session:TypingSession, b:TypedBodyBuilder, familyId:TypedExprId,
+			substitutions:Map<String, CompilerType>, type:CompilerType):TypedExprId {
+		if (compileVariant == null)
+			return session.representation.boundaryCastId(b, calleeId(session, b, familyId, substitutions), type);
+		return b.encodeExpr(value(session, b.decodeExpr(familyId), substitutions, type));
+	}
+
+	function calleeId(session:TypingSession, b:TypedBodyBuilder, familyId:TypedExprId,
+			substitutions:Map<String, CompilerType>):TypedExprId {
+		var span = b.exprSpanAt(familyId);
+		return b.emitAbiCastId(b.emitIndexIds(familyId, b.emitIntLiteral(0, TInt, span), TDynamic, span), physical,
+			span);
 	}
 
 	/** Select the closure after inference fixes its ABI, including types fixed by later statements. */

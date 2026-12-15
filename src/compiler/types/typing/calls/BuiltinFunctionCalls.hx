@@ -442,8 +442,8 @@ class BuiltinFunctionCalls {
 				return bodyTyper.typeExpressionId(expanded, scope, expectedType);
 			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
 			var held = EnumCreation.held(name);
-			return held == null ? TypedExprId.NONE : b.encodeExpr(calls.typeIntrinsicCallAs(name, held, arguments, span,
-				scope, expectedType));
+			return held == null ? TypedExprId.NONE : calls.typeIntrinsicCallAsId(name, held, arguments, span, scope,
+				expectedType);
 		}
 		// The natives are ordinary calls; the code calling one asks for the enum or class creators it calls.
 		if (name == EnumCreation.CREATE_NATIVE)
@@ -454,7 +454,7 @@ class BuiltinFunctionCalls {
 			// A class held as a value is made by `runtime.ClassOf`'s own code, through the class's descriptor.
 			return TypeReflection.typeId(session, b, name, arguments, span,
 				expression -> bodyTyper.typeExpressionId(expression, scope, expectedType),
-				held -> b.encodeExpr(calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType)));
+				held -> calls.typeIntrinsicCallAsId(name, held, arguments, span, scope, expectedType));
 		if (EnumCalls.enumValueFunction(name) != null) {
 			if (arguments.length == 0)
 				fail(DiagnosticCode.CALL_FORM,

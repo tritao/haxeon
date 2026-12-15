@@ -113,24 +113,10 @@ class CallResolver {
 	}
 
 	/**
-	 * `receiver.name(arguments)`: a member of the receiver's type, else a static extension (`StaticExtensions`), tried only once
-	 * the type has no member `name`, as in Haxe. `declaredReceiver` is the receiver as written when its type is nullable
-	 * (`receiver` is then its value): an extension whose first argument accepts null is passed it, null included.
+	 * `receiverId.name(arguments)`: a member of the receiver's type, else a static extension (`StaticExtensions`), tried only once
+	 * the type has no member `name`, as in Haxe. `declaredReceiverId` is the receiver as written when its type is nullable
+	 * (`receiverId` is then its value): an extension whose first argument accepts null is passed it, null included.
 	 */
-	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>, platformFirst:Bool = true, contextualGenericArguments:Bool = true,
-			?declaredReceiver:TypedExpression):TypedExpression
-		return bodyTyper.decodedId(b -> {
-			var receiverId = b.encodeExpr(receiver),
-				declared = declaredReceiver,
-				declaredId = declared == null ? TypedExprId.NONE
-					: (declared == receiver ? receiverId : b.encodeExpr(declared));
-			return typeMethodCallId(receiverId, name, arguments, span, scope, expectedType, platformFirst,
-				contextualGenericArguments, declaredId);
-		});
-
-	/** Columnar version of `typeMethodCall`. */
 	public function typeMethodCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>, platformFirst:Bool = true,
 			contextualGenericArguments:Bool = true,
@@ -190,19 +176,18 @@ class CallResolver {
 				span);
 		var parameters = BodyTyper.functionTypeParameters(fn);
 		if (parameters.length > 0) {
-			var decodedDeclared = b.decodeExpr(declaredId),
-				decodedReceiver = declaredId == receiverId ? decodedDeclared : b.decodeExpr(receiverId),
-				first = receiverFor(decodedDeclared, decodedReceiver, null),
+			var firstId = receiverForId(declaredId, receiverId, null),
 				preset:Map<String, CompilerType> = [];
 			// A Void expectation is a statement whose result is discarded, not a result of type Void.
 			var written = callArguments.bindReceiverCallTypeArguments(fn, parameters, preset, span);
 			if (!written && expectedType != null
 				&& !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(fn.result, expectedType, parameters, preset, span);
-			var prepared = callArguments.typeGenericCallArguments(fn, arguments, scope, span, [first], preset, written);
+			var prepared = callArguments.typeGenericCallArgumentsId(fn, arguments, scope, span, [firstId], preset,
+				written);
 			var info = session.methodInfoOf(key);
-			return b.encodeExpr(genericInstantiation.specialize(key, fn, prepared.arguments, span, scope,
-				info == null ? null : info.owner, true, prepared.substitutions));
+			return genericInstantiation.specializeId(key, fn, prepared.argumentIds, span, scope,
+				info == null ? null : info.owner, true, prepared.substitutions);
 		}
 		var firstId = receiverForId(declaredId, receiverId, bodyTyper.argumentTypesOf(fn, [])[0]),
 			typed = callArguments.typeDeclaredCallArgumentsId(arguments, fn, scope, key, span, null, false, firstId);
@@ -283,8 +268,7 @@ class CallResolver {
 			recvType = b.exprTypeAt(receiverId),
 			isClassRef = b.exprKindAt(receiverId) == KClassRef;
 		if (recvType.match(TTypeParameter(_, _))) {
-			var decoded = b.decodeExpr(receiverId),
-				synthesized = TypeParameterMembers.synthesizedMember(session, decoded, name);
+			var synthesized = TypeParameterMembers.synthesizedMemberOfType(session, recvType, name);
 			if (synthesized != null && name == "rawValue")
 				fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
 			if (synthesized != null) {
@@ -294,9 +278,9 @@ class CallResolver {
 				callArguments.typeCallArgumentsId(arguments, synthesized.arguments, scope, name, span);
 				return b.emitCastId(receiverId, synthesized.result, span);
 			}
-			var updated = TypeParameterMembers.receiver(session, bodyTyper, decoded, name, span);
-			if (updated != decoded) {
-				receiverId = b.encodeExpr(updated);
+			var updatedId = TypeParameterMembers.receiverId(session, bodyTyper, b, receiverId, name, span);
+			if (updatedId != receiverId) {
+				receiverId = updatedId;
 				recvType = b.exprTypeAt(receiverId);
 				isClassRef = b.exprKindAt(receiverId) == KClassRef;
 			}
@@ -310,12 +294,12 @@ class CallResolver {
 				default: false;
 			};
 		if (maybeDynamic) {
-			var decoded = b.decodeExpr(receiverId),
-				dynamicMethod = DynamicMethods.resolve(session, decoded, name, span);
+			var dynamicMethod = DynamicMethods.resolveId(session, b, receiverId, name, span);
 			if (dynamicMethod != null) {
-				var callee = session.representation.boundaryCast(dynamicMethod.storage, dynamicMethod.type, recvType);
-				return b.encodeExpr(functionValues.callDynamicMethod(callee, name, arguments, span, scope,
-					dynamicMethod.method, expectedType, dynamicMethod.substitutions));
+				var calleeId = session.representation.boundaryCastId(b, dynamicMethod.storageId, dynamicMethod.type,
+					recvType);
+				return functionValues.callDynamicMethodId(calleeId, name, arguments, span, scope, dynamicMethod.method,
+					expectedType, dynamicMethod.substitutions);
 			}
 		}
 		if (recvType.match(TKeyPath(_, _, _))) {
@@ -361,10 +345,9 @@ class CallResolver {
 				return abstractCallId;
 		}
 		if (bodyTyper.findFieldType(recvType, name) != null) {
-			var fieldCall = functionValues.typeFunctionFieldCall(b.decodeExpr(receiverId), name, arguments, span,
-				scope);
-			if (fieldCall != null)
-				return b.encodeExpr(fieldCall);
+			var fieldCallId = functionValues.typeFunctionFieldCallId(receiverId, name, arguments, span, scope);
+			if (fieldCallId != TypedExprId.NONE)
+				return fieldCallId;
 		}
 		var numberMethods = numberMethodsOf(recvType);
 		if (numberMethods != null) {
@@ -456,8 +439,8 @@ class CallResolver {
 				default:
 					throw new InternalError("Enum method without an enum receiver");
 			}
-			return b.encodeExpr(enums.typeEnumMethodCall(recvType, enumMethod, b.decodeExpr(receiverId), arguments,
-				substitutions, name, span, scope, expectedType));
+			return enums.typeEnumMethodCallId(recvType, enumMethod, receiverId, arguments, substitutions, name, span,
+				scope, expectedType);
 		}
 		var className:Null<String>, ownerId:Null<DeclarationId> = null, classReference = false;
 		if (b.exprKindAt(receiverId) == KClassRef) {
@@ -489,10 +472,10 @@ class CallResolver {
 			if (parameters.length > 0) {
 				var preset:Map<String, CompilerType> = [],
 					written = callArguments.bindTypeArguments(method.name, parameters, preset, span),
-					prepared = callArguments.typeGenericCallArguments(method, arguments, scope, span, null, preset,
+					prepared = callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, null, preset,
 						written);
-				return b.encodeExpr(genericInstantiation.specialize(methodKey, method, prepared.arguments, span, scope,
-					methodInfo.owner, true, prepared.substitutions));
+				return genericInstantiation.specializeId(methodKey, method, prepared.argumentIds, span, scope,
+					methodInfo.owner, true, prepared.substitutions);
 			}
 			var typed = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span);
 			var argsStart = b.commitExprIds(typed);
@@ -504,8 +487,8 @@ class CallResolver {
 			var field = bodyTyper.findStaticFieldNullable(className, name);
 			if (field != null) {
 				var qualified = field.owner + "." + name;
-				return b.encodeExpr(functionValues.typeClosureCall(Variable(qualified, span), arguments, span, scope,
-					qualified));
+				return functionValues.typeClosureCallExprId(Variable(qualified, span), arguments, span, scope,
+					qualified);
 			}
 		}
 		if (methodInfo == null || methodInfo.isStatic)
@@ -529,10 +512,10 @@ class CallResolver {
 			if (!written && expectedType != null
 				&& !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(method.result, expectedType, parameters, preset, span);
-			var prepared = callArguments.typeGenericCallArguments(method, arguments, scope, span, null, preset,
+			var prepared = callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, null, preset,
 				written);
-			return b.encodeExpr(genericInstantiation.specialize(methodKey, method, prepared.arguments, span, scope,
-				methodInfo.owner, false, prepared.substitutions, b.decodeExpr(receiverId)));
+			return genericInstantiation.specializeId(methodKey, method, prepared.argumentIds, span, scope,
+				methodInfo.owner, false, prepared.substitutions, receiverId);
 		}
 		var semanticArgIds = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span,
 			substitutions, method.isExtern != true),
@@ -552,9 +535,8 @@ class CallResolver {
 			// The service interface is the call's type argument: `connection.serve<Greeter>(implementation)`.
 			var operation = compiler.core.QualifiedName.last(member), written:Map<String, CompilerType> = [];
 			callArguments.bindTypeArguments(operation, ["Service"], written, span);
-			var b = bodyTyper.activeBuilder;
-			return b.encodeExpr(RpcServiceTyping.typeCall(session, bodyTyper, b.decodeExpr(receiverId), member,
-				operation, written.get("Service"), arguments, span, scope));
+			return RpcServiceTyping.typeCallId(session, bodyTyper, receiverId, member, operation,
+				written.get("Service"), arguments, span, scope);
 		}
 		throw new InternalError('Intrinsic method "$member" has no expansion');
 	}
@@ -564,21 +546,20 @@ class CallResolver {
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			representation = session.representation;
-		if (representation.dependsOnRepresentation(ownerType)) {
-			var decodedArgs = [for (argId in semanticArgumentIds) b.decodeExpr(argId)];
-			return b.encodeExpr(methodCall(b.decodeExpr(receiverId), ownerType, owner, methodKey, method, decodedArgs,
-				dispatch, span));
-		}
-		var physicalArgIds = representation.adaptMethodArgumentsId(b, ownerType, owner, method, semanticArgumentIds,
-			dispatch),
-			methodResult = representation.resolveMethodResult(ownerType, owner, method);
-		var mark = b.markExprs();
-		for (argId in physicalArgIds)
-			b.pushExpr(argId);
-		var argsStart = b.commitExprs(mark);
-		var callId = b.emitMethodCallIds(receiverId, methodKey, argsStart, physicalArgIds.length, methodResult.physical,
-			span);
-		return representation.memberResultBoundaryId(b, callId, methodResult, ownerType, owner, method);
+		return representation.throughOwnerId(b, ownerType, [receiverId].concat(semanticArgumentIds),
+			representation.resolveMethodResult(ownerType, owner, method).semantic, Calls(methodKey), span,
+			(tb, resolvedOwner, valueIds) -> {
+				var physicalArgIds = representation.adaptMethodArgumentsId(tb, resolvedOwner, owner, method,
+					valueIds.slice(1), dispatch),
+					methodResult = representation.resolveMethodResult(resolvedOwner, owner, method),
+					mark = tb.markExprs();
+				for (argId in physicalArgIds)
+					tb.pushExpr(argId);
+				var argsStart = tb.commitExprs(mark);
+				var callId = tb.emitMethodCallIds(valueIds[0], methodKey, argsStart, physicalArgIds.length,
+					methodResult.physical, span);
+				return representation.memberResultBoundaryId(tb, callId, methodResult, resolvedOwner, owner, method);
+			});
 	}
 
 	/**
@@ -646,23 +627,23 @@ class CallResolver {
 	 * runs it (`runtime.ClassOf.createInstance`), whose signature is the intrinsic's: the call is checked against the
 	 * intrinsic, so its errors name the function written, and `callee` is specialized for it.
 	 */
-	public function typeIntrinsicCallAs(intrinsic:String, callee:String, arguments:AstExprList, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+	public function typeIntrinsicCallAsId(intrinsic:String, callee:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var signature = session.signatures.required(intrinsic),
 			parameters = BodyTyper.functionTypeParameters(signature),
 			preset:Map<String, CompilerType> = [],
 			written = callArguments.bindTypeArguments(intrinsic, parameters, preset, span);
 		if (!written && expectedType != null && !TypeRelations.equals(expectedType, TVoid))
 			genericInstantiation.inferTypeParameters(signature.result, expectedType, parameters, preset, span);
-		var prepared = callArguments.typeGenericCallArguments(signature, arguments, scope, span, null, preset, written,
-			intrinsic),
-			expected = genericInstantiation.instantiateExpanded(intrinsic, signature, prepared.arguments, span, scope,
-				prepared.substitutions),
+		var prepared = callArguments.typeGenericCallArgumentsId(signature, arguments, scope, span, null, preset,
+			written, intrinsic),
+			expected = genericInstantiation.instantiateExpandedId(intrinsic, signature, prepared.argumentIds, span,
+				scope, prepared.substitutions),
 			typed = [
-				for (index in 0...prepared.arguments.length)
-					bodyTyper.coerceArgument(prepared.arguments[index], expected[index], intrinsic, index + 1)
+				for (index in 0...prepared.argumentIds.length)
+					bodyTyper.coerceArgumentId(prepared.argumentIds[index], expected[index], intrinsic, index + 1)
 			];
-		return genericInstantiation.specialize(callee, session.signatures.required(callee), typed, span, scope, null,
+		return genericInstantiation.specializeId(callee, session.signatures.required(callee), typed, span, scope, null,
 			true, prepared.substitutions);
 	}
 
@@ -671,15 +652,15 @@ class CallResolver {
 	 * call passes its arguments as that signature takes them and reads the result back as the type the call instantiates. The
 	 * conversions are the compiler's, not the program's: a value read back is one the program gave the native as that type.
 	 */
-	function genericNativeCallId(name:String, signature:AstFunction, arguments:Array<TypedExpression>,
+	function genericNativeCallId(name:String, signature:AstFunction, argumentIds:Array<TypedExprId>,
 			substitutions:Map<String, CompilerType>, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
-			expected = genericInstantiation.instantiate(name, signature, arguments, span, scope, substitutions),
+			expected = genericInstantiation.instantiateId(name, signature, argumentIds, span, scope, substitutions),
 			erased = DynamicMethods.eraseParameters(signature, []),
 			native = bodyTyper.argumentTypesOf(signature, erased),
 			argMark = b.markExprs();
-		for (index in 0...arguments.length) {
-			var argId = bodyTyper.coerceArgumentId(bodyTyper.coerceArgumentId(b.encodeExpr(arguments[index]),
+		for (index in 0...argumentIds.length) {
+			var argId = bodyTyper.coerceArgumentId(bodyTyper.coerceArgumentId(argumentIds[index],
 				expected[index], name, index + 1),
 				native[index], name, index + 1);
 			b.pushExpr(argId);
@@ -687,17 +668,11 @@ class CallResolver {
 		var resultType = session.representation.semanticType(signature.result, span, erased),
 			argsStart = b.commitExprs(argMark),
 			callId = session.isCNativeFunction(name)
-				? b.emitCNativeCallIds(name, argsStart, arguments.length, resultType, span)
-				: b.emitCallIds(name, argsStart, arguments.length, resultType, span);
+				? b.emitCNativeCallIds(name, argsStart, argumentIds.length, resultType, span)
+				: b.emitCallIds(name, argsStart, argumentIds.length, resultType, span);
 		callId = applyCallEffectId(callId, name, scope);
 		return b.exprTypeAt(callId) == TNever ? callId : session.representation.boundaryCastId(b, callId,
 			session.representation.semanticType(signature.result, span, substitutions));
-	}
-
-	/** `this` as the receiver of a call written without one. */
-	function typeThis(span:SourceSpan, scope:Scope):TypedExpression {
-		session.immediateLambda = null;
-		return bodyTyper.typeVariable("this", span, null, scope);
 	}
 
 	/** The text `print(value)` or `println(value)` writes: `value` converted as interpolation converts it, with a newline for println. */
@@ -723,27 +698,6 @@ class CallResolver {
 			lineId = b.emitBinary(KAdd, lineId, partId, TString, span);
 		}
 		return b.emitBinary(KAdd, lineId, b.emitStringLiteral("\n", TString, span), TString, span);
-	}
-
-	/**
-	 * The call of instance method `method` (`methodKey`, of `owner`) on `receiver`, as an `ownerType`, with `semanticArguments`, as
-	 * its body takes them, or its dispatch entry with `dispatch` (`TypeRepresentation.adaptMethodArguments`).
-	 */
-	function methodCall(receiver:TypedExpression, ownerType:CompilerType, owner:String, methodKey:String,
-			method:AstFunction, semanticArguments:Array<TypedExpression>, dispatch:Bool,
-			span:SourceSpan):TypedExpression {
-		var representation = session.representation;
-		return representation.throughOwner(ownerType, [receiver].concat(semanticArguments),
-			representation.resolveMethodResult(ownerType, owner, method).semantic, Calls(methodKey), span,
-			(ownerType, values) -> {
-				var physicalArguments = representation.adaptMethodArguments(ownerType, owner, method, values.slice(1),
-					dispatch),
-					methodResult = representation.resolveMethodResult(ownerType, owner, method),
-					call = new TypedExpression(TMethodCall(values[0], methodKey, physicalArguments),
-						methodResult.physical,
-						span);
-				representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
-			});
 	}
 
 	static function splitPath(path:String):Array<String>
@@ -933,36 +887,22 @@ class CallResolver {
 				substitutions),
 			methodOwner = methodInfo.owner;
 		// The base method's body is its owner specialization's where the base is specialized for what the class's are.
-		var callId:TypedExprId;
-		if (representation.dependsOnRepresentation(methodOwnerType)) {
-			var decoded = [b.decodeExpr(receiverId)].concat([for (argId in semanticArgumentIds) b.decodeExpr(argId)]);
-			callId = b.encodeExpr(representation.throughOwner(methodOwnerType, decoded,
-				representation.resolveMethodResult(methodOwnerType, methodOwner, method).semantic, Calls(methodKey),
-				span, (ownerType, values) -> {
-					var physicalOwner = representation.representedOwner(ownerType),
-						physicalArguments = representation.adaptMethodArguments(ownerType, methodOwner, method,
-							values.slice(1)),
-						methodResult = representation.resolveMethodResult(ownerType, methodOwner, method),
-						call = new TypedExpression(TCall(physicalOwner == null
-							? methodKey : physicalOwner.name + "." + name,
-							[values[0]].concat(physicalArguments)),
-							methodResult.physical, span);
-					representation.memberResultBoundary(call, methodResult, ownerType, methodOwner, method);
-				}));
-		} else {
-			var physicalOwner = representation.representedOwner(methodOwnerType),
-				physicalArgumentIds = representation.adaptMethodArgumentsId(b, methodOwnerType, methodOwner, method,
-					semanticArgumentIds),
-				methodResult = representation.resolveMethodResult(methodOwnerType, methodOwner, method),
-				argMark = b.markExprs();
-			b.pushExpr(receiverId);
-			for (argId in physicalArgumentIds)
-				b.pushExpr(argId);
-			var rawCallId = b.emitCallIds(physicalOwner == null ? methodKey : physicalOwner.name + "." + name,
-				b.commitExprs(argMark), 1 + physicalArgumentIds.length, methodResult.physical, span);
-			callId = representation.memberResultBoundaryId(b, rawCallId, methodResult, methodOwnerType, methodOwner,
-				method);
-		}
+		var callId = representation.throughOwnerId(b, methodOwnerType, [receiverId].concat(semanticArgumentIds),
+			representation.resolveMethodResult(methodOwnerType, methodOwner, method).semantic, Calls(methodKey), span,
+			(tb, ownerType, valueIds) -> {
+				var physicalOwner = representation.representedOwner(ownerType),
+					physicalArgumentIds = representation.adaptMethodArgumentsId(tb, ownerType, methodOwner, method,
+						valueIds.slice(1)),
+					methodResult = representation.resolveMethodResult(ownerType, methodOwner, method),
+					argMark = tb.markExprs();
+				tb.pushExpr(valueIds[0]);
+				for (argId in physicalArgumentIds)
+					tb.pushExpr(argId);
+				var rawCallId = tb.emitCallIds(physicalOwner == null ? methodKey : physicalOwner.name + "." + name,
+					tb.commitExprs(argMark), 1 + physicalArgumentIds.length, methodResult.physical, span);
+				return representation.memberResultBoundaryId(tb, rawCallId, methodResult, ownerType, methodOwner,
+					method);
+			});
 		return applyCallEffectId(callId, methodKey, scope);
 	}
 
@@ -1039,15 +979,14 @@ class CallResolver {
 		}
 		if (signature != null && signature.isDynamic == true) {
 			if (BodyTyper.functionTypeParameters(signature).length == 0)
-				return b.encodeExpr(functionValues.typeClosureCall(Variable(name, span, reference), arguments, span,
-					scope, name));
+				return functionValues.typeClosureCallExprId(Variable(name, span, reference), arguments, span, scope,
+					name);
 			if (calledMethod == null)
 				throw new InternalError("Dynamic method without a declaring type");
 			var owner = DynamicMethods.staticOwner(session, calledMethod.owner),
 				type = DynamicMethods.functionType(session, signature, DynamicMethods.eraseParameters(signature, [])),
-				callee = new TypedExpression(TStaticField(owner, compiler.core.QualifiedName.last(name)), type, span);
-			return b.encodeExpr(functionValues.callDynamicMethod(callee, name, arguments, span, scope, signature,
-				expectedType));
+				calleeId = b.emitStaticField(owner, compiler.core.QualifiedName.last(name), type, span);
+			return functionValues.callDynamicMethodId(calleeId, name, arguments, span, scope, signature, expectedType);
 		}
 		if (signature != null && BodyTyper.functionTypeParameters(signature).length > 0) {
 			var infoOwner:Null<String> = calledMethod == null ? null : calledMethod.owner,
@@ -1058,12 +997,12 @@ class CallResolver {
 			// As a method call does, a type parameter the arguments do not give is the expected result's.
 			if (!written && expectedType != null && !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(signature.result, expectedType, parameters, preset, span);
-			var prepared = callArguments.typeGenericCallArguments(signature, arguments, scope, span, null, preset,
+			var prepared = callArguments.typeGenericCallArgumentsId(signature, arguments, scope, span, null, preset,
 				written);
 			if (signature.isExtern == true)
-				return genericNativeCallId(name, signature, prepared.arguments, prepared.substitutions, span, scope);
-			return b.encodeExpr(genericInstantiation.specialize(name, signature, prepared.arguments, span, scope,
-				infoOwner, infoStatic, prepared.substitutions));
+				return genericNativeCallId(name, signature, prepared.argumentIds, prepared.substitutions, span, scope);
+			return genericInstantiation.specializeId(name, signature, prepared.argumentIds, span, scope, infoOwner,
+				infoStatic, prepared.substitutions);
 		}
 		var expectedArguments:Array<CompilerType>, result:CompilerType;
 		if (signature != null) {
@@ -1128,7 +1067,7 @@ class CallResolver {
 						.boundaryCastId(b, typeThisId(span, scope), receiverType), name, arguments, span, scope);
 		var enumMethod = enums.declaredEnumMethod(owner, name);
 		if (enumMethod != null && enumMethod.isStatic)
-			return b.encodeExpr(enums.typeEnumStaticCall(owner, enumMethod, arguments, span, scope, expectedType));
+			return enums.typeEnumStaticCallId(owner, enumMethod, arguments, span, scope, expectedType);
 		if (enumMethod != null && scope.receiverType() != null)
 			return typeMethodCallId(typeThisId(span, scope), name, arguments, span, scope, expectedType);
 		var methodInfo = scope.receiverType() == null
@@ -1148,16 +1087,16 @@ class CallResolver {
 				expectedType);
 		}
 		if (BodyTyper.functionTypeParameters(method).length > 0) {
-			var receiver:Null<TypedExpression> = null;
+			var receiverId:TypedExprId = TypedExprId.NONE;
 			if (!methodInfo.isStatic) {
 				if (scope.receiverType() == null)
 					fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Instance method "$methodKey" requires an object',
 						span);
-				receiver = typeThis(span, scope);
+				receiverId = typeThisId(span, scope);
 			}
 			// As through an explicit `this`: the owner's parameters are the receiver's.
-			var preset:Map<String, CompilerType> = receiver == null
-				? [] : CallArguments.copyMap(session.representation.nominalSubstitutions(projectNominal(receiver.type,
+			var preset:Map<String, CompilerType> = receiverId == TypedExprId.NONE
+				? [] : CallArguments.copyMap(session.representation.nominalSubstitutions(projectNominal(b.exprTypeAt(receiverId),
 				methodInfo.owner))),
 				parameters = BodyTyper.functionTypeParameters(method);
 			// A Void expectation is a statement whose result is discarded, not a result of type Void.
@@ -1165,10 +1104,10 @@ class CallResolver {
 			if (!written && expectedType != null
 				&& !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(method.result, expectedType, parameters, preset, span);
-			var prepared = callArguments.typeGenericCallArguments(method, arguments, scope, span, null, preset,
+			var prepared = callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, null, preset,
 				written);
-			return b.encodeExpr(genericInstantiation.specialize(methodKey, method, prepared.arguments, span, scope,
-				methodInfo.owner, methodInfo.isStatic, prepared.substitutions, receiver));
+			return genericInstantiation.specializeId(methodKey, method, prepared.argumentIds, span, scope,
+				methodInfo.owner, methodInfo.isStatic, prepared.substitutions, receiverId);
 		}
 		if (methodInfo.isStatic) {
 			var typed = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span);
@@ -1234,10 +1173,10 @@ class CallResolver {
 			return typeSuperMethodCallId(name.substring(6), arguments, span, scope);
 		var sourceName = AstReference.bareName(reference);
 		if (sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name) {
-			var fieldCall = functionValues.typeImplicitFunctionFieldCall(sourceName, arguments, span, reference,
+			var fieldCallId = functionValues.typeImplicitFunctionFieldCallId(sourceName, arguments, span, reference,
 				scope);
-			if (fieldCall != null)
-				return b.encodeExpr(fieldCall);
+			if (fieldCallId != TypedExprId.NONE)
+				return fieldCallId;
 			var methodCallId = resolveImplicitMethodCallId(sourceName, arguments, span, reference, scope, expectedType);
 			if (methodCallId != TypedExprId.NONE)
 				return methodCallId;
@@ -1248,19 +1187,19 @@ class CallResolver {
 			var local = calleeLocal.localFunction;
 			var generic = local == null ? null : local.generic;
 			if (generic != null) {
-				var callee = bodyTyper.typeVariableExpression(name, span, reference, scope, null, calleeLocal, true);
-				return b.encodeExpr(functionValues.typeLocalGenericCall(generic, callee, arguments, span, scope,
-					expectedType));
+				var calleeId = bodyTyper.typeVariableExpressionId(name, span, reference, scope, null, calleeLocal,
+					true);
+				return functionValues.typeLocalGenericCallId(generic, calleeId, arguments, span, scope, expectedType);
 			}
 			if (local != null && local.isInline == true)
-				return b.encodeExpr(functionValues.typeInlineCall(name, local, arguments, span, scope, expectedType));
-			return b.encodeExpr(functionValues.typeClosureCall(Variable(name, span, reference), arguments, span, scope,
-				name, local == null || !session.localFunctionIsPure(local, session.currentContext.lexicalOwner)));
+				return functionValues.typeInlineCallId(name, local, arguments, span, scope, expectedType);
+			return functionValues.typeClosureCallExprId(Variable(name, span, reference), arguments, span, scope, name,
+				local == null || !session.localFunctionIsPure(local, session.currentContext.lexicalOwner));
 		}
 		if (name.indexOf(".") < 0) {
-			var fieldCall = functionValues.typeImplicitFunctionFieldCall(name, arguments, span, reference, scope);
-			if (fieldCall != null)
-				return b.encodeExpr(fieldCall);
+			var fieldCallId = functionValues.typeImplicitFunctionFieldCallId(name, arguments, span, reference, scope);
+			if (fieldCallId != TypedExprId.NONE)
+				return fieldCallId;
 			var methodCallId = resolveImplicitMethodCallId(name, arguments, span, reference, scope, expectedType);
 			if (methodCallId != TypedExprId.NONE)
 				return methodCallId;
@@ -1323,13 +1262,12 @@ class CallResolver {
 				enumCase = enums.uniqueEnumCaseInfo(name, arguments.length, span);
 		}
 		if (enumCase != null)
-			return b.encodeExpr(enums.typeEnumConstructor(name, arguments, expectedType, enumCase, span, scope));
+			return enums.typeEnumConstructorId(name, arguments, expectedType, enumCase, span, scope);
 		if (receiverId != TypedExprId.NONE && methodName != null) {
 			var resolvedMethodName:String = methodName;
 			if (resolvedMethodName == "match" && arguments.length == 1
 				&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
-				return b.encodeExpr(enums.typeEnumMatch(Variable(qualifier, span, reference), arguments.syntax(0),
-					span, scope));
+				return enums.typeEnumMatchId(Variable(qualifier, span, reference), arguments.syntax(0), span, scope);
 			return typeMethodCallId(receiverId, resolvedMethodName, arguments, span, scope, expectedType, false, false,
 				declaredReceiverId == receiverId ? TypedExprId.NONE : declaredReceiverId);
 		}
@@ -1340,26 +1278,24 @@ class CallResolver {
 			if (constructor == null && prefix.indexOf(".") < 0)
 				constructor = enums.uniqueEnumCaseInfo(prefix, 0, span);
 			if (constructor != null && constructor.params.length == 0) {
-				var value = enums.typeEnumConstructor(prefix, AstExprList.empty(), null, constructor, span, scope);
-				if (enums.isEnumMatch(value, resolvedMethodName, arguments))
-					return b.encodeExpr(enums.typeEnumMatch(Variable(prefix, span, reference), arguments.syntax(0),
-						span, scope));
-				return typeMethodCallId(b.encodeExpr(value), resolvedMethodName, arguments, span, scope, expectedType,
-					false, false);
+				var valueId = enums.typeEnumConstructorId(prefix, AstExprList.empty(), null, constructor, span, scope);
+				if (enums.isEnumMatchId(valueId, resolvedMethodName, arguments))
+					return enums.typeEnumMatchId(Variable(prefix, span, reference), arguments.syntax(0), span, scope);
+				return typeMethodCallId(valueId, resolvedMethodName, arguments, span, scope, expectedType, false,
+					false);
 			}
-			var abstractValue = bodyTyper.enumAbstractValueReference(prefix,
+			var abstractValueId = bodyTyper.enumAbstractValueReferenceId(prefix,
 				BodyTyper.referencePrefixSpan(prefix, span));
-			if (abstractValue != null)
-				return typeMethodCallId(b.encodeExpr(abstractValue), resolvedMethodName, arguments, span, scope,
-					expectedType, false, false);
+			if (abstractValueId != TypedExprId.NONE)
+				return typeMethodCallId(abstractValueId, resolvedMethodName, arguments, span, scope, expectedType,
+					false, false);
 		}
 		if (lastDot > 0) {
 			var enumOwner = enums.enumTypeNamed(qualifier);
 			if (enumOwner != null) {
 				var enumMethod = enums.declaredEnumMethod(enumOwner, member);
 				if (enumMethod != null && enumMethod.isStatic)
-					return b.encodeExpr(enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope,
-						expectedType));
+					return enums.typeEnumStaticCallId(enumOwner, enumMethod, arguments, span, scope, expectedType);
 			}
 		}
 		var method = session.signatureOf(name);

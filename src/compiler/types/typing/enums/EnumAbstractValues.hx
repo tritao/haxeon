@@ -59,18 +59,6 @@ class EnumAbstractValues {
 	}
 
 	/** The value at a use site: the cached constant, typed as the abstract and located at `span`, where it is used. */
-	public static function typed(typer:BodyTyper, declaration:AstAbstract, value:AstEnumAbstractValue,
-			span:SourceSpan):TypedExpression {
-		typer.recordEnumAbstractValue(declaration.name);
-		var expression = InlineConstantEvaluator.locatedAt(raw(typer, declaration, value), span);
-		return typer.session.constants.enumAbstractConstantOwner == declaration.name
-			? new TypedExpression(expression.expression,
-			expression.type,
-			span) : new TypedExpression(TAbiCast(expression),
-			TAbstract(DeclarationId.of(declaration.name), [], expression.type), span);
-	}
-
-	/** Columnar version of `typed`. */
 	public static function typedId(typer:BodyTyper, b:TypedBodyBuilder, declaration:AstAbstract,
 			value:AstEnumAbstractValue, span:SourceSpan):TypedExprId {
 		typer.recordEnumAbstractValue(declaration.name);

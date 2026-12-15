@@ -65,13 +65,6 @@ interface BodyTyping {
 	function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
 			?use:NullSafetyUse):TypedExpression;
 
-	/**
-	 * `coerce` for argument `position` (from 1) of a call to `callee`, its mismatch message spelled only on a mismatch. `use` is what
-	 * the null-safety checker names it, by default the argument of the declared `callee`.
-	 */
-	function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
-			?use:NullSafetyUse):TypedExpression;
-
 	/** Whether `type` is a span, which `@:scoped` may mark (`ScopedSpans`). */
 	function isSpanType(type:CompilerType):Bool;
 
@@ -169,11 +162,10 @@ interface BodyTyping {
 	// Members, fields and receivers.
 	function findFieldType(type:CompilerType, name:String):Null<CompilerType>;
 	function fieldType(type:CompilerType, name:String, span:SourceSpan):CompilerType;
-	function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression;
+	function typedMemberId(objId:compiler.types.TypedBody.TypedExprId, name:String,
+			span:SourceSpan):compiler.types.TypedBody.TypedExprId;
 	function typedMemberWithFlowId(objId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
-	function resolveReceiver(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
-			scope:Scope):Null<TypedExpression>;
 	function resolveReceiverId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function lexicalMethod(name:String):Null<SemanticMethodInfo>;
@@ -182,8 +174,6 @@ interface BodyTyping {
 	function rejectInlineFieldMutation(owner:String, name:String, span:SourceSpan):Void;
 	function writeReceiverId(objectId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
-	function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
-			span:SourceSpan):TypedExpression;
 	function propertySetterCallId(objectId:compiler.types.TypedBody.TypedExprId, setter:String,
 			valueId:compiler.types.TypedBody.TypedExprId, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
 	function accessorPropertyWriteId(objectId:compiler.types.TypedBody.TypedExprId, name:String,
@@ -230,11 +220,11 @@ interface BodyTyping {
 	function closedEnumAbstractValues(type:CompilerType):Null<Array<{name:String, key:String}>>;
 
 	/** What a switch over a closed `type` throws for a value none of its cases name. */
-	function unmatchedValue(type:CompilerType, span:SourceSpan):TypedExpression;
+	function unmatchedValueId(type:CompilerType, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
 
 	/** What a switch over `type` that leaves out `missing` reports. */
 	function missingEnumAbstractValues(type:CompilerType, missing:Array<String>):String;
 
 	/** The enum abstract value `name` names, qualified (`Color.Blue`) or bare (`Blue`), or null when it names none. */
-	function enumAbstractValueReference(name:String, span:SourceSpan):Null<TypedExpression>;
+	function enumAbstractValueReferenceId(name:String, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
 }

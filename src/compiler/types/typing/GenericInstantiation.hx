@@ -20,6 +20,7 @@ import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.Monomorphs;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.core.StdlibNames;
 import compiler.types.typing.keypaths.KeyPathTyping;
@@ -43,67 +44,59 @@ class GenericInstantiation {
 		this.bodyTyper = bodyTyper;
 	}
 
-	public function specialize(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
-			scope:Scope, owner:Null<String>,
-			isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>, ?receiver:TypedExpression):TypedExpression {
+	public function specializeId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>, span:SourceSpan,
+			scope:Scope, owner:Null<String>, isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>,
+			receiverId:TypedExprId = -1):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null
 			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions)
 			? [] : [for (parameter => type in presetSubstitutions) parameter => type];
-		var semanticExpected = instantiate(baseName, fn, arguments, span, scope, substitutions);
-		// An iterable parameter is structural, but a generic body can keep its concrete
-		// collection representation. Include it in the specialization identity so
-		// arrays retain indexed loops and classes retain direct method dispatch.
+		var semanticExpected = instantiateId(baseName, fn, argumentIds, span, scope, substitutions);
 		var concrete:Array<CompilerType> = [],
 			specializedArguments = fn.arguments.copy();
-		var semanticArguments:Array<TypedExpression> = [];
+		var semanticArgumentIds:Array<TypedExprId> = [];
 		var hasIterationParameter = false;
 		for (expected in semanticExpected)
 			if (IterationProtocol.name(expected) != null)
 				hasIterationParameter = true;
 		var aliases = hasIterationParameter
 			? new compiler.types.analysis.MutableIterationAliases(fn, session.syntaxResolutions) : null;
-		for (index in 0...arguments.length) {
-			var argument = arguments[index],
+		for (index in 0...argumentIds.length) {
+			var argumentId = argumentIds[index],
+				argType = b.exprTypeAt(argumentId),
 				expected = semanticExpected[index];
-			// A map for a key-value iterable stays erased: a loop over the parameter takes `keyValueIterator()`, a copy,
-			// and has no copy of both keys and values to read in a specialized body (ADR 0029).
 			var protocol = IterationProtocol.name(expected);
 			if (protocol != null
-				&& (switch (argument.type) {
+				&& (switch (argType) {
 					case TNull: false;
 					case TMap(_, _): protocol == "Iterable";
 					default: true;
 				})
-					&& (switch (argument.type) {
+					&& (switch (argType) {
 				case TNever: false;
 				default: true;
 			})
 				&& aliases != null
 				&& !aliases.contains(compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[index])))
 				{
-				// The value's element meets the parameter's, as a coerced argument's type does: `Lambda.has([], 3)` makes `[]` an
-				// Array<Int>.
-				var actualElement = IterationProtocol.protocolElement(session.declarations, argument.type, protocol),
+				var actualElement = IterationProtocol.protocolElement(session.declarations, argType, protocol),
 					expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
 				if (actualElement != null && expectedElement != null)
 					Monomorphs.unify(actualElement, expectedElement);
-				if (!session.relations.isAssignable(argument.type, expected))
+				if (!session.relations.isAssignable(argType, expected))
 					fail(DiagnosticCode.VALUE_CONVERSION,
-						'Type mismatch for iterable argument ${index + 1} to "$baseName"', argument.span);
-				var iterable = session.monomorphs.closeReached(argument.type);
+						'Type mismatch for iterable argument ${index + 1} to "$baseName"', b.exprSpanAt(argumentId));
+				var iterable = session.monomorphs.closeReached(argType);
 				substitutions.set(ITERATION_ARGUMENT + index, iterable);
 				specializedArguments[index] = iterationArgument(fn.arguments[index], index);
 				concrete.push(iterable);
-				semanticArguments.push(argument);
+				semanticArgumentIds.push(argumentId);
 			} else {
-				// Keep protocol positions in the key even when null or mutable storage
-				// requires erasure; otherwise two calls can specialize different slots
-				// under the same concrete-type list.
 				if (IterationProtocol.name(expected) != null)
 					concrete.push(expected);
-				var coerced = bodyTyper.coerceArgument(argument, expected, baseName, index + 1);
-				bodyTyper.recordBorrowedArgument(coerced, expected, ArgumentFlags.ofArgument(fn.arguments[index]));
-				semanticArguments.push(coerced);
+				var coercedId = bodyTyper.coerceArgumentId(argumentId, expected, baseName, index + 1);
+				bodyTyper.recordBorrowedArgumentId(coercedId, expected, ArgumentFlags.ofArgument(fn.arguments[index]));
+				semanticArgumentIds.push(coercedId);
 			}
 		}
 		if (concrete.length > 0)
@@ -112,8 +105,8 @@ class GenericInstantiation {
 			constantIndices:Map<Int, Bool> = [],
 			constantPolicies:Array<String> = [],
 			assigned = aliases?.assignments;
-		for (index in 0...semanticArguments.length) {
-			var definition = KeyPathTyping.known(session, semanticArguments[index]),
+		for (index in 0...semanticArgumentIds.length) {
+			var definition = KeyPathTyping.knownId(session, b, semanticArgumentIds[index]),
 				parameter = fn.arguments[index];
 			if (definition == null)
 				continue;
@@ -125,26 +118,33 @@ class GenericInstantiation {
 				constantPolicies.push("keypath:" + index + "=" + definition.name);
 			}
 		}
-		var call = new compiler.types.TypedAst.ParameterGenericCall(baseName, fn, owner, isStatic, receiver != null,
+		var hasReceiver = receiverId != TypedExprId.NONE;
+		var call = new compiler.types.TypedAst.ParameterGenericCall(baseName, fn, owner, isStatic, hasReceiver,
 			substitutions, concrete, constants, constantIndices, constantPolicies),
-			callArguments = receiver == null ? semanticArguments : [receiver].concat(semanticArguments),
-			made = if (mentionsTypeParameter(call, receiver)) {
+			callArgumentIds = hasReceiver ? [receiverId].concat(semanticArgumentIds) : semanticArgumentIds,
+			madeId = if (mentionsTypeParameterType(call, hasReceiver ? b.exprTypeAt(receiverId) : null)) {
 				var result = session.declarations.types.resultType(fn, substitutions);
-				new TypedExpression(TParameterOperation(GenericCall(call), [
-					new TypedExpression(TCall(baseName, callArguments), result, span)
-				]), result, span);
-			} else makeCall(call, callArguments, span, null);
+				var innerMark = b.markExprs();
+				for (id in callArgumentIds)
+					b.pushExpr(id);
+				var innerStart = b.commitExprs(innerMark);
+				var innerCallId = b.emitCallIds(baseName, innerStart, callArgumentIds.length, result, span);
+				var opMark = b.markExprs();
+				b.pushExpr(innerCallId);
+				var opStart = b.commitExprs(opMark);
+				b.emitParameterOperationIds(GenericCall(call), opStart, 1, result, span);
+			} else makeCallId(call, callArgumentIds, span, null);
 		session.invalidateCallEffects(baseName, scope);
-		return made;
+		return madeId;
 	}
 
 	/**
-	 * Whether the generic call `call` on `receiver` names a type parameter among its types: its callee's specialization is then the
-	 * elaboration pass's to choose (`GenericElaboration`), for the types the parameter stands for.
+	 * Whether the generic call `call` on `receiverType` names a type parameter among its types: its callee's specialization is
+	 * then the elaboration pass's to choose (`GenericElaboration`), for the types the parameter stands for.
 	 */
-	function mentionsTypeParameter(call:compiler.types.TypedAst.ParameterGenericCall,
-			receiver:Null<TypedExpression>):Bool {
-		if (receiver != null && TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(receiver.type)))
+	function mentionsTypeParameterType(call:compiler.types.TypedAst.ParameterGenericCall,
+			receiverType:Null<CompilerType>):Bool {
+		if (receiverType != null && TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(receiverType)))
 			return true;
 		for (type in call.substitutions)
 			if (TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(type)))
@@ -153,6 +153,70 @@ class GenericInstantiation {
 			if (TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(type)))
 				return true;
 		return false;
+	}
+
+	public function makeCallId(call:compiler.types.TypedAst.ParameterGenericCall, argumentIds:Array<TypedExprId>,
+			span:SourceSpan, represent:Null<CompilerType->CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			fn = call.fn,
+			owner = call.owner,
+			receiverId = call.hasReceiver ? argumentIds[0] : TypedExprId.NONE,
+			receiverType = receiverId == TypedExprId.NONE ? null : b.exprTypeAt(receiverId),
+			semanticArgumentIds = call.hasReceiver ? argumentIds.slice(1) : argumentIds,
+			abstractDeclaration = receiverType == null || owner == null ? null : session.declarations.abstracts.get(owner),
+			ownerLayout = receiverType == null
+				|| owner == null ? null : session.representation.ownerLayout(receiverType, owner),
+			genericCall = session.representation.resolveGenericCallId(b, fn, call.substitutions, semanticArgumentIds,
+				(callee, calleeSubstitutions) -> bodyTyper.argumentTypesOf(callee, calleeSubstitutions), represent,
+				abstractDeclaration == null ? null : abstractDeclaration.underlying, ownerLayout),
+			genericRepresentation = genericCall.representation,
+			representationSubstitutions = genericRepresentation.substitutions,
+			specializationPolicies = genericRepresentation.policies.concat(call.constantPolicies),
+			representationResult = genericCall.result.physical,
+			representationArguments = genericCall.typeArguments.concat(represent == null ? call.concrete : [
+				for (collection in call.concrete) represent(collection)
+			]),
+			specialization = session.genericSpecializations.request(call.baseName, representationArguments,
+				specializationPolicies),
+			result = genericCall.result.semantic,
+			typedIds = [
+				for (index in 0...genericCall.argumentIds.length) if (!call.constantIndices.exists(index))
+					genericCall.argumentIds[index]
+			];
+		var representationReceiver:Null<CompilerType> = null;
+		if (receiverType != null)
+			representationReceiver = session.declarations.abstracts.exists(requiredString(owner))
+				? abstractReceiverType(requiredString(owner),
+				representationSubstitutions) : ownerLayout ?? receiverType;
+		session.useSharedUnit(specialization.name);
+		if (session.genericSpecializations.checkRequests || !session.emittedGenericBodies.exists(specialization.name)) {
+			var request:GenericSpecializationRequest = {
+				name: specialization.name,
+				origin: call.baseName,
+				representations: representationArguments,
+				policies: specializationPolicies,
+				owner: owner,
+				functionName: fn.name,
+				isStatic: receiverType == null ? call.isStatic : true,
+				receiver: representationReceiver,
+				substitutions: representationSubstitutions,
+				constants: call.constants
+			};
+			session.genericSpecializations.recordRequest(request);
+			typeSpecializationBody(request, fn, false);
+		}
+		if (receiverId != TypedExprId.NONE) {
+			var recType = representationReceiver;
+			if (recType == null)
+				throw new InternalError("Generic receiver representation was not resolved");
+			typedIds.unshift(session.representation.boundaryCastId(b, receiverId, recType));
+		}
+		var mark = b.markExprs();
+		for (id in typedIds)
+			b.pushExpr(id);
+		var start = b.commitExprs(mark);
+		var madeId = b.emitCallIds(specialization.name, start, typedIds.length, representationResult, span);
+		return session.representation.boundaryCastId(b, madeId, result);
 	}
 
 	/**
@@ -231,44 +295,38 @@ class GenericInstantiation {
 	 * which take the defaults of those omitted. The specialization is a unit of its own, named after its type arguments, so
 	 * they must be known now, and a literal's structure among them closes here.
 	 */
-	public function instantiate(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
+	public function instantiateId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>, span:SourceSpan,
 			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
-		bindTypeArguments(baseName, fn, arguments, span, substitutions);
-		settleTypeArguments(baseName, fn, arguments, substitutions, span);
+		bindTypeArgumentsId(baseName, fn, argumentIds, span, substitutions);
+		settleTypeArgumentsId(baseName, fn, argumentIds, substitutions, span);
 		if (!compiler.types.DeclarationIndex.isEmpty(substitutions))
 			for (parameter in [for (parameter in substitutions.keys()) parameter])
 				substitutions.set(parameter,
 					session.monomorphs.closeReached(requiredMapValue(substitutions, parameter)));
-		return argumentTypes(baseName, fn, arguments, span, scope, substitutions);
+		return argumentTypesId(baseName, fn, argumentIds, span, scope, substitutions);
 	}
 
-	/**
-	 * The parameter types of a call the compiler expands, of a generic `fn` it implements (a built-in type's method): as
-	 * `instantiate`, but no specialization is named, so the type arguments stay open for what follows the call to fix, as an
-	 * assignment's do.
-	 */
-	public function instantiateExpanded(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>,
-			span:SourceSpan,
-			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
-		bindTypeArguments(baseName, fn, arguments, span, substitutions);
-		return argumentTypes(baseName, fn, arguments, span, scope, substitutions);
+	public function instantiateExpandedId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>,
+			span:SourceSpan, scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
+		bindTypeArgumentsId(baseName, fn, argumentIds, span, substitutions);
+		return argumentTypesId(baseName, fn, argumentIds, span, scope, substitutions);
 	}
 
-	/** Checks the count of `arguments` and infers from them each type parameter of `fn` into `substitutions`. */
-	function bindTypeArguments(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
+	function bindTypeArgumentsId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>, span:SourceSpan,
 			substitutions:Map<String, CompilerType>):Void {
+		var b = bodyTyper.activeBuilder;
 		var required = fn.arguments.length;
 		while (required > 0 && compiler.syntax.AstPredicates.isOptionalArgument(fn.arguments[required - 1]))
 			required--;
-		if (arguments.length < required || arguments.length > fn.arguments.length) {
+		if (argumentIds.length < required || argumentIds.length > fn.arguments.length) {
 			var expected = required == fn.arguments.length ? '$required' : '$required to ${fn.arguments.length}';
-			fail(DiagnosticCode.CALL_FORM, 'Function "$baseName" expects $expected arguments, got ${arguments.length}',
-				span);
+			fail(DiagnosticCode.CALL_FORM,
+				'Function "$baseName" expects $expected arguments, got ${argumentIds.length}', span);
 		}
 		var parameters = functionTypeParameters(fn);
-		for (i in 0...arguments.length)
-			inferArgumentTypeParameters(fn, i, fn.arguments[i], arguments[i].type, parameters, substitutions,
-				arguments[i].span);
+		for (i in 0...argumentIds.length)
+			inferArgumentTypeParameters(fn, i, fn.arguments[i], b.exprTypeAt(argumentIds[i]), parameters,
+				substitutions, b.exprSpanAt(argumentIds[i]));
 		for (parameter in parameters)
 			if (!substitutions.exists(parameter))
 				fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot infer generic type parameter "$parameter" for "$baseName"',
@@ -276,27 +334,24 @@ class GenericInstantiation {
 		settleNullArguments(substitutions);
 	}
 
-	/** The parameter types of `fn` under `substitutions`, checked against its constraints; omitted arguments take defaults. */
-	function argumentTypes(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
-			scope:Scope,
-			substitutions:Map<String, CompilerType>):Array<CompilerType> {
+	function argumentTypesId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>, span:SourceSpan,
+			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
+		var b = bodyTyper.activeBuilder;
 		validateConstraints(fn, substitutions, span);
 		var semanticExpected = bodyTyper.argumentTypesOf(fn, substitutions);
-		for (index in arguments.length...fn.arguments.length) {
+		for (index in argumentIds.length...fn.arguments.length) {
 			var parameter = fn.arguments[index],
 				defaultValue = parameter.defaultValue,
 				expected = semanticExpected[index];
 			if (CallArguments.isSourceLocationParameter(parameter))
-				arguments.push(bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope,
-					expected), expected,
-					'position argument ${index + 1} to "$baseName"'));
+				argumentIds.push(bodyTyper.coerceId(bodyTyper.typeExpressionId(bodyTyper.posInfosExpression(span),
+					scope, expected), expected, 'position argument ${index + 1} to "$baseName"'));
 			else if (defaultValue == null)
-				arguments.push(bodyTyper.coerce(new TypedExpression(TNullLiteral, TNull, span), expected,
+				argumentIds.push(bodyTyper.coerceId(b.emitNullLiteral(TNull, span), expected,
 					'default argument ${index + 1} to "$baseName"'));
 			else
-				arguments.push(bodyTyper.coerce(bodyTyper.typeDefaultExpression(parameter, expected, baseName),
-					expected,
-					'default argument ${index + 1} to "$baseName"'));
+				argumentIds.push(bodyTyper.coerceId(bodyTyper.typeDefaultExpressionId(parameter, expected, baseName),
+					expected, 'default argument ${index + 1} to "$baseName"'));
 		}
 		return semanticExpected;
 	}
@@ -327,23 +382,22 @@ class GenericInstantiation {
 	 * the call's result carries) is an error: a specialization cannot follow it. The call's lambdas are typed already, so they fix
 	 * nothing later and do not count as carriers. An unannotated function's result is the one its body gives it.
 	 */
-	function settleTypeArguments(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>,
+	function settleTypeArgumentsId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>,
 			substitutions:Map<String, CompilerType>, span:SourceSpan):Void {
+		var b = bodyTyper.activeBuilder;
 		var result = session.declarations.types.resultType(fn, substitutions);
 		for (parameter in substitutions.keys())
 			for (cell in Monomorphs.unboundCells(requiredMapValue(substitutions, parameter))) {
 				if (!Monomorphs.isUnbound(TMonomorph(cell)))
 					continue;
 				var carriers = [
-					for (argument in arguments)
-						if (Monomorphs.mentions(cell, argument.type) && !argument.expression.match(TLambda(_, _, _)))
-						argument
+					for (argumentId in argumentIds)
+						if (Monomorphs.mentions(cell, b.exprTypeAt(argumentId)) && b.exprKindAt(argumentId) != KLambda)
+						argumentId
 				];
-				// A variable no other argument carries is a lambda's result's, which its body left empty (`opt(i -> null)`): Haxe
-				// leaves it unknown, so Dynamic, even where the call's result mentions it.
 				var lambdaOnly = carriers.length == 0;
 				if (lambdaOnly ? session.monomorphs.carriedOnlyBy(cell, span) : !Monomorphs.mentions(cell, result)
-					&& carriers.length == 1 && session.monomorphs.carriedOnlyBy(cell, carriers[0].span))
+					&& carriers.length == 1 && session.monomorphs.carriedOnlyBy(cell, b.exprSpanAt(carriers[0])))
 					Monomorphs.unify(TMonomorph(cell), TDynamic);
 				else
 					fail(DiagnosticCode.TYPE_CONSTRAINT,

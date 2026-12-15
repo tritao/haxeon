@@ -3167,6 +3167,44 @@ final class TypedBodyBuilder {
 		return emitExprDirect(KParameterOperation, type, span, opId, argsStart, argsCount);
 	}
 
+	public function emitSwitchExprCase(arms:Array<TypedSwitchArm>, resultId:TypedExprId):TypedBodySwitchExprCase {
+		var armsStart = encodeSwitchArms(arms);
+		return new TypedBodySwitchExprCase(armsStart, arms.length, resultId);
+	}
+
+	public function emitSwitchExprId(subjId:TypedExprId, builtCases:Array<TypedBodySwitchExprCase>,
+			defId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId {
+		var meta = -1;
+		if (builtCases.length > 0) {
+			var caseTable = switchExprCases;
+			if (caseTable == null)
+				switchExprCases = caseTable = [];
+			var cStart = caseTable.length;
+			for (item in builtCases)
+				caseTable.push(item);
+			meta = pushPool2(cStart, builtCases.length);
+		}
+		return emitExprDirect(KSwitchExpression, type, span, subjId, defId, meta);
+	}
+
+	public function emitArrayComprehensionId(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>,
+			iterId:TypedExprId, condId:TypedExprId, valId:TypedExprId, flattened:Bool, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var kId = keyLocal == null ? -1 : internLocal(keyLocal);
+		var vId = valueLocal == null ? -1 : internLocal(valueLocal);
+		var meta = pushPool4(kId, vId, condId, flattened ? 1 : 0);
+		return emitExprDirect(KArrayComprehension, type, span, iterId, valId, meta);
+	}
+
+	public function emitMapComprehensionId(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>,
+			iterId:TypedExprId, condId:TypedExprId, keyId:TypedExprId, valId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var kId = keyLocal == null ? -1 : internLocal(keyLocal);
+		var vId = valueLocal == null ? -1 : internLocal(valueLocal);
+		var meta = pushPool4(kId, vId, condId, valId);
+		return emitExprDirect(KMapComprehension, type, span, iterId, keyId, meta);
+	}
+
 	public function emitMappedSwitchExprId(switchId:TypedExprId, type:CompilerType,
 			mapResult:TypedExprId->TypedExprId):TypedExprId {
 		var subjId = exprArg0At(switchId);

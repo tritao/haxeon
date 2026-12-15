@@ -73,8 +73,9 @@ class SwitchNullCoverage {
 	}
 
 	/** The `throw "Null access"` of `nullAccessArm`. */
-	public static function nullAccess(span:SourceSpan):TypedExpression
-		return new TypedExpression(TStringLiteral("Null access"), TString, span);
+	public static function nullAccessId(b:compiler.types.TypedBody.TypedBodyBuilder,
+			span:SourceSpan):compiler.types.TypedBody.TypedExprId
+		return b.emitStringLiteral("Null access", TString, span);
 
 	/** A tuple no arm matches because one of its positions is a null nothing matches (`[B(_), null]`), or null. */
 	public static function tupleWitness(session:TypingSession, bodyTyper:BodyTyping, types:Array<CompilerType>,

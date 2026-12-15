@@ -124,47 +124,49 @@ class DynamicMethods {
 		};
 	}
 
-	public static function read(session:TypingSession, receiver:TypedExpression, name:String,
-			span:SourceSpan):Null<TypedExpression> {
-		var field = resolve(session, receiver, name, span);
+	public static function readId(session:TypingSession, b:TypedBodyBuilder, receiverId:TypedExprId, name:String,
+			span:SourceSpan):TypedExprId {
+		var field = resolveId(session, b, receiverId, name, span);
 		if (field == null)
-			return null;
-		var value = session.representation.boundaryCast(field.storage, field.type, receiver.type);
-		return methodValue(session, value, field.method, field.substitutions);
+			return TypedExprId.NONE;
+		var valueId = session.representation.boundaryCastId(b, field.storageId, field.type, b.exprTypeAt(receiverId));
+		return methodValueId(session, b, valueId, field.method, field.substitutions);
 	}
 
-	public static function methodValue(session:TypingSession, value:TypedExpression, method:AstFunction,
-			ownerSubstitutions:Map<String, CompilerType>):TypedExpression {
+	public static function methodValueId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId,
+			method:AstFunction, ownerSubstitutions:Map<String, CompilerType>):TypedExprId {
 		var parameters = BodyTyper.functionTypeParameters(method);
 		if (parameters.length == 0)
-			return value;
+			return valueId;
 		var substitutions = [for (name => type in ownerSubstitutions) name => type];
+		var span = b.exprSpanAt(valueId);
 		for (parameter in parameters)
 			substitutions.set(parameter,
-				session.monomorphs.create('type parameter "$parameter" of a method value', value.span) ?? TDynamic);
-		return session.representation.boundaryCast(value, functionType(session, method, substitutions));
+				session.monomorphs.create('type parameter "$parameter" of a method value', span) ?? TDynamic);
+		return session.representation.boundaryCastId(b, valueId, functionType(session, method, substitutions));
 	}
 
-	public static function resolve(session:TypingSession, receiver:TypedExpression, name:String,
+	public static function resolveId(session:TypingSession, b:TypedBodyBuilder, receiverId:TypedExprId, name:String,
 			span:SourceSpan):Null<{
-				storage:TypedExpression,
+				storageId:TypedExprId,
 				type:CompilerType,
 				method:AstFunction,
 				substitutions:Map<String, CompilerType>,
 				?setter:String
 			}> {
-		var isStatic = receiver.expression.match(TClassRef(_));
+		var isStatic = b.exprKindAt(receiverId) == KClassRef;
+		var receiverType = b.exprTypeAt(receiverId);
 		var info = if (isStatic) {
-			var owner = TypeValues.memberOwner(receiver);
+			var owner = TypeValues.memberOwnerId(b, receiverId);
 			if (owner == null)
 				return null;
 			MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(owner), name);
 		} else {
-			switch receiver.type {
+			switch receiverType {
 				case TInstance(NominalKind.Class, ownerId, _), TInstance(NominalKind.Interface, ownerId, _):
 					MemberAccess.methodInfoById(session, ownerId, name);
 				default:
-					var owner = TypeValues.memberOwner(receiver);
+					var owner = TypeValues.memberOwnerId(b, receiverId);
 					owner == null ? null : MemberAccess.methodInfo(session, owner, name);
 			}
 		};
@@ -177,22 +179,22 @@ class DynamicMethods {
 		if (isStatic) {
 			var type = functionType(session, method, eraseParameters(method, []));
 			return {
-				storage: new TypedExpression(TStaticField(staticOwner(session, info.owner), name), type, span),
+				storageId: b.emitStaticField(staticOwner(session, info.owner), name, type, span),
 				type: type,
 				method: method,
 				substitutions: []
 			};
 		}
 		var semantic:Map<String, CompilerType> = BodyTyper.functionTypeParameters(method).length == 0 ? []
-			: session.representation.nominalSubstitutions(session.declarations.inheritance.project(receiver.type,
-			info.owner) ?? receiver.type);
+			: session.representation.nominalSubstitutions(session.declarations.inheritance.project(receiverType,
+			info.owner) ?? receiverType);
 		if (session.interfaceDecls.existsById(info.ownerSymbol)) {
 			var getter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, true),
 				setter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, false),
-				result = session.representation.resolveMethodResult(receiver.type, info.owner,
+				result = session.representation.resolveMethodResult(receiverType, info.owner,
 					session.signatures.required(getter));
 			return {
-				storage: new TypedExpression(TMethodCall(receiver, getter, []), result.physical, span),
+				storageId: b.emitMethodCallIds(receiverId, getter, 0, 0, result.physical, span),
 				type: result.semantic,
 				method: method,
 				substitutions: semantic,
@@ -212,12 +214,12 @@ class DynamicMethods {
 			storageMethod = parent.signature;
 			cls = session.classDecls.getById(parent.ownerSymbol);
 		}
-		var substitutions = session.representation.methodSubstitutions(receiver.type, storageOwner),
+		var substitutions = session.representation.methodSubstitutions(receiverType, storageOwner),
 			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));
 		return {
-			storage: session.representation.throughOwner(receiver.type, [receiver], storageType, Reads(name, false),
-				span,
-				(ownerType, values) -> new TypedExpression(TField(values[0], name), functionType(session, storageMethod,
+			storageId: session.representation.throughOwnerId(b, receiverType, [receiverId], storageType,
+				Reads(name, false), span,
+				(tb, ownerType, valueIds) -> tb.emitField(valueIds[0], name, functionType(session, storageMethod,
 				eraseParameters(storageMethod,
 				session.representation.methodSubstitutions(ownerType, storageOwner).physical)),
 				span)),

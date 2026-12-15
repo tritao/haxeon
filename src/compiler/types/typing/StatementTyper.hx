@@ -1616,11 +1616,7 @@ class StatementTyper {
 	 * as Haxe finds it: the value's `keyValueIterator()`, else the value itself when it is an iterator. Its entries must have
 	 * `key` and `value` fields; Haxe reports a missing one at the iterated expression (`Int has no field key`).
 	 */
-	public static function keyValueSource(session:TypingSession, iterable:AstExpression, typedIterable:TypedExpression,
-			span:SourceSpan):AstExpression
-		return keyValueSourceOf(session, iterable, typedIterable.type, typedIterable.span, span);
-
-	static function keyValueSourceOf(session:TypingSession, iterable:AstExpression, type:CompilerType,
+	public static function keyValueSourceOf(session:TypingSession, iterable:AstExpression, type:CompilerType,
 			iterableSpan:SourceSpan, span:SourceSpan):AstExpression {
 		var declarations = session.declarations;
 		var iteratorType = IterationProtocol.result(declarations, type, "keyValueIterator");
@@ -1804,7 +1800,7 @@ class StatementTyper {
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Bool switch is missing cases: ${missing.join(", ")}',
 					span);
 		}
-		var unmatchedEnumAbstract:Null<TypedExpression> = null;
+		var unmatchedEnumAbstractId:TypedExprId = TypedExprId.NONE;
 		if (!hasDefault && !seenCases.exists("$catchall")) {
 			var values = bodyTyper.closedEnumAbstractValues(typedExpression.type);
 			if (values != null) {
@@ -1813,11 +1809,11 @@ class StatementTyper {
 				if (missing.length > 0)
 					fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 						bodyTyper.missingEnumAbstractValues(typedExpression.type, missing), span);
-				unmatchedEnumAbstract = bodyTyper.unmatchedValue(typedExpression.type, span);
+				unmatchedEnumAbstractId = bodyTyper.unmatchedValueId(typedExpression.type, span);
 				var nullArm = SwitchNullCoverage.nullAccessArm(typedExpression, seenCases, span);
 				if (nullArm != null) {
 					var nullMark = builder.markStmts();
-					builder.pushStmt(builder.emitThrow(SwitchNullCoverage.nullAccess(span), span));
+					builder.pushStmt(builder.emitThrowId(SwitchNullCoverage.nullAccessId(builder, span), span));
 					var nullStart = builder.commitStmts(nullMark);
 					typedCases.push({arms: [nullArm], statements: []});
 					builtCases.push(builder.makeSwitchCase([nullArm], nullStart, 1));
@@ -1831,9 +1827,9 @@ class StatementTyper {
 		bodyTyper.typeColumnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3), defaultScope, result);
 		var defCount = builder.stmtStack.length - defMark;
 		var defStart = builder.commitStmts(defMark);
-		if (unmatchedEnumAbstract != null) {
+		if (unmatchedEnumAbstractId != TypedExprId.NONE) {
 			var unmMark = builder.markStmts();
-			builder.pushStmt(builder.emitThrow(unmatchedEnumAbstract, span));
+			builder.pushStmt(builder.emitThrowId(unmatchedEnumAbstractId, span));
 			defStart = builder.commitStmts(unmMark);
 			defCount = 1;
 			hasDefault = true;

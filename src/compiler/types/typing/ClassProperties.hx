@@ -234,22 +234,22 @@ class ClassProperties {
 		return null;
 	}
 
-	/** A read of the static `name` of `owner` that calls its getter, or null when it reads the variable. */
-	public static function readStatic(session:TypingSession, bodyTyper:BodyTyping, owner:String, name:String,
-			type:CompilerType, span:SourceSpan, scope:Null<Scope>):Null<TypedExpression> {
+	/** A read of the static `name` of `owner` that calls its getter, or `TypedExprId.NONE` when it reads the variable. */
+	public static function readStaticId(session:TypingSession, bodyTyper:BodyTyping, b:TypedBodyBuilder, owner:String,
+			name:String, type:CompilerType, span:SourceSpan, scope:Null<Scope>):TypedExprId {
 		requireStaticAccess(session, owner, name, true, span);
 		var getter = staticAccessor(session, owner, name, true);
 		if (getter == null) {
 			requireStaticStorage(session, owner, name, true, span);
-			return null;
+			return TypedExprId.NONE;
 		}
 		var method = session.signatureOf(getter);
 		if (method == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
 		if (scope != null)
 			session.invalidateCallEffects(getter, scope);
-		var call = new TypedExpression(TCall(getter, []), bodyTyper.functionResultType(method, method.span), span);
-		return bodyTyper.coerce(call, type, 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		var callId = b.emitCallIds(getter, 0, 0, bodyTyper.functionResultType(method, method.span), span);
+		return bodyTyper.coerceId(callId, type, 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 	}
 
 	/** Columnar version of `writeStatic`; returns `TypedExprId.NONE` when no static setter is called. */

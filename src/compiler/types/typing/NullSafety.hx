@@ -800,29 +800,6 @@ class NullSafety {
 		};
 	}
 
-	/** Guards a legacy-to-strict field write (tree path) on class `owner`. */
-	public function guardLegacyToStrictFieldOwner(value:TypedExpression, expected:CompilerType,
-			owner:String):TypedExpression {
-		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected) || !isStrictClass(owner))
-			return value;
-		if (value.nonNullCast)
-			return value;
-		return new TypedExpression(TCast(value), expected, value.span, false, null, null, null, null, true);
-	}
-
-	/** Guards a legacy-to-strict instance field write (tree path) on receiver type `receiverType`. */
-	public function guardLegacyToStrictField(value:TypedExpression, expected:CompilerType,
-			receiverType:CompilerType):TypedExpression {
-		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected))
-			return value;
-		return switch Monomorphs.follow(receiverType) {
-			case TInstance(NominalKind.Class, owner, _):
-				guardLegacyToStrictFieldOwner(value, expected, owner.name);
-			default:
-				value;
-		};
-	}
-
 	public function checkReceiverId(b:TypedBodyBuilder, id:TypedExprId, member:String, span:SourceSpan):Void
 		if (active() && isNullableId(b, id))
 			report('Cannot access "$member" of a nullable value.', span);

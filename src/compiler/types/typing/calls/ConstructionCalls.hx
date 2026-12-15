@@ -375,15 +375,13 @@ class ConstructionCalls {
 			for (index in 0...arguments.length)
 				bodyTyper.typeArgumentId(arguments, index, scope)
 		],
-			constructed:TypedExpression;
+			constructedId:TypedExprId;
 		try {
-			constructed = genericInstantiation.specialize(constructorName, normalized,
-				[for (id in typedArguments) b.decodeExpr(id)], span, scope,
+			constructedId = genericInstantiation.specializeId(constructorName, normalized, typedArguments, span, scope,
 				name, true, substitutions);
 		} catch (error:CompileError) {
 			throw AbstractConstructorNormalizer.constructorError(error, constructorName);
 		}
-		var constructedId = b.encodeExpr(constructed);
 		return session.representation.boundaryCastId(b, bodyTyper.coerceId(constructedId, representation,
 			'abstract constructor "$constructorName"', DiagnosticCode.TYPE_CONSTRAINT), valueType);
 	}

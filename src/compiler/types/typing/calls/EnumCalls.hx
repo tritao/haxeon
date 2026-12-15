@@ -62,18 +62,16 @@ class EnumCalls {
 	}
 
 	/** `value.match(pattern)` on an enum value. */
-	public function isEnumMatch(receiver:TypedExpression, name:String, arguments:AstExprList):Bool
-		return name == "match" && arguments.length == 1 && switch receiver.type {
-			case TInstance(NominalKind.Enum, _, _): true;
-			default: false;
-		};
+	public function isEnumMatchId(receiverId:TypedExprId, name:String, arguments:AstExprList):Bool
+		return name == "match" && arguments.length == 1
+			&& bodyTyper.activeBuilder.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _));
 
 	/**
 	 * Whether `object` matches `pattern`: `switch object { case pattern: true; default: false }`, with `object` evaluated once.
 	 * As in Haxe, the pattern binds no names.
 	 */
-	public function typeEnumMatch(object:AstExpression, pattern:AstExpression, span:SourceSpan,
-			scope:Scope):TypedExpression {
+	public function typeEnumMatchId(object:AstExpression, pattern:AstExpression, span:SourceSpan,
+			scope:Scope):TypedExprId {
 		var matched = session.numberedTemporary("__haxeon_match"),
 			patterns = session.currentContext.ensurePostfixMatchPatterns();
 		var cases:Array<AstSwitchExpressionCase> = [
@@ -86,11 +84,11 @@ class EnumCalls {
 		];
 		patterns.push(compiler.syntax.Parser.expressionSpan(pattern));
 		try {
-			var typed = bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(matched, null, object, span)],
+			var typedId = bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(matched, null, object, span)],
 				SwitchExpression(TemporaryVariable(matched, span), cases, BoolLiteral(false, span), span), span),
 				scope);
 			patterns.pop();
-			return typed;
+			return typedId;
 		} catch (error:haxe.Exception) {
 			patterns.pop();
 			throw error;
@@ -251,52 +249,47 @@ class EnumCalls {
 	}
 
 	/** A call of the enum `owner`'s static `method`: a helper function over the arguments alone. */
-	public function typeEnumStaticCall(owner:String, method:AstFunction, arguments:AstExprList,
-			span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+	public function typeEnumStaticCallId(owner:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		MemberAccess.enumMethod(session, owner, method, span);
-		return typeEnumMethodCall(CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(owner)), method, null,
-			arguments, [],
-			owner + "." + method.name, span, scope, expectedType);
+		return typeEnumMethodCallId(CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(owner)), method,
+			TypedExprId.NONE, arguments, [], owner + "." + method.name, span, scope, expectedType);
 	}
 
 	/**
 	 * A call of `method`, which the enum `type` declares, under the enum's `substitutions`: a helper function that takes
-	 * `receiver` first when the method is an instance one. A method with type parameters of its own infers them from its
+	 * `receiverId` first when the method is an instance one. A method with type parameters of its own infers them from its
 	 * arguments and expected result, as a generic class method does, and its helper is typed once per those arguments.
 	 */
-	public function typeEnumMethodCall(type:CompilerType, method:AstFunction, receiver:Null<TypedExpression>,
-			arguments:AstExprList, substitutions:Map<String, CompilerType>, displayName:String,
-			span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
-		var parameters = BodyTyper.functionTypeParameters(method),
+	public function typeEnumMethodCallId(type:CompilerType, method:AstFunction, receiverId:TypedExprId,
+			arguments:AstExprList, substitutions:Map<String, CompilerType>, displayName:String, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			parameters = BodyTyper.functionTypeParameters(method),
 			typeArguments:Array<CompilerType> = [],
-			typed:Array<TypedExpression>;
+			typedIds:Array<TypedExprId>;
 		if (parameters.length == 0)
-			typed = calls.callArguments.typeDeclaredCallArguments(arguments, method, scope, displayName, span,
+			typedIds = calls.callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, displayName, span,
 				substitutions);
 		else {
 			substitutions = CallArguments.copyMap(substitutions);
-			// A Void expectation is a statement whose result is discarded, not a result of type Void.
 			var written = calls.callArguments.bindTypeArguments(method.name, parameters, substitutions, span);
 			if (!written && expectedType != null
 				&& !TypeRelations.equals(expectedType, TVoid))
 				genericInstantiation.inferTypeParameters(method.result, expectedType, parameters, substitutions, span);
-			var prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span, null,
+			var prepared = calls.callArguments.typeGenericCallArgumentsId(method, arguments, scope, span, null,
 				substitutions, written),
-				written = prepared.arguments.length;
+				writtenCount = prepared.argumentIds.length;
 			substitutions = prepared.substitutions;
-			var expected = genericInstantiation.instantiate(displayName, method, prepared.arguments, span, scope,
+			var expected = genericInstantiation.instantiateId(displayName, method, prepared.argumentIds, span, scope,
 				substitutions);
-			// The omitted arguments' defaults come coerced already.
-			typed = [
-				for (index in 0...prepared.arguments.length)
-					index < written ? bodyTyper.coerceArgument(prepared.arguments[index], expected[index], displayName,
-					index + 1) : prepared.arguments[index]
+			typedIds = [
+				for (index in 0...prepared.argumentIds.length)
+					index < writtenCount ? bodyTyper.coerceArgumentId(prepared.argumentIds[index], expected[index],
+					displayName, index + 1) : prepared.argumentIds[index]
 			];
 			typeArguments = [for (parameter in parameters) CallArguments.requiredMapValue(substitutions, parameter)];
 		}
-		// The instance is named for the types the body stands for, as its receiver's enum is (`TypingSession.representedName`).
 		var result = session.declarations.types.resultType(method, substitutions),
 			methodName = method.name,
 			helper = session.representedName(compiler.types.CompilerTypes.fn(typeArguments, type, []),
@@ -308,14 +301,21 @@ class EnumCalls {
 					default: throw new InternalError("An enum method's instance is no function type");
 				}, true);
 		session.invalidateUnknownCall(scope);
-		return new TypedExpression(TCall(helper, receiver == null ? typed : [receiver].concat(typed)), result, span);
+		var mark = b.markExprs();
+		if (receiverId != TypedExprId.NONE)
+			b.pushExpr(receiverId);
+		for (id in typedIds)
+			b.pushExpr(id);
+		var count = b.exprStack.length - mark,
+			start = b.commitExprs(mark);
+		return b.emitCallIds(helper, start, count, result, span);
 	}
 
-	public function typeEnumConstructor(name:String, arguments:AstExprList, expectedType:Null<CompilerType>,
-			enumCase:EnumConstructorInfo, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var instance = enumCase.aliasType ?? enumInstanceOf(enumCase, expectedType),
-			typedArguments:Array<TypedExpression>;
+	public function typeEnumConstructorId(name:String, arguments:AstExprList, expectedType:Null<CompilerType>,
+			enumCase:EnumConstructorInfo, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			instance = enumCase.aliasType ?? enumInstanceOf(enumCase, expectedType),
+			typedArgumentIds:Array<TypedExprId>;
 		if (instance == null && enumCase.typeParameters.length == 0)
 			instance = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(enumCase.enumName));
 		if (NamedArguments.any(arguments))
@@ -339,49 +339,51 @@ class EnumCalls {
 				'Enum constructor "$name" expects $required to ${enumCase.params.length} arguments, got ${arguments.length}',
 				span);
 		if (instance == null) {
-			// A generic enum's constructor infers its type parameters as a generic function call does, from its arguments
-			// (`GenericInstantiation.constructedEnumType`).
 			var parameters = enumCase.typeParameters;
 			var declared:Array<AstArgument> = [];
 			for (parameter in enumCase.params)
 				declared.push({optional: false, name: parameter.name ?? "", type: parameter.type,
 					span: parameter.span});
-			var prepared = calls.callArguments.typeGenericArguments(parameters, declared, arguments, scope, span);
-			typedArguments = prepared.arguments;
+			var prepared = calls.callArguments.typeGenericArgumentsId(parameters, declared, arguments, scope, span);
+			typedArgumentIds = prepared.argumentIds;
 			instance = genericInstantiation.constructedEnumType(enumCase.enumName, parameters, prepared.substitutions,
 				span);
 		} else
-			typedArguments = [
+			typedArgumentIds = [
 				for (index in 0...arguments.length)
-					NamedArguments.isDefault(arguments, index) ? new TypedExpression(TNullLiteral, TNull,
-					span) : bodyTyper.typeArgument(arguments, index,
-					scope, enumParameterType(enumCase.typeParameters, enumCase.params[index], instance))
+					NamedArguments.isDefault(arguments, index) ? b.emitNullLiteral(TNull, span)
+					: bodyTyper.typeArgumentId(arguments, index, scope,
+					enumParameterType(enumCase.typeParameters, enumCase.params[index], instance))
 			];
 		var expected = [
 			for (parameter in enumCase.params)
 				enumParameterType(enumCase.typeParameters, parameter, instance)
 		];
-		while (typedArguments.length < expected.length)
-			typedArguments.push(new TypedExpression(TNullLiteral, TNull, span));
-		// As coerceArguments, with the parameters' names for the null-safety checker where it looks; an optional one may take null.
+		while (typedArgumentIds.length < expected.length)
+			typedArgumentIds.push(b.emitNullLiteral(TNull, span));
 		var checked = session.nullSafety.active();
-		typedArguments = [for (index in 0...typedArguments.length) {
+		typedArgumentIds = [for (index in 0...typedArgumentIds.length) {
 			var parameter = enumCase.params[index];
 			var use = checked && parameter != null
 				&& !parameter.optional ? NullSafetyUse.ParameterOf(name, parameter.name ?? "") : Unchecked;
-			bodyTyper.coerceArgument(typedArguments[index], expected[index], name, index + 1, use);
+			bodyTyper.coerceArgumentId(typedArgumentIds[index], expected[index], name, index + 1, use);
 		}];
-		// The constructed enum's storage is named after its type arguments, so a literal's structure among them closes here.
 		var resultType:CompilerType = enumCase.aliasType ?? session.monomorphs.closeReached(instance);
 		if (enumCase.aliasType == null && expectedType != null && enumInstanceOf(enumCase, expectedType) != null)
 			resultType = expectedType;
-		for (index in 0...typedArguments.length)
-			typedArguments[index] = session.representation.boundaryCast(typedArguments[index],
+		for (index in 0...typedArgumentIds.length)
+			typedArgumentIds[index] = session.representation.boundaryCastId(b, typedArgumentIds[index],
 				session.representation.enumStorageType(enumCase.typeParameters, enumCase.params[index], resultType));
-		// A constructed value needs its type's enum specialization wherever the value is used next.
 		session.enumRepresentations.discover(resultType);
-		return new TypedExpression(TEnumConstruct(enumCase.enumName, enumCase.index, typedArguments), resultType, span,
-			false, null, null, enumCase.aliasName);
+		var mark = b.markExprs();
+		for (id in typedArgumentIds)
+			b.pushExpr(id);
+		var start = b.commitExprs(mark);
+		var id = b.emitEnumConstructIds(enumCase.enumName, enumCase.index, start, typedArgumentIds.length, resultType,
+			span);
+		if (enumCase.aliasName != null)
+			b.attachExprExtra(id, TypedExprId.NONE, null, enumCase.aliasName);
+		return id;
 	}
 
 	/**

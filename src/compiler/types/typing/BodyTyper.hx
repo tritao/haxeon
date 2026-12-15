@@ -2860,8 +2860,7 @@ class BodyTyper implements BodyTyping {
 			var generic = called == null ? null : called.generic;
 			return generic == null || rawGeneric
 				? valueId
-				: b.encodeExpr(callResolver.functionValues.instantiateLocalValue(generic, b.decodeExpr(valueId),
-				expectedType));
+				: callResolver.functionValues.instantiateLocalValueId(generic, valueId, expectedType);
 		}
 		// Fast path 0: Own-class `this.field` and own-class static field reads (bare identifier inside a class).
 		if (bound == null && resolvedName.indexOf(".") < 0) {
@@ -2970,9 +2969,9 @@ class BodyTyper implements BodyTyping {
 				MemberAccess.method(session, methodInfo.owner, memberName, prefixSpan);
 				if (sig.isDynamic == true) {
 					var dynType = DynamicMethods.functionType(session, sig, DynamicMethods.eraseParameters(sig, [])),
-						value = new TypedExpression(TStaticField(DynamicMethods.staticOwner(session,
-							methodInfo.owner), memberName), dynType, prefixSpan);
-					return b.encodeExpr(DynamicMethods.methodValue(session, value, sig, []));
+						valueId = b.emitStaticField(DynamicMethods.staticOwner(session, methodInfo.owner), memberName,
+							dynType, prefixSpan);
+					return DynamicMethods.methodValueId(session, b, valueId, sig, []);
 				}
 			}
 			var types = argumentTypesOf(sig);
@@ -2995,7 +2994,7 @@ class BodyTyper implements BodyTyping {
 			return b.emitClassRef(resolvedAbstract, CompilerTypes.classValue(DeclarationId.of(resolvedAbstract)),
 				prefixSpan);
 		} else if (!receiver && RuntimeTypes.coreType(resolvedStatic) != null)
-			return b.encodeExpr(RuntimeTypes.coreValue(resolvedStatic, prefixSpan));
+			return RuntimeTypes.coreValueId(b, resolvedStatic, prefixSpan);
 		else if (session.hasClass(resolvedStatic) || PlatformAbi.isType(resolvedStatic))
 			return b.emitClassRef(resolvedStatic, CompilerTypes.classValue(DeclarationId.of(resolvedStatic)),
 				prefixSpan);
@@ -3070,7 +3069,7 @@ class BodyTyper implements BodyTyping {
 			if (field == null && session.declarations.aliases.exists(resolvedStatic)) {
 				if (session.declarations.isPlaceholderAlias(resolvedStatic))
 					return b.emitNullLiteral(TDynamic, prefixSpan);
-				return b.encodeExpr(RuntimeTypes.aliasValue(session, resolvedStatic, prefixSpan));
+				return RuntimeTypes.aliasValueId(session, b, resolvedStatic, prefixSpan);
 			}
 			if (field == null) {
 				// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
@@ -3476,16 +3475,15 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function memberOrExtensionId(objId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
-		var b = activeBuilder;
 		try
 			return typedMemberWithFlowId(objId, name, span, scope)
 		catch (error:CompileError) {
-			var decoded = b.decodeExpr(objId);
-			var bound = callResolver.functionValues.boundBuiltinMethod(decoded, name, span, scope)
-				?? callResolver.functionValues.boundStaticExtension(decoded, name, span, scope);
-			if (bound == null)
+			var boundId = callResolver.functionValues.boundBuiltinMethodId(objId, name, span, scope);
+			if (boundId == TypedExprId.NONE)
+				boundId = callResolver.functionValues.boundStaticExtensionId(objId, name, span, scope);
+			if (boundId == TypedExprId.NONE)
 				throw error;
-			return b.encodeExpr(bound);
+			return boundId;
 		}
 	}
 
@@ -3513,29 +3511,29 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/** Columnar version of `typedMember`. */
-	function typedMemberId(objId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
+	public function typedMemberId(objId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
 		var b = activeBuilder;
 		var objType = b.exprTypeAt(objId);
 		switch objType {
 			case TTypeParameter(_, _):
-				objId = b.encodeExpr(TypeParameterMembers.receiver(session, this, b.decodeExpr(objId), name, span));
+				objId = TypeParameterMembers.receiverId(session, this, b, objId, name, span);
 				objType = b.exprTypeAt(objId);
 			default:
 		}
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
 			if (DynamicMethods.declaration(session, className, name, true) != null) {
-				var dynamicMethod = DynamicMethods.read(session, b.decodeExpr(objId), name, span);
-				if (dynamicMethod != null)
-					return b.encodeExpr(dynamicMethod);
+				var dynamicMethodId = DynamicMethods.readId(session, b, objId, name, span);
+				if (dynamicMethodId != TypedExprId.NONE)
+					return dynamicMethodId;
 			}
 		} else {
 			switch objType {
 				case TInstance(NominalKind.Class, className, _):
 					if (DynamicMethods.declarationById(session, className, name, false) != null) {
-						var dynamicMethod = DynamicMethods.read(session, b.decodeExpr(objId), name, span);
-						if (dynamicMethod != null)
-							return b.encodeExpr(dynamicMethod);
+						var dynamicMethodId = DynamicMethods.readId(session, b, objId, name, span);
+						if (dynamicMethodId != TypedExprId.NONE)
+							return dynamicMethodId;
 					}
 				default:
 			}
@@ -3573,10 +3571,10 @@ class BodyTyper implements BodyTyping {
 			}
 			var staticField = findStaticField(className, name, span);
 			MemberAccess.field(session, staticField.owner, name, true, span);
-			var property = ClassProperties.readStatic(session, this, staticField.owner, name, staticField.type, span,
-				null);
-			if (property != null)
-				return b.encodeExpr(property);
+			var propertyId = ClassProperties.readStaticId(session, this, b, staticField.owner, name, staticField.type,
+				span, null);
+			if (propertyId != TypedExprId.NONE)
+				return propertyId;
 			var inlineValue = inlineStaticFieldExpression(staticField.owner, name, span);
 			return inlineValue == null ? b.emitStaticField(staticField.owner, name, staticField.type, span)
 				: b.encodeExpr(inlineValue);
@@ -3626,18 +3624,13 @@ class BodyTyper implements BodyTyping {
 			var method = session.signatures.required(getterName);
 			var methodInfo = session.methodInfoOf(getterName),
 				owner = methodInfo == null ? requiredString(parentPath(getterName)) : methodInfo.owner;
-			if (representation.dependsOnRepresentation(objType))
-				return b.encodeExpr(representation.throughOwner(objType, [b.decodeExpr(objId)],
-					representation.resolveMethodResult(objType, owner, method).semantic, Calls(getterName), span,
-					(ownerType, values) -> {
-						var methodResult = representation.resolveMethodResult(ownerType, owner, method),
-							call = new TypedExpression(TMethodCall(values[0], getterName, []), methodResult.physical,
-								span);
-						representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
-					}));
-			var methodResult = representation.resolveMethodResult(objType, owner, method),
-				callId = b.emitMethodCallIds(objId, getterName, 0, 0, methodResult.physical, span);
-			return representation.memberResultBoundaryId(b, callId, methodResult, objType, owner, method);
+			return representation.throughOwnerId(b, objType, [objId],
+				representation.resolveMethodResult(objType, owner, method).semantic, Calls(getterName), span,
+				(tb, ownerType, valueIds) -> {
+					var methodResult = representation.resolveMethodResult(ownerType, owner, method),
+						callId = tb.emitMethodCallIds(valueIds[0], getterName, 0, 0, methodResult.physical, span);
+					return representation.memberResultBoundaryId(tb, callId, methodResult, ownerType, owner, method);
+				});
 		}
 		var ownerId:Null<DeclarationId> = switch objType {
 			case TInstance(Class, className, _), TInstance(Interface, className, _): className;
@@ -3674,17 +3667,13 @@ class BodyTyper implements BodyTyping {
 		if (nominalOwnerId != null && property == null)
 			MemberAccess.fieldById(session, nominalOwnerId, name, false, span);
 		var stableFlowValue = isStableFlowReceiverId(b, objId) && isFinalInstanceField(objType, name);
-		if (representation.dependsOnRepresentation(objType))
-			return b.encodeExpr(representation.throughOwner(objType, [b.decodeExpr(objId)],
-				representation.resolveField(objType, name, span).semantic, Reads(name, stableFlowValue), span,
-				(ownerType, values) -> {
-					var fieldRepresentation = representation.resolveField(ownerType, name, span);
-					representation.memberFieldBoundary(new TypedExpression(TField(values[0], name),
-						fieldRepresentation.physical, span, stableFlowValue), fieldRepresentation, ownerType, name);
-				}));
-		var fieldRepresentation = representation.resolveField(objType, name, span);
-		var fieldId = b.emitField(objId, name, fieldRepresentation.physical, span, stableFlowValue);
-		return representation.memberFieldBoundaryId(b, fieldId, fieldRepresentation, objType, name);
+		return representation.throughOwnerId(b, objType, [objId],
+			representation.resolveField(objType, name, span).semantic, Reads(name, stableFlowValue), span,
+			(tb, ownerType, valueIds) -> {
+				var fieldRepresentation = representation.resolveField(ownerType, name, span),
+					fieldId = tb.emitField(valueIds[0], name, fieldRepresentation.physical, span, stableFlowValue);
+				return representation.memberFieldBoundaryId(tb, fieldId, fieldRepresentation, ownerType, name);
+			});
 	}
 
 	function refinedFieldValueId(b:TypedBodyBuilder, fieldId:TypedExprId,
@@ -3709,9 +3698,9 @@ class BodyTyper implements BodyTyping {
 	function staticFieldValueId(owner:String, name:String, type:CompilerType, span:SourceSpan,
 			scope:Scope):TypedExprId {
 		var b = activeBuilder,
-			property = ClassProperties.readStatic(session, this, owner, name, type, span, scope);
-		if (property != null)
-			return b.encodeExpr(property);
+			propertyId = ClassProperties.readStaticId(session, this, b, owner, name, type, span, scope);
+		if (propertyId != TypedExprId.NONE)
+			return propertyId;
 		var fieldId = b.emitStaticField(owner, name, type, span);
 		return refinedFieldValueId(b, fieldId, scope.resolveAccessId(b, fieldId));
 	}
@@ -3862,9 +3851,7 @@ class BodyTyper implements BodyTyping {
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Shape, abstractName);
 	}
 
-	public function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression
-		return decodedId(b -> typedMemberId(b.encodeExpr(typedObject), name, span));
-
+	/** Columnar `typedMember`: public entry for `FunctionValueCalls`. */
 	function isFinalInstanceField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
@@ -3888,19 +3875,10 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/**
-	 * `value` as its non-null type, for a use that reads it (a receiver, an iterable, an array). A nullable scalar, or an
+	 * `valueId` as its non-null type, for a use that reads it (a receiver, an iterable, an array). A nullable scalar, or an
 	 * abstract over one, is a box that holds the value, so it is converted out of the box; any other nullable is the same
 	 * reference as its plain type, and only its type changes.
 	 */
-	public static function unwrapNullable(value:TypedExpression):TypedExpression
-		return switch value.type {
-			case TNullable(element) if (boxedWhenNullable(element)): new TypedExpression(TCast(value), element,
-				value.span);
-			case TNullable(element): new TypedExpression(value.expression, element, value.span);
-			default: value;
-		};
-
-	/** Columnar version of `unwrapNullable`. */
 	public static function unwrapNullableId(b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId
 		return switch b.exprTypeAt(valueId) {
 			case TNullable(element) if (boxedWhenNullable(element)):
@@ -3939,41 +3917,28 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/**
-	 * A call of the property setter `setter` on `object` with `value`. As for a getter, the setter of a
+	 * A call of the property setter `setter` on `objectId` with `valueId`. As for a getter, the setter of a
 	 * generic class takes and returns its type parameter's representation, not the substituted type.
 	 */
-	public function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
-			span:SourceSpan):TypedExpression {
-		var method = session.signatures.required(setter),
-			methodInfo = session.methodInfoOf(setter),
-			owner = methodInfo == null ? requiredString(parentPath(setter)) : methodInfo.owner,
-			representation = session.representation;
-		return representation.throughOwner(object.type, [object, value],
-			representation.resolveMethodResult(object.type, owner, method).physical, Calls(setter), span,
-			(ownerType, values) -> {
-				var arguments = representation.adaptMethodArguments(ownerType, owner, method, [values[1]]),
-					methodResult = representation.resolveMethodResult(ownerType, owner, method);
-				new TypedExpression(TMethodCall(values[0], setter, arguments), methodResult.physical, span);
-			});
-	}
-
-	/** Columnar version of `propertySetterCall`. */
 	public function propertySetterCallId(objectId:TypedExprId, setter:String, valueId:TypedExprId,
 			span:SourceSpan):TypedExprId {
 		var b = activeBuilder,
 			objectType = b.exprTypeAt(objectId),
-			representation = session.representation;
-		if (representation.dependsOnRepresentation(objectType))
-			return b.encodeExpr(propertySetterCall(b.decodeExpr(objectId), setter, b.decodeExpr(valueId), span));
-		var method = session.signatures.required(setter),
+			representation = session.representation,
+			method = session.signatures.required(setter),
 			methodInfo = session.methodInfoOf(setter),
-			owner = methodInfo == null ? requiredString(parentPath(setter)) : methodInfo.owner,
-			adaptedArgId = representation.adaptSingleMethodArgumentId(b, objectType, owner, method, valueId),
-			methodResult = representation.resolveMethodResult(objectType, owner, method);
-		var mark = b.markExprs();
-		b.pushExpr(adaptedArgId);
-		var start = b.commitExprs(mark);
-		return b.emitMethodCallIds(objectId, setter, start, 1, methodResult.physical, span);
+			owner = methodInfo == null ? requiredString(parentPath(setter)) : methodInfo.owner;
+		return representation.throughOwnerId(b, objectType, [objectId, valueId],
+			representation.resolveMethodResult(objectType, owner, method).physical, Calls(setter), span,
+			(tb, ownerType, valueIds) -> {
+				var adaptedArgId = representation.adaptSingleMethodArgumentId(tb, ownerType, owner, method,
+					valueIds[1]),
+					methodResult = representation.resolveMethodResult(ownerType, owner, method),
+					mark = tb.markExprs();
+				tb.pushExpr(adaptedArgId);
+				var start = tb.commitExprs(mark);
+				return tb.emitMethodCallIds(valueIds[0], setter, start, 1, methodResult.physical, span);
+			});
 	}
 
 	public function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType} {
@@ -4092,8 +4057,8 @@ class BodyTyper implements BodyTyping {
 		var receiverId = methodReceiverId(objId);
 		if (name == "match" && arguments.length == 1
 			&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
-			return b.encodeExpr(callResolver.enums.typeEnumMatch(body.decodeExpression(objExprId), arguments.syntax(0),
-				span, scope));
+			return callResolver.enums.typeEnumMatchId(body.decodeExpression(objExprId), arguments.syntax(0), span,
+				scope);
 		var callId = callResolver.typeMethodCallId(receiverId, name, arguments, span, scope, expectedType, true, true,
 			objId == receiverId ? TypedExprId.NONE : objId);
 		if (!isPureCallId(b, callId))
@@ -5003,12 +4968,6 @@ class BodyTyper implements BodyTyping {
 				'Parameter "$name" is marked @:scoped, but only a Span parameter can be borrowed for the call, not ${compiler.semantic.SemanticSignature.display(type)}',
 				span);
 
-	public function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
-			?use:NullSafetyUse):TypedExpression {
-		rejectScopedDynamic(value, expected);
-		return conversionResolver.coerceArgument(value, expected, callee, position, use);
-	}
-
 	function rejectScopedDynamic(value:TypedExpression, expected:CompilerType):Void
 		if ((switch expected {
 			case TDynamic: true;
@@ -5099,8 +5058,8 @@ class BodyTyper implements BodyTyping {
 		return TypedExprId.NONE;
 	}
 
-	/** The enum abstract value `name` names, qualified (`Color.Blue`) or bare (`Blue`), or null when it names none. */
-	public function enumAbstractValueReference(name:String, span:SourceSpan):Null<TypedExpression> {
+	/** The enum abstract value `name` names, qualified (`Color.Blue`) or bare (`Blue`), or `TypedExprId.NONE` when it names none. */
+	public function enumAbstractValueReferenceId(name:String, span:SourceSpan):TypedExprId {
 		var dot = name.lastIndexOf("."), declaration:Null<compiler.syntax.Ast.AstAbstract> = null;
 		if (dot < 0)
 			declaration = findBareEnumAbstract(name, span);
@@ -5114,9 +5073,9 @@ class BodyTyper implements BodyTyping {
 			if (values != null)
 				for (value in values)
 					if (value.name == valueName)
-						return EnumAbstractValues.typed(this, declaration, value, span);
+						return EnumAbstractValues.typedId(this, activeBuilder, declaration, value, span);
 		}
-		return null;
+		return TypedExprId.NONE;
 	}
 
 	/**
@@ -5270,27 +5229,7 @@ class BodyTyper implements BodyTyping {
 		return result;
 	}
 
-	public function resolveReceiver(name:String, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):Null<TypedExpression> {
-		var thisType = scope.receiverType();
-		if (referenceBinding(name, span, name, scope) != null
-			|| thisType != null && findFieldType(thisType, name) != null)
-			return typeVariable(name, span, reference, scope);
-		var owner = context.lexicalOwner,
-			staticField:Null<{owner:String, type:CompilerType}> = null;
-		if (owner != null)
-			staticField = findStaticFieldNullable(owner, name);
-		if (staticField != null) {
-			var inlineValue = inlineStaticFieldExpression(staticField.owner, name, span);
-			return inlineValue == null ? staticFieldValue(staticField.owner, name, staticField.type, span,
-				scope) : inlineValue;
-		}
-		if (session.hasClass(name))
-			return TypeValues.classReference(name, span);
-		return null;
-	}
-
-	/** Columnar version of `resolveReceiver`; returns `TypedExprId.NONE` when `name` names no receiver. */
+	/** Columnar receiver resolution; returns `TypedExprId.NONE` when `name` names no receiver. */
 	public function resolveReceiverId(name:String, span:SourceSpan, reference:Null<AstReference>,
 			scope:Scope):TypedExprId {
 		var b = activeBuilder;
@@ -5534,13 +5473,15 @@ class BodyTyper implements BodyTyping {
 	 * What a switch over a closed `type` throws for a value none of its cases name: an `UnmatchedValue` when the standard
 	 * library has it, else its message, as a catch tests a thrown value through `haxe.Exception` only when there is one.
 	 */
-	public function unmatchedValue(type:CompilerType, span:SourceSpan):TypedExpression {
-		var message =
-			new TypedExpression(TStringLiteral('Unmatched ${compiler.semantic.SemanticSignature.display(type)} value'),
-			TString, span);
+	public function unmatchedValueId(type:CompilerType, span:SourceSpan):TypedExprId {
+		var b = activeBuilder,
+			messageId = b.emitStringLiteral('Unmatched ${compiler.semantic.SemanticSignature.display(type)} value',
+				TString, span);
 		if (!session.hasClass(StdlibNames.UNMATCHED_VALUE))
-			return message;
-		return new TypedExpression(TNew(StdlibNames.UNMATCHED_VALUE, [message], true),
+			return messageId;
+		var mark = b.markExprs();
+		b.pushExpr(messageId);
+		return b.emitNewIds(StdlibNames.UNMATCHED_VALUE, true, b.commitExprs(mark), 1,
 			CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.UNMATCHED_VALUE)), span);
 	}
 

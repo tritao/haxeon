@@ -18,6 +18,7 @@ import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
@@ -37,7 +38,7 @@ class ConversionResolver {
 
 	final collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression;
 
-	final decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression;
+	public final decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression;
 
 	public function new(session:TypingSession,
 			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
@@ -48,13 +49,6 @@ class ConversionResolver {
 		this.collectionMethodCall = collectionMethodCall;
 		this.decodedId = decodedId;
 	}
-
-	/**
-	 * `value` where Haxe needs a Bool (a condition, the operand of `!`, `&&` or `||`): `plainValue`, and a Dynamic value read as
-	 * a Bool, as Haxe reads `if (json.ok)`. Anything else is returned as it is, for the caller's own message.
-	 */
-	public static function boolValue(value:TypedExpression, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExpression
-		return bodyTyper.decodedId(b -> boolValueId(b.encodeExpr(value), bodyTyper, use));
 
 	/**
 	 * `valueId` where Haxe needs a plain Int, Float, Bool or Int64 (an arithmetic, bitwise or ordering operand, a negation, a
@@ -141,14 +135,6 @@ class ConversionResolver {
 			?use:NullSafetyUse):TypedExpression
 		return decodedId(b -> coerceId(b, b.encodeExpr(value), expected, context,
 			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use));
-
-	/**
-	 * `value` as argument `position` (from 1) of a call to `callee`. A call coerces every argument, and the message's
-	 * `argument N to "callee"` is spelled only when one does not convert.
-	 */
-	public function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
-			?use:NullSafetyUse):TypedExpression
-		return decodedId(b -> coerceArgumentId(b, b.encodeExpr(value), expected, callee, position, use));
 
 	public function coerceId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			code:DiagnosticCode = DiagnosticCode.VALUE_CONVERSION, ?use:NullSafetyUse):TypedExprId {
@@ -471,23 +457,38 @@ class ConversionResolver {
 					storageType: actual,
 					source: CaptureLocal(captureLocal)
 				}
-			],
-			callable = new TypedExpression(TCaptured(captureName), actual, span, false, null, actual),
-			callArguments = [
-				for (index in 0...arguments.length)
-					b.decodeExpr(adaptFunctionValueId(b, b.emitLocal(arguments[index].local, arguments[index].type,
-					span), sourceArguments[index], span))
-			],
-			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
-			statements:Array<TypedStatement> = [];
+			];
+		var ab = new TypedBodyBuilder();
+		ab.begin();
+		var callableId = ab.emitCaptured(captureName, actual, span);
+		ab.attachExprExtra(callableId, TypedExprId.NONE, actual);
+		var argMark = ab.markExprs();
+		for (index in 0...arguments.length)
+			ab.pushExpr(adaptFunctionValueId(ab, ab.emitLocal(arguments[index].local, arguments[index].type, span),
+				sourceArguments[index], span));
+		var argStart = ab.commitExprs(argMark);
+		var callId = ab.emitClosureCallIds(callableId, argStart, arguments.length, sourceResult, span);
+		var rootMark = ab.markStmts();
+		var rootCount = 0;
 		if (targetResult.match(TVoid)) {
-			statements.push(TExpression(call, span));
-			statements.push(TReturnVoid(span));
-		} else if (!sourceResult.match(TVoid))
-			statements.push(TReturn(b.decodeExpr(adaptFunctionValueId(b, b.encodeExpr(call), targetResult, span)),
-				span));
-		else
+			ab.pushStmt(ab.emitExpressionStmtId(callId, span));
+			ab.pushStmt(ab.emitReturnVoid(span));
+			rootCount = 2;
+		} else if (!sourceResult.match(TVoid)) {
+			ab.pushStmt(ab.emitReturnId(adaptFunctionValueId(ab, callId, targetResult, span), span));
+			rootCount = 1;
+		} else {
+			ab.abort();
 			return b.emitCastId(valueId, expected, span);
+		}
+		var rootStart = ab.commitStmts(rootMark);
+		var compactBody:Null<TypedBody> = ab.finishDirect(rootStart, rootCount);
+		var statements:Array<TypedStatement> = [];
+		if (session.keepsCheckedBodies && compactBody != null) {
+			statements = compactBody.decode();
+			compactBody.release();
+			compactBody = null;
+		}
 		session.closureConversion.addEnvironment(environmentName, envCaptures);
 		session.closureConversion.addFunction({
 			name: adapterName, role: OtherFunction,
@@ -499,6 +500,7 @@ class ConversionResolver {
 			arguments: arguments,
 			result: targetResult,
 			statements: statements,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

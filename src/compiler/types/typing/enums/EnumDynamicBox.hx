@@ -121,13 +121,6 @@ class EnumDynamicBox {
 	}
 
 	/** Record the element conformance at an alias-preserving Dynamic array view. */
-	public static function view(session:TypingSession, array:TypedExpression, type:CompilerType,
-			span:SourceSpan):TypedExpression {
-		requestEscaped(session, type, span);
-		return new TypedExpression(TEnumDynamicView(array, type), array.type, span);
-	}
-
-	/** Columnar version of `view`. */
 	public static function viewId(session:TypingSession, b:TypedBodyBuilder, arrayId:TypedExprId, type:CompilerType,
 			span:SourceSpan):TypedExprId {
 		requestEscaped(session, type, span);
@@ -135,13 +128,6 @@ class EnumDynamicBox {
 	}
 
 	/** `value`, of the enum `type`, boxed as `Dynamic`; typed `as` where that is another type the box is (`EnumValue`). */
-	public static function box(session:TypingSession, value:TypedExpression, type:CompilerType, span:SourceSpan,
-			?as:CompilerType):TypedExpression {
-		requestEscaped(session, type, span);
-		return new TypedExpression(TEnumDynamicBox(value, type), as ?? TDynamic, span);
-	}
-
-	/** Columnar version of `box`. */
 	public static function boxId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId, type:CompilerType,
 			span:SourceSpan, ?as:CompilerType):TypedExprId {
 		requestEscaped(session, type, span);

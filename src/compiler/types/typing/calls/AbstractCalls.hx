@@ -266,10 +266,10 @@ class AbstractCalls {
 			return b.emitCallIds(methodKey, argsStart, 1 + typed.length,
 				session.declarations.types.resultType(signature, substitutions), span);
 		}
-		var prepared = calls.callArguments.typeGenericCallArguments(signature, arguments, scope, span, null,
+		var prepared = calls.callArguments.typeGenericCallArgumentsId(signature, arguments, scope, span, null,
 			substitutions);
-		return b.encodeExpr(genericInstantiation.specialize(methodKey, signature, prepared.arguments, span, scope,
-			abstractName, false, prepared.substitutions, b.decodeExpr(receiverId)));
+		return genericInstantiation.specializeId(methodKey, signature, prepared.argumentIds, span, scope,
+			abstractName, false, prepared.substitutions, receiverId);
 	}
 
 	/**
@@ -307,9 +307,8 @@ class AbstractCalls {
 			return b.emitCallIds(methodKey, argsStart, 1 + argumentIds.length,
 				session.declarations.types.resultType(signature, substitutions), span);
 		}
-		var decodedArgs = [for (argId in argumentIds) b.decodeExpr(argId)];
-		return b.encodeExpr(genericInstantiation.specialize(methodKey, signature, decodedArgs, span, scope,
-			abstractName, false, substitutions, b.decodeExpr(receiverId)));
+		return genericInstantiation.specializeId(methodKey, signature, argumentIds, span, scope,
+			abstractName, false, substitutions, receiverId);
 	}
 
 	@:noReturn

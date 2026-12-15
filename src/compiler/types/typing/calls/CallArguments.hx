@@ -124,24 +124,12 @@ class CallArguments {
 		return bindTypeArguments(fn.name, own, substitutions, span);
 	}
 
-	public function coerceArguments(arguments:Array<TypedExpression>, expected:Array<CompilerType>,
-			name:String):Array<TypedExpression> {
-		var output:Array<TypedExpression> = [];
-		for (i in 0...arguments.length)
-			output.push(bodyTyper.coerceArgument(arguments[i], expected[i], name, i + 1));
+	public function coerceArgumentsId(argumentIds:Array<TypedExprId>, expected:Array<CompilerType>,
+			name:String):Array<TypedExprId> {
+		var output:Array<TypedExprId> = [];
+		for (i in 0...argumentIds.length)
+			output.push(bodyTyper.coerceArgumentId(argumentIds[i], expected[i], name, i + 1));
 		return output;
-	}
-
-	public function typeCallArguments(arguments:AstExprList, expected:Array<CompilerType>, scope:Scope,
-			name:String, span:SourceSpan):Array<TypedExpression> {
-		if (arguments.length != expected.length)
-			fail(DiagnosticCode.CALL_FORM, '"$name" expects ${expected.length} arguments, got ${arguments.length}',
-				span);
-		return [
-			for (i in 0...arguments.length)
-				bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, i, scope, expected[i]), expected[i], name,
-				i + 1)
-		];
 	}
 
 	/** Columnar version of `typeCallArguments`. */
@@ -179,13 +167,6 @@ class CallArguments {
 	 * Argument `index` of a call to a declared function or a builtin method. A lambda written as one is taken to run during the
 	 * call, as Haxe's null safety takes a callback the callee does not store (`TypingContext.nullSafetyClosure`).
 	 */
-	public function typeCallArgument(arguments:AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false, escaping:Bool = false):TypedExpression {
-		session.immediateLambda = !escaping && arguments.kind(index) == KLambda ? arguments.span(index) : null;
-		return bodyTyper.typeArgument(arguments, index, scope, expectedType, inferDynamicLambdaResult);
-	}
-
-	/** Columnar version of `typeCallArgument`. */
 	public function typeCallArgumentId(arguments:AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false, escaping:Bool = false):TypedExprId {
 		session.immediateLambda = !escaping && arguments.kind(index) == KLambda ? arguments.span(index) : null;
@@ -197,72 +178,6 @@ class CallArguments {
 		(`virtualCall`) reaches the method's dispatch entry: it passes `Null<T>` for an argument with a value default, and
 		null for an omitted argument the method that runs fills itself (`DefaultArguments`).
 	**/
-	public function typeDeclaredCallArguments(arguments:AstExprList, callee:AstFunction,
-			scope:Scope, name:String, span:SourceSpan,
-			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
-			?leading:TypedExpression):Array<TypedExpression> {
-		// `leading` is a first argument typed already: a static extension's receiver.
-		var offset = leading == null ? 0 : 1;
-		arguments = NamedArguments.bind(callee.arguments, arguments, offset, name);
-		arguments = RestArguments.pack(callee.arguments, arguments, offset, span);
-		var parameters = callee.arguments,
-			declared = bodyTyper.argumentTypesOf(callee, substitutions),
-			required = parameters.length;
-		arguments = VoidArguments.fillWritten(arguments, offset == 0 ? declared : declared.slice(offset),
-			EmptyExpression(span));
-		while (required > offset && AstPredicates.isOptionalArgument(parameters[required - 1]))
-			required--;
-		if (arguments.length + offset < required || arguments.length + offset > parameters.length) {
-			var expected = required == parameters.length
-				? '${required - offset}' : '${required - offset} to ${parameters.length - offset}';
-			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $expected arguments, got ${arguments.length}',
-				span);
-		}
-		var typed:Array<TypedExpression> = [],
-			types = virtualCall ? [
-				for (index in 0...parameters.length)
-					DefaultArguments.dispatchType(parameters[index], declared[index], session.relations)
-			] : declared;
-		if (leading != null)
-			typed.push(bodyTyper.coerceArgument(leading, types[0], name, 1));
-		for (i in 0...arguments.length) {
-			if (NamedArguments.isDefault(arguments, i)) {
-				typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall,
-					i + offset));
-				continue;
-			}
-			var supplied = types[i + offset],
-				escaping = compiler.syntax.AstPredicates.isEscapingArgument(parameters[i + offset]),
-				value = typeCallArgument(arguments, i, scope, supplied, false, escaping);
-			typed.push(bodyTyper.coerceArgument(value, supplied, name, i + 1 + offset));
-		}
-		for (i in arguments.length + offset...parameters.length)
-			typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall, i));
-		for (i in 0...typed.length)
-			typed[i] = bodyTyper.coerceArgument(typed[i], types[i], name, i + 1);
-		bodyTyper.recordBorrowedArguments(typed, types, ArgumentFlags.ofArguments(parameters));
-		return typed;
-	}
-
-	/** What an omitted parameter `i` passes: its default, or null where the method that runs fills it. */
-	function typeOmittedCallArgument(parameters:Array<AstArgument>, declared:Array<CompilerType>,
-			types:Array<CompilerType>, scope:Scope, name:String, span:SourceSpan, virtualCall:Bool,
-			i:Int):TypedExpression {
-		var parameter = parameters[i],
-			expected = types[i],
-			defaultValue = parameter.defaultValue;
-		if (isSourceLocationParameter(parameter))
-			return bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope, expected),
-				expected, 'position argument ${i + 1} to "$name"');
-		if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
-			session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations)))
-			return bodyTyper.coerce(new TypedExpression(TNullLiteral, TNull, span), expected,
-				'default argument ${i + 1} to "$name"');
-		return bodyTyper.coerce(bodyTyper.typeDefaultExpression(parameter, expected, name), expected,
-			'default argument ${i + 1} to "$name"');
-	}
-
-	/** Columnar version of `typeDeclaredCallArguments`. */
 	public function typeDeclaredCallArgumentsId(arguments:AstExprList, callee:AstFunction,
 			scope:Scope, name:String, span:SourceSpan,
 			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
@@ -337,40 +252,36 @@ class CallArguments {
 		can decide (`S` in `map<T, S>(values:Array<T>, f:T->S)`) is inferred from
 		the lambda body.
 	**/
-	public function typeGenericCallArguments(fn:AstFunction, arguments:AstExprList, scope:Scope,
-			span:SourceSpan, ?leading:Array<TypedExpression>,
+	public function typeGenericCallArgumentsId(fn:AstFunction, arguments:AstExprList, scope:Scope,
+			span:SourceSpan, ?leading:Array<TypedExprId>,
 			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String):{
-				arguments:Array<TypedExpression>,
+				argumentIds:Array<TypedExprId>,
 				substitutions:Map<String, CompilerType>
 			} {
-		return typeGenericArguments(BodyTyper.functionTypeParameters(fn), fn.arguments, arguments, scope, span, leading,
-			presetSubstitutions, fn, written, callName);
+		return typeGenericArgumentsId(BodyTyper.functionTypeParameters(fn), fn.arguments, arguments, scope, span,
+			leading, presetSubstitutions, fn, written, callName);
 	}
 
 	/**
-		`typeGenericCallArguments` for any callee whose `declaredArguments` mention the type parameters `parameters`: a
-		generic function, or a generic enum's constructor (`EnumCalls.typeEnumConstructor`).
+		`typeGenericCallArgumentsId` for any callee whose `declaredArguments` mention the type parameters `parameters`: a
+		generic function, or a generic enum's constructor (`EnumCalls.typeEnumConstructorId`).
 	**/
-	public function typeGenericArguments(parameters:Array<String>, declaredArguments:Array<AstArgument>,
-			arguments:AstExprList, scope:Scope, span:SourceSpan, ?leading:Array<TypedExpression>,
+	public function typeGenericArgumentsId(parameters:Array<String>, declaredArguments:Array<AstArgument>,
+			arguments:AstExprList, scope:Scope, span:SourceSpan, ?leading:Array<TypedExprId>,
 			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String):{
-				arguments:Array<TypedExpression>,
+				argumentIds:Array<TypedExprId>,
 				substitutions:Map<String, CompilerType>
 			} {
-		// A call's name and argument numbers as its source writes them: a receiver passed first (`leading`) is not counted.
+		var b = bodyTyper.activeBuilder;
 		var resolvedCallName:String = callName != null ? callName : (fn == null ? "constructor" : fn.name);
 		arguments = NamedArguments.bind(declaredArguments, arguments, leading == null ? 0 : leading.length,
 			resolvedCallName);
 		arguments = RestArguments.pack(declaredArguments, arguments, leading == null ? 0 : leading.length, span);
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null ? [] : copyMap(presetSubstitutions),
-			typed:Array<Null<TypedExpression>> = [],
+			typed:Array<TypedExprId> = [],
 			offset = leading == null ? 0 : leading.length,
 			lambdas:Null<Array<Int>> = null,
-			// Parameters skipped before a named one: their defaults are typed once the arguments have fixed the types.
 			firstSkipped = arguments.length;
-		// A parameter a `Dynamic` expectation of the result gives (`trace(one(i -> p))`) is what the arguments leave it: Dynamic
-		// only where they fix nothing, as Haxe's Dynamic unifies with any type. An owner's parameter is the receiver's, and a
-		// `Dynamic` the call writes (`written`) is Dynamic.
 		var fallbacks = written ? [] : [
 			for (parameter => type in substitutions)
 				if (type.match(TDynamic) && parameters.contains(parameter)) parameter
@@ -390,36 +301,33 @@ class CallArguments {
 		if (leading != null)
 			for (index in 0...leading.length) {
 				genericInstantiation.inferArgumentTypeParameters(fn, index, declaredArguments[index],
-					leading[index].type,
-					parameters, substitutions, leading[index].span);
+					b.exprTypeAt(leading[index]), parameters, substitutions, b.exprSpanAt(leading[index]));
 				typed.push(leading[index]);
 			}
 		for (index in 0...arguments.length) {
 			if (NamedArguments.isDefault(arguments, index)) {
 				if (firstSkipped == arguments.length) firstSkipped = index;
-				typed.push(null);
+				typed.push(TypedExprId.NONE);
 				continue;
 			}
 			if (isLambdaLiteral(arguments, index)) {
 				if (lambdas == null) lambdas = [];
 				lambdas.push(index);
-				typed.push(null);
+				typed.push(TypedExprId.NONE);
 				continue;
 			}
 			var declared = declaredArguments[offset + index],
 				expected:Null<CompilerType> = null;
 			if (allTypeParametersBound(parameters, substitutions))
 				expected = genericInstantiation.expectedArgumentType(fn, offset + index, declared, substitutions);
-			var argument = typeCallArgument(arguments, index, scope, expected, expected != null);
-			// Written type arguments are the call's: its arguments convert to them rather than refine them.
+			var argumentId = typeCallArgumentId(arguments, index, scope, expected, expected != null);
 			if (!written)
-				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
-					parameters, substitutions, argument.span);
+				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared,
+					b.exprTypeAt(argumentId), parameters, substitutions, b.exprSpanAt(argumentId));
 			else if (expected != null)
-				argument = bodyTyper.coerceArgument(argument, expected, resolvedCallName, index + 1);
-			typed.push(argument);
+				argumentId = bodyTyper.coerceArgumentId(argumentId, expected, resolvedCallName, index + 1);
+			typed.push(argumentId);
 		}
-		// Keep unresolved callbacks at the front in source order. Each write is at or behind the read cursor.
 		while (lambdas != null && lambdas.length > 0) {
 			var remaining = 0, pending = lambdas.length;
 			for (position in 0...pending) {
@@ -432,23 +340,19 @@ class CallArguments {
 					lambdas[remaining++] = index;
 					continue;
 				}
-				var argument = typeCallArgument(arguments, index, scope, expected, expected != null);
+				var argumentId = typeCallArgumentId(arguments, index, scope, expected, expected != null);
 				if (!written)
-					genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
-						parameters, substitutions, argument.span);
-				// A parameter only the callback's result fixes is the type variable its body filled (or left empty, which
-				// `settleTypeArguments` settles where only this callback carries it).
+					genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared,
+						b.exprTypeAt(argumentId), parameters, substitutions, b.exprSpanAt(argumentId));
 				for (parameter => variable in opened)
 					if (isUninferredParameter(parameter, substitutions))
 						substitutions.set(parameter, variable);
-				typed[offset + index] = argument;
+				typed[offset + index] = argumentId;
 			}
 			lambdas.truncate(remaining);
 			if (remaining == pending && !settleFallbacks() && !genericInstantiation.settleNullArguments(substitutions)) {
-				// No callback supplies the missing parameter context. Preserve the
-				// ordinary inference diagnostic rather than assuming Dynamic.
 				var index = lambdas[0];
-				bodyTyper.typeArgument(arguments, index, scope);
+				bodyTyper.typeArgumentId(arguments, index, scope);
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Cannot infer generic callback context", span);
 			}
 		}
@@ -457,7 +361,7 @@ class CallArguments {
 			if (!NamedArguments.isDefault(arguments, index)) continue;
 			var declared = declaredArguments[offset + index];
 			if (declared.defaultValue == null) {
-				typed[offset + index] = new TypedExpression(TNullLiteral, TNull, span);
+				typed[offset + index] = b.emitNullLiteral(TNull, span);
 				continue;
 			}
 			if (!allTypeParametersBound(parameters, substitutions))
@@ -465,18 +369,18 @@ class CallArguments {
 					'Cannot infer the type of the skipped parameter "${declared.name}" of "$resolvedCallName"; pass it',
 					span);
 			var expected = genericInstantiation.expectedArgumentType(fn, offset + index, declared, substitutions);
-			typed[offset + index] = bodyTyper.coerce(bodyTyper.typeDefaultExpression(declared, expected,
+			typed[offset + index] = bodyTyper.coerceId(bodyTyper.typeDefaultExpressionId(declared, expected,
 				resolvedCallName), expected, 'default argument ${offset + index + 1} to "$resolvedCallName"');
 		}
 		if (fn != null && fn.isExtern != true)
 			ConversionResolver.recordTypeParameterInstantiations(session, fn.name, parameters, substitutions);
-		return {arguments: [for (argument in typed) requiredArgument(argument)], substitutions: substitutions};
+		return {argumentIds: [for (argumentId in typed) requiredArgumentId(argumentId)], substitutions: substitutions};
 	}
 
-	static function requiredArgument(argument:Null<TypedExpression>):TypedExpression {
-		if (argument == null)
+	static function requiredArgumentId(argumentId:TypedExprId):TypedExprId {
+		if (argumentId == TypedExprId.NONE)
 			throw new InternalError("Generic call argument was not typed");
-		return argument;
+		return argumentId;
 	}
 
 	static function lambdaParametersAnnotated(expression:AstExpression):Bool
@@ -640,10 +544,10 @@ class CallArguments {
 	 * replaces it with its own default. A local function whose declared type takes the value itself (`function add(extra:Int
 	 * = 2):Int`) is called with its default.
 	 */
-	public function functionValueArguments(arguments:AstExprList, parameters:Array<CompilerType>,
-			flags:Array<Int>,
-			localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
-			coercionName:String):Array<TypedExpression> {
+	public function functionValueArgumentsId(arguments:AstExprList, parameters:Array<CompilerType>,
+			flags:Array<Int>, localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
+			coercionName:String):Array<TypedExprId> {
+		var b = bodyTyper.activeBuilder;
 		var restIndex = parameters.length - 1;
 		arguments = restIndex >= 0
 			&& RestArguments.isRestValue(parameters[restIndex]) ? RestArguments.packAt(restIndex, arguments,
@@ -659,18 +563,17 @@ class CallArguments {
 				span);
 		var typed = [
 			for (index in 0...arguments.length)
-				bodyTyper.typeArgument(arguments, index, scope, parameters[index])
+				bodyTyper.typeArgumentId(arguments, index, scope, parameters[index])
 		];
 		for (index in arguments.length...parameters.length) {
 			var parameter = localParameters == null ? null : localParameters[index];
 			typed.push(parameter != null
 				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations)
-				? bodyTyper.typeDefaultExpression(parameter, parameters[index],
-				coercionName) : new TypedExpression(TNullLiteral,
-				TNull, span));
+				? bodyTyper.typeDefaultExpressionId(parameter, parameters[index],
+				coercionName) : b.emitNullLiteral(TNull, span));
 		}
-		var coerced = coerceArguments(typed, parameters, coercionName);
-		bodyTyper.recordBorrowedArguments(coerced, parameters, flags);
+		var coerced = coerceArgumentsId(typed, parameters, coercionName);
+		bodyTyper.recordBorrowedArgumentsId(coerced, parameters, flags);
 		return coerced;
 	}
 

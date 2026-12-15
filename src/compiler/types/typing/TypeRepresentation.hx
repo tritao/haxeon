@@ -390,10 +390,10 @@ class TypeRepresentation {
 		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
 		if (dependsOnRepresentation(receiver))
 			return [for (index in 0...argumentIds.length)
-				b.encodeExpr(throughOwner(receiver, [b.decodeExpr(argumentIds[index])], targets[index], Converts,
+				throughOwnerId(b, receiver, [argumentIds[index]], targets[index], Converts,
 				b.exprSpanAt(argumentIds[index]),
-				(ownerType, values) -> boundaryCast(values[0], methodArgumentTargets(ownerType, owner, method,
-				dispatch)[index], ownerType)))];
+				(tb, ownerType, valueIds) -> boundaryCastId(tb, valueIds[0], methodArgumentTargets(ownerType, owner,
+				method, dispatch)[index], ownerType))];
 		return [for (index in 0...argumentIds.length) boundaryCastId(b, argumentIds[index], targets[index], receiver)];
 	}
 
@@ -856,17 +856,28 @@ class TypeRepresentation {
 		return dependsOnRepresentation(owner) ? session.represent([owner], arguments, shape, type, span,
 			(types, values) -> make(types[0], values)) : make(owner, arguments);
 
-	/** `value` as field `name` of an `owner` stores it (`resolveField`). */
-	public function storedField(owner:CompilerType, name:String, value:TypedExpression, span:SourceSpan):TypedExpression
-		return throughOwner(owner, [value], resolveField(owner, name, span).physical, Converts, span,
-			(ownerType, values) -> boundaryCast(values[0], resolveField(ownerType, name, span).physical));
+	/** Columnar version of `throughOwner`. */
+	public function throughOwnerId(b:TypedBodyBuilder, owner:CompilerType, argumentIds:Array<TypedExprId>,
+			type:CompilerType, shape:compiler.types.TypedAst.DecisionShape, span:SourceSpan,
+			@:escaping makeId:(TypedBodyBuilder, CompilerType, Array<TypedExprId>) -> TypedExprId):TypedExprId {
+		if (!dependsOnRepresentation(owner))
+			return makeId(b, owner, argumentIds);
+		var decoded = [for (id in argumentIds) b.decodeExpr(id)];
+		return b.encodeExpr(session.represent([owner], decoded, shape, type, span, (types, values) -> {
+			var resolver = conversions;
+			return resolver != null ? resolver.decodedId(tb -> makeId(tb, types[0],
+				[for (v in values) tb.encodeExpr(v)])) : {
+				var tb = new TypedBodyBuilder();
+				tb.decodeExpr(makeId(tb, types[0], [for (v in values) tb.encodeExpr(v)]));
+			};
+		}));
+	}
 
-	/** Columnar version of `storedField`. */
+	/** Columnar version of `storedField`: `valueId` as field `name` of an `owner` stores it (`resolveField`). */
 	public function storedFieldId(b:TypedBodyBuilder, owner:CompilerType, name:String, valueId:TypedExprId,
 			span:SourceSpan):TypedExprId
-		return dependsOnRepresentation(owner)
-			? b.encodeExpr(storedField(owner, name, b.decodeExpr(valueId), span))
-			: boundaryCastId(b, valueId, resolveField(owner, name, span).physical);
+		return throughOwnerId(b, owner, [valueId], resolveField(owner, name, span).physical, Converts, span,
+			(tb, ownerType, valueIds) -> boundaryCastId(tb, valueIds[0], resolveField(ownerType, name, span).physical));
 
 	/**
 	 * Each instance of a `@:generic` class is a class of its own, which a static would not belong to: Haxe rejects one where the
@@ -1543,6 +1554,53 @@ class TypeRepresentation {
 		};
 	}
 
+	/** Columnar version of `resolveGenericCall`. */
+	public function resolveGenericCallId(b:TypedBodyBuilder, fn:AstFunction,
+			semanticSubstitutions:Map<String, CompilerType>, argumentIds:Array<TypedExprId>,
+			argumentTypesOf:GenericArgumentTypesResolver, localRepresentation:Null<CompilerType->CompilerType>,
+			?receiver:AstType, ?owner:CompilerType):{
+				representation:GenericRepresentationResult,
+				argumentTypes:Array<CompilerType>,
+				argumentIds:Array<TypedExprId>,
+				result:TypeRepresentationResult,
+				typeArguments:Array<CompilerType>
+			} {
+		var physicalSubstitutions = localRepresentation == null ? copyMap(semanticSubstitutions)
+			: [for (parameter => type in semanticSubstitutions) parameter => localRepresentation(type)],
+			ownerParameters:Array<String> = [],
+			ownerArguments:Array<CompilerType> = [];
+		switch owner {
+			case TInstance(Class, name, values):
+				ownerParameters = session.classDecls.requiredHeader(name.name).typeParameters;
+				ownerArguments = localRepresentation == null
+					? values : [for (value in values) localRepresentation(value)];
+				for (index in 0...ownerParameters.length)
+					physicalSubstitutions.set(ownerParameters[index], ownerArguments[index]);
+			default:
+		}
+		var own = genericFunction(fn, physicalSubstitutions, receiver),
+			representation:GenericRepresentationResult = {
+				substitutions: own.substitutions,
+				policies: [for (_ in ownerParameters) "owner"].concat(own.policies)
+			},
+			argumentTypes = argumentTypesOf(fn, representation.substitutions),
+			result:TypeRepresentationResult = {
+				semantic: session.declarations.types.resultType(fn, semanticSubstitutions),
+				physical: session.declarations.types.resultType(fn, representation.substitutions)
+			};
+		return {
+			representation: representation,
+			argumentTypes: argumentTypes,
+			argumentIds: [for (index in 0...argumentIds.length) boundaryCastId(b, argumentIds[index],
+				argumentTypes[index])],
+			result: result,
+			typeArguments: ownerArguments.concat([
+				for (parameter in functionTypeParameters(fn))
+					requiredMapValue(representation.substitutions, parameter)
+			])
+		};
+	}
+
 	/**
 	 * The generic class `owner` of an instance method called on `receiver`, as the method's body takes it: with its parameters as the
 	 * owner's layout holds them, Dynamic in an erased owner and a specialization's own in a specialized one, as its other members
@@ -1744,65 +1802,7 @@ class TypeRepresentation {
 		return false;
 	}
 
-	/** Resolve a class/interface field with both semantic and physical types. */
-	/**
-	 * The read of the field `name` of a value of `receiver`, typed `representation.physical`, as its semantic type: `boundaryCast`,
-	 * and where that makes a cast from an erased owner's storage, the cast says which declared type it stands for
-	 * (`TypedExpression.parameterSource`: the field's type in its class's own parameters, and the receiver's substitutions).
-	 */
-	public function memberFieldBoundary(value:TypedExpression, representation:TypeRepresentationResult,
-			receiver:CompilerType, name:String):TypedExpression {
-		var made = boundaryCast(value, representation.semantic);
-		if (made == value)
-			return made;
-		var owner = fieldOwner(receiver, name);
-		if (owner == null)
-			return made;
-		var declaration = session.classDecls.requiredHeader(owner);
-		for (field in declaration.fields)
-			if (field.name == name && !field.isStatic)
-				return withMemberSource(made, session.declarations.types.fieldType(owner, field,
-					ownParameters(owner, declaration.typeParameters)), receiver, owner);
-		return made;
-	}
-
-	/**
-	 * The result of a call of `method`, declared by `owner`, on a value of `receiver`, typed `representation.physical`, as its
-	 * semantic type: `boundaryCast`, and where that makes a cast from an erased owner's result, the cast says which declared type
-	 * it stands for, as `memberFieldBoundary` does for a field.
-	 */
-	public function memberResultBoundary(call:TypedExpression, representation:TypeRepresentationResult,
-			receiver:CompilerType, owner:String, method:AstFunction):TypedExpression {
-		var made = boundaryCast(call, representation.semantic);
-		if (made == call)
-			return made;
-		var declaration = session.classDecls.header(owner);
-		if (declaration == null)
-			return made;
-		return withMemberSource(made, session.declarations.types.resultType(method,
-			ownParameters(owner, declaration.typeParameters)), receiver, owner);
-	}
-
-	/**
-	 * `made` with its declared type `declared` as its parameter source, when that mentions a type parameter of `owner`; proven
-	 * (`TypedParameterSource.proven`) when `owner` is `@:generic`, whose specialization for the receiver is either the argument's
-	 * own, which makes no cast, or the shared one, which only holds the argument's values.
-	 */
-	function withMemberSource(made:TypedExpression, declared:CompilerType, receiver:CompilerType,
-			owner:String):TypedExpression {
-		if (!mentionsTypeParameter(declared))
-			return made;
-		var declaration = session.classDecls.header(owner);
-		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
-			made.storageType, made.semanticReference, {
-				source: declared,
-				target: made.type,
-				substitutions: nominalSubstitutions(projectNominal(receiver, owner)),
-				proven: declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
-			}, made.nonNullCast);
-	}
-
-	/** Columnar version of `memberFieldBoundary`. */
+	/** Columnar `memberFieldBoundary`: the read of field `name` of `receiver`, typed `representation.physical`, as its semantic type. */
 	public function memberFieldBoundaryId(b:TypedBodyBuilder, valueId:TypedExprId,
 			representation:TypeRepresentationResult, receiver:CompilerType, name:String):TypedExprId {
 		var madeId = boundaryCastId(b, valueId, representation.semantic);

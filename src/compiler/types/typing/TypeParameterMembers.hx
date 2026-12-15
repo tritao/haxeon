@@ -21,28 +21,10 @@ import compiler.types.typing.generators.FlagsGenerator;
 @:nullSafety(Strict)
 class TypeParameterMembers {
 	/**
-	 * `receiver` as the bound of its type parameter that has the member `name` (accessed at `span`); `receiver` itself when its
+	 * `receiverId` as the bound of its type parameter that has the member `name` (accessed at `span`); `receiverId` itself when its
 	 * type is not a type parameter. A type parameter none of whose bounds has the member has no such field, as Haxe reports it
 	 * (`measure.T has no field size`), at the member's name.
 	 */
-	public static function receiver(session:TypingSession, bodyTyper:BodyTyping, receiver:TypedExpression, name:String,
-			span:SourceSpan):TypedExpression {
-		var display = switch receiver.type {
-			case TTypeParameter(owner, parameter):
-				var ownerName:String = owner.name;
-				ownerName.substr(ownerName.lastIndexOf(".") + 1) + "." + parameter;
-			default:
-				return receiver;
-		};
-		for (bound in session.declarations.typeParameterBounds(receiver.type))
-			if (hasMember(session, bodyTyper, bound, name))
-				return new TypedExpression(TCast(receiver), bound, receiver.span);
-		// A missing member, so a call tries the static extensions of the value (through its bounds, `StaticExtensions`).
-		throw new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$display has no field $name', span,
-			AbstractProperties.nameSpan(span, name, true));
-	}
-
-	/** Columnar version of `receiver`. */
 	public static function receiverId(session:TypingSession, bodyTyper:BodyTyping, builder:TypedBodyBuilder,
 			receiverId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
 		var receiverType = builder.exprTypeAt(receiverId);
@@ -61,18 +43,9 @@ class TypeParameterMembers {
 	}
 
 	/**
-	 * The signature of a member the compiler synthesizes for the enum abstracts a capability bound of `receiver`'s type parameter
-	 * stands for (`T:Flags`): `value.rawValue`, `flags.insert(other)`. Each specialization calls the
-	 * abstract's own; typed with the parameter as itself, the call is checked against this signature, the parameter as the
-	 * abstract, and a raw value, Int or String by the abstract, is Dynamic. Null for any other member or receiver.
+	 * The signature of a member the compiler synthesizes for the enum abstracts a capability bound of `self`'s type parameter
+	 * stands for (`T:Flags`): `value.rawValue`, `flags.insert(other)`.
 	 */
-	public static function synthesizedMember(session:TypingSession, receiver:TypedExpression,
-			name:String):Null<{
-				arguments:Array<CompilerType>,
-				result:CompilerType
-			}>
-		return synthesizedMemberOfType(session, receiver.type, name);
-
 	public static function synthesizedMemberOfType(session:TypingSession, self:CompilerType,
 			name:String):Null<{
 				arguments:Array<CompilerType>,
