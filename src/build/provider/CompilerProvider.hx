@@ -182,6 +182,8 @@ class CompilerProvider {
 			arguments.push("--build-cache=" + context.buildCache);
 		if (context.baseCache != null && !context.selfHosted)
 			arguments.push("--base-cache=" + context.baseCache);
+		if (context.unitCache != null && !context.selfHosted)
+			arguments.push("--unit-cache=" + context.unitCache);
 		var baseline = context.baseline;
 		if (baseline != null) {
 			arguments.push("--baseline=" + baseline);

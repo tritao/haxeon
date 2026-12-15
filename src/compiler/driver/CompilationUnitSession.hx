@@ -1,0 +1,457 @@
+package compiler.driver;
+
+import compiler.Compiler;
+import compiler.core.Paths;
+import compiler.modules.CompilationUnitArtifact;
+import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.CompilationUnitBuilder;
+import compiler.modules.CompilationUnitCache;
+import compiler.modules.CompilationUnitLoader;
+import compiler.modules.ModuleState;
+import compiler.query.WideDigest;
+import haxe.io.Path;
+import sys.FileSystem;
+import sys.io.File;
+
+/** One dependency package unit discovered from a `CompilerRequest`'s `--package-root` and `--dependency-root` flags. */
+typedef DependencyPackageUnit = {
+	final unitName:String;
+	final roots:Array<String>;
+	final packagePrefix:Null<String>;
+	final sourceDigest:UnitDigest;
+	final moduleNames:Array<String>;
+	final dependencies:Array<String>;
+	final moduleFilter:ModuleState->Bool;
+}
+
+/**
+ * Coordinates content-addressed compilation unit caching (`--unit-cache=<dir>`, ADR 0005 Migration Steps 2–3)
+ * for `"stdlib"` and dependency package units across fresh `CompilerSession`s.
+ */
+@:nullSafety(Strict)
+class CompilationUnitSession {
+	static inline final STDLIB_UNIT_NAME = "stdlib";
+	static inline final FFI_DIGEST_DOMAIN = "HXCU-FFI-V1";
+
+	/**
+	 * Seeds a fresh `Compiler` from all matching validated `.hxcu` artifacts in `unitCacheDir`
+	 * (`"stdlib"` plus each matching dependency package unit in topological order).
+	 * Returns `null` on miss, header/key mismatch, or unreadable/corrupted cache files.
+	 */
+	public static function seedCompiler(request:CompilerRequest, unitCacheDir:String, compilerVersion:String,
+			report:String->Void):Null<Compiler> {
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir);
+			var targetProfile = targetProfileKey(request);
+			var stdOpts = stdlibOptionsKey(request);
+			var pkgOpts = packageOptionsKey(request);
+
+			var matched:Array<CompilationUnitArtifact> = [];
+			var interfaceDigests:Map<String, UnitDigest> = [];
+
+			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
+				stdOpts, stdDigest, []);
+			if (stdArtifact != null) {
+				matched.push(stdArtifact);
+				interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
+			}
+
+			var packages = discoverDependencyPackages(request);
+			var stdInterface = interfaceDigests.get(STDLIB_UNIT_NAME);
+			if (stdInterface != null && packages.length > 0) {
+				for (pkg in packages) {
+					var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
+					if (depInterfaces == null)
+						continue;
+					var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
+						pkgOpts, pkg.sourceDigest, depInterfaces);
+					if (pkgArtifact != null) {
+						matched.push(pkgArtifact);
+						interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+					}
+				}
+			}
+
+			if (matched.length == 0)
+				return null;
+
+			var stored = CompilationUnitLoader.loadMultiUnitSeed(cache, matched, compilerVersion, targetProfile,
+				pkgOpts, request.options.shiftStoreIds);
+			if (stored == null)
+				return null;
+
+			var created = new Compiler(request.stdlib, null, null, stored);
+			return created.storeLoaded ? created : null;
+		} catch (error:Dynamic) {
+			report("compilation unit cache ignored: " + Std.string(error));
+			return null;
+		}
+	}
+
+	/**
+	 * Captures and stores `.hxcu` artifacts for `"stdlib"`, every compiled dependency package unit,
+	 * and (when 2+ units are present) their composite multi-unit seed bundle so subsequent cold builds
+	 * reuse all unchanged units without re-parsing or re-typing.
+	 */
+	public static function saveUnits(request:CompilerRequest, active:Compiler, unitCacheDir:String,
+			compilerVersion:String):Void {
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir);
+			var targetProfile = targetProfileKey(request);
+			var stdOpts = stdlibOptionsKey(request);
+			var pkgOpts = packageOptionsKey(request);
+
+			var unitArtifacts:Array<CompilationUnitArtifact> = [];
+			var unitFilters:Array<ModuleState->Bool> = [];
+			var interfaceDigests:Map<String, UnitDigest> = [];
+
+			// 1. Standard library unit.
+			var stdFilter = CompilationUnitBuilder.stdlibFilter();
+			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
+				stdOpts, stdDigest, []);
+			if (stdArtifact == null) {
+				stdArtifact = CompilationUnitBuilder.captureAndStore(cache, active.state, {
+					unitName: STDLIB_UNIT_NAME,
+					compilerVersion: compilerVersion,
+					targetProfileKey: targetProfile,
+					optionsKey: stdOpts,
+					dependencyInterfaces: [],
+					sourceDigest: stdDigest,
+					moduleFilter: stdFilter
+				});
+			}
+			unitArtifacts.push(stdArtifact);
+			unitFilters.push(stdFilter);
+			interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
+
+			// 2. Dependency package units in deterministic topological order.
+			var packages = discoverDependencyPackages(request);
+			var stdInterface = stdArtifact.header.interfaceDigest;
+			for (pkg in packages) {
+				if (!hasCompiledModules(active, pkg.moduleFilter))
+					continue;
+				var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
+				if (depInterfaces == null)
+					continue;
+				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
+				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
+					pkgOpts, pkg.sourceDigest, resolvedDeps);
+				if (pkgArtifact == null) {
+					pkgArtifact = CompilationUnitBuilder.captureAndStore(cache, active.state, {
+						unitName: pkg.unitName,
+						compilerVersion: compilerVersion,
+						targetProfileKey: targetProfile,
+						optionsKey: pkgOpts,
+						dependencyInterfaces: resolvedDeps,
+						sourceDigest: pkg.sourceDigest,
+						moduleFilter: pkg.moduleFilter
+					});
+				}
+				unitArtifacts.push(pkgArtifact);
+				unitFilters.push(pkg.moduleFilter);
+				interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+			}
+
+			// 3. Composite multi-unit bundle seed for restoring all matched units together in one load.
+			if (unitArtifacts.length >= 2) {
+				var bundleDigest = CompilationUnitLoader.computeBundleSourceDigest(unitArtifacts);
+				var bundleDeps:Array<UnitDependencyInterface> = [
+					for (unit in unitArtifacts)
+						{unitName: unit.header.unitName, interfaceDigest: unit.header.interfaceDigest}
+				];
+				var bundleKey = CompilationUnitCache.computeKey(CompilationUnitLoader.BUNDLE_UNIT_NAME,
+					compilerVersion, targetProfile, pkgOpts, bundleDigest, bundleDeps);
+				if (!cache.exists(CompilationUnitLoader.BUNDLE_UNIT_NAME, bundleKey)) {
+					CompilationUnitBuilder.captureAndStore(cache, active.state, {
+						unitName: CompilationUnitLoader.BUNDLE_UNIT_NAME,
+						compilerVersion: compilerVersion,
+						targetProfileKey: targetProfile,
+						optionsKey: pkgOpts,
+						dependencyInterfaces: bundleDeps,
+						sourceDigest: bundleDigest,
+						moduleFilter: CompilationUnitBuilder.combineFilters(unitFilters)
+					});
+				}
+			}
+		} catch (_:Dynamic) {}
+	}
+
+	/**
+	 * Discovers all dependency package units from `request.packageRoots` and `request.dependencyRoots`,
+	 * computes each unit's deterministic `sourceDigest` and inter-package dependencies, and returns them
+	 * in deterministic topological order (dependencies before dependents, alphabetical tie-breaking).
+	 */
+	public static function discoverDependencyPackages(request:CompilerRequest):Array<DependencyPackageUnit> {
+		if (request.dependencyRoots.length == 0)
+			return [];
+		var depRootSet:Map<String, Bool> = [];
+		for (depRoot in request.dependencyRoots)
+			depRootSet.set(normalizedPathKey(depRoot), true);
+
+		var coveredDepRoots:Map<String, Bool> = [];
+		var rawUnits:Map<String, {roots:Array<String>, packagePrefix:Null<String>}> = [];
+
+		// 1. Scoped dependency packages from `--package-root=NAME=PATH` whose path is in `--dependency-root`.
+		for (pkgRoot in request.packageRoots) {
+			var key = normalizedPathKey(pkgRoot.path);
+			if (!depRootSet.exists(key))
+				continue;
+			if (pkgRoot.packageName == STDLIB_UNIT_NAME || pkgRoot.packageName == CompilationUnitLoader.BUNDLE_UNIT_NAME)
+				continue;
+			coveredDepRoots.set(key, true);
+			var existing = rawUnits.get(pkgRoot.packageName);
+			if (existing == null) {
+				rawUnits.set(pkgRoot.packageName, {roots: [pkgRoot.path], packagePrefix: pkgRoot.packageName});
+			} else if (existing.roots.indexOf(pkgRoot.path) < 0) {
+				existing.roots.push(pkgRoot.path);
+			}
+		}
+
+		// 2. Unscoped dependency roots (in `--dependency-root` but not listed in `--package-root`).
+		for (depRoot in request.dependencyRoots) {
+			var key = normalizedPathKey(depRoot);
+			if (coveredDepRoots.exists(key))
+				continue;
+			coveredDepRoots.set(key, true);
+			var initialScan = CompilationUnitBuilder.scanPackageUnit([depRoot], null, null);
+			if (initialScan.moduleNames.length == 0)
+				continue;
+			var inferredName = inferUnscopedUnitName(depRoot, initialScan.moduleNames, rawUnits);
+			var existing = rawUnits.get(inferredName);
+			if (existing == null) {
+				rawUnits.set(inferredName, {roots: [depRoot], packagePrefix: null});
+			} else if (existing.roots.indexOf(depRoot) < 0) {
+				existing.roots.push(depRoot);
+			}
+		}
+
+		var unitNames = [for (name in rawUnits.keys()) name];
+		if (unitNames.length == 0)
+			return [];
+		unitNames.sort(Reflect.compare);
+
+		var candidatePackages:Map<String, Bool> = [for (name in unitNames) name => true];
+		var byName:Map<String, DependencyPackageUnit> = [];
+		for (name in unitNames) {
+			var entry = rawUnits.get(name);
+			if (entry == null)
+				continue;
+			var scan = CompilationUnitBuilder.scanPackageUnit(entry.roots, entry.packagePrefix, candidatePackages);
+			if (scan.moduleNames.length == 0)
+				continue;
+			var deps = [for (dep in scan.dependencies) if (dep != name) dep];
+			var prefix = entry.packagePrefix;
+			var filter = prefix != null ? CompilationUnitBuilder.packagePrefixFilter(prefix)
+				: CompilationUnitBuilder.moduleNamesFilter(scan.moduleNames);
+			byName.set(name, {
+				unitName: name,
+				roots: entry.roots,
+				packagePrefix: prefix,
+				sourceDigest: scan.sourceDigest,
+				moduleNames: scan.moduleNames,
+				dependencies: deps,
+				moduleFilter: filter
+			});
+		}
+
+		return topologicalSort(byName);
+	}
+
+	/** Kahn's topological sort with deterministic alphabetical tie-breaking; breaks cycles deterministically. */
+	static function topologicalSort(byName:Map<String, DependencyPackageUnit>):Array<DependencyPackageUnit> {
+		var names = [for (name in byName.keys()) name];
+		names.sort(Reflect.compare);
+		if (names.length <= 1) {
+			var single:Array<DependencyPackageUnit> = [];
+			for (name in names) {
+				var unit = byName.get(name);
+				if (unit != null)
+					single.push(unit);
+			}
+			return single;
+		}
+
+		var inDegree:Map<String, Int> = [];
+		var dependents:Map<String, Array<String>> = [];
+		for (name in names) {
+			inDegree.set(name, 0);
+			dependents.set(name, []);
+		}
+		for (name in names) {
+			var unit = byName.get(name);
+			if (unit == null)
+				continue;
+			for (dep in unit.dependencies) {
+				if (!byName.exists(dep))
+					continue;
+				var deg = inDegree.get(name) ?? 0;
+				inDegree.set(name, deg + 1);
+				var list = dependents.get(dep);
+				if (list != null)
+					list.push(name);
+			}
+		}
+
+		var ready:Array<String> = [for (name in names) if ((inDegree.get(name) ?? 0) == 0) name];
+		ready.sort(Reflect.compare);
+
+		var orderedNames:Array<String> = [];
+		var emitted:Map<String, Bool> = [];
+		while (ready.length > 0) {
+			var current = ready.shift();
+			if (current == null || emitted.exists(current))
+				continue;
+			emitted.set(current, true);
+			orderedNames.push(current);
+			var children = dependents.get(current);
+			if (children != null) {
+				for (child in children) {
+					var remaining = (inDegree.get(child) ?? 1) - 1;
+					inDegree.set(child, remaining);
+					if (remaining == 0 && !emitted.exists(child)) {
+						ready.push(child);
+						ready.sort(Reflect.compare);
+					}
+				}
+			}
+		}
+
+		// Deterministic fallback for any remaining cyclic packages.
+		if (orderedNames.length < names.length) {
+			for (name in names)
+				if (!emitted.exists(name)) {
+					emitted.set(name, true);
+					orderedNames.push(name);
+				}
+		}
+
+		// Restrict each unit's recorded dependencies to those strictly preceding it in the topological order.
+		var rank:Map<String, Int> = [];
+		for (i in 0...orderedNames.length)
+			rank.set(orderedNames[i], i);
+
+		var result:Array<DependencyPackageUnit> = [];
+		for (name in orderedNames) {
+			var unit = byName.get(name);
+			if (unit == null)
+				continue;
+			var myRank = rank.get(name) ?? 0;
+			var acyclicDeps = [
+				for (dep in unit.dependencies)
+					if (rank.exists(dep) && (rank.get(dep) ?? myRank) < myRank) dep
+			];
+			acyclicDeps.sort(Reflect.compare);
+			result.push({
+				unitName: unit.unitName,
+				roots: unit.roots,
+				packagePrefix: unit.packagePrefix,
+				sourceDigest: unit.sourceDigest,
+				moduleNames: unit.moduleNames,
+				dependencies: acyclicDeps,
+				moduleFilter: unit.moduleFilter
+			});
+		}
+		return result;
+	}
+
+	static function buildDependencyInterfaces(stdlibInterface:UnitDigest, dependencies:Array<String>,
+			interfaceDigests:Map<String, UnitDigest>):Null<Array<UnitDependencyInterface>> {
+		var result:Array<UnitDependencyInterface> = [
+			{unitName: STDLIB_UNIT_NAME, interfaceDigest: stdlibInterface}
+		];
+		for (dep in dependencies) {
+			var depDigest = interfaceDigests.get(dep);
+			if (depDigest == null)
+				return null;
+			var resolvedDigest:UnitDigest = depDigest;
+			result.push({unitName: dep, interfaceDigest: resolvedDigest});
+		}
+		return result;
+	}
+
+	static function hasCompiledModules(active:Compiler, filter:ModuleState->Bool):Bool {
+		for (_ => mod in active.state.modules)
+			if (filter(mod))
+				return true;
+		return false;
+	}
+
+	static function inferUnscopedUnitName(depRoot:String, moduleNames:Array<String>,
+			existing:Map<String, {roots:Array<String>, packagePrefix:Null<String>}>):String {
+		var commonTop:Null<String> = null;
+		var shared = true;
+		for (modName in moduleNames) {
+			var dot = modName.indexOf(".");
+			if (dot <= 0) {
+				shared = false;
+				break;
+			}
+			var top = modName.substr(0, dot);
+			if (commonTop == null)
+				commonTop = top;
+			else if (commonTop != top) {
+				shared = false;
+				break;
+			}
+		}
+		if (shared && commonTop != null && commonTop != STDLIB_UNIT_NAME
+			&& commonTop != CompilationUnitLoader.BUNDLE_UNIT_NAME && !existing.exists(commonTop))
+			return commonTop;
+		var trimmed = depRoot;
+		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
+			trimmed = trimmed.substr(0, trimmed.length - 1);
+		var base = Path.withoutDirectory(trimmed);
+		return "dep_" + (base == "" ? "root" : base);
+	}
+
+	static function normalizedPathKey(path:String):String {
+		try {
+			var full = FileSystem.fullPath(path);
+			if (full != null)
+				return Paths.key(full);
+		} catch (_:Dynamic) {}
+		return Paths.key(Path.normalize(path));
+	}
+
+	static function targetProfileKey(request:CompilerRequest):String
+		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain");
+
+	static function stdlibOptionsKey(request:CompilerRequest):String {
+		var sortedDefines = request.defines.copy();
+		sortedDefines.sort(Reflect.compare);
+		return request.options.baseKey() + "\n" + sortedDefines.join("\n");
+	}
+
+	static function packageOptionsKey(request:CompilerRequest):String {
+		var base = stdlibOptionsKey(request);
+		if (request.ffiInterfaces.length == 0 && request.ffiProjections.length == 0)
+			return base;
+		return base + "\nffi:" + computeFfiDigest(request).toHex();
+	}
+
+	static function computeFfiDigest(request:CompilerRequest):UnitDigest {
+		var digest = new WideDigest();
+		digest.string(FFI_DIGEST_DOMAIN);
+		var interfaces = request.ffiInterfaces.copy();
+		interfaces.sort(Reflect.compare);
+		digest.int(interfaces.length);
+		for (path in interfaces) {
+			digest.string(Path.withoutDirectory(path));
+			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+				digest.bytes(File.getBytes(path));
+		}
+		var projections = request.ffiProjections.copy();
+		projections.sort(Reflect.compare);
+		digest.int(projections.length);
+		for (path in projections) {
+			digest.string(Path.withoutDirectory(path));
+			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+				digest.bytes(File.getBytes(path));
+		}
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+}

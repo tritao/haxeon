@@ -1,6 +1,8 @@
+import build.execution.CompilerClient;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.InternalError;
+import compiler.driver.CompilationUnitSession;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
@@ -115,6 +117,56 @@ class CompilationUnitReuseMain {
 		+ "\treturn MathUtil.combine(u.dot(v), MathUtil.scale(5), 7);\n"
 		+ "}\n";
 
+	static final CORELIB_BASE = "package corelib;\n\n"
+		+ "class BaseMath {\n"
+		+ "\tpublic static function double(x:Int):Int {\n"
+		+ "\t\treturn x * 2;\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final MATHLIB_CALC_V1 = "package mathlib;\n\n"
+		+ "import corelib.BaseMath;\n\n"
+		+ "class Calc {\n"
+		+ "\tpublic static function score(a:Int, b:Int):Int {\n"
+		+ "\t\treturn BaseMath.double(a) + b;\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final MATHLIB_CALC_V2 = "package mathlib;\n\n"
+		+ "import corelib.BaseMath;\n\n"
+		+ "class Calc {\n"
+		+ "\tpublic static function score(a:Int, b:Int):Int {\n"
+		+ "\t\treturn BaseMath.double(a) + b + 100;\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final MULTI_APP_ONE = "package app1;\n\n"
+		+ "import corelib.BaseMath;\n"
+		+ "import mathlib.Calc;\n"
+		+ "class AppOne {\n"
+		+ "\tpublic static function main():Int {\n"
+		+ "\t\treturn Calc.score(10, BaseMath.double(5));\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final MULTI_APP_ONE_V2 = "package app1;\n\n"
+		+ "import corelib.BaseMath;\n"
+		+ "import mathlib.Calc;\n"
+		+ "class AppOne {\n"
+		+ "\tpublic static function main():Int {\n"
+		+ "\t\treturn Calc.score(12, BaseMath.double(6));\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final MULTI_APP_TWO = "package app2;\n\n"
+		+ "import corelib.BaseMath;\n"
+		+ "import mathlib.Calc;\n"
+		+ "class AppTwo {\n"
+		+ "\tpublic static function main():Int {\n"
+		+ "\t\treturn Calc.score(7, 3) + BaseMath.double(11);\n"
+		+ "\t}\n"
+		+ "}\n";
+
 	static function main():Void {
 		var tmpRoot = Path.join([
 			Sys.getEnv("TMPDIR") ?? "/tmp",
@@ -125,6 +177,8 @@ class CompilationUnitReuseMain {
 			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
+			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
+			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -399,6 +453,214 @@ class CompilationUnitReuseMain {
 			"driver --unit-cache output must be byte-identical to uncached build");
 		assert(File.getBytes(outUncached).compare(File.getBytes(outCold)) == 0,
 			"driver --unit-cache cold output must be byte-identical to uncached build");
+	}
+
+	static function testDriverMultiPackageUnitCache(workDir:String):Void {
+		var appOneDir = Path.join([workDir, "app1"]);
+		var appTwoDir = Path.join([workDir, "app2"]);
+		var appOnePkgDir = Path.join([appOneDir, "app1"]);
+		var appTwoPkgDir = Path.join([appTwoDir, "app2"]);
+		var coreDir = Path.join([workDir, "packages", "corelib"]);
+		var mathDir = Path.join([workDir, "packages", "mathlib"]);
+		var cacheDir = Path.join([workDir, "unit-cache"]);
+		FileSystem.createDirectory(workDir);
+		FileSystem.createDirectory(appOneDir);
+		FileSystem.createDirectory(appTwoDir);
+		FileSystem.createDirectory(appOnePkgDir);
+		FileSystem.createDirectory(appTwoPkgDir);
+		FileSystem.createDirectory(Path.join([workDir, "packages"]));
+		FileSystem.createDirectory(coreDir);
+		FileSystem.createDirectory(mathDir);
+
+		var corePath = Path.join([coreDir, "BaseMath.hx"]);
+		var mathPath = Path.join([mathDir, "Calc.hx"]);
+		var appOnePath = Path.join([appOnePkgDir, "AppOne.hx"]);
+		var appTwoPath = Path.join([appTwoPkgDir, "AppTwo.hx"]);
+		File.saveContent(corePath, CORELIB_BASE);
+		File.saveContent(mathPath, MATHLIB_CALC_V1);
+		File.saveContent(appOnePath, MULTI_APP_ONE);
+		File.saveContent(appTwoPath, MULTI_APP_TWO);
+
+		// Pass --package-root in reverse dependency order (mathlib before corelib) to verify topological sorting.
+		var appOneReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appOneDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app1.AppOne",
+			'--output=${Path.join([workDir, "app1-cold.hl"])}',
+			'--unit-cache=$cacheDir',
+			appOnePath
+		]);
+		var discovered = CompilationUnitSession.discoverDependencyPackages(appOneReq);
+		assert(discovered.length == 2 && discovered[0].unitName == "corelib" && discovered[1].unitName == "mathlib",
+			'expected topological order [corelib, mathlib], got ${[for (d in discovered) d.unitName].join(", ")}');
+
+		// 1. Cold build of AppOne populates stdlib, corelib, mathlib, and _bundle .hxcu artifacts.
+		var appOneColdRes = CompilerDriver.compile(appOneReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])), "multi-pkg build must populate stdlib unit");
+		assert(FileSystem.exists(Path.join([cacheDir, "corelib"])), "multi-pkg build must populate corelib unit");
+		assert(FileSystem.exists(Path.join([cacheDir, "mathlib"])), "multi-pkg build must populate mathlib unit");
+		assert(FileSystem.exists(Path.join([cacheDir, CompilationUnitLoader.BUNDLE_UNIT_NAME])),
+			"multi-pkg build must populate composite _bundle unit");
+
+		// 1b. Second fresh session of AppOne (edited body) hits cached stdlib + packages, skipping BOTH parsing & typing.
+		File.saveContent(appOnePath, MULTI_APP_ONE_V2);
+		var outAppOneV2Uncached = Path.join([workDir, "app1-v2-uncached.hl"]);
+		var outAppOneV2Cached = Path.join([workDir, "app1-v2-cached.hl"]);
+		var appOneV2UncachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appOneDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app1.AppOne",
+			'--output=$outAppOneV2Uncached',
+			"--unit-cache=off",
+			appOnePath
+		]);
+		CompilerDriver.compile(appOneV2UncachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		var appOneV2CachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appOneDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app1.AppOne",
+			'--output=$outAppOneV2Cached',
+			'--unit-cache=$cacheDir',
+			appOnePath
+		]);
+		var appOneV2CachedRes = CompilerDriver.compile(appOneV2CachedReq, _ -> {},
+			new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(appOneV2CachedRes) >= 2,
+			'AppOne v2 cached build must restore stdlib + dependency packages (got ${restoredModules(appOneV2CachedRes)})');
+		assert(appOneV2CachedRes.metrics.modulesParsed < appOneColdRes.metrics.modulesParsed
+			&& appOneV2CachedRes.metrics.modulesParsed <= 8,
+			'AppOne v2 cached build must skip parsing cached stdlib & packages (parsed ${appOneV2CachedRes.metrics.modulesParsed} vs cold ${appOneColdRes.metrics.modulesParsed})');
+		assert(appOneV2CachedRes.metrics.retypedFunctions < appOneColdRes.metrics.retypedFunctions,
+			"AppOne v2 cached build must skip re-typing cached stdlib & package functions");
+		assert(File.getBytes(outAppOneV2Uncached).compare(File.getBytes(outAppOneV2Cached)) == 0,
+			"AppOne v2 cached build must be byte-identical to --unit-cache=off");
+
+		// 2. Fresh CompilerSession with a DIFFERENT app entry point (AppTwo) hits cached stdlib + packages,
+		//    restores all cached modules, skips re-typing them, and produces byte-identical .hl output vs --unit-cache=off.
+		var outAppTwoUncached = Path.join([workDir, "app2-uncached.hl"]);
+		var outAppTwoCached = Path.join([workDir, "app2-cached.hl"]);
+		var appTwoUncachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app2.AppTwo",
+			'--output=$outAppTwoUncached',
+			"--unit-cache=off",
+			appTwoPath
+		]);
+		var appTwoUncachedRes = CompilerDriver.compile(appTwoUncachedReq, _ -> {},
+			new CompilerSession(COMPILER_VERSION));
+
+		var appTwoCachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app2.AppTwo",
+			'--output=$outAppTwoCached',
+			'--unit-cache=$cacheDir',
+			appTwoPath
+		]);
+		var appTwoCachedRes = CompilerDriver.compile(appTwoCachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		assert(restoredModules(appTwoCachedRes) >= 2,
+			'AppTwo cached build must restore stdlib + dependency package modules (got ${restoredModules(appTwoCachedRes)})');
+		assert(appTwoCachedRes.metrics.retypedFunctions < appTwoUncachedRes.metrics.retypedFunctions,
+			'AppTwo cached build must skip re-typing cached package functions (${appTwoCachedRes.metrics.retypedFunctions} vs ${appTwoUncachedRes.metrics.retypedFunctions})');
+		assert(File.getBytes(outAppTwoUncached).compare(File.getBytes(outAppTwoCached)) == 0,
+			"AppTwo cached build must be byte-identical to --unit-cache=off");
+
+		// 3. Editing mathlib invalidates its .hxcu key and rebuilds cleanly, matching --unit-cache=off byte-for-byte.
+		var mathEntriesBefore = FileSystem.readDirectory(Path.join([cacheDir, "mathlib"])).length;
+		File.saveContent(mathPath, MATHLIB_CALC_V2);
+		var outAppTwoEditedUncached = Path.join([workDir, "app2-edited-uncached.hl"]);
+		var outAppTwoEditedCached = Path.join([workDir, "app2-edited-cached.hl"]);
+
+		var editedUncachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app2.AppTwo",
+			'--output=$outAppTwoEditedUncached',
+			"--unit-cache=off",
+			appTwoPath
+		]);
+		CompilerDriver.compile(editedUncachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		var editedCachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=mathlib=$mathDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$mathDir',
+			'--dependency-root=$coreDir',
+			"--entry=app2.AppTwo",
+			'--output=$outAppTwoEditedCached',
+			'--unit-cache=$cacheDir',
+			appTwoPath
+		]);
+		var editedCachedRes = CompilerDriver.compile(editedCachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		var mathEntriesAfter = FileSystem.readDirectory(Path.join([cacheDir, "mathlib"])).length;
+		assert(mathEntriesAfter > mathEntriesBefore,
+			"editing mathlib must invalidate its previous cache key and store a new .hxcu artifact");
+		assert(restoredModules(editedCachedRes) > 0,
+			"editing mathlib must still reuse unchanged cached units (stdlib / corelib)");
+		assert(File.getBytes(outAppTwoEditedUncached).compare(File.getBytes(outAppTwoEditedCached)) == 0,
+			"edited package build with --unit-cache must be byte-identical to --unit-cache=off");
+	}
+
+	static function testBuildLayerUnitCacheFlags(workDir:String):Void {
+		var previousUnitEnv = Sys.getEnv("HAXEON_UNIT_CACHE");
+		function unitFlags(args:Array<String>):Array<String>
+			return [for (arg in args) if (StringTools.startsWith(arg, "--unit-cache=")) arg];
+		try {
+			Sys.putEnv("HAXEON_UNIT_CACHE", "");
+			var defaultFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
+			var expectedDefault = "--unit-cache=" + Path.join([workDir, ".haxeon", "unit-cache"]);
+			assert(defaultFlags.length == 1 && defaultFlags[0] == expectedDefault,
+				'expected default unit cache flag $expectedDefault, got ${defaultFlags.join(", ")}');
+
+			Sys.putEnv("HAXEON_UNIT_CACHE", "off");
+			var envOffFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
+			assert(envOffFlags.length == 1 && envOffFlags[0] == "--unit-cache=off",
+				'HAXEON_UNIT_CACHE=off must disable unit cache, got ${envOffFlags.join(", ")}');
+
+			Sys.putEnv("HAXEON_UNIT_CACHE", "/custom/unit-cache");
+			var envCustomFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
+			assert(envCustomFlags.length == 1 && envCustomFlags[0] == "--unit-cache=/custom/unit-cache",
+				'HAXEON_UNIT_CACHE path must be propagated, got ${envCustomFlags.join(", ")}');
+
+			var explicitOff = unitFlags(CompilerClient.withQueryStore(["--target=hl", "--unit-cache=off"], workDir));
+			assert(explicitOff.length == 1 && explicitOff[0] == "--unit-cache=off",
+				'explicit --unit-cache=off must override env, got ${explicitOff.join(", ")}');
+
+			var liveFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl", "--live"], workDir));
+			assert(liveFlags.length == 0, "--live must not inject --unit-cache");
+		} catch (error:Dynamic) {
+			Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
+			throw error;
+		}
+		Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

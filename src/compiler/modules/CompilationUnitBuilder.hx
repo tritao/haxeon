@@ -32,6 +32,13 @@ import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
+/** Result of scanning one package unit's source root(s) for its digest, module names, and referenced dependency packages. */
+typedef PackageUnitScan = {
+	final sourceDigest:UnitDigest;
+	final moduleNames:Array<String>;
+	final dependencies:Array<String>;
+}
+
 /** Configuration describing which compilation unit to capture or look up (ADR 0005 §2–§3). */
 typedef CompilationUnitSpec = {
 	final unitName:String;
@@ -95,6 +102,17 @@ class CompilationUnitBuilder {
 		return module -> allowed.exists(module.name);
 	}
 
+	/** Filter selecting modules matching any predicate in `filters`. */
+	public static function combineFilters(filters:Array<ModuleState->Bool>):ModuleState->Bool {
+		var copy = filters.copy();
+		return module -> {
+			for (filter in copy)
+				if (filter(module))
+					return true;
+			return false;
+		};
+	}
+
 	/** Computes a deterministic 128-bit source digest over `modules`, sorted by module name. */
 	public static function computeSourceDigest(modules:Array<ModuleState>):UnitDigest {
 		var sorted = modules.copy();
@@ -133,8 +151,42 @@ class CompilationUnitBuilder {
 	public static function computeSourceDigestFromDirectory(rootPath:String, ?packagePrefix:String):UnitDigest {
 		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
 		var seen:Map<String, Bool> = [];
-		collectDirectorySources(rootPath, packagePrefix, entries, seen);
+		collectDirectorySources(rootPath, packagePrefix, entries, seen, null, null);
 		return finishHashedSources(entries);
+	}
+
+	/**
+	 * Computes the deterministic source digest across multiple `roots` belonging to one package unit,
+	 * optionally scoped under `packagePrefix`.
+	 */
+	public static function computeSourceDigestFromDirectories(roots:Array<String>,
+			?packagePrefix:String):UnitDigest {
+		return scanPackageUnit(roots, packagePrefix, null).sourceDigest;
+	}
+
+	/**
+	 * Scans all `.hx` files across `roots` in a single pass, returning the deterministic `sourceDigest`,
+	 * sorted `moduleNames`, and sorted unique `dependencies` (names from `candidatePackages` referenced
+	 * as `<pkg>.` at identifier boundaries in the scanned sources).
+	 */
+	public static function scanPackageUnit(roots:Array<String>, ?packagePrefix:String,
+			?candidatePackages:Map<String, Bool>):PackageUnitScan {
+		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
+		var seen:Map<String, Bool> = [];
+		var referenced:Map<String, Bool> = [];
+		var sortedRoots = roots.copy();
+		sortedRoots.sort(Reflect.compare);
+		for (rootPath in sortedRoots)
+			collectDirectorySources(rootPath, packagePrefix, entries, seen, candidatePackages, referenced);
+		var moduleNames = [for (entry in entries) entry.name];
+		moduleNames.sort(Reflect.compare);
+		var dependencies = [for (dep in referenced.keys()) dep];
+		dependencies.sort(Reflect.compare);
+		return {
+			sourceDigest: finishHashedSources(entries),
+			moduleNames: moduleNames,
+			dependencies: dependencies
+		};
 	}
 
 	/**
@@ -144,13 +196,13 @@ class CompilationUnitBuilder {
 	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest {
 		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
 		var seen:Map<String, Bool> = [];
-		collectDirectorySources(stdlibPath, null, entries, seen);
+		collectDirectorySources(stdlibPath, null, entries, seen, null, null);
 		var trimmed = stdlibPath;
 		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
 			trimmed = trimmed.substr(0, trimmed.length - 1);
 		var portable = Path.join([Path.directory(trimmed), "lib", "portable"]);
 		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
-			collectDirectorySources(portable, null, entries, seen);
+			collectDirectorySources(portable, null, entries, seen, null, null);
 		return finishHashedSources(entries);
 	}
 
@@ -544,16 +596,18 @@ class CompilationUnitBuilder {
 	}
 
 	static function collectDirectorySources(rootPath:String, packagePrefix:Null<String>,
-			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>):Void {
+			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
+			candidatePackages:Null<Map<String, Bool>>, referenced:Null<Map<String, Bool>>):Void {
 		if (rootPath == "" || !FileSystem.exists(rootPath) || !FileSystem.isDirectory(rootPath))
 			return;
 		var visitedDirs:Map<String, Bool> = [];
-		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs);
+		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs, candidatePackages, referenced);
 	}
 
 	static function walkDirectory(directory:String, packageName:String, packagePrefix:Null<String>,
 			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
-			visitedDirs:Map<String, Bool>):Void {
+			visitedDirs:Map<String, Bool>, candidatePackages:Null<Map<String, Bool>>,
+			referenced:Null<Map<String, Bool>>):Void {
 		var real = Paths.key(FileSystem.fullPath(directory));
 		if (visitedDirs.exists(real))
 			return;
@@ -565,7 +619,8 @@ class CompilationUnitBuilder {
 			var full = Path.join([directory, entry]);
 			if (FileSystem.isDirectory(full)) {
 				if (isPackageSegment(entry))
-					walkDirectory(full, prefix + entry, packagePrefix, out, seen, visitedDirs);
+					walkDirectory(full, prefix + entry, packagePrefix, out, seen, visitedDirs, candidatePackages,
+						referenced);
 			} else if (entry != "import.hx" && StringTools.endsWith(entry, ".hx")) {
 				var stem = entry.substr(0, entry.length - 3);
 				if (!isModuleIdentifier(stem))
@@ -580,9 +635,41 @@ class CompilationUnitBuilder {
 				var bytes = File.getBytes(full);
 				var h = hashSourceBytes(bytes);
 				out.push({name: moduleName, first: h.first, second: h.second, length: h.length});
+				if (candidatePackages != null && referenced != null)
+					scanReferencedPackages(bytes, candidatePackages, referenced);
 			}
 		}
 	}
+
+	/** Scans source bytes for `<pkg>.` identifier prefixes matching any entry in `candidatePackages`. */
+	static function scanReferencedPackages(bytes:Bytes, candidatePackages:Map<String, Bool>,
+			referenced:Map<String, Bool>):Void {
+		var len = bytes.length;
+		var i = 0;
+		while (i < len) {
+			var c = bytes.get(i);
+			if ((c >= 97 && c <= 122) || c == 95) {
+				var precededByIdentOrDot = i > 0 && isIdentOrDotByte(bytes.get(i - 1));
+				var start = i;
+				i++;
+				while (i < len && isIdentByte(bytes.get(i)))
+					i++;
+				if (!precededByIdentOrDot && i < len && bytes.get(i) == 46) {
+					var token = bytes.getString(start, i - start);
+					if (candidatePackages.exists(token))
+						referenced.set(token, true);
+				}
+			} else {
+				i++;
+			}
+		}
+	}
+
+	static inline function isIdentByte(c:Int):Bool
+		return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95;
+
+	static inline function isIdentOrDotByte(c:Int):Bool
+		return isIdentByte(c) || c == 46;
 
 	static function isPackageSegment(name:String):Bool {
 		if (name.length == 0)

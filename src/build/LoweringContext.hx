@@ -26,6 +26,7 @@ typedef LoweringOptions = {
 	final ?warnings:Array<compiler.WarningRule>;
 	final ?buildCache:String;
 	final ?baseCache:String;
+	final ?unitCache:String;
 	final ?compilerProfilePort:Int;
 	final ?selfHosted:Bool;
 	final ?sharedNative:Bool;
@@ -67,6 +68,9 @@ class LoweringContext {
 	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
 	public final buildCache:Null<String>;
 	public final baseCache:Null<String>;
+
+	/** Compilation unit cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
+	public final unitCache:Null<String>;
 
 	/** The loopback port the compile worker serves a profiler on (`haxeon build --compiler-profile-port`); null for none. */
 	public final compilerProfilePort:Null<Int>;
@@ -136,6 +140,7 @@ class LoweringContext {
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
 		this.buildCache = given.buildCache;
 		this.baseCache = given.baseCache;
+		this.unitCache = given.unitCache;
 		this.compilerProfilePort = given.compilerProfilePort;
 		this.selfHosted = given.selfHosted == true;
 		this.sharedNative = given.sharedNative == true;

@@ -32,6 +32,9 @@ typedef ProjectBuildOptions = {
 	/** Optional read-only base build cache (`--base-cache=<dir>|off`) to seed cold builds. */
 	final ?baseCache:String;
 
+	/** Compilation unit cache directory or `"off"` (`--unit-cache=<dir>|off`); null uses the default under the build directory. */
+	final ?unitCache:String;
+
 	/** The loopback port a profiled compile worker serves `hlprof-live` on (`--compiler-profile-port`). */
 	final ?compilerProfilePort:Int;
 
@@ -151,6 +154,7 @@ class HaxeonProjectBuild {
 				warnings: options.warnings,
 				buildCache: options.buildCache,
 				baseCache: options.baseCache,
+				unitCache: options.unitCache,
 				compilerProfilePort: options.compilerProfilePort,
 				selfHosted: options.selfHosted,
 				live: options.live,

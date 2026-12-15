@@ -833,9 +833,11 @@ class CompilerClient {
 	 * > `HAXEON_QUERY_STORE` env var > `<buildRoot>/.haxeon/queries`.
 	 * Base cache precedence: explicit `--base-cache=` / `--query-store-base=` flag > `HAXEON_BASE_CACHE` env var
 	 * > `HAXEON_QUERY_STORE_BASE` env var > `<home>/build-cache` > `<home>/queries` when that directory exists.
+	 * Unit cache precedence: explicit `--unit-cache=` flag > `HAXEON_UNIT_CACHE` env var
+	 * > `<buildRoot>/.haxeon/unit-cache` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
 	 */
 	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
-		var hasStore = false, hasBase = false, live = false;
+		var hasStore = false, hasBase = false, hasUnit = false, live = false;
 		for (argument in arguments) {
 			if (argument == "--live")
 				live = true;
@@ -846,6 +848,8 @@ class CompilerClient {
 				|| StringTools.startsWith(argument, "--query-store=")
 				|| StringTools.startsWith(argument, "--query-store-read="))
 				hasStore = true;
+			else if (StringTools.startsWith(argument, "--unit-cache="))
+				hasUnit = true;
 		}
 		if (live)
 			return arguments;
@@ -872,14 +876,21 @@ class CompilerClient {
 				}
 			}
 		}
+		if (!hasUnit) {
+			var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
+			if (envUnit != null && envUnit != "on")
+				result = result.concat(["--unit-cache=" + envUnit]);
+			else
+				result = result.concat(["--unit-cache=" + Path.join([buildRoot, ".haxeon", "unit-cache"])]);
+		}
 		return result;
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
-		var value = Sys.getEnv(primary);
+		var value = primary == "" ? null : Sys.getEnv(primary);
 		if (value != null && StringTools.trim(value) != "")
 			return StringTools.trim(value);
-		value = Sys.getEnv(fallback);
+		value = fallback == "" ? null : Sys.getEnv(fallback);
 		if (value != null && StringTools.trim(value) != "")
 			return StringTools.trim(value);
 		return null;

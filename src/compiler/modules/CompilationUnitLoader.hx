@@ -4,6 +4,7 @@ import compiler.modules.CompilationUnitArtifact.ExportedModuleInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.query.QueryStore.StoredQueries;
+import compiler.query.WideDigest;
 import haxe.io.Bytes;
 
 /** Decoded summary of a module's exported outline from `ExportedModuleInterface.outlineBytes`. */
@@ -33,6 +34,75 @@ typedef LoadedCompilationUnit = {
  */
 @:nullSafety(Strict)
 class CompilationUnitLoader {
+	/** Reserved unit name for composite multi-unit seed bundles combining multiple validated `.hxcu` units. */
+	public static inline final BUNDLE_UNIT_NAME = "_bundle";
+
+	static inline final BUNDLE_DIGEST_DOMAIN = "HXCU-BUNDLE-V1";
+
+	/**
+	 * Computes a deterministic 128-bit digest identifying a set of validated compilation units
+	 * by their sorted `(unitName, cacheKey)` pairs.
+	 */
+	public static function computeBundleSourceDigest(units:Array<CompilationUnitArtifact>):UnitDigest {
+		var sorted = units.copy();
+		sorted.sort((left, right) -> Reflect.compare(left.header.unitName, right.header.unitName));
+		var digest = new WideDigest();
+		digest.string(BUNDLE_DIGEST_DOMAIN);
+		digest.int(sorted.length);
+		for (unit in sorted) {
+			digest.string(unit.header.unitName);
+			var key = unit.header.cacheKey;
+			digest.int(key.first);
+			digest.int(key.second);
+			digest.int(key.third);
+			digest.int(key.fourth);
+		}
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+
+	/**
+	 * Materializes a `StoredQueries` seed from one or more already-validated `CompilationUnitArtifact`s.
+	 *
+	 * When multiple units matched, first looks up the content-addressed `_bundle` artifact keyed by the
+	 * exact set of validated unit cache keys and interface digests so a fresh `Compiler` restores every
+	 * matched unit (`stdlib` + all matched dependency packages) in one load. Falls back cleanly to the
+	 * best individual unit segment when no bundle exists yet or the bundle is unreadable.
+	 */
+	public static function loadMultiUnitSeed(cache:CompilationUnitCache, units:Array<CompilationUnitArtifact>,
+			compilerVersion:String, targetProfileKey:String, optionsKey:String,
+			shifted:Bool = false):Null<StoredQueries> {
+		if (units.length == 0)
+			return null;
+		if (units.length == 1)
+			return toStoredQueries(units[0], shifted);
+		var bundleDigest = computeBundleSourceDigest(units);
+		var deps:Array<UnitDependencyInterface> = [
+			for (unit in units)
+				{unitName: unit.header.unitName, interfaceDigest: unit.header.interfaceDigest}
+		];
+		var bundle = loadStoredQueries(cache, BUNDLE_UNIT_NAME, compilerVersion, targetProfileKey, optionsKey,
+			bundleDigest, deps, shifted);
+		if (bundle != null)
+			return bundle.stored;
+		// Fallback to the richest individual validated unit segment (preferring the most exported modules,
+		// breaking ties in favor of non-stdlib packages and deterministic unit name order).
+		var best:Null<CompilationUnitArtifact> = null;
+		var bestScore = -1;
+		for (unit in units) {
+			var score = unit.unitInterface.modules.length;
+			var currentBest = best;
+			if (currentBest == null || score > bestScore
+				|| (score == bestScore
+					&& ((currentBest.header.unitName == "stdlib" && unit.header.unitName != "stdlib")
+						|| (currentBest.header.unitName != "stdlib" && unit.header.unitName != "stdlib"
+							&& Reflect.compare(unit.header.unitName, currentBest.header.unitName) < 0)))) {
+				best = unit;
+				bestScore = score;
+			}
+		}
+		return best == null ? null : toStoredQueries(best, shifted);
+	}
 	/**
 	 * Looks up and validates the cached artifact for `(unitName, compilerVersion, targetProfileKey,
 	 * optionsKey, sourceDigest, dependencyInterfaces)` in `cache`.
