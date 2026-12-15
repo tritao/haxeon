@@ -165,30 +165,31 @@ internal class AccessibilityProjection {
 	 * Notes what the layout marks under `node` hold, before a publish clears them: children changed, inputs changed and
 	 * placements.
 	 */
-	public function noteMarks(node:LayoutNode):Void {
+	public function noteMarks(node:RenderNode):Void {
 		if (deferredFullResync) return;
 		var marks = node.marks;
-		if (marks & LayoutNode.ChildrenChanged != 0) childrenChangedIds.add(node.id);
+		var id = node.nodeId;
+		if (marks & RenderNode.ChildrenChanged != 0) childrenChangedIds.add(id);
 		// Its layout inputs hold whether it is shown, what it clips, how it is positioned and transformed, all of which
 		// the projection reads, for it and its subtree.
-		if (marks & LayoutNode.InputsChanged != 0) {
-			if (focusedValue != Outside && node.id == focusedValue) focusedTouched = true;
-			var kept = records.get(node.id);
+		if (marks & RenderNode.InputsChanged != 0) {
+			if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+			var kept = records.get(id);
 			if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
-			deepIds.add(node.id);
+			deepIds.add(id);
 		}
 		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
-		if (marks & LayoutNode.PlacementChanged != 0) {
+		if (marks & RenderNode.PlacementChanged != 0) {
 			placementsNoted = true;
-			if (focusedValue != Outside && node.id == focusedValue) {
-				var kept = records.get(node.id);
+			if (focusedValue != Outside && id == focusedValue) {
+				var kept = records.get(id);
 				// A focused scrollbar thumb moves on every drag frame; let its placement coalesce with the scroll window.
 				if (kept == null || kept.role != AccessibilityRole.Slider) focusedTouched = true;
 			}
-			if (node.placer != null) deepIds.add(node.id);
-			else placedIds.add(node.id);
+			if (node.placer != null) deepIds.add(id);
+			else placedIds.add(id);
 		}
-		if (marks & (LayoutNode.ChangedBelow | LayoutNode.PlacedBelow) != 0)
+		if (marks & (RenderNode.ChangedBelow | RenderNode.PlacedBelow) != 0)
 			for (child in node.children) noteMarks(child);
 	}
 

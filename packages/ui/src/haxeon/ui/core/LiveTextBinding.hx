@@ -82,9 +82,9 @@ internal class LiveTextNode extends RenderNode {
 
 	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String) {
 		super(id, LayoutVisualKind.Text);
-		layout.style = style;
 		submittedText = value;
 		announcedText = value;
+		layout.style = style;
 	}
 
 	public function setText(value:String):Void {

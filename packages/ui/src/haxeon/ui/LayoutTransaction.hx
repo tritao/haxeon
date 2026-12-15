@@ -2,6 +2,7 @@ package haxeon.ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.core.RenderNode;
 import nativekit.ffi.NativeKitUI;
 import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
@@ -163,7 +164,7 @@ internal class LayoutSceneStore {
  */
 internal class LayoutTransaction {
 	/** The nodes of the records written, in order, which `commit` notes as submitted. */
-	final nodes:Array<LayoutNode> = [];
+	final nodes:Array<RenderNode> = [];
 	/** The store the walk writes into, and how much of its text the records written so far take; null only for `check`. */
 	var store:Null<LayoutSceneStore> = null;
 	var textUsed:Int = 0;
@@ -176,11 +177,11 @@ internal class LayoutTransaction {
 	 * The submitted nodes whose records NativeKit no longer holds once the patch is committed: those whose IDs it removes,
 	 * and those whose IDs another node admitted in their place now has.
 	 */
-	final unsubmitted:Array<LayoutNode> = [];
+	final unsubmitted:Array<RenderNode> = [];
 	/** The parents whose child lists the payload carries. */
-	final changedParents:Array<LayoutNode> = [];
+	final changedParents:Array<RenderNode> = [];
 	/** Of those, the ones in the tree before, whose removal records and replaced nodes name what left. */
-	final keptParents:Array<LayoutNode> = [];
+	final keptParents:Array<RenderNode> = [];
 	var treeCount:Int = 0;
 	var patch:Bool = false;
 	var rootChanged:Bool = false;
@@ -190,26 +191,26 @@ internal class LayoutTransaction {
 
 	/**
 	 * The submitted tree, as the last commit left it: its nodes are those carrying `generation`
-	 * (`LayoutNode.submittedGeneration`), and here are its root and its node count. A full commit starts a new
+	 * (`RenderNode.submittedGeneration`), and here are its root and its node count. A full commit starts a new
 	 * generation, so nodes of a tree submitted before are not taken for submitted after. Generations are unique across
 	 * transactions, so a transaction never takes another's nodes for its own.
 	 */
 	static var generations:Int = 0;
 	var generation:Int = ++generations;
 	var submittedRoot:Int = 0;
-	var submittedRootNode:Null<LayoutNode> = null;
+	var submittedRootNode:Null<RenderNode> = null;
 	var submittedCount:Int = 0;
 	/** The replacements this patch met, which take their predecessors' places as submitted on commit. */
-	final replacements:Array<LayoutNode> = [];
+	final replacements:Array<RenderNode> = [];
 	/** Whether the last encode was a full one, and its root. */
 	var encodedFull:Bool = false;
-	var encodedRoot:Null<LayoutNode> = null;
+	var encodedRoot:Null<RenderNode> = null;
 	/** This encode's IDs: those in the tree (full), or met under a changed parent or added (patch). */
 	final treeIndex:IntIndex = new IntIndex();
 	final addedIds:IntIndex = new IntIndex();
 	final removedSet:IntIndex = new IntIndex();
 	var addedCount:Int = 0;
-	final intrinsicNodes:Array<LayoutNode> = [];
+	final intrinsicNodes:Array<RenderNode> = [];
 
 	public function updatedCount():Int return nodeCount;
 	public function removedCount():Int return removedIds.length;
@@ -231,7 +232,7 @@ internal class LayoutTransaction {
 		replacements.truncate(0);
 		var root = encodedRoot;
 		submittedRootNode = root;
-		submittedRoot = root == null ? 0 : root.id;
+		submittedRoot = root == null ? 0 : root.nodeId;
 		submittedCount = treeCount;
 	}
 
@@ -240,23 +241,23 @@ internal class LayoutTransaction {
 	 * or the node it replaced; else null. Another object of a submitted node's ID, built without adopting it, is not
 	 * taken for it: it is admitted as new, and found to have taken the submitted node's place when that node leaves.
 	 */
-	function submittedOf(node:LayoutNode):Null<LayoutNode> {
+	function submittedOf(node:RenderNode):Null<RenderNode> {
 		if (node.submittedGeneration == generation) return node;
 		var previous = node.replaced;
 		return previous != null && previous.submittedGeneration == generation ? previous : null;
 	}
 
-	inline function known(node:LayoutNode):Bool
+	inline function known(node:RenderNode):Bool
 		return submittedOf(node) != null;
 
 	public function new() {}
 
 	/** The nodes of the last written tree that carry intrinsic content. */
-	public function nodesWithIntrinsicContent():Array<LayoutNode>
+	public function nodesWithIntrinsicContent():Array<RenderNode>
 		return intrinsicNodes;
 
 	/** Throws for what writing `root`'s whole tree would reject, without a session to write it into. */
-	public static function check(root:LayoutNode):Void {
+	public static function check(root:RenderNode):Void {
 		new LayoutTransaction().collect(null, root, false, false, null);
 	}
 
@@ -264,7 +265,7 @@ internal class LayoutTransaction {
 	 * Writes `root`'s tree into `store`, as `layout` (the solver that laid it out) placed it: with `retain`, what the
 	 * nodes' marks show changed since the last commit; whole without it, or when nothing was committed.
 	 */
-	public function writeInto(store:LayoutSceneStore, root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver,
+	public function writeInto(store:LayoutSceneStore, root:RenderNode, layout:haxeon.ui.layout.LayoutSolver,
 			retain:Bool = false, captureContentVersions:Bool = true):Void {
 		collect(store, root, retain, captureContentVersions, layout);
 		var childWords = 0;
@@ -277,12 +278,12 @@ internal class LayoutTransaction {
 			if (rootChanged) {
 				words.set(cursor++, 0);
 				words.set(cursor++, 1);
-				words.set(cursor++, root.id);
+				words.set(cursor++, root.nodeId);
 			}
 			for (parent in changedParents) {
-				words.set(cursor++, parent.id);
+				words.set(cursor++, parent.nodeId);
 				words.set(cursor++, parent.children.length);
-				for (child in parent.children) words.set(cursor++, child.id);
+				for (child in parent.children) words.set(cursor++, child.nodeId);
 			}
 		}
 		var header = store.header;
@@ -302,7 +303,7 @@ internal class LayoutTransaction {
 	 * Walks what `writeInto` writes, writing each record into `store` as it meets its node: a patch also notes its
 	 * removals and the parents whose child lists it carries. Without a store it only checks the records.
 	 */
-	function collect(store:Null<LayoutSceneStore>, root:LayoutNode, retain:Bool, captureContentVersions:Bool,
+	function collect(store:Null<LayoutSceneStore>, root:RenderNode, retain:Bool, captureContentVersions:Bool,
 			layout:Null<haxeon.ui.layout.LayoutSolver>):Void {
 		if (root == null)
 			throw "Layout transaction requires a root node";
@@ -319,7 +320,7 @@ internal class LayoutTransaction {
 		intrinsicNodes.truncate(0);
 		this.captureContentVersions = captureContentVersions;
 		patch = retain && layout != null && submittedRoot != 0;
-		rootChanged = patch && submittedRoot != root.id;
+		rootChanged = patch && submittedRoot != root.nodeId;
 		encodeStamp = ++encodeCounter;
 		encodedRoot = root;
 		encodedFull = !patch;
@@ -333,11 +334,11 @@ internal class LayoutTransaction {
 	}
 
 	/** Throws when `node` holds a value its record cannot carry. */
-	static function validate(node:LayoutNode):Void {
+	static function validate(node:RenderNode):Void {
 		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
 		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
-		if (node.id <= 0 || node.id == 0x80000000)
+		if (node.nodeId <= 0 || node.nodeId == 0x80000000)
 			throw "Layout node ID is out of range";
 		if (node.measureVersion < 0 || node.contentRevision < 0 || node.geometryRevision < 0
 			|| node.compositeRevision < 0)
@@ -350,7 +351,7 @@ internal class LayoutTransaction {
 			throw "Layout transform origin must be normalized";
 		if (!validAxis(style.width) || !validAxis(style.height) || !finite(style.aspectRatio)
 			|| style.aspectRatio < 0.0)
-			throw "Layout sizing values are invalid: node=" + node.id + ", width=" + axisDescription(style.width)
+			throw "Layout sizing values are invalid: node=" + node.nodeId + ", width=" + axisDescription(style.width)
 				+ ", height=" + axisDescription(style.height) + ", aspect=" + style.aspectRatio;
 		var positioning = style.positioning;
 		if (!validSpacing(style.padding.left) || !validSpacing(style.padding.right)
@@ -372,7 +373,7 @@ internal class LayoutTransaction {
 	}
 
 	/** The record flags `node`'s own inputs set; its placement adds the rest. */
-	public static function inputFlags(node:LayoutNode):Int {
+	public static function inputFlags(node:RenderNode):Int {
 		var style = node.storedStyle;
 		var flags = style.visible ? NkuiLayoutNodeFlags.Visible.rawValue : 0;
 		if (style.overlay) flags |= NkuiLayoutNodeFlags.Overlay.rawValue;
@@ -385,14 +386,14 @@ internal class LayoutTransaction {
 	}
 
 	/** Writes `node`'s record, its text already at `textOffset` in the store's text. */
-	static function writeRecord(record:RawPtr<LayoutSceneNode>, node:LayoutNode, parent:Int, textOffset:Int,
+	static function writeRecord(record:RawPtr<LayoutSceneNode>, node:RenderNode, parent:Int, textOffset:Int,
 			textLength:Int, layout:haxeon.ui.layout.LayoutSolver):Void {
 		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
-		record.ref.id = node.id;
+		record.ref.id = node.nodeId;
 		record.ref.parent = parent;
 		record.ref.visualKind = node.visualKind.rawValue;
-		record.ref.flags = inputFlags(node) | layout.writePlacement(node.id, record);
+		record.ref.flags = inputFlags(node) | layout.writePlacement(node.nodeId, record);
 		var clip = (style.clipHorizontal ? NkuiLayoutClipFlags.Horizontal : NkuiLayoutClipFlags.empty())
 			| (style.clipVertical ? NkuiLayoutClipFlags.Vertical : NkuiLayoutClipFlags.empty());
 		record.ref.clipFlags = clip.rawValue;
@@ -437,15 +438,15 @@ internal class LayoutTransaction {
 	}
 
 	/** Appends `node`'s whole subtree, in tree order, as a full transaction carries it. */
-	function appendNode(node:LayoutNode, parent:Int):Void {
+	function appendNode(node:RenderNode, parent:Int):Void {
 		if (node == null)
 			throw "Layout tree contains a duplicate or cyclic node";
 		if (node.encodeStamp == encodeStamp)
 			throw "Layout tree contains a duplicate or cyclic node";
-		if (treeIndex.get(node.id) >= 0) throw "Layout node IDs must be unique";
+		if (treeIndex.get(node.nodeId) >= 0) throw "Layout node IDs must be unique";
 		node.encodeStamp = encodeStamp;
 		var position = treeCount++;
-		treeIndex.set(node.id, position);
+		treeIndex.set(node.nodeId, position);
 		captureContent(node);
 		appendRecord(node, parent);
 		for (child in node.children) appendNode(child, position);
@@ -457,7 +458,7 @@ internal class LayoutTransaction {
 	 * list and the new subtrees under it (and a new root). The nodes that left are found from those parents: the
 	 * children they had removed, and the children of the nodes they replaced.
 	 */
-	function encodePatch(root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver):Void {
+	function encodePatch(root:RenderNode, layout:haxeon.ui.layout.LayoutSolver):Void {
 		addedIds.clear();
 		removedSet.clear();
 		addedCount = 0;
@@ -481,7 +482,7 @@ internal class LayoutTransaction {
 	 * Writes what `node`'s marks show, a node submitted or one replacing a submitted node, and descends to its marked
 	 * children and to the replacements below.
 	 */
-	function descend(node:LayoutNode):Void {
+	function descend(node:RenderNode):Void {
 		// It is in the tree: a parent it left (a tooltip lifted into an overlay) must not also remove it.
 		meet(node);
 		if (node.replaced != null) {
@@ -489,9 +490,9 @@ internal class LayoutTransaction {
 			replacements.push(node);
 		}
 		var marks = node.marks;
-		if (marks & (LayoutNode.InputsChanged | LayoutNode.PlacementChanged | LayoutNode.OrderChanged) != 0)
+		if (marks & (RenderNode.InputsChanged | RenderNode.PlacementChanged | RenderNode.OrderChanged) != 0)
 			appendChanged(node);
-		if (marks & LayoutNode.ChildrenChanged != 0 && node.parentStamp != encodeStamp) {
+		if (marks & RenderNode.ChildrenChanged != 0 && node.parentStamp != encodeStamp) {
 			node.parentStamp = encodeStamp;
 			changedParents.push(node);
 			keptParents.push(node);
@@ -500,14 +501,14 @@ internal class LayoutTransaction {
 				if (!known(child)) admit(child);
 			}
 		}
-		if (marks & (LayoutNode.ChangedBelow | LayoutNode.PlacedBelow | LayoutNode.ChildrenChanged) != 0)
+		if (marks & (RenderNode.ChangedBelow | RenderNode.PlacedBelow | RenderNode.ChildrenChanged) != 0)
 			for (child in node.children)
-				if ((child.marks != 0 || child.replaced != null) && addedIds.get(child.id) < 0) descend(child);
+				if ((child.marks != 0 || child.replaced != null) && addedIds.get(child.nodeId) < 0) descend(child);
 	}
 
 	/** Notes `node` as in the tree, met under a parent whose children changed or in a new subtree. */
-	inline function meet(node:LayoutNode):Void {
-		treeIndex.set(node.id, 0);
+	inline function meet(node:RenderNode):Void {
+		treeIndex.set(node.nodeId, 0);
 		node.encodeStamp = encodeStamp;
 	}
 
@@ -516,9 +517,9 @@ internal class LayoutTransaction {
 	 * ID counts as added until a submitted node of it is found to have left (`leave`); `addedIds` keeps where its record
 	 * is.
 	 */
-	function admit(node:LayoutNode):Void {
-		if (addedIds.get(node.id) >= 0) return;
-		addedIds.set(node.id, nodeCount);
+	function admit(node:RenderNode):Void {
+		if (addedIds.get(node.nodeId) >= 0) return;
+		addedIds.set(node.nodeId, nodeCount);
 		addedCount++;
 		appendChanged(node);
 		if (node.children.length > 0) {
@@ -538,11 +539,11 @@ internal class LayoutTransaction {
 	 * itself. A node admitted in its place, as new, does not: it updates the record of the ID instead of adding one and
 	 * sends its child list, and the submitted node's children it does not have leave.
 	 */
-	function leave(node:LayoutNode):Void {
+	function leave(node:RenderNode):Void {
 		if (node.encodeStamp == encodeStamp || node.encodeStamp == -encodeStamp) return;
 		node.encodeStamp = -encodeStamp;
 		var submitted = submittedOf(node);
-		var id = node.id;
+		var id = node.nodeId;
 		if (treeIndex.get(id) >= 0) {
 			var added = addedIds.get(id);
 			if (added < 0) return;
@@ -568,7 +569,7 @@ internal class LayoutTransaction {
 	}
 
 	/** Looks at the children `replaced` (a node another took the place of) and the nodes it replaced had, and their removals. */
-	function leaveReplaced(replaced:Null<LayoutNode>):Void {
+	function leaveReplaced(replaced:Null<RenderNode>):Void {
 		var at = replaced;
 		while (at != null) {
 			for (child in at.children) leave(child);
@@ -579,7 +580,7 @@ internal class LayoutTransaction {
 	}
 
 	/** Takes up a content version that moved since the node was compared, which marks it; returns whether it did. */
-	function captureContent(node:LayoutNode):Bool {
+	function captureContent(node:RenderNode):Bool {
 		var content = node.intrinsicContent;
 		if (content == null) return false;
 		if (!patch) intrinsicNodes.push(node);
@@ -591,21 +592,21 @@ internal class LayoutTransaction {
 	}
 
 	/** Appends a patch record for `node`, once. */
-	function appendChanged(node:LayoutNode):Void {
+	function appendChanged(node:RenderNode):Void {
 		if (node.recordedStamp == encodeStamp) return;
 		node.recordedStamp = encodeStamp;
 		appendRecord(node, -1);
 	}
 
 	/** Checks `node`'s record and writes it, with its text as layout shows it, after the records written before. */
-	function appendRecord(node:LayoutNode, parent:Int):Void {
+	function appendRecord(node:RenderNode, parent:Int):Void {
 		validate(node);
 		var index = nodeCount++;
 		if (index == nodes.length) nodes.push(node);
 		else nodes[index] = node;
 		var into = store, layout = solver;
 		if (into == null || layout == null) return;
-		var shown = layout.shownText(node.id);
+		var shown = layout.shownText(node.nodeId);
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
 		var length = value.byteLength();
 		into.reserve(nodeCount, 0, textUsed + length);

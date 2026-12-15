@@ -10,6 +10,7 @@ import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
 import haxeon.ui.LayoutSession;
@@ -104,7 +105,7 @@ internal class LayoutSolver {
 	 * the size it had, and its arrangement when given both. Without it, or when the viewport or fonts changed, it lays
 	 * everything out.
 	 */
-	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
+	internal function solve(root:RenderNode, width:Float, height:Float, retain:Bool = false):Void {
 		var timing = session != null && session.measureCost;
 		textSeconds = 0.0;
 		measureRequests = 0;
@@ -187,7 +188,8 @@ internal class LayoutSolver {
 		for (index in 0...mine.length) {
 			var a = mine[index], b = theirs[index];
 			var aShown = a.text == null ? null : a.text.shown, bShown = b.text == null ? null : b.text.shown;
-			var field = a.node.id != b.node.id ? "node" : a.x != b.x ? "x" : a.y != b.y ? "y" : a.width != b.width
+			var field = a.node.nodeId != b.node.nodeId ? "node" : a.x != b.x ? "x" : a.y != b.y ? "y" : a.width
+				!= b.width
 				? "width" : a.height
 				!= b.height ? "height" : a.textX != b.textX ? "text x" : a.textY != b.textY ? "text y" : a.textWidth
 				!= b.textWidth ? "text width" : a.hasBaseline != b.hasBaseline
@@ -195,7 +197,7 @@ internal class LayoutSolver {
 				|| a.scrollY != b.scrollY ? "scroll" : a.hidden != b.hidden ? "hidden" : aShown
 				!= bShown ? "shown text" : null;
 			if (field != null)
-				return "node " + a.node.id + " (" + index + ") differs in " + field + ": " + a.x + "," + a.y + " "
+				return "node " + a.node.nodeId + " (" + index + ") differs in " + field + ": " + a.x + "," + a.y + " "
 					+ a.width
 					+ "x" + a.height + ", a full solve " + b.x + "," + b.y + " " + b.width + "x" + b.height;
 		}
@@ -228,7 +230,7 @@ internal class LayoutSolver {
 		var kept = 0;
 		retainedById.clear();
 		for (box in retainedBoxes) if (box.seen == solveStamp) {
-			retainedById.set(box.node.id, kept);
+			retainedById.set(box.node.nodeId, kept);
 			retainedBoxes[kept++] = box;
 		}
 		retainedBoxes.truncate(kept);
@@ -368,7 +370,8 @@ internal class LayoutSolver {
 			&& previous.contentBounds.width == right - left && previous.contentBounds.height == bottom - top
 			&& previous.transform.a == box.wa && previous.transform.b == box.wb && previous.transform.c == box.wc
 			&& previous.transform.d == box.wd && previous.transform.tx == box.wtx
-			&& previous.transform.ty == box.wty ? previous : new ResolvedLayoutItem(box.node.id, flags, box.x, box.y,
+			&& previous.transform.ty == box.wty ? previous : new ResolvedLayoutItem(box.node.nodeId, flags, box.x,
+			box.y,
 			box.outWidth, box.outHeight, new Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
 			new Rect(left, top, right - left, bottom - top), new Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
 			box.wty), baseline, shown);
@@ -500,7 +503,8 @@ internal class LayoutSolver {
 			if (kept[at] != box.hitX || kept[at + 1] != box.hitY || kept[at + 2] != box.hitWidth
 				|| kept[at + 3] != box.hitHeight || kept[at + 4] != box.layerRank || kept[at + 5] != box.paintKey
 				|| owners[index] != box.owner)
-				return "node " + box.node.id + " (" + index + ") kept hit bounds " + kept[at] + "," + kept[at + 1] + " "
+				return "node " + box.node.nodeId + " (" + index + ") kept hit bounds " + kept[at] + "," + kept[at + 1]
+					+ " "
 					+ kept[at + 2] + "x" + kept[at + 3] + " rank " + kept[at + 4] + " key " + kept[at + 5]
 					+ ", rebuilt "
 					+ box.hitX + "," + box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank
@@ -508,9 +512,9 @@ internal class LayoutSolver {
 			if (box.owner != box) continue;
 			var before = members[context++], after = box.ownStacking().members;
 			for (member in 0...before.length.min(after.length)) if (before[member] != after[member])
-				return "context " + box.node.id + " member " + member + " kept node " + before[member].node.id
-				+ ", rebuilt " + after[member].node.id;
-			if (before.length != after.length) return "context " + box.node.id + " kept " + before.length
+				return "context " + box.node.nodeId + " member " + member + " kept node " + before[member].node.nodeId
+				+ ", rebuilt " + after[member].node.nodeId;
+			if (before.length != after.length) return "context " + box.node.nodeId + " kept " + before.length
 				+ " members, rebuilt " + after.length;
 		}
 		return null;
@@ -556,7 +560,7 @@ internal class LayoutSolver {
 
 	function stackBox(box:LayoutBox, parent:Null<LayoutBox>):Void {
 		var node = box.node;
-		box.id = node.id;
+		box.id = node.nodeId;
 		box.hitSelf = node.hitSelf;
 		box.hitChildren = node.hitChildren;
 		var style = node.storedStyle;
@@ -585,8 +589,8 @@ internal class LayoutSolver {
 		for (child in box.children) stackBox(child, box);
 	}
 
-	static inline final HitMarks:Int = LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow
-		| LayoutNode.PlacementChanged | LayoutNode.PlacedBelow;
+	static inline final HitMarks:Int = RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow
+		| RenderNode.PlacementChanged | RenderNode.PlacedBelow;
 
 	/**
 	 * Recomputes the pruning bounds of the box at `index` where it or something below it changed, or everywhere with
@@ -830,11 +834,11 @@ internal class LayoutSolver {
 	/** The box the last solve laid out for the node with `id`, or null when it is not in that tree. */
 	function laidOutBox(id:Int):Null<LayoutBox> {
 		var box = byId.get(id);
-		return box != null && box.attached && box.node.id == id ? box : null;
+		return box != null && box.attached && box.node.nodeId == id ? box : null;
 	}
 
 	/** The node laid out with `id` in the last solve, or null when it is not in that tree. */
-	public function laidOutNode(id:Int):Null<LayoutNode> {
+	public function laidOutNode(id:Int):Null<RenderNode> {
 		var box = laidOutBox(id);
 		return box == null ? null : box.node;
 	}
@@ -891,7 +895,7 @@ internal class LayoutSolver {
 		var anchor = anchorOf(box);
 		record.ref.paintRank = box.layerRank;
 		record.ref.paintKey = box.paintKey;
-		record.ref.anchor = anchor == null ? 0 : anchor.node.id;
+		record.ref.anchor = anchor == null ? 0 : anchor.node.nodeId;
 		var a = box.wa, b = box.wb, c = box.wc, d = box.wd, tx = box.wtx, ty = box.wty;
 		if (anchor != null) {
 			// Relative to the anchor: its world transform undone, then the box's.
@@ -917,7 +921,7 @@ internal class LayoutSolver {
 		record.ref.placed.ty = cast ty;
 		// Where its clip comes from, not the clip: what it refers to moves or resizes without this record changing.
 		var source = clipSourceOf(box);
-		record.ref.clipSource = source == null ? 0 : source.node.id;
+		record.ref.clipSource = source == null ? 0 : source.node.nodeId;
 		return (box.hidden ? NativeKitUI.NkuiLayoutNodeFlags.Hidden.rawValue : 0)
 			| (box.visible ? NativeKitUI.NkuiLayoutNodeFlags.Drawn.rawValue : 0)
 			| (clippedToSource ? NativeKitUI.NkuiLayoutNodeFlags.ClippedToSource.rawValue : 0);
@@ -953,7 +957,7 @@ internal class LayoutSolver {
 	/** Whether `box` moves its subtree as a whole by its own transform: a scroll container's content, or a transform. */
 	static inline function isAnchor(box:LayoutBox):Bool return isAnchorNode(box.node, box.parentBox != null);
 
-	static function isAnchorNode(node:LayoutNode, hasParent:Bool):Bool {
+	static function isAnchorNode(node:RenderNode, hasParent:Bool):Bool {
 		if (node.scroll != null && hasParent) return true;
 		var transform = node.storedStyle.transform;
 		return transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0
@@ -1038,7 +1042,7 @@ internal class LayoutSolver {
 	inline function isDirty(box:LayoutBox):Bool return box.dirtyStamp == solveStamp;
 
 	/** `node`'s box: on the node when this solver owns its nodes, else by ID; a new one for a node seen first. */
-	function boxOf(node:LayoutNode):LayoutBox {
+	function boxOf(node:RenderNode):LayoutBox {
 		if (ownsNodes) {
 			// A node kept across a release still has the box an earlier solver made; this solver makes its own.
 			var box = node.layoutBox;
@@ -1051,10 +1055,10 @@ internal class LayoutSolver {
 			}
 			return box;
 		}
-		var at = retainedById.get(node.id);
+		var at = retainedById.get(node.nodeId);
 		if (at >= 0) return retainedBoxes[at];
 		var box = new LayoutBox(node);
-		retainedById.set(node.id, retainedBoxes.length);
+		retainedById.set(node.nodeId, retainedBoxes.length);
 		retainedBoxes.push(box);
 		return box;
 	}
@@ -1073,12 +1077,12 @@ internal class LayoutSolver {
 	}
 
 	/** Appends the nodes with content that the last solve laid out to `out`. */
-	internal function contentNodesInto(out:Array<LayoutNode>):Void {
+	internal function contentNodesInto(out:Array<RenderNode>):Void {
 		for (box in rechecked) if (box.attached && box.node.intrinsicContent != null) out.push(box.node);
 	}
 
-	function markNode(node:LayoutNode):Void {
-		var at:Null<LayoutNode> = node;
+	function markNode(node:RenderNode):Void {
+		var at:Null<RenderNode> = node;
 		while (at != null) {
 			var box = at.layoutBox;
 			if (box != null) {
@@ -1117,7 +1121,7 @@ internal class LayoutSolver {
 	 * stage 4); otherwise what changed in it is found as `collect` did: its marks, its text, its content's version, an
 	 * anchor read every solve, and its children, whose box list it builds again.
 	 */
-	function visit(node:LayoutNode, parent:Null<LayoutBox>):LayoutBox {
+	function visit(node:RenderNode, parent:Null<LayoutBox>):LayoutBox {
 		var box = boxOf(node);
 		if (node.replaced != null) node.settleReplacement();
 		var marks = node.marks;
@@ -1130,14 +1134,14 @@ internal class LayoutSolver {
 		}
 		box.parentBox = parent;
 		if (!everything && ownsNodes && box.attached && box.laidOut && box.node == node && box.changeStamp != solveStamp
-			&& marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) == 0)
+			&& marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) == 0)
 			return box;
 		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
 		box.seen = solveStamp;
 		var wasAttached = box.attached && box.node == node;
 		box.node = node;
 		box.attached = true;
-		if (ownsNodes && !wasAttached) byId.set(node.id, box);
+		if (ownsNodes && !wasAttached) byId.set(node.nodeId, box);
 		box.flowChildren = 0;
 		recheck(box);
 		if (!box.special && (node.scroll != null || node.anchor != null || node.placer != null)) {
@@ -1145,7 +1149,7 @@ internal class LayoutSolver {
 			special.push(box);
 		}
 		var dirty = everything || !box.laidOut
-			|| marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged) != 0;
+			|| marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged) != 0;
 		if (node.visualKind == LayoutVisualKind.Text) {
 			if (measureUnwrapped(box)) dirty = true;
 		} else box.text = null;
@@ -1163,7 +1167,7 @@ internal class LayoutSolver {
 		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
 		var keptKey = box.paintKey, floats = 0, lastFlow = 0;
 		var sameChildren = signature > 0 && !everything && ownsNodes && wasAttached && box.laidOut
-			&& (marks & LayoutNode.ChildrenChanged == 0) && previous.length == signature;
+			&& (marks & RenderNode.ChildrenChanged == 0) && previous.length == signature;
 		if (sameChildren) {
 			var nodeChildren = node.children;
 			for (i in 0...signature) {
@@ -1187,12 +1191,12 @@ internal class LayoutSolver {
 				var child = nodeChildren[i];
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 				var childBox = previous[i];
-				if (child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) != 0
+				if (child.marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) != 0
 					|| childBox.changeStamp == solveStamp)
 					childBox = visit(child, box);
 				childBox.attachStamp = solveStamp;
-				if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
-				else lastFlow = child.id;
+				if (childBox.absolute) floats = (floats * 31 + child.nodeId) * 31 + lastFlow;
+				else lastFlow = child.nodeId;
 				if (!stackingChanged) {
 					if (!childBox.stacked) {
 						addedBoxes.push(childBox);
@@ -1219,10 +1223,10 @@ internal class LayoutSolver {
 			children.truncate(0);
 			for (child in node.children) {
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
-				signature = signature * 31 + child.id;
+				signature = signature * 31 + child.nodeId;
 				var childBox:Null<LayoutBox> = null;
 				if (!everything && ownsNodes && child.replaced == null
-					&& child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow)
+					&& child.marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow)
 					== 0) {
 					var existing = child.layoutBox;
 					if (existing != null && existing.solver == this && existing.attached && existing.laidOut
@@ -1231,8 +1235,8 @@ internal class LayoutSolver {
 				}
 				if (childBox == null) childBox = visit(child, box);
 				childBox.attachStamp = solveStamp;
-				if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
-				else lastFlow = child.id;
+				if (childBox.absolute) floats = (floats * 31 + child.nodeId) * 31 + lastFlow;
+				else lastFlow = child.nodeId;
 				if (!stackingChanged) {
 					if (!childBox.stacked) {
 						addedBoxes.push(childBox);
@@ -1290,7 +1294,7 @@ internal class LayoutSolver {
 		if (box.stacked ? box.zIndex != style.zIndex || box.absolute != absolute
 			|| box.overlay != style.overlay : absolute
 			|| parent == null) stackingChanged = true;
-		box.id = node.id;
+		box.id = node.nodeId;
 		box.hitSelf = node.hitSelf;
 		box.hitChildren = node.hitChildren;
 		box.zIndex = style.zIndex;
@@ -1328,7 +1332,7 @@ internal class LayoutSolver {
 		if (box.attachStamp == solveStamp || !box.attached || stillLaidOut(box)) return;
 		box.attached = false;
 		box.parentBox = null;
-		if (ownsNodes && byId.get(box.node.id) == box) byId.remove(box.node.id);
+		if (ownsNodes && byId.get(box.node.nodeId) == box) byId.remove(box.node.nodeId);
 		unstack(box);
 		for (child in box.children) detach(child);
 		if (!ownsNodes) return;
@@ -1495,7 +1499,7 @@ internal class LayoutSolver {
 	 * The longest cut of `node`'s text, with an ellipsis where it is cut, no wider than `width` unwrapped: its start, or
 	 * its start and end around the middle. Empty when not even the ellipsis fits.
 	 */
-	function truncate(node:LayoutNode, width:Float, session:LayoutSession):String {
+	function truncate(node:RenderNode, width:Float, session:LayoutSession):String {
 		var textStyle = node.peekTextStyle(), paragraph = node.peekParagraphStyle();
 		inline function fits(candidate:String):Bool {
 			session.measureText(candidate, 0.0, textStyle, paragraph, measure);
@@ -1551,7 +1555,7 @@ internal class LayoutSolver {
 		else {
 			measureCalls++;
 			if (content != null) result = content.measure(constraints);
-			else if (fallback != null) result = fallback(node.id, constraints);
+			else if (fallback != null) result = fallback(node.nodeId, constraints);
 			if (result != null) cached.keep(source, version, constraints, result);
 		}
 		if (result == null || !(result.width >= 0.0) || !(result.height >= 0.0) || !result.width.isFinite()
@@ -2386,14 +2390,14 @@ internal class StackingContext {
 internal class LayoutBox {
 	public static final NoChildren:Array<LayoutBox> = [];
 	// Only a detached box on its solver's free list has no node.
-	var boundNode:Null<LayoutNode>;
-	public var node(get, set):LayoutNode;
-	inline function get_node():LayoutNode {
+	var boundNode:Null<RenderNode>;
+	public var node(get, set):RenderNode;
+	inline function get_node():RenderNode {
 		var current = boundNode;
 		if (current == null) throw "Layout box has no owner";
 		return current;
 	}
-	inline function set_node(value:LayoutNode):LayoutNode {
+	inline function set_node(value:RenderNode):RenderNode {
 		boundNode = value;
 		return value;
 	}
@@ -2558,7 +2562,7 @@ internal class LayoutBox {
 	public var absolute:Bool = false;
 	public var overlay:Bool = false;
 
-	public function new(node:LayoutNode) {
+	public function new(node:RenderNode) {
 		this.node = node;
 	}
 

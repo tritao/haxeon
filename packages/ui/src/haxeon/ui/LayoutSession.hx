@@ -8,6 +8,7 @@ import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutTransaction.LayoutSceneStore;
 import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
@@ -101,7 +102,7 @@ class LayoutSession implements Disposable {
 	 * settle, and `publish` sends the one it settles on. With `retain`, only what the nodes' marks reach is laid out
 	 * again (ADR 0011, section 6). A node's geometry is then made when asked (`LayoutNode.resolved`).
 	 */
-	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
+	internal function solve(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		if (frame == null) throw "Layout session frame cannot be null";
 		var started = measureCost ? PlatformClock.now() : 0.0;
@@ -139,7 +140,7 @@ class LayoutSession implements Disposable {
 	 * Sends NativeKit the tree last laid out by `solve` and its geometry: with `retain`, what the nodes' marks show
 	 * changed since the last publish, else every node. Clears the marks.
 	 */
-	internal function publish(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
+	internal function publish(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		var encodeStarted = measureCost ? PlatformClock.now() : 0.0;
 		transaction.writeInto(sceneStore(), root, solver, retain, true);
@@ -159,7 +160,7 @@ class LayoutSession implements Disposable {
 	}
 
 	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order: for tests and tools. */
-	internal function submit(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
+	internal function submit(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
 		solve(root, frame, retain);
 		publish(root, frame, retain);
 		return solver.items();
@@ -178,7 +179,7 @@ class LayoutSession implements Disposable {
 	}
 
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */
-	public function verifyTree(root:LayoutNode):Void {
+	public function verifyTree(root:RenderNode):Void {
 		ensureLive();
 		referenceTransaction.writeInto(sceneStore(), root, solver, false, false);
 		UiResult.check(NativeKitUI.nkui_layout_session_verify(value), "layoutSession.verifyIncrementalTree");
@@ -199,12 +200,12 @@ class LayoutSession implements Disposable {
 	}
 
 	/** Returns pre-transform layout bounds of a node after the latest submission. */
-	public function item(node:LayoutNode):Rect {
+	public function item(node:RenderNode):Rect {
 		ensureLive();
 		if (node == null)
 			throw "Layout item node cannot be null";
-		var item = solver.itemOfId(node.id);
-		if (item == null) throw 'Layout item ${node.id} is not present in the latest resolved frame';
+		var item = solver.itemOfId(node.nodeId);
+		if (item == null) throw 'Layout item ${node.nodeId} is not present in the latest resolved frame';
 		return item.bounds();
 	}
 
@@ -347,7 +348,7 @@ class LayoutSession implements Disposable {
 				throw "Intrinsic content requires a Custom layout node";
 			var renderable = content.asRenderable();
 			if (renderable != null) {
-				renderableIds.push(node.id);
+				renderableIds.push(node.nodeId);
 				renderables.push(renderable);
 			}
 		}

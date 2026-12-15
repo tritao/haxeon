@@ -61,14 +61,14 @@ class LayoutSessionSmoke {
 	static function hitTesting(fonts:FontCollection):Void {
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
-		var root = LayoutNode.box(30000);
+		var root = RenderNode.box(30000);
 		var rootStyle = root.style;
 		rootStyle.width = LayoutAxis.fixed(200);
 		rootStyle.height = LayoutAxis.fixed(100);
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		root.style = rootStyle;
 		function absolute(id:Int, z:Int):LayoutNode {
-			var node = LayoutNode.box(id);
+			var node = RenderNode.box(id);
 			var nodeStyle = node.style;
 			nodeStyle.positioning = LayoutPositioning.Absolute;
 			nodeStyle.width = LayoutAxis.fixed(50);
@@ -80,7 +80,7 @@ class LayoutSessionSmoke {
 		// Floating siblings over (0, 0): z 5 above z 1; of two at z 7 the later.
 		for (node in [absolute(30001, 1), absolute(30002, 5), absolute(30003, 7), absolute(30004, 7)]) root.add(node);
 		// Flow children over (100, 0): z-index does not reorder them.
-		var flowFirst = LayoutNode.box(30005), flowSecond = LayoutNode.box(30006);
+		var flowFirst = RenderNode.box(30005), flowSecond = RenderNode.box(30006);
 		var flowFirstStyle = flowFirst.style;
 		flowFirstStyle.width = LayoutAxis.fixed(50);
 		flowFirstStyle.height = LayoutAxis.fixed(50);
@@ -91,7 +91,7 @@ class LayoutSessionSmoke {
 		flowSecondStyle.height = LayoutAxis.fixed(50);
 		flowSecondStyle.zIndex = -100;
 		flowSecond.style = flowSecondStyle;
-		var flowStack = LayoutNode.box(30007);
+		var flowStack = RenderNode.box(30007);
 		var flowStackStyle = flowStack.style;
 		flowStackStyle.positioning = LayoutPositioning.Absolute;
 		flowStackStyle.positionX = 100;
@@ -151,13 +151,13 @@ class LayoutSessionSmoke {
 	static function resolvedItemReuse(fonts:FontCollection):Void {
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
-		var root = LayoutNode.box(20000);
+		var root = RenderNode.box(20000);
 		var rootStyle = root.style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.width = LayoutAxis.fixed(200);
 		rootStyle.height = LayoutAxis.fixed(100);
 		root.style = rootStyle;
-		var first = LayoutNode.box(20001), second = LayoutNode.box(20002);
+		var first = RenderNode.box(20001), second = RenderNode.box(20002);
 		var firstStyle = first.style;
 		firstStyle.width = LayoutAxis.fixed(40);
 		firstStyle.height = LayoutAxis.fixed(20);
@@ -189,13 +189,13 @@ class LayoutSessionSmoke {
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
 		session.verifyTransactions = true;
-		var root = LayoutNode.box(10000);
+		var root = RenderNode.box(10000);
 		var rootStyle = root.style;
 		rootStyle.width = LayoutAxis.fixed(240);
 		rootStyle.height = LayoutAxis.fixed(160);
 		root.style = rootStyle;
 		for (index in 0...1100) {
-			var child = LayoutNode.box(10001 + index);
+			var child = RenderNode.box(10001 + index);
 			var childStyle = child.style;
 			childStyle.width = LayoutAxis.fixed(20);
 			childStyle.height = LayoutAxis.fixed(1);
@@ -215,12 +215,12 @@ class LayoutSessionSmoke {
 		root.remove(moved);
 		root.add(moved);
 		next = session.submit(root, frame, true);
-		if (next[next.length - 1].id != moved.id) throw "Child reordering did not reach native";
+		if (next[next.length - 1].id != moved.nodeId) throw "Child reordering did not reach native";
 		root.remove(root.children[10]);
-		var added = LayoutNode.textNode(15000, "new text");
+		var added = RenderNode.textNode(15000, "new text");
 		root.add(added);
 		next = session.submit(root, frame, true);
-		if (next.length != 1101 || next[next.length - 1].id != added.id) throw "Added or removed identity was lost";
+		if (next.length != 1101 || next[next.length - 1].id != added.nodeId) throw "Added or removed identity was lost";
 		var beforeFull = next[10];
 		var full = session.submit(root, frame);
 		if (full[10] != beforeFull) throw "An unchanged full update replaced geometry";
@@ -237,12 +237,12 @@ class LayoutSessionSmoke {
 		addedStyle.background = Color.rgba(0.3, 0.4, 0.5, 1);
 		added.style = addedStyle;
 		session.submit(root, frame, true);
-		var wrapper = LayoutNode.box(17000);
+		var wrapper = RenderNode.box(17000);
 		wrapper.add(root);
 		next = session.submit(wrapper, frame, true);
-		if (next[0].id != wrapper.id || next.length != 1102) throw "Changing the layout root was lost";
+		if (next[0].id != wrapper.nodeId || next.length != 1102) throw "Changing the layout root was lost";
 		next = session.submit(root, frame, true);
-		if (next[0].id != root.id || next.length != 1101) throw "Removing the old layout root was lost";
+		if (next[0].id != root.nodeId || next.length != 1101) throw "Removing the old layout root was lost";
 		// A change whose mark is lost must fail verification.
 		var childrenStyle = root.children[20].style;
 		childrenStyle.background = Color.rgba(0.9, 0.1, 0.1, 1);
@@ -293,11 +293,11 @@ class LayoutSessionSmoke {
 			node.style = style;
 		}
 		function fresh(id:Int):LayoutNode {
-			var node = next(3) == 0 ? LayoutNode.textNode(id, "t" + next(1000)) : LayoutNode.box(id);
+			var node = next(3) == 0 ? RenderNode.textNode(id, "t" + next(1000)) : RenderNode.box(id);
 			randomStyle(node);
 			return node;
 		}
-		var root = LayoutNode.box(nextId++);
+		var root = RenderNode.box(nextId++);
 		var rootStyle = root.style;
 		rootStyle.width = LayoutAxis.fixed(300);
 		rootStyle.height = LayoutAxis.fixed(200);
@@ -340,8 +340,9 @@ class LayoutSessionSmoke {
 					case 4:
 						// Built again in its place with its ID, keeping its children or with new ones.
 						if (parent != null) {
-							var replacement = node.visualKind == LayoutVisualKind.Text ? LayoutNode.textNode(node.id,
-								next(2) == 0 ? node.text : "r" + next(1000)) : LayoutNode.box(node.id);
+							var replacement = node.visualKind == LayoutVisualKind.Text
+								? RenderNode.textNode(node.nodeId,
+								next(2) == 0 ? node.text : "r" + next(1000)) : RenderNode.box(node.nodeId);
 							replacement.style = next(2) == 0 ? node.style : fresh(nextId++).style;
 							if (next(2) == 0) for (child in node.children.copy()) {
 								node.remove(child);
@@ -354,7 +355,8 @@ class LayoutSessionSmoke {
 						// Back as another object of a removed node's ID, which nothing adopted.
 						if (detached.length > 0) {
 							var gone = detached.splice(next(detached.length), 1)[0];
-							node.add(next(2) == 0 ? LayoutNode.box(gone.id) : LayoutNode.textNode(gone.id, "back"));
+							node.add(next(2) == 0 ? RenderNode.box(gone.nodeId) : RenderNode.textNode(gone.nodeId,
+								"back"));
 						}
 					case 6:
 						if (node.visualKind == LayoutVisualKind.Text) node.text = "t" + next(1000);
@@ -398,7 +400,7 @@ class LayoutSessionSmoke {
 			if (current != null) current.invalidate();
 			return new LayoutMeasureResult(20, 10);
 		});
-		var node = LayoutNode.custom(18000, measurement);
+		var node = RenderNode.custom(18000, measurement);
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
 		session.verifyTransactions = true;
@@ -421,19 +423,19 @@ class LayoutSessionSmoke {
 		session.setFonts(fonts);
 		var frame = new LayoutFrame(400.0, 300.0);
 		function place(anchor:LayoutAnchor, ?positionX:Float, ?positionY:Float):{popup:Rect, child:Rect} {
-			var root = LayoutNode.box(300);
+			var root = RenderNode.box(300);
 			var rootStyle = root.style;
 			rootStyle.width = LayoutAxis.fixed(400.0);
 			rootStyle.height = LayoutAxis.fixed(300.0);
 			rootStyle.padding = new Insets(left: 50.0, top: 40.0, right: 0.0, bottom: 0.0);
 			root.style = rootStyle;
-			var target = LayoutNode.box(301);
+			var target = RenderNode.box(301);
 			var targetStyle = target.style;
 			targetStyle.width = LayoutAxis.fixed(100.0);
 			targetStyle.height = LayoutAxis.fixed(30.0);
 			target.style = targetStyle;
 			root.add(target);
-			var popup = LayoutNode.box(302);
+			var popup = RenderNode.box(302);
 			var popupStyle = popup.style;
 			popupStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 			popupStyle.width = LayoutAxis.fixed(120.0);
@@ -443,7 +445,7 @@ class LayoutSessionSmoke {
 			if (positionY != null) popupStyle.positionY = positionY;
 			popup.style = popupStyle;
 			popup.anchor = anchor;
-			var child = LayoutNode.box(303);
+			var child = RenderNode.box(303);
 			var childStyle = child.style;
 			childStyle.width = LayoutAxis.fixed(20.0);
 			childStyle.height = LayoutAxis.fixed(20.0);
@@ -493,7 +495,7 @@ class LayoutSessionSmoke {
 			false;
 		} catch (_:Dynamic) true;
 		if (!rejectedLater) throw "An anchor naming a later node was accepted";
-		var flowNode = LayoutNode.box(310);
+		var flowNode = RenderNode.box(310);
 		flowNode.anchor = new LayoutAnchor(target);
 		if (!rejectsTransaction(flowNode)) throw "An anchor on a node in the flow was accepted";
 		session.dispose();
@@ -613,23 +615,23 @@ class LayoutSessionSmoke {
 		anchored(fonts);
 		resolvedItemReuse(fonts);
 		hitTesting(fonts);
-		var duplicateRoot = LayoutNode.box(80);
-		var sharedChild = LayoutNode.box(81);
+		var duplicateRoot = RenderNode.box(80);
+		var sharedChild = RenderNode.box(81);
 		duplicateRoot.add(sharedChild);
 		// A node has one place in the tree: adding it again is refused before any transaction sees it.
 		var secondPlaceRefused = false;
 		try duplicateRoot.add(sharedChild) catch (_:Dynamic) secondPlaceRefused = true;
 		if (!secondPlaceRefused) return Expect.fail("check 47");
-		var repeatedIdRoot = LayoutNode.box(82);
-		repeatedIdRoot.add(LayoutNode.box(83));
-		repeatedIdRoot.add(LayoutNode.box(83));
+		var repeatedIdRoot = RenderNode.box(82);
+		repeatedIdRoot.add(RenderNode.box(83));
+		repeatedIdRoot.add(RenderNode.box(83));
 		if (!rejectsTransaction(repeatedIdRoot)) return Expect.fail("check 48");
 		var infinity = (2.0).pow(1024.0);
-		var infiniteFontSize = LayoutNode.textNode(90, "font size");
+		var infiniteFontSize = RenderNode.textNode(90, "font size");
 		infiniteFontSize.textStyle = new TextStyle(infinity);
-		var infiniteLetterSpacing = LayoutNode.textNode(91, "letter spacing");
+		var infiniteLetterSpacing = RenderNode.textNode(91, "letter spacing");
 		infiniteLetterSpacing.textStyle = infiniteLetterSpacing.textStyle.withLetterSpacing(-infinity);
-		var infiniteLineHeight = LayoutNode.textNode(92, "line height");
+		var infiniteLineHeight = RenderNode.textNode(92, "line height");
 		infiniteLineHeight.paragraphStyle =
 			new haxeon.ui.TextStyle.ParagraphStyle(haxeon.ui.TextStyle.TextWrap.WordCharacter,
 			haxeon.ui.TextStyle.TextAlignment.Start,
@@ -651,14 +653,14 @@ class LayoutSessionSmoke {
 			|| textLayout.previousGrapheme(2) != 1 || textLayout.alignGrapheme(2) != 2) return Expect.fail("check 6");
 		textLayout.dispose();
 
-		var root = LayoutNode.box(100);
+		var root = RenderNode.box(100);
 		var rootStyle = root.style;
 		rootStyle.width = LayoutAxis.fixed(256.0);
 		rootStyle.height = LayoutAxis.fixed(192.0);
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		root.style = rootStyle;
-		var panel = LayoutNode.box(101);
+		var panel = RenderNode.box(101);
 		var panelStyle = panel.style;
 		panelStyle.width = LayoutAxis.fixed(160.0);
 		panelStyle.height = LayoutAxis.fixed(64.0);
@@ -670,7 +672,7 @@ class LayoutSessionSmoke {
 		panelStyle.columnGap = 4.25;
 		panelStyle.transform = Transform2D.identity().translated(100.0, 20.0);
 		panel.style = panelStyle;
-		panel.add(LayoutNode.textNode(102, "Press"));
+		panel.add(RenderNode.textNode(102, "Press"));
 		root.add(panel);
 		var frame = new LayoutFrame(256.0, 192.0);
 
@@ -708,7 +710,7 @@ class LayoutSessionSmoke {
 				|| constraints.maxHeight < constraints.minHeight) throw "Invalid intrinsic measurement constraints";
 			return new LayoutMeasureResult(48.0, 20.0, 15.0, true);
 		});
-		var measuredNode = LayoutNode.custom(103, measureContent);
+		var measuredNode = RenderNode.custom(103, measureContent);
 		panel.add(measuredNode);
 		resolved = session.submit(root, frame);
 		var measuredItem:Null<ResolvedLayoutItem> = null;
@@ -758,7 +760,7 @@ class LayoutSessionSmoke {
 		renderable.dispose();
 
 		var image = Image.create(8, 6, ImageFormat.Rgba8, Bytes.alloc(8 * 6 * 4));
-		panel.add(LayoutNode.custom(104, new LayoutImageContent(image)));
+		panel.add(RenderNode.custom(104, new LayoutImageContent(image)));
 		resolved = session.submit(root, frame);
 		var imageItem:Null<ResolvedLayoutItem> = null;
 		for (item in resolved) if (item.id == 104) imageItem = item;

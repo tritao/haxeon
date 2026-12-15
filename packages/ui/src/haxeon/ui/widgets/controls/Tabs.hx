@@ -335,7 +335,7 @@ class Tabs implements View {
 			// the strip is resized.
 			if (state.selected != active) {
 				state.selected = active;
-				state.controller.keepInView(false, header.layout.id);
+				state.controller.keepInView(false, header.nodeId);
 			}
 		}
 		return viewport;
