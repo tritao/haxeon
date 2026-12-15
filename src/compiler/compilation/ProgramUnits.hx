@@ -297,7 +297,7 @@ class ProgramUnits {
 						if (fn == null)
 							continue;
 						if (fn.physicalOwner != null && owners.exists(fn.physicalOwner)
-							&& build.memberDemands.stays(name))
+							&& build.memberDemands.stays(name, fn))
 							marker.live(name, state);
 					}
 			}
@@ -551,7 +551,7 @@ class ProgramUnits {
 			return false;
 		}
 		if (fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner))
-			return build.memberDemands.stays(name);
+			return build.memberDemands.stays(name, fn);
 		if (fn.origin != null || ModuleFunctionEdges.shared(fn) || !build.owners.exists(name))
 			return false;
 		if (state != null && state.packageCode && reach != null)
@@ -599,14 +599,14 @@ class ProgramUnits {
 	}
 
 	/** Keeps what unit `name` reached of members with it, when that changed. */
-	function endNotes(name:String):Void {
+	function endNotes(name:String, ?fn:TypedFunction):Void {
 		var notes = noting;
 		noting = null;
 		var now = notes == null ? null : [for (note in notes.keys()) note];
 		if (now != null)
 			now.sort(Reflect.compare);
 		// A member that waits is kept even when it reaches nothing of others, for `lost` to find when its specialization drops it.
-		else if (build.memberDemands.waits(name))
+		else if (build.memberDemands.waits(name, fn))
 			now = [];
 		var before = unitNotes.get(name);
 		if (now == null ? before == null : before != null && sameNotes(before, now))
@@ -739,7 +739,7 @@ class ProgramUnits {
 				released.follow(noteReach, create);
 			else
 				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, noteReach, create);
-			endNotes(name);
+			endNotes(name, fn);
 		}
 
 	/**

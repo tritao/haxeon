@@ -93,7 +93,8 @@ class FrontendPrunePhase {
 		var reads = build.reads,
 			demands = new compiler.types.typing.SpecializationMembers
 				.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
-				build.typed().classes, build.currentSpecializedOwners, build.context.livePatching);
+				build.typed().classes, build.currentSpecializedOwners, build.context.livePatching,
+				build.context.options.checkReuse);
 		build.memberDemands = demands;
 		return ProgramUnits.of({
 			session: build.context.state,
@@ -185,7 +186,7 @@ class FrontendPrunePhase {
 					return false;
 				var physicalOwner = fn.physicalOwner;
 				if (physicalOwner != null) {
-					if (!currentSpecializedOwners.exists(physicalOwner) || !stays(build, name))
+					if (!currentSpecializedOwners.exists(physicalOwner) || !stays(build, fn))
 						return false;
 				} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
 					&& !reached.has(name))
@@ -230,10 +231,10 @@ class FrontendPrunePhase {
 		}
 	}
 
-	/** Whether `name`, a member of an owner specialization, is one its specialization has (`MemberDemands.stays`). */
-	static function stays(build:FrontendBuild, name:String):Bool {
+	/** Whether `fn`, a member of an owner specialization, is one its specialization has (`MemberDemands.stays`). */
+	static function stays(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
 		var demands = build.memberDemands;
-		return demands == null || demands.stays(name);
+		return demands == null || demands.stays(fn.name, fn);
 	}
 
 	/** The functions the build made from other declarations (`SemanticAssemblyResult.derived`), by the module that owns each. */

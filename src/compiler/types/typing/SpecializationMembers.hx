@@ -281,6 +281,7 @@ class MemberDemands {
 
 	final typedClasses:Array<compiler.types.TypedAst.TypedClass>;
 	final owners:Map<String, Bool>;
+	final checkReuse:Bool;
 
 	/** The members the current owners whose members wait have, made when first asked. */
 	var listed:Null<Map<String, Bool>> = null;
@@ -294,14 +295,31 @@ class MemberDemands {
 	 */
 	public function new(classes:Array<AstClass>, typedClasses:Array<compiler.types.TypedAst.TypedClass>,
 			owners:Map<String, Bool>,
-			everyMember:Bool) {
+			everyMember:Bool, checkReuse:Bool) {
+		this.checkReuse = checkReuse;
 		declarations = everyMember ? DemandDeclarations.NONE : new DemandDeclarations(classes);
 		this.typedClasses = typedClasses;
 		this.owners = owners;
 	}
 
 	/** Whether unit `name` is a member of a current owner that waits for code to reach it (not `alwaysTyped`). */
-	public function waits(name:String):Bool {
+	public function waits(name:String, ?fn:TypedFunction):Bool {
+		// A typed specialization already names both the receiver and the declared method. Only bare unit
+		// names (including notes from a previous build) and generated helpers need the spelling decoded.
+		if (fn != null && fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization) {
+			var receiver = fn.physicalOwner, origin = fn.origin;
+			if (receiver != null && origin != null) {
+				var waiting = owners.exists(receiver) && declarations.waits(origin);
+				if (checkReuse && waiting != waitsByName(name))
+					throw new compiler.core
+						.InternalError('--check-reuse: member demand differs for $name from $origin');
+				return waiting;
+			}
+		}
+		return GeneratedNames.inOwnerSpecialization(name) && waitsByName(name);
+	}
+
+	function waitsByName(name:String):Bool {
 		var split = name.lastIndexOf(">.");
 		if (split < 0)
 			return false;
@@ -310,8 +328,8 @@ class MemberDemands {
 	}
 
 	/** Whether unit `name` is the program's as far as the members of owner specializations go: no member that waits, or one its specialization has. */
-	public function stays(name:String):Bool
-		return !waits(name) || members().exists(name) && !dropped.exists(name);
+	public function stays(name:String, ?fn:TypedFunction):Bool
+		return !waits(name, fn) || members().exists(name) && !dropped.exists(name);
 
 	/**
 	 * Takes out of the specializations of `typedClasses` whose members wait the members the program's units do not ask for
@@ -406,7 +424,7 @@ class DemandDeclarations {
 
 	final byName:Map<String, AstClass> = [];
 
-	/** `Class.member` for each instance method of each of them: what a method call on an instance names (`concerns`). */
+	/** Each declared instance method by `Class.member`. Presence means a call concerns it, the value says whether it waits. */
 	final memberNames:Map<String, Bool> = [];
 
 	/** Those of `classes`, the program's declared classes. */
@@ -425,9 +443,13 @@ class DemandDeclarations {
 				byName.set(declaration.name, declaration);
 				for (method in declaration.methods)
 					if (!method.isStatic)
-						memberNames.set(declaration.name + "." + method.name, true);
+						memberNames.set(declaration.name + "." + method.name,
+							!SpecializationMembers.alwaysTyped(declaration, method));
 			}
 	}
+
+	public inline function waits(origin:String):Bool
+		return memberNames.get(origin) ?? false;
 
 	/** Whether class `name` is one of them. */
 	public inline function has(name:String):Bool
