@@ -51,8 +51,28 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Moves `revision`, outside a build: its scroll view does, once an input, animation or layout has moved it. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView)
-	function moved():Void
+	function moved():Void {
 		revisionSignal.update(++moves);
+		var rows = rowRevision;
+		if (rows != null && windowChanged()) rows.update(moves);
+	}
+
+	// Fixed rows need the exact offset for placement, but a new window only at a row
+	// boundary or when the viewport changes. Other revision readers still see every move.
+	var rowRevision:Null<std.reactive.Signal<Int>>;
+	var rowHeight:Float = 0.0;
+
+	internal function followRows(height:Float):Void {
+		var rows = rowRevision;
+		if (rows == null) rowRevision = rows = new std.reactive.Signal(0);
+		rows.value;
+		rowHeight = height;
+		rememberViewport();
+	}
+
+	function windowChanged():Bool
+		return builtViewportHeight != viewportHeight
+			|| (builtOffsetY / rowHeight).toInt() != (offsetY / rowHeight).toInt();
 
 	/**
 	 * Reads `revision`, so the build reading it runs again when the offset moves, and records the offset and viewport it
@@ -60,6 +80,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	 */
 	public function follow():Void {
 		revisionSignal.value;
+		rememberViewport();
+	}
+
+	function rememberViewport():Void {
 		builtOffsetX = offsetX;
 		builtOffsetY = offsetY;
 		builtViewportWidth = viewportWidth;
@@ -74,8 +98,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Whether any view reads `revision`, and so needs a move announced before the frame is published. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView)
-	function followed():Bool
-		return revisionSignal.hasFieldReaders(0);
+	function followed():Bool {
+		var rows = rowRevision;
+		return revisionSignal.hasFieldReaders(0) || (rows != null && rows.hasFieldReaders(0) && windowChanged());
+	}
 	/** Fling decay: velocity is multiplied by this much per second, so about 2 s bring 4000 px/s to rest. */
 	@:allow(haxeon.ui.widgets.text)
 	static inline var FlingFriction:Float = 0.135;
@@ -84,6 +110,13 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	static inline var FlingMinVelocity:Float = 30.0;
 	var flingX:Float = 0.0;
 	var flingY:Float = 0.0;
+	/** While a scrollbar is held, list owners can defer extending the range under the pointer. */
+	public var isDraggingScrollbar(get, never):Bool;
+	function get_isDraggingScrollbar():Bool {
+		var owner = binding.owner;
+		return owner != null && owner.draggingScrollbar();
+	}
+
 	/** True while momentum from `fling` is still moving the content. */
 	public var isFlinging(get, never):Bool;
 	inline function get_isFlinging():Bool

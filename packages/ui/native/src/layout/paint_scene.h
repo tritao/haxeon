@@ -1,6 +1,7 @@
 #ifndef NATIVEKIT_UI_PAINT_SCENE_H
 #define NATIVEKIT_UI_PAINT_SCENE_H
 
+#include "layout/flat_id_map.h"
 #include "layout/layout_types.h"
 #include "prepare/text_engine.h"
 
@@ -158,7 +159,7 @@ class PaintScene {
     std::vector<PaintNode *> anchors_;
     std::size_t unretained_ = 0;
     uint32_t next_slot_ = 0;
-    std::unordered_map<uint32_t, PaintNode *> nodes_;
+    FlatIdMap<PaintNode *> nodes_;
     std::vector<PaintEntry> order_;
     uint64_t revision_ = 0;
     /* Moves with every update, invalidating what was resolved before it. */

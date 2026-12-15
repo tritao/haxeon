@@ -108,7 +108,7 @@ class RetainedGeometry {
             for (const auto &span : dirty) {
                 if (!span.end) continue;
                 // Coalesce nearby edits to limit driver calls.
-                if (pending.end && span.begin > pending.end + 2048) {
+                if (pending.end && span.begin > pending.end + 512) {
                     if (!write(pending.begin, pending.end - pending.begin)) return false;
                     pending = {};
                 }
@@ -127,7 +127,7 @@ class RetainedGeometry {
         std::vector<Range> free;
         // Only WebGL is guaranteed to support several range updates without replacing the buffer.
 #ifdef __EMSCRIPTEN__
-        DirtyRanges<4096> changes;
+        DirtyRanges<1024> changes;
 #else
         DirtyRanges<page_bytes> changes;
 #endif

@@ -357,10 +357,6 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     for (std::size_t pass_index = 0; pass_index < plan.passes.size(); ++pass_index) {
         const auto &pass = plan.passes[pass_index];
         auto &out = state_->prepared_passes[pass_index];
-        out.steps.clear();
-        out.batches.clear();
-        out.streamed_indices.clear();
-        out.streamed_vertices.clear();
         const int pass_width = pass.target_descriptor.width > 0 ? pass.target_descriptor.width :
             pass.target_descriptor.logical_width > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_width)) : width;
         const int pass_height = pass.target_descriptor.height > 0 ? pass.target_descriptor.height :
@@ -448,6 +444,133 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         // Unchanged prefix reuse for continuing passes (disabled under verification so the full path is checked):
         // find the earliest item that changed, had an anchor move, or is not a valid kept run.
         const bool can_incremental = continued_records && pass.commands.empty() && !verify && out.batching == batching;
+        const Pixels target{0, 0, pass_width, pass_height};
+        // Whole-pass vertical scroll fast-path: when no items changed and only anchor Y offsets moved by whole pixels
+        // without changing any mesh's visibility or horizontal clip state, shift the kept batches in place.
+        if (can_incremental && pass.edits.empty() && !out.steps.empty() && !out.batches.empty() && out.pass_clips_valid) {
+            bool can_shift = true;
+            for (const auto &s : out.steps) {
+                if (s.batch == UINT32_MAX || s.batch >= out.batches.size()) { can_shift = false; break; }
+                const auto &b = out.batches[s.batch];
+                if (b.streamed || !b.single_anchor || (b.anchor && !b.head.placed)) { can_shift = false; break; }
+            }
+            if (can_shift) {
+                for (std::size_t b = 0; b < out.batches.size(); ++b) {
+                    const uint64_t key = b < out.kept_keys.size() ? out.kept_keys[b] : 0;
+                    if (!key) continue;
+                    const auto found = state_->kept_batches.find(key);
+                    if (found == state_->kept_batches.end() || !found->second.stored) { can_shift = false; break; }
+                    const auto &batch = out.batches[b];
+                    const auto &kept = found->second;
+                    if ((!batch.head.instanced &&
+                         (batch.head.index_page != kept.range.page || batch.head.index_offset != kept.range.offset)) ||
+                        (kept.copied && (batch.head.vertex_page != kept.vertices.page ||
+                                         batch.head.vertex_offset != kept.vertices.offset + kept.start))) {
+                        can_shift = false;
+                        break;
+                    }
+                }
+            }
+            if (can_shift) {
+                for (const auto &[clip_key, expected_id] : out.pass_clipped_keys) {
+                    const auto found = state_->clipped_meshes.find(clip_key);
+                    if (found == state_->clipped_meshes.end() || found->second.identity != expected_id) {
+                        can_shift = false;
+                        break;
+                    }
+                }
+            }
+            if (can_shift) {
+                if (out.anchors.size() != pass.anchors.size()) can_shift = false;
+                for (std::size_t a = 0; can_shift && a < pass.anchors.size(); ++a) {
+                    const auto &anchor = pass.anchors[a];
+                    const auto prev = anchor_offset(out.anchors, anchor.id);
+                    if (prev[0] != anchor.x) { can_shift = false; break; }
+                    if (prev[1] == anchor.y) continue;
+                    const float prev_whole = std::floor(prev[1]);
+                    const float new_whole = std::floor(anchor.y);
+                    if (prev_whole == 0.0f || new_whole == 0.0f ||
+                        std::bit_cast<uint32_t>(prev[1] - prev_whole) != std::bit_cast<uint32_t>(anchor.y - new_whole)) {
+                        can_shift = false;
+                        break;
+                    }
+                }
+            }
+            uint64_t fast_hits = 0;
+            if (can_shift) {
+                for (std::size_t index = 0; index < pass.items.size(); ++index) {
+                    const auto &item = pass.items[index];
+                    const auto &record = out.records[index];
+                    if (!item.run || record.run != item.run || !record.kept.valid || !record.kept.bounded) {
+                        can_shift = false;
+                        break;
+                    }
+                    fast_hits += record.kept.kept_meshes;
+                    const uint32_t anchor_id = item.run->anchor;
+                    if (!anchor_id) continue;
+                    const auto prev = anchor_offset(out.anchors, anchor_id);
+                    const auto next = run_offset(pass, *item.run);
+                    if (prev[0] != next[0]) { can_shift = false; break; }
+                    if (prev[1] == next[1]) continue;
+                    const float prev_whole_y = std::floor(prev[1]);
+                    const float new_whole_y = std::floor(next[1]);
+                    const float whole_x = std::floor(next[0]);
+                    if (std::bit_cast<uint32_t>(next[1] - new_whole_y) != std::bit_cast<uint32_t>(record.kept.within[1])) {
+                        can_shift = false;
+                        break;
+                    }
+                    for (const auto &mesh : record.kept.meshes) {
+                        if (mesh.generic >= 0 || !mesh.placed) { can_shift = false; break; }
+                        const std::array<float, 2> prev_shift{whole_x + mesh.shift[0], prev_whole_y + mesh.shift[1]};
+                        const std::array<float, 2> new_shift{whole_x + mesh.shift[0], new_whole_y + mesh.shift[1]};
+                        const Pixels clip = scissor_pixels(mesh.scissor, target);
+                        const Pixels prev_reach = intersect(moved(mesh.cover, prev_shift), target);
+                        const Pixels new_reach = intersect(moved(mesh.cover, new_shift), target);
+                        const Pixels prev_area = intersect(prev_reach, clip);
+                        const Pixels new_area = intersect(new_reach, clip);
+                        const Pixels prev_hole = moved(mesh.inside, prev_shift);
+                        const Pixels new_hole = moved(mesh.inside, new_shift);
+                        const bool prev_vis = !empty(prev_area) && (empty(prev_hole) || !contains(prev_hole, prev_area));
+                        const bool new_vis = !empty(new_area) && (empty(new_hole) || !contains(new_hole, new_area));
+                        if (prev_vis != new_vis) { can_shift = false; break; }
+                        if (new_vis) {
+                            const bool prev_cut_x = prev_area[0] != prev_reach[0] || prev_area[2] != prev_reach[2];
+                            const bool new_cut_x = new_area[0] != new_reach[0] || new_area[2] != new_reach[2];
+                            if (prev_cut_x != new_cut_x || (new_cut_x && (prev_area == prev_reach) != (new_area == new_reach))) {
+                                can_shift = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!can_shift) break;
+                }
+            }
+            if (can_shift) {
+                for (const uint64_t key : out.kept_keys)
+                    if (key) state_->kept_batches[key].used = frame;
+                for (const auto &[clip_key, expected_id] : out.pass_clipped_keys) {
+                    (void)expected_id;
+                    state_->clipped_meshes[clip_key].used = frame;
+                }
+                for (auto &batch : out.batches) {
+                    if (!batch.anchor) continue;
+                    const auto prev = anchor_offset(out.anchors, batch.anchor);
+                    const auto next = anchor_offset(pass.anchors, batch.anchor);
+                    batch.head.shift[1] += std::floor(next[1]) - std::floor(prev[1]);
+                }
+                geometry.hits += fast_hits;
+                out.anchors = pass.anchors;
+                out.batching = batching;
+                out.prepared = true;
+                continue;
+            }
+        }
+        out.steps.clear();
+        out.batches.clear();
+        out.streamed_indices.clear();
+        out.streamed_vertices.clear();
+        out.pass_clipped_keys.clear();
+        out.pass_clips_valid = true;
         std::size_t first_dirty = 0;
         if (can_incremental) {
             first_dirty = pass.items.size();
@@ -519,7 +642,6 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
 
         // The pass's steps as gathered (ADR 0010, section 6): commands drawn directly, and batches a mesh joins when
         // it draws as their members do and nothing between them and it can paint where it can.
-        const Pixels target{0, 0, pass_width, pass_height};
         auto &gathered = state_->gathered;
         std::size_t steps = 0;
         uint32_t order = 0;
@@ -528,8 +650,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             for (const uint64_t key : out.prefix.kept_keys)
                 if (key) state_->kept_batches[key].used = frame;
             for (const auto &[clip_key, expected_id] : out.prefix.clipped_keys) {
-                (void)expected_id;
                 state_->clipped_meshes[clip_key].used = frame;
+                out.pass_clipped_keys.push_back({clip_key, expected_id});
             }
             out.steps = out.prefix.steps;
             out.batches = out.prefix.batches;
@@ -556,6 +678,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             if (steps == gathered.size()) gathered.emplace_back();
             auto &next = gathered[steps++];
             next.batch = batch; next.command = nullptr; next.copied = false; next.copy_bytes = 0;
+            next.anchor = 0; next.single_anchor = true;
             next.members.clear(); next.areas.clear();
             next.bounds = {0, 0, 0, 0};
             return next;
@@ -599,11 +722,13 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 if (!geometry.keep_vertices(bytes.data(), bytes.size(), mesh.stride, copy.vertices)) {
                     state_->clipped_meshes.erase(key);
                     if (recording_prefix_clips) prefix_clip_failed = true;
+                    out.pass_clips_valid = false;
                     return false;
                 }
                 copy.identity = (uint64_t{1} << 63) | ++state_->clipped_serial;
             }
             copy.used = frame;
+            out.pass_clipped_keys.push_back({key, copy.identity});
             if (recording_prefix_clips) captured_clips.push_back({key, copy.identity});
             mesh.vertex_page = copy.vertices.page;
             mesh.vertex_offset = copy.vertices.offset;
@@ -611,7 +736,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             return true;
         };
         // A mesh drawn at its anchor's whole pixels `anchor` and its own beyond them `own`.
-        const auto add = [&](DrawMesh mesh, std::array<float, 2> anchor, std::array<float, 2> own) {
+        const auto add = [&](DrawMesh mesh, std::array<float, 2> anchor, std::array<float, 2> own, uint32_t anchor_id) {
             // A batch is drawn at one shift and copies a member moved by its own whole pixels only when the copy's
             // positions are what the shader would have made: one sum, the member's own pixels or the anchor's alone.
             if (!mesh.movable || (own != std::array<float, 2>{} && anchor != std::array<float, 2>{})) {
@@ -666,6 +791,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 into->head = mesh;
                 into->shift = anchor;
                 into->clip = clip;
+                into->anchor = anchor_id;
+                into->single_anchor = true;
                 if (scrolling && (!cut_x || mesh.clipped)) {
                     into->clip = {0, clip[1], pass_width, clip[3]};
                     into->head.scissor = {1, 0, clip[1], pass_width, clip[3] - clip[1]};
@@ -673,11 +800,14 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                     into->clip = target;
                     into->head.scissor = {};
                 }
-            } else if (into->copied || apart(*into, mesh, own)) {
-                if (!into->copied)
-                    for (const auto &member : into->members)
-                        into->copy_bytes += uint64_t{member.mesh.vertex_count} * member.mesh.stride;
-                into->copied = true;
+            } else {
+                if (into->anchor != anchor_id) into->single_anchor = false;
+                if (into->copied || apart(*into, mesh, own)) {
+                    if (!into->copied)
+                        for (const auto &member : into->members)
+                            into->copy_bytes += uint64_t{member.mesh.vertex_count} * member.mesh.stride;
+                    into->copied = true;
+                }
             }
             if (into->copied) into->copy_bytes += uint64_t{mesh.vertex_count} * mesh.stride;
             into->members.push_back({mesh, own, at});
@@ -758,6 +888,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 const auto &first = members.front();
                 Batch batch;
                 batch.head = gathered_step.head;
+                batch.anchor = gathered_step.anchor;
+                batch.single_anchor = gathered_step.single_anchor;
                 // In place, the members share their own whole pixels, which the batch's shift takes on.
                 batch.head.shift = gathered_step.copied ? gathered_step.shift :
                     std::array<float, 2>{gathered_step.shift[0] + first.own[0], gathered_step.shift[1] + first.own[1]};
@@ -998,7 +1130,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             scratch.clear();
             if (!entry || !draw_meshes(command, *entry, shift, scratch)) return direct(command, offset, at);
             for (const auto &mesh : scratch)
-                if (!add(mesh, {0.0f, 0.0f}, mesh.shift)) return false;
+                if (!add(mesh, {0.0f, 0.0f}, mesh.shift, 0)) return false;
             return true;
         };
         static constexpr std::array<float, 2> none{0.0f, 0.0f};
@@ -1030,7 +1162,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                         if (!direct(run->commands[mesh.generic], offset, first + mesh.generic)) return false;
                         continue;
                     }
-                    if (!add(mesh, whole, mesh.shift)) return false;
+                    if (!add(mesh, whole, mesh.shift, run->anchor)) return false;
                 }
                 command_index = first + static_cast<uint32_t>(run->commands.size());
                 return true;
@@ -1148,6 +1280,18 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 out.prefix.clear();
             }
         }
+        out.bands.clear();
+        for (uint32_t s = 0; s < static_cast<uint32_t>(out.steps.size()); ++s) {
+            const uint32_t b = out.steps[s].batch;
+            const uint32_t anchor = b == UINT32_MAX ? 0u : out.batches[b].anchor;
+            const bool single = b != UINT32_MAX && out.batches[b].single_anchor;
+            if (!out.bands.empty() && out.bands.back().anchor == anchor &&
+                out.bands.back().single_anchor == single) {
+                ++out.bands.back().step_count;
+            } else {
+                out.bands.push_back({s, 1u, anchor, single});
+            }
+        }
         out.anchors = pass.anchors;
         out.batching = batching;
         out.prepared = true;
@@ -1206,12 +1350,16 @@ bool UiRendererImpl::preparedPass(std::size_t pass) const {
 bool UiRendererImpl::drawPreparedPass(std::size_t pass, const PreparedCommandDraw &draw) {
     if (!preparedPass(pass)) return fail(*state_, "pass was not prepared");
     const auto &prepared = state_->prepared_passes[pass];
-    for (const auto &step : prepared.steps) {
-        if (step.batch == UINT32_MAX) {
-            if (!draw(*step.command, step.offset, step.command_index)) return false;
-            continue;
+    for (const auto &band : prepared.bands) {
+        const uint32_t end = band.first_step + band.step_count;
+        for (uint32_t s = band.first_step; s < end; ++s) {
+            const auto &step = prepared.steps[s];
+            if (step.batch == UINT32_MAX) {
+                if (!draw(*step.command, step.offset, step.command_index)) return false;
+                continue;
+            }
+            if (!draw_batch(*state_, prepared, prepared.batches[step.batch])) return false;
         }
-        if (!draw_batch(*state_, prepared, prepared.batches[step.batch])) return false;
     }
     return true;
 }

@@ -208,8 +208,6 @@ internal class LayoutTransaction {
 	final treeIndex:IntIndex = new IntIndex();
 	final addedIds:IntIndex = new IntIndex();
 	final removedSet:IntIndex = new IntIndex();
-	final recordedIds:IntIndex = new IntIndex();
-	final parentIds:IntIndex = new IntIndex();
 	var addedCount:Int = 0;
 	final intrinsicNodes:Array<LayoutNode> = [];
 
@@ -336,7 +334,7 @@ internal class LayoutTransaction {
 
 	/** Throws when `node` holds a value its record cannot carry. */
 	static function validate(node:LayoutNode):Void {
-		var style = node.style;
+		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
 		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
 		if (node.id <= 0 || node.id == 0x80000000)
@@ -375,7 +373,7 @@ internal class LayoutTransaction {
 
 	/** The record flags `node`'s own inputs set; its placement adds the rest. */
 	public static function inputFlags(node:LayoutNode):Int {
-		var style = node.style;
+		var style = node.storedStyle;
 		var flags = style.visible ? NkuiLayoutNodeFlags.Visible.rawValue : 0;
 		if (style.overlay) flags |= NkuiLayoutNodeFlags.Overlay.rawValue;
 		if (node.scroll != null) flags |= NkuiLayoutNodeFlags.Scrolls.rawValue;
@@ -389,7 +387,7 @@ internal class LayoutTransaction {
 	/** Writes `node`'s record, its text already at `textOffset` in the store's text. */
 	static function writeRecord(record:RawPtr<LayoutSceneNode>, node:LayoutNode, parent:Int, textOffset:Int,
 			textLength:Int, layout:haxeon.ui.layout.LayoutSolver):Void {
-		var style = node.style;
+		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
 		record.ref.id = node.id;
 		record.ref.parent = parent;
@@ -462,8 +460,6 @@ internal class LayoutTransaction {
 	function encodePatch(root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver):Void {
 		addedIds.clear();
 		removedSet.clear();
-		recordedIds.clear();
-		parentIds.clear();
 		addedCount = 0;
 		layout.contentNodesInto(intrinsicNodes);
 		for (node in intrinsicNodes) captureContent(node);
@@ -495,8 +491,8 @@ internal class LayoutTransaction {
 		var marks = node.marks;
 		if (marks & (LayoutNode.InputsChanged | LayoutNode.PlacementChanged | LayoutNode.OrderChanged) != 0)
 			appendChanged(node);
-		if (marks & LayoutNode.ChildrenChanged != 0 && parentIds.get(node.id) < 0) {
-			parentIds.set(node.id, 0);
+		if (marks & LayoutNode.ChildrenChanged != 0 && node.parentStamp != encodeStamp) {
+			node.parentStamp = encodeStamp;
 			changedParents.push(node);
 			keptParents.push(node);
 			for (child in node.children) {
@@ -526,7 +522,7 @@ internal class LayoutTransaction {
 		addedCount++;
 		appendChanged(node);
 		if (node.children.length > 0) {
-			parentIds.set(node.id, 0);
+			node.parentStamp = encodeStamp;
 			changedParents.push(node);
 		}
 		for (child in node.children) {
@@ -555,8 +551,8 @@ internal class LayoutTransaction {
 				unsubmitted.push(submitted);
 				addedCount--;
 				var standIn = nodes[added];
-				if (parentIds.get(id) < 0) {
-					parentIds.set(id, 0);
+				if (standIn.parentStamp != encodeStamp) {
+					standIn.parentStamp = encodeStamp;
 					changedParents.push(standIn);
 				}
 			}
@@ -596,8 +592,8 @@ internal class LayoutTransaction {
 
 	/** Appends a patch record for `node`, once. */
 	function appendChanged(node:LayoutNode):Void {
-		if (recordedIds.get(node.id) >= 0) return;
-		recordedIds.set(node.id, 0);
+		if (node.recordedStamp == encodeStamp) return;
+		node.recordedStamp = encodeStamp;
 		appendRecord(node, -1);
 	}
 

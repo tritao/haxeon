@@ -10,6 +10,7 @@
 
 #include "compositor/compositor.h"
 #include "display_list/display_list.h"
+#include "layout/flat_id_map.h"
 #include "layout/layout_render_compiler.h"
 #include "layout/paint_scene.h"
 #include "prepare/nanovg_path.h"
@@ -239,7 +240,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         node->children.clear();
         free_nodes.push_back(node);
     }
-    std::unordered_map<uint32_t, RetainedNode *> node_storage;
+    nkui::FlatIdMap<RetainedNode *> node_storage;
     RetainedNode *root = nullptr;
     /* The nodes in tree order with their parents' positions, made when something reads them (a full submit, a rebuild
        of the paint scene, verification): a patch changes only the child lists it carries. */

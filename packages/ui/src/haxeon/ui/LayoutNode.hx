@@ -19,6 +19,7 @@ class LayoutNode {
 	 * layout solver reads the stored value in place: a read through the getter copies every field to use one.
 	 */
 	@:allow(haxeon.ui.layout)
+	@:allow(haxeon.ui.LayoutTransaction)
 	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */
@@ -110,6 +111,11 @@ class LayoutNode {
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
 	var encodeStamp:Int;
+	/** Set by LayoutTransaction when this node's patch record or child list has been queued for the current encode. */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var recordedStamp:Int = 0;
+	@:allow(haxeon.ui.LayoutTransaction)
+	var parentStamp:Int = 0;
 	/**
 	 * The generation of the transaction whose commits NativeKit holds this node's record from, or 0. A transaction's
 	 * nodes are those carrying its current generation, one per ID: the record of an ID NativeKit has belongs to that one

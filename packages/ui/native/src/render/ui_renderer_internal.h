@@ -281,6 +281,9 @@ struct UiRendererImpl::State {
         /* Streamed this frame: where its joined indices, and a copy's vertices, are in its pass's streamed bytes. */
         bool streamed = false;
         std::size_t streamed_indices = 0, streamed_vertices = 0, streamed_vertex_bytes = 0;
+        /* Anchor ID if every member came from a single anchor (0 when unanchored). */
+        uint32_t anchor = 0;
+        bool single_anchor = true;
     };
     /* A step of a prepared pass: a batch, or a command drawn directly. */
     struct Step {
@@ -340,6 +343,8 @@ struct UiRendererImpl::State {
         std::array<int32_t, 4> clip{};
         bool copied = false;
         uint64_t copy_bytes = 0;
+        uint32_t anchor = 0;
+        bool single_anchor = true;
         std::vector<Member> members;
         std::array<int32_t, 4> bounds{};
         std::vector<Area> areas;
@@ -371,10 +376,17 @@ struct UiRendererImpl::State {
             clipped_keys.clear();
         }
     };
+    struct RenderBand {
+        uint32_t first_step = 0;
+        uint32_t step_count = 0;
+        uint32_t anchor = 0;
+        bool single_anchor = false;
+    };
     struct PreparedPass {
         bool prepared = false;
         std::vector<Step> steps;
         std::vector<Batch> batches;
+        std::vector<RenderBand> bands;
         /* The joined indices and copied vertices of its batches streamed this frame, end to end. */
         std::vector<uint32_t> streamed_indices;
         std::vector<uint8_t> streamed_vertices;
@@ -388,6 +400,8 @@ struct UiRendererImpl::State {
         std::vector<RenderAnchor> anchors;
         std::vector<ItemRecord> records;
         PreparedPrefix prefix;
+        std::vector<std::pair<ClipKey, uint64_t>> pass_clipped_keys;
+        bool pass_clips_valid = false;
     };
     std::vector<PreparedPass> prepared_passes;
     /*
@@ -511,9 +525,29 @@ struct UiRendererImpl::State {
     bool initialized = false;
     bool in_frame = false;
     bool in_pass = false;
-    /* The scissor last emitted in this pass, so an equal one is not emitted again between batches. */
-    bool scissor_known = false;
-    std::array<int32_t, 5> scissor{};
+    /* Last GPU state emitted in the active pass so identical state is not re-emitted between batches. */
+    struct PassEmitState {
+        bool scissor_known = false;
+        std::array<int32_t, 5> scissor{};
+        nkgpu_pipeline pipeline{};
+        std::array<nkgpu_image, 2> images{};
+        std::array<nk_graphics_image, 2> graphics_images{};
+        std::array<nkgpu_sampler, 2> samplers{};
+        std::array<uint8_t, 64> vertex_uniforms{};
+        uint32_t vertex_uniform_size = 0;
+        std::array<uint8_t, 64> fragment_uniforms{};
+        uint32_t fragment_uniform_size = 0;
+        void reset() {
+            scissor_known = false;
+            pipeline = {};
+            images = {};
+            graphics_images = {};
+            samplers = {};
+            vertex_uniform_size = 0;
+            fragment_uniform_size = 0;
+        }
+    };
+    PassEmitState emit_state{};
     /* Sealed-submission recording for the frame in progress. */
     nkgpu_batch batch{};
     bool recording = false;
@@ -604,6 +638,11 @@ inline void append_record(std::vector<uint8_t> &bytes, uint32_t opcode,
 inline std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) { return state.record_commands; }
 
 inline bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
+    if (state.emit_state.pipeline.id == pipeline.id) return true;
+    state.emit_state.pipeline = pipeline;
+    // Uniforms belong to the bound pipeline's shader program, so a pipeline switch invalidates them.
+    state.emit_state.vertex_uniform_size = 0;
+    state.emit_state.fragment_uniform_size = 0;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_PIPELINE, {pipeline.id});
         return true;
@@ -630,6 +669,12 @@ inline bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer,
 }
 
 inline bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) {
+    if (slot < 2) {
+        if (state.emit_state.images[slot].id == image.id && !state.emit_state.graphics_images[slot].id)
+            return true;
+        state.emit_state.images[slot] = image;
+        state.emit_state.graphics_images[slot] = {};
+    }
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_IMAGE, {slot, image.id});
         return true;
@@ -638,6 +683,12 @@ inline bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image 
 }
 
 inline bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphics_image image) {
+    if (slot < 2) {
+        if (state.emit_state.graphics_images[slot].id == image.id && !state.emit_state.images[slot].id)
+            return true;
+        state.emit_state.graphics_images[slot] = image;
+        state.emit_state.images[slot] = {};
+    }
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_GRAPHICS_IMAGE, {slot, image.id});
         return true;
@@ -646,6 +697,10 @@ inline bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_
 }
 
 inline bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sampler) {
+    if (slot < 2) {
+        if (state.emit_state.samplers[slot].id == sampler.id) return true;
+        state.emit_state.samplers[slot] = sampler;
+    }
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SAMPLER, {slot, sampler.id});
         return true;
@@ -655,6 +710,23 @@ inline bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_samp
 
 inline bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *data,
                    uint32_t size) {
+    if (slot == 0 && size <= state.emit_state.vertex_uniforms.size()) {
+        if (state.emit_state.vertex_uniform_size == size &&
+            (size == 0 || std::memcmp(state.emit_state.vertex_uniforms.data(), data, size) == 0))
+            return true;
+        state.emit_state.vertex_uniform_size = size;
+        if (size) std::memcpy(state.emit_state.vertex_uniforms.data(), data, size);
+    } else if (slot == 1 && size <= state.emit_state.fragment_uniforms.size()) {
+        if (state.emit_state.fragment_uniform_size == size &&
+            (size == 0 || std::memcmp(state.emit_state.fragment_uniforms.data(), data, size) == 0))
+            return true;
+        state.emit_state.fragment_uniform_size = size;
+        if (size) std::memcpy(state.emit_state.fragment_uniforms.data(), data, size);
+    } else if (slot == 0) {
+        state.emit_state.vertex_uniform_size = 0;
+    } else if (slot == 1) {
+        state.emit_state.fragment_uniform_size = 0;
+    }
     if (state.recording || state.encoding_pass) {
         uint8_t *out = append_bytes(command_bytes(state), 8 + 8 + size);
         out = write_u32(out, NKGPU_COMMAND_APPLY_UNIFORMS);
@@ -669,9 +741,9 @@ inline bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uin
 inline bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int32_t y,
                   int32_t width, int32_t height) {
     const std::array<int32_t, 5> scissor{static_cast<int32_t>(enabled), x, y, width, height};
-    if (state.scissor_known && state.scissor == scissor) return true;
-    state.scissor_known = true;
-    state.scissor = scissor;
+    if (state.emit_state.scissor_known && state.emit_state.scissor == scissor) return true;
+    state.emit_state.scissor_known = true;
+    state.emit_state.scissor = scissor;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SCISSOR,
                       {enabled, static_cast<uint32_t>(x), static_cast<uint32_t>(y),

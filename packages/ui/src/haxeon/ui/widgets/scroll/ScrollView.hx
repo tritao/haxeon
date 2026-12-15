@@ -329,7 +329,7 @@ class ScrollView implements View {
 					controller.jumpTo(controller.offsetX + dx, controller.offsetY + dy);
 					touch.velocity.add(now, event.x, event.y);
 				}
-				touch.velocity.compute(now);
+				touch.velocity.compute(now, TouchSlop);
 				controller.fling(axis != ScrollAxis.Vertical ? -touch.velocity.velocityX : 0.0,
 					axis != ScrollAxis.Horizontal ? -touch.velocity.velocityY : 0.0);
 				event.preventDefault();

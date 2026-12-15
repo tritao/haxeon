@@ -132,6 +132,12 @@ class StyleSheet {
 		return hasKeyRules || hasIdRules;
 	}
 
+	/** Whether any rule or transition in this sheet can match a widget of `type`. */
+	internal function hasRulesForType(type:String):Bool {
+		ensureRuleIndex();
+		return wildcardRules.length > 0 || transitions.length > 0 || rulesByType.exists(type);
+	}
+
 	/** Whether any rule in this sheet selects on `key`. */
 	internal function referencesKey(key:String):Bool {
 		ensureRuleIndex();

@@ -62,13 +62,16 @@ class VirtualizationPolicy {
 	public final leadingOverscan:Int;
 	/** How many items after the visible ones are built. */
 	public final trailingOverscan:Int;
+	/** When true, scrolling reuses a fixed pool of row RenderScopes in place instead of mounting/disposing per item. */
+	public final recycleRows:Bool;
 
 	/** A policy building `leadingOverscan` and `trailingOverscan` items beyond the visible ones. */
-	public function new(leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
+	public function new(leadingOverscan:Int = 1, trailingOverscan:Int = 1, recycleRows:Bool = false) {
 		if (leadingOverscan < 0 || trailingOverscan < 0)
 			throw "Virtualization overscan must be non-negative";
 		this.leadingOverscan = leadingOverscan;
 		this.trailingOverscan = trailingOverscan;
+		this.recycleRows = recycleRows;
 	}
 
 	internal function fixed(itemCount:Int, itemExtent:Float, viewportExtent:Float,

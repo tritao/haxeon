@@ -1133,9 +1133,10 @@ internal class LayoutSolver {
 			return box;
 		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
 		box.seen = solveStamp;
+		var wasAttached = box.attached && box.node == node;
 		box.node = node;
 		box.attached = true;
-		if (ownsNodes) byId.set(node.id, box);
+		if (ownsNodes && !wasAttached) byId.set(node.id, box);
 		box.flowChildren = 0;
 		recheck(box);
 		if (!box.special && (node.scroll != null || node.anchor != null || node.placer != null)) {
@@ -1181,8 +1182,15 @@ internal class LayoutSolver {
 						addedBoxes.push(childBox);
 						addedIndices.push(children.length);
 					} else if (!childBox.absolute) {
-						if (childBox.paintKey <= keptKey) stackingChanged = true;
-						keptKey = childBox.paintKey;
+						if (childBox.paintKey <= keptKey) {
+							unstackSubtree(childBox);
+							if (!stackingChanged) {
+								addedBoxes.push(childBox);
+								addedIndices.push(children.length);
+							}
+						} else {
+							keptKey = childBox.paintKey;
+						}
 					}
 				}
 				children.push(childBox);

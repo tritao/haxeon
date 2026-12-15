@@ -131,7 +131,7 @@ internal class SpinnerPainter implements Disposable {
 		this.scheduler = scheduler;
 		this.color = color;
 		this.kind = kind;
-		animation = new SpinnerClock(speed);
+		animation = new SpinnerClock(speed, kind);
 		animationToken = animation;
 		registration = null;
 
@@ -168,6 +168,7 @@ internal class SpinnerPainter implements Disposable {
 		if (!finite(speed) || speed <= 0.0)
 			throw "Spinner speed must be finite and positive";
 		kind = nextKind;
+		animation.setKind(kind);
 		animation.speed = speed;
 		if (!sameColor(color, nextColor)) {
 			var nextPaint = SolidPaint.create(nextColor);
@@ -304,11 +305,7 @@ internal class SpinnerPainter implements Disposable {
 		return value == value && value - value == 0.0;
 }
 
-/**
- * Spinner phase advanced in fixed steps. Between steps nothing on screen changes, so the host sleeps until the next step
- * instead of drawing every display refresh, and a step only repaints the spinner's own custom paint (it has no paint cache
- * key), so its frames rebuild nothing. An editor waiting on a long background job therefore idles near zero CPU.
- */
+/** The ring follows display frames. The other indicators let the host sleep between fixed steps. */
 internal class SpinnerClock implements DelayedAnimation {
 	/** Visible steps per second; smooth enough for an indeterminate indicator. */
 	public static inline var StepsPerSecond:Float = 15.0;
@@ -322,28 +319,43 @@ internal class SpinnerClock implements DelayedAnimation {
 	/** Seconds since the last step; slightly negative when a step was taken a little early. */
 	var pending:Float = 0.0;
 
-	public function new(speed:Float) {
+	var continuous:Bool = false;
+
+	public function setKind(kind:SpinnerKind):Void {
+		continuous = kind == SpinnerKind.Ring;
+		if (continuous) pending = 0.0;
+	}
+
+	public function new(speed:Float, kind:SpinnerKind) {
 		if (!(speed == speed && speed - speed == 0.0) || speed <= 0.0)
 			throw "Spinner speed must be finite and positive";
 		this.speed = speed;
+		setKind(kind);
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!(deltaSeconds == deltaSeconds && deltaSeconds - deltaSeconds == 0.0) || deltaSeconds < 0.0)
 			throw "Spinner time must be finite and non-negative";
-		pending += deltaSeconds;
-		var step = 1.0 / StepsPerSecond;
-		if (pending + Tolerance < step)
-			return true;
-		var count = ((pending + Tolerance) / step).toInt();
-		pending -= count * step;
-		phase += count * step * speed;
+		var elapsed = deltaSeconds;
+		var count = 1;
+		if (!continuous) {
+			pending += deltaSeconds;
+			var step = 1.0 / StepsPerSecond;
+			if (pending + Tolerance < step)
+				return true;
+			count = ((pending + Tolerance) / step).toInt();
+			elapsed = count * step;
+			pending -= elapsed;
+		}
+		if (elapsed == 0.0) return true;
+		phase += elapsed * speed;
 		phase -= phase.toInt();
 		steps += count;
 		return true;
 	}
 
 	public function delaySeconds():Float {
+		if (continuous) return 0.0;
 		var remaining = 1.0 / StepsPerSecond - pending;
 		// Never report zero: that would ask the host for frames every refresh instead of a wake.
 		return remaining > 0.001 ? remaining : 0.001;

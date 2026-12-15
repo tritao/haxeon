@@ -284,7 +284,7 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
     state.width = target.width;
     state.height = target.height;
     state.in_pass = true;
-    state.scissor_known = false;
+    state.emit_state.reset();
     ++state.stats.passes;
     if (clear_by_draw) {
         const auto width = static_cast<float>(target.width), height = static_cast<float>(target.height);
@@ -464,7 +464,7 @@ bool UiRendererImpl::beginWindowPass(int width, int height, bool clear) {
     state_->width = width;
     state_->height = height;
     state_->in_pass = true;
-    state_->scissor_known = false;
+    state_->emit_state.reset();
     ++state_->stats.passes;
     return true;
 }

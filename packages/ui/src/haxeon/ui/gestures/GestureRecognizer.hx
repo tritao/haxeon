@@ -286,7 +286,7 @@ class VelocityTracker {
 	}
 
 	/** Updates velocityX and velocityY; a pointer that has rested for the whole window has none. */
-	public function compute(now:Float):Void {
+	public function compute(now:Float, reversalSlop:Float = 0.0):Void {
 		velocityX = 0.0;
 		velocityY = 0.0;
 		var count = times.length;
@@ -295,10 +295,30 @@ class VelocityTracker {
 		var first = 0;
 		while (first < count - 1 && times[count - 1] - times[first] > WindowSeconds)
 			first++;
-		var elapsed = times[count - 1] - times[first];
-		if (elapsed < 0.004)
-			return;
-		velocityX = (xs[count - 1] - xs[first]) / elapsed;
-		velocityY = (ys[count - 1] - ys[first]) / elapsed;
+		velocityX = axisVelocity(xs, first, count - 1, reversalSlop);
+		velocityY = axisVelocity(ys, first, count - 1, reversalSlop);
+	}
+
+	// Scroll releases follow the last stroke on each axis. Walk back to its turning point,
+	// ignoring small corrections and leaving the full window intact for other recognizers.
+	function axisVelocity(values:Array<Float>, first:Int, last:Int, slop:Float):Float {
+		if (slop > 0) {
+			var i = last;
+			while (i > first && (values[last] - values[i]).abs() < slop) i--;
+			var direction = values[last] > values[i] ? 1 : -1;
+			var turn = i;
+			while (i > first) {
+				i--;
+				var delta = (values[i] - values[turn]) * direction;
+				if (delta >= slop) {
+					first = turn;
+					break;
+				}
+				if (delta < 0) turn = i;
+			}
+		}
+		var elapsed = times[last] - times[first];
+		if (elapsed < 0.004) return 0.0;
+		return (values[last] - values[first]) / elapsed;
 	}
 }

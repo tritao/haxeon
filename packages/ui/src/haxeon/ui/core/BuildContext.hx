@@ -280,6 +280,14 @@ class BuildContext implements Disposable {
 	internal function styledLocal(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
 			local:LayoutStyle, authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):RenderNode {
+		if (kind == haxeon.ui.LayoutNode.LayoutVisualKind.Box && localTextColor == null
+			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)) {
+			var node = createResolvedNode(id, kind, haxeon.ui.NodeStyle.of(local));
+			node.setStyleIdentity(identity);
+			node.states = interactionStates.peek(id) | authored;
+			node.computedStyle = inherit ? styleParent : null;
+			return node;
+		}
 		var computed = resolveStyledLocal(id, identity, local, authored, localTextColor, inherit);
 		var node = createResolvedNode(id, kind, computed.toNodeStyle());
 		applyStyledFlags(node, identity, computed, authored);

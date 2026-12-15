@@ -168,7 +168,8 @@ internal class UiHostRuntime implements Disposable {
 				frameState.renderScale, delta);
 			var custom:Null<UiFrameApplication> = acquired != null && (app is UiFrameApplication)
 				? cast app : null;
-			var phaseStarted = PlatformClock.now();
+			app.context().measureFrameTimings = measuring;
+			var phaseStarted = measuring ? PlatformClock.now() : 0.0;
 			var phaseAllocated = measuring ? AllocationProbe.now() : 0.0;
 			var submitted = custom != null && acquired != null
 				&& custom.submitFrame(acquired, activeFrame.dimensions, timeSeconds);
@@ -183,9 +184,9 @@ internal class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.prepare");
 					context.setGpuRenderer(activeFrame.prepare(activeRenderer));
 				}
-				lastPrepareSeconds = PlatformClock.now() - phaseStarted;
+				lastPrepareSeconds = measuring ? PlatformClock.now() - phaseStarted : 0.0;
 				lastPrepareAllocatedBytes = measuring ? AllocationProbe.now() - phaseAllocated : 0.0;
-				phaseStarted = PlatformClock.now();
+				phaseStarted = measuring ? PlatformClock.now() : 0.0;
 				phaseAllocated = measuring ? AllocationProbe.now() : 0.0;
 				context.repaintOnly = repaintOnly;
 				app.context().buildContext.environment.pixelDensity = frameState.renderScale;
@@ -194,7 +195,7 @@ internal class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.submit");
 					app.submit(activeFrame.layout);
 				}
-				lastApplicationSubmitSeconds = PlatformClock.now() - phaseStarted;
+				lastApplicationSubmitSeconds = measuring ? PlatformClock.now() - phaseStarted : 0.0;
 				lastSubmitAllocatedBytes = measuring ? AllocationProbe.now() - phaseAllocated : 0.0;
 				context.repaintOnly = false;
 				if (state != UiHostLifecycle.Running || disposeRequested) {
@@ -202,14 +203,14 @@ internal class UiHostRuntime implements Disposable {
 					if (callbackDepth == 0 && disposeRequested) disposeNow();
 					return false;
 				}
-				phaseStarted = PlatformClock.now();
+				phaseStarted = measuring ? PlatformClock.now() : 0.0;
 				{
 					ProfileSpan.begin("ui.render");
 					defer ProfileSpan.end("ui.render");
 					activeFrame.render(app.context(), activeRenderer, acquired);
 				}
 			}
-			lastContextRenderSeconds = PlatformClock.now() - phaseStarted;
+			lastContextRenderSeconds = measuring ? PlatformClock.now() - phaseStarted : 0.0;
 			lastPaintSeconds = lastContextRenderSeconds;
 			lastFrameAllocatedBytes = measuring ? AllocationProbe.now() - allocatedAt : 0.0;
 			lastFrameAllocations = measuring ? AllocationProbe.allocations() - allocationsAt : 0.0;

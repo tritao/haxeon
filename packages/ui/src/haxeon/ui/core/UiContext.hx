@@ -195,6 +195,13 @@ class UiContext implements Disposable {
 	public var coalesceScrollAccessibility:Bool = false;
 
 	/**
+	 * When true, `submitFrame` and `prepareRender` sample `PlatformClock.now()` for per-phase frame metrics.
+	 * Off by default to avoid per-frame platform clock FFI calls; enabled by hosts when recording timings or when
+	 * `RenderCost.enabled` is active.
+	 */
+	public var measureFrameTimings:Bool = false;
+
+	/**
 	 * A UI context with its own state, focus and input routing. A host makes one per window; `session`, `fonts` and
 	 * `theme` default to fresh ones.
 	 */
@@ -677,9 +684,10 @@ class UiContext implements Disposable {
 		// Announced edits precede component runs: a rerun must not replace their original priors with edited children.
 		buildContext.takeRetainedEdits(submitted.nodesById);
 		diagnosticStage = 4;
-		var viewStartedAt = PlatformClock.now();
+		var recordTimings = measureFrameTimings || RenderCost.enabled;
+		var viewStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var view = patchOnly ? null : buildContext.trackReads(build);
-		var viewBuiltAt = PlatformClock.now();
+		var viewBuiltAt = recordTimings ? PlatformClock.now() : 0.0;
 		var existingRoot = root;
 		var next = patchOnly ? (existingRoot == null
 			? null : buildContext.currentRoot(existingRoot))
@@ -733,7 +741,7 @@ class UiContext implements Disposable {
 			&& buildContext.layoutRequestRevision == submitted.layoutRequestRevision
 			&& submitted.frameWidth == frame.width && submitted.frameHeight == frame.height
 			&& next.layout.isLaidOut();
-		var nativeLayoutStartedAt = PlatformClock.now();
+		var nativeLayoutStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
@@ -772,7 +780,7 @@ class UiContext implements Disposable {
 		// write a binding read is applied before publishing too.
 		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
 			|| buildContext.hasPendingBindings(next) || buildContext.consumeBuildFeedbackBeforeLayout();
-		var nativeLayoutEndedAt = PlatformClock.now();
+		var nativeLayoutEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
@@ -919,7 +927,7 @@ class UiContext implements Disposable {
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
 		frameNumber++;
-		var submitEndedAt = PlatformClock.now();
+		var submitEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		pendingReusedMetrics = false;
 		var metrics = new UiFrameMetrics(frameNumber,
 			nodeCount,
@@ -1057,7 +1065,8 @@ class UiContext implements Disposable {
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
 			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
 		RenderCost.begin();
-		var renderStartedAt = PlatformClock.now();
+		var recordTimings = measureFrameTimings || RenderCost.enabled;
+		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		diagnosticStage = 20;
 		ensureLive();
 		if (root == null) throw "Submit a view before rendering the UI context";
@@ -1069,7 +1078,7 @@ class UiContext implements Disposable {
 		var paintSkippedNodes = customPaint.skipped;
 		var emptyPaintNodes = customPaint.empty;
 		diagnosticStage = 24;
-		var nativeRenderStartedAt = PlatformClock.now();
+		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
 		if (acquired == null) {
 			if (surface == null) throw "Render surface is required";
@@ -1078,7 +1087,7 @@ class UiContext implements Disposable {
 			step = session.frameStep(renderer, acquired, frame);
 		var renderMetrics = lastFrameMetrics;
 		if (pendingReusedMetrics || renderMetrics != null) {
-			var renderEndedAt = PlatformClock.now();
+			var renderEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 			renderSeconds = renderEndedAt - renderStartedAt;
 			renderPaintedNodes = paintedNodes;
 			renderPaintSkippedNodes = paintSkippedNodes;
