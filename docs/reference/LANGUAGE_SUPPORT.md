@@ -513,7 +513,7 @@ code it lets through is the code a build without it makes (a later step is to le
   plain build's `E1005` ("requires an object"), so `Loose` accepts what Haxe accepts there.
 
 `Dynamic` (and so a `Reflect` result) converts to anything, as in Haxe. In `Strict` code a conversion of one to a type that
-does not take null and has no natural default rejects a null at run time (ADR 0041) and warns (`W1009`, `dynamic-non-null`)
+does not take null and has no natural default rejects a null at run time and warns (`W1009`, `dynamic-non-null`)
 unless written as a `cast`; to a bare type parameter it is an error, since the body shared by the types the parameter stands
 for cannot check it.
 

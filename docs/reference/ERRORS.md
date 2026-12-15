@@ -413,7 +413,7 @@ integer types), so where it is in scope `Int64.MAX` names the local, not the typ
 
 Code checked by `Strict` null safety converts a `Dynamic` (a `Reflect.field` result, a JSON value, a field read through
 `Dynamic`) to a type that does not take null and has no natural default (`String`, a class, an array), without a cast. The
-conversion rejects a null at run time with a `RuntimeError` (ADR 0041), so a missing value throws where it converts rather
+conversion rejects a null at run time with a `RuntimeError`, so a missing value throws where it converts rather
 than where it is used. Read it as `Null<String>` and check it, or say it is meant to be present with `cast` (which keeps the
 check). A type with a natural default (`Int`, `Bool`, `Null<T>`, `Dynamic`) and code that is not `Strict` do not warn.
 Converting a `Dynamic` to a bare type parameter (`T`) in `Strict` code is the null-safety error `E1005` instead: the body
