@@ -59,6 +59,14 @@ class WasmLinearContext {
 	public var enumStringDescriptors:Null<EnumStringDescriptors>;
 	public var enumStringTable:Int = 0;
 	public var enumStringRows:Int = 0;
+	public var gcTraceDenseTable:Int = 0;
+	public var gcTraceDenseCount:Int = 0;
+	public var gcTraceSparseTable:Int = 0;
+	public var gcTraceSparseCount:Int = 0;
+	public var classNameTable:Int = 0;
+	public var classNameCount:Int = 0;
+	public var arrayTypeNameSparseTable:Int = 0;
+	public var arrayTypeNameSparseCount:Int = 0;
 	public var markFunction:Int = -1;
 	public var traceFunction:Int = -1;
 	public var collectorFunction:Int = -1;

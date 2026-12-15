@@ -221,6 +221,12 @@ class WasmLinearModuleBuilder {
 			}
 		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, strings, nextData);
 		nextData = enumStrings.end;
+		var classNames = WasmLinearRuntime.placeClassNameTable(module, program, strings, nextData);
+		nextData = classNames.end;
+		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData);
+		nextData = arrayTypeNameSparse.end;
+		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData);
+		nextData = gcTrace.end;
 		var staticData = WasmModuleSupport.placeStaticData(program, module, nextData, reachable);
 		nextData = staticData.end;
 		staticDataAddresses = staticData.addresses;
@@ -337,6 +343,14 @@ class WasmLinearModuleBuilder {
 		context.enumStringDescriptors = enumStringDescriptors;
 		context.enumStringTable = enumStrings.address;
 		context.enumStringRows = enumStrings.count;
+		context.classNameTable = classNames.address;
+		context.classNameCount = classNames.count;
+		context.arrayTypeNameSparseTable = arrayTypeNameSparse.address;
+		context.arrayTypeNameSparseCount = arrayTypeNameSparse.count;
+		context.gcTraceDenseTable = gcTrace.denseAddress;
+		context.gcTraceDenseCount = gcTrace.denseCount;
+		context.gcTraceSparseTable = gcTrace.sparseAddress;
+		context.gcTraceSparseCount = gcTrace.sparseCount;
 		context.pendingExceptionFlag = pendingExceptionFlag;
 		context.pendingExceptionValue = pendingExceptionValue;
 		linear = context;

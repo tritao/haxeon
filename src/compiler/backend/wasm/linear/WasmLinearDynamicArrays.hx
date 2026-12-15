@@ -13,6 +13,7 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
@@ -109,6 +110,60 @@ class WasmLinearDynamicArrays {
 		for (enumDecl in program.enums)
 			result.push(enumDecl.name);
 		return result;
+	}
+
+	/** Places the sorted sparse `(typeId, stringAddr)` table for non-class types used by `__haxeon_array_type_name`. */
+	public static function placeSparseTypeNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
+			start:Int):{
+				address:Int,
+				count:Int,
+				end:Int
+			} {
+		if (!uses(program))
+			return {address: 0, count: 0, end: start};
+		var plan = module.runtimeTypeIds,
+			denseCount = plan == null ? 0 : plan.classHashes.length,
+			objectNames:Map<String, Bool> = [for (object in program.objects) object.name => true],
+			entries:Array<{id:Int, nameAddr:Int}> = [],
+			seen:Map<Int, Bool> = [];
+		function add(type:IrType, name:String):Void {
+			var id = module.runtimeTypeId(type),
+				classIndex = id - WasmTypeIdPlan.CLASS_BASE,
+				inClassTable = classIndex >= 0 && classIndex < denseCount && (switch type {
+					case Obj(objectName): objectNames.exists(objectName);
+					default: false;
+				});
+			if (inClassTable)
+				return;
+			if (seen.exists(id))
+				return;
+			var addr = strings.get(name);
+			if (addr == null)
+				throw new InternalError('Missing dynamic-array runtime string "$name"');
+			seen.set(id, true);
+			entries.push({id: id, nameAddr: addr});
+		}
+		var core:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)];
+		for (type in core.concat(WasmNumberBoxes.WIDTHS))
+			add(type, staticTypeName(type));
+		for (object in program.objects)
+			add(Obj(object.name), object.name);
+		for (enumDecl in program.enums)
+			add(Enum(enumDecl.name), enumDecl.name);
+		for (type in viewedElementTypes(program))
+			add(type, staticTypeName(type));
+		if (entries.length == 0)
+			return {address: 0, count: 0, end: start};
+		entries.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+		var address = WasmModuleSupport.align(start, 4),
+			bytes = haxe.io.Bytes.alloc(entries.length * 8);
+		for (i in 0...entries.length) {
+			var at = i * 8;
+			bytes.setInt32(at, entries[i].id);
+			bytes.setInt32(at + 4, entries[i].nameAddr);
+		}
+		module.data.push({offset: address, bytes: bytes, censusCategory: "array type names"});
+		return {address: address, count: entries.length, end: address + entries.length * 8};
 	}
 
 	/** The dynamic-view operation `name`, or null when it is not one (WasmLinearRuntime.define). */
@@ -496,30 +551,77 @@ class WasmLinearDynamicArrays {
 		return helper("__haxeon_array_type_name", name -> {
 			var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 				id = builder.parameter("typeId", 0),
-				named:Array<{id:Int, name:String}> = [],
-				seen:Map<Int, Bool> = [];
-			function add(type:IrType, name:String):Void
-				if (!seen.exists(typeId(type))) {
-					seen.set(typeId(type), true);
-					named.push({id: typeId(type), name: name});
-				}
-			var core:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)];
-			for (type in core.concat(WasmNumberBoxes.WIDTHS))
-				add(type, staticTypeName(type));
-			for (object in program.objects)
-				add(Obj(object.name), object.name);
-			for (enumDecl in program.enums)
-				add(Enum(enumDecl.name), enumDecl.name);
-			for (type in elementTypes)
-				add(type, staticTypeName(type));
-			for (entry in named) {
+				low = builder.local("low", I32),
+				high = builder.local("high", I32),
+				mid = builder.local("mid", I32),
+				row = builder.local("row", I32),
+				key = builder.local("key", I32);
+			if (context.classNameCount > 0) {
 				builder.localGet(id);
-				builder.i32Const(entry.id);
-				builder.emit(I32Eq);
+				builder.i32Const(WasmTypeIdPlan.CLASS_BASE);
+				builder.i32Sub();
+				builder.localTee(key);
+				builder.i32Const(context.classNameCount);
+				builder.emit(I32LtU);
 				builder.if_(builder -> {
-					builder.i32Const(string(entry.name));
-					builder.return_();
+					builder.i32Const(context.classNameTable);
+					builder.localGet(key);
+					builder.i32Const(2);
+					builder.emit(I32Shl);
+					builder.i32Add();
+					builder.emit(I32Load(0));
+					builder.localTee(row);
+					builder.if_(builder -> {
+						builder.localGet(row);
+						builder.return_();
+					});
 				});
+			}
+			if (context.arrayTypeNameSparseCount > 0) {
+				builder.i32Const(0);
+				builder.localSet(low);
+				builder.i32Const(context.arrayTypeNameSparseCount);
+				builder.localSet(high);
+				builder.block(builder -> builder.loop(builder -> {
+					builder.localGet(low);
+					builder.localGet(high);
+					builder.emit(I32LtS);
+					builder.i32Eqz();
+					builder.emit(BrIf(1));
+					builder.localGet(low);
+					builder.localGet(high);
+					builder.i32Add();
+					builder.i32Const(1);
+					builder.emit(I32ShrU);
+					builder.localTee(mid);
+					builder.i32Const(3);
+					builder.emit(I32Shl);
+					builder.i32Const(context.arrayTypeNameSparseTable);
+					builder.i32Add();
+					builder.localTee(row);
+					builder.emit(I32Load(0));
+					builder.localTee(key);
+					builder.localGet(id);
+					builder.emit(I32Eq);
+					builder.if_(builder -> {
+						builder.localGet(row);
+						builder.emit(I32Load(4));
+						builder.return_();
+					});
+					builder.localGet(key);
+					builder.localGet(id);
+					builder.emit(I32LtS);
+					builder.ifElse(builder -> {
+						builder.localGet(mid);
+						builder.i32Const(1);
+						builder.i32Add();
+						builder.localSet(low);
+					}, builder -> {
+						builder.localGet(mid);
+						builder.localSet(high);
+					});
+					builder.emit(Br(0));
+				}));
 			}
 			builder.i32Const(string("Object"));
 			builder.return_();

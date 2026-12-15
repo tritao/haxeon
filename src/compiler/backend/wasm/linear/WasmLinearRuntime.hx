@@ -199,7 +199,8 @@ class WasmLinearRuntime {
 				module.setFunction(index, dynamicString(module, name, strings, program, integerString, int64String,
 					unsigned64String, context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT), context.functions,
 					context.enumStringTable, context.enumStringRows,
-					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload));
+					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload,
+					context.classNameTable, context.classNameCount));
 				index;
 			case "__dynamic_object_type_id":
 				var body:Array<WasmInstruction> = [
@@ -3052,7 +3053,7 @@ class WasmLinearRuntime {
 
 	static function dynamicString(module:WasmModule, name:String, strings:Map<String, Int>, program:IrProgram,
 			integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>, functions:Map<String, Int>,
-			enumTable:Int, enumRows:Int, enumPayloads:Bool):WasmFunction {
+			enumTable:Int, enumRows:Int, enumPayloads:Bool, classNameTable:Int, classNameCount:Int):WasmFunction {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
@@ -3124,10 +3125,15 @@ class WasmLinearRuntime {
 		// Objects print through their class's toString, or their class name without one, as on HL.
 		for (object in program.objects) {
 			var method = IrReachability.stringMethod(program, object.name),
-				methodIndex = method == null ? null : functions.get(method);
+				methodIndex = method == null ? null : functions.get(method),
+				id = module.runtimeTypeId(Obj(object.name)),
+				inClassTable = classNameCount > 0 && id >= compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE
+					&& id < compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE + classNameCount;
+			if (methodIndex == null && inClassTable)
+				continue;
 			builder.localGet(value);
 			builder.emit(I32Load(0));
-			builder.i32Const(module.runtimeTypeId(Obj(object.name)));
+			builder.i32Const(id);
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
 				var toString = methodIndex;
@@ -3137,6 +3143,28 @@ class WasmLinearRuntime {
 				} else
 					builder.i32Const(requiredStringOffset(strings, object.name));
 				builder.return_();
+			});
+		}
+		if (classNameCount > 0) {
+			builder.localGet(value);
+			builder.emit(I32Load(0));
+			builder.i32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE);
+			builder.i32Sub();
+			builder.localTee(kind);
+			builder.i32Const(classNameCount);
+			builder.emit(I32LtU);
+			builder.if_(builder -> {
+				builder.i32Const(classNameTable);
+				builder.localGet(kind);
+				builder.i32Const(2);
+				builder.emit(I32Shl);
+				builder.i32Add();
+				builder.emit(I32Load(0));
+				builder.localTee(kind);
+				builder.if_(builder -> {
+					builder.localGet(kind);
+					builder.return_();
+				});
 			});
 		}
 		builder.localGet(value);
@@ -3394,6 +3422,34 @@ class WasmLinearRuntime {
 			b.localSet(count);
 			b.emit(Br(0));
 		}));
+	}
+
+	/** Places the dense class-id -> static class name string address table shared by `__std_string` and array diagnostics. */
+	public static function placeClassNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
+			start:Int):{
+				address:Int,
+				count:Int,
+				end:Int
+			} {
+		var plan = module.runtimeTypeIds,
+			count = plan == null ? 0 : plan.classHashes.length;
+		if (count == 0)
+			return {address: 0, count: 0, end: start};
+		var address = WasmModuleSupport.align(start, 4),
+			bytes = haxe.io.Bytes.alloc(count * 4),
+			any = false;
+		for (object in program.objects) {
+			var id = module.runtimeTypeId(Obj(object.name)),
+				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
+			if (classIndex >= 0 && classIndex < count) {
+				bytes.setInt32(classIndex * 4, requiredStringOffset(strings, object.name));
+				any = true;
+			}
+		}
+		if (!any)
+			return {address: 0, count: 0, end: start};
+		module.data.push({offset: address, bytes: bytes, censusCategory: "class names"});
+		return {address: address, count: count, end: address + count * 4};
 	}
 
 	/** Static strings used by object and enum dynamic stringification. */

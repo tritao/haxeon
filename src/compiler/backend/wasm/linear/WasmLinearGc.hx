@@ -2,9 +2,11 @@ package compiler.backend.wasm.linear;
 
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
@@ -15,6 +17,187 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
 @:nullSafety(Strict)
 class WasmLinearGc {
+	static inline final TRACE_LEAF = 1;
+	static inline final TRACE_NATIVE_LAYOUT = 2;
+
+	/** Places the static GC trace tables (dense class table + sorted sparse table + deduplicated offset lists). */
+	public static function placeTraceTable(module:WasmModule, program:IrProgram, layout:WasmLayout, start:Int):{
+		denseAddress:Int,
+		denseCount:Int,
+		sparseAddress:Int,
+		sparseCount:Int,
+		end:Int
+	} {
+		var plan = module.runtimeTypeIds,
+			denseCount = plan == null ? 0 : plan.classHashes.length;
+		var offsetLists:Array<Array<Int>> = [],
+			offsetListIndex:Map<String, Int> = [];
+		function internOffsets(offsets:Array<Int>):Int {
+			for (off in offsets)
+				if (off < 0 || off > 0xffff)
+					throw new InternalError('GC trace field offset out of u16 range: $off');
+			var key = offsets.join(","),
+				existing = offsetListIndex.get(key);
+			if (existing != null)
+				return existing;
+			var idx = offsetLists.length;
+			offsetListIndex.set(key, idx);
+			offsetLists.push(offsets);
+			return idx;
+		}
+
+		// Descriptor placeholders before final addresses are known:
+		//   kind 0 = leaf (TRACE_LEAF), 1 = nativeLayout (TRACE_NATIVE_LAYOUT),
+		//   2 = offset list (index into offsetLists), 3 = enum ctor table (index into enumTables).
+		var enumTables:Array<Array<Int>> = [];
+		var denseEntries:Array<{kind:Int, index:Int}> = [for (_ in 0...denseCount) {kind: -1, index: 0}];
+		var sparseEntries:Array<{id:Int, kind:Int, index:Int}> = [];
+		var seenSparse:Map<Int, Bool> = [];
+		function record(id:Int, kind:Int, index:Int):Void {
+			var classIndex = id - WasmTypeIdPlan.CLASS_BASE;
+			if (classIndex >= 0 && classIndex < denseCount)
+				denseEntries[classIndex] = {kind: kind, index: index};
+			else if (!seenSparse.exists(id)) {
+				seenSparse.set(id, true);
+				sparseEntries.push({id: id, kind: kind, index: index});
+			}
+		}
+
+		var leafTypes:Array<IrType> = [I32, Bool, I64, F64, RawPtr, TypeRef, Abstract("native_callback")];
+		for (leaf in leafTypes)
+			record(module.runtimeTypeId(leaf), 0, 0);
+
+		for (object in program.objects) {
+			var id = module.runtimeTypeId(Obj(object.name));
+			if (object.nativeLayout != null) {
+				record(id, 1, 0);
+			} else {
+				var offsets:Array<Int> = [];
+				for (field in layout.object(object.name).fields)
+					if (WasmTarget.isReference(IrTypeTools.valueType(field.type)))
+						offsets.push(field.offset);
+				if (offsets.length == 0)
+					record(id, 0, 0);
+				else
+					record(id, 2, internOffsets(offsets));
+			}
+		}
+
+		for (enumDecl in program.enums) {
+			var id = module.runtimeTypeId(Enum(enumDecl.name)),
+				enumLayout = layout.enumType(enumDecl.name),
+				caseLists:Array<Int> = [],
+				anyRefs = false;
+			for (caseIndex in 0...enumLayout.cases.length) {
+				var offsets:Array<Int> = [];
+				for (fieldIndex in 0...enumLayout.cases[caseIndex].length) {
+					var field = layout.enumField(enumDecl.name, caseIndex, fieldIndex);
+					if (WasmTarget.isReference(IrTypeTools.valueType(field.type)))
+						offsets.push(field.offset);
+				}
+				if (offsets.length == 0)
+					caseLists.push(-1);
+				else {
+					anyRefs = true;
+					caseLists.push(internOffsets(offsets));
+				}
+			}
+			if (!anyRefs)
+				record(id, 0, 0);
+			else {
+				var tableIndex = enumTables.length;
+				enumTables.push(caseLists);
+				record(id, 3, tableIndex);
+			}
+		}
+
+		var walks = false;
+		for (native in program.natives)
+			if (RuntimeType.walkOperation(native.symbol) != null)
+				walks = true;
+		if (walks)
+			record(module.runtimeTypeId(WasmLinearWalkRecords.MAP_WALK_TYPE), 2,
+				internOffsets([WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]));
+		record(module.runtimeTypeId(Abstract("realtime_iterator")), 2,
+			internOffsets([WasmLayout.ITERATOR_ARRAY_OFFSET]));
+		record(WasmLayout.CLOSURE_TYPE_ID, 2, internOffsets([WasmLayout.CLOSURE_RECEIVER_OFFSET]));
+
+		sparseEntries.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
+
+		var address = WasmModuleSupport.align(start, 4);
+		var denseOffset = 0,
+			cursor = denseCount * 4;
+		var sparseOffset = cursor;
+		cursor += sparseEntries.length * 8;
+		var listAddresses:Array<Int> = [];
+		for (offsets in offsetLists) {
+			cursor = WasmModuleSupport.align(cursor, 4);
+			listAddresses.push(address + cursor);
+			cursor += 2 + offsets.length * 2;
+		}
+		var enumTableAddresses:Array<Int> = [];
+		for (caseLists in enumTables) {
+			cursor = WasmModuleSupport.align(cursor, 4);
+			enumTableAddresses.push(address + cursor);
+			cursor += 4 + caseLists.length * 4;
+		}
+		var totalSize = WasmModuleSupport.align(cursor, 4);
+		if (totalSize == 0)
+			return {denseAddress: 0, denseCount: 0, sparseAddress: 0, sparseCount: 0, end: start};
+
+		var bytes = haxe.io.Bytes.alloc(totalSize);
+		function encodeDesc(kind:Int, index:Int):Int
+			return switch kind {
+				case 0: TRACE_LEAF;
+				case 1: TRACE_NATIVE_LAYOUT;
+				case 2: listAddresses[index];
+				case 3: enumTableAddresses[index] | 1;
+				default: 0;
+			};
+
+		for (i in 0...denseCount) {
+			var entry = denseEntries[i];
+			if (entry.kind >= 0)
+				bytes.setInt32(denseOffset + i * 4, encodeDesc(entry.kind, entry.index));
+		}
+		for (i in 0...sparseEntries.length) {
+			var entry = sparseEntries[i],
+				at = sparseOffset + i * 8;
+			bytes.setInt32(at, entry.id);
+			bytes.setInt32(at + 4, encodeDesc(entry.kind, entry.index));
+		}
+		for (i in 0...offsetLists.length) {
+			var offsets = offsetLists[i],
+				at = listAddresses[i] - address,
+				count = offsets.length;
+			bytes.set(at, count & 0xff);
+			bytes.set(at + 1, (count >> 8) & 0xff);
+			for (j in 0...count) {
+				var off = offsets[j],
+					pos = at + 2 + j * 2;
+				bytes.set(pos, off & 0xff);
+				bytes.set(pos + 1, (off >> 8) & 0xff);
+			}
+		}
+		for (i in 0...enumTables.length) {
+			var caseLists = enumTables[i],
+				at = enumTableAddresses[i] - address;
+			bytes.setInt32(at, caseLists.length);
+			for (j in 0...caseLists.length) {
+				var listIdx = caseLists[j];
+				bytes.setInt32(at + 4 + j * 4, listIdx < 0 ? 0 : listAddresses[listIdx]);
+			}
+		}
+		module.data.push({offset: address, bytes: bytes, censusCategory: "gc trace table"});
+		return {
+			denseAddress: denseCount > 0 ? address + denseOffset : 0,
+			denseCount: denseCount,
+			sparseAddress: sparseEntries.length > 0 ? address + sparseOffset : 0,
+			sparseCount: sparseEntries.length,
+			end: address + totalSize
+		};
+	}
+
 	/** Defines the collector, whose index the builder reserves so the linked C allocator can call it. */
 	public static function build(context:WasmLinearContext):Void {
 		context.markFunction = addGcMark(context);
@@ -367,19 +550,22 @@ class WasmLinearGc {
 
 	static function addGcTrace(context:WasmLinearContext):Int {
 		var module = context.module,
-			program = context.program,
-			layout = context.layout,
 			mark = context.markFunction;
 		var type:WasmFunctionType = {parameters: [I32], results: []},
 			builder = new WasmFunctionBuilder("__haxeon_gc_trace", type),
 			index = builder.register(module),
 			value = builder.parameter("value", 0),
 			header = builder.local("header", I32),
-			_ = builder.local("unused", I32),
+			typeId = builder.local("typeId", I32),
 			entryCount = builder.local("entryCount", I32),
 			entryIndex = builder.local("entryIndex", I32),
 			backingOwner = builder.local("backingOwner", I32),
-			enumConstructor = builder.local("enumConstructor", I32);
+			enumConstructor = builder.local("enumConstructor", I32),
+			desc = builder.local("desc", I32),
+			low = builder.local("low", I32),
+			high = builder.local("high", I32),
+			mid = builder.local("mid", I32),
+			key = builder.local("key", I32);
 		builder.localGet(value);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
@@ -399,11 +585,159 @@ class WasmLinearGc {
 			builder.return_();
 		});
 
-		// Primitive boxes are leaves. Byte views trace their backing owner; other
-		// known layouts are traced from declared reference fields.
-		var leafTypes:Array<IrType> = [I32, Bool, I64, F64, RawPtr, TypeRef, Abstract("native_callback")];
-		for (leaf in leafTypes)
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(leaf), _ -> {});
+		// Look up the object's type id in the dense class table, falling back to the sorted sparse table.
+		builder.localGet(value);
+		builder.emit(I32Load(0));
+		builder.localSet(typeId);
+		builder.i32Const(0);
+		builder.localSet(desc);
+		if (context.gcTraceDenseCount > 0) {
+			builder.localGet(typeId);
+			builder.i32Const(WasmTypeIdPlan.CLASS_BASE);
+			builder.i32Sub();
+			builder.localTee(key);
+			builder.i32Const(context.gcTraceDenseCount);
+			builder.emit(I32LtU);
+			builder.if_(builder -> {
+				builder.i32Const(context.gcTraceDenseTable);
+				builder.localGet(key);
+				builder.i32Const(2);
+				builder.emit(I32Shl);
+				builder.i32Add();
+				builder.emit(I32Load(0));
+				builder.localSet(desc);
+			});
+		}
+		if (context.gcTraceSparseCount > 0) {
+			builder.localGet(desc);
+			builder.i32Eqz();
+			builder.if_(builder -> {
+				builder.i32Const(0);
+				builder.localSet(low);
+				builder.i32Const(context.gcTraceSparseCount);
+				builder.localSet(high);
+				builder.block(builder -> builder.loop(builder -> {
+					builder.localGet(low);
+					builder.localGet(high);
+					builder.emit(I32LtS);
+					builder.i32Eqz();
+					builder.emit(BrIf(1));
+					builder.localGet(low);
+					builder.localGet(high);
+					builder.i32Add();
+					builder.i32Const(1);
+					builder.emit(I32ShrU);
+					builder.localTee(mid);
+					builder.i32Const(3);
+					builder.emit(I32Shl);
+					builder.i32Const(context.gcTraceSparseTable);
+					builder.i32Add();
+					builder.localTee(entryCount);
+					builder.emit(I32Load(0));
+					builder.localTee(key);
+					builder.localGet(typeId);
+					builder.emit(I32Eq);
+					builder.if_(builder -> {
+						builder.localGet(entryCount);
+						builder.emit(I32Load(4));
+						builder.localSet(desc);
+						builder.emit(Br(2));
+					});
+					builder.localGet(key);
+					builder.localGet(typeId);
+					builder.emit(I32LtS);
+					builder.ifElse(builder -> {
+						builder.localGet(mid);
+						builder.i32Const(1);
+						builder.i32Add();
+						builder.localSet(low);
+					}, builder -> {
+						builder.localGet(mid);
+						builder.localSet(high);
+					});
+					builder.emit(Br(0));
+				}));
+			});
+		}
+		builder.localGet(desc);
+		builder.if_(builder -> {
+			builder.localGet(desc);
+			builder.i32Const(TRACE_LEAF);
+			builder.emit(I32Eq);
+			builder.if_(builder -> builder.return_());
+			builder.localGet(desc);
+			builder.i32Const(TRACE_NATIVE_LAYOUT);
+			builder.emit(I32Eq);
+			builder.if_(builder -> {
+				// A nested flat-value view keeps its owning root object alive in header word one.
+				builder.localGet(value);
+				builder.emit(I32Load(4));
+				builder.localTee(backingOwner);
+				builder.if_(builder -> {
+					builder.localGet(backingOwner);
+					builder.call(builder.functionRef(mark));
+				});
+				builder.return_();
+			});
+			builder.localGet(desc);
+			builder.i32Const(1);
+			builder.emit(I32And);
+			builder.if_(builder -> {
+				// Enum descriptor: [u32 caseCount, u32 caseDesc_0, ...].
+				builder.localGet(desc);
+				builder.i32Const(1);
+				builder.i32Sub();
+				builder.localSet(desc);
+				builder.localGet(value);
+				builder.emit(I32Load(WasmLayout.HEADER_SIZE));
+				builder.localTee(enumConstructor);
+				builder.localGet(desc);
+				builder.emit(I32Load(0));
+				builder.emit(I32LtU);
+				builder.i32Eqz();
+				builder.if_(builder -> builder.return_());
+				builder.localGet(desc);
+				builder.localGet(enumConstructor);
+				builder.i32Const(2);
+				builder.emit(I32Shl);
+				builder.i32Add();
+				builder.emit(I32Load(4));
+				builder.localTee(desc);
+				builder.i32Eqz();
+				builder.if_(builder -> builder.return_());
+			});
+			// Offset list: [u16 count, u16 offset_0, ...].
+			builder.localGet(desc);
+			builder.emit(I32Load16U(0));
+			builder.localSet(entryCount);
+			builder.i32Const(0);
+			builder.localSet(entryIndex);
+			builder.block(builder -> builder.loop(builder -> {
+				builder.localGet(entryIndex);
+				builder.localGet(entryCount);
+				builder.emit(I32LtS);
+				builder.i32Eqz();
+				builder.emit(BrIf(1));
+				builder.localGet(value);
+				builder.localGet(desc);
+				builder.localGet(entryIndex);
+				builder.i32Const(1);
+				builder.emit(I32Shl);
+				builder.i32Add();
+				builder.emit(I32Load16U(2));
+				builder.i32Add();
+				builder.emit(I32Load(0));
+				builder.call(builder.functionRef(mark));
+				builder.localGet(entryIndex);
+				builder.i32Const(1);
+				builder.i32Add();
+				builder.localSet(entryIndex);
+				builder.emit(Br(0));
+			}));
+			builder.return_();
+		});
+
+		// Byte views and arrays inspect auxiliary marker words before tracing.
 		for (bytesType in [Bytes, ManagedBytes])
 			appendGcTraceCase(builder, value, context.module.runtimeTypeId(bytesType), builder -> {
 				builder.localGet(value);
@@ -419,68 +753,6 @@ class WasmLinearGc {
 					builder.call(builder.functionRef(mark));
 				});
 			});
-		for (object in program.objects)
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(Obj(object.name)), builder -> {
-				if (object.nativeLayout != null) {
-					// A nested flat-value view keeps its owning root object alive in header word one.
-					builder.localGet(value);
-					builder.emit(I32Load(4));
-					builder.localTee(backingOwner);
-					builder.i32Eqz();
-					builder.ifElse(_ -> {}, builder -> {
-						builder.localGet(backingOwner);
-						builder.call(builder.functionRef(mark));
-					});
-				} else
-					for (field in layout.object(object.name).fields)
-						if (WasmTarget.isReference(IrTypeTools.valueType(field.type))) {
-							builder.localGet(value);
-							builder.emit(I32Load(field.offset));
-							builder.call(builder.functionRef(mark));
-						}
-			});
-		for (enumDecl in program.enums) {
-			var enumLayout = layout.enumType(enumDecl.name);
-			builder.localGet(value);
-			builder.emit(I32Load(0));
-			builder.i32Const(context.module.runtimeTypeId(Enum(enumDecl.name)));
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.HEADER_SIZE));
-				builder.localSet(enumConstructor);
-				for (caseIndex in 0...enumLayout.cases.length) {
-					builder.localGet(enumConstructor);
-					builder.i32Const(caseIndex);
-					builder.emit(I32Eq);
-					builder.if_(builder -> {
-						for (fieldIndex in 0...enumLayout.cases[caseIndex].length) {
-							var field = layout.enumField(enumDecl.name, caseIndex, fieldIndex);
-							if (WasmTarget.isReference(IrTypeTools.valueType(field.type))) {
-								builder.localGet(value);
-								builder.emit(I32Load(field.offset));
-								builder.call(builder.functionRef(mark));
-							}
-						}
-						builder.return_();
-					});
-				}
-				builder.return_();
-			});
-		}
-		var walks = false;
-		for (native in program.natives)
-			if (RuntimeType.walkOperation(native.symbol) != null)
-				walks = true;
-		if (walks)
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(WasmLinearWalkRecords.MAP_WALK_TYPE),
-				builder -> {
-					for (offset in [WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]) {
-						builder.localGet(value);
-						builder.emit(I32Load(offset));
-						builder.call(builder.functionRef(mark));
-					}
-				});
 		appendGcTraceCase(builder, value, context.module.runtimeTypeId(Array(Dyn)), builder -> {
 			builder.localGet(value);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -502,17 +774,6 @@ class WasmLinearGc {
 					builder.call(builder.functionRef(mark));
 				}
 			});
-		});
-		appendGcTraceCase(builder, value, context.module.runtimeTypeId(Abstract("realtime_iterator")),
-			builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.ITERATOR_ARRAY_OFFSET));
-				builder.call(builder.functionRef(mark));
-			});
-		appendGcTraceCase(builder, value, WasmLayout.CLOSURE_TYPE_ID, builder -> {
-			builder.localGet(value);
-			builder.emit(I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET));
-			builder.call(builder.functionRef(mark));
 		});
 		appendGcConservativeTrace(builder, value, header, entryCount, entryIndex, mark);
 		builder.return_();
