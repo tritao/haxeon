@@ -5164,7 +5164,7 @@ class BodyTyper implements BodyTyping {
 				if (args.length > 0 && ((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
 					|| TypeRepresentation.mentionsTypeParameter(type)))
 					return false;
-				var decl = session.classDecls.getById(name.symbol);
+				var decl = session.classDecls.headerById(name.symbol);
 				decl == null || decl.isStruct != true;
 			case TInstance(NominalKind.Interface, _, args):
 				args.length == 0 || !((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))

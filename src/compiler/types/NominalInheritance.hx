@@ -17,7 +17,7 @@ class NominalInheritance {
 			case TInstance(Class, name, arguments):
 				if (arguments.length == 0)
 					return DeclarationIndex.NO_SUBSTITUTIONS;
-				var decl = declarations.classes.getById(name.symbol);
+				var decl = declarations.classes.headerById(name.symbol);
 				if (decl == null || decl.typeParameters.length == 0)
 					return DeclarationIndex.NO_SUBSTITUTIONS;
 				var result:Map<String, CompilerType> = [];
@@ -42,7 +42,7 @@ class NominalInheritance {
 	public function parents(type:CompilerType):haxe.ds.ReadOnlyArray<CompilerType> {
 		switch type {
 			case TInstance(Class, name, arguments):
-				var decl = declarations.classes.getById(name.symbol);
+				var decl = declarations.classes.headerById(name.symbol);
 				if (decl == null)
 					return EMPTY_PARENTS;
 				var base = decl.base;
@@ -109,7 +109,7 @@ class NominalInheritance {
 	public function isGenericClass(type:CompilerType):Bool
 		return switch type {
 			case TInstance(Class, name, _):
-				var decl = declarations.classes.getById(name.symbol);
+				var decl = declarations.classes.headerById(name.symbol);
 				decl != null && GenericSpecializationPolicy.isGeneric(decl);
 			default: false;
 		};

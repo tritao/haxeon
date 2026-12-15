@@ -56,6 +56,26 @@ class InvalidationMain {
 			expect(entry.artifact != "Holds.holds", "a function that reads none of a class's members was typed again: "
 				+ layout.invalidations);
 
+		// Upcasting the result of a call reads the class hierarchy and its type arguments.
+		var hierarchy = new Compiler("stdlib");
+		hierarchy.update("Base.hx", "class Base<T> { public function new() {} }");
+		hierarchy.update("Child.hx", "class Child<T> extends Base<T> { public function new() { super(); } }");
+		hierarchy.update("Source.hx", "function child():Child<Int> return new Child<Int>();");
+		hierarchy.update("Casts.hx", "function up():Base<Int> return Source.child();");
+		hierarchy.update("Main.hx", "function main():Int return Casts.up() == null ? 0 : 42;");
+		hierarchy.compile("Main");
+		hierarchy.update("Child.hx",
+			"class Child<T> extends Base<T> { public var other:Int; public function new() { super(); } }");
+		var added = hierarchy.compile("Main");
+		expect(!added.retyped.contains("Casts.up"), "adding a field retyped a pure upcast");
+		hierarchy.update("Child.hx", "class Child<T> { public var other:Int; public function new() {} }");
+		try {
+			hierarchy.compile("Main");
+			throw "removing a base class left a stale upcast";
+		} catch (error:CompileError) {
+			expect(error.diagnostic.code == "E1003", "expected an invalid upcast, got " + error.diagnostic.message);
+		}
+
 		// A call through a local still reads the method it resolves to: a change to its signature retypes the caller.
 		var methods = new Compiler("stdlib");
 		methods.update("demo/Box.hx",
