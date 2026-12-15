@@ -1,0 +1,52 @@
+import compiler.Compiler;
+
+/** Compile a library with many generic declarations and one shared specialization.
+ * Run from the repository root with the caller count, declaration count and number of edits.
+ * Each process reports one cold build, alternating implementation edits and a signature edit.
+ * Columns are build kind, wall milliseconds, callers retyped, bytes allocated, major collections
+ * and marking microseconds. Use zero edits to measure the signature change immediately after cold.
+ */
+class GenericEditMain {
+	static function main():Void {
+		var args = Sys.args();
+		if (args.length != 3)
+			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS";
+		var count = Std.parseInt(args[0]) ?? 0;
+		var declarations = Std.parseInt(args[1]) ?? 0;
+		var edits = Std.parseInt(args[2]) ?? -1;
+		if (count < 1 || declarations < 1 || edits < 0)
+			throw "usage: GenericEditMain CALLERS DECLARATIONS EDITS";
+		var rest = [for (i in 1...declarations)
+			'public static function pick$i<T>(a:T,b:T):T { var value = a; return value; }'].join("\n");
+		function library(result:String, extra:String):String
+			return 'class Lib { public static function pick<T>(a:T,b:T$extra):T return $result;\n$rest\n}';
+		var calls = [for (i in 0...count) 'User$i.run()'];
+		var bytes = hl.Gc.totalAllocated(), collections = hl.Gc.collections(), mark = hl.Gc.markMicros();
+		var start = Sys.time();
+		var c = new Compiler("stdlib");
+		c.livePatching = false;
+		for (i in 0...count)
+			c.update('User$i.hx', 'class User$i { public static function run():Int return Lib.pick($i, 1); }');
+		c.update("Main.hx", "function main():Int return " + calls.join(" + ") + ";");
+		function build(kind:String, result:String, extra:String):Void {
+			c.update("Lib.hx", library(result, extra));
+			var built = c.compile("Main", null, false);
+			var ms = (Sys.time() - start) * 1000;
+			var allocated = hl.Gc.totalAllocated() - bytes;
+			var major = hl.Gc.collections() - collections, marking = hl.Gc.markMicros() - mark;
+			var callers = 0;
+			for (name in built.retyped)
+				if (StringTools.startsWith(name, "User"))
+					callers++;
+			Sys.println('$kind $ms $callers $allocated $major $marking');
+			bytes = hl.Gc.totalAllocated();
+			collections = hl.Gc.collections();
+			mark = hl.Gc.markMicros();
+			start = Sys.time();
+		}
+		build("cold", "a", "");
+		for (i in 0...edits)
+			build("body", i % 2 == 0 ? "b" : "a", "");
+		build("signature", edits % 2 == 0 ? "a" : "b", ", ?extra:Int");
+	}
+}

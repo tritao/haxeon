@@ -1,0 +1,37 @@
+# Generic call invalidation
+
+`GenericEditMain` measures a fresh compiler and a sequence of edits in the same process. One library
+declares generic methods. Each caller is in a separate module and requests the same specialization.
+A body edit alternates which argument the method returns. A signature edit adds an optional argument.
+Both edits preserve the program's ability to compile.
+
+From the checkout root, with the local SDK installed, build the benchmark against the compiler sources
+being measured. Keep the bootstrap compiler, SDK and benchmark source fixed across revisions.
+
+```sh
+export HAXEON_SDK="$PWD/out/sdk"
+mkdir -p out/bench
+out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericEditMain \
+  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --output=out/bench/generic-edit.hl benchmarks/query-stages/GenericEditMain.hx
+out/sdk/bin/hl out/bench/generic-edit.hl 100 200 6
+out/sdk/bin/hl out/bench/generic-edit.hl 100 200 0
+out/sdk/bin/hl out/bench/generic-edit.hl 1 1000 6
+```
+
+The arguments give caller count, total generic method count and number of body edits before the
+signature edit. The first run stresses fan-out. The second isolates the signature edit. The third
+stresses declaration analysis with little work to save in callers. Use one process per sample and
+rotate revision order between repetitions.
+
+Output columns are build kind, elapsed milliseconds, number of caller functions retyped, bytes
+allocated, major collections and microseconds spent marking. Cold time includes compiler creation,
+source registration and the first compile. Warm time covers source update and compilation.
+Process startup, output formatting and executing the generated program are outside the timed interval.
+Semantic indexing and live patching are off. The regression tests in `GenericCallContractMain`
+separately check execution and fresh-build equivalence.
+
+Compare medians of individual edits and of the complete warm sequence. An edit that allocates less
+can shift a collection to a later edit. Check the collection counts before interpreting an isolated
+spike. Every signature edit should retype all callers. For this closed specialization the body edit
+should retype none.
