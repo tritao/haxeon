@@ -2,6 +2,8 @@ package compiler.compilation;
 
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
+import compiler.compilation.RetentionDemand.RetentionGroup;
+import compiler.compilation.RetentionDemand.RetentionScan;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
@@ -24,6 +26,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
 import compiler.types.typing.RetainedFromPrevious;
+import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.enums.EnumRuntimeType;
 
@@ -55,7 +58,7 @@ private typedef ModuleRetentionSummary = {
 
 /**
  * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: holds per-module helper/retention summaries and
- * reference-counted root retained generated types across warm builds, refreshing only modules whose `ModuleState` changed.
+ * reference-counted root retained generated types across warm builds, refreshing modules whose state or unit table changed.
  */
 @:nullSafety(Strict)
 class RetentionCache {
@@ -70,7 +73,8 @@ class RetentionCache {
 	public final knownEnumCount:Int;
 	public final enumsByHash:Map<String, String>;
 	public var factsResultLimit:Int;
-	public final moduleStates:Map<String, ModuleState> = [];
+	/** A module added during a build can receive its generated functions after it was indexed, in place. */
+	public final moduleStates:Map<String, {state:ModuleState, unitsVersion:Int}> = [];
 	public final summaries:Map<String, ModuleRetentionSummary> = [];
 	public final allHelpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 	public final rootClassCounts:Map<String, Int> = [];
@@ -1598,15 +1602,14 @@ class FrontendTypingPhase {
 		if (previous == null)
 			return null;
 		var facts = context.state.declarationFacts;
-		var session = context.session;
-		if (lowerToIr && session != null) {
-			var cached = retainedFromPreviousCached(context, session, previous, modules, selected, invalidated, owners,
-				facts);
-			if (cached != null)
-				return cached;
-		}
-		var result:Map<String, Bool> = [],
-			retainedEnums:Map<String, Bool> = [];
+		var session = context.session, demand = new RetentionDemand(facts);
+		var cached = lowerToIr && session != null
+			? retainedFromPreviousCached(context, session, previous, modules, selected, invalidated, owners, facts,
+			demand)
+			: null;
+		if (cached != null && !context.options.checkReuse)
+			return cached;
+		// In check mode build the independent roots and member lists from the current modules.
 		// As pruning keeps them (`pruneModule`): not typed again, and neither the helper nor its origin invalidated.
 		var helpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 		for (module in modules) {
@@ -1623,28 +1626,11 @@ class FrontendTypingPhase {
 					}
 				}
 		}
-		// A generic owner specialization is a unit like a helper: the last build's is kept while nothing it read changed since. It
-		// is typed as a whole, its methods with it, and each method keeps a record of its own: one of them invalidated (a function
-		// specialization it calls was) types the owner again, which asks again for what its methods call.
-		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
-			kept = session == null ? null : session.ownerSpecializations;
-		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
-			for (method in entry.methods)
-				if (invalidated.exists(method.name))
-					return true;
-			return false;
+		var specializations = retainedOwners(session, previous.classes, invalidated, facts);
+		if (cached != null) {
+			checkRetained("helper", cached.helpers, helpers);
+			checkRetained("owner", cached.specializations, specializations);
 		}
-		// Only a session keeps the specializations it typed.
-		if (kept != null)
-			for (entry in previous.classes)
-				if (entry.specializationOrigin != null) {
-					var specialization = kept.kept(IrSymbol.of(entry.name).id),
-						record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
-							entry.name));
-					if (specialization != null && specialization.typed == entry && record != null
-						&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
-						specializations.set(entry.name, specialization);
-				}
 		// A generated class is named as one (`ModuleFunctionEdges.generatedTypeName`): a source declaration removed by this edit is
 		// absent from the new program too, and is not one.
 		var known:Map<String, Bool> = [
@@ -1656,14 +1642,19 @@ class FrontendTypingPhase {
 				for (entry in previous.enums)
 					if (entry.specializationOrigin != null) entry.name => true
 			];
-		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums))
+		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums)) {
+			if (cached != null) {
+				demand.check(known, knownEnums, new RetentionScan());
+				return cached;
+			}
 			return {
 				declarations: previous,
-				classes: result,
-				enums: retainedEnums,
+				classes: demand.classes,
+				enums: demand.enums,
 				helpers: helpers,
 				specializations: specializations
 			};
+		}
 		// A type-only request has no complete IR graph to inspect.
 		if (!lowerToIr)
 			return {
@@ -1686,10 +1677,7 @@ class FrontendTypingPhase {
 		// while a caller that stays asks for it (`programUnits`), so it counts once the record of a unit that is kept
 		// names it. A function that belongs to none of these and names no generated type has nothing to retain, so only the
 		// functions a module's edges list are read (`ModuleFunctionEdges`).
-		var membersByOwner:Map<String, Array<RetentionEntry>> = [],
-			membersByEnum:Map<String, Array<RetentionEntry>> = [],
-			membersBySpecialization:Map<String, Array<RetentionEntry>> = [],
-			enumsByHash:Map<String, String> = [];
+		var scan = new RetentionScan(), enumsByHash:Map<String, String> = [];
 		function addMember(table:Map<String, Array<RetentionEntry>>, owner:String, member:RetentionEntry):Void {
 			var members = table.get(owner);
 			if (members == null) {
@@ -1704,9 +1692,8 @@ class FrontendTypingPhase {
 				enumsByHash.set(hash, name);
 		}
 		var anySelected = !Maps.isEmpty(selected),
-			irFacts = context.session == null ? null : context.session.unitIrFacts,
+			irFacts = context.options.checkReuse || session == null ? null : session.unitIrFacts,
 			calledAgain = helpersMadeAgain(context.state, modules, selected, invalidated, owners, irFacts);
-		var pending:Array<RetentionEntry> = [];
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
@@ -1715,33 +1702,15 @@ class FrontendTypingPhase {
 						continue;
 					var helperOf = entry.enumHash == null ? null : enumsByHash.get(entry.enumHash);
 					if (entry.owner != null)
-						addMember(membersByOwner, entry.owner, entry);
+						addMember(scan.byOwner, entry.owner, entry);
 					else if (helperOf != null)
-						addMember(membersByEnum, helperOf, entry);
+						addMember(scan.byEnum, helperOf, entry);
 					else if (entry.specialization != null)
-						addMember(membersBySpecialization, entry.specialization, entry);
+						addMember(scan.bySpecialization, entry.specialization, entry);
 					else if (entry.mentions != null && (!calledAgain.exists(name) || calledAgain.get(name)))
-						pending.push(entry);
+						scan.roots.push(entry);
 				}
 		}
-		var reachedUnits:Map<String, Bool> = [];
-		function reach(record:Null<compiler.semantic.DeclarationFacts.UnitReads>):Void {
-			var asked = record == null ? null : record.specializations;
-			if (asked != null)
-				for (fact in asked) {
-					var unit = facts.name(fact);
-					if (reachedUnits.exists(unit))
-						continue;
-					reachedUnits.set(unit, true);
-					var members = membersBySpecialization.get(unit);
-					if (members != null)
-						for (member in members)
-							pending.push(member);
-					reach(facts.unitRecord(fact));
-				}
-		}
-		function reachFrom(unit:String):Void
-			reach(facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit)));
 		// The kept units ask for the specializations their records name: a unit typed again asks while it is typed, a
 		// specialization or a specialized owner's member only once it is reached, and a function its module no longer declares
 		// not at all.
@@ -1753,56 +1722,73 @@ class FrontendTypingPhase {
 			var unit = facts.name(id),
 				holder = context.state.modules.get(record.module),
 				fn = holder == null ? null : holder.units.typed(unit);
-			if (selected.exists(unit) || invalidated.exists(unit)
-				|| compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)
-				|| fn != null && (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-				|| fn.originKind == null && !owners.exists(unit)))
+			if (selected.exists(unit) || invalidated.exists(unit) || !isDemandRoot(unit, fn, owners))
 				continue;
-			reach(record);
+			for (fact in record.specializations)
+				scan.requests.push(fact);
 		}
-		function retain(className:String):Void {
-			if (result.exists(className))
-				return;
-			result.set(className, true);
-			var members = membersByOwner.get(className);
-			if (members != null)
-				for (member in members)
-					pending.push(member);
-			reachFrom(className);
+		if (cached == null) {
+			for (entry in scan.roots)
+				demand.entries.push(entry);
+			for (id in scan.requests)
+				demand.request(id);
+			demand.drain(known, knownEnums, scan.members);
 		}
-		function retainEnum(enumName:String):Void {
-			if (retainedEnums.exists(enumName))
-				return;
-			retainedEnums.set(enumName, true);
-			var members = membersByEnum.get(enumName);
-			if (members != null)
-				for (member in members)
-					pending.push(member);
-		}
-		while (true) {
-			var entry = pending.pop();
-			if (entry == null)
-				break;
-			// A specialized owner's member asks for what its body calls once the owner is retained.
-			if (entry.owner != null)
-				reachFrom(entry.name);
-			var named = entry.mentions;
-			if (named == null)
-				continue;
-			for (target in named.classes)
-				if (known.exists(target))
-					retain(target);
-			for (target in named.enums)
-				if (knownEnums.exists(target))
-					retainEnum(target);
-		}
+		if (context.options.checkReuse)
+			demand.check(known, knownEnums, scan);
+		if (cached != null)
+			return cached;
 		return {
 			declarations: previous,
-			classes: result,
-			enums: retainedEnums,
+			classes: demand.classes,
+			enums: demand.enums,
 			helpers: helpers,
 			specializations: specializations
 		};
+	}
+
+	/** Generated specializations contribute outgoing requests only after a root reaches them. */
+	static function isDemandRoot(unit:String, fn:Null<TypedFunction>, owners:Map<String, String>):Bool {
+		if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit))
+			return false;
+		if (fn == null)
+			return true;
+		return fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Specialization
+			&& (fn.originKind != null || owners.exists(unit));
+	}
+
+	static function checkRetained<T>(kind:String, indexed:Map<String, T>, scanned:Map<String, T>):Void {
+		for (name => value in scanned)
+			if (indexed.get(name) != value)
+				throw new InternalError('Retention index missed or replaced $kind "$name"');
+		for (name in indexed.keys())
+			if (!scanned.exists(name))
+				throw new InternalError('Retention index kept stale $kind "$name"');
+	}
+
+	/** A generic owner is typed as a whole. An invalidated method also invalidates the owner. */
+	static function retainedOwners(session:Null<SessionScope>, classes:Array<compiler.types.TypedAst.TypedClass>,
+			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts):Map<String, OwnerSpecialization> {
+		var result:Map<String, OwnerSpecialization> = [];
+		if (session == null)
+			return result;
+		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
+			for (method in entry.methods)
+				if (invalidated.exists(method.name))
+					return true;
+			return false;
+		}
+		for (entry in classes) {
+			if (entry.specializationOrigin == null || invalidated.exists(entry.name))
+				continue;
+			var specialization = session.ownerSpecializations.kept(IrSymbol.of(entry.name).id);
+			if (specialization != null && specialization.typed == entry
+				&& facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, entry.name))
+				!= null
+				&& !methodInvalidated(entry))
+				result.set(entry.name, specialization);
+		}
+		return result;
 	}
 
 	/** The specializations the session kept, for the typer to take while nothing they read changed; null without a session. */
@@ -1815,13 +1801,13 @@ class FrontendTypingPhase {
 
 	/**
 	 * Incremental version of `retainedFromPrevious` for warm sessions: caches per-module helper/retention summaries and
-	 * reference-counted root retained types on `SessionScope.retentionCache`, refreshing only modules whose `ModuleState`
-	 * changed since the cache was last updated. Returns null if an excluded unit's owning module cannot be resolved.
+	 * reference-counted roots on `SessionScope.retentionCache`. Refresh a summary when its module or units change.
+	 * Returns null if an excluded unit's owning module cannot be resolved.
 	 */
 	static function retainedFromPreviousCached(context:CompilationContext, scope:SessionScope,
 			previous:compiler.types.TypedDeclarations, modules:Array<String>, selected:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>,
-			facts:compiler.semantic.DeclarationFacts):Null<RetainedFromPrevious> {
+			facts:compiler.semantic.DeclarationFacts, demand:RetentionDemand):Null<RetainedFromPrevious> {
 		var session = context.state,
 			cache = scope.retentionCache,
 			unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
@@ -2000,9 +1986,7 @@ class FrontendTypingPhase {
 						if (record == null || specs == null || record.module != module)
 							continue;
 						var unit = facts.name(id), fn = state.units.typed(unit);
-						if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)
-							|| fn != null && (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-							|| fn.originKind == null && !owners.exists(unit)))
+						if (!isDemandRoot(unit, fn, owners))
 							continue;
 						specUnitIds.push(id);
 						for (factId in specs)
@@ -2014,7 +1998,7 @@ class FrontendTypingPhase {
 					}
 				}
 			}
-			target.moduleStates.set(module, state);
+			target.moduleStates.set(module, {state: state, unitsVersion: state.units.version});
 			if (modHelpers.length > 0 || rootEntries.length > 0 || ownerKeys.length > 0 || enumKeys.length > 0
 				|| specKeys.length > 0 || specUnitIds.length > 0)
 				target.summaries.set(module, {
@@ -2150,8 +2134,9 @@ class FrontendTypingPhase {
 			}
 			activeCache.factsResultLimit = facts.resultLimit;
 			for (module in modules) {
-				var state = session.modules.get(module);
-				if (state != activeCache.moduleStates.get(module))
+				var state = session.modules.get(module), indexed = activeCache.moduleStates.get(module);
+				if (state == null ? indexed != null : indexed == null || indexed.state != state
+					|| indexed.unitsVersion != state.units.version)
 					dirtyStateModules.set(module, true);
 			}
 			for (module in dirtyStateModules.keys()) {
@@ -2206,37 +2191,15 @@ class FrontendTypingPhase {
 				&& (fn.origin == null || !invalidated.exists(fn.origin)))
 				helpers.set(name, fn);
 
-		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
-			kept = scope.ownerSpecializations;
-		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
-			for (method in entry.methods)
-				if (invalidated.exists(method.name))
-					return true;
-			return false;
-		}
-		for (entry in activeCache.specializedClasses) {
-			var specialization = kept.kept(IrSymbol.of(entry.name).id),
-				record = facts.unitRecord(facts.existing(unitAspect, entry.name));
-			if (specialization != null && specialization.typed == entry && record != null
-				&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
-				specializations.set(entry.name, specialization);
-		}
-
-		var result:Map<String, Bool> = [],
-			retainedEnums:Map<String, Bool> = [];
+		var specializations = retainedOwners(scope, activeCache.specializedClasses, invalidated, facts);
 		if (Maps.isEmpty(activeCache.known) && Maps.isEmpty(activeCache.knownEnums))
 			return {
 				declarations: previous,
-				classes: result,
-				enums: retainedEnums,
+				classes: demand.classes,
+				enums: demand.enums,
 				helpers: helpers,
 				specializations: specializations
 			};
-		if (context.options.checkReuse)
-			for (names in [activeCache.known, activeCache.knownEnums])
-				for (name in names.keys())
-					if (!ModuleFunctionEdges.generatedTypeName(name))
-						throw new InternalError('generated type "$name" is not named as one');
 
 		// A shared helper is held by its subject's module, not by the code that uses it: one that code typed again used counts only
 		// where something that stays still uses it, so its module's entries are filtered one by one as the typed modules' are.
@@ -2247,71 +2210,20 @@ class FrontendTypingPhase {
 		var anySelected = !Maps.isEmpty(selected),
 			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, scope.unitIrFacts,
 				activeCache,
-				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain),
-			pending:Array<RetentionEntry> = [],
-			reachedUnits:Map<String, Bool> = [];
+				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain);
 
-		var excluded:Map<String, Bool> = excludedModules;
-		function reachFact(fact:Int):Void {
-			var unit = facts.name(fact);
-			if (reachedUnits.exists(unit))
-				return;
-			reachedUnits.set(unit, true);
-			var byMod = activeCache.membersBySpecialization.get(unit);
+		function members(kind:RetentionGroup, key:String, into:Array<RetentionEntry>):Void {
+			var byMod = switch kind {
+				case Owner: activeCache.membersByOwner.get(key);
+				case EnumHelper: activeCache.membersByEnum.get(key);
+				case Specialization: activeCache.membersBySpecialization.get(key);
+			};
 			if (byMod != null)
 				for (mod => entries in byMod) {
-					var skipMod = anySelected && excluded.exists(mod),
-						holder = skipMod ? session.modules.get(mod) : null;
+					var holder = anySelected && excludedModules.exists(mod) ? session.modules.get(mod) : null;
 					for (member in entries)
-						if (!skipMod || holder == null)
-							pending.push(member);
-						else if (!typedAgainIn(holder, selected, member.name))
-							pending.push(member);
-				}
-			var nextRec = facts.unitRecord(fact), asked = nextRec == null ? null : nextRec.specializations;
-			if (asked != null)
-				for (nextFact in asked)
-					reachFact(nextFact);
-		}
-		function reach(record:Null<compiler.semantic.DeclarationFacts.UnitReads>):Void {
-			var asked = record == null ? null : record.specializations;
-			if (asked != null)
-				for (fact in asked)
-					reachFact(fact);
-		}
-		function reachFrom(unit:String):Void
-			reach(facts.unitRecord(facts.existing(unitAspect, unit)));
-		function retain(className:String):Void {
-			if (result.exists(className))
-				return;
-			result.set(className, true);
-			var byMod = activeCache.membersByOwner.get(className);
-			if (byMod != null)
-				for (mod => entries in byMod) {
-					var skipMod = anySelected && excluded.exists(mod),
-						holder = skipMod ? session.modules.get(mod) : null;
-					for (member in entries)
-						if (!skipMod || holder == null)
-							pending.push(member);
-						else if (!typedAgainIn(holder, selected, member.name))
-							pending.push(member);
-				}
-			reachFrom(className);
-		}
-		function retainEnum(enumName:String):Void {
-			if (retainedEnums.exists(enumName))
-				return;
-			retainedEnums.set(enumName, true);
-			var byMod = activeCache.membersByEnum.get(enumName);
-			if (byMod != null)
-				for (mod => entries in byMod) {
-					var skipMod = anySelected && excluded.exists(mod),
-						holder = skipMod ? session.modules.get(mod) : null;
-					for (member in entries)
-						if (!skipMod || holder == null)
-							pending.push(member);
-						else if (!typedAgainIn(holder, selected, member.name))
-							pending.push(member);
+						if (holder == null || !typedAgainIn(holder, selected, member.name))
+							into.push(member);
 				}
 		}
 
@@ -2333,17 +2245,17 @@ class FrontendTypingPhase {
 		for (className => count in activeCache.rootClassCounts) {
 			var excl = excludedClassCounts.get(className);
 			if (excl == null || count > excl)
-				retain(className);
+				demand.retain(className);
 		}
 		for (enumName => count in activeCache.rootEnumCounts) {
 			var excl = excludedEnumCounts.get(enumName);
 			if (excl == null || count > excl)
-				retainEnum(enumName);
+				demand.retainEnum(enumName);
 		}
 		for (factId => count in activeCache.rootSpecCounts) {
 			var excl = excludedSpecCounts.get(factId);
 			if (excl == null || count > excl)
-				reachFact(factId);
+				demand.request(factId);
 		}
 		// Apply exact per-entry filtering for the excluded module(s).
 		for (mod in excludedModules.keys()) {
@@ -2355,7 +2267,7 @@ class FrontendTypingPhase {
 					continue;
 				if (calledAgain.get(entry.name) == false)
 					continue;
-				pending.push(entry);
+				demand.entries.push(entry);
 			}
 			for (id in summary.specUnitIds) {
 				var record = facts.unitRecord(id);
@@ -2364,30 +2276,14 @@ class FrontendTypingPhase {
 				var unit = facts.name(id);
 				if (selected.exists(unit) || invalidated.exists(unit))
 					continue;
-				reach(record);
+				demand.requests(record);
 			}
 		}
-		while (true) {
-			var entry = pending.pop();
-			if (entry == null)
-				break;
-			// A specialized owner's member asks for what its body calls once the owner is retained.
-			if (entry.owner != null)
-				reachFrom(entry.name);
-			var named = entry.mentions;
-			if (named == null)
-				continue;
-			for (target in named.classes)
-				if (activeCache.known.exists(target))
-					retain(target);
-			for (target in named.enums)
-				if (activeCache.knownEnums.exists(target))
-					retainEnum(target);
-		}
+		demand.drain(activeCache.known, activeCache.knownEnums, members);
 		return {
 			declarations: previous,
-			classes: result,
-			enums: retainedEnums,
+			classes: demand.classes,
+			enums: demand.enums,
 			helpers: helpers,
 			specializations: specializations
 		};

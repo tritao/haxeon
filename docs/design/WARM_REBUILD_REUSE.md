@@ -243,6 +243,18 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   does not serve: signature help, highlights, references, rename, semantic tokens, code actions, inlay hints and pull
   diagnostics.
 
+## Demand from retained code
+
+`FrontendTypingPhase` takes roots from module summaries or scans the current modules when
+the index cannot resolve an affected module. A summary is current only while both the module
+and its unit table version match. A build can publish a generated helper into a new module
+after that module was first indexed.
+
+Both paths feed `RetentionDemand`. It marks each specialization before following its requests.
+A retained class brings in its methods and their calls. A retained enum brings in its helpers.
+A cycle with no remaining root contributes nothing. The worklist uses fact IDs within the current
+build and does not recurse through the compiler’s call stack.
+
 ## Rules
 
 - A shared generated artifact's attributes are a function of its subject, never of the code that asked for it.
@@ -253,6 +265,11 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
 ## Checks
 
 - `--check-reuse` computes every reused result again and compares, naming what differs.
+  For retention, it rescans module IR and unit records independently of the index, then checks
+  both missing and extra classes, enums and function specializations. It also checks the cached
+  helpers and owner specializations against the current objects.
+- `tests/compiler/RetentionDemandMain.hx` exercises a 12,000-unit cycle, removal of its root,
+  and deliberately inconsistent inputs to the checker.
 - `tests/compiler/WarmRebuildReuseMain.hx`: a warm build after each kind of edit equals a fresh build, and a build with no
   edit reuses everything.
 - `tests/tooling/LspCheckSessionMain.hx`: the editor's analyses and queries in a check's session, with saved files and with

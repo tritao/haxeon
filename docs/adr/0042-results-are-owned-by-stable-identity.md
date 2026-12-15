@@ -22,8 +22,13 @@ that the request still generates the recorded name. Older stores require a cold 
 If the source changed before reopening the store, the old body may already be gone when its
 callers are checked. The assembly pass keeps the saved request and reads through that check.
 Replaying still requires the same position-only change as a warm build. Unsupported declarations,
-key-path constants, open types and structural types still use the caller fallback. The general
-demand traversal and narrower call-contract checks remain open.
+key-path constants, open types and structural types still use the caller fallback.
+
+`RetentionDemand` now follows retained units’ requests and generated type references for both
+the indexed and full-scan paths. The index tracks the module object and its unit table version.
+With `--check-reuse`, a separate scan reads the IR and unit records again and computes the
+reachable sets independently. Narrower call-contract checks and general scheduling of stale
+specializations beyond position-only moves remain open.
 
 ## Context
 
@@ -33,7 +38,7 @@ to supply that context again. `DeclarationFacts.movedSpecialization` checks for 
 change. `reuseCaller` and the `requested` map in `SemanticAssembly` choose which caller does the work.
 That couples producer scheduling to caller invalidation.
 
-### Who owns what today
+### Responsibilities in the original prototype
 
 | Responsibility | Current owner | Code |
 | --- | --- | --- |

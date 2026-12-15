@@ -105,6 +105,7 @@ class TestCatalog {
 		"GenericElaborationMain",
 		"GenericSpecializationRequestMain",
 		"SpecializationLifecycleMain",
+		"RetentionDemandMain",
 		"GenericReferenceSharingMain",
 		"BytesStructMain",
 		"MemberBoundarySourceMain",
