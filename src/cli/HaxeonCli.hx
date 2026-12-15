@@ -1396,7 +1396,8 @@ class HaxeonCli {
 			}
 			releaseQuietOutput(options, buildStatus != 0);
 			if (buildStatus == 0 && app != null && !options.plan && !options.compilerOnly)
-				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost, options.quiet);
+				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost, options.quiet,
+					options.buildMode == "release");
 			reportBuilt(options, output, buildStatus, started);
 			if (buildStatus != 0 || command != Test)
 				return buildStatus;

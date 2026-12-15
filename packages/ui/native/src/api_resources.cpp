@@ -393,7 +393,12 @@ extern "C" nkui_result nkui_font_collection_add_data(nkui_resource fonts, const 
 
 extern "C" nkui_result nkui_font_collection_add_default_fonts(nkui_resource fonts) {
 #if defined(__EMSCRIPTEN__)
+#if defined(NKUI_EMBED_DEFAULT_FONT)
     return nkui_font_collection_add(fonts, "/ui/fonts/IBMPlexSans-Regular.ttf", NKUI_FONT_FAMILY_DEFAULT);
+#else
+    (void)fonts;
+    return NKUI_OK;
+#endif
 #else
     std::lock_guard<std::mutex> lock(resources_mutex);
     auto *slot = resolve(fonts, nkui::ResourceKind::FontCollection);

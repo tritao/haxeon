@@ -129,7 +129,7 @@ class CompilerDriver {
 		// The Wasm backend builds the module during the compile (`WasmBackendSession`), with what the request asks of it.
 		compiler.backendOptions = isWasm ? {
 			target: target,
-			debugNames: true,
+			debugNames: request.buildMode == "development",
 			developmentMetadata: request.buildMode == "development",
 			importMemory: request.importMemory,
 			sharedMemory: request.sharedMemory == true,

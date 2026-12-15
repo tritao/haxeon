@@ -101,14 +101,24 @@ add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/render/sealed_render_plan.cpp
     ${NKUI_UI_RENDERER_SOURCES})
 if(EMSCRIPTEN)
+    option(NKUI_EMBED_DEFAULT_FONT
+        "Embed IBMPlexSans-Regular.ttf into the Emscripten web host"
+        ON)
     target_sources(nativekit_ui PRIVATE src/platform/wasm/browser_pointer_events.cpp)
-    set(NKUI_DEFAULT_FONT "${NKUI_PACKAGE_DIR}/assets/fonts/IBMPlexSans-Regular.ttf")
-    set(NKUI_DEFAULT_FONT_LICENSE "${NKUI_PACKAGE_DIR}/assets/fonts/IBM-Plex-OFL.txt")
-    target_link_options(nativekit_ui INTERFACE
-        "--embed-file=${NKUI_DEFAULT_FONT}@/ui/fonts/IBMPlexSans-Regular.ttf"
-        "--embed-file=${NKUI_DEFAULT_FONT_LICENSE}@/ui/fonts/IBM-Plex-OFL.txt")
-    set_property(TARGET nativekit_ui APPEND PROPERTY INTERFACE_LINK_DEPENDS
-        "${NKUI_DEFAULT_FONT}" "${NKUI_DEFAULT_FONT_LICENSE}")
+    target_compile_options(nativekit_ui PRIVATE $<$<CONFIG:Release>:-Os>)
+    target_compile_options(nkui_image_decode PRIVATE $<$<CONFIG:Release>:-Os>)
+    if(NKUI_EMBED_DEFAULT_FONT)
+        set(NKUI_DEFAULT_FONT "${NKUI_PACKAGE_DIR}/assets/fonts/IBMPlexSans-Regular.ttf")
+        set(NKUI_DEFAULT_FONT_LICENSE "${NKUI_PACKAGE_DIR}/assets/fonts/IBM-Plex-OFL.txt")
+        target_compile_definitions(nativekit_ui PRIVATE NKUI_EMBED_DEFAULT_FONT=1)
+        target_link_options(nativekit_ui INTERFACE
+            "--embed-file=${NKUI_DEFAULT_FONT}@/ui/fonts/IBMPlexSans-Regular.ttf"
+            "--embed-file=${NKUI_DEFAULT_FONT_LICENSE}@/ui/fonts/IBM-Plex-OFL.txt")
+        set_property(TARGET nativekit_ui APPEND PROPERTY INTERFACE_LINK_DEPENDS
+            "${NKUI_DEFAULT_FONT}" "${NKUI_DEFAULT_FONT_LICENSE}")
+    else()
+        target_link_options(nativekit_ui INTERFACE "-sFILESYSTEM=0")
+    endif()
 endif()
 add_library(NativeKit::ui ALIAS nativekit_ui)
 target_compile_features(nativekit_ui PRIVATE cxx_std_20)

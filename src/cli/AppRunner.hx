@@ -224,7 +224,7 @@ class AppRunner {
 	 */
 	public static function bundleWeb(project:ResolvedProject, app:AppManifest, home:String, target:Target,
 			module:String,
-			host:Null<String>, quiet:Bool):String {
+			host:Null<String>, quiet:Bool, release:Bool = false):String {
 		var platform = "web",
 			runner = runnerDirectory(project, app, home, platform),
 			targetName = target.toString(),
@@ -247,6 +247,8 @@ class AppRunner {
 		var bundledModule = Path.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			File.copy(module, bundledModule);
+		if (release && targetName == "wasm32")
+			optimizeWasmModule(home, bundledModule, project.root);
 		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
 			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
 		return Path.join([bundle, "index.html"]);
@@ -340,6 +342,54 @@ class AppRunner {
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
 				return candidate;
 		return null;
+	}
+
+	/** Binaryen's wasm-opt, or null when unavailable: alongside emsdk first, then on PATH. */
+	static function wasmOpt(home:String):Null<String> {
+		var name = Sys.systemName() == "Windows" ? "wasm-opt.exe" : "wasm-opt",
+			candidates:Array<String> = [],
+			emsdk = Sys.getEnv("EMSDK");
+		if (emsdk != null && emsdk != "")
+			candidates.push(Path.join([emsdk, "upstream", "bin", name]));
+		var emcmakePath = emcmake(home);
+		if (emcmakePath != null)
+			candidates.push(Path.join([Path.directory(Path.directory(emcmakePath)), "bin", name]));
+		var path = Sys.getEnv("PATH");
+		if (path != null)
+			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
+				if (directory != "")
+					candidates.push(Path.join([directory, name]));
+		for (candidate in candidates)
+			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+				return candidate;
+		return null;
+	}
+
+	static function optimizeWasmModule(home:String, modulePath:String, cwd:String):Void {
+		var tool = wasmOpt(home);
+		if (tool == null)
+			return;
+		var optimized = modulePath + ".opt";
+		var status = ProcessRunner.run(tool, [
+			"-Os",
+			"--enable-bulk-memory",
+			"--enable-sign-ext",
+			"--enable-mutable-globals",
+			"--enable-nontrapping-float-to-int",
+			"--enable-multivalue",
+			"--enable-reference-types",
+			"--enable-exception-handling",
+			"--strip-debug",
+			modulePath,
+			"-o",
+			optimized
+		], cwd, new Map(), false);
+		if (status == 0 && FileSystem.exists(optimized)) {
+			File.copy(optimized, modulePath);
+			FileSystem.deleteFile(optimized);
+		} else if (FileSystem.exists(optimized)) {
+			FileSystem.deleteFile(optimized);
+		}
 	}
 
 	/**
