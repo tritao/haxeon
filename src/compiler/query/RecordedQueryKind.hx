@@ -146,8 +146,11 @@ class RecordedQueryKind extends QueryKindBase {
 		undoResults.push(before);
 		results[key] = result;
 		indexReads(key, before, result);
-		// A result written again to what a store holds of it leaves the store's as it is.
-		if (before == null || result == null ? before != result : !sameStored(before, result))
+		// Only compare a result with a store that actually holds it. Before the first save, or
+		// once this key is already due in the next segment, validating the old reads buys nothing.
+		var saved = database.savedAt;
+		if (before == null || result == null ? before != result : saved == 0 || writtenRevision(key) > saved
+			|| !sameStored(before, result))
 			written(key);
 	}
 
