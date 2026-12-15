@@ -33,10 +33,11 @@ import haxeon.ui.style.ComputedStyle;
 	var paint:Int = 0;
 	var decorations:Int = 0;
 
-	public function new(root:RenderNode) {style = root.layout.storedStyle;
-	children = [];
-	hitTestBehavior = HitTestBehavior.Auto;
-	reset(root);
+	public function new(root:RenderNode) {
+		style = root.layout.storedStyle;
+		children = [];
+		hitTestBehavior = HitTestBehavior.Auto;
+		reset(root);
 	}
 
 	/** Records what a new body built on `root`, reusing this boundary's storage. */

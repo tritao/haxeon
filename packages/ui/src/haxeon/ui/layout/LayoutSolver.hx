@@ -1168,14 +1168,16 @@ internal class LayoutSolver {
 			}
 		} else {
 			// Only a nonempty previous list needs a second buffer to identify children that left.
-			var children = previous.length == 0 && previous != LayoutBox.NoChildren ? previous : spare != null ? spare : [];
+			var children = previous.length == 0
+				&& previous != LayoutBox.NoChildren ? previous : spare != null ? spare : [];
 			children.truncate(0);
 			for (child in node.children) {
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 				signature = signature * 31 + child.id;
 				var childBox:Null<LayoutBox> = null;
 				if (!everything && ownsNodes && child.replaced == null
-					&& child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) == 0) {
+					&& child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow)
+					== 0) {
 					var existing = child.layoutBox;
 					if (existing != null && existing.solver == this && existing.attached && existing.laidOut
 						&& existing.node == child && existing.parentBox == box && existing.changeStamp != solveStamp)

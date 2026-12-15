@@ -352,10 +352,11 @@ internal class UiHostFrameState {
 	public var surfaceAvailable(default, null):Bool = false;
 	var previousTime:Float = -1.0;
 
-	public function new(width:Int, height:Int) {logicalWidth = width;
-	logicalHeight = height;
-	framebufferWidth = width;
-	framebufferHeight = height;
+	public function new(width:Int, height:Int) {
+		logicalWidth = width;
+		logicalHeight = height;
+		framebufferWidth = width;
+		framebufferHeight = height;
 	}
 
 	/** Dimension changes never imply that a native surface is available. */

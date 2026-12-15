@@ -672,14 +672,16 @@ class BuildContext implements Disposable {
 	}
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
+		.StyleBinding) @:allow(haxeon.ui.core
+		.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
 		var list = bindings;
 		if (list == null) bindings = list = [];
 		list.push(binding);
 	}
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
+		.StyleBinding) @:allow(haxeon.ui.core
+		.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
 		if (bindings != null) bindings.remove(binding);
 	}
 
@@ -815,7 +817,8 @@ class BuildContext implements Disposable {
 	var touchEpoch:Int = 0;
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.widgets.collections
+		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui.core
+		.RenderNode) @:allow(haxeon.ui.widgets.collections
 		.VirtualList) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
