@@ -164,6 +164,7 @@ class TestCatalog {
 		"IrTypeIdentityMain",
 		"InterpreterClosureCastMain",
 		"SpecializedMapIncrementalMain",
+		"SpecializationMembersMain",
 		"FieldAliasFlowMain",
 		"MemberModuleShadowMain",
 		"FinalFieldMain",

@@ -768,7 +768,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * later build can keep unchanged methods without retyping the whole owner.
 	 */
 	public function typeOwnerSpecializationParts(name:String, origin:compiler.syntax.Ast.AstClass,
-			type:() -> RetainedFromPrevious.OwnerSpecialization):RetainedFromPrevious.OwnerSpecialization {
+			type:() -> RetainedFromPrevious.OwnerSpecialization,
+			?waits:String->Bool):RetainedFromPrevious.OwnerSpecialization {
 		var recorder = reads();
 		if (recorder != null) {
 			recorder.begin(name, false);
@@ -789,8 +790,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			throw error;
 		}
 		if (recorder != null) {
+			// A member that waits for code to reach it (`SpecializationMembers`) is the program's through that code, not its owner.
 			for (method in result.typed.methods)
-				recorder.read(FactAspect.Unit, method.name);
+				if (waits == null || !waits(method.name))
+					recorder.read(FactAspect.Unit, method.name);
 			for (field in result.typed.fields)
 				if (field.initializer != null)
 					recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(name, field.name));

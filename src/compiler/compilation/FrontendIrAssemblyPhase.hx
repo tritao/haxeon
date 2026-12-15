@@ -417,6 +417,21 @@ class FrontendIrAssemblyPhase {
 		return entry.object;
 	}
 
+	/**
+	 * Makes the object of `classDecl` again in place of the one `publishObjects` made: a specialization the prune took members out
+	 * of (`FrontendPrunePhase.dropUnaskedMembers`), which no code calls.
+	 */
+	public static function replaceClassObject(build:FrontendBuild, classDecl:compiler.types.TypedAst.TypedClass):Void {
+		var inputs = build.objectInputs;
+		if (inputs == null)
+			return;
+		var object = makeClassObject(build.context.state, build.generator, classDecl,
+			IrProgramAssembler.classesByName(build.typed()), inputs);
+		for (index in 0...build.declaredObjects.length)
+			if (build.declaredObjects[index].name == object.name)
+				build.declaredObjects[index] = object;
+	}
+
 	/** The object of class `classDecl` made now, of the typed program's classes (`classesByName`), and kept (`keepObject`). */
 	static function makeClassObject(state:SessionState, generator:IrGenerator,
 			classDecl:compiler.types.TypedAst.TypedClass,

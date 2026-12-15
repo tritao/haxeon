@@ -262,6 +262,7 @@ class FrontendTypingPhase {
 				reverseTypingOrder: context.options.reverseTypingOrder,
 				nullSafety: context.options.nullSafety,
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
+				everyMember: context.livePatching,
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
 				keepCheckedBodies: build.indexSemantics || context.readsBodies,
@@ -404,6 +405,7 @@ class FrontendTypingPhase {
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
+					everyMember: context.livePatching,
 					defaults: selectedDefaults(build),
 					keepCheckedBodies: build.indexSemantics || context.readsBodies,
 					unitLintFacts: context.session != null,
@@ -1486,9 +1488,11 @@ class FrontendTypingPhase {
 			var prev:Map<String, compiler.types.typing.ProgramTypeUses> = previous;
 			typeUsesLookup = name -> prev.get(name);
 		}
+		var lastUnits = session == null ? null : session.programUnits;
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
+			memberDemands: lastUnits == null ? null : lastUnits.unitNotes,
 			typeUses: typeUsesLookup,
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
 			keptFunction: name -> {

@@ -83,6 +83,42 @@ A build pays for what changed, not for the program:
   the declarations are kept, a generated function the last build also had: each is the same function, with the same
   callees, typed then.
 
+## Specialization members
+
+A generic owner's specialization (`$generic:$owner:std.collections.HashMap[layout,layout]<Int,Int>`) is a created type, but
+none of its members is reached by a name its source writes: the specialization is made while typing. Instead of typing
+every member of each one, a specialization of a class that nothing extends and that implements no interface, neither
+extern, abstract nor `@:keep`, keeps only the members its program reaches (`SpecializationMembers`). Its constructor,
+`toString` (converting any value to text can call it), its dynamic methods, its property accessors, its `@:keep` members
+and the members lowering calls on every map (`IrMapLowering`) are always typed. Another member is typed when typed code
+asks for it, by a note of the walk the closure uses (`ReachedBodies.reachesOf`):
+
+- a call of the member or the member taken as a value (`Owner.member`), or a method call on an instance of the class, which
+  names the method's declaration (`Class.member`);
+- an operation on a map (`$map-op:copy`, `TCollectionCall`), which every map owner answers;
+- a read of a field of a `Dynamic` value by its name (`$demand:field:copy`), including a call on a `Dynamic` value
+  (`runtime.DynamicAccess.field` with a literal name) and a `Dynamic` value cast to a structure, for each of its fields;
+- a read whose name is a value (`Reflect.field(o, name)`), a reference to a read by name, or a `Dynamic` value cast to an
+  interface (`$demand:reflect`), which asks for every member. The runtime's own reflection (`runtime.DynamicAccess`) and
+  `Reflect.field` read for their callers, which carry the note; the bodies of a `@:generic` class, typed only to check
+  them, ask for nothing (another generic class's erased bodies run, and ask as any code does).
+
+A program that reads fields by a computed name (a JSON codec walking `Reflect.fields`) asks for every member, and keeps
+every specialization whole: the compiler itself is one.
+
+After each round of the closure the typer reads the notes of what it typed and types the members they ask for
+(`ProgramTyper.typeDemandedMembers`), until a round types none. A cold build's output is what the typer typed.
+
+A warm build starts from the notes of the last program's units (`ProgramUnitsMark.unitNotes`), but for the units it types
+again and the members of specializations, whose notes it reads as it types or keeps them. A kept specialization with a
+member nothing asks for any more is completed again without it. The notes of a unit the prune then leaves out (a library
+body an edit stopped reaching) can still have asked for a member, so after marking, the prune works out from the marked
+units' notes which members the program asks for (`MemberDemands.dropUnasked`): one it does not ask for leaves the
+specialization, its object (made again) and the specialization the session keeps, and the prune drops its function. A
+member is the program's while its specialization has it (`MemberDemands.stays`), and a mark holding one its specialization
+dropped marks afresh. A live build types every member: its layout keeps every declared method
+([LIVE_PRUNING.md](LIVE_PRUNING.md)).
+
 ## Gates
 
 - Self-compile byte-identical before and after: the compiler is a project whose output already equals what the walk

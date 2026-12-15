@@ -637,8 +637,43 @@ final class TypedBody {
 	function reachesExpr(id:TypedExprId, note:String->Void, create:String->Void):Void {
 		var kind = exprKindAt(id);
 		switch kind {
-			case KCall | KFunctionRef:
-				note(strings[exprArg0At(id)]);
+			case KCall:
+				var name = strings[exprArg0At(id)];
+				note(name);
+				if (compiler.types.typing.SpecializationMembers.readsByNameCall(name)) {
+					var fieldName:Null<String> = null;
+					if (exprAuxAt(id) >= 2) {
+						var argument:TypedExprId = poolAt(exprArg1At(id) + 1);
+						if (exprKindAt(argument) == KStringLiteral)
+							fieldName = strings[exprArg0At(argument)];
+					}
+					var demand = compiler.types.typing.SpecializationMembers.callNote(name, fieldName);
+					if (demand != null)
+						note(demand);
+				}
+			case KFunctionRef:
+				var name = strings[exprArg0At(id)];
+				note(name);
+				// A reference to a read by name is called with any name.
+				if (compiler.types.typing.SpecializationMembers.readsByNameCall(name))
+					note(compiler.types.typing.SpecializationMembers.REFLECTION);
+			case KCollectionCall:
+				var demand =
+					compiler.types.typing.SpecializationMembers.mapOperationNote(types[exprTypeAt(exprArg0At(id))],
+					strings[exprArg1At(id)]);
+				if (demand != null)
+					note(demand);
+			case KField | KPostfixField:
+				var demand = compiler.types.typing.SpecializationMembers.fieldNote(types[exprTypeAt(exprArg0At(id))],
+					strings[exprArg1At(id)]);
+				if (demand != null)
+					note(demand);
+			case KCast | KAbiCast:
+				compiler.types.typing.SpecializationMembers.castNotes(types[exprTypeAt(exprArg0At(id))],
+					types[exprTypeAt(id)], note);
+			case KToInterface:
+				if (compiler.types.typing.SpecializationMembers.readsByName(types[exprTypeAt(exprArg0At(id))]))
+					note(compiler.types.typing.SpecializationMembers.REFLECTION);
 			case KMethodCall:
 				note(strings[exprArg1At(id)]);
 			case KSuperCall:
@@ -2657,7 +2692,8 @@ final class TypedBodyBuilder {
 		exprKind.push(exprKind[id] & 0x7F);
 		exprSpanFiles.push(exprSpanFiles[id]);
 		var base = id * 5;
-		exprInts.push5(internType(type), exprInts[base + 1], exprInts[base + 2], exprInts[base + 3], exprInts[base + 4]);
+		exprInts.push5(internType(type), exprInts[base + 1], exprInts[base + 2], exprInts[base + 3],
+			exprInts[base + 4]);
 		return newId;
 	}
 

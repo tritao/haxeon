@@ -5,6 +5,7 @@ import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.typing.SpecializationMembers;
 
 /**
  * The program's units as a build's prune found them (`ProgramUnits.of`), with what the next build checks to extend them instead of
@@ -28,9 +29,16 @@ class ProgramUnitsMark {
 	/** What the program's set-up asked for (`DeclarationReads.programUnits`). */
 	public final setUp:Array<String>;
 
+	/**
+	 * What each unit of the program reaches of the members of owner specializations, sorted (`SpecializationMembers.notesOfFunction`),
+	 * and an empty list for each member that waits for code to reach it: the next build's typer starts from them, and the prune
+	 * finds from them which members the program asks for (`MemberDemands.dropUnasked`).
+	 */
+	public final unitNotes:Map<String, Array<String>>;
+
 	public function new(facts:compiler.semantic.DeclarationFacts, words:Array<Int>, built:Array<String>,
 			builtSet:Map<String, Bool>, joined:Array<String>, specializedOwners:Array<String>,
-			specializedOwnerSet:Map<String, Bool>, setUp:Array<String>) {
+			specializedOwnerSet:Map<String, Bool>, setUp:Array<String>, unitNotes:Map<String, Array<String>>) {
 		this.facts = facts;
 		this.words = words;
 		this.built = built;
@@ -39,6 +47,7 @@ class ProgramUnitsMark {
 		this.specializedOwners = specializedOwners;
 		this.specializedOwnerSet = specializedOwnerSet;
 		this.setUp = setUp;
+		this.unitNotes = unitNotes;
 	}
 
 	/** Whether `names` holds the exact same module list as `built` (valid when `joined.length == 0`). */
@@ -123,6 +132,9 @@ typedef ProgramUnitsBuild = {
 	/** Typed classes of the program (for static and instance field initializers). */
 	final typedClasses:Array<compiler.types.TypedAst.TypedClass>;
 
+	/** The members of the current owners that are the program's only while their specializations have them. */
+	final memberDemands:MemberDemands;
+
 	final checkReuse:Bool;
 }
 
@@ -169,6 +181,18 @@ class ProgramUnits {
 	/** What was made for each function of a module, by origin: a specialization is not, as it stays only while asked for. */
 	final madeIn:Map<String, Map<String, Array<String>>> = [];
 
+	/** `last`'s `unitNotes` with what this marking found, copied before its first change. */
+	var unitNotes:Map<String, Array<String>>;
+
+	var unitNotesOwned:Bool;
+	var unitNotesChanged = false;
+
+	/** What the unit being followed reaches of members, when it can ask for them, and whether its reads by name count. */
+	var noting:Null<Map<String, Bool>> = null;
+
+	var notesMembers = false;
+	var readsForCallers = false;
+
 	var classesByName:Null<Map<String, compiler.syntax.Ast.AstClass>> = null;
 	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 	final created:Map<String, Bool> = [];
@@ -182,6 +206,8 @@ class ProgramUnits {
 		this.last = last;
 		this.reach = reach;
 		joined = last == null ? [] : last.joined.copy();
+		unitNotes = last == null ? [] : last.unitNotes;
+		unitNotesOwned = last == null;
 		for (module in joined)
 			if (!baseBuiltSet.exists(module))
 				inBuildExtra.set(module, true);
@@ -270,7 +296,8 @@ class ProgramUnits {
 						var fn = unit.typed;
 						if (fn == null)
 							continue;
-						if (fn.physicalOwner != null && owners.exists(fn.physicalOwner))
+						if (fn.physicalOwner != null && owners.exists(fn.physicalOwner)
+							&& build.memberDemands.stays(name))
 							marker.live(name, state);
 					}
 			}
@@ -327,6 +354,10 @@ class ProgramUnits {
 		}
 		for (name in build.invalidated.keys())
 			if (!typedByName.exists(name) && counts(name, holder(name)))
+				return true;
+		// A member its specialization no longer has leaves the program, and what it reached with it.
+		for (name in last.unitNotes.keys())
+			if (!build.memberDemands.stays(name))
 				return true;
 		var lostRead = false;
 		facts.forEachOpenWrite((id, before) -> {
@@ -432,7 +463,8 @@ class ProgramUnits {
 
 	function made():ProgramUnitsMark {
 		var prev = last;
-		if (prev != null && added.length == 0 && joined.length == prev.joined.length && baseBuiltSet == prev.builtSet
+		if (prev != null && added.length == 0 && !unitNotesChanged && joined.length == prev.joined.length
+			&& baseBuiltSet == prev.builtSet
 			&& sameOwnerSet(prev.specializedOwnerSet, build.currentSpecializedOwners)
 			&& sameSetUp(prev.setUp, build.setUp))
 			return prev;
@@ -444,7 +476,7 @@ class ProgramUnits {
 		var ownerList = [for (owner in build.currentSpecializedOwners.keys()) owner];
 		var ownerSet = [for (owner in ownerList) owner => true];
 		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added), nextBuilt, nextBuiltSet, joined,
-			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name]);
+			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name], unitNotes);
 	}
 	function classOf(name:String):Null<compiler.syntax.Ast.AstClass> {
 		var map = classesByName;
@@ -519,7 +551,7 @@ class ProgramUnits {
 			return false;
 		}
 		if (fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner))
-			return true;
+			return build.memberDemands.stays(name);
 		if (fn.origin != null || ModuleFunctionEdges.shared(fn) || !build.owners.exists(name))
 			return false;
 		if (state != null && state.packageCode && reach != null)
@@ -534,8 +566,61 @@ class ProgramUnits {
 		return null;
 	}
 
-	function noteReach(name:String):Void
-		live(name, null);
+	/**
+	 * Marks what the unit being followed reaches, and keeps with the unit what of it concerns the owners' members
+	 * (`ProgramUnitsMark.unitNotes`), which the next build's typer starts from (`SpecializationMembers`).
+	 */
+	function noteReach(name:String):Void {
+		if (!SpecializationMembers.isDemandNote(name))
+			live(name, null);
+		if (!notesMembers || !build.memberDemands.declarations.concerns(name)
+			|| readsForCallers && name == SpecializationMembers.REFLECTION)
+			return;
+		var notes = noting;
+		if (notes == null)
+			noting = notes = [];
+		notes.set(name, true);
+	}
+
+	static function sameNotes(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	/** Begins following a unit, function `fn` when it is one, for what it reaches of members (`noteReach`). */
+	function beginNotes(fn:Null<TypedFunction>):Void {
+		noting = null;
+		notesMembers = fn == null || !SpecializationMembers.generalBody(fn, build.memberDemands.declarations);
+		readsForCallers = fn != null && SpecializationMembers.readsForCallers(fn.name);
+	}
+
+	/** Keeps what unit `name` reached of members with it, when that changed. */
+	function endNotes(name:String):Void {
+		var notes = noting;
+		noting = null;
+		var now = notes == null ? null : [for (note in notes.keys()) note];
+		if (now != null)
+			now.sort(Reflect.compare);
+		// A member that waits is kept even when it reaches nothing of others, for `lost` to find when its specialization drops it.
+		else if (build.memberDemands.waits(name))
+			now = [];
+		var before = unitNotes.get(name);
+		if (now == null ? before == null : before != null && sameNotes(before, now))
+			return;
+		if (!unitNotesOwned) {
+			unitNotes = unitNotes.copy();
+			unitNotesOwned = true;
+		}
+		if (now == null)
+			unitNotes.remove(name);
+		else
+			unitNotes.set(name, now);
+		unitNotesChanged = true;
+	}
 
 	/**
 	 * Marks a created class and its base chain: its constructor, all declared methods, and its instance field initializers.
@@ -604,8 +689,10 @@ class ProgramUnits {
 						var initializer = field.initializer;
 						if (initializer != null
 							&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
+							beginNotes(null);
 							compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfInitializer(initializer,
 								noteReach, create);
+							endNotes(name);
 							break;
 						}
 					}
@@ -647,10 +734,12 @@ class ProgramUnits {
 							live(compiler.semantic.InitializerUnit.of(ownerClass, field.name), null);
 			}
 			var released = fn.releasedReaches;
+			beginNotes(fn);
 			if (released != null)
 				released.follow(noteReach, create);
 			else
 				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, noteReach, create);
+			endNotes(name);
 		}
 
 	/** The module holding function `name`: its record's, its owner's, or the one it was reached in. */

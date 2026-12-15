@@ -113,6 +113,27 @@ typedef KeptDeclarations = {
 	final ?registrationSummary:TypedProgramAssembler.KeptRegistrationSummary;
 
 	final ?keepRegistrationSummary:TypedProgramAssembler.KeptRegistrationSummary->Void;
+
+	/**
+	 * What each unit of the last build's program reached of owner specializations' members (`SpecializationMembers`,
+	 * `ProgramUnitsMark.unitNotes`), which this build takes for the units it keeps without typing them again.
+	 */
+	final ?memberDemands:Null<Map<String, Array<String>>>;
+}
+
+/** An owner specialization whose members are typed as code reaches them (`SpecializationMembers`). */
+typedef DemandOwner = {
+	final declaration:AstClass;
+	final request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
+
+	/** The members it has, by name. */
+	final members:Map<String, Bool>;
+
+	/** Where `typedClasses` has it. */
+	final index:Int;
+
+	/** Where the build's owner specializations (`ownerSpecializations`) have it, or -1. */
+	var record:Int;
 }
 
 /** Coordinates the program-level typing phases and their lifecycle transitions. */
@@ -126,6 +147,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** Type bodies and field initializers last declared first; see `CompileOptions.reverseTypingOrder`. */
 	final reverseTypingOrder:Bool;
 
+	/** Whether every member of an owner specialization is typed (`TypingRequest.everyMember`). */
+	final everyMember:Bool;
+
 	/** The bodies the program being typed types again (null: all), which `typeInferredFunction` keeps for their slots. */
 	var selectedBodies:Null<Map<String, Bool>> = null;
 
@@ -137,6 +161,27 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * `typeReachedBodies` does not walk them.
 	 */
 	final keptSpecializationMethods:Map<String, Bool> = [];
+
+	/**
+	 * What the program reaches of owner specializations' members (`SpecializationMembers`): the notes of the code this build typed,
+	 * and those of the units the last build's program kept (`KeptDeclarations.memberDemands`).
+	 */
+	final memberNotes:Map<String, Bool> = [];
+
+	/** The owner specializations of this build whose members are on demand, by name. */
+	final demandOwners:Map<String, DemandOwner> = [];
+
+	/** How many of the build's functions, and which generated ones, were read for `memberNotes`. */
+	var memberWalked = 0;
+
+	final memberWalkedGenerated:Map<String, Bool> = [];
+	var memberClassesWalked = 0;
+
+	/** Whether `memberNotes` started from the last build's program (`seedMemberNotes`), so kept code is not read again. */
+	var memberNotesSeeded = false;
+
+	/** The classes whose specializations keep only the members their program reaches. */
+	var demandDeclarations = SpecializationMembers.DemandDeclarations.NONE;
 
 	/** What the last build kept for this one (`RetainedFromPrevious`); null in a build that keeps nothing. */
 	var retained:Null<RetainedFromPrevious> = null;
@@ -160,8 +205,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	var declarationsKept = false;
 
 	public function new(bodyTyper:BodyTyper, reverseTypingOrder:Bool = false,
-			?nullSafety:Array<compiler.NullSafetyRule>, lambdaTrailingValues:Bool = false) {
+			?nullSafety:Array<compiler.NullSafetyRule>, lambdaTrailingValues:Bool = false, everyMember:Bool = false) {
 		this.bodyTyper = bodyTyper;
+		this.everyMember = everyMember;
 		bodyTyper.session.recordsLambdaTrailingValues = lambdaTrailingValues;
 		if (nullSafety != null)
 			bodyTyper.session.nullSafety.rules = nullSafety;
@@ -251,6 +297,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		keptFunction = kept == null ? null : kept.keptFunction;
 		var declaresFunction = kept == null ? null : kept.declares;
 		keptSpecializationMethods.clear();
+		memberNotes.clear();
+		demandOwners.clear();
+		memberWalked = 0;
+		memberWalkedGenerated.clear();
+		memberClassesWalked = 0;
+		demandDeclarations = everyMember
+			? SpecializationMembers.DemandDeclarations.NONE
+			: new SpecializationMembers.DemandDeclarations(semantic.program.classes);
 		this.retained = retained;
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = keptTyped != null;
@@ -532,6 +586,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		for (declaration in deferredBaseOwners)
 			requestBaseOwner(declaration, session.representation.erasedNominalSubstitutions(declaration.name));
+		var lastUnitNotes = kept == null ? null : kept.memberDemands;
+		memberNotesSeeded = lastUnitNotes != null;
+		if (lastUnitNotes != null)
+			seedMemberNotes(lastUnitNotes, selected, carriedSpecializations);
 		if (keptTyped != null && !partialKept)
 			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
 		if (keptTyped == null || partialKept)
@@ -779,9 +837,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					? semantic.currentClass(session.classDecls.get(request.origin)) : null;
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
-				var ownerDecl = declaration;
+				final ownerDecl:AstClass = declaration;
 				var kept = ProgramTyperReuse.keptSpecialization(retained, request),
-					keptOutput = kept == null ? null : kept.output,
+					onDemand = demandsMembers(ownerDecl);
+				// A specialization kept with a member the program no longer asks for is completed again, without it.
+				if (kept != null && onDemand) {
+					readMemberNotes(typedClasses, typedFunctions, [], [], memberNotesSeeded);
+					if (!hasOnlyWanted(ownerDecl, request.name, kept.typed))
+						kept = null;
+				}
+				var keptOutput = kept == null ? null : kept.output,
 					keepsSpecialization = false,
 					specialization:RetainedFromPrevious.OwnerSpecialization;
 				var aliases = previousAliases;
@@ -792,23 +857,44 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					for (method in kept.typed.methods)
 						keptSpecializationMethods.set(method.name, true);
 				} else {
+					// A kept owner restored without its substitutions is typed again when it no longer keeps (`withSubstitutions`).
+					request = session.representation.withSubstitutions(request);
 					var previousSpec = previousSpecialization == null ? null : previousSpecialization(request.name);
 					specialization = session.typeOwnerSpecializationParts(request.name, ownerDecl,
-						() -> completeOwner(ownerDecl, request, previousSpec, aliases));
+						() -> completeOwner(ownerDecl, request, previousSpec, aliases),
+						onDemand ? member -> SpecializationMembers.waits(ownerDecl,
+						member.substr(request.name.length + 1)) : null);
 				}
 				var specialized = specialization.typed;
 				typedClasses.push(specialized);
 				for (method in specialized.methods)
 					typedFunctions.push(method);
+				var demandOwner:Null<DemandOwner> = null;
+				if (onDemand) {
+					var members:Map<String, Bool> = [];
+					for (method in specialized.methods)
+						members.set(method.name.substr(request.name.length + 1), true);
+					demandOwner = {
+						declaration: ownerDecl,
+						request: request,
+						members: members,
+						index: typedClasses.length - 1,
+						record: -1
+					};
+					demandOwners.set(request.name, demandOwner);
+				}
 				// A kept specialization is registered as the build that typed it registered it, and is kept as it is.
 				var registration = assembler.registerSpecialization(specialized, specialization.registration);
-				if (specialization.output != null)
+				if (specialization.output != null) {
 					ownerSpecializations.push(keepsSpecialization ? specialization : {
 						typed: specialized,
 						output: specialization.output,
 						methodOutputs: specialization.methodOutputs,
 						registration: registration
 					});
+					if (demandOwner != null)
+						demandOwner.record = ownerSpecializations.length - 1;
+				}
 			}
 		drainRuntimeTypes();
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
@@ -987,6 +1073,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			reflectNewClasses();
 			typeReachedBodies(reached, program, typedClasses, typedFunctions, generatedNow(), enumAdapters);
 			drainRuntimeTypes();
+			while (typeDemandedMembers(typedClasses, typedFunctions, generatedNow(), enumAdapters,
+				ownerSpecializations))
+				drainRuntimeTypes();
 			var before = requestCount();
 			for (method in FlagsGenerator.generate(session, bodyTyper, flagMethods))
 				assembler.registerFunction(method);
@@ -1035,7 +1124,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			reflectNewClasses();
 			if (before == requestCount()
 				&& (selectedBodies == null || !typesBodies
-				|| !reached.pending(typedFunctions, generatedNow(), enumAdapters)))
+				|| !reached.pending(typedFunctions, generatedNow(), enumAdapters))
+				&& !membersPending(typedClasses, typedFunctions, generatedNow(), enumAdapters))
 				break;
 		}
 		function appendSorted(generated:Map<String, TypedFunction>):Void {
@@ -1129,6 +1219,226 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				finalizationMs: finalizationDoneAt - assemblyDoneAt
 			}
 		};
+	}
+
+	/** Whether the specializations of `declaration` type and keep only the members their program reaches. */
+	inline function demandsMembers(declaration:AstClass):Bool
+		return demandDeclarations.has(declaration.name);
+
+	/** Whether the program reaches member `method` of `owner`, a specialization of `declaration` (`SpecializationMembers.wanted`). */
+	inline function memberWanted(declaration:AstClass, method:AstFunction, owner:String):Bool
+		return SpecializationMembers.wanted(declaration, method, owner, note -> memberNotes.exists(note));
+
+	/**
+	 * Whether every member `typed`, specialization `owner` of `declaration`, has is one the program asks for: by what the code
+	 * read so far asks for, or by what the members it asks for ask for in turn.
+	 */
+	function hasOnlyWanted(declaration:AstClass, owner:String, typed:TypedClass):Bool {
+		var declared = [for (method in declaration.methods) if (!method.isStatic) method.name => method],
+			asked:Map<String, Bool> = [],
+			has = (note:String) -> memberNotes.exists(note) || asked.exists(note),
+			wanted:Map<String, Bool> = [],
+			found = true;
+		while (found) {
+			found = false;
+			for (fn in typed.methods) {
+				if (wanted.exists(fn.name))
+					continue;
+				var method = declared.get(fn.name.substr(owner.length + 1));
+				if (method == null || SpecializationMembers.wanted(declaration, method, owner, has)) {
+					wanted.set(fn.name, true);
+					SpecializationMembers.notesOfFunction(fn, demandDeclarations, note -> asked.set(note, true));
+					found = true;
+				}
+			}
+		}
+		for (fn in typed.methods)
+			if (!wanted.exists(fn.name))
+				return false;
+		return true;
+	}
+
+	/**
+	 * Starts `memberNotes` from what the units of the last build's program reached (`KeptDeclarations.memberDemands`), but for the
+	 * units this build types again, whose notes it reads as it types them, and the members of owner specializations, whose notes
+	 * it reads as it keeps them (`readMemberNotes`), unless they are carried as they are.
+	 */
+	function seedMemberNotes(units:Map<String, Array<String>>, selected:Null<Map<String, Bool>>,
+			carried:Null<Map<String, TypedClass>>):Void {
+		var invalidated:Map<String, Bool> = invalidatedUnits ?? [], typedAgain:Map<String, Bool> = selected ?? [];
+		for (unit => notes in units) {
+			if (typedAgain.exists(unit) || invalidated.exists(unit)
+				|| compiler.semantic.LambdaName.is(unit)
+				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
+				continue;
+			var split = unit.lastIndexOf(">.");
+			if (split >= 0 && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit)
+				&& (carried == null || !carried.exists(unit.substr(0, split + 1))))
+				continue;
+			for (note in notes)
+				memberNotes.set(note, true);
+		}
+	}
+
+	/**
+	 * Reads what the code this build typed since the last read reaches of owner specializations' members into `memberNotes`: its
+	 * functions, the generated ones, the adapters' methods and the classes' static initializers. Code an earlier build typed as
+	 * it is gave its notes to `memberNotes` when `skipsKept` (`seedMemberNotes`), and is not read again, but for the members of
+	 * owner specializations, which are read as they are kept; without those notes, all of it is read.
+	 */
+	function readMemberNotes(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
+			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>, skipsKept:Bool):Void {
+		var keptFn = keptFunction, declarations = demandDeclarations;
+		function note(name:String):Void
+			memberNotes.set(name, true);
+		while (memberWalked < typedFunctions.length) {
+			var fn = typedFunctions[memberWalked++];
+			if (!skipsKept || fn.physicalOwner != null
+				|| !(keptSpecializationMethods.exists(fn.name) || keptFn != null && keptFn(fn.name) == fn))
+				SpecializationMembers.notesOfFunction(fn, declarations, note);
+		}
+		for (made in generated)
+			for (name => fn in made)
+				if (!memberWalkedGenerated.exists(name)) {
+					memberWalkedGenerated.set(name, true);
+					if (!skipsKept || !(declarationsKept && keptFn != null && keptFn(fn.name) != null))
+						SpecializationMembers.notesOfFunction(fn, declarations, note);
+				}
+		for (name => adapter in adapters)
+			if (!memberWalkedGenerated.exists(name)) {
+				memberWalkedGenerated.set(name, true);
+				for (method in adapter.methods)
+					SpecializationMembers.notesOfFunction(method, declarations, note);
+			}
+		var previous = previousClasses;
+		while (memberClassesWalked < typedClasses.length) {
+			var typed = typedClasses[memberClassesWalked++];
+			if (skipsKept && previous != null && previous.get(typed.name) == typed)
+				continue;
+			for (field in typed.fields) {
+				var initializer = field.initializer;
+				if (field.isStatic && initializer != null)
+					SpecializationMembers.notesOfInitializer(initializer, declarations, note);
+			}
+		}
+	}
+
+	/** Whether code this build typed has not been read for `memberNotes` yet (`readMemberNotes`). */
+	function membersPending(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
+			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>):Bool {
+		if (Maps.isEmpty(demandOwners))
+			return false;
+		if (memberWalked < typedFunctions.length || memberClassesWalked < typedClasses.length)
+			return true;
+		for (made in generated)
+			for (name in made.keys())
+				if (!memberWalkedGenerated.exists(name))
+					return true;
+		for (name in adapters.keys())
+			if (!memberWalkedGenerated.exists(name))
+				return true;
+		return false;
+	}
+
+	/**
+	 * Types the members of this build's owner specializations that the code typed so far reaches and that they do not have yet
+	 * (`SpecializationMembers`), and gives each specialization its members in declaration order; true when it typed one.
+	 */
+	function typeDemandedMembers(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
+			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>,
+			ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization>):Bool {
+		if (Maps.isEmpty(demandOwners))
+			return false;
+		readMemberNotes(typedClasses, typedFunctions, generated, adapters, keptFunction != null && memberNotesSeeded);
+		var typedAny = false,
+			names = [for (name in demandOwners.keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var owner = demandOwners.get(name);
+			if (owner == null)
+				continue;
+			var declaration = owner.declaration,
+				made:Map<String, TypedFunction> = [],
+				outputs:Array<{name:String, output:TypingOutput}> = [],
+				cacheable = true;
+			for (method in declaration.methods) {
+				if (method.isStatic || owner.members.exists(method.name) || method.isExtern == true
+					|| BodyTyper.isGeneric(method) || !memberWanted(declaration, method, name))
+					continue;
+				var typed = typeOwnerMember(owner, method);
+				made.set(method.name, typed.fn);
+				owner.members.set(method.name, true);
+				var output = typed.output;
+				if (output != null)
+					outputs.push({name: typed.fn.name, output: output});
+				if (!typed.cacheable)
+					cacheable = false;
+			}
+			if (Maps.isEmpty(made))
+				continue;
+			typedAny = true;
+			var current = typedClasses[owner.index],
+				methods:Array<TypedFunction> = [],
+				existing = [for (fn in current.methods) fn.name => fn],
+				placed:Map<String, Bool> = [];
+			for (method in declaration.methods) {
+				var fn = made.get(method.name) ?? existing.get(name + "." + method.name);
+				if (fn != null && !placed.exists(fn.name)) {
+					placed.set(fn.name, true);
+					methods.push(fn);
+				}
+			}
+			for (fn in current.methods)
+				if (!placed.exists(fn.name))
+					methods.push(fn);
+			var replaced = SpecializationMembers.withMethods(current, methods);
+			typedClasses[owner.index] = replaced;
+			for (fn in made) {
+				typedFunctions.push(fn);
+				assembler.registerFunction(fn);
+			}
+			if (owner.record >= 0) {
+				var record = ownerSpecializations[owner.record], recordOutputs = record.methodOutputs;
+				// One whose members' typing cannot be kept is completed again by the next build (`completeOwner`).
+				ownerSpecializations[owner.record] = {
+					typed: replaced,
+					output: cacheable ? record.output : null,
+					methodOutputs: cacheable && recordOutputs != null ? recordOutputs.concat(outputs) : null
+				};
+			}
+		}
+		return typedAny;
+	}
+
+	/** Types member `method` of owner specialization `owner` in a unit of its own, as `completeOwner` types each member. */
+	function typeOwnerMember(owner:DemandOwner, method:AstFunction):{
+		fn:TypedFunction,
+		output:Null<TypingOutput>,
+		cacheable:Bool
+	} {
+		var declaration = owner.declaration,
+			request = session.representation.withSubstitutions(owner.request),
+			methodName = request.name + "." + method.name,
+			keyPaths = session.keyPathDefinitionCount(),
+			unit = session.beginUnit(),
+			typed:TypedFunction;
+		try {
+			typed = declaration.typeParameters.length > 0
+				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0
+				? elaboratedMethod(declaration.name, method, request.substitutions, request)
+				: bodyTyper.typeFunction(method, declaration.name, method.isStatic, request.substitutions, methodName,
+				null,
+				request.name, request.typeArguments);
+		} catch (error:haxe.Exception) {
+			session.endUnit(unit);
+			throw error;
+		}
+		session.endUnit(unit);
+		var cacheable = session.keyPathDefinitionCount() == keyPaths;
+		if (unit.isEmpty())
+			return {fn: typed, output: null, cacheable: cacheable};
+		session.mergeUnits([unit]);
+		return {fn: typed, output: cacheable ? unit : null, cacheable: cacheable};
 	}
 
 	/**
@@ -1398,7 +1708,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			methodOutputs:Array<{name:String, output:TypingOutput}> = [],
 			allMethodsCacheable = true,
 			hasConstructor = false,
-			substitutions = request.substitutions;
+			substitutions = request.substitutions,
+			onDemand = demandsMembers(declaration);
 		for (method in declaration.methods) {
 			if (method.isStatic)
 				continue;
@@ -1408,6 +1719,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				continue;
 			if (method.name == "new")
 				hasConstructor = true;
+			if (onDemand && !memberWanted(declaration, method, request.name))
+				continue;
 			var methodName = request.name + "." + method.name,
 				prevMethod = prevMethods == null ? null : prevMethods.get(methodName),
 				prevOut = prevOutputs == null ? null : prevOutputs.get(methodName);
@@ -3810,8 +4123,37 @@ class ReachedBodies {
 		var walkStatements:Array<TypedStatement>->Void = _ -> {};
 		function expression(value:TypedExpression):Void {
 			switch value.expression {
-				case TCall(name, _), TFunctionRef(name), TMethodCall(_, name, _):
+				case TCall(name, arguments):
 					note(name);
+					if (SpecializationMembers.readsByNameCall(name)) {
+						var demand = SpecializationMembers.callNote(name,
+							arguments.length < 2 ? null : switch arguments[1].expression {
+								case TStringLiteral(value): value;
+								default: null;
+							});
+						if (demand != null)
+							note(demand);
+					}
+				case TFunctionRef(name):
+					note(name);
+					// A reference to a read by name is called with any name.
+					if (SpecializationMembers.readsByNameCall(name))
+						note(SpecializationMembers.REFLECTION);
+				case TMethodCall(_, name, _):
+					note(name);
+				case TCollectionCall(receiver, operation, _):
+					var demand = SpecializationMembers.mapOperationNote(receiver.type, operation);
+					if (demand != null)
+						note(demand);
+				case TField(object, name), TPostfixField(object, name, _):
+					var demand = SpecializationMembers.fieldNote(object.type, name);
+					if (demand != null)
+						note(demand);
+				case TCast(converted), TAbiCast(converted):
+					SpecializationMembers.castNotes(converted.type, value.type, note);
+				case TToInterface(converted, _):
+					if (SpecializationMembers.readsByName(converted.type))
+						note(SpecializationMembers.REFLECTION);
 				case TSuperCall(owner, _):
 					note(owner + ".new");
 				case TNew(typeName, _, _):

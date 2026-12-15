@@ -685,6 +685,33 @@ class TypeRepresentation {
 	}
 
 	/**
+	 * `owner` with the substitutions and policies its members are typed with. A kept owner is restored without them
+	 * (`restoreKeptGenericOwner`); they are decided again from its arguments, its parameters' representations, which name the
+	 * same owner.
+	 */
+	public function withSubstitutions(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
+		var declaration = session.classDecls.get(owner.origin);
+		if (owner.policies.length > 0 || declaration == null
+			|| declaration.typeParameters.length != owner.typeArguments.length)
+			return owner;
+		var substitutions:Map<String, CompilerType> = [], policies:Array<String> = [];
+		for (index in 0...owner.typeArguments.length) {
+			var parameter = declaration.typeParameters[index],
+				decision = GenericSpecializationPolicy.decideOwner(declaration, parameter, owner.typeArguments[index],
+					type -> ownerNeedsLayout(declaration, parameter, type));
+			substitutions.set(parameter, decision.representation);
+			policies.push(decision.policy);
+		}
+		return {
+			origin: owner.origin,
+			name: owner.name,
+			typeArguments: owner.typeArguments,
+			substitutions: substitutions,
+			policies: policies
+		};
+	}
+
+	/**
 	 * Whether `type`, the argument of `owner`'s `parameter`, needs its exact layout in the owner's specialization: a value, a
 	 * generic enum or a structure the owner holds the parameter in, an `Equatable` interface, whose `==` is its values' own, or a
 	 * parameter a `@:generic` owner keeps exact for every argument (`keepsParameterExact`) (`GenericSpecializationPolicy.decideOwner`).

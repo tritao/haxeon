@@ -577,9 +577,15 @@ typer's drain order) and 5 (live pruning).
   typed functions 376 -> 490), as builtin methods are typed by name, not on
   demand. That is +2.5 MB in `typer-generated`, +3.1 MB in `ir-assembly`,
   +1.5 MB in `typing-publication`, +0.9 MB in sections; the UTF-8 strings
-  (f87a69905, -5.1 MB) hid most of it until the baseline was refreshed. Cut
-  it with method-level reachability for generic specializations, then raise
-  or refresh the baseline.
+  (f87a69905, -5.1 MB) hid most of it until the baseline was refreshed.
+  Specializations of generic classes without a base, interface or subclass
+  now type only the members their program reaches (`SpecializationMembers`,
+  `DEMAND_TYPING.md`): the small project's one-shot build allocates 2.2 MB
+  less (127.3 -> 125.2 MB through the driver) and writes 2 KB less bytecode;
+  a three-map probe types 252 functions instead of 276. Left: re-measure with
+  perf-guard and refresh the baseline. Live builds still type every member
+  (their layouts come from declarations), and a program reading fields by a
+  computed name keeps every member (the compiler itself).
 
 Historical reference — the 2026-11-18 single-thread self-compile profile
 (29 s; now ~9.0 s on multi-core after parallel typing/IR/HL lowering and

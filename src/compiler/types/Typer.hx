@@ -67,6 +67,12 @@ typedef TypingRequest = {
 	/** `CompileOptions.lambdaTrailingValues`. */
 	final ?lambdaTrailingValues:Bool;
 
+	/**
+	 * Whether every member of an owner specialization is typed, as a live layout keeps every declared method
+	 * (docs/design/LIVE_PRUNING.md), and not only those the program reaches (`SpecializationMembers`).
+	 */
+	final ?everyMember:Bool;
+
 	/** The interface defaults to check in the interface's own terms (`ProgramTyper.checkDefaults`). */
 	final ?defaults:Array<SelectedDefault>;
 
@@ -99,7 +105,8 @@ class Typer {
 	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram
 		return new ProgramTyper(new BodyTyper(request.externals, request.specializations, request.nativeAbiTarget),
 			request.reverseTypingOrder == true, request.nullSafety,
-			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
+			request.lambdaTrailingValues == true, request.everyMember == true).typeProgramMeasured(semantic,
+			request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
 			request.unkeptSources, request.nativeOrder, request.lazySlots, request.previousSpecialization,

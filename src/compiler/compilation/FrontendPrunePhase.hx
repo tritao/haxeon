@@ -65,6 +65,7 @@ class FrontendPrunePhase {
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
 		// Which shared helpers, specializations, and library bodies stay: those of the program's units.
 		var reached = programUnits(build);
+		dropUnaskedMembers(build, reached);
 		var count = ++context.state.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
 		var changed = modulesChangedForPrune(build),
@@ -89,7 +90,11 @@ class FrontendPrunePhase {
 
 	/** The program's units, which the prune keeps (`ProgramUnits`). */
 	public static function programUnits(build:FrontendBuild):ProgramUnits.ProgramUnitsMark {
-		var reads = build.reads;
+		var reads = build.reads,
+			demands = new compiler.types.typing.SpecializationMembers
+				.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
+				build.typed().classes, build.currentSpecializedOwners, build.context.livePatching);
+		build.memberDemands = demands;
 		return ProgramUnits.of({
 			session: build.context.state,
 			sessionScope: build.context.session,
@@ -103,6 +108,7 @@ class FrontendPrunePhase {
 			checkedReach: build.semanticAssembly.checkedReach,
 			classes: build.semanticAssembly.canonicalProgram.classes,
 			typedClasses: build.typed().classes,
+			memberDemands: demands,
 			checkReuse: build.context.options.checkReuse
 		});
 	}
@@ -171,7 +177,7 @@ class FrontendPrunePhase {
 					return false;
 				var physicalOwner = fn.physicalOwner;
 				if (physicalOwner != null) {
-					if (!currentSpecializedOwners.exists(physicalOwner))
+					if (!currentSpecializedOwners.exists(physicalOwner) || !stays(build, name))
 						return false;
 				} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
 					&& !reached.has(name))
@@ -186,6 +192,40 @@ class FrontendPrunePhase {
 		record.prunedIn = count;
 		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, record);
 		return true;
+	}
+
+	/**
+	 * Takes the members the program's units do not ask for out of their specializations (`MemberDemands.dropUnasked`): those the
+	 * typer kept for code this prune leaves out. The typed program, its objects and the specialization the session keeps for the
+	 * next build (`SessionScope.ownerSpecializations`) lose them, and the prune their functions.
+	 */
+	static function dropUnaskedMembers(build:FrontendBuild, reached:ProgramUnits.ProgramUnitsMark):Void {
+		var demands = build.memberDemands;
+		if (demands == null)
+			return;
+		var classes = build.typed().classes, scope = build.context.session;
+		for (change in demands.dropUnasked(reached.unitNotes)) {
+			var before = classes[change.index], trimmed = change.typed;
+			classes[change.index] = trimmed;
+			FrontendIrAssemblyPhase.replaceClassObject(build, trimmed);
+			if (scope == null)
+				continue;
+			var kept = scope.ownerSpecializations.kept(compiler.ir.IrSymbol.of(before.name).id);
+			if (kept == null || kept.typed != before)
+				continue;
+			var names:Map<String, Bool> = [for (fn in trimmed.methods) fn.name => true], outputs = kept.methodOutputs;
+			scope.ownerSpecializations.put(build.context.state.queries, compiler.ir.IrSymbol.of(before.name).id, {
+				typed: trimmed,
+				output: kept.output,
+				methodOutputs: outputs == null ? null : [for (entry in outputs) if (names.exists(entry.name)) entry]
+			});
+		}
+	}
+
+	/** Whether `name`, a member of an owner specialization, is one its specialization has (`MemberDemands.stays`). */
+	static function stays(build:FrontendBuild, name:String):Bool {
+		var demands = build.memberDemands;
+		return demands == null || demands.stays(name);
 	}
 
 	/** The functions the build made from other declarations (`SemanticAssemblyResult.derived`), by the module that owns each. */
@@ -478,7 +518,7 @@ class FrontendPrunePhase {
 				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
 				&& (!state.packageCode || specialization || readSpecializations.has(cached)
-					|| originReached(state, origin, readSpecializations))
+				|| originReached(state, origin, readSpecializations))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
@@ -564,9 +604,14 @@ class FrontendPrunePhase {
 		}
 		for (cached in retired.keys())
 			valid.remove(cached);
+		// A member its specialization does not have, which code no longer reaches, goes whichever rule above kept it.
+		var demands = build.memberDemands,
+			gone = demands == null ? [] : [for (cached in valid.keys()) if (!demands.stays(cached)) cached];
+		for (cached in gone)
+			valid.remove(cached);
 		return {
 			removed: [for (cached => unit in state.units.all) if (unit.typed != null && !valid.exists(cached)) cached],
-			kept: kept
+			kept: gone.length == 0 ? kept : [for (cached in kept) if (valid.exists(cached)) cached]
 		};
 	}
 

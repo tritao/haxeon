@@ -219,6 +219,9 @@ class FrontendBuild {
 
 	public var currentSpecializedOwners:Map<String, Bool> = [];
 
+	/** The members of `currentSpecializedOwners` that wait for code to reach them, as the prune found them (`ProgramUnits`). */
+	public var memberDemands:Null<compiler.types.typing.SpecializationMembers.MemberDemands> = null;
+
 	/**
 	 * The objects of the classes and structures of the typed program (`publishObjects`), and of the structures only kept units met
 	 * (`publishKeptStructures`).
@@ -739,6 +742,7 @@ class FrontendCompilation {
 			build.inferredSignatures = [];
 			build.reindexedModules = [];
 			build.currentSpecializedOwners = [];
+			build.memberDemands = null;
 			build.touchedModules = [];
 			build.keyPathUses = [];
 			build.openedStructures = [];
