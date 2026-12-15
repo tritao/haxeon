@@ -7,11 +7,14 @@ import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperNames;
@@ -65,8 +68,7 @@ class ValueEqualityGenerator {
 		return session.representedName(type,
 			known -> session.helperNames.named(PREFIX, request(session, known, span)));
 
-	public static function generate(session:TypingSession,
-			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):Array<TypedFunction> {
+	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
 		// Discover the full helper graph from source requests before typing any generated helper, so the nested helpers are
 		// requested even where the helper that compares them is kept as the last build made it.
@@ -98,7 +100,7 @@ class ValueEqualityGenerator {
 				}
 				var context = session.enterHelperBody(name, requested.type, "$value-equality");
 				try {
-					generated.set(name, compareFunction(session, requested, compare));
+					generated.set(name, compareFunction(session, requested, typer));
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
 					session.leaveBody(context);
@@ -169,127 +171,142 @@ class ValueEqualityGenerator {
 			default: false;
 		};
 
-	static function compareValue(session:TypingSession, left:TypedExpression, right:TypedExpression, span:SourceSpan,
-			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):TypedExpression {
-		if (DeclaredConformance.usesEquality(session, left.type)) {
-			request(session, left.type, span);
-			return new TypedExpression(TCall(session.helperNames.named(PREFIX, left.type), [left, right]), TBool, span);
+	static function compareValue(session:TypingSession, typer:BodyTyper, b:TypedBodyBuilder, leftId:TypedExprId,
+			rightId:TypedExprId, leftType:CompilerType, span:SourceSpan):TypedExprId {
+		if (DeclaredConformance.usesEquality(session, leftType)) {
+			request(session, leftType, span);
+			return b.emitCall2(session.helperNames.named(PREFIX, leftType), leftId, rightId, TBool, span);
 		}
-		return compare(left, right, span);
+		return typer.expressionTyper.compareKnownValuesId(leftId, rightId, span);
 	}
 
-	static function compareFunction(session:TypingSession, request:EqualityRequest,
-			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):TypedFunction {
+	static function compareFunction(session:TypingSession, request:EqualityRequest, typer:BodyTyper):TypedFunction {
 		var leftLocal = new TypedLocal("left");
 		var rightLocal = new TypedLocal("right");
 		var type = request.type,
 			span = session.helperSpan(type, request.span),
-			left = new TypedExpression(TLocal(leftLocal), type, span),
-			right = new TypedExpression(TLocal(rightLocal), type, span),
-			statements:Array<TypedStatement> = [];
-		switch type {
-			case TAbstract(_, _, representation):
-				var leftValue = new TypedExpression(TCast(left), representation, span),
-					rightValue = new TypedExpression(TCast(right), representation, span);
-				statements.push(TReturn(compareValue(session, leftValue, rightValue, span, compare), span));
-			case TKeyPath(_, _, _):
-				statements.push(TReturn(compare(new TypedExpression(TField(left, "$key"), TString, span),
-					new TypedExpression(TField(right, "$key"), TString, span), span), span));
-			case TNullable(element) if (DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
-				|| DeclaredConformance.usesEquality(session, element)):
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
-					span),
-					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),
-					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span),
-					leftValue = new TypedExpression(TCast(left), element, span),
-					rightValue = new TypedExpression(TCast(right), element, span);
-				statements.push(TIf(leftAbsent, [TReturn(rightAbsent, span)], [], span));
-				statements.push(TIf(rightAbsent, [TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)],
-					[], span));
-				statements.push(TReturn(compareValue(session, leftValue, rightValue, span, compare), span));
-			case TArray(element) if (DeclaredConformance.supportsEquality(session, element)):
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
-					span),
-					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),
-					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span),
-					leftLength = new TypedExpression(TArrayLength(left), TInt, span),
-					rightLength = new TypedExpression(TArrayLength(right), TInt, span),
-					indexLocal = new TypedLocal("$array-equality-index"),
-					index = new TypedExpression(TLocal(indexLocal), TInt, span),
-					leftElement = new TypedExpression(TIndex(left, index), element, span),
-					rightElement = new TypedExpression(TIndex(right, index), element, span),
-					comparison = compareValue(session, leftElement, rightElement, span, compare);
-				statements.push(TIf(leftAbsent, [TReturn(rightAbsent, span)], [], span));
-				statements.push(TIf(rightAbsent, [TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)],
-					[], span));
-				statements.push(TIf(new TypedExpression(TNot(new TypedExpression(TEqual(leftLength, rightLength), TBool,
-					span)), TBool, span),
-					[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
-				statements.push(TVar(indexLocal,
-					new TypedExpression(TIntLiteral(0), TInt, span), span));
-				statements.push(TWhile(new TypedExpression(TLess(index, leftLength), TBool, span), [
-					TIf(new TypedExpression(TNot(comparison), TBool, span),
-						[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span),
-					TAssign(indexLocal, new TypedExpression(TAdd(index,
-						new TypedExpression(TIntLiteral(1), TInt, span)), TInt, span), span)
-				], span));
-				statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
-			case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
-					span),
-					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),
-					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span);
-				statements.push(TIf(leftAbsent, [TReturn(rightAbsent, span)], [], span));
-				statements.push(TIf(rightAbsent, [TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)],
-					[], span));
-				for (field in fields) {
-					var leftField = new TypedExpression(TField(left, field.name), field.type, span),
-						rightField = new TypedExpression(TField(right, field.name), field.type, span),
-						comparison = compareValue(session, leftField, rightField, span, compare);
-					statements.push(TIf(new TypedExpression(TNot(comparison), TBool, span),
-						[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
-				}
-				statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
-			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
-				// Values of one dynamic type compare with that type's equality, through the boxed values' dispatch;
-				// values of two types, or a null and a value, are unequal.
-				statements.push(TReturn(new TypedExpression(TCall("__dynamic_equal", [
-					new TypedExpression(TCast(left), TDynamic, span),
-					new TypedExpression(TCast(right), TDynamic, span)
-				]), TBool, span), span));
-			case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)
-				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
-				var declaration = session.classDecls.getById(name.symbol);
-				if (declaration == null)
-					throw new InternalError('Missing value type declaration "$name"');
-				var custom = DiffIntrinsics.conformanceMethod(session, type, "equals");
-				if (custom != null) {
-					// Dynamic dispatch can borrow an existing box. A handwritten struct
-					// method may mutate either value argument, so own both copies here.
-					// Read-only calls elide them; scalar replacement keeps mutable copies inline.
-					var receiver = ValueCopy.bind(session, new TypedExpression(TCast(left), custom.type, span),
-						custom.type),
-						argument = ValueCopy.bind(session, new TypedExpression(TCast(right), custom.type, span),
-							custom.type);
-					statements.push(TReturn(new TypedExpression(TMethodCall(receiver,
-						custom.declaration.name + ".equals", [argument]), TBool, span), span));
-				} else {
-					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
-						var field = entry.field,
-							fieldType = entry.type,
-							physical = session.representation.resolveField(type, field.name, field.span).physical,
-							leftField = session.representation
-								.boundaryCast(new TypedExpression(TField(left, field.name), physical, span), fieldType),
-							rightField = session.representation.boundaryCast(new TypedExpression(TField(right,
-								field.name), physical, span), fieldType),
-							comparison = compareValue(session, leftField, rightField, span, compare);
-						statements.push(TIf(new TypedExpression(TNot(comparison), TBool, span),
-							[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
+			b = typer.pushBuilder(),
+			compactBody:Null<TypedBody> = null;
+		try {
+			var leftId = b.emitLocal(leftLocal, type, span),
+				rightId = b.emitLocal(rightLocal, type, span),
+				rootMark = b.markStmts();
+			switch type {
+				case TAbstract(_, _, representation):
+					var leftValue = b.emitCastId(leftId, representation, span),
+						rightValue = b.emitCastId(rightId, representation, span);
+					b.pushStmt(b.emitReturnId(compareValue(session, typer, b, leftValue, rightValue, representation,
+						span), span));
+				case TKeyPath(_, _, _):
+					b.pushStmt(b.emitReturnId(typer.expressionTyper.compareKnownValuesId(b.emitField(leftId, "$key",
+						TString, span), b.emitField(rightId, "$key", TString, span), span), span));
+				case TNullable(element) if (DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
+					|| DeclaredConformance.usesEquality(session, element)):
+					var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
+						leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
+						rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span),
+						leftValue = b.emitCastId(leftId, element, span),
+						rightValue = b.emitCastId(rightId, element, span);
+					b.pushStmt(b.emitIfSingle(leftAbsent, b.emitReturnId(rightAbsent, span), span));
+					b.pushStmt(b.emitIfSingle(rightAbsent, b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span),
+						span));
+					b.pushStmt(b.emitReturnId(compareValue(session, typer, b, leftValue, rightValue, element, span),
+						span));
+				case TArray(element) if (DeclaredConformance.supportsEquality(session, element)):
+					var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
+						leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
+						rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span),
+						leftLength = b.emitArrayLength(leftId, span),
+						rightLength = b.emitArrayLength(rightId, span),
+						indexLocal = new TypedLocal("$array-equality-index"),
+						index = b.emitLocal(indexLocal, TInt, span),
+						leftElement = b.emitIndexIds(leftId, index, element, span),
+						rightElement = b.emitIndexIds(rightId, index, element, span);
+					b.pushStmt(b.emitIfSingle(leftAbsent, b.emitReturnId(rightAbsent, span), span));
+					b.pushStmt(b.emitIfSingle(rightAbsent, b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span),
+						span));
+					b.pushStmt(b.emitIfSingle(b.emitUnary(KNot,
+						b.emitBinary(KEqual, leftLength, rightLength, TBool, span), TBool, span),
+						b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
+					b.pushStmt(b.emitVarId(indexLocal, b.emitIntLiteral(0, TInt, span), span));
+					var loopMark = b.markStmts();
+					var comparison = compareValue(session, typer, b, leftElement, rightElement, element, span);
+					b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, comparison, TBool, span),
+						b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
+					b.pushStmt(b.emitAssignId(indexLocal,
+						b.emitBinary(KAdd, index, b.emitIntLiteral(1, TInt, span), TInt, span), span));
+					var loopCount = b.stmtStack.length - loopMark,
+						loopStart = b.commitStmts(loopMark);
+					b.pushStmt(b.emitWhileId(b.emitBinary(KLess, index, leftLength, TBool, span), loopStart, loopCount,
+						span));
+					b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
+				case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
+					var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
+						leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
+						rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span);
+					b.pushStmt(b.emitIfSingle(leftAbsent, b.emitReturnId(rightAbsent, span), span));
+					b.pushStmt(b.emitIfSingle(rightAbsent, b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span),
+						span));
+					for (field in fields) {
+						var leftField = b.emitField(leftId, field.name, field.type, span),
+							rightField = b.emitField(rightId, field.name, field.type, span),
+							comparison = compareValue(session, typer, b, leftField, rightField, field.type, span);
+						b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, comparison, TBool, span),
+							b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
 					}
-					statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
-				}
-			default:
-				throw new InternalError('Invalid value equality request for "$type"');
+					b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
+				case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session,
+					type)):
+					// Values of one dynamic type compare with that type's equality, through the boxed values' dispatch;
+					// values of two types, or a null and a value, are unequal.
+					b.pushStmt(b.emitReturnId(b.emitCall2("__dynamic_equal", b.emitCastId(leftId, TDynamic, span),
+						b.emitCastId(rightId, TDynamic, span), TBool, span), span));
+				case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)
+					&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
+					var declaration = session.classDecls.getById(name.symbol);
+					if (declaration == null)
+						throw new InternalError('Missing value type declaration "$name"');
+					var custom = DiffIntrinsics.conformanceMethod(session, type, "equals");
+					if (custom != null) {
+						// Dynamic dispatch can borrow an existing box. A handwritten struct
+						// method may mutate either value argument, so own both copies here.
+						// Read-only calls elide them; scalar replacement keeps mutable copies inline.
+						var receiver = ValueCopy.bindId(session, b, b.emitCastId(leftId, custom.type, span),
+							custom.type),
+							argument = ValueCopy.bindId(session, b, b.emitCastId(rightId, custom.type, span),
+								custom.type);
+						b.pushStmt(b.emitReturnId(b.emitMethodCall1(receiver, custom.declaration.name + ".equals",
+							argument, TBool, span), span));
+					} else {
+						for (entry in DiffIntrinsics.conformanceFields(session, type)) {
+							var field = entry.field,
+								fieldType = entry.type,
+								physical = session.representation.resolveField(type, field.name, field.span).physical,
+								leftField = session.representation.boundaryCastId(b,
+									b.emitField(leftId, field.name, physical, span), fieldType),
+								rightField = session.representation.boundaryCastId(b,
+									b.emitField(rightId, field.name, physical, span), fieldType),
+								comparison = compareValue(session, typer, b, leftField, rightField, fieldType, span);
+							b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, comparison, TBool, span),
+								b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
+						}
+						b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
+					}
+				default:
+					throw new InternalError('Invalid value equality request for "$type"');
+			}
+			var rootCount = b.stmtStack.length - rootMark,
+				rootStart = b.commitStmts(rootMark);
+			compactBody = typer.finishBuilder(rootStart, rootCount);
+		} catch (error:haxe.Exception) {
+			typer.abortBuilder();
+			throw error;
+		}
+		var statements:Array<TypedStatement> = [];
+		if (session.keepsCheckedBodies && compactBody != null) {
+			statements = compactBody.decode();
+			compactBody.release();
+			compactBody = null;
 		}
 		return {
 			name: session.helperNames.named(PREFIX, type),
@@ -309,6 +326,7 @@ class ValueEqualityGenerator {
 			],
 			result: TBool,
 			statements: statements,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

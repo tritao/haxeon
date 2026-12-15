@@ -2205,6 +2205,17 @@ final class TypedBodyBuilder {
 		return finishDirect(rootStart, rootCount);
 	}
 
+	public function finishForSession(rootStart:Int, rootCount:Int,
+			keepsCheckedBodies:Bool):{statements:Array<TypedStatement>, body:Null<TypedBody>} {
+		var built = finishDirect(rootStart, rootCount);
+		if (keepsCheckedBodies) {
+			var decoded = built.decode();
+			built.release();
+			return {statements: decoded, body: null};
+		}
+		return {statements: [], body: built};
+	}
+
 	public function finishDirect(rootStart:Int, rootCount:Int):TypedBody {
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;
@@ -2659,6 +2670,22 @@ final class TypedBodyBuilder {
 		return emitStmt(SIf, span, condId, meta, 0);
 	}
 
+	public function emitIfSingle(condId:TypedExprId, thenStmt:TypedStmtId, span:SourceSpan):TypedStmtId {
+		var start = intPool.length;
+		intPool.push(thenStmt);
+		return emitIfId(condId, start, 1, 0, 0, span);
+	}
+
+	public function commitStmtIds(ids:Array<TypedStmtId>):Int {
+		if (ids.length == 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + ids.length);
+		for (i in 0...ids.length)
+			intPool[start + i] = ids[i];
+		return start;
+	}
+
 	public inline function emitWhileId(condId:TypedExprId, bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId
 		return emitStmt(SWhile, span, condId, bodyStart, bodyCount);
 
@@ -2839,6 +2866,18 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KCall, type, span, internString(name), argsStart, argsCount);
 
+	public function emitCall1(name:String, arg0:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId {
+		var start = intPool.length;
+		intPool.push(arg0);
+		return emitCallIds(name, start, 1, type, span);
+	}
+
+	public function emitCall2(name:String, arg0:TypedExprId, arg1:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var start = pushPool2(arg0, arg1);
+		return emitCallIds(name, start, 2, type, span);
+	}
+
 	public inline function emitCNativeCallIds(name:String, argsStart:Int, argsCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KCNativeCall, type, span, internString(name), argsStart, argsCount);
@@ -2847,6 +2886,19 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId {
 		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
 		return emitExprDirect(KMethodCall, type, span, objId, internString(name), meta);
+	}
+
+	public function emitMethodCall1(objId:TypedExprId, name:String, arg0:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var start = intPool.length;
+		intPool.push(arg0);
+		return emitMethodCallIds(objId, name, start, 1, type, span);
+	}
+
+	public function emitMethodCall2(objId:TypedExprId, name:String, arg0:TypedExprId, arg1:TypedExprId,
+			type:CompilerType, span:SourceSpan):TypedExprId {
+		var start = pushPool2(arg0, arg1);
+		return emitMethodCallIds(objId, name, start, 2, type, span);
 	}
 
 	public inline function emitClosureCallIds(calleeId:TypedExprId, argsStart:Int, argsCount:Int, type:CompilerType,

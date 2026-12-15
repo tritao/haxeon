@@ -16,13 +16,14 @@ import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedEnumCase;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedField;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Provides;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
 import compiler.syntax.Ast.AstType;
@@ -78,14 +79,20 @@ class WireCodecGenerator {
 	/** Whether this generation makes the JSON codecs (`generateJson`) rather than the binary ones (`generate`). */
 	final jsonMode:Bool;
 
+	final keepsCheckedBodies:Bool;
+
+	final b:TypedBodyBuilder = new TypedBodyBuilder();
+
 	/** The locals of the function being made, by text (`localNamed`). */
 	var locals:Map<String, TypedLocal> = [];
 
 	/** Value-decoder types actually called by a root decoder or another reachable value decoder. */
 	final decodeNeeded:Map<String, CompilerType> = [];
 
-	function new(jsonMode:Bool)
+	function new(jsonMode:Bool, keepsCheckedBodies:Bool) {
 		this.jsonMode = jsonMode;
+		this.keepsCheckedBodies = keepsCheckedBodies;
+	}
 
 	inline function writerClassName():String
 		return jsonMode ? StdlibNames.JSON_WIRE_WRITER : StdlibNames.MESSAGE_PACK_WRITER;
@@ -132,15 +139,15 @@ class WireCodecGenerator {
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().wireCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false).generateRequested(session,
-			classes, enums, requested, generated);
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false,
+			session.keepsCheckedBodies).generateRequested(session, classes, enums, requested, generated);
 	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().jsonCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true).generateRequested(session,
-			classes, enums, requested, generated);
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true,
+			session.keepsCheckedBodies).generateRequested(session, classes, enums, requested, generated);
 	}
 
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
@@ -151,7 +158,13 @@ class WireCodecGenerator {
 			if (cache != null && cache.exists(name))
 				return;
 			var fn = session.typeHelper(name, () -> {
-				var built = make(), reads = session.declarations.reads;
+				var built = try {
+					make();
+				} catch (error:haxe.Exception) {
+					b.abort();
+					throw error;
+				};
+				var reads = session.declarations.reads;
 				if (reads != null && built.span.generatedReason == null)
 					reads.read(Snapshot, built.span.file.path);
 				return built;
@@ -265,6 +278,7 @@ class WireCodecGenerator {
 					shared),
 				result);
 		}
+		b.release();
 		return result;
 	}
 
@@ -728,20 +742,20 @@ class WireCodecGenerator {
 	}
 
 	function intComparator(request:WireCodecRequest):TypedFunction {
-		var left = local(localNamed("left"), TInt, request.span),
+		b.begin();
+		var rootMark = b.markStmts(),
+			left = local(localNamed("left"), TInt, request.span),
 			right = local(localNamed("right"), TInt, request.span),
-			result = new TypedExpression(TConditional(new TypedExpression(TLess(left, right), TBool, request.span),
+			result = b.emitConditional(b.emitBinary(KLess, left, right, TBool, request.span),
 				intLiteral(-1, request.span),
-				new TypedExpression(TConditional(new TypedExpression(TLess(right, left), TBool, request.span),
-				intLiteral(1, request.span),
-				intLiteral(0, request.span)),
-				TInt, request.span)),
+				b.emitConditional(b.emitBinary(KLess, right, left, TBool, request.span), intLiteral(1, request.span),
+					intLiteral(0, request.span), TInt, request.span),
 				TInt, request.span);
+		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(intCompareName(), [
 			{local: localNamed("left"), type: TInt},
 			{local: localNamed("right"), type: TInt}
-		], TInt,
-			[TReturn(result, request.span)], request, "map-int-compare", TInt);
+		], TInt, rootMark, request, "map-int-compare", TInt);
 	}
 
 	function intCompareName():String
@@ -751,30 +765,31 @@ class WireCodecGenerator {
 		return jsonMode ? "$json:map-string-compare" : STRING_COMPARE_NAME;
 
 	function stringComparator(request:WireCodecRequest):TypedFunction {
-		var left = local(localNamed("left"), TString, request.span),
+		b.begin();
+		var rootMark = b.markStmts(),
+			left = local(localNamed("left"), TString, request.span),
 			right = local(localNamed("right"), TString, request.span),
-			result = new TypedExpression(TCall(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, [left, right]), TInt,
-				request.span);
+			result = b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, left, right, TInt, request.span);
+		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(stringCompareName(), [
 			{local: localNamed("left"), type: TString},
 			{local: localNamed("right"), type: TString}
-		],
-			TInt, [TReturn(result, request.span)],
-			request, "map-string-compare", TString);
+		], TInt, rootMark, request, "map-string-compare", TString);
 	}
 
 	function enumComparatorName(type:CompilerType):String
 		return (jsonMode ? "$json:map-enum-compare:" : ENUM_COMPARE_PREFIX) + typeKey(type);
 
-	function enumKeyExpression(value:TypedExpression, cases:Array<WireEnumCase>, span:SourceSpan):TypedExpression {
-		var named = cases[0].id == 0;
-		var result = named ? stringLiteral("", span) : intLiteral(0, span);
+	function enumKeyExpression(valueId:TypedExprId, cases:Array<WireEnumCase>, span:SourceSpan):TypedExprId {
+		var named = cases[0].id == 0,
+			resultType:CompilerType = named ? TString : TInt,
+			result = named ? stringLiteral("", span) : intLiteral(0, span);
 		for (caseIndex in 0...cases.length) {
 			var wireCase = cases[cases.length - caseIndex - 1],
-				condition = new TypedExpression(TEqual(new TypedExpression(TEnumIndex(value), TInt, span),
-					intLiteral(wireCase.index, span)), TBool, span);
-			result = new TypedExpression(TConditional(condition, keyLiteral(wireCase.id, wireCase.caseDecl.name, span),
-				result), result.type, span);
+				condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span), intLiteral(wireCase.index, span),
+					TBool, span);
+			result = b.emitConditional(condition, keyLiteral(wireCase.id, wireCase.caseDecl.name, span), result,
+				resultType, span);
 		}
 		return result;
 	}
@@ -782,39 +797,35 @@ class WireCodecGenerator {
 	function enumComparator(session:TypingSession, type:CompilerType, declaration:TypedEnum,
 			request:WireCodecRequest):TypedFunction {
 		recordDirectWireReads(session, type, false);
-		var cases = wireEnumCases(declaration, request.span),
+		b.begin();
+		var rootMark = b.markStmts(),
+			cases = wireEnumCases(declaration, request.span),
 			left = local(localNamed("left"), type, request.span),
 			right = local(localNamed("right"), type, request.span),
 			leftKey = enumKeyExpression(left, cases, request.span),
 			rightKey = enumKeyExpression(right, cases, request.span),
-			result = leftKey.type == TString
-				? new TypedExpression(TCall(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, [leftKey, rightKey]), TInt,
-				request.span)
-				: new TypedExpression(TConditional(new TypedExpression(TLess(leftKey, rightKey), TBool, request.span),
-				intLiteral(-1, request.span),
-				new TypedExpression(TConditional(new TypedExpression(TLess(rightKey, leftKey), TBool, request.span),
-				intLiteral(1, request.span), intLiteral(0, request.span)), TInt, request.span)), TInt, request.span);
+			result = cases[0].id == 0
+				? b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, leftKey, rightKey, TInt, request.span)
+				: b.emitConditional(b.emitBinary(KLess, leftKey, rightKey, TBool, request.span),
+					intLiteral(-1, request.span),
+					b.emitConditional(b.emitBinary(KLess, rightKey, leftKey, TBool, request.span),
+						intLiteral(1, request.span), intLiteral(0, request.span), TInt, request.span),
+					TInt, request.span);
+		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(enumComparatorName(type), [
 			{local: localNamed("left"), type: type},
 			{local: localNamed("right"), type: type}
-		],
-			TInt, [TReturn(result, request.span)],
-			request, "map-enum-compare", type);
+		], TInt, rootMark, request, "map-enum-compare", type);
 	}
 
-	function mapKeyComparator(session:TypingSession, type:CompilerType, span:SourceSpan):TypedExpression
+	function mapKeyComparator(session:TypingSession, type:CompilerType, span:SourceSpan):TypedExprId
 		return switch type {
-			case TString: new TypedExpression(TFunctionRef(askCodec(session, stringCompareName())),
-				TFunction([TString, TString], TInt, []),
-				span);
-			case TInt: new TypedExpression(TFunctionRef(askCodec(session, intCompareName())),
+			case TString: b.emitFunctionRef(askCodec(session, stringCompareName()),
+				TFunction([TString, TString], TInt, []), span);
+			case TInt: b.emitFunctionRef(askCodec(session, intCompareName()),
 				TFunction([TInt, TInt], TInt, []), span);
-			case TInstance(NominalKind.Enum, _, _): new TypedExpression(TFunctionRef(askCodec(session,
-				enumComparatorName(type))),
-				TFunction([
-					type,
-					type
-				], TInt, []), span);
+			case TInstance(NominalKind.Enum, _, _): b.emitFunctionRef(askCodec(session, enumComparatorName(type)),
+				TFunction([type, type], TInt, []), span);
 			default: throw new InternalError('No MessagePack map key comparator for "$type"');
 		};
 
@@ -822,57 +833,64 @@ class WireCodecGenerator {
 			enums:Map<String, TypedEnum>,
 			request:WireCodecRequest):TypedFunction {
 		recordDirectWireReads(session, type, false);
-		var writerType = classType(writerClassName()),
+		b.begin();
+		var rootMark = b.markStmts(),
+			writerType = classType(writerClassName()),
 			valueType = type,
 			writer = local(localNamed("writer"), writerType, request.span),
-			value = local(localNamed("value"), valueType, request.span),
-			statements = encodeValueStatements(session, classes, enums, writer, value, type, request.span);
+			value = local(localNamed("value"), valueType, request.span);
+		emitEncodeValueStatements(session, classes, enums, writer, value, type, request.span);
 		return generatedFunction(valueEncodeName(type), [
 			{local: localNamed("writer"), type: writerType},
 			{local: localNamed("value"), type: valueType}
-		], TVoid, statements, request, "value-encode", type);
+		], TVoid, rootMark, request, "value-encode", type);
 	}
 
-	function encodeValueStatements(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			writer:TypedExpression,
-			value:TypedExpression, type:CompilerType, span:SourceSpan):Array<TypedStatement> {
-		return switch type {
+	function emitEncodeValueStatements(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, writerId:TypedExprId, valueId:TypedExprId, type:CompilerType,
+			span:SourceSpan):Void {
+		switch type {
 			case TAbstract(_, _, representation):
-				var encoded = encodeNestedValueStatements(session, writer,
-					session.representation.boundaryCast(value, representation), representation, span);
+				var castVal = session.representation.boundaryCastId(b, valueId, representation);
 				switch representation {
 					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _):
-						[
-							TIf(isNullValue(value, type, span),
-								[expressionStatement(method(writer, "writeNil", [], TVoid, span), span)], encoded, span)
-						];
-					default: encoded;
+						var thenStart = b.commitStmtIds([
+							b.emitExpressionStmtId(writerCall0(writerId, "writeNil", TVoid, span), span)
+						]);
+						var elseMark = b.markStmts();
+						emitEncodeNestedValueStatements(session, writerId, castVal, representation, span);
+						var elseCount = b.stmtStack.length - elseMark,
+							elseStart = b.commitStmts(elseMark);
+						b.pushStmt(b.emitIfId(isNullValue(valueId, type, span), thenStart, 1, elseStart, elseCount,
+							span));
+					default:
+						emitEncodeNestedValueStatements(session, writerId, castVal, representation, span);
 				}
 			case TNullable(element):
-				var nonNullValue = new TypedExpression(TCast(value), element, value.span);
-				[
-					TIf(isNullValue(value, type, span),
-						[expressionStatement(method(writer, "writeNil", [], TVoid, span), span)],
-						encodeNestedValueStatements(session, writer, nonNullValue, element, span), span)
-				];
+				var nonNullValue = b.emitCastId(valueId, element, span),
+					thenStart = b.commitStmtIds([
+						b.emitExpressionStmtId(writerCall0(writerId, "writeNil", TVoid, span), span)
+					]),
+					elseMark = b.markStmts();
+				emitEncodeNestedValueStatements(session, writerId, nonNullValue, element, span);
+				var elseCount = b.stmtStack.length - elseMark,
+					elseStart = b.commitStmts(elseMark);
+				b.pushStmt(b.emitIfId(isNullValue(valueId, type, span), thenStart, 1, elseStart, elseCount, span));
 			case TArray(element):
 				var indexName = localNamed("__wire_array_index"),
-					arrayLength = new TypedExpression(TArrayLength(value), TInt, span),
-					index = local(indexName, TInt, span),
-					result:Array<TypedStatement> = [
-						expressionStatement(method(writer, "writeArrayHeader", [arrayLength], TVoid, span), span),
-						TVar(indexName, intLiteral(0, span), span)
-					];
-				result.push(TWhile(new TypedExpression(TLess(index, arrayLength), TBool, span), [
-					expressionStatement(new TypedExpression(TCall(askCodec(session, valueEncodeName(element)),
-						[
-							writer,
-							new TypedExpression(TIndex(value, index), element, span)
-						]), TVoid, span),
-						span),
-					TAssign(indexName, new TypedExpression(TAdd(index, intLiteral(1, span)), TInt, span), span)
-				], span));
-				result;
+					arrayLength = b.emitArrayLength(valueId, span),
+					index = local(indexName, TInt, span);
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeArrayHeader", arrayLength, TVoid, span),
+					span));
+				b.pushStmt(b.emitVarId(indexName, intLiteral(0, span), span));
+				var loopMark = b.markStmts();
+				b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(element)), writerId,
+					b.emitIndexIds(valueId, index, element, span), TVoid, span), span));
+				b.pushStmt(b.emitAssignId(indexName, b.emitBinary(KAdd, index, intLiteral(1, span), TInt, span), span));
+				var loopCount = b.stmtStack.length - loopMark,
+					loopStart = b.commitStmts(loopMark);
+				b.pushStmt(b.emitWhileId(b.emitBinary(KLess, index, arrayLength, TBool, span), loopStart, loopCount,
+					span));
 			case TMap(keyType, valueType):
 				var keysType = TArray(keyType),
 					keysName = localNamed("__wire_map_keys"),
@@ -881,41 +899,33 @@ class WireCodecGenerator {
 					keys = local(keysName, keysType, span),
 					key = local(keyName, keyType, span),
 					index = local(indexName, TInt, span),
-					keysExpression = new TypedExpression(TCollectionCall(value, "keys", []), keysType, span),
-					comparator = mapKeyComparator(session, keyType, span),
-					result:Array<TypedStatement> = [
-						TVar(keysName, new TypedExpression(TNewArray(keyType, intLiteral(0, span)), keysType, span),
-							span),
-						TForIn(keyName, null, keysExpression, [
-							expressionStatement(new TypedExpression(TArrayPush(keys, key), TInt, span), span)
-						],
-							span),
-						expressionStatement(new TypedExpression(TArraySort(keys, comparator), TVoid, span), span),
-						expressionStatement(method(writer, "writeMapHeader",
-							[new TypedExpression(TArrayLength(keys), TInt, span)], TVoid, span), span),
-						TVar(indexName, intLiteral(0, span), span)
-					];
-				var mapKey = new TypedExpression(TIndex(keys, index), keyType, span),
-					mapBody = mapKeyEncodeStatements(writer, mapKey, keyType, enums, span);
-				mapBody.push(expressionStatement(new TypedExpression(TCall(askCodec(session,
-					valueEncodeName(valueType)),
-					[
-						writer,
-						new TypedExpression(TMapGet(value, mapKey), valueType, span)
-					]), TVoid, span),
-					span));
-				mapBody.push(TAssign(indexName, new TypedExpression(TAdd(index, intLiteral(1, span)), TInt, span),
-					span));
-				result.push(TWhile(new TypedExpression(TLess(index,
-					new TypedExpression(TArrayLength(keys), TInt, span)), TBool, span), mapBody, span));
-				result;
+					keysExpression = b.emitCollectionCallIds(valueId, "keys", 0, 0, keysType, span),
+					comparator = mapKeyComparator(session, keyType, span);
+				b.pushStmt(b.emitVarId(keysName, b.emitNewArrayId(keyType, intLiteral(0, span), keysType, span), span));
+				var forMark = b.markStmts();
+				b.pushStmt(b.emitExpressionStmtId(b.emitBinary(KArrayPush, keys, key, TInt, span), span));
+				var forCount = b.stmtStack.length - forMark,
+					forStart = b.commitStmts(forMark);
+				b.pushStmt(b.emitForInId(keyName, null, keysExpression, forStart, forCount, span));
+				b.pushStmt(b.emitExpressionStmtId(b.emitBinary(KArraySort, keys, comparator, TVoid, span), span));
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeMapHeader",
+					b.emitArrayLength(keys, span), TVoid, span), span));
+				b.pushStmt(b.emitVarId(indexName, intLiteral(0, span), span));
+				var mapMark = b.markStmts(),
+					mapKey = b.emitIndexIds(keys, index, keyType, span);
+				emitMapKeyEncodeStatements(writerId, mapKey, keyType, enums, span);
+				b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(valueType)), writerId,
+					b.emitMapGetIds(valueId, mapKey, valueType, span), TVoid, span), span));
+				b.pushStmt(b.emitAssignId(indexName, b.emitBinary(KAdd, index, intLiteral(1, span), TInt, span), span));
+				var mapCount = b.stmtStack.length - mapMark,
+					mapStart = b.commitStmts(mapMark);
+				b.pushStmt(b.emitWhileId(b.emitBinary(KLess, index, b.emitArrayLength(keys, span), TBool, span),
+					mapStart, mapCount, span));
 			case TInstance(NominalKind.Class, _, _), TAnonymous(_, _):
-				var fields = recordFields(session, type, classes, span),
-					result:Array<TypedStatement> = [
-						expressionStatement(method(writer, recordHeader(true, fields.length == 0 || fields[0].id == 0),
-							[intLiteral(fields.length, span)], TVoid,
-							span), span)
-					];
+				var fields = recordFields(session, type, classes, span);
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId,
+					recordHeader(true, fields.length == 0 || fields[0].id == 0), intLiteral(fields.length, span),
+					TVoid, span), span));
 				for (wireField in fields) {
 					var field = wireField.field,
 						storageType = field.type;
@@ -931,87 +941,88 @@ class WireCodecGenerator {
 						storageType = declaredField.type;
 						break;
 					}
-					var storedValue = new TypedExpression(TField(value, field.name), storageType, field.span),
-						fieldValue = new TypedExpression(TCast(storedValue), field.type, field.span);
-					result.push(writeMemberKey(writer, wireField.id, field.name, span));
-					result = result.concat(encodeNestedValueStatements(session, writer, fieldValue, field.type,
-						field.span));
+					var storedValue = b.emitField(valueId, field.name, storageType, field.span),
+						fieldValue = b.emitCastId(storedValue, field.type, field.span);
+					b.pushStmt(writeMemberKey(writerId, wireField.id, field.name, span));
+					emitEncodeNestedValueStatements(session, writerId, fieldValue, field.type, field.span);
 				}
-				result;
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span),
-					result:Array<TypedStatement> = [
-						expressionStatement(method(writer, recordHeader(true, cases[0].id == 0), [intLiteral(1, span)],
-							TVoid, span), span)
-					],
-					fallback:Array<TypedStatement> = [
-						TThrow(stringLiteral('Unknown MessagePack constructor for enum "$name"', span), span)
-					];
+					cases = wireEnumCases(declaration, span);
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, recordHeader(true, cases[0].id == 0),
+					intLiteral(1, span), TVoid, span), span));
+				var fallbackStmt = b.emitThrowId(stringLiteral('Unknown MessagePack constructor for enum "$name"',
+					span), span);
 				for (caseIndex in 0...cases.length) {
 					var wireCase = cases[cases.length - caseIndex - 1],
 						payload = [for (field in wirePayload(session, type, name.name, wireCase.index)) if (field.type
 							!= null) field],
-						branch:Array<TypedStatement> = [
-							writeMemberKey(writer, wireCase.id, wireCase.caseDecl.name, span),
-							expressionStatement(method(writer, "writeArrayHeader", [intLiteral(payload.length, span)],
-								TVoid,
-								span), span)
-						];
+						branchMark = b.markStmts();
+					b.pushStmt(writeMemberKey(writerId, wireCase.id, wireCase.caseDecl.name, span));
+					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeArrayHeader",
+						intLiteral(payload.length, span), TVoid, span), span));
 					for (field in payload) {
 						var parameterType:CompilerType = cast field.type,
-							fieldValue = session.representation.boundaryCast(new TypedExpression(TEnumField(value,
-								wireCase.index, field.index), field.storage, span), parameterType);
-						branch = branch.concat(encodeNestedValueStatements(session, writer, fieldValue, parameterType,
-							span));
+							fieldValue = session.representation.boundaryCastId(b,
+								b.emitEnumFieldId(valueId, wireCase.index, field.index, field.storage, span),
+								parameterType);
+						emitEncodeNestedValueStatements(session, writerId, fieldValue, parameterType, span);
 					}
-					var condition = new TypedExpression(TEqual(new TypedExpression(TEnumIndex(value), TInt, span),
-						intLiteral(wireCase.index, span)), TBool,
-						span);
-					fallback = [TIf(condition, branch, fallback, span)];
+					var branchCount = b.stmtStack.length - branchMark,
+						branchStart = b.commitStmts(branchMark),
+						elseStart = b.commitStmtIds([fallbackStmt]),
+						condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span),
+							intLiteral(wireCase.index, span), TBool, span);
+					fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
 				}
-				result.concat(fallback);
+				b.pushStmt(fallbackStmt);
 			default:
 				var methodName = primitiveMethod(type);
 				if (methodName == null)
 					throw new InternalError('No MessagePack encoder for "$type"');
-				[expressionStatement(method(writer, methodName, [value], TVoid, span), span)];
-		};
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, methodName, valueId, TVoid, span), span));
+		}
 	}
 
-	function encodeNestedValueStatements(session:TypingSession, writer:TypedExpression, value:TypedExpression,
-			type:CompilerType, span:SourceSpan):Array<TypedStatement>
-		return [
-			expressionStatement(new TypedExpression(TCall(askCodec(session, valueEncodeName(type)), [writer, value]),
-				TVoid, span), span)
-		];
+	function emitEncodeNestedValueStatements(session:TypingSession, writerId:TypedExprId, valueId:TypedExprId,
+			type:CompilerType, span:SourceSpan):Void {
+		b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(type)), writerId, valueId,
+			TVoid, span), span));
+	}
 
 	function valueDecoder(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
 			request:WireCodecRequest):TypedFunction {
 		recordDirectWireReads(session, type, true);
-		var readerType = classType(readerClassName()),
-			reader = local(localNamed("reader"), readerType, request.span),
-			statements:Array<TypedStatement> = [];
+		b.begin();
+		var rootMark = b.markStmts(),
+			readerType = classType(readerClassName()),
+			reader = local(localNamed("reader"), readerType, request.span);
 		switch type {
 			case TAbstract(_, _, representation):
-				var decoded = decodeValueExpression(session, classes, enums, reader, representation, request.span);
-				var result = TReturn(session.representation.boundaryCast(decoded, type), request.span);
+				var decoded = decodeValueExpression(session, classes, enums, reader, representation, request.span),
+					resultStmt = b.emitReturnId(session.representation.boundaryCastId(b, decoded, type), request.span);
 				switch representation {
 					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _):
-						statements.push(TIf(method(reader, "isNil", [], TBool, request.span), [
-							expressionStatement(method(reader, "readNil", [], TVoid, request.span), request.span),
-							TReturn(nullValue(type, request.span), request.span)
-						], [result], request.span));
-					default: statements.push(result);
+						var thenStart = b.commitStmtIds([
+							b.emitExpressionStmtId(readerCall0(reader, "readNil", TVoid, request.span), request.span),
+							b.emitReturnId(nullValue(type, request.span), request.span)
+						]);
+						var elseStart = b.commitStmtIds([resultStmt]);
+						b.pushStmt(b.emitIfId(readerCall0(reader, "isNil", TBool, request.span), thenStart, 2,
+							elseStart, 1, request.span));
+					default: b.pushStmt(resultStmt);
 				}
 			case TNullable(element):
 				var decoded = decodeValueExpression(session, classes, enums, reader, element, request.span),
-					wrapped = new TypedExpression(TNullableWrap(decoded), type, request.span);
-				statements.push(TIf(method(reader, "isNil", [], TBool, request.span), [
-					expressionStatement(method(reader, "readNil", [], TVoid, request.span), request.span),
-					TReturn(nullValue(type, request.span), request.span)
-				], [TReturn(wrapped, request.span)], request.span));
+					wrapped = b.emitNullableWrapId(decoded, type, request.span),
+					thenStart = b.commitStmtIds([
+						b.emitExpressionStmtId(readerCall0(reader, "readNil", TVoid, request.span), request.span),
+						b.emitReturnId(nullValue(type, request.span), request.span)
+					]),
+					elseStart = b.commitStmtIds([b.emitReturnId(wrapped, request.span)]);
+				b.pushStmt(b.emitIfId(readerCall0(reader, "isNil", TBool, request.span), thenStart, 2, elseStart, 1,
+					request.span));
 			case TInstance(NominalKind.Class, _, _), TAnonymous(_, _):
 				var fields = recordFields(session, type, classes, request.span),
 					name = switch type {
@@ -1020,39 +1031,44 @@ class WireCodecGenerator {
 						default: "record";
 					},
 						named = fields.length == 0 || fields[0].id == 0;
-				statements = readRecordHeader(reader, named, request.span);
+				emitReadRecordHeader(reader, named, request.span);
 				for (index in 0...fields.length) {
 					var field = fields[index].field,
-						defaultExpression = field.initializer == null
-							&& requiresWirePresence(field.type)
-							? null : (field.initializer == null ? defaultValue(field.type,
-							request.span) : field.initializer);
-					if (defaultExpression == null)
-						statements.push(TVar(fieldLocal(index),
+						initializer = field.initializer;
+					if (initializer != null)
+						b.pushStmt(b.emitVarId(fieldLocal(index), b.encodeExpr(initializer), request.span));
+					else if (requiresWirePresence(field.type))
+						b.pushStmt(b.emitVarId(fieldLocal(index),
 							nullableValueField(session, field) ? nullValue(TNullable(field.type), request.span)
 							: missingFieldSentinel(field.type, request.span), request.span));
 					else
-						statements.push(TVar(fieldLocal(index), defaultExpression, request.span));
+						b.pushStmt(b.emitVarId(fieldLocal(index), defaultValue(field.type, request.span),
+							request.span));
 					if (requiresWirePresence(field.type) && field.initializer == null)
-						statements.push(TVar(fieldSeenLocal(index),
-							new TypedExpression(TBoolLiteral(false), TBool, request.span), request.span));
+						b.pushStmt(b.emitVarId(fieldSeenLocal(index), b.emitBoolLiteral(false, TBool, request.span),
+							request.span));
 				}
-				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
-					decodeMapBody(session, classes, enums, fields, reader, named, request.span), request.span));
+				var whileMark = b.markStmts();
+				emitDecodeMapBody(session, classes, enums, fields, reader, named, request.span);
+				var whileCount = b.stmtStack.length - whileMark,
+					whileStart = b.commitStmts(whileMark);
+				b.pushStmt(b.emitWhileId(readerCall0(reader, "hasItem", TBool, request.span), whileStart, whileCount,
+					request.span));
 				for (index in 0...fields.length) {
 					var field = fields[index].field;
 					if (requiresWirePresence(field.type) && field.initializer == null)
-						statements.push(TIf(new TypedExpression(TNot(local(fieldSeenLocal(index), TBool, request.span)),
-							TBool, request.span), [
-								malformed('Missing required MessagePack field "${name}.${field.name}"', request.span)
-							], [], request.span));
+						b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, local(fieldSeenLocal(index), TBool, request.span),
+							TBool, request.span),
+							malformed('Missing required MessagePack field "${name}.${field.name}"', request.span),
+							request.span));
 				}
 				var declaration = switch type {
 					case TAnonymous(_, _): null;
 					default: requiredClass(classes, name, request.span);
 				};
 				var initialized:Map<String, Bool> = [],
-					objectFields:Array<compiler.types.TypedAst.TypedObjectField> = [];
+					fieldNames:Array<String> = [],
+					valMark = b.markExprs();
 				for (index in 0...fields.length) {
 					var wireField = fields[index].field;
 					if (initialized.exists(wireField.name))
@@ -1071,273 +1087,264 @@ class WireCodecGenerator {
 							throw new InternalError('Wire decoder has no field "${name}.${wireField.name}"');
 					}
 					var decoded = nullableValueField(session, wireField)
-						? new TypedExpression(TCast(local(fieldLocal(index), TNullable(wireField.type), request.span)),
-						wireField.type, request.span)
+						? b.emitCastId(local(fieldLocal(index), TNullable(wireField.type), request.span),
+							wireField.type, request.span)
 						: local(fieldLocal(index), wireField.type, request.span);
-					objectFields.push({
-						name: wireField.name,
-						value: declaration == null ? decoded : new TypedExpression(TCast(decoded), storedType,
-							request.span)
-					});
+					fieldNames.push(wireField.name);
+					b.pushExpr(declaration == null ? decoded : b.emitCastId(decoded, storedType, request.span));
 				}
 				if (declaration != null)
 					for (field in declaration.fields)
 						if (!field.isStatic && !initialized.exists(field.name))
 							throw new InternalError('Wire decoder does not initialize "${name}.${field.name}"');
-				statements.push(TReturn(new TypedExpression(TObjectLiteral(name, objectFields, false), type,
+				var fieldValsStart = b.commitExprs(valMark);
+				b.pushStmt(b.emitReturnId(b.emitObjectLiteralIds(name, fieldNames, fieldValsStart, false, type,
 					request.span), request.span));
 			case TArray(element):
 				var resultName = localNamed("__wire_result"), resultType = TArray(element);
 				// The header's count (MessagePack's; 0 where the format writes none) is not trusted as a length: each element is
 				// pushed as it is decoded, so the array never holds one that was not.
-				statements.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, request.span),
+				b.pushStmt(b.emitExpressionStmtId(readerCall0(reader, "readArrayHeader", TInt, request.span),
 					request.span));
-				statements.push(TVar(resultName, new TypedExpression(TNewArray(element, intLiteral(0, request.span)),
-					resultType, request.span), request.span));
-				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
-					decodeArrayBody(session, classes, enums, resultName, resultType, element, reader, request.span),
+				b.pushStmt(b.emitVarId(resultName, b.emitNewArrayId(element, intLiteral(0, request.span), resultType,
+					request.span), request.span));
+				var whileMark = b.markStmts();
+				emitDecodeArrayBody(session, classes, enums, resultName, resultType, element, reader, request.span);
+				var whileCount = b.stmtStack.length - whileMark,
+					whileStart = b.commitStmts(whileMark);
+				b.pushStmt(b.emitWhileId(readerCall0(reader, "hasItem", TBool, request.span), whileStart, whileCount,
 					request.span));
-				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
+				b.pushStmt(b.emitReturnId(local(resultName, resultType, request.span), request.span));
 			case TMap(keyType, valueType):
 				var keyName = localNamed("__wire_key"),
 					resultName = localNamed("__wire_result"),
 					resultType = TMap(keyType, valueType);
-				statements.push(expressionStatement(method(reader, "readMapHeader", [], TInt, request.span),
+				b.pushStmt(b.emitExpressionStmtId(readerCall0(reader, "readMapHeader", TInt, request.span),
 					request.span));
-				statements.push(TVar(resultName,
-					new TypedExpression(TNewMap(keyType, valueType), resultType, request.span), request.span));
-				statements.push(TDeclare(keyName, keyType, request.span));
-				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
-					decodeMapValueBody(session, classes, enums, resultName, resultType, keyType, valueType, reader,
-					keyName, request.span),
+				b.pushStmt(b.emitVarId(resultName, b.emitNewMapId(keyType, valueType, resultType, request.span),
 					request.span));
-				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
+				b.pushStmt(b.emitDeclare(keyName, keyType, request.span));
+				var whileMark = b.markStmts();
+				emitDecodeMapValueBody(session, classes, enums, resultName, resultType, keyType, valueType, reader,
+					keyName, request.span);
+				var whileCount = b.stmtStack.length - whileMark,
+					whileStart = b.commitStmts(whileMark);
+				b.pushStmt(b.emitWhileId(readerCall0(reader, "hasItem", TBool, request.span), whileStart, whileCount,
+					request.span));
+				b.pushStmt(b.emitReturnId(local(resultName, resultType, request.span), request.span));
 			case TInstance(NominalKind.Enum, name, _):
-				statements = decodeEnumValueStatements(session, classes, enums, name.name, type, reader, request.span);
+				emitDecodeEnumValueStatements(session, classes, enums, name.name, type, reader, request.span);
 			default:
 				var methodName = primitiveReadMethod(type);
 				if (methodName == null)
 					throw new InternalError('No MessagePack decoder for "$type"');
-				statements.push(TReturn(method(reader, methodName, [], type, request.span), request.span));
+				b.pushStmt(b.emitReturnId(readerCall0(reader, methodName, type, request.span), request.span));
 		}
 		return generatedFunction(valueDecodeName(type), [{local: localNamed("reader"), type: readerType}], type,
-			statements, request,
-			"value-decode", type);
+			rootMark, request, "value-decode", type);
 	}
 
-	function decodeEnumValueStatements(session:TypingSession, classes:Map<String, TypedClass>,
-			enums:Map<String, TypedEnum>, name:String,
-			type:CompilerType, reader:TypedExpression, span:SourceSpan):Array<TypedStatement> {
+	function emitDecodeEnumValueStatements(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, name:String, type:CompilerType, readerId:TypedExprId,
+			span:SourceSpan):Void {
 		var declaration = requiredEnum(enums, name, span),
 			cases = wireEnumCases(declaration, span),
 			named = cases[0].id == 0,
-			result = readRecordHeader(reader, named, span),
-			fallback:Array<TypedStatement> = [malformed('Unknown MessagePack constructor for enum "$name"', span)],
-			hasItem = method(reader, "hasItem", [], TBool, span),
-			invalidShape = [malformed('Invalid MessagePack shape for enum "$name"', span)];
-		result.push(TIf(new TypedExpression(TNot(hasItem), TBool, span), invalidShape, [], span));
-		result = result.concat(readMemberKey(reader, named, span, jsonMode));
-		result.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, span), span));
+			hasItem = readerCall0(readerId, "hasItem", TBool, span),
+			invalidShapeStmt = malformed('Invalid MessagePack shape for enum "$name"', span);
+		emitReadRecordHeader(readerId, named, span);
+		b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, hasItem, TBool, span), invalidShapeStmt, span));
+		emitReadMemberKey(readerId, named, span, jsonMode);
+		b.pushStmt(b.emitExpressionStmtId(readerCall0(readerId, "readArrayHeader", TInt, span), span));
+		var fallbackStmt = malformed('Unknown MessagePack constructor for enum "$name"', span);
 		for (caseIndex in 0...cases.length) {
 			var wireCase = cases[cases.length - caseIndex - 1],
 				payload = wirePayload(session, type, name, wireCase.index),
-				branch:Array<TypedStatement> = [];
-			var arguments:Array<TypedExpression> = [];
+				branchMark = b.markStmts(),
+				argIds:Array<TypedExprId> = [];
 			for (field in payload) {
 				if (field.type == null) {
-					arguments.push(new TypedExpression(TVoidLiteral, TVoid, span));
+					argIds.push(b.emitVoidLiteral(TVoid, span));
 					continue;
 				}
 				var parameterType:CompilerType = cast field.type,
 					parameterName = enumParameterLocal(wireCase.index, field.index),
 					parameter = local(parameterName, parameterType, span);
-				arguments.push(session.representation.boundaryCast(parameter, field.storage));
-				branch.push(TDeclare(parameterName, parameterType, span));
-				branch = branch.concat(decodeValueAssignment(session, classes, enums, parameter, parameterType, reader,
-					span));
+				argIds.push(session.representation.boundaryCastId(b, parameter, field.storage));
+				b.pushStmt(b.emitDeclare(parameterName, parameterType, span));
+				emitDecodeValueAssignment(session, classes, enums,
+					valId -> b.emitAssignId(parameterName, valId, span), parameterType, readerId, span);
 			}
 			// A payload with fewer fields fails its reads; one with more, or a second entry, fails here.
-			branch.push(TIf(hasItem, [
-				malformed('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"', span)
-			], [], span));
-			branch.push(TIf(hasItem, invalidShape, [], span));
-			branch.push(TReturn(new TypedExpression(TEnumConstruct(name, wireCase.index, arguments), type, span),
-				span));
-			var condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span);
-			fallback = [TIf(condition, branch, fallback, span)];
+			b.pushStmt(b.emitIfSingle(hasItem,
+				malformed('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"', span), span));
+			b.pushStmt(b.emitIfSingle(hasItem, invalidShapeStmt, span));
+			var argStart = b.commitExprIds(argIds);
+			b.pushStmt(b.emitReturnId(b.emitEnumConstructIds(name, wireCase.index, argStart, argIds.length, type,
+				span), span));
+			var branchCount = b.stmtStack.length - branchMark,
+				branchStart = b.commitStmts(branchMark),
+				elseStart = b.commitStmtIds([fallbackStmt]),
+				condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span);
+			fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
 		}
-		return result.concat(fallback);
+		b.pushStmt(fallbackStmt);
 	}
 
 	function encoder(session:TypingSession, type:CompilerType, request:WireCodecRequest):TypedFunction {
-		var writerType = classType(writerClassName()),
+		b.begin();
+		var rootMark = b.markStmts(),
+			writerType = classType(writerClassName()),
 			writerName = localNamed("__wire_writer"),
 			value = local(localNamed("value"), type, request.span),
 			writer = local(writerName, writerType, request.span),
-			statements:Array<TypedStatement> = [
-				TVar(writerName, new TypedExpression(TNew(writerClassName(),
-					[limit(DEFAULT_MAX_BYTES, request.span)], true), writerType, request.span),
-					request.span),
-				TExpression(new TypedExpression(TCall(askCodec(session, valueEncodeName(type)), [writer, value]), TVoid,
-					request.span),
-					request.span),
-				TReturn(method(writer, jsonMode ? "getString" : "getBytes", [], jsonMode ? TString : TBytes,
-					request.span), request.span)
-			];
+			ctorArgsStart = b.commitExprIds([limit(DEFAULT_MAX_BYTES, request.span)]);
+		b.pushStmt(b.emitVarId(writerName, b.emitNewIds(writerClassName(), true, ctorArgsStart, 1, writerType,
+			request.span), request.span));
+		b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(type)), writer, value, TVoid,
+			request.span), request.span));
+		b.pushStmt(b.emitReturnId(writerCall0(writer, jsonMode ? "getString" : "getBytes",
+			jsonMode ? TString : TBytes, request.span), request.span));
 		return generatedFunction(rootEncodeName(type), [{local: localNamed("value"), type: type}],
-			jsonMode ? TString : TBytes,
-			statements, request, "encode", type);
+			jsonMode ? TString : TBytes, rootMark, request, "encode", type);
 	}
 
 	/** A reader's or writer's limit argument: they declare them `?maxDepth:Int = 64`, which is `Null<Int>`. */
-	function limit(value:Int, span:SourceSpan):TypedExpression
-		return new TypedExpression(TNullableWrap(intLiteral(value, span)), TNullable(TInt), span);
+	function limit(value:Int, span:SourceSpan):TypedExprId
+		return b.emitNullableWrapId(intLiteral(value, span), TNullable(TInt), span);
 
 	function decoder(session:TypingSession, type:CompilerType, request:WireCodecRequest):TypedFunction {
-		var readerType = classType(readerClassName()),
+		b.begin();
+		var rootMark = b.markStmts(),
+			readerType = classType(readerClassName()),
 			readerName = localNamed("__wire_reader"),
 			resultName = localNamed("__wire_result"),
 			bytes = local(localNamed("bytes"), jsonMode ? TString : TBytes, request.span),
 			reader = local(readerName, readerType, request.span),
-			statements:Array<TypedStatement> = [
-				TVar(readerName, new TypedExpression(TNew(readerClassName(), [
-					bytes, limit(DEFAULT_MAX_CONTAINER, request.span),
-					limit(DEFAULT_MAX_DEPTH, request.span), limit(DEFAULT_MAX_BYTES, request.span)
-				],
-					true),
-					readerType, request.span),
-					request.span),
-				TVar(resultName,
-					new TypedExpression(TCall(askCodec(session, valueDecodeName(type)), [reader]), type, request.span),
-					request.span),
-				// A trailing value fails the decode (`WireFailure`).
-				TExpression(method(reader, "requireEnd", [], TVoid, request.span), request.span),
-				TReturn(local(resultName, type, request.span), request.span)
-			];
+			ctorArgsStart = b.commitExprIds([
+				bytes, limit(DEFAULT_MAX_CONTAINER, request.span), limit(DEFAULT_MAX_DEPTH, request.span),
+				limit(DEFAULT_MAX_BYTES, request.span)
+			]);
+		b.pushStmt(b.emitVarId(readerName, b.emitNewIds(readerClassName(), true, ctorArgsStart, 4, readerType,
+			request.span), request.span));
+		b.pushStmt(b.emitVarId(resultName, b.emitCall1(askCodec(session, valueDecodeName(type)), reader, type,
+			request.span), request.span));
+		// A trailing value fails the decode (`WireFailure`).
+		b.pushStmt(b.emitExpressionStmtId(readerCall0(reader, "requireEnd", TVoid, request.span), request.span));
+		b.pushStmt(b.emitReturnId(local(resultName, type, request.span), request.span));
 		return generatedFunction(rootDecodeName(type),
-			[{local: localNamed("bytes"), type: jsonMode ? TString : TBytes}], type,
-			statements, request, "decode", type);
+			[{local: localNamed("bytes"), type: jsonMode ? TString : TBytes}], type, rootMark, request, "decode", type);
 	}
 
-	function decodeMapBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			fields:Array<WireField>,
-			reader:TypedExpression, named:Bool, span:SourceSpan):Array<TypedStatement> {
-		var result = readMemberKey(reader, named, span, jsonMode);
-		var fallback:Array<TypedStatement> = [expressionStatement(method(reader, "skip", [], TVoid, span), span)];
+	function emitDecodeMapBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
+			fields:Array<WireField>, readerId:TypedExprId, named:Bool, span:SourceSpan):Void {
+		emitReadMemberKey(readerId, named, span, jsonMode);
+		var fallbackStmt = b.emitExpressionStmtId(readerCall0(readerId, "skip", TVoid, span), span);
 		for (index in 0...fields.length) {
 			var wireField = fields[fields.length - index - 1],
 				field = wireField.field,
 				fieldIndex = fields.length - index - 1,
 				condition = matchesMemberKey(wireField.id, field.name, span),
-				assignment = decodeFieldAssignment(session, classes, enums, field, fieldIndex, reader, span);
+				thenMark = b.markStmts();
+			emitDecodeFieldAssignment(session, classes, enums, field, fieldIndex, readerId, span);
 			if (requiresWirePresence(field.type) && field.initializer == null)
-				assignment.push(TAssign(fieldSeenLocal(fieldIndex),
-					new TypedExpression(TBoolLiteral(true), TBool, span), span));
-			fallback = [TIf(condition, assignment, fallback, span)];
+				b.pushStmt(b.emitAssignId(fieldSeenLocal(fieldIndex), b.emitBoolLiteral(true, TBool, span), span));
+			var thenCount = b.stmtStack.length - thenMark,
+				thenStart = b.commitStmts(thenMark),
+				elseStart = b.commitStmtIds([fallbackStmt]);
+			fallbackStmt = b.emitIfId(condition, thenStart, thenCount, elseStart, 1, span);
 		}
-		return result.concat(fallback);
+		b.pushStmt(fallbackStmt);
 	}
 
-	function decodeArrayBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			resultName:TypedLocal,
-			resultType:CompilerType, element:CompilerType, reader:TypedExpression,
-			span:SourceSpan):Array<TypedStatement> {
+	function emitDecodeArrayBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
+			resultName:TypedLocal, resultType:CompilerType, element:CompilerType, readerId:TypedExprId,
+			span:SourceSpan):Void {
 		var itemName = localNamed("__wire_item"),
-			item = local(itemName, element, span),
-			result:Array<TypedStatement> = [TDeclare(itemName, element, span)];
-		result = result.concat(decodeValueAssignment(session, classes, enums, item, element, reader, span));
-		result.push(TExpression(new TypedExpression(TArrayPush(local(resultName, resultType, span), item), TInt, span),
-			span));
-		return result;
+			item = local(itemName, element, span);
+		b.pushStmt(b.emitDeclare(itemName, element, span));
+		emitDecodeValueAssignment(session, classes, enums, valId -> b.emitAssignId(itemName, valId, span), element,
+			readerId, span);
+		b.pushStmt(b.emitExpressionStmtId(b.emitBinary(KArrayPush, local(resultName, resultType, span), item, TInt,
+			span), span));
 	}
 
-	function decodeMapValueBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			resultName:TypedLocal,
-			resultType:CompilerType, keyType:CompilerType, valueType:CompilerType, reader:TypedExpression,
-			keyName:TypedLocal, span:SourceSpan):Array<TypedStatement> {
+	function emitDecodeMapValueBody(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, resultName:TypedLocal, resultType:CompilerType, keyType:CompilerType,
+			valueType:CompilerType, readerId:TypedExprId, keyName:TypedLocal, span:SourceSpan):Void {
 		var key = local(keyName, keyType, span),
-			map = local(resultName, resultType, span),
-			target = new TypedExpression(TMapGet(map, key), valueType, span),
-			result:Array<TypedStatement> = mapKeyDecodeStatements(reader, keyName, keyType, enums, span);
-		return result.concat(decodeValueAssignment(session, classes, enums, target, valueType, reader, span));
+			map = local(resultName, resultType, span);
+		emitMapKeyDecodeStatements(readerId, keyName, keyType, enums, span);
+		emitDecodeValueAssignment(session, classes, enums, valId -> b.emitMapAssignId(map, key, valId, span),
+			valueType, readerId, span);
 	}
 
-	function decodeFieldAssignment(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			field:TypedField,
-			fieldIndex:Int, reader:TypedExpression, span:SourceSpan):Array<TypedStatement> {
+	function emitDecodeFieldAssignment(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, field:TypedField, fieldIndex:Int, readerId:TypedExprId,
+			span:SourceSpan):Void {
 		if (nullableValueField(session, field)) {
 			var nullable = TNullable(field.type),
-				decoded = decodeValueExpression(session, classes, enums, reader, field.type, span);
-			return [TAssign(fieldLocal(fieldIndex), new TypedExpression(TNullableWrap(decoded), nullable, span), span)];
+				decoded = decodeValueExpression(session, classes, enums, readerId, field.type, span);
+			b.pushStmt(b.emitAssignId(fieldLocal(fieldIndex), b.emitNullableWrapId(decoded, nullable, span), span));
+			return;
 		}
-		return decodeValueAssignment(session, classes, enums, local(fieldLocal(fieldIndex), field.type, span),
-			field.type, reader, span);
+		emitDecodeValueAssignment(session, classes, enums,
+			valId -> b.emitAssignId(fieldLocal(fieldIndex), valId, span), field.type, readerId, span);
 	}
 
 	function nullableValueField(session:TypingSession, field:TypedField):Bool
 		return field.initializer == null && requiresWirePresence(field.type)
 			&& session.relations.isValueClass(TypeRelations.abstractRepresentation(field.type));
 
-	function decodeValueAssignment(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			target:TypedExpression,
-			type:CompilerType, reader:TypedExpression, span:SourceSpan):Array<TypedStatement> {
-		return switch type {
+	function emitDecodeValueAssignment(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, assign:TypedExprId->TypedStmtId, type:CompilerType, readerId:TypedExprId,
+			span:SourceSpan):Void {
+		switch type {
 			case TNullable(element):
-				var decoded = decodeValueExpression(session, classes, enums, reader, element, span),
-					wrapped = new TypedExpression(TNullableWrap(decoded), type, span);
-				[
-					TIf(method(reader, "isNil", [], TBool, span), [
-						expressionStatement(method(reader, "readNil", [], TVoid, span), span),
-						assignValue(target, nullValue(type, span), span)
-					], [assignValue(target, wrapped, span)], span)
-				];
+				var decoded = decodeValueExpression(session, classes, enums, readerId, element, span),
+					wrapped = b.emitNullableWrapId(decoded, type, span),
+					thenStart = b.commitStmtIds([
+						b.emitExpressionStmtId(readerCall0(readerId, "readNil", TVoid, span), span),
+						assign(nullValue(type, span))
+					]),
+					elseStart = b.commitStmtIds([assign(wrapped)]);
+				b.pushStmt(b.emitIfId(readerCall0(readerId, "isNil", TBool, span), thenStart, 2, elseStart, 1, span));
 			default:
-				[
-					assignValue(target, decodeValueExpression(session, classes, enums, reader, type, span), span)
-				];
-		};
+				b.pushStmt(assign(decodeValueExpression(session, classes, enums, readerId, type, span)));
+		}
 	}
 
-	function assignValue(target:TypedExpression, value:TypedExpression, span:SourceSpan):TypedStatement
-		return switch target.expression {
-			case TLocal(name): TAssign(name, value, span);
-			case TIndex(array, index): TIndexAssign(array, index, value, span);
-			case TMapGet(map, key): TMapAssign(map, key, value, span);
-			default: throw new InternalError("MessagePack decoder target must be a local, array index, or map entry");
-		};
-
 	function decodeValueExpression(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
-			reader:TypedExpression,
-			type:CompilerType, span:SourceSpan):TypedExpression {
+			readerId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId {
 		return switch type {
 			case TNullable(_), TArray(_), TMap(_, _), TAnonymous(_, _), TAbstract(_, _, _),
 				TInstance(NominalKind.Class, _, _), TInstance(NominalKind.Enum, _, _):
 				decodeNeeded.set(typeKey(type), type);
-				new TypedExpression(TCall(askCodec(session, valueDecodeName(type)), [reader]), type, span);
+				b.emitCall1(askCodec(session, valueDecodeName(type)), readerId, type, span);
 			default:
 				var methodName = primitiveReadMethod(type);
 				if (methodName == null)
 					throw new InternalError('No MessagePack decoder for "$type"');
-				method(reader, methodName, [], type, span);
+				readerCall0(readerId, methodName, type, span);
 		};
 	}
 
-	function defaultValue(type:CompilerType, span:SourceSpan):TypedExpression
+	function defaultValue(type:CompilerType, span:SourceSpan):TypedExprId
 		return switch type {
 			case TInt: intLiteral(0, span);
-			case TInt64: new TypedExpression(TIntLiteral(0), TInt64, span);
-			case TFloat: new TypedExpression(TFloatLiteral(0.0), TFloat, span);
-			case TBool: new TypedExpression(TBoolLiteral(false), TBool, span);
+			case TInt64: b.emitIntLiteral(0, TInt64, span);
+			case TFloat: b.emitFloatLiteral(0.0, TFloat, span);
+			case TBool: b.emitBoolLiteral(false, TBool, span);
 			case TString: stringLiteral("", span);
-			case TBytes: new TypedExpression(TCall(StdlibNames.BYTES_ALLOC, [intLiteral(0, span)]), TBytes, span);
+			case TBytes: b.emitCall1(StdlibNames.BYTES_ALLOC, intLiteral(0, span), TBytes, span);
 			case TNullable(_): nullValue(type, span);
-			case TArray(element): new TypedExpression(TNewArray(element, intLiteral(0, span)), type, span);
-			case TMap(key, value): new TypedExpression(TNewMap(key, value), type, span);
+			case TArray(element): b.emitNewArrayId(element, intLiteral(0, span), type, span);
+			case TMap(key, value): b.emitNewMapId(key, value, type, span);
 			default: throw new InternalError('No MessagePack default for "$type"');
 		};
 
-	function missingFieldSentinel(type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TCast(nullValue(TNullable(type), span)), type, span);
+	function missingFieldSentinel(type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitCastId(nullValue(TNullable(type), span), type, span);
 
 	function requiresWirePresence(type:CompilerType):Bool
 		return switch type {
@@ -1367,11 +1374,11 @@ class WireCodecGenerator {
 			default: false;
 		};
 
-	function isNullValue(value:TypedExpression, type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TEqual(value, nullValue(type, span)), TBool, span);
+	function isNullValue(valueId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitBinary(KEqual, valueId, nullValue(type, span), TBool, span);
 
-	function nullValue(type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
+	function nullValue(type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span);
 
 	/**
 	 * The payload of case `constructor` of the enum `type` (named `name`), for its type arguments: each field's type, an
@@ -1419,49 +1426,43 @@ class WireCodecGenerator {
 			default: null;
 		};
 
-	function mapKeyEncodeStatements(writer:TypedExpression, key:TypedExpression, type:CompilerType,
-			enums:Map<String, TypedEnum>,
-			span:SourceSpan):Array<TypedStatement>
-		return switch type {
+	function emitMapKeyEncodeStatements(writerId:TypedExprId, keyId:TypedExprId, type:CompilerType,
+			enums:Map<String, TypedEnum>, span:SourceSpan):Void {
+		switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
-				[
-					expressionStatement(method(writer, cases[0].id == 0 ? "writeString" : "writeInt",
-						[enumKeyExpression(key, cases, span)], TVoid, span), span)
-				];
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, cases[0].id == 0 ? "writeString" : "writeInt",
+					enumKeyExpression(keyId, cases, span), TVoid, span), span));
 			default:
-				[
-					expressionStatement(method(writer, mapKeyMethod(type, true), [key], TVoid, span), span)
-				];
-		};
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, mapKeyMethod(type, true), keyId, TVoid, span),
+					span));
+		}
+	}
 
-	function mapKeyDecodeStatements(reader:TypedExpression, keyName:TypedLocal, type:CompilerType,
-			enums:Map<String, TypedEnum>,
-			span:SourceSpan):Array<TypedStatement>
-		return switch type {
+	function emitMapKeyDecodeStatements(readerId:TypedExprId, keyName:TypedLocal, type:CompilerType,
+			enums:Map<String, TypedEnum>, span:SourceSpan):Void {
+		switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span),
-					fallback:Array<TypedStatement> = [
-						malformed('Unknown MessagePack constructor for map key enum "$name"', span)
-					];
+					cases = wireEnumCases(declaration, span);
+				emitReadMemberKey(readerId, cases[0].id == 0, span, false);
+				var fallbackStmt = malformed('Unknown MessagePack constructor for map key enum "$name"', span);
 				for (caseIndex in 0...cases.length) {
 					var wireCase = cases[cases.length - caseIndex - 1],
 						condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span),
-						branch:Array<TypedStatement> = [
-							TAssign(keyName,
-								new TypedExpression(TEnumConstruct(name.name, wireCase.index, []), type, span),
+						branchStart = b.commitStmtIds([
+							b.emitAssignId(keyName, b.emitEnumConstructIds(name.name, wireCase.index, 0, 0, type, span),
 								span)
-						];
-					fallback = [TIf(condition, branch, fallback, span)];
+						]),
+						elseStart = b.commitStmtIds([fallbackStmt]);
+					fallbackStmt = b.emitIfId(condition, branchStart, 1, elseStart, 1, span);
 				}
-				readMemberKey(reader, cases[0].id == 0, span, false).concat(fallback);
+				b.pushStmt(fallbackStmt);
 			default:
-				[
-					TAssign(keyName, method(reader, mapKeyMethod(type, false), [], type, span), span)
-				];
-		};
+				b.pushStmt(b.emitAssignId(keyName, readerCall0(readerId, mapKeyMethod(type, false), type, span), span));
+		}
+	}
 
 	function recordHeader(writing:Bool, named:Bool):String {
 		if (jsonMode && named)
@@ -1469,56 +1470,53 @@ class WireCodecGenerator {
 		return writing ? "writeMapHeader" : "readMapHeader";
 	}
 
-	function readRecordHeader(reader:TypedExpression, named:Bool, span:SourceSpan):Array<TypedStatement> {
-		var header = method(reader, recordHeader(false, named), [], TInt, span);
-		if (!jsonMode || named)
-			return [expressionStatement(header, span)];
+	function emitReadRecordHeader(readerId:TypedExprId, named:Bool, span:SourceSpan):Void {
+		var header = readerCall0(readerId, recordHeader(false, named), TInt, span);
+		if (!jsonMode || named) {
+			b.pushStmt(b.emitExpressionStmtId(header, span));
+			return;
+		}
 		// In JSON the enclosing shape distinguishes a name from a numbered string key.
 		var isObject = local(localNamed("__wire_object"), TBool, span);
-		return [
-			TVar(localNamed("__wire_object"), method(reader, "isObject", [], TBool, span), span),
-			expressionStatement(new TypedExpression(TConditional(isObject,
-				method(reader, "readObjectHeader", [], TInt, span), header), TInt, span), span)
-		];
+		b.pushStmt(b.emitVarId(localNamed("__wire_object"), readerCall0(readerId, "isObject", TBool, span), span));
+		b.pushStmt(b.emitExpressionStmtId(b.emitConditional(isObject,
+			readerCall0(readerId, "readObjectHeader", TInt, span), header, TInt, span), span));
 	}
 
-	function keyLiteral(id:Int, name:String, span:SourceSpan):TypedExpression
+	function keyLiteral(id:Int, name:String, span:SourceSpan):TypedExprId
 		return id == 0 ? stringLiteral(name, span) : intLiteral(id, span);
 
-	function writeMemberKey(writer:TypedExpression, id:Int, name:String, span:SourceSpan):TypedStatement {
+	function writeMemberKey(writerId:TypedExprId, id:Int, name:String, span:SourceSpan):TypedStmtId {
 		var key = keyLiteral(id, name, span);
-		return expressionStatement(id == 0 ? method(writer, "writeString", [key], TVoid, span)
-			: jsonMode ? method(writer, "writeFieldKey", [key, stringLiteral(name, span)], TVoid, span)
-			: method(writer, "writeInt", [key], TVoid, span), span);
+		return b.emitExpressionStmtId(id == 0 ? writerCall1(writerId, "writeString", key, TVoid, span)
+			: jsonMode ? writerCall2(writerId, "writeFieldKey", key, stringLiteral(name, span), TVoid, span)
+			: writerCall1(writerId, "writeInt", key, TVoid, span), span);
 	}
 
-	function readMemberKey(reader:TypedExpression, named:Bool, span:SourceSpan,
-			jsonRecord:Bool):Array<TypedStatement> {
-		var readName = method(reader, "readString", [], TString, span);
-		if (named)
-			return [TVar(localNamed("__wire_name"), readName, span)];
+	function emitReadMemberKey(readerId:TypedExprId, named:Bool, span:SourceSpan, jsonRecord:Bool):Void {
+		var readName = readerCall0(readerId, "readString", TString, span);
+		if (named) {
+			b.pushStmt(b.emitVarId(localNamed("__wire_name"), readName, span));
+			return;
+		}
 		var isName = local(localNamed("__wire_is_name"), TBool, span),
-			keyKind = jsonRecord ? local(localNamed("__wire_object"), TBool, span) : method(reader, "isString", [],
-				TBool, span);
-		return [
-			TVar(localNamed("__wire_is_name"), keyKind, span),
-			TVar(localNamed("__wire_name"),
-				new TypedExpression(TConditional(isName, readName, stringLiteral("", span)),
-				TString, span), span),
-			TVar(localNamed("__wire_id"), new TypedExpression(TConditional(isName, intLiteral(0, span),
-				method(reader, "readInt", [], TInt, span)), TInt, span), span)
-		];
+			keyKind = jsonRecord ? local(localNamed("__wire_object"), TBool, span)
+				: readerCall0(readerId, "isString", TBool, span);
+		b.pushStmt(b.emitVarId(localNamed("__wire_is_name"), keyKind, span));
+		b.pushStmt(b.emitVarId(localNamed("__wire_name"),
+			b.emitConditional(isName, readName, stringLiteral("", span), TString, span), span));
+		b.pushStmt(b.emitVarId(localNamed("__wire_id"),
+			b.emitConditional(isName, intLiteral(0, span), readerCall0(readerId, "readInt", TInt, span), TInt, span),
+			span));
 	}
 
-	function matchesMemberKey(id:Int, name:String, span:SourceSpan):TypedExpression {
-		var byName = new TypedExpression(TEqual(local(localNamed("__wire_name"), TString, span),
-			stringLiteral(name, span)),
+	function matchesMemberKey(id:Int, name:String, span:SourceSpan):TypedExprId {
+		var byName = b.emitBinary(KEqual, local(localNamed("__wire_name"), TString, span), stringLiteral(name, span),
 			TBool, span);
 		if (id == 0)
 			return byName;
-		var byId = new TypedExpression(TEqual(local(localNamed("__wire_id"), TInt, span), intLiteral(id, span)),
-			TBool, span);
-		return new TypedExpression(TOr(byId, byName), TBool, span);
+		var byId = b.emitBinary(KEqual, local(localNamed("__wire_id"), TInt, span), intLiteral(id, span), TBool, span);
+		return b.emitBinary(KOr, byId, byName, TBool, span);
 	}
 
 	function mapKeyMethod(type:CompilerType, writing:Bool):String {
@@ -1609,35 +1607,35 @@ class WireCodecGenerator {
 		};
 
 	/** Fails the decode with `WireFailure(Malformed(reason))`, which the decode's `Result` returns as its `Err`. */
-	function malformed(reason:String, span:SourceSpan):TypedStatement
-		return TThrow(new TypedExpression(TCall(StdlibNames.WIRE_FAILURE_MALFORMED, [stringLiteral(reason, span)]),
+	function malformed(reason:String, span:SourceSpan):TypedStmtId
+		return b.emitThrowId(b.emitCall1(StdlibNames.WIRE_FAILURE_MALFORMED, stringLiteral(reason, span),
 			classType(StdlibNames.WIRE_FAILURE), span), span);
 
 	function classType(name:String):CompilerType
 		return TInstance(NominalKind.Class, DeclarationId.of(name), []);
 
-	function local(name:TypedLocal, type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TLocal(name), type, span);
+	inline function local(name:TypedLocal, type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitLocal(name, type, span);
 
-	function intLiteral(value:Int, span:SourceSpan):TypedExpression
-		return new TypedExpression(TIntLiteral(value), TInt, span);
+	inline function intLiteral(value:Int, span:SourceSpan):TypedExprId
+		return b.emitIntLiteral(value, TInt, span);
 
-	function stringLiteral(value:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TStringLiteral(value), TString, span);
+	inline function stringLiteral(value:String, span:SourceSpan):TypedExprId
+		return b.emitStringLiteral(value, TString, span);
 
-	function method(receiver:TypedExpression, name:String, arguments:Array<TypedExpression>, result:CompilerType,
-			span:SourceSpan):TypedExpression
-		return new TypedExpression(TMethodCall(receiver, receiverTypeName(receiver.type) + "." + name, arguments),
-			result, span);
+	inline function writerCall0(writerId:TypedExprId, name:String, result:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitMethodCallIds(writerId, writerClassName() + "." + name, 0, 0, result, span);
 
-	function receiverTypeName(type:CompilerType):String
-		return switch type {
-			case TInstance(_, name, _): name.name;
-			default: throw new InternalError('MessagePack method receiver must be a nominal class, got "$type"');
-		};
+	inline function writerCall1(writerId:TypedExprId, name:String, arg0:TypedExprId, result:CompilerType,
+			span:SourceSpan):TypedExprId
+		return b.emitMethodCall1(writerId, writerClassName() + "." + name, arg0, result, span);
 
-	function expressionStatement(expression:TypedExpression, span:SourceSpan):TypedStatement
-		return TExpression(expression, span);
+	inline function writerCall2(writerId:TypedExprId, name:String, arg0:TypedExprId, arg1:TypedExprId,
+			result:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitMethodCall2(writerId, writerClassName() + "." + name, arg0, arg1, result, span);
+
+	inline function readerCall0(readerId:TypedExprId, name:String, result:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitMethodCallIds(readerId, readerClassName() + "." + name, 0, 0, result, span);
 
 	function fieldLocal(index:Int):TypedLocal
 		return localNamed("__wire_field_" + index);
@@ -1661,10 +1659,12 @@ class WireCodecGenerator {
 		return local;
 	}
 
-	function generatedFunction(name:String, arguments:Array<TypedArgument>, result:CompilerType,
-			statements:Array<TypedStatement>,
+	function generatedFunction(name:String, arguments:Array<TypedArgument>, result:CompilerType, rootMark:Int,
 			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {
 		locals = [];
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, keepsCheckedBodies);
 		return {
 			name: name, role: ProviderFunction(type,
 				ProviderOperations.detailed(jsonMode ? ProviderOperation.Json : ProviderOperation.Wire, kind)),
@@ -1676,7 +1676,8 @@ class WireCodecGenerator {
 			isConstructor: false,
 			arguments: arguments,
 			result: result,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: request.span

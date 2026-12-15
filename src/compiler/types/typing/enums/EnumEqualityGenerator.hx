@@ -7,11 +7,13 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.DeclaredConformance;
@@ -113,6 +115,7 @@ class EnumEqualityGenerator {
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
+		var builder = new TypedBodyBuilder();
 		while (true) {
 			var pending = [
 				for (name in session.programOutput.requests.byKind().enumEqualities.keys())
@@ -140,14 +143,16 @@ class EnumEqualityGenerator {
 				try {
 					generated.set(name,
 						parameters ? parametersFunction(session, typer, request) : creator ? creatorFunction(session,
-						typer, request) : equalityFunction(session, request, reflective));
+						typer, request, builder) : equalityFunction(session, request, reflective, builder));
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
+					builder.abort();
 					session.leaveBody(context);
 					throw error;
 				}
 			}
 		}
+		builder.release();
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
 		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum helper "$name"')];
@@ -168,7 +173,26 @@ class EnumEqualityGenerator {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
 			result = TArray(TDynamic),
-			value = new TypedExpression(TLocal(valueLocal), type, span);
+			b = typer.pushBuilder(),
+			compactBody:Null<TypedBody> = null;
+		try {
+			var valueId = b.emitLocal(valueLocal, type, span),
+				rootMark = b.markStmts();
+			b.pushStmt(b.emitReturnId(EnumReflection.parametersId(session, typer, valueId, type, new Scope(), span),
+				span));
+			var rootCount = b.stmtStack.length - rootMark,
+				rootStart = b.commitStmts(rootMark);
+			compactBody = typer.finishBuilder(rootStart, rootCount);
+		} catch (error:haxe.Exception) {
+			typer.abortBuilder();
+			throw error;
+		}
+		var statements:Array<TypedStatement> = [];
+		if (session.keepsCheckedBodies && compactBody != null) {
+			statements = compactBody.decode();
+			compactBody.release();
+			compactBody = null;
+		}
 		return {
 			name: session.helperNames.named(PARAMETERS_PREFIX, type),
 			role: ProviderFunction(type, ReflectParameters),
@@ -180,7 +204,8 @@ class EnumEqualityGenerator {
 			isConstructor: false,
 			arguments: [{local: valueLocal, type: type}],
 			result: result,
-			statements: [TReturn(EnumReflection.parameters(session, typer, value, new Scope(), span), span)],
+			statements: statements,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span
@@ -192,7 +217,8 @@ class EnumEqualityGenerator {
 	 * `Type.createEnumIndex` makes it on the enum named, as `Dynamic`; null for a case with arguments given none
 	 * (`EnumCreation.creator`).
 	 */
-	static function creatorFunction(session:TypingSession, typer:BodyTyper, req:EqualityRequest):TypedFunction {
+	static function creatorFunction(session:TypingSession, typer:BodyTyper, req:EqualityRequest,
+			b:TypedBodyBuilder):TypedFunction {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
 			declaration = switch type {
@@ -209,6 +235,12 @@ class EnumEqualityGenerator {
 		session.currentContext.resolution = compiler.types.analysis.BodyResolution.empty();
 		var value = typer.coerce(typer.typeExpression(EnumCreation.creator(session, declaration, index, given, span),
 			scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		b.begin();
+		var rootMark = b.markStmts();
+		b.pushStmt(b.emitReturnId(b.encodeExpr(value), span));
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
 		return {
 			name: session.helperNames.named(CREATE_PREFIX, type),
 			role: ProviderFunction(type, ReflectCreate),
@@ -220,37 +252,39 @@ class EnumEqualityGenerator {
 			isConstructor: false,
 			arguments: [{local: indexBinding.local, type: TInt}, {local: givenBinding.local, type: givenType}],
 			result: TDynamic,
-			statements: [TReturn(value, span)],
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span
 		};
 	}
 
-	static function equalityFunction(session:TypingSession, req:EqualityRequest, reflective:Bool):TypedFunction {
+	static function equalityFunction(session:TypingSession, req:EqualityRequest, reflective:Bool,
+			b:TypedBodyBuilder):TypedFunction {
 		var leftLocal = new TypedLocal("left");
 		var rightLocal = new TypedLocal("right");
 		var type = req.type,
-			span = session.helperSpan(type, req.span),
-			left = new TypedExpression(TLocal(leftLocal), type, span),
-			right = new TypedExpression(TLocal(rightLocal), type, span),
-			statements:Array<TypedStatement> = [];
+			span = session.helperSpan(type, req.span);
+		b.begin();
+		var leftId = b.emitLocal(leftLocal, type, span),
+			rightId = b.emitLocal(rightLocal, type, span),
+			rootMark = b.markStmts();
 		switch type {
 			case TNullable(element) if (enumType(element)):
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
-					span),
-					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),
-					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span),
-					leftValue = new TypedExpression(TCast(left), element, span),
-					rightValue = new TypedExpression(TCast(right), element, span);
+				var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
+					leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
+					rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span),
+					leftValue = b.emitCastId(leftId, element, span),
+					rightValue = b.emitCastId(rightId, element, span);
 				if (reflective)
 					requestReflective(session, element, span);
 				else
 					request(session, element, span);
-				statements.push(TIf(leftAbsent, [TReturn(rightAbsent, span)], [], span));
-				statements.push(TIf(rightAbsent, [TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)],
-					[], span));
-				statements.push(TReturn(call(session, element, leftValue, rightValue, span, reflective), span));
+				b.pushStmt(b.emitIfSingle(leftAbsent, b.emitReturnId(rightAbsent, span), span));
+				b.pushStmt(b.emitIfSingle(rightAbsent, b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span),
+					span));
+				b.pushStmt(b.emitReturnId(call(b, session, element, leftValue, rightValue, span, reflective), span));
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = session.enumDecls.getById(name.symbol);
 				if (declaration == null)
@@ -259,23 +293,21 @@ class EnumEqualityGenerator {
 				if (custom != null) {
 					// The enum's own method is a shared helper of its own, asked for as any code calling it asks.
 					EnumConformanceMethods.request(session, type, "equals", span);
-					statements.push(TReturn(new TypedExpression(TCall(EnumConformanceMethods.name(type, "equals"), [
-						left,
-						right
-					]), TBool, span), span));
+					b.pushStmt(b.emitReturnId(b.emitCall2(EnumConformanceMethods.name(type, "equals"), leftId, rightId,
+						TBool, span), span));
 				} else if (!Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0)) {
 					// A nominal tag has no payload to inspect. Keep this constant-size even when
 					// a Dynamic/reflection adapter needs a callable equality implementation.
-					statements.push(TReturn(new TypedExpression(TEqual(left, right), TBool, span), span));
+					b.pushStmt(b.emitReturnId(b.emitBinary(KEqual, leftId, rightId, TBool, span), span));
 				} else {
-					var leftIndex = new TypedExpression(TEnumIndex(left), TInt, span),
-						rightIndex = new TypedExpression(TEnumIndex(right), TInt, span);
-					statements.push(TIf(new TypedExpression(TNot(new TypedExpression(TEqual(leftIndex, rightIndex),
-						TBool, span)), TBool, span),
-						[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
+					var leftIndex = b.emitEnumIndexId(leftId, span),
+						rightIndex = b.emitEnumIndexId(rightId, span);
+					b.pushStmt(b.emitIfSingle(b.emitUnary(KNot,
+						b.emitBinary(KEqual, leftIndex, rightIndex, TBool, span), TBool, span),
+						b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
 					for (constructorIndex in 0...declaration.cases.length) {
 						var constructor = declaration.cases[constructorIndex],
-							body:Array<TypedStatement> = [];
+							bodyMark = b.markStmts();
 						for (fieldIndex in 0...constructor.params.length) {
 							var parameter = constructor.params[fieldIndex],
 								fieldType = session.representation.enumParameterType(declaration.typeParameters,
@@ -285,28 +317,34 @@ class EnumEqualityGenerator {
 								continue;
 							var storageType = session.representation.enumStorageType(declaration.typeParameters,
 								parameter, type),
-								leftField = session.representation
-									.boundaryCast(new TypedExpression(TEnumField(left, constructorIndex, fieldIndex),
-									storageType, span), fieldType),
-								rightField = session.representation
-									.boundaryCast(new TypedExpression(TEnumField(right, constructorIndex, fieldIndex),
-									storageType, span), fieldType),
-								comparison = compareField(session, fieldType, leftField, rightField, req, reflective);
-							body.push(TIf(new TypedExpression(TNot(comparison), TBool, span),
-								[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
+								leftField = session.representation.boundaryCastId(b,
+									b.emitEnumFieldId(leftId, constructorIndex, fieldIndex, storageType, span),
+									fieldType),
+								rightField = session.representation.boundaryCastId(b,
+									b.emitEnumFieldId(rightId, constructorIndex, fieldIndex, storageType, span),
+									fieldType),
+								comparison = compareField(b, session, fieldType, leftField, rightField, span,
+									reflective);
+							b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, comparison, TBool, span),
+								b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
 						}
-						body.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
-						var selected = new TypedExpression(TEqual(leftIndex,
-							new TypedExpression(TIntLiteral(constructorIndex), TInt, span)), TBool, span);
-						statements.push(TIf(selected, body, [], span));
+						b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
+						var bodyCount = b.stmtStack.length - bodyMark,
+							bodyStart = b.commitStmts(bodyMark),
+							selected = b.emitBinary(KEqual, leftIndex, b.emitIntLiteral(constructorIndex, TInt, span),
+								TBool, span);
+						b.pushStmt(b.emitIfId(selected, bodyStart, bodyCount, 0, 0, span));
 					}
-					statements.push(TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span));
+					b.pushStmt(b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span));
 				}
 			default:
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 					'Type.enumEq requires an enum value, got "${compiler.semantic.SemanticSignature.display(type)}"',
 					span);
 		}
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
 		return {
 			name: session.helperNames.named(reflective ? REFLECTIVE_PREFIX : EQUALS_PREFIX, type),
 			role: ProviderFunction(type, reflective ? ReflectEquals : Equals),
@@ -324,30 +362,29 @@ class EnumEqualityGenerator {
 				{local: rightLocal, type: type}
 			],
 			result: TBool,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span
 		};
 	}
 
-	static function compareField(session:TypingSession, type:CompilerType, left:TypedExpression, right:TypedExpression,
-			requestInfo:EqualityRequest,
-			reflective:Bool):TypedExpression {
+	static function compareField(b:TypedBodyBuilder, session:TypingSession, type:CompilerType, leftId:TypedExprId,
+			rightId:TypedExprId, span:SourceSpan, reflective:Bool):TypedExprId {
 		// The helper's own span (its enum's declaration), never the span of whichever code asked for it first: the helper is the
 		// same whoever asks.
-		var span = left.span;
 		if (enumType(type)) {
 			if (reflective)
 				requestReflective(session, type, span);
 			else
 				request(session, type, span);
-			return call(session, type, left, right, span, reflective);
+			return call(b, session, type, leftId, rightId, span, reflective);
 		}
 		if (DeclaredConformance.usesEquality(session, type)) {
 			ValueEqualityGenerator.request(session, type, span);
 			var helper = session.helperNames.named(ValueEqualityGenerator.PREFIX, type);
-			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
+			return b.emitCall2(helper, leftId, rightId, TBool, span);
 		}
 		return switch type {
 			case TNullable(element) if (enumType(element)):
@@ -355,20 +392,17 @@ class EnumEqualityGenerator {
 					requestReflective(session, element, span);
 				else
 					request(session, element, span);
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, left.span)), type,
-					left.span),
-					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, left.span),
-					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, left.span),
-					leftValue = new TypedExpression(TCast(left), element, left.span),
-					rightValue = new TypedExpression(TCast(right), element, left.span),
-					absentResult = new TypedExpression(TEqual(leftAbsent, rightAbsent), TBool, left.span),
-					presentResult = call(session, element, leftValue, rightValue, left.span, reflective);
-				new TypedExpression(TConditional(leftAbsent, absentResult,
-					new TypedExpression(TConditional(rightAbsent,
-					new TypedExpression(TBoolLiteral(false), TBool, left.span), presentResult), TBool,
-					left.span)),
-					TBool, left.span);
-			case _: new TypedExpression(TEqual(left, right), TBool, left.span);
+				var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
+					leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
+					rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span),
+					leftValue = b.emitCastId(leftId, element, span),
+					rightValue = b.emitCastId(rightId, element, span),
+					absentResult = b.emitBinary(KEqual, leftAbsent, rightAbsent, TBool, span),
+					presentResult = call(b, session, element, leftValue, rightValue, span, reflective);
+				b.emitConditional(leftAbsent, absentResult,
+					b.emitConditional(rightAbsent, b.emitBoolLiteral(false, TBool, span), presentResult, TBool, span),
+					TBool, span);
+			case _: b.emitBinary(KEqual, leftId, rightId, TBool, span);
 		};
 	}
 
@@ -378,9 +412,9 @@ class EnumEqualityGenerator {
 			default: false;
 		};
 
-	static function call(session:TypingSession, type:CompilerType, left:TypedExpression, right:TypedExpression,
-			span:SourceSpan, reflective:Bool):TypedExpression {
+	static function call(b:TypedBodyBuilder, session:TypingSession, type:CompilerType, leftId:TypedExprId,
+			rightId:TypedExprId, span:SourceSpan, reflective:Bool):TypedExprId {
 		var helper = session.helperNames.named(reflective ? REFLECTIVE_PREFIX : EQUALS_PREFIX, type);
-		return new TypedExpression(TCall(helper, [left, right]), TBool, span);
+		return b.emitCall2(helper, leftId, rightId, TBool, span);
 	}
 }

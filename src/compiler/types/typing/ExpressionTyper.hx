@@ -4134,16 +4134,19 @@ class ExpressionTyper {
 	public function compareKnownValues(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
 		var b = bodyTyper.pushBuilder();
 		try {
-			var leftId = b.encodeExpr(left), rightId = b.encodeExpr(right);
-			var overloaded = callResolver.abstracts.typeAbstractOperator2Id("==", leftId, rightId, span, new Scope());
-			var result = b.decodeExpr(overloaded != TypedExprId.NONE ? overloaded
-				: compareTypedId(leftId, rightId, 2, span, false));
+			var result = b.decodeExpr(compareKnownValuesId(b.encodeExpr(left), b.encodeExpr(right), span));
 			bodyTyper.abortBuilder();
 			return result;
 		} catch (error:haxe.Exception) {
 			bodyTyper.abortBuilder();
 			throw error;
 		}
+	}
+
+	/** Columnar version of `compareKnownValues`: emits onto `bodyTyper.activeBuilder`. */
+	public function compareKnownValuesId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("==", leftId, rightId, span, new Scope());
+		return overloaded != TypedExprId.NONE ? overloaded : compareTypedId(leftId, rightId, 2, span, false);
 	}
 
 	/** The enum a plain or nullable enum type names, or null for any other type (an abstract over an enum included). */

@@ -7,6 +7,9 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
@@ -81,6 +84,41 @@ class EnumReflection {
 			result, span)), result, span);
 	}
 
+	/** Columnar version of `parameters`: emits onto `bodyTyper.activeBuilder`. */
+	public static function parametersId(session:TypingSession, bodyTyper:BodyTyping, valueId:TypedExprId,
+			type:CompilerType, scope:Scope, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			enumDecl = declaration(session, type),
+			result = TArray(TDynamic),
+			inner = new Scope(scope),
+			held = bindId(bodyTyper, b, inner, "__haxeon_enum_value" + span.start, valueId, type, span),
+			stmtMark = b.markStmts();
+		b.pushStmt(held.statement);
+		function arguments(constructor:Int):TypedExprId {
+			var parameters = enumDecl.cases[constructor].params,
+				valMark = b.markExprs();
+			for (field in 0...parameters.length) {
+				var parameter = parameters[field],
+					semantic = session.representation.enumParameterType(enumDecl.typeParameters, parameter, type);
+				if (VoidArguments.isVoid(semantic))
+					continue;
+				var storedId = b.emitEnumFieldId(held.local, constructor, field,
+					session.representation.enumStorageType(enumDecl.typeParameters, parameter, type), span);
+				b.pushExpr(bodyTyper.coerceId(session.representation.boundaryCastId(b, storedId, semantic), TDynamic,
+					"Type.enumParameters argument", DiagnosticCode.ASSIGNMENT_OR_BINDING));
+			}
+			var count = b.exprStack.length - valMark;
+			return b.emitArrayLiteralIds(b.commitExprs(valMark), count, result, span);
+		}
+		if (enumDecl.cases.length == 1)
+			return b.emitBlockSince(stmtMark, arguments(0), result, span);
+		var index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.start,
+			b.emitEnumIndexId(held.local, span), TInt, span);
+		b.pushStmt(index.statement);
+		return b.emitBlockSince(stmtMark, chooseId(b, index.local, enumDecl.cases.length, arguments, result, span),
+			result, span);
+	}
+
 	static function declaration(session:TypingSession, type:CompilerType):compiler.syntax.Ast.AstEnum
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
@@ -101,6 +139,26 @@ class EnumReflection {
 		bodyTyper.bindCell(binding, value.type);
 		var id = binding.local;
 		return {statement: TVar(id, value, span), local: new TypedExpression(TLocal(id), value.type, span)};
+	}
+
+	static function bindId(bodyTyper:BodyTyping, b:TypedBodyBuilder, inner:Scope, name:String, valueId:TypedExprId,
+			type:CompilerType, span:SourceSpan):{statement:TypedStmtId, local:TypedExprId} {
+		var binding = inner.define(name, type, span);
+		bodyTyper.bindCell(binding, type);
+		var id = binding.local;
+		return {statement: b.emitVarId(id, valueId, span), local: b.emitLocal(id, type, span)};
+	}
+
+	static function chooseId(b:TypedBodyBuilder, indexId:TypedExprId, count:Int, of:Int->TypedExprId,
+			type:CompilerType, span:SourceSpan):TypedExprId {
+		var chosen = of(count - 1);
+		var constructor = count - 2;
+		while (constructor >= 0) {
+			var matches = b.emitBinary(KEqual, indexId, b.emitIntLiteral(constructor, TInt, span), TBool, span);
+			chosen = b.emitConditional(matches, of(constructor), chosen, type, span);
+			constructor--;
+		}
+		return chosen;
 	}
 
 	/** `of(index)` for the constructor index held by `index`, one of `0...count`: the last needs no test. */

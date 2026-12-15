@@ -1108,7 +1108,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				compares.set(compare.name, compare);
 				assembler.registerFunction(compare);
 			}
-			for (equality in ValueEqualityGenerator.generate(session, bodyTyper.expressionTyper.compareKnownValues)) {
+			for (equality in ValueEqualityGenerator.generate(session, bodyTyper)) {
 				equalities.set(equality.name, equality);
 				assembler.registerFunction(equality);
 			}
