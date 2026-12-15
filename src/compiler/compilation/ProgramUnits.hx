@@ -507,13 +507,13 @@ class ProgramUnits {
 			var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
 			if (initOwner == null)
 				return false;
-			if (state == null || !state.packageCode)
-				return true;
 			var typedClass = lookupTypedClass != null ? lookupTypedClass(initOwner) : findTypedClass(build, initOwner);
 			if (typedClass == null)
 				return false;
 			for (field in typedClass.fields)
-				if (field.isStatic && compiler.semantic.InitializerUnit.of(initOwner, field.name) == name)
+				if ((field.isStatic || state == null || !state.packageCode)
+					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)
+					&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name)
 					return true;
 			return false;
 		}

@@ -505,7 +505,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			deferredBaseOwners:Array<AstClass> = [],
 			typedClasses:Array<TypedClass> = keptTyped == null
 				? typeDeclaredClasses(program.classes, selected)
-				: unkeptSources == null ? ProgramTyperReuse.refreshCachedClasses(cachedClassDeclarations, keptTyped.classes,
+				: unkeptSources == null ? ProgramTyperReuse.refreshCachedClasses(cachedClassDeclarations,
+				keptTyped.classes,
 				selected, refreshing,
 				decl -> requestBaseOwner(decl, session.representation.erasedNominalSubstitutions(decl.name)),
 				(decl, sel) -> typeClass(decl, sel))
@@ -859,10 +860,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				EnumDynamicBox.requestReflectedTypes(session, field.type, field.span, null,
 					reflectedEnums);
 		}
+		// Lazy restarts skip registering kept declarations, but their field and native types still expose enums.
+		var keptEnums:Null<Map<String, TypedEnum>> = lazyPartial ? [for (decl in typedEnums) decl.name => decl] : null;
 		if (lazyPartial) {
 			for (classDecl in typedClasses)
 				if (classDecl.specializationOrigin == null && isUnkept(classDecl.span))
 					requestFieldReflection(classDecl);
+				else
+					for (field in classDecl.fields)
+						EnumDynamicBox.requestReflectedTypes(session, field.type, field.span, null, reflectedEnums,
+							null, keptEnums);
 		} else if (usedSummary && summaryReflectedIndices != null) {
 			var rIdx = 0, dIdx = 0, dirty = dirtySummaryClasses ?? [];
 			while (rIdx < summaryReflectedIndices.length || dIdx < dirty.length) {
@@ -914,9 +921,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		// Keep the concrete enum operations available for those raw runtime descriptors.
 		// Native signatures can expose a typed enum (including a container element) as Dynamic.
-		if (typedFunctions.length > 0 && !lazyPartial) {
+		if (typedFunctions.length > 0) {
 			var owner = typedFunctions[0];
-			var nativesUses = assembler.settledNativesUses(typedNatives);
+			var nativesUses = lazyPartial ? null : assembler.settledNativesUses(typedNatives);
 			if (nativesUses != null) {
 				if (nativesUses.hasReflectedEnums) {
 					var cached = nativesUses.cachedReflected;
@@ -939,9 +946,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				for (native in typedNatives) {
 					for (argument in native.arguments)
 						EnumDynamicBox.requestReflectedTypes(session, argument, owner.span, null,
-							reflectedEnums);
+							reflectedEnums, null, keptEnums);
 					EnumDynamicBox.requestReflectedTypes(session, native.result, owner.span, null,
-						reflectedEnums);
+						reflectedEnums, null, keptEnums);
 				}
 			}
 		}
@@ -1138,24 +1145,22 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		final selectedMap:Map<String, Bool> = selected;
 		while (true) {
 			var keptFunction = this.keptFunction;
-			var missing = reached.missing(
-				typedFunctions,
+			var missing = reached.missing(typedFunctions,
 				generated,
 				adapters,
 				name -> {
 					var keptFn = keptFunction;
 					!selectedMap.exists(name) && (keptFn == null || keptFn(name) == null);
 				},
-				fn -> {
-					var keptFn = keptFunction;
-					keptSpecializationMethods.exists(fn.name) || (keptFn != null && keptFn(fn.name) == fn);
-				},
+					fn -> {
+				var keptFn = keptFunction;
+				keptSpecializationMethods.exists(fn.name) || (keptFn != null && keptFn(fn.name) == fn);
+			},
 				// Made from the same declarations, a generated function the last build had is the one it made.
 				fn -> {
-					var keptFn = keptFunction;
-					declarationsKept && keptFn != null && keptFn(fn.name) != null;
-				}
-			);
+				var keptFn = keptFunction;
+				declarationsKept && keptFn != null && keptFn(fn.name) != null;
+			});
 			if (Maps.isEmpty(missing))
 				return;
 			for (name in missing.keys())
@@ -1941,7 +1946,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				validateEnumInterface(declaration, resolved, substitutions);
 			}
 		var type:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(declaration.name),
-			[for (parameter in declaration.typeParameters) substitutions.get(parameter) ?? TTypeParameter(DeclarationId.of(declaration.name), parameter)]),
+			[for (parameter in declaration.typeParameters) substitutions.get(parameter)
+			?? TTypeParameter(DeclarationId.of(declaration.name), parameter)]),
 			equatable = DeclaredConformance.has(session, type, StdlibNames.EQUATABLE),
 			hashable = DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
 			comparable = DeclaredConformance.has(session, type, StdlibNames.COMPARABLE),
@@ -2972,7 +2978,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (specialization == null)
 				session.recordComposedUnit(classDecl.name + ".new");
 			var initStatements = instanceInitializerStatements(instanceInitializers, classDecl.name,
-					specialization == null ? null : session.representation.receiverType(classDecl.name, substitutions)),
+				specialization == null ? null : session.representation.receiverType(classDecl.name, substitutions)),
 				ctorSpan = compiler.semantic.ImplicitConstructors.constructorSpan(classDecl);
 			if (specialization == null) {
 				typedMethods.push({
@@ -3221,7 +3227,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				}
 				var actual = Lambda.find(layout.fields, candidate -> candidate.name == field);
 				if (actual == null)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Record "$name" has no field "$field"', metadata.span);
+					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Record "$name" has no field "$field"',
+						metadata.span);
 				else {
 					var offset = expected(argument + 1);
 					if (actual.offset != offset)
@@ -3542,12 +3549,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 								throw new InternalError('Missing class type parameter "$parameter"');
 							substituted;
 						}]),
-						projected = session.declarations.inheritance.project(instance, implementation.owner);
+							projected = session.declarations.inheritance.project(instance, implementation.owner);
 					if (projected != null)
 						implementationSubstitutions = session.representation.nominalSubstitutions(projected);
 				}
 				if (implementationMethod == null
-					|| !meetsSignature(implementationMethod, method, implementationSubstitutions, interfaceSubstitutions)) {
+					|| !meetsSignature(implementationMethod, method, implementationSubstitutions,
+					interfaceSubstitutions)) {
 					if ((implied || method.isDynamic == true) && implementationMethod != null)
 						BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 							'Field ${method.name} has different type than in $interfaceName',

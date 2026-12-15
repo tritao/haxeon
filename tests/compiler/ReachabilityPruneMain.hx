@@ -30,12 +30,20 @@ class ReachabilityPruneMain {
 
 	static function main():Void {
 		libraryDispatch();
+		var adapter = new Compiler("stdlib");
+		adapter.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true});
+		adapter.update("Library.hx",
+			"import std.reactive.Derived; class Library { public static function answer():Int { "
+			+ "var v = new Derived(() -> 42); return v.value; } }", null, null, true);
+		adapter.update("Main.hx", "class Main { static function main():Int return Library.answer(); }");
+		expect(GeneratedProgramRunner.exitCode(adapter.compile("Main", null, false)) == 42,
+			"a library method keeps its generated function adapter and environment");
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
 		// A plain build prunes at the prune point of the pipeline (`IrEntryPrune`), so its program in the result is already pruned; a live build
-		// (the default of a `Compiler`) keeps every function, and its program in the result is complete.
+		// keeps every function, and its program in the result is complete.
 		var irNames:Map<String, Bool> = [for (fn in result.ir.functions) fn.name => true];
 		expect(!irNames.exists("Main.unusedFree") && !irNames.exists("Dead.never"),
 			"the program of a plain build is pruned");

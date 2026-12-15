@@ -5,6 +5,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -26,7 +27,7 @@ class EnumDynamicBox {
 	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, span:SourceSpan,
 			?seen:Array<Array<compiler.types.Type.AnonymousField>>,
 			?seenEnums:SymbolMap<Bool>,
-			?collected:Array<ReflectedEnumUse>):Void {
+			?collected:Array<ReflectedEnumUse>, ?kept:Map<String, TypedEnum>):Void {
 		switch type {
 			case TInstance(NominalKind.Enum, id, arguments):
 				if (arguments.length == 0) {
@@ -52,9 +53,7 @@ class EnumDynamicBox {
 							seenEnums.set(id.symbol, true);
 						}
 					}
-					EnumEqualityGenerator.requestReflective(session, type, span);
-					if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
-						EnumEqualityGenerator.request(session, type, span);
+					requestOperations(session, type, span, kept);
 				} else {
 					if (!session.representation.containsTypeParameter(type, [])) {
 						if (collected != null) {
@@ -67,38 +66,58 @@ class EnumDynamicBox {
 									helperType)
 							});
 						}
-						EnumEqualityGenerator.requestReflective(session, type, span);
-						if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
-							EnumEqualityGenerator.request(session,
-								type, span);
+						requestOperations(session, type, span, kept);
 					}
 					for (argument in arguments) requestReflectedTypes(session, argument, span, seen,
-						seenEnums, collected);
+						seenEnums, collected, kept);
 				}
 			case TInstance(_, _, arguments): for (argument in arguments) requestReflectedTypes(session, argument,
-				span, seen, seenEnums, collected);
+				span, seen, seenEnums, collected, kept);
 			case TAbstract(_, arguments, representation):
 				for (argument in arguments) requestReflectedTypes(session, argument, span, seen, seenEnums,
-					collected);
-				requestReflectedTypes(session, representation, span, seen, seenEnums, collected);
+					collected, kept);
+				requestReflectedTypes(session, representation, span, seen, seenEnums, collected, kept);
 			case TNullable(element), TArray(element),
-				TIterator(element): requestReflectedTypes(session, element, span, seen, seenEnums, collected);
-			case TMap(key, value): requestReflectedTypes(session, key, span, seen, seenEnums, collected);
-				requestReflectedTypes(session, value, span, seen, seenEnums, collected);
+				TIterator(element): requestReflectedTypes(session, element, span, seen, seenEnums, collected, kept);
+			case TMap(key, value): requestReflectedTypes(session, key, span, seen, seenEnums, collected, kept);
+				requestReflectedTypes(session, value, span, seen, seenEnums, collected, kept);
 			case TFunction(arguments, result, _):
 				for (argument in arguments) requestReflectedTypes(session, argument, span, seen, seenEnums,
-					collected);
-				requestReflectedTypes(session, result, span, seen, seenEnums, collected);
+					collected, kept);
+				requestReflectedTypes(session, result, span, seen, seenEnums, collected, kept);
 			case TAnonymous(_, fields):
 				var visited = seen == null ? [] : seen;
 				if (visited.indexOf(fields) < 0) {
 					visited.push(fields);
 					for (field in fields) requestReflectedTypes(session, field.type, span, visited, seenEnums,
-						collected);
+						collected, kept);
 					visited.pop();
 				}
 			default:
 		}
+	}
+
+	/** A lazy body edit keeps the field and native signatures, including the enum operations they expose.
+	 * Record those roots from the typed declaration without parsing the enum or generating its helpers again. */
+	static function requestOperations(session:TypingSession, type:CompilerType, span:SourceSpan,
+			kept:Null<Map<String, TypedEnum>>):Void {
+		if (kept != null) {
+			var name = EnumRuntimeType.name(type),
+				declaration = name == null ? null : kept.get(name),
+				reads = session.declarations.reads;
+			if (declaration != null && reads != null) {
+				var subject = session.helperType(type);
+				reads.askHelper(session.helperNames.named(EnumEqualityGenerator.REFLECTIVE_PREFIX, subject));
+				if (Lambda.exists(declaration.cases, item -> item.params.length != 0))
+					reads.askHelper(session.helperNames.named(EnumEqualityGenerator.PARAMETERS_PREFIX, subject));
+				if (declaration.equatable == true)
+					reads.askHelper(session.helperNames.named(EnumEqualityGenerator.EQUALS_PREFIX, subject));
+				return;
+			}
+		}
+		EnumEqualityGenerator.requestReflective(session, type, span);
+		if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
+			EnumEqualityGenerator.request(session, type, span);
 	}
 
 	/** Record the element conformance at an alias-preserving Dynamic array view. */

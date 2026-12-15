@@ -59,6 +59,7 @@ class StoredModulesRestartMain {
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
+		bodyEditKeepsReflectedEnum();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -753,6 +754,33 @@ class StoredModulesRestartMain {
 		expect(result.metrics.retypedFunctions == 1,
 			'the body edit after a restart in a module using static extensions typed ${result.metrics.retypedFunctions} functions, where it types 1');
 		matchesFresh(restarted, result, edited, "the body edit after a restart in a module using static extensions");
+	}
+
+	/** A kept field still exposes its enum to reflection after an edit in another module. */
+	static function bodyEditKeepsReflectedEnum():Void {
+		var kind = "enum Kind { A; B(value:Int); }";
+		var box = "class Box { public var kind:Kind; public function new() kind = A; }";
+		var main = "function main():Int { var box = new Box(); return 1; }";
+		var sources = ["Kind.hx" => kind, "Box.hx" => box, "Main.hx" => main];
+		var first = compiler(sources);
+		first.compile("Main", null, false);
+		function operations(session:Compiler):Array<String> {
+			var module = session.modules.get("Kind");
+			if (module == null)
+				throw "missing enum module";
+			var names = [for (name in module.units.typedNames()) if (StringTools.startsWith(name, "$enum-")) name];
+			names.sort(Reflect.compare);
+			return names;
+		}
+		var expected = operations(first);
+		expect(expected.length >= 2, "the enum field needs reflection and parameter helpers");
+		var restarted = loaded([save(first, true)]);
+		var edited = sources.copy();
+		edited.set("Main.hx", StringTools.replace(main, "return 1", "return 2"));
+		update(restarted, edited);
+		var result = restarted.compile("Main", null, false);
+		expect(operations(restarted).join(",") == expected.join(","), "a kept field retains its enum operations");
+		matchesFresh(restarted, result, edited, "a body edit with a kept enum field");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,
