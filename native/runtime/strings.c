@@ -1223,9 +1223,9 @@ int realtime_expand_frames( void **frames, int count, void **out, int size ) {
 
 /* The symbols of `count` captured frame addresses, in order; a frame with no symbol is left out. */
 static varray *frame_symbols( void **frames, int count ) {
-	void *expanded[0x400];
+	void *expanded[REALTIME_MAX_STACK_FRAMES];
 	if( frame_expander != NULL ) {
-		count = frame_expander(frames, count, expanded, 0x400);
+		count = frame_expander(frames, count, expanded, REALTIME_MAX_STACK_FRAMES);
 		frames = expanded;
 	}
 	int size = 0;

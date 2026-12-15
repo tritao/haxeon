@@ -108,6 +108,9 @@ REALTIME_INTERNAL vstring *realtime_string_of_ustr_units( const uchar *data, int
 /* A String of NUL-terminated UTF-16; NULL stays NULL (strings.c). */
 REALTIME_INTERNAL vstring *realtime_string_of_ustr( const uchar *data );
 
+/* Most frames a captured stack holds (strings.c, module_runtime.c). */
+#define REALTIME_MAX_STACK_FRAMES 0x400
+
 /* Sets what restores the frames a capture leaves out before captured frames are named (strings.c): native/aot/hlc_stack.c's,
    in a program compiled ahead of time. */
 void realtime_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );

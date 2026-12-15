@@ -1,18 +1,23 @@
 #include "runtime.h"
 
-/* Room for the module's frames that a re-raised exception names, as text; and the most frames a stack holds. */
+/* Room for the module's frames that a re-raised exception names, as text. */
 #define MODULE_FRAMES_TEXT 8192
-#define MODULE_MAX_FRAMES 0x400
 
 static bool is_prefix( const uchar *text, const uchar *prefix ) {
 	while( *prefix ) if( *text++ != *prefix++ ) return false;
 	return true;
 }
 
-/* Whether a frame's symbol ("Type.method(file:line)") is a constructor's. */
+/* Whether `text` names `name`, with or without a "(file:line)" suffix. */
+static bool is_frame( const uchar *text, const uchar *name ) {
+	while( *name ) if( *text++ != *name++ ) return false;
+	return *text == '(' || *text == 0;
+}
+
+/* Whether a frame's symbol ("Type.new(file:line)" or "Type.new") is a constructor's. */
 static bool is_constructor( const uchar *text ) {
 	for( const uchar *c = text; *c; c++ )
-		if( c[0] == '.' && c[1] == 'n' && c[2] == 'e' && c[3] == 'w' && c[4] == '(' ) return true;
+		if( c[0] == '.' && c[1] == 'n' && c[2] == 'e' && c[3] == 'w' && (c[4] == '(' || c[4] == 0) ) return true;
 	return false;
 }
 
@@ -24,18 +29,18 @@ static bool is_constructor( const uchar *text ) {
  * Named now, while the module that owns the code is held, never later: its code may retire before the host reports.
  */
 static void module_frames_text( void **taken, int count, uchar *out, int size ) {
-	void *host[MODULE_MAX_FRAMES], *frames[MODULE_MAX_FRAMES];
+	void *host[REALTIME_MAX_STACK_FRAMES], *frames[REALTIME_MAX_STACK_FRAMES];
 	int host_count, length = 0;
 	out[0] = 0;
 	if( hl_setup.resolve_symbol == NULL || count <= 0 ) return;
-	if( count > MODULE_MAX_FRAMES ) count = MODULE_MAX_FRAMES;
-	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, MODULE_MAX_FRAMES);
+	if( count > REALTIME_MAX_STACK_FRAMES ) count = REALTIME_MAX_STACK_FRAMES;
+	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, REALTIME_MAX_STACK_FRAMES);
 	for( int i = 0; i < count; i++ ) {
 		bool shared = false;
 		for( int j = 0; j < host_count && !shared; j++ ) shared = taken[i] == host[j];
 		if( shared ) { count = i; break; }
 	}
-	count = realtime_expand_frames(taken, count, frames, MODULE_MAX_FRAMES);
+	count = realtime_expand_frames(taken, count, frames, REALTIME_MAX_STACK_FRAMES);
 	// The frames that made the exception lead it: the call stack's capture, std.Exception's constructor and those of its
 	// subclasses, then the runtime's raise for an error it made. Like CallStack's constructor stack, they are left out.
 	enum { LEADING, CONSTRUCTORS, NAMED } state = LEADING;
@@ -45,9 +50,9 @@ static void module_frames_text( void **taken, int count, uchar *out, int size ) 
 		uchar *text = hl_setup.resolve_symbol(frames[i], symbol, &symbol_length);
 		if( text == NULL ) continue;
 		if( state != NAMED ) {
-			if( is_prefix(text, USTR("std.RuntimeError.raise(")) ) { state = NAMED; continue; }
+			if( is_frame(text, USTR("std.RuntimeError.raise")) ) { state = NAMED; continue; }
 			if( state == LEADING && is_prefix(text, USTR("haxe.CallStack.")) ) continue;
-			if( state == LEADING && is_prefix(text, USTR("std.Exception.new(")) ) { state = CONSTRUCTORS; continue; }
+			if( state == LEADING && is_frame(text, USTR("std.Exception.new")) ) { state = CONSTRUCTORS; continue; }
 			if( state == CONSTRUCTORS && is_constructor(text) ) continue;
 			state = NAMED;
 		}
@@ -69,9 +74,9 @@ static bool is_exception( vdynamic *value ) {
 }
 
 /* The field `name` of object `value` when it has one of kind `kind`, or NULL. */
-static void *object_field( vdynamic *value, const char *name, hl_type_kind kind ) {
+static void *object_field( vdynamic *value, const uchar *name, hl_type_kind kind ) {
 	hl_field_lookup *field = NULL;
-	int hash = hl_hash_utf8(name);
+	int hash = hl_hash_gen(name, true);
 	if( value == NULL || value->t->kind != HOBJ ) return NULL;
 	for( hl_runtime_obj *rt = hl_get_obj_rt(value->t); rt != NULL && field == NULL; rt = rt->parent )
 		field = hl_lookup_find(rt->lookup, rt->nlookup, hash);
@@ -91,15 +96,16 @@ static void *object_field( vdynamic *value, const char *name, hl_type_kind kind 
 static void exception_frames( vdynamic *exception, void ***frames, int *count ) {
 	*frames = NULL;
 	*count = 0;
+	if( !is_exception(exception) ) return;
 	for( int depth = 0; depth < 8; depth++ ) {
-		vdynamic *inner = (vdynamic*)object_field(exception, "native", HDYN);
-		if( !is_exception(exception) || inner == NULL || inner == exception || !is_exception(inner) ) break;
+		vdynamic *inner = (vdynamic*)object_field(exception, USTR("native"), HDYN);
+		if( inner == NULL || inner == exception || !is_exception(inner) ) break;
 		exception = inner;
 	}
-	void **block = is_exception(exception) ? (void**)object_field(exception, "stackFrames", HBYTES) : NULL;
+	void **block = (void**)object_field(exception, USTR("stackFrames"), HBYTES);
 	if( block == NULL || (int_val)block[0] <= 0 ) return;
 	*count = (int)(int_val)block[0];
-	if( *count > MODULE_MAX_FRAMES ) *count = MODULE_MAX_FRAMES;
+	if( *count > REALTIME_MAX_STACK_FRAMES ) *count = REALTIME_MAX_STACK_FRAMES;
 	*frames = block + 1;
 }
 
@@ -139,15 +145,12 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 	memset(thread->exc_stack_trace,0,sizeof(thread->exc_stack_trace));
 	// An exception that cannot be named still says where it was made.
 	uchar *text = formatted != NULL && formatted[0] != 0 ? formatted : (uchar*)USTR("Runtime module call raised an exception");
-	vdynamic *message = NULL;
-	{
-		int length = (int)ustrlen(text), frames_length = (int)ustrlen(frames);
-		vbyte *copy = (vbyte*)hl_gc_alloc_noptr((length + frames_length + 1) * (int)sizeof(uchar));
-		memcpy(copy, text, length * sizeof(uchar));
-		memcpy((uchar*)copy + length, frames, (frames_length + 1) * sizeof(uchar));
-		message = hl_alloc_dynamic(&hlt_bytes);
-		message->v.ptr = copy;
-	}
+	int length = (int)ustrlen(text), frames_length = (int)ustrlen(frames);
+	vbyte *copy = (vbyte*)hl_gc_alloc_noptr((length + frames_length + 1) * (int)sizeof(uchar));
+	memcpy(copy, text, length * sizeof(uchar));
+	memcpy((uchar*)copy + length, frames, (frames_length + 1) * sizeof(uchar));
+	vdynamic *message = hl_alloc_dynamic(&hlt_bytes);
+	message->v.ptr = copy;
 	hl_throw_error(HL_ERROR_INVALID_STATE, message);
 }
 
