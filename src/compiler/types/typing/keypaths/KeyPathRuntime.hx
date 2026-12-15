@@ -13,7 +13,8 @@ import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.AnonymousTypeRegistry;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
@@ -51,7 +52,9 @@ class KeyPathRuntime {
 		if (pending.length == 0)
 			return [];
 		ensureCaches();
-		var result:Array<TypedFunction> = [];
+		var result:Array<TypedFunction> = [],
+			b = new TypedBodyBuilder(),
+			fieldNames = ["$get", "$set", "$key", "$steps", "$tail", "$display", "$writeback"];
 		pending.sort(Reflect.compare);
 		for (name in pending) {
 			emitted.set(name, true);
@@ -107,82 +110,62 @@ class KeyPathRuntime {
 				setterType = TFunction([
 					definition.root,
 					definition.value
-				], definition.root, []),
-				values:Array<compiler.types.TypedAst.TypedObjectField> = [
-					{
-						name: "$get",
-						value: new TypedExpression(TFunctionRef(readName), getterType, span)
-					},
-					{
-						name: "$set",
-						value: definition.writable ? new TypedExpression(TFunctionRef(writeName), setterType,
-							span) : nil(setterType, span)
-					},
-					{
-						name: "$key",
-						value: string(SemanticSignature.type(definition.root) + ":" + steps, span)
-					},
-					{
-						name: "$steps",
-						value: string(steps, span)
-					}, {
-						name: "$tail",
-						value: string(tail, span)
-					},
-					{
-						name: "$display",
-						value: string("\\" + SemanticSignature.display(definition.root) + "." + tail, span)
-					},
-					{
-						name: "$writeback",
-						value: new TypedExpression(TBoolLiteral(definition.rootWriteback), TBool, span)
-					}
-				],
-				created =
-					new TypedExpression(TObjectLiteral(KeyPathType.descriptorName(definition.root, definition.value),
-					[for (entry in values) {
-						name: entry.name, value: entry.value
-					}], false), pathType, span),
-				cached = new TypedExpression(TStaticField(cacheName, fieldName), pathType, span),
-				missing = new TypedExpression(TEqual(cached, nil(pathType, span)), TBool, span);
-			result.push(fn(name, definition, [], pathType, [
-				TIf(missing, [TStaticFieldAssign(cacheName, fieldName, created, span)], [], span),
-				TReturn(cached, span)
-			]));
-			var readRoot = new TypedLocal("root"),
-				value = new TypedExpression(TLocal(readRoot), definition.root, span);
-			for (entry in definition.fields) value = field(value, entry.field.name, span);
-			result.push(fn(readName, definition, [{local: readRoot, type: definition.root}], definition.value,
-				[TReturn(value, span)]));
+				], definition.root, []);
+			result.push(fn(b, name, definition, [], pathType, b -> {
+				var valMark = b.markExprs();
+				b.pushExpr(b.emitFunctionRef(readName, getterType, span));
+				b.pushExpr(definition.writable ? b.emitFunctionRef(writeName, setterType, span)
+					: nilId(b, setterType, span));
+				b.pushExpr(b.emitStringLiteral(SemanticSignature.type(definition.root) + ":" + steps, TString, span));
+				b.pushExpr(b.emitStringLiteral(steps, TString, span));
+				b.pushExpr(b.emitStringLiteral(tail, TString, span));
+				b.pushExpr(b.emitStringLiteral("\\" + SemanticSignature.display(definition.root) + "." + tail, TString,
+					span));
+				b.pushExpr(b.emitBoolLiteral(definition.rootWriteback, TBool, span));
+				var createdId = b.emitObjectLiteralIds(KeyPathType.descriptorName(definition.root, definition.value),
+					fieldNames, b.commitExprs(valMark), false, pathType, span),
+					cachedId = b.emitStaticField(cacheName, fieldName, pathType, span),
+					missingId = b.emitBinary(KEqual, cachedId, nilId(b, pathType, span), TBool, span);
+				b.pushStmt(b.emitIfSingle(missingId, b.emitStaticFieldAssignId(cacheName, fieldName, createdId, span),
+					span));
+				b.pushStmt(b.emitReturnId(cachedId, span));
+			}));
+			var readRoot = new TypedLocal("root");
+			result.push(fn(b, readName, definition, [{local: readRoot, type: definition.root}], definition.value,
+				b -> {
+					var valueId = b.emitLocal(readRoot, definition.root, span);
+					for (entry in definition.fields) valueId = fieldId(b, valueId, entry.field.name, span);
+					b.pushStmt(b.emitReturnId(valueId, span));
+				}));
 			if (definition.writable) {
 				// The write function's own root: a local belongs to one function.
 				var writeRoot = new TypedLocal("root"),
-					writeValue = new TypedLocal("value"),
-					root = new TypedExpression(TLocal(writeRoot), definition.root, span),
-					target = root;
-				for (index in 0...definition.fields.length - 1) target = field(target,
-					definition.fields[index].field.name, span);
-				var last = definition.fields[definition.fields.length - 1],
-					physical = session.representation.resolveField(target.type, last.field.name, span).physical,
-					assigned = session.representation.boundaryCast(new TypedExpression(TLocal(writeValue),
-						definition.value, span), physical);
-				result.push(fn(writeName, definition, [
+					writeValue = new TypedLocal("value");
+				result.push(fn(b, writeName, definition, [
 					{local: writeRoot, type: definition.root},
 					{local: writeValue, type: definition.value}
-				], definition.root,
-					[
-						TFieldAssign(target, last.field.name, assigned, span),
-						TReturn(root, span)
-					]));
+				], definition.root, b -> {
+					var rootId = b.emitLocal(writeRoot, definition.root, span),
+						targetId = rootId;
+					for (index in 0...definition.fields.length - 1) targetId = fieldId(b, targetId,
+						definition.fields[index].field.name, span);
+					var last = definition.fields[definition.fields.length - 1],
+						physical = session.representation.resolveField(b.exprTypeAt(targetId), last.field.name,
+							span).physical,
+						assignedId = session.representation.boundaryCastId(b,
+							b.emitLocal(writeValue, definition.value, span), physical);
+					b.pushStmt(b.emitFieldAssignId(targetId, last.field.name, assignedId, span));
+					b.pushStmt(b.emitReturnId(rootId, span));
+				}));
 			}
 		}
 		return result;
 	}
 
-	function field(receiver:TypedExpression, name:String, span:SourceSpan):TypedExpression {
-		var representation = session.representation.resolveField(receiver.type, name, span);
-		return session.representation.boundaryCast(new TypedExpression(TField(receiver, name), representation.physical,
-			span), representation.semantic);
+	function fieldId(b:TypedBodyBuilder, receiverId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
+		var representation = session.representation.resolveField(b.exprTypeAt(receiverId), name, span);
+		return session.representation.boundaryCastId(b, b.emitField(receiverId, name, representation.physical, span),
+			representation.semantic);
 	}
 
 	static function cacheOwner(definition:KeyPathDefinition):String {
@@ -193,8 +176,8 @@ class KeyPathRuntime {
 		return rootName + CACHE_SEPARATOR + TextDigest.sha256(SemanticSignature.type(definition.root)).substr(0, 16);
 	}
 
-	static function string(value:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TStringLiteral(value), TString, span);
+	static inline function nilId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan):TypedExprId
+		return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span);
 
 	/** A cache field's initial value: no value yet. */
 	public static function nil(type:CompilerType, span:SourceSpan):TypedExpression
@@ -210,9 +193,14 @@ class KeyPathRuntime {
 			default: false;
 		};
 
-	static function fn(name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
-			result:CompilerType,
-			statements:Array<TypedStatement>):TypedFunction
+	function fn(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
+			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {
+		b.begin();
+		var rootMark = b.markStmts();
+		emitBody(b);
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
 		return {
 			name: name,
 			role: ProviderFunction(definition.root,
@@ -225,9 +213,11 @@ class KeyPathRuntime {
 			isConstructor: false,
 			arguments: arguments,
 			result: result,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: definition.span
 		};
+	}
 }

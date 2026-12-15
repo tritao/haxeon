@@ -5,8 +5,6 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
@@ -37,54 +35,25 @@ class EnumReflection {
 		};
 
 	/** `Type.enumConstructor(value)`: the name of the constructor `value` was made with. */
-	public static function constructorName(session:TypingSession, bodyTyper:BodyTyping, value:TypedExpression,
-			scope:Scope, span:SourceSpan):TypedExpression {
-		var cases = declaration(session, value.type).cases;
-		function name(index:Int):TypedExpression
-			return new TypedExpression(TStringLiteral(cases[index].name), TString, span);
-		if (cases.length == 1)
-			return new TypedExpression(TBlockExpression([TExpression(value, span)], name(0)), TString, span);
+	public static function constructorNameId(session:TypingSession, bodyTyper:BodyTyping, valueId:TypedExprId,
+			type:CompilerType, scope:Scope, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			cases = declaration(session, type).cases;
+		function name(index:Int):TypedExprId
+			return b.emitStringLiteral(cases[index].name, TString, span);
+		var stmtMark = b.markStmts();
+		if (cases.length == 1) {
+			b.pushStmt(b.emitExpressionStmtId(valueId, span));
+			return b.emitBlockSince(stmtMark, name(0), TString, span);
+		}
 		var inner = new Scope(scope),
-			index = bind(bodyTyper, inner, "__haxeon_enum_index" + span.start,
-				new TypedExpression(TEnumIndex(value), TInt, span), span);
-		return new TypedExpression(TBlockExpression([index.statement], choose(index.local, cases.length, name, TString,
-			span)), TString, span);
+			index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.start, b.emitEnumIndexId(valueId, span),
+				TInt, span);
+		b.pushStmt(index.statement);
+		return b.emitBlockSince(stmtMark, chooseId(b, index.local, cases.length, name, TString, span), TString, span);
 	}
 
 	/** `Type.enumParameters(value)`: a new array of the arguments `value` was made with, each as `Dynamic`. */
-	public static function parameters(session:TypingSession, bodyTyper:BodyTyping, value:TypedExpression, scope:Scope,
-			span:SourceSpan):TypedExpression {
-		var type = value.type,
-			enumDecl = declaration(session, type),
-			result = TArray(TDynamic),
-			inner = new Scope(scope),
-			held = bind(bodyTyper, inner, "__haxeon_enum_value" + span.start, value, span),
-			statements = [held.statement];
-		function arguments(constructor:Int):TypedExpression {
-			var parameters = enumDecl.cases[constructor].params, values:Array<TypedExpression> = [];
-			for (field in 0...parameters.length) {
-				var parameter = parameters[field],
-					semantic = session.representation.enumParameterType(enumDecl.typeParameters, parameter, type);
-				// A `Void` payload is stored as nothing (`ProgramFacts.enumVoidPayloads`), so it is no argument here either.
-				if (VoidArguments.isVoid(semantic))
-					continue;
-				var stored = new TypedExpression(TEnumField(held.local, constructor, field),
-					session.representation.enumStorageType(enumDecl.typeParameters, parameter, type), span);
-				values.push(bodyTyper.coerce(session.representation.boundaryCast(stored, semantic), TDynamic,
-					"Type.enumParameters argument", DiagnosticCode.ASSIGNMENT_OR_BINDING));
-			}
-			return new TypedExpression(TArrayLiteral(values), result, span);
-		}
-		if (enumDecl.cases.length == 1)
-			return new TypedExpression(TBlockExpression(statements, arguments(0)), result, span);
-		var index = bind(bodyTyper, inner, "__haxeon_enum_index" + span.start,
-			new TypedExpression(TEnumIndex(held.local), TInt, span), span);
-		statements.push(index.statement);
-		return new TypedExpression(TBlockExpression(statements, choose(index.local, enumDecl.cases.length, arguments,
-			result, span)), result, span);
-	}
-
-	/** Columnar version of `parameters`: emits onto `bodyTyper.activeBuilder`. */
 	public static function parametersId(session:TypingSession, bodyTyper:BodyTyping, valueId:TypedExprId,
 			type:CompilerType, scope:Scope, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
@@ -100,6 +69,7 @@ class EnumReflection {
 			for (field in 0...parameters.length) {
 				var parameter = parameters[field],
 					semantic = session.representation.enumParameterType(enumDecl.typeParameters, parameter, type);
+				// A `Void` payload is stored as nothing (`ProgramFacts.enumVoidPayloads`), so it is no argument here either.
 				if (VoidArguments.isVoid(semantic))
 					continue;
 				var storedId = b.emitEnumFieldId(held.local, constructor, field,
@@ -129,18 +99,7 @@ class EnumReflection {
 			default: throw new InternalError("Enum reflection of a value that is not an enum");
 		};
 
-	/** A local of `inner` holding `value`, read as `local`. */
-	static function bind(bodyTyper:BodyTyping, inner:Scope, name:String, value:TypedExpression,
-			span:SourceSpan):{
-				statement:TypedStatement,
-				local:TypedExpression
-			} {
-		var binding = inner.define(name, value.type, span);
-		bodyTyper.bindCell(binding, value.type);
-		var id = binding.local;
-		return {statement: TVar(id, value, span), local: new TypedExpression(TLocal(id), value.type, span)};
-	}
-
+	/** A local of `inner` holding `valueId`, read as `local`. */
 	static function bindId(bodyTyper:BodyTyping, b:TypedBodyBuilder, inner:Scope, name:String, valueId:TypedExprId,
 			type:CompilerType, span:SourceSpan):{statement:TypedStmtId, local:TypedExprId} {
 		var binding = inner.define(name, type, span);
@@ -149,6 +108,7 @@ class EnumReflection {
 		return {statement: b.emitVarId(id, valueId, span), local: b.emitLocal(id, type, span)};
 	}
 
+	/** `of(index)` for the constructor index held by `indexId`, one of `0...count`: the last needs no test. */
 	static function chooseId(b:TypedBodyBuilder, indexId:TypedExprId, count:Int, of:Int->TypedExprId,
 			type:CompilerType, span:SourceSpan):TypedExprId {
 		var chosen = of(count - 1);
@@ -156,20 +116,6 @@ class EnumReflection {
 		while (constructor >= 0) {
 			var matches = b.emitBinary(KEqual, indexId, b.emitIntLiteral(constructor, TInt, span), TBool, span);
 			chosen = b.emitConditional(matches, of(constructor), chosen, type, span);
-			constructor--;
-		}
-		return chosen;
-	}
-
-	/** `of(index)` for the constructor index held by `index`, one of `0...count`: the last needs no test. */
-	static function choose(index:TypedExpression, count:Int, of:Int->TypedExpression, type:CompilerType,
-			span:SourceSpan):TypedExpression {
-		var chosen = of(count - 1);
-		var constructor = count - 2;
-		while (constructor >= 0) {
-			var matches = new TypedExpression(TEqual(index, new TypedExpression(TIntLiteral(constructor), TInt, span)),
-				TBool, span);
-			chosen = new TypedExpression(TConditional(matches, of(constructor), chosen), type, span);
 			constructor--;
 		}
 		return chosen;

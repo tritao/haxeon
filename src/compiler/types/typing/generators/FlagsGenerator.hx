@@ -9,11 +9,11 @@ import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.InlineConstantEvaluator;
 import compiler.core.StdlibNames;
 import compiler.types.typing.HelperRequests;
@@ -146,9 +146,10 @@ class FlagsGenerator {
 		var pending =
 			[for (name in session.programOutput.requests.byKind().flags.keys()) if (!generated.exists(name)) name];
 		pending.sort(Reflect.compare);
-		var functions:Array<TypedFunction> = [];
+		var functions:Array<TypedFunction> = [],
+			b = new TypedBodyBuilder();
 		for (name in pending) {
-			var fn = session.typeHelper(name, () -> member(session, typer, name));
+			var fn = session.typeHelper(name, () -> member(session, typer, name, b));
 			generated.set(name, fn);
 			functions.push(fn);
 		}
@@ -156,7 +157,7 @@ class FlagsGenerator {
 	}
 
 	/** The member `name` a `Flags` abstract was asked for. */
-	static function member(session:TypingSession, typer:BodyTyper, name:String):TypedFunction {
+	static function member(session:TypingSession, typer:BodyTyper, name:String, b:TypedBodyBuilder):TypedFunction {
 		var request = session.programOutput.requests.byKind().flags.get(name);
 		if (request == null)
 			throw new InternalError('Missing Flags helper request "$name"');
@@ -171,51 +172,48 @@ class FlagsGenerator {
 			flagLocal = new TypedLocal("flag"),
 			arguments:Array<TypedArgument> = [for (i in 0...info.arguments.length) {
 				local: i == 0 ? valueLocal : flagLocal, type: info.arguments[i]
-			}],
-			statements:Array<TypedStatement> = [];
-		function expression(kind:TypedExpressionKind, type:CompilerType):TypedExpression
-			return new TypedExpression(kind, type, span);
-		function integer(value:haxe.Int64):TypedExpression
-			return bitsType.match(TInt64) ? expression(TInt64Literal(value.high, value.low),
-				TInt64) : expression(TIntLiteral(haxe.Int64.toInt(value)), TInt);
-		function small(value:Int):TypedExpression
+			}];
+		b.begin();
+		var rootMark = b.markStmts();
+		function integer(value:haxe.Int64):TypedExprId
+			return bitsType.match(TInt64) ? b.emitInt64Literal(value.high, value.low, TInt64, span)
+				: b.emitIntLiteral(haxe.Int64.toInt(value), TInt, span);
+		function small(value:Int):TypedExprId
 			return integer(haxe.Int64.ofInt(value));
-		function text(value:String):TypedExpression
-			return expression(TStringLiteral(value), TString);
-		function binary(kind:TypedExpressionKind):TypedExpression
-			return expression(kind, bitsType);
-		function boolean(kind:TypedExpressionKind):TypedExpression
-			return expression(kind, TBool);
-		function equal(a:TypedExpression, b:TypedExpression):TypedExpression
-			return boolean(TEqual(a, b));
-		function not(value:TypedExpression):TypedExpression
-			return boolean(TNot(value));
+		function text(value:String):TypedExprId
+			return b.emitStringLiteral(value, TString, span);
+		function binary(kind:TypedExprKind, left:TypedExprId, right:TypedExprId):TypedExprId
+			return b.emitBinary(kind, left, right, bitsType, span);
+		function equal(a:TypedExprId, c:TypedExprId):TypedExprId
+			return b.emitBinary(KEqual, a, c, TBool, span);
+		function not(value:TypedExprId):TypedExprId
+			return b.emitUnary(KNot, value, TBool, span);
 		final ownerId = DeclarationId.of(request.owner);
-		function wrap(value:TypedExpression):TypedExpression
-			return expression(TAbiCast(value), TAbstract(ownerId, [], bitsType));
-		var input = method == "empty" ? small(0) : expression(TLocal(valueLocal), info.arguments[0]),
-			bits = method == "fromRaw" ? input : expression(TAbiCast(input), bitsType),
-			flag = expression(TAbiCast(expression(TLocal(flagLocal),
-				TAbstract(DeclarationId.of(request.owner), [], bitsType))), bitsType),
-			result:Null<TypedExpression> = null;
+		function wrap(value:TypedExprId):TypedExprId
+			return b.emitAbiCastId(value, TAbstract(ownerId, [], bitsType), span);
+		var inputId = method == "empty" ? small(0) : b.emitLocal(valueLocal, info.arguments[0], span),
+			bitsId = method == "fromRaw" ? inputId : b.emitAbiCastId(inputId, bitsType, span),
+			flagId = b.emitAbiCastId(b.emitLocal(flagLocal,
+				TAbstract(DeclarationId.of(request.owner), [], bitsType), span), bitsType, span),
+			resultId:TypedExprId = TypedExprId.NONE;
 		switch method {
 			case "empty":
-				result = wrap(small(0));
+				resultId = wrap(small(0));
 			case "rawValue":
-				result = bits;
+				resultId = bitsId;
 			case "isEmpty":
-				result = equal(bits, small(0));
+				resultId = equal(bitsId, small(0));
 			case "isSingle":
-				result = boolean(TAnd(not(equal(bits, small(0))),
-					equal(binary(TBitAnd(bits, binary(TSub(bits, small(1))))), small(0))));
+				resultId = b.emitBinary(KAnd, not(equal(bitsId, small(0))),
+					equal(binary(KBitAnd, bitsId, binary(KSub, bitsId, small(1))), small(0)), TBool, span);
 			case "contains":
-				result = equal(binary(TBitAnd(bits, flag)), flag);
+				resultId = equal(binary(KBitAnd, bitsId, flagId), flagId);
 			case "insert", "$or":
-				result = wrap(binary(TBitOr(bits, flag)));
+				resultId = wrap(binary(KBitOr, bitsId, flagId));
 			case "remove":
-				result = wrap(binary(TBitAnd(bits, binary(TBitXor(flag, small(-1))))));
+				resultId = wrap(binary(KBitAnd, bitsId, binary(KBitXor, flagId, small(-1))));
 			case "$and":
-				result = wrap(binary(TBitAnd(bits, flag)));
+				resultId = wrap(binary(KBitAnd, bitsId, flagId));
 			case "fromRaw":
 				var mask = session.flagsMasks.get(request.owner);
 				if (mask == null) {
@@ -224,42 +222,44 @@ class FlagsGenerator {
 				}
 				if (mask == null)
 					throw new InternalError("Flags mask was not validated");
-				statements.push(TIf(not(equal(binary(TBitAnd(bits, integer(complement(mask)))), small(0))),
-					[TThrow(text('Unknown bits in ${request.owner}.fromRaw'), span)], [], span));
-				result = wrap(bits);
+				b.pushStmt(b.emitIfSingle(not(equal(binary(KBitAnd, bitsId, integer(complement(mask))), small(0))),
+					b.emitThrowId(text('Unknown bits in ${request.owner}.fromRaw'), span), span));
+				resultId = wrap(bitsId);
 			case "toString":
 				for (value in declaration.values ?? [])
-					statements.push(TIf(equal(bits, integer(code(typer, declaration, value, bitsType))),
-						[TReturn(text(request.owner + "." + value.name), span)],
-						[], span));
-				statements.push(TIf(equal(bits, small(0)), [TReturn(text(request.owner + "[]"), span)], [],
-					span));
+					b.pushStmt(b.emitIfSingle(equal(bitsId, integer(code(typer, declaration, value, bitsType))),
+						b.emitReturnId(text(request.owner + "." + value.name), span), span));
+				b.pushStmt(b.emitIfSingle(equal(bitsId, small(0)),
+					b.emitReturnId(text(request.owner + "[]"), span), span));
 				var textLocal = new TypedLocal("text"), firstLocal = new TypedLocal("first");
-				statements.push(TVar(textLocal, text(request.owner + "["), span));
-				statements.push(TVar(firstLocal, expression(TBoolLiteral(true), TBool), span));
+				b.pushStmt(b.emitVarId(textLocal, text(request.owner + "["), span));
+				b.pushStmt(b.emitVarId(firstLocal, b.emitBoolLiteral(true, TBool, span), span));
 				var seen:Map<String, Bool> = [];
 				for (value in declaration.values ?? []) {
 					var bit = code(typer, declaration, value, bitsType);
 					if (!single(bit) || seen.exists(haxe.Int64.toStr(bit)))
 						continue;
 					seen.set(haxe.Int64.toStr(bit), true);
-					var separator = expression(TConditional(expression(TLocal(firstLocal), TBool),
-						text(""),
-						text(" | ")), TString),
-						combined = expression(TAdd(expression(TLocal(textLocal), TString),
-							expression(TAdd(separator, text(value.name)), TString)), TString);
-					statements.push(TIf(not(equal(binary(TBitAnd(bits, integer(bit))), small(0))), [
-						TAssign(textLocal, combined, span),
-						TAssign(firstLocal, expression(TBoolLiteral(false), TBool), span)
-					], [], span));
+					var separatorId = b.emitConditional(b.emitLocal(firstLocal, TBool, span), text(""), text(" | "),
+							TString, span),
+						combinedId = b.emitBinary(KAdd, b.emitLocal(textLocal, TString, span),
+							b.emitBinary(KAdd, separatorId, text(value.name), TString, span), TString, span),
+						thenMark = b.markStmts();
+					b.pushStmt(b.emitAssignId(textLocal, combinedId, span));
+					b.pushStmt(b.emitAssignId(firstLocal, b.emitBoolLiteral(false, TBool, span), span));
+					var thenCount = b.stmtStack.length - thenMark;
+					b.pushStmt(b.emitIfId(not(equal(binary(KBitAnd, bitsId, integer(bit)), small(0))),
+						b.commitStmts(thenMark), thenCount, 0, 0, span));
 				}
-				result = expression(TAdd(expression(TLocal(textLocal), TString), text("]")), TString);
+				resultId = b.emitBinary(KAdd, b.emitLocal(textLocal, TString, span), text("]"), TString, span);
 			default:
 				throw new InternalError('Unknown Flags helper "$method"');
 		}
-		if (result == null)
+		if (resultId == TypedExprId.NONE)
 			throw new InternalError("Missing Flags helper result");
-		statements.push(TReturn(result, span));
+		b.pushStmt(b.emitReturnId(resultId, span));
+		var rootCount = b.stmtStack.length - rootMark,
+			finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
 		var fn:TypedFunction = {
 			name: name, role: ProviderFunction(TAbstract(DeclarationId.of(request.owner), [], bitsType),
 				compiler.core.Provides.ProviderOperations
@@ -273,7 +273,8 @@ class FlagsGenerator {
 			isInline: true,
 			arguments: arguments,
 			result: info.result,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span

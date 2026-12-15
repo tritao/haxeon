@@ -8,12 +8,11 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedClass;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.TypingSession;
 
@@ -63,9 +62,15 @@ class EnumInterfaceAdapter {
 		// One adapter serves every conversion of the enum to the interface: it carries the enum's declaration span, not the first use's.
 		var ownerType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(key), []),
 			span = session.helperSpan(request.type, request.span),
-			receiver = new TypedExpression(TLocal(TypedLocal.RECEIVER), ownerType, span),
-			payload = new TypedExpression(TField(receiver, "value"), request.type, span),
 			value = new TypedLocal("value"),
+			b = new TypedBodyBuilder();
+		b.begin();
+		var ctorMark = b.markStmts(),
+			ctorReceiver = b.emitLocal(TypedLocal.RECEIVER, ownerType, span);
+		b.pushStmt(b.emitFieldAssignId(ctorReceiver, "value", b.emitLocal(value, request.type, span), span));
+		b.pushStmt(b.emitReturnVoid(span));
+		var ctorCount = b.stmtStack.length - ctorMark,
+			ctorFinished = b.finishForSession(b.commitStmts(ctorMark), ctorCount, session.keepsCheckedBodies),
 			constructor:TypedFunction = {
 				name: key + ".new", role: OtherFunction, origin: request.origin, originKind: Helper, owner: key,
 				isStatic: false, isConstructor: true,
@@ -73,11 +78,8 @@ class EnumInterfaceAdapter {
 					local: value,
 					type: request.type
 				}], result: TVoid,
-				statements: [
-					TFieldAssign(receiver, "value",
-						new TypedExpression(TLocal(value), request.type, span), span),
-					TReturnVoid(span)
-				],
+				statements: ctorFinished.statements,
+				body: ctorFinished.body,
 				cells: [], cellCaptures: [], span: span
 			},
 			methods:Array<TypedFunction> = [constructor],
@@ -114,16 +116,26 @@ class EnumInterfaceAdapter {
 				}];
 				var result = session.declarations.types.resultType(implementation, enumSubstitutions);
 				EnumConformanceMethods.request(session, requestType, contract.name, span);
-				var callArguments = [payload];
-				for (argument in args) callArguments.push(new TypedExpression(TLocal(argument.local),
-					argument.type,
-					span));
-				var call = new TypedExpression(TCall(EnumConformanceMethods.name(requestType, contract.name),
-					callArguments), result, span);
-				var body:Array<TypedStatement> = switch result {
-					case TVoid: [TExpression(call, span), TReturnVoid(span)];
-					default: [TReturn(call, span)];
-				};
+				b.begin();
+				var rootMark = b.markStmts(),
+					receiverId = b.emitLocal(TypedLocal.RECEIVER, ownerType, span),
+					payloadId = b.emitField(receiverId, "value", requestType, span),
+					argMark = b.markExprs();
+				b.pushExpr(payloadId);
+				for (argument in args)
+					b.pushExpr(b.emitLocal(argument.local, argument.type, span));
+				var argCount = b.exprStack.length - argMark,
+					callId = b.emitCallIds(EnumConformanceMethods.name(requestType, contract.name),
+						b.commitExprs(argMark), argCount, result, span);
+				switch result {
+					case TVoid:
+						b.pushStmt(b.emitExpressionStmtId(callId, span));
+						b.pushStmt(b.emitReturnVoid(span));
+					default:
+						b.pushStmt(b.emitReturnId(callId, span));
+				}
+				var rootCount = b.stmtStack.length - rootMark,
+					finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
 				methods.push({
 					name: key + "." + contract.name,
 					role: OtherFunction,
@@ -134,7 +146,8 @@ class EnumInterfaceAdapter {
 					isConstructor: false,
 					arguments: args,
 					result: result,
-					statements: body,
+					statements: finished.statements,
+					body: finished.body,
 					cells: [],
 					cellCaptures: [],
 					span: span

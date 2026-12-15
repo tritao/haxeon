@@ -77,10 +77,10 @@ class KeyPathTyping {
 			default: null;
 		};
 
-	public static function literal(session:TypingSession, parsedRoot:AstType, suffix:Array<String>,
-			span:SourceSpan):TypedExpression {
+	public static function literalId(session:TypingSession, b:TypedBodyBuilder, parsedRoot:AstType, suffix:Array<String>,
+			span:SourceSpan):TypedExprId {
 		var path = resolveLiteral(session, parsedRoot, suffix, span, false);
-		return define(session, path.root, path.value, path.fields, true, span);
+		return defineId(session, b, path.root, path.value, path.fields, true, span);
 	}
 
 	/** Resolve a field identity for Diff.bit without creating a property-bypassing key path value. */
@@ -140,9 +140,9 @@ class KeyPathTyping {
 		return {root: root, value: value, fields: fields};
 	}
 
-	public static function define(session:TypingSession, root:CompilerType, value:CompilerType,
+	public static function defineId(session:TypingSession, b:TypedBodyBuilder, root:CompilerType, value:CompilerType,
 			fields:Array<KeyPathField>,
-			grantWrite:Bool, span:SourceSpan, checkWriteAccess:Bool = true):TypedExpression {
+			grantWrite:Bool, span:SourceSpan, checkWriteAccess:Bool = true):TypedExprId {
 		var writable = grantWrite, writeError:Null<String> = null, rootWriteback = true, index = fields.length;
 		while (index > 0) {
 			var entry = fields[--index];
@@ -186,7 +186,7 @@ class KeyPathTyping {
 			origin: origin
 		});
 		session.output.records.recordKeyPathUse(session.currentContext.name, name);
-		return new TypedExpression(TCall(name, []), TKeyPath(root, value, writable), span);
+		return b.emitCallIds(name, 0, 0, TKeyPath(root, value, writable), span);
 	}
 
 	static function requireRoot(session:TypingSession, type:CompilerType, span:SourceSpan):Void

@@ -460,9 +460,9 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "$name" expects ${EnumCalls.enumValueFunction(name) == "enumEq" ? 2 : 1} arguments, got 0',
 					span);
-			return b.encodeExpr(calls.enums.typeEnumValueFunction(name,
-				calls.callArguments.typeCallArgument(arguments, 0, scope),
-				arguments.slice(1), span, scope));
+			return calls.enums.typeEnumValueFunctionId(name,
+				calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				arguments.slice(1), span, scope);
 		}
 		if (name == "$rpc.method")
 			return typeRpcDescriptorId(name, arguments, span, scope, expectedType, true);

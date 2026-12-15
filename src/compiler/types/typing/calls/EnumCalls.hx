@@ -19,6 +19,8 @@ import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.types.typing.BodyTyping;
@@ -97,51 +99,68 @@ class EnumCalls {
 
 	/**
 	 * The `Type` function `name` (`Type.enumConstructor`, `Type.enumParameters`, `Type.enumIndex`, `Type.enumEq`) on the typed
-	 * value `value`, with the call's other arguments: written out where its enum is known, else a call of the function `Type`
+	 * value `valueId`, with the call's other arguments: written out where its enum is known, else a call of the function `Type`
 	 * declares, which finds the enum at run time.
 	 */
-	public function typeEnumValueFunction(name:String, value:TypedExpression, others:AstExprList,
-			span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var kind = enumValueFunction(name), expected = kind == "enumEq" ? 1 : 0;
+	public function typeEnumValueFunctionId(name:String, valueId:TypedExprId, others:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			kind = enumValueFunction(name),
+			expected = kind == "enumEq" ? 1 : 0;
 		if (others.length != expected)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${expected + 1} arguments, got ${others.length + 1}', span);
-		var typed = [
-			for (index in 0...others.length)
-				bodyTyper.coerce(bodyTyper.typeArgument(others, index, scope, value.type), value.type, '$name value',
-				DiagnosticCode.ASSIGNMENT_OR_BINDING)
-		];
+		var valueType = b.exprTypeAt(valueId),
+			typed:Array<TypedExprId> = [
+				for (index in 0...others.length)
+					bodyTyper.coerceId(bodyTyper.typeArgumentId(others, index, scope, valueType), valueType,
+						'$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING)
+			];
 		// On a type parameter's value (`T:EnumValue`), which enum it reads is the representation's: the elaboration pass chooses.
-		if (TypeRepresentation.mentionsTypeParameter(value.type))
-			return new TypedExpression(TParameterOperation(EnumReflection(name), [value].concat(typed)), switch kind {
+		if (TypeRepresentation.mentionsTypeParameter(valueType)) {
+			var argMark = b.markExprs();
+			b.pushExpr(valueId);
+			for (other in typed)
+				b.pushExpr(other);
+			var count = b.exprStack.length - argMark;
+			return b.emitParameterOperationIds(EnumReflection(name), b.commitExprs(argMark), count, switch kind {
 				case "enumIndex": TInt;
 				case "enumConstructor": TString;
 				case "enumParameters": TArray(TDynamic);
 				default: TBool;
 			}, span);
-		return enumValueOperation(name, value, typed, scope, span);
+		}
+		return enumValueOperationId(name, valueId, typed, scope, span);
 	}
 
 	/** `typeEnumValueFunction` with the call's other arguments typed: where the value's type is known, as elaboration knows it. */
 	public function enumValueOperation(name:String, value:TypedExpression, others:Array<TypedExpression>, scope:Scope,
-			span:SourceSpan):TypedExpression {
-		var kind = enumValueFunction(name);
+			span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> {
+			var valueId = b.encodeExpr(value);
+			var otherIds = [for (other in others) b.encodeExpr(other)];
+			enumValueOperationId(name, valueId, otherIds, scope, span);
+		});
+
+	public function enumValueOperationId(name:String, valueId:TypedExprId, others:Array<TypedExprId>, scope:Scope,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			kind = enumValueFunction(name);
 		if (kind == "enumEq")
-			return typeEnumEq(value, others[0], span);
-		var type = EnumReflection.enumType(value.type);
+			return typeEnumEqId(valueId, others[0], span);
+		var type = EnumReflection.enumType(b.exprTypeAt(valueId));
 		// An enum known only at run time is read there, by the function the call names.
 		if (type == null)
-			return new TypedExpression(TCall(name, [runTimeEnumValue(name, value, span)]), switch kind {
+			return b.emitCall1(name, runTimeEnumValueId(name, valueId, span), switch kind {
 				case "enumIndex": TInt;
 				case "enumConstructor": TString;
 				default: CompilerTypes.ARRAY_DYNAMIC;
 			}, span);
-		value = bodyTyper.coerce(value, type, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		valueId = bodyTyper.coerceId(valueId, type, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		return switch kind {
-			case "enumConstructor": EnumReflection.constructorName(session, bodyTyper, value, scope, span);
-			case "enumParameters": EnumReflection.parameters(session, bodyTyper, value, scope, span);
-			case "enumIndex": new TypedExpression(TEnumIndex(value), TInt, span);
+			case "enumConstructor": EnumReflection.constructorNameId(session, bodyTyper, valueId, type, scope, span);
+			case "enumParameters": EnumReflection.parametersId(session, bodyTyper, valueId, type, scope, span);
+			case "enumIndex": b.emitEnumIndexId(valueId, span);
 			default: throw new InternalError('Unknown enum value function "$name"');
 		};
 	}
@@ -174,35 +193,36 @@ class EnumCalls {
 	 * `Type.enumEq(left, right)`: an enum value's constructors and arguments compared deeply, through its reflective equality;
 	 * on `Dynamic` values, through the concrete enum each holds.
 	 */
-	function typeEnumEq(leftValue:TypedExpression, rightValue:TypedExpression, span:SourceSpan):TypedExpression {
-		if (EnumReflection.enumType(leftValue.type) != null) {
-			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftValue.type,
-				span);
-			return new TypedExpression(TCall(helper, [
-				leftValue,
-				bodyTyper.coerce(rightValue, leftValue.type, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING)
-			]), TBool, span);
+	function typeEnumEqId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			leftType = b.exprTypeAt(leftId);
+		if (EnumReflection.enumType(leftType) != null) {
+			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftType, span);
+			return b.emitCall2(helper, leftId,
+				bodyTyper.coerceId(rightId, leftType, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING),
+				TBool, span);
 		}
-		var left = runTimeEnumValue("Type.enumEq", leftValue, span),
-			right = bodyTyper.coerce(rightValue, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
-		return new TypedExpression(TCall("$enum-dynamic-reflect", [left, right]), TBool, span);
+		var left = runTimeEnumValueId("Type.enumEq", leftId, span),
+			right = bodyTyper.coerceId(rightId, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		return b.emitCall2("$enum-dynamic-reflect", left, right, TBool, span);
 	}
 
 	/**
-	 * `value` as `Dynamic`, for the function `name` on an enum value to find its enum at run time. Only a `Dynamic` or
+	 * `valueId` as `Dynamic`, for the function `name` on an enum value to find its enum at run time. Only a `Dynamic` or
 	 * `EnumValue` value is read there: any other type whose enum is unknown is no enum value, and Haxe rejects it where it is
 	 * written.
 	 */
-	function runTimeEnumValue(name:String, value:TypedExpression, span:SourceSpan):TypedExpression {
-		var held = switch value.type {
-			case TNullable(inner): inner;
-			case type: type;
-		};
+	function runTimeEnumValueId(name:String, valueId:TypedExprId, span:SourceSpan):TypedExprId {
+		var valueType = bodyTyper.activeBuilder.exprTypeAt(valueId),
+			held = switch valueType {
+				case TNullable(inner): inner;
+				case type: type;
+			};
 		if (!held.match(TDynamic) && !TypeRelations.isEnumValueType(held))
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				'$name requires an enum value, got "${compiler.semantic.SemanticSignature.display(value.type)}"',
+				'$name requires an enum value, got "${compiler.semantic.SemanticSignature.display(valueType)}"',
 				span));
-		return bodyTyper.coerce(value, TDynamic, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		return bodyTyper.coerceId(valueId, TDynamic, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 	}
 
 	/**

@@ -70,8 +70,14 @@ class TypeParameterMembers {
 			name:String):Null<{
 				arguments:Array<CompilerType>,
 				result:CompilerType
+			}>
+		return synthesizedMemberOfType(session, receiver.type, name);
+
+	public static function synthesizedMemberOfType(session:TypingSession, self:CompilerType,
+			name:String):Null<{
+				arguments:Array<CompilerType>,
+				result:CompilerType
 			}> {
-		var self = receiver.type;
 		switch self {
 			case TTypeParameter(_, _):
 			default:

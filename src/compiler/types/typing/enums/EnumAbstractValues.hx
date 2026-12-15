@@ -8,11 +8,12 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.MemberAccess;
 import compiler.types.typing.TypingSession;
-import compiler.types.typing.generators.FlagsGenerator;
 
 /** Constants keep their abstract identity; only declaration initializers read their raw storage. */
 @:access(compiler.types.typing.BodyTyper)
@@ -57,27 +58,6 @@ class EnumAbstractValues {
 		}
 	}
 
-	/**
-	 * The text of an enum abstract value that names its values (a raw-value enum or `Flags`), or null for any other value.
-	 * String conversion uses it, so `"Role: " + role` and `Std.string(role)` print a name as an enum constructor does.
-	 */
-	public static function nameOf(session:TypingSession, value:TypedExpression, span:SourceSpan):Null<TypedExpression> {
-		var owner = switch value.type {
-			case TAbstract(name, _, _): name;
-			default: return null;
-		};
-		var declaration = session.enumAbstractDecls.getById(owner.symbol);
-		if (declaration == null)
-			return null;
-		if (FlagsGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name, "toString", span), [value]),
-				TString, span);
-		if (RawEnumGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner.name, "toString", span),
-				[value]), TString, span);
-		return null;
-	}
-
 	/** The value at a use site: the cached constant, typed as the abstract and located at `span`, where it is used. */
 	public static function typed(typer:BodyTyper, declaration:AstAbstract, value:AstEnumAbstractValue,
 			span:SourceSpan):TypedExpression {
@@ -88,5 +68,15 @@ class EnumAbstractValues {
 			expression.type,
 			span) : new TypedExpression(TAbiCast(expression),
 			TAbstract(DeclarationId.of(declaration.name), [], expression.type), span);
+	}
+
+	/** Columnar version of `typed`. */
+	public static function typedId(typer:BodyTyper, b:TypedBodyBuilder, declaration:AstAbstract,
+			value:AstEnumAbstractValue, span:SourceSpan):TypedExprId {
+		typer.recordEnumAbstractValue(declaration.name);
+		var expression = InlineConstantEvaluator.locatedAt(raw(typer, declaration, value), span),
+			rawId = b.encodeExpr(expression);
+		return typer.session.constants.enumAbstractConstantOwner == declaration.name
+			? rawId : b.emitAbiCastId(rawId, TAbstract(DeclarationId.of(declaration.name), [], expression.type), span);
 	}
 }

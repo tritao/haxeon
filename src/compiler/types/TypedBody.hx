@@ -1507,6 +1507,7 @@ final class TypedBodyBuilder {
 	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FILES:Array<SourceFile> = [];
 	static final EMPTY_PREDICATES:ReadOnlyArray<TypedBodySwitchPredicate> = [];
+	static final EMPTY_BINDINGS:Array<compiler.types.TypedAst.TypedSwitchBinding> = [];
 
 	final exprKind = new IrByteColumn();
 	final exprInts = new IrColumn();
@@ -2611,9 +2612,23 @@ final class TypedBodyBuilder {
 		return new TypedBodySwitchCase(armsStart, arms.length, stmtsStart, stmtsCount);
 	}
 
+	public function makeValueSwitchCase(valueId:TypedExprId, stmtsStart:Int, stmtsCount:Int,
+			span:SourceSpan):TypedBodySwitchCase {
+		var armTable = switchArms;
+		if (armTable == null)
+			switchArms = armTable = [];
+		var start = armTable.length;
+		armTable.push(new TypedBodySwitchArm(valueId, -1, null, false, TypedExprId.NONE, -1, -1, EMPTY_BINDINGS,
+			EMPTY_PREDICATES, internFile(span.file), span.start, span.end));
+		return new TypedBodySwitchCase(start, 1, stmtsStart, stmtsCount);
+	}
+
 	public function emitSwitch(subject:TypedExpression, builtCases:Array<TypedBodySwitchCase>, defStart:Int,
+			defCount:Int, hasDefault:Bool, span:SourceSpan):TypedStmtId
+		return emitSwitchId(encodeExpr(subject), builtCases, defStart, defCount, hasDefault, span);
+
+	public function emitSwitchId(subjId:TypedExprId, builtCases:Array<TypedBodySwitchCase>, defStart:Int,
 			defCount:Int, hasDefault:Bool, span:SourceSpan):TypedStmtId {
-		var subjId = encodeExpr(subject);
 		var caseTable = switchCases;
 		if (caseTable == null)
 			switchCases = caseTable = [];
@@ -2904,6 +2919,19 @@ final class TypedBodyBuilder {
 	public inline function emitClosureCallIds(calleeId:TypedExprId, argsStart:Int, argsCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KClosureCall, type, span, calleeId, argsStart, argsCount);
+
+	public function emitClosureCall1(calleeId:TypedExprId, arg0:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var start = intPool.length;
+		intPool.push(arg0);
+		return emitClosureCallIds(calleeId, start, 1, type, span);
+	}
+
+	public function emitClosureCall2(calleeId:TypedExprId, arg0:TypedExprId, arg1:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var start = pushPool2(arg0, arg1);
+		return emitClosureCallIds(calleeId, start, 2, type, span);
+	}
 
 	public function emitNewIds(typeName:String, hasConstructor:Bool, argsStart:Int, argsCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId {

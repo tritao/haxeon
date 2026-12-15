@@ -1003,7 +1003,8 @@ class ExpressionTyper {
 	function typeDecodedFormId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>,
 			inferDynamicLambdaResult:Bool):TypedExprId {
 		var result = switch body.decodeExpression(id) {
-			case Propagate(value, span): propagate(value, span, scope, expectedType);
+			case Propagate(value, span):
+				return typedValueId(propagateId(value, span, scope, expectedType));
 			case Capture(_, _, span):
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					"A capture `name = pattern` binds only where the pattern itself is matched", span);
@@ -1033,8 +1034,10 @@ class ExpressionTyper {
 			case MapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan):
 				typeMapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan,
 					scope, expectedType);
-			case NativeLayoutQuery(kind, type, field, span): typeNativeLayoutQuery(kind, type, field, span, scope);
-			case KeyPathLiteral(root, fields, span): KeyPathTyping.literal(session, root, fields, span);
+			case NativeLayoutQuery(kind, type, field, span):
+				return typedValueId(typeNativeLayoutQueryId(kind, type, field, span, scope));
+			case KeyPathLiteral(root, fields, span):
+				return typedValueId(KeyPathTyping.literalId(session, bodyTyper.activeBuilder, root, fields, span));
 			case NewGeneric(typeName, typeArguments, arguments, span):
 				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments,
 					AstExprList.ofSyntax(arguments), span,
@@ -1128,24 +1131,27 @@ class ExpressionTyper {
 		return id;
 	}
 
-	function typeNativeLayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:AstType, field:Null<String>,
-			span:SourceSpan,
-			scope:Scope):TypedExpression {
+	function typeNativeLayoutQueryId(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:AstType, field:Null<String>,
+			span:SourceSpan, scope:Scope):TypedExprId {
 		var resolved = session.declarations.resolve(type, span, session.currentContext.typeSubstitutions);
 		if (kind == TypeInfo)
-			return typeNativeTypeInfo(resolved, span, scope);
+			return typeNativeTypeInfoId(resolved, span, scope);
 		// A type parameter's layout is its representation's: the elaboration pass makes the query (`layoutQuery`).
 		if (deferredLayout(resolved))
-			return new TypedExpression(TParameterOperation(LayoutQuery(kind, resolved, field), []), TInt, span);
-		return layoutQuery(kind, resolved, field, span);
+			return bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(kind, resolved, field), 0, 0, TInt,
+				span);
+		return layoutQueryId(kind, resolved, field, span);
 	}
 
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` (`kind`) of `resolved`, which is no type parameter. */
 	public function layoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
-			field:Null<String>,
-			span:SourceSpan):TypedExpression {
+			field:Null<String>, span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(_ -> layoutQueryId(kind, resolved, field, span));
+
+	function layoutQueryId(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
+			field:Null<String>, span:SourceSpan):TypedExprId {
 		if (kind == TypeInfo)
-			return typeNativeTypeInfo(resolved, span, new Scope());
+			return typeNativeTypeInfoId(resolved, span, new Scope());
 		var size:Int;
 		var recordName:Null<String> = switch resolved {
 			case TInstance(NominalKind.NativeValue, name, _): name.name;
@@ -1153,7 +1159,7 @@ class ExpressionTyper {
 			case _: null;
 		};
 		if (recordName != null)
-			return typeRecordLayoutQuery(recordName, kind, field, span);
+			return typeRecordLayoutQueryId(recordName, kind, field, span);
 		if (kind == OffsetOf)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a flat struct or native value record type", span);
 		var hxiType = try NativeLayout.fieldType(resolved) catch (_:Dynamic) {
@@ -1169,7 +1175,7 @@ class ExpressionTyper {
 			case OffsetOf: 0;
 			case TypeInfo: throw new InternalError("typeInfo was dispatched before scalar layout query handling");
 		};
-		return new TypedExpression(TIntLiteral(size), TInt, span);
+		return bodyTyper.activeBuilder.emitIntLiteral(size, TInt, span);
 	}
 
 	/**
@@ -1200,8 +1206,8 @@ class ExpressionTyper {
 		return false;
 	}
 
-	function typeRecordLayoutQuery(name:String, kind:compiler.syntax.Ast.NativeLayoutQueryKind, field:Null<String>,
-			span:SourceSpan):TypedExpression {
+	function typeRecordLayoutQueryId(name:String, kind:compiler.syntax.Ast.NativeLayoutQueryKind, field:Null<String>,
+			span:SourceSpan):TypedExprId {
 		var layout = session.nativeLayoutsByName.get(name);
 		if (layout == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
@@ -1221,7 +1227,7 @@ class ExpressionTyper {
 				cast found;
 			case TypeInfo: throw new InternalError("typeInfo was dispatched before scalar layout query handling");
 		};
-		return new TypedExpression(TIntLiteral(size), TInt, span);
+		return bodyTyper.activeBuilder.emitIntLiteral(size, TInt, span);
 	}
 
 	/** The type of `typeInfo<T>()`'s value, a `haxeon.TypeInfo` descriptor. */
@@ -1446,11 +1452,11 @@ class ExpressionTyper {
 		return TAnonymous("$haxeon.TypeInfo.v4", descriptorFields);
 	}
 
-	function typeNativeTypeInfo(resolved:CompilerType, span:SourceSpan, scope:Scope):TypedExpression {
+	function typeNativeTypeInfoId(resolved:CompilerType, span:SourceSpan, scope:Scope):TypedExprId {
 		// A type parameter's descriptor is its representation's: the elaboration pass makes it (`layoutQuery`).
 		if (deferredLayout(resolved))
-			return new TypedExpression(TParameterOperation(LayoutQuery(TypeInfo, resolved, null), []), typeInfoType(),
-				span);
+			return bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(TypeInfo, resolved, null), 0, 0,
+				typeInfoType(), span);
 		var recordId = descriptorRecordId(resolved);
 		if (recordId == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
@@ -1480,7 +1486,7 @@ class ExpressionTyper {
 					descriptorFieldExpression(argument, span)], span), span),
 				objectField("hash", StringLiteral(descriptor.hash, span), span)
 			], span);
-		return bodyTyper.typeExpression(descriptorExpression, scope, descriptorType);
+		return bodyTyper.typeExpressionId(descriptorExpression, scope, descriptorType);
 	}
 
 	/** Descriptors for every source struct and legacy C record in this typed program. */
@@ -3008,14 +3014,16 @@ class ExpressionTyper {
 	 * error from the enclosing function, whose result is a `Result` with the same error type (`propagatedResult`). The value
 	 * is held once and its case tested, so no name is looked up: a module's own `Ok` or `Result` cannot be picked instead.
 	 */
-	function propagate(value:AstExpression, span:SourceSpan, scope:Scope, ?expectedType:CompilerType):TypedExpression {
-		var held = bodyTyper.typeExpression(value, scope, propagatedExpectation(expectedType, span)),
-			heldType = compiler.types.Monomorphs.follow(held.type);
+	function propagateId(value:AstExpression, span:SourceSpan, scope:Scope, ?expectedType:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			heldId = bodyTyper.typeExpressionId(value, scope, propagatedExpectation(expectedType, span)),
+			heldRawType = b.exprTypeAt(heldId),
+			heldType = compiler.types.Monomorphs.follow(heldRawType);
 		var error = switch heldType {
 			case TInstance(NominalKind.Enum, name, [_, error]) if (name == DeclarationId.RESULT): error;
 			default:
 				throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
-					'"try" without "catch" takes a Result, got ${MissingMember.haxeType(held.type)}', span));
+					'"try" without "catch" takes a Result, got ${MissingMember.haxeType(heldRawType)}', span));
 		};
 		var resultType = propagatedResult(error, span),
 			declaration = session.enumDecls.getById(DeclarationId.RESULT.symbol);
@@ -3026,9 +3034,9 @@ class ExpressionTyper {
 			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null,
 				temporary);
 		bodyTyper.bindCell(binding, heldType);
-		var local = new TypedExpression(TLocal(binding.local), heldType, span),
+		var localId = b.emitLocal(binding.local, heldType, span),
 			representation = session.representation;
-		function payload(name:String):{index:Int, value:TypedExpression} {
+		function payload(name:String):{index:Int, valueId:TypedExprId} {
 			var index = 0;
 			while (declaration.cases[index].name != name)
 				index++;
@@ -3036,22 +3044,24 @@ class ExpressionTyper {
 				storage = representation.enumStorageType(declaration.typeParameters, parameter, heldType);
 			return {
 				index: index,
-				value: representation.boundaryCast(new TypedExpression(TEnumField(local, index, 0), storage, span),
+				valueId: representation.boundaryCastId(b, b.emitEnumFieldId(localId, index, 0, storage, span),
 					representation.enumParameterType(declaration.typeParameters, parameter, heldType))
 			};
 		}
-		var ok = payload("Ok"), err = payload("Err");
-		var returned = new TypedExpression(TEnumConstruct(StdlibNames.RESULT, err.index, [
-			representation.boundaryCast(err.value,
+		var ok = payload("Ok"), err = payload("Err"),
+			errPayloadId = representation.boundaryCastId(b, err.valueId,
 				representation.enumStorageType(declaration.typeParameters, declaration.cases[err.index].params[0],
-				resultType))
-		]), resultType, span),
-			failed = new TypedExpression(TEqual(new TypedExpression(TEnumIndex(local), TInt, span),
-				new TypedExpression(TIntLiteral(err.index), TInt, span)), TBool, span);
-		return new TypedExpression(TBlockExpression([
-			TVar(binding.local, held, span),
-			TIf(failed, [TReturn(returned, span)], [], span)
-		], ok.value), ok.value.type, span);
+					resultType)),
+			errArgMark = b.markExprs();
+		b.pushExpr(errPayloadId);
+		var returnedId = b.emitEnumConstructIds(StdlibNames.RESULT, err.index, b.commitExprs(errArgMark), 1,
+				resultType, span),
+			failedId = b.emitBinary(KEqual, b.emitEnumIndexId(localId, span),
+				b.emitIntLiteral(err.index, TInt, span), TBool, span),
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(binding.local, heldId, span));
+		b.pushStmt(b.emitIfSingle(failedId, b.emitReturnId(returnedId, span), span));
+		return b.emitBlockSince(stmtMark, ok.valueId, b.exprTypeAt(ok.valueId), span);
 	}
 
 	/**

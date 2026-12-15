@@ -9,7 +9,8 @@ import compiler.types.TypeRelations;
 import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.AnonymousTypeRegistry;
 import compiler.types.typing.BodyTyping;
@@ -23,20 +24,23 @@ import compiler.types.typing.ValuePlaceRules;
 /** Path operations preserve typed field access instead of crossing Dynamic. */
 @:nullSafety(Strict)
 class KeyPathOperations {
-	public static function call(session:TypingSession, receiver:TypedExpression, name:String,
+	public static function callId(session:TypingSession, receiverId:TypedExprId, name:String,
 			arguments:AstExprList, span:SourceSpan,
-			scope:Scope, bodyTyper:BodyTyping):Null<TypedExpression> {
-		return switch receiver.type {
+			scope:Scope, bodyTyper:BodyTyping):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(receiverId);
+		return switch recvType {
 			case TKeyPath(root, value, writable) if (name == "then"):
 				if (arguments.length != 1) fail(DiagnosticCode.CALL_FORM, "KeyPath.then expects 1 argument", span);
-				var next = bodyTyper.typeArgument(arguments, 0, scope);
-				switch next.type {
+				var nextId = bodyTyper.typeArgumentId(arguments, 0, scope);
+				switch b.exprTypeAt(nextId) {
 					case TKeyPath(nextRoot, result, nextWritable):
 						if (!TypeRelations.equals(value, nextRoot)) fail(DiagnosticCode.VALUE_CONVERSION,
 							"KeyPath.then requires matching intermediate types", span);
-						var first = KeyPathTyping.known(session, receiver), second = KeyPathTyping.known(session, next);
+						var first = KeyPathTyping.knownId(session, b, receiverId),
+							second = KeyPathTyping.knownId(session, b, nextId);
 						if (first != null && second != null)
-							KeyPathTyping.define(session, root, result, first.fields.concat(second.fields),
+							KeyPathTyping.defineId(session, b, root, result, first.fields.concat(second.fields),
 								writable && nextWritable, span, false);
 						else {
 							if (writable && nextWritable && session.relations.isValueClass(value)
@@ -45,190 +49,226 @@ class KeyPathOperations {
 								fail(DiagnosticCode.VALUE_PLACE,
 									"Cannot mutate a struct inside Observable storage through an unknown composed path; compose a read-only KeyPath instead",
 									span);
-							KeyPathComposition.create(session, receiver, next, root, value, result,
+							KeyPathComposition.createId(session, b, receiverId, nextId, root, value, result,
 								writable && nextWritable, span);
 						}
 					default:
 						fail(DiagnosticCode.VALUE_CONVERSION, "KeyPath.then requires a key path", span);
-						null;
+						TypedExprId.NONE;
 				}
 			case TKeyPath(_, _, _) if (name == "toString"):
 				if (arguments.length != 0) fail(DiagnosticCode.CALL_FORM, "KeyPath.toString expects no arguments",
 					span);
-				new AnonymousTypeRegistry(session).register(receiver.type);
-				new TypedExpression(TField(receiver, "$display"), TString, span);
+				new AnonymousTypeRegistry(session).register(recvType);
+				b.emitField(receiverId, "$display", TString, span);
 			case TKeyPath(root, value, _) if (name == "get"):
 				if (arguments.length != 1)
 					throw new compiler.core.Diagnostic
 						.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
 						'KeyPath.get expects 1 argument, got ${arguments.length}', span));
-				var target = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, root), root,
+				var targetId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, root), root,
 					"key path root"),
-					definition = KeyPathTyping.known(session, receiver);
+					definition = KeyPathTyping.knownId(session, b, receiverId);
 				if (definition != null) {
 					// The path's fields were checked where the path was formed, which may be another class.
-					var root = target;
 					MemberAccess.allowed(session, () -> {
-						var place = root;
+						var placeId = targetId;
 						for (entry in definition.fields)
-							place = bodyTyper.typedMemberWithFlow(place, entry.field.name, span, scope);
-						place;
+							placeId = bodyTyper.typedMemberWithFlowId(placeId, entry.field.name, span, scope);
+						placeId;
 					});
 				} else {
-					new AnonymousTypeRegistry(session).register(receiver.type);
-					new TypedExpression(TClosureCall(new TypedExpression(TField(receiver, "$get"),
-						TFunction([root], value, []), span), [target]), value, span);
+					new AnonymousTypeRegistry(session).register(recvType);
+					b.emitClosureCall1(b.emitField(receiverId, "$get", TFunction([root], value, []), span), targetId,
+						value, span);
 				}
 			case TKeyPath(root, value, writable) if (name == "set"):
 				if (arguments.length != 2) fail(DiagnosticCode.CALL_FORM,
 					'KeyPath.set expects 2 arguments, got ${arguments.length}',
 					span);
-				var definition = KeyPathTyping.known(session, receiver);
+				var definition = KeyPathTyping.knownId(session, b, receiverId);
 				if (!writable || definition != null && !definition.writable) {
 					var message = definition != null && definition.writeError != null
 						? definition.writeError : "Cannot write through a read-only KeyPath";
 					fail(StringTools.startsWith(message, "Cannot mutate a struct inside Observable")
 						? DiagnosticCode.VALUE_PLACE : DiagnosticCode.VALUE_CONVERSION, message, span);
 				}
-				var target = bodyTyper.typeArgument(arguments, 0, scope, root);
-				if (!session.relations.isAssignable(target.type, root)) fail(DiagnosticCode.VALUE_CONVERSION,
+				var targetId = bodyTyper.typeArgumentId(arguments, 0, scope, root),
+					targetType = b.exprTypeAt(targetId);
+				if (!session.relations.isAssignable(targetType, root)) fail(DiagnosticCode.VALUE_CONVERSION,
 					"Type mismatch for key path root",
-					target.span);
+					b.exprSpanAt(targetId));
 				// A place must retain its storage: ordinary argument coercion copies structs.
-				if (!TypeRelations.equals(target.type, root)) target = session.representation.boundaryCast(target,
-					root);
+				if (!TypeRelations.equals(targetType, root))
+					targetId = session.representation.boundaryCastId(b, targetId, root);
 				if (definition != null) {
-					var root = target;
-					target = MemberAccess.allowed(session, () -> {
-						var place = root;
+					targetId = MemberAccess.allowed(session, () -> {
+						var placeId = targetId;
 						for (index in 0...definition.fields.length - 1)
-							place = bodyTyper.typedMemberWithFlow(place, definition.fields[index].field.name, span,
-								scope);
-						place;
+							placeId = bodyTyper.typedMemberWithFlowId(placeId, definition.fields[index].field.name,
+								span, scope);
+						placeId;
 					});
-					ValuePlaceRules.requireWritable(session, target, span);
+					ValuePlaceRules.requireWritableId(session, b, targetId, span);
 					var last = definition.fields[definition.fields.length - 1],
-						assigned = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
-							"key path value");
-					new TypedExpression(TBlockExpression([TFieldAssign(target, last.field.name,
-						session.representation.storedField(target.type, last.field.name, assigned, span), span)],
-						new TypedExpression(TVoidLiteral, TVoid, span)), TVoid, span);
+						assignedId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, value), value,
+							"key path value"),
+						stmtMark = b.markStmts();
+					b.pushStmt(b.emitFieldAssignId(targetId, last.field.name,
+						session.representation.storedFieldId(b, b.exprTypeAt(targetId), last.field.name, assignedId,
+							span),
+						span));
+					b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 				} else {
-					ValuePlaceRules.requireWritable(session, target, span);
-					var assigned = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
+					ValuePlaceRules.requireWritableId(session, b, targetId, span);
+					var assignedId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, value), value,
 						"key path value");
-					new AnonymousTypeRegistry(session).register(receiver.type);
+					new AnonymousTypeRegistry(session).register(recvType);
 					// A root of a type parameter is written back where what it stands for is a struct.
-					session.namesParameter(root) ? session.represent([root, value], [receiver, target, assigned],
-						SetsPath,
-						TVoid, span,
-						(types, made) -> writeThrough(session, made[0], made[1], made[2], types[0], types[1],
-						span)) : writeThrough(session, receiver, target, assigned, root, value, span);
+					session.namesParameter(root)
+						? b.encodeExpr(session.represent([root, value],
+							[b.decodeExpr(receiverId), b.decodeExpr(targetId), b.decodeExpr(assignedId)],
+							SetsPath, TVoid, span,
+							(types, made) -> writeThroughTree(session, made[0], made[1], made[2], types[0], types[1],
+								span)))
+						: writeThroughId(session, b, receiverId, targetId, assignedId, root, value, span);
 				}
-			default: null;
+			default: TypedExprId.NONE;
 		};
+	}
+
+	static function writeThroughTree(session:TypingSession, receiver:TypedExpression, target:TypedExpression,
+			assigned:TypedExpression, root:CompilerType, value:CompilerType, span:SourceSpan):TypedExpression {
+		var tb = new TypedBodyBuilder();
+		tb.begin();
+		var id = writeThroughId(session, tb, tb.encodeExpr(receiver), tb.encodeExpr(target), tb.encodeExpr(assigned),
+			root, value, span);
+		return tb.decodeExpr(id);
 	}
 
 	/**
-	 * `target`, a place of type `root`, set to `assigned`, of type `value`, through the path `receiver`, whose fields are not
+	 * `targetId`, a place of type `root`, set to `assignedId`, of type `value`, through the path `receiverId`, whose fields are not
 	 * known here: a struct root is written back once the path's setter returns it changed.
 	 */
-	static function writeThrough(session:TypingSession, receiver:TypedExpression, target:TypedExpression,
-			assigned:TypedExpression, root:CompilerType, value:CompilerType, span:SourceSpan):TypedExpression {
+	static function writeThroughId(session:TypingSession, b:TypedBodyBuilder, receiverId:TypedExprId,
+			targetId:TypedExprId, assignedId:TypedExprId, root:CompilerType, value:CompilerType,
+			span:SourceSpan):TypedExprId {
 		var valueRoot = session.relations.isValueClass(session.represented(root)),
-			statements:Array<TypedStatement> = [],
-			path = hold(session, receiver, "path", span, statements),
-			place = valueRoot ? capturePlace(session, target, span, statements) : hold(session, target, "root", span,
-				statements),
-			held = hold(session, assigned, "value", span, statements),
-			rootValue = valueRoot ? hold(session, ValueCopy.bind(session, place, root), "root", span,
-				statements) : place;
-		var setter = new TypedExpression(TField(path, "$set"), TFunction([root, value], root, []), span),
-			updated = new TypedExpression(TClosureCall(setter, [rootValue, held]), root, span);
+			stmtMark = b.markStmts(),
+			pathId = holdId(session, b, receiverId, "path", span),
+			placeId = valueRoot ? capturePlaceId(session, b, targetId, span) : holdId(session, b, targetId, "root",
+				span),
+			heldId = holdId(session, b, assignedId, "value", span),
+			rootValueId = valueRoot ? holdId(session, b, ValueCopy.bindId(session, b, placeId, root), "root",
+				span) : placeId;
+		var setterId = b.emitField(pathId, "$set", TFunction([root, value], root, []), span),
+			updatedId = b.emitClosureCall2(setterId, rootValueId, heldId, root, span);
 		if (valueRoot) {
-			var result = hold(session, updated, "updated", span, statements),
-				writesRoot = new TypedExpression(TField(path, "$writeback"), TBool, span);
-			statements.push(TIf(writesRoot, storePlace(session, place, result, span), [], span));
+			var resultId = holdId(session, b, updatedId, "updated", span),
+				writesRootId = b.emitField(pathId, "$writeback", TBool, span),
+				thenMark = b.markStmts();
+			storePlaceId(session, b, placeId, resultId, span);
+			var thenCount = b.stmtStack.length - thenMark;
+			b.pushStmt(b.emitIfId(writesRootId, b.commitStmts(thenMark), thenCount, 0, 0, span));
 		} else
-			statements.push(TExpression(updated, span));
-		return new TypedExpression(TBlockExpression(statements, new TypedExpression(TVoidLiteral, TVoid, span)), TVoid,
-			span);
+			b.pushStmt(b.emitExpressionStmtId(updatedId, span));
+		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 	}
 
-	public static function hold(session:TypingSession, value:TypedExpression, purpose:String, span:SourceSpan,
-			statements:Array<TypedStatement>):TypedExpression {
-		var name =
-			new TypedLocal(session.temporaryName("$keypath:" + purpose + ":"));
-		statements.push(TVar(name, value, span));
-		return new TypedExpression(TLocal(name), value.type, span);
+	public static function holdId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId, purpose:String,
+			span:SourceSpan):TypedExprId {
+		var name = new TypedLocal(session.temporaryName("$keypath:" + purpose + ":"));
+		b.pushStmt(b.emitVarId(name, valueId, span));
+		return b.emitLocal(name, b.exprTypeAt(valueId), span);
 	}
 
 	/** Capture reference receivers and indices once, without copying an enclosing struct place. */
-	static function capturePlace(session:TypingSession, place:TypedExpression, span:SourceSpan,
-			statements:Array<TypedStatement>):TypedExpression
-		return switch place.expression {
-			case TCall("$rawptr.ref.flat", [pointer]):
-				new TypedExpression(TCall("$rawptr.ref.flat", [hold(session, pointer, "pointer", span, statements)]),
-					place.type, place.span);
-			case TField(parent, name):
-				var receiver = session.relations.isValueClass(parent.type)
-					|| session.relations.isNullableValueClass(parent.type)
-					? capturePlace(session, parent, span, statements) : hold(session, parent, "owner", span,
-					statements);
-				new TypedExpression(TField(receiver, name), place.type, place.span);
-			case TIndex(array, index):
-				var receiver = hold(session, array, "array", span, statements),
-					offset = hold(session, index, "index", span, statements);
-				new TypedExpression(TIndex(receiver, offset), place.type, place.span);
-			case TCast(inner): new TypedExpression(TCast(capturePlace(session, inner, span, statements)), place.type,
-				place.span);
-			case TAbiCast(inner): new TypedExpression(TAbiCast(capturePlace(session, inner, span, statements)),
-				place.type, place.span);
-			default: place;
+	static function capturePlaceId(session:TypingSession, b:TypedBodyBuilder, placeId:TypedExprId,
+			span:SourceSpan):TypedExprId
+		return switch b.exprKindAt(placeId) {
+			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat" && b.exprAuxAt(placeId) == 1):
+				var pointerId = b.poolAt(b.exprArg1At(placeId));
+				b.emitCall1("$rawptr.ref.flat", holdId(session, b, pointerId, "pointer", span), b.exprTypeAt(placeId),
+					b.exprSpanAt(placeId));
+			case KField:
+				var parentId = b.exprArg0At(placeId),
+					name = b.stringAt(b.exprArg1At(placeId)),
+					parentType = b.exprTypeAt(parentId),
+					receiverId = session.relations.isValueClass(parentType)
+						|| session.relations.isNullableValueClass(parentType)
+						? capturePlaceId(session, b, parentId, span) : holdId(session, b, parentId, "owner", span);
+				b.emitField(receiverId, name, b.exprTypeAt(placeId), b.exprSpanAt(placeId));
+			case KIndex:
+				var receiverId = holdId(session, b, b.exprArg0At(placeId), "array", span),
+					offsetId = holdId(session, b, b.exprArg1At(placeId), "index", span);
+				b.emitIndexIds(receiverId, offsetId, b.exprTypeAt(placeId), b.exprSpanAt(placeId));
+			case KCast:
+				b.emitCastId(capturePlaceId(session, b, b.exprArg0At(placeId), span), b.exprTypeAt(placeId),
+					b.exprSpanAt(placeId), b.exprArg1At(placeId) != 0);
+			case KAbiCast:
+				b.emitAbiCastId(capturePlaceId(session, b, b.exprArg0At(placeId), span), b.exprTypeAt(placeId),
+					b.exprSpanAt(placeId));
+			default: placeId;
 		};
 
-	static function storePlace(session:TypingSession, place:TypedExpression, value:TypedExpression,
-			span:SourceSpan):Array<TypedStatement> {
+	static function storePlaceId(session:TypingSession, b:TypedBodyBuilder, placeId:TypedExprId, valueId:TypedExprId,
+			span:SourceSpan):Void {
 		var scope = session.currentContext.scope;
-		return switch place.expression {
-			case TCall("$rawptr.ref.flat", [_]): copyFields(session, place, value, span);
+		switch b.exprKindAt(placeId) {
+			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat" && b.exprAuxAt(placeId) == 1):
+				copyFieldsId(session, b, placeId, valueId, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
-			case TLocal(local) if (session.relations.isValueClass(session.represented(place.type))
-				&& session.currentContext.storage.cell(local) == null): copyFields(session, place, value, span);
-			case TLocal(name): [TAssign(name, value, span)];
-			case TCaptured(name) if (scope != null && ExpressionTyper.isCellCapture(scope, name))
-				: [TCapturedAssign(name, value,
-				span)];
-			case TField(parent, name): [TFieldAssign(parent, name, value, span)];
-			case TStaticField(_, _) if (session.relations.isValueClass(session.represented(place.type))):
-				// Static value storage already owns its box. Copy lanes back into it instead
-				// of allocating a new object for the accessor's scalar result on every write.
-				copyFields(session, place, value, span);
-			case TStaticField(owner, name): [TStaticFieldAssign(owner, name, value, span)];
-			case TIndex(array, index): [TIndexAssign(array, index, value, span)];
-			case TCast(inner), TAbiCast(inner):
-				var assigned = switch inner.type {
-					case TNullable(_): new TypedExpression(TNullableWrap(value), inner.type, span);
-					default: new TypedExpression(TCast(value), inner.type, span);
-				};
-				storePlace(session, inner, assigned, span);
+			case KLocal:
+				var local = b.localAt(b.exprArg0At(placeId));
+				if (session.relations.isValueClass(session.represented(b.exprTypeAt(placeId)))
+					&& session.currentContext.storage.cell(local) == null)
+					copyFieldsId(session, b, placeId, valueId, span);
+				else
+					b.pushStmt(b.emitAssignId(local, valueId, span));
+			case KCaptured:
+				var name = b.stringAt(b.exprArg0At(placeId));
+				if (scope != null && ExpressionTyper.isCellCapture(scope, name))
+					b.pushStmt(b.emitCapturedAssignId(name, valueId, span));
+				else
+					throw new InternalError("Unsupported key path root place");
+			case KField:
+				b.pushStmt(b.emitFieldAssignId(b.exprArg0At(placeId), b.stringAt(b.exprArg1At(placeId)), valueId,
+					span));
+			case KStaticField:
+				if (session.relations.isValueClass(session.represented(b.exprTypeAt(placeId))))
+					// Static value storage already owns its box. Copy lanes back into it instead
+					// of allocating a new object for the accessor's scalar result on every write.
+					copyFieldsId(session, b, placeId, valueId, span);
+				else
+					b.pushStmt(b.emitStaticFieldAssignId(b.stringAt(b.exprArg0At(placeId)),
+						b.stringAt(b.exprArg1At(placeId)), valueId, span));
+			case KIndex:
+				b.pushStmt(b.emitIndexAssignId(b.exprArg0At(placeId), b.exprArg1At(placeId), valueId, span));
+			case KCast | KAbiCast:
+				var innerId = b.exprArg0At(placeId),
+					innerType = b.exprTypeAt(innerId),
+					assignedId = switch innerType {
+						case TNullable(_): b.emitNullableWrapId(valueId, innerType, span);
+						default: b.emitCastId(valueId, innerType, span);
+					};
+				storePlaceId(session, b, innerId, assignedId, span);
 			default: throw new InternalError("Unsupported key path root place");
-		};
+		}
 	}
 
-	static function copyFields(session:TypingSession, place:TypedExpression, value:TypedExpression,
-			span:SourceSpan):Array<TypedStatement> {
+	static function copyFieldsId(session:TypingSession, b:TypedBodyBuilder, placeId:TypedExprId, valueId:TypedExprId,
+			span:SourceSpan):Void {
 		// A place of a type parameter has the fields of the struct the body's representation makes it.
-		var statements:Array<TypedStatement> = [], type = session.represented(place.type);
+		var type = session.represented(b.exprTypeAt(placeId));
 		for (entry in DiffIntrinsics.conformanceFields(session, type)) {
 			var physical = session.representation.resolveField(type, entry.field.name, span).physical;
-			var source = new TypedExpression(TField(value, entry.field.name), physical, span);
+			var sourceId = b.emitField(valueId, entry.field.name, physical, span);
 			if (session.relations.isValueClass(entry.type)) {
-				var destination = new TypedExpression(TField(place, entry.field.name), physical, span);
-				for (statement in copyFields(session, destination, source, span)) statements.push(statement);
-			} else statements.push(TFieldAssign(place, entry.field.name, source, span));
+				var destinationId = b.emitField(placeId, entry.field.name, physical, span);
+				copyFieldsId(session, b, destinationId, sourceId, span);
+			} else
+				b.pushStmt(b.emitFieldAssignId(placeId, entry.field.name, sourceId, span));
 		}
-		return statements;
 	}
 
 	@:noReturn

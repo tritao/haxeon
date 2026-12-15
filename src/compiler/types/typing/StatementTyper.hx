@@ -615,16 +615,15 @@ class StatementTyper {
 					span);
 			bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
 			FinalFieldRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
-			var oldValue = new TypedExpression(TStaticField(staticField.owner, fieldName), staticField.type, span),
-				one:TypedExpression = sameType(staticField.type,
-					TInt) ? new TypedExpression(TIntLiteral(1), TInt, span) : new TypedExpression(TFloatLiteral(1.0),
-					TFloat, span),
-				updated = delta > 0 ? new TypedExpression(TAdd(oldValue, one), staticField.type,
-					span) : new TypedExpression(TSub(oldValue, one), staticField.type, span);
+			var builder = b(),
+				oldValueId = builder.emitStaticField(staticField.owner, fieldName, staticField.type, span),
+				oneId = sameType(staticField.type, TInt)
+					? builder.emitIntLiteral(1, TInt, span) : builder.emitFloatLiteral(1.0, TFloat, span),
+				updatedId = builder.emitBinary(delta > 0 ? KAdd : KSub, oldValueId, oneId, staticField.type, span);
 			var staticPlace = scope.places.staticField(staticField.owner, fieldName, true);
 			if (staticPlace != null)
 				scope.invalidateExpression(staticPlace);
-			return b().emitStaticFieldAssign(staticField.owner, fieldName, updated, span);
+			return builder.emitStaticFieldAssignId(staticField.owner, fieldName, updatedId, span);
 		}
 		if (!sameType(current, TInt) && !sameType(current, TFloat))
 			fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local "$name"', span);
@@ -1086,13 +1085,15 @@ class StatementTyper {
 	function dynamicFieldStore(object:TypedExpression, fieldName:String, value:TypedExpression,
 			span:SourceSpan):TypedStmtId {
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
-		var boxed = bodyTyper.coerce(value, TDynamic, 'field "$fieldName"', DiagnosticCode.ASSIGNMENT_OR_BINDING),
-			call = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, [
-				object,
-				new TypedExpression(TStringLiteral(fieldName), TString, span),
-				boxed
-			]), TVoid, span);
-		return b().emitExpressionStmt(call, span);
+		var builder = b(),
+			boxedId = bodyTyper.coerceId(builder.encodeExpr(value), TDynamic, 'field "$fieldName"',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING),
+			mark = builder.markExprs();
+		builder.pushExpr(builder.encodeExpr(object));
+		builder.pushExpr(builder.emitStringLiteral(fieldName, TString, span));
+		builder.pushExpr(boxedId);
+		return builder.emitExpressionStmtId(
+			builder.emitCallIds(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, builder.commitExprs(mark), 3, TVoid, span), span);
 	}
 
 	/** A per-case constant is the same for every value of its case, so it is never assigned. */

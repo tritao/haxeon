@@ -30,6 +30,13 @@ class TypeValues {
 			classType(CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(name))), span);
 	}
 
+	public static function interfaceReferenceId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId {
+		if (name == StdlibNames.ENUM_VALUE)
+			throw RuntimeTypes.enumValueError(span);
+		return b.emitClassRef(name,
+			classType(CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(name))), span);
+	}
+
 	/** `String` written as an expression: `Class<String>`. */
 	public static function stringReference(span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef("String"), classType(TString), span);
@@ -37,6 +44,9 @@ class TypeValues {
 	/** The enum `name` written as an expression: `Enum<Name>`. */
 	public static function enumReference(name:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name), CompilerTypes.enumValue(DeclarationId.of(name)), span);
+
+	public static function enumReferenceId(b:TypedBodyBuilder, name:String, span:SourceSpan):TypedExprId
+		return b.emitClassRef(name, CompilerTypes.enumValue(DeclarationId.of(name)), span);
 
 	/** `name`'s runtime descriptor, named where a value goes, typed `type`. */
 	public static function reference(name:String, type:CompilerType, span:SourceSpan):TypedExpression

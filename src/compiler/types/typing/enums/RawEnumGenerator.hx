@@ -11,7 +11,9 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedBodySwitchCase;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperRequests.MemberHelperRequest;
@@ -93,12 +95,11 @@ class RawEnumGenerator {
 	 * `toString` names the value as a Haxe enum constructor prints (`Button`); the first of several names for one raw value
 	 * wins. A raw value outside the declared set, such as a newer native code, prints as `Owner(raw)`.
 	 */
-	static function nameStatements(typer:BodyTyper, declaration:AstAbstract, raw:CompilerType,
-			rawValue:TypedExpression,
-			span:SourceSpan):Array<TypedStatement> {
-		function text(value:String):TypedExpression
-			return new TypedExpression(TStringLiteral(value), TString, span);
-		var statements:Array<TypedStatement> = [], seen:Map<String, Bool> = [];
+	static function emitNameStatements(b:TypedBodyBuilder, typer:BodyTyper, declaration:AstAbstract, raw:CompilerType,
+			rawValueId:TypedExprId, span:SourceSpan):Void {
+		function text(value:String):TypedExprId
+			return b.emitStringLiteral(value, TString, span);
+		var seen:Map<String, Bool> = [];
 		for (value in declaration.values ?? []) {
 			var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration, value));
 			if (constant == null)
@@ -107,20 +108,25 @@ class RawEnumGenerator {
 			if (seen.exists(key))
 				continue;
 			seen.set(key, true);
-			statements.push(TIf(new TypedExpression(TEqual(rawValue, constant), TBool, span),
-				[TReturn(text(value.name), span)], [], span));
+			var constId = emitConstant(b, constant, span);
+			b.pushStmt(b.emitIfSingle(b.emitBinary(KEqual, rawValueId, constId, TBool, span),
+				b.emitReturnId(text(value.name), span), span));
 		}
-		var shown = switch raw {
-			case TString: rawValue;
-			default: new TypedExpression(TCall("__std_string",
-				[new TypedExpression(TToDynamic(rawValue), TDynamic, span)]), TString, span);
+		var shownId = switch raw {
+			case TString: rawValueId;
+			default: b.emitCall1("__std_string", b.emitToDynamicId(rawValueId, span), TString, span);
 		};
 		var owner = compiler.core.QualifiedName.last(declaration.name);
-		statements.push(TReturn(new TypedExpression(TAdd(text(owner + "("),
-			new TypedExpression(TAdd(shown, text(")")), TString, span)), TString,
-			span), span));
-		return statements;
+		b.pushStmt(b.emitReturnId(b.emitBinary(KAdd, text(owner + "("),
+			b.emitBinary(KAdd, shownId, text(")"), TString, span), TString, span), span));
 	}
+
+	static function emitConstant(b:TypedBodyBuilder, constant:TypedExpression, span:SourceSpan):TypedExprId
+		return switch constant.expression {
+			case TIntLiteral(v): b.emitIntLiteral(v, constant.type, constant.span);
+			case TStringLiteral(v): b.emitStringLiteral(v, constant.type, constant.span);
+			default: throw new InternalError("Unexpected raw enum constant", span);
+		};
 
 	/** Drain only newly requested members when dependency completion makes another pass. */
 	public static function generate(session:TypingSession, typer:BodyTyper,
@@ -130,9 +136,10 @@ class RawEnumGenerator {
 				if (!generated.exists(name)) name
 		];
 		pending.sort(Reflect.compare);
-		var result:Array<TypedFunction> = [];
+		var result:Array<TypedFunction> = [],
+			b = new TypedBodyBuilder();
 		for (helper in pending) {
-			var fn = session.typeHelper(helper, () -> member(session, typer, helper));
+			var fn = session.typeHelper(helper, () -> member(session, typer, helper, b));
 			generated.set(helper, fn);
 			result.push(fn);
 		}
@@ -140,7 +147,7 @@ class RawEnumGenerator {
 	}
 
 	/** The member `helper` a raw-value enum was asked for. */
-	static function member(session:TypingSession, typer:BodyTyper, helper:String):TypedFunction {
+	static function member(session:TypingSession, typer:BodyTyper, helper:String, b:TypedBodyBuilder):TypedFunction {
 		var valueLocal = new TypedLocal("value");
 		var request = session.programOutput.requests.byKind().rawEnums.get(helper);
 		if (request == null)
@@ -152,27 +159,23 @@ class RawEnumGenerator {
 			nominal:CompilerType = TAbstract(DeclarationId.of(declaration.name), [], raw),
 			span = declaration.span,
 			inputType = request.method == "fromRaw" ? raw : nominal,
-			input = new TypedExpression(TLocal(valueLocal), inputType, span),
 			outputType:CompilerType = switch request.method {
 				case "rawValue": raw;
 				case "toString": TString;
 				default: TNullable(nominal);
-			},
-				statements:Array<TypedStatement> = [];
+			};
+		b.begin();
+		var rootMark = b.markStmts(),
+			inputId = b.emitLocal(valueLocal, inputType, span);
 		if (request.method == "rawValue")
-			statements.push(TReturn(new TypedExpression(TAbiCast(input), raw, span), span));
+			b.pushStmt(b.emitReturnId(b.emitAbiCastId(inputId, raw, span), span));
 		else if (request.method == "toString")
-			statements = nameStatements(typer, declaration, raw,
-				new TypedExpression(TAbiCast(input), raw, span),
-				span);
+			emitNameStatements(b, typer, declaration, raw, b.emitAbiCastId(inputId, raw, span), span);
 		else {
-			var present =
-				new TypedExpression(TNullableWrap(new TypedExpression(TAbiCast(input), nominal, span)),
-				outputType, span),
-				missing =
-					TReturn(new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-					outputType, span), span),
-				cases:Array<compiler.types.TypedAst.TypedSwitchCase> = [],
+			var presentId = b.emitNullableWrapId(b.emitAbiCastId(inputId, nominal, span), outputType, span),
+				missingStmt = b.emitReturnId(b.emitNullableWrapId(b.emitNullLiteral(TNull, span), outputType, span),
+					span),
+				cases:Array<TypedBodySwitchCase> = [],
 				seen:Map<Int, Bool> = [];
 			for (value in declaration.values ?? []) {
 				var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration,
@@ -189,34 +192,25 @@ class RawEnumGenerator {
 						if (seen.exists(code))
 							continue;
 						seen.set(code, true);
-						cases.push({
-							arms: [{
-								value: constantValue,
-								subjectBinding: null,
-								arrayPattern: null,
-								isCatchAll: false,
-								guard: null,
-								enumName: null,
-								constructorIndex: -1,
-								bindings: [],
-								predicates: [],
-								span: span
-							}],
-							statements: [TReturn(present, span)]
-						});
+						var caseStart = b.commitStmtIds([b.emitReturnId(presentId, span)]);
+						cases.push(b.makeValueSwitchCase(b.emitIntLiteral(code, constantValue.type, constantValue.span),
+							caseStart, 1, span));
 					default:
-						statements.push(TIf(new TypedExpression(TEqual(input, constantValue), TBool, span),
-							[TReturn(present, span)], [], span));
+						b.pushStmt(b.emitIfSingle(b.emitBinary(KEqual, inputId, emitConstant(b, constantValue, span),
+							TBool, span), b.emitReturnId(presentId, span), span));
 				}
 			}
 			switch raw {
 				case TInt:
-					statements.push(TSwitch(input, cases, [missing], true, span));
+					var defStart = b.commitStmtIds([missingStmt]);
+					b.pushStmt(b.emitSwitchId(inputId, cases, defStart, 1, true, span));
 				default:
-					statements.push(missing);
+					b.pushStmt(missingStmt);
 			}
 		}
-
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
 		var fn:TypedFunction = {
 			name: helper,
 			role: ProviderFunction(nominal, compiler.core.Provides.ProviderOperations
@@ -230,7 +224,8 @@ class RawEnumGenerator {
 			isInline: request.method != "toString",
 			arguments: [{local: valueLocal, type: inputType}],
 			result: outputType,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span

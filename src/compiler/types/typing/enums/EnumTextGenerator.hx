@@ -4,10 +4,8 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.HelperRequests.EqualityRequest;
@@ -36,19 +34,11 @@ class EnumTextGenerator {
 			default: false;
 		};
 
-	/** The call that converts `value`, of an enum type or a nullable one (`prints`), to a String. */
-	public static function call(session:TypingSession, value:TypedExpression):TypedExpression
-		return new TypedExpression(TCall(requestName(session, value.type, value.span),
-			[value]), TString, value.span);
-
-	/** Columnar version of `call`. */
+	/** The call that converts `valueId`, of an enum type or a nullable one (`prints`), to a String. */
 	public static function callId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId {
 		var span = b.exprSpanAt(valueId);
 		var name = requestName(session, b.exprTypeAt(valueId), span);
-		var mark = b.markExprs();
-		b.pushExpr(valueId);
-		var argStart = b.commitExprs(mark);
-		return b.emitCallIds(name, argStart, 1, TString, span);
+		return b.emitCall1(name, valueId, TString, span);
 	}
 
 	/**
@@ -68,7 +58,8 @@ class EnumTextGenerator {
 	}
 
 	public static function generate(session:TypingSession):Array<TypedFunction> {
-		var generated:Map<String, TypedFunction> = [];
+		var generated:Map<String, TypedFunction> = [],
+			b = new TypedBodyBuilder();
 		while (true) {
 			var pending = [
 				for (name in session.programOutput.requests.byKind().enumTexts.keys())
@@ -88,7 +79,7 @@ class EnumTextGenerator {
 				}
 				var context = session.enterHelperBody(name, request.type, "$enum-text");
 				try {
-					generated.set(name, textFunction(session, name, request));
+					generated.set(name, textFunction(session, name, request, b));
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
 					session.leaveBody(context);
@@ -101,38 +92,39 @@ class EnumTextGenerator {
 		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum text helper "$name"')];
 	}
 
-	static function textFunction(session:TypingSession, name:String, req:EqualityRequest):TypedFunction {
-		var valueLocal = new TypedLocal("value");
-		var type = req.type,
-			span = session.helperSpan(type, req.span),
-			value = new TypedExpression(TLocal(valueLocal), type, span),
-			statements:Array<TypedStatement> = [];
-		function text(content:String):TypedExpression
-			return new TypedExpression(TStringLiteral(content), TString, span);
-		function join(left:TypedExpression, right:TypedExpression):TypedExpression
-			return new TypedExpression(TAdd(left, right), TString, span);
+	static function textFunction(session:TypingSession, name:String, req:EqualityRequest,
+			b:TypedBodyBuilder):TypedFunction {
+		var valueLocal = new TypedLocal("value"),
+			type = req.type,
+			span = session.helperSpan(type, req.span);
+		b.begin();
+		var rootMark = b.markStmts(),
+			valueId = b.emitLocal(valueLocal, type, span);
+		function text(content:String):TypedExprId
+			return b.emitStringLiteral(content, TString, span);
+		function join(left:TypedExprId, right:TypedExprId):TypedExprId
+			return b.emitBinary(KAdd, left, right, TString, span);
 		// The helper's own span, never that of whichever code asked for it first: the helper is the same whoever asks.
-		function print(field:TypedExpression):TypedExpression
-			return prints(session, field.type)
-				? new TypedExpression(TCall(session.helperNames.named(PREFIX, request(session,
-				field.type, span)), [field]), TString, span) : new TypedExpression(TCall("__std_string", [
-					new TypedExpression(TToDynamic(field), TDynamic, span)
-				]), TString, span);
+		function print(fieldId:TypedExprId):TypedExprId {
+			var fieldType = b.exprTypeAt(fieldId);
+			return prints(session, fieldType)
+				? b.emitCall1(session.helperNames.named(PREFIX, request(session, fieldType, span)), fieldId, TString,
+					span)
+				: b.emitCall1("__std_string", b.emitToDynamicId(fieldId, span), TString, span);
+		}
 		switch type {
 			case TNullable(element):
-				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
-					span);
-				statements.push(TIf(new TypedExpression(TEqual(value, nil), TBool, span), [TReturn(text("null"), span)],
-					[],
-					span));
-				statements.push(TReturn(print(new TypedExpression(TCast(value), element, span)), span));
+				var nilId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span);
+				b.pushStmt(b.emitIfSingle(b.emitBinary(KEqual, valueId, nilId, TBool, span),
+					b.emitReturnId(text("null"), span), span));
+				b.pushStmt(b.emitReturnId(print(b.emitCastId(valueId, element, span)), span));
 			case TInstance(NominalKind.Enum, enumName, _):
 				var declaration = session.enumDecls.getById(enumName.symbol);
 				if (declaration == null)
 					throw new InternalError('Enum text cannot resolve enum "$enumName"');
-				var index = new TypedExpression(TEnumIndex(value), TInt, span);
+				var indexId = b.emitEnumIndexId(valueId, span);
 				for (caseIndex in 0...declaration.cases.length) {
-					var constructor = declaration.cases[caseIndex], line = text(constructor.name), printed = 0;
+					var constructor = declaration.cases[caseIndex], lineId = text(constructor.name), printed = 0;
 					for (fieldIndex in 0...constructor.params.length) {
 						var parameter = constructor.params[fieldIndex],
 							fieldType = session.representation.enumParameterType(declaration.typeParameters, parameter,
@@ -142,22 +134,26 @@ class EnumTextGenerator {
 							continue;
 						var storageType = session.representation.enumStorageType(declaration.typeParameters, parameter,
 							type),
-							field = session.representation.boundaryCast(new TypedExpression(TEnumField(value, caseIndex,
-								fieldIndex), storageType, span), fieldType);
-						line = join(join(line, text(printed++ == 0 ? "(" : ",")), print(field));
+							fieldId = session.representation.boundaryCastId(b,
+								b.emitEnumFieldId(valueId, caseIndex, fieldIndex, storageType, span), fieldType);
+						lineId = join(join(lineId, text(printed++ == 0 ? "(" : ",")), print(fieldId));
 					}
 					if (printed > 0)
-						line = join(line, text(")"));
-					var selected = new TypedExpression(TEqual(index, new TypedExpression(TIntLiteral(caseIndex), TInt,
-						span)), TBool, span);
-					statements.push(caseIndex == declaration.cases.length - 1 ? TReturn(line, span) : TIf(selected,
-						[TReturn(line, span)], [], span));
+						lineId = join(lineId, text(")"));
+					var selectedId = b.emitBinary(KEqual, indexId, b.emitIntLiteral(caseIndex, TInt, span), TBool,
+						span);
+					b.pushStmt(caseIndex == declaration.cases.length - 1
+						? b.emitReturnId(lineId, span)
+						: b.emitIfSingle(selectedId, b.emitReturnId(lineId, span), span));
 				}
 				if (declaration.cases.length == 0)
-					statements.push(TReturn(text(""), span));
+					b.pushStmt(b.emitReturnId(text(""), span));
 			default:
 				throw new InternalError('Enum text of a value that is no enum: "${compiler.semantic.SemanticSignature.display(type)}"');
 		}
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
 		return {
 			name: name,
 			role: ProviderFunction(type, EnumText),
@@ -169,7 +165,8 @@ class EnumTextGenerator {
 			isConstructor: false,
 			arguments: [{local: valueLocal, type: type}],
 			result: TString,
-			statements: statements,
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span

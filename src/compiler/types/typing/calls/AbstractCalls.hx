@@ -171,40 +171,13 @@ class AbstractCalls {
 		return false;
 	}
 
-	/**
-	 * `receiver.rawValue`, the code a raw-value enum or a `Flags` value holds, read as a property; null when `receiver` has no
-	 * synthesized one. A type parameter bound by `Flags` reads its specialization's.
-	 */
-	public function synthesizedRawValue(receiver:TypedExpression, span:SourceSpan):Null<TypedExpression> {
-		var synthesized = TypeParameterMembers.synthesizedMember(session, receiver, "rawValue");
-		if (synthesized != null)
-			return new TypedExpression(TCast(receiver), synthesized.result, span);
-		var owner = switch receiver.type {
-			case TAbstract(name, _, _): name;
-			default: return null;
-		};
-		var declaration = session.enumAbstractDecls.getById(owner.symbol);
-		if (declaration == null)
-			return null;
-		if (RawEnumGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner.name, "rawValue", span),
-				[receiver]),
-				bodyTyper.lowerType(declaration.underlying, declaration.span), span);
-		if (FlagsGenerator.conforms(session, declaration) && !declaresMethod(declaration, "rawValue", false)) {
-			var info = FlagsGenerator.signature(owner.name, "rawValue", FlagsGenerator.storage(bodyTyper, declaration));
-			return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name, "rawValue", span), [receiver]),
-				info.result, span);
-		}
-		return null;
-	}
-
-	/** Columnar version of `synthesizedRawValue`; returns `TypedExprId.NONE` when `receiverId` has none. */
+	/** Columnar `receiver.rawValue`; returns `TypedExprId.NONE` when `receiverId` has none. */
 	public function synthesizedRawValueId(receiverId:TypedExprId, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			recvType = b.exprTypeAt(receiverId);
 		if (recvType.match(TTypeParameter(_, _))) {
-			var raw = synthesizedRawValue(b.decodeExpr(receiverId), span);
-			return raw == null ? TypedExprId.NONE : b.encodeExpr(raw);
+			var synthesized = TypeParameterMembers.synthesizedMemberOfType(session, recvType, "rawValue");
+			return synthesized == null ? TypedExprId.NONE : b.emitCastId(receiverId, synthesized.result, span);
 		}
 		var owner = switch recvType {
 			case TAbstract(name, _, _): name;
@@ -213,93 +186,15 @@ class AbstractCalls {
 		var declaration = session.enumAbstractDecls.getById(owner.symbol);
 		if (declaration == null)
 			return TypedExprId.NONE;
-		if (RawEnumGenerator.conforms(session, declaration)) {
-			var mark = b.markExprs();
-			b.pushExpr(receiverId);
-			var argsStart = b.commitExprs(mark);
-			return b.emitCallIds(RawEnumGenerator.request(session, owner.name, "rawValue", span), argsStart, 1,
+		if (RawEnumGenerator.conforms(session, declaration))
+			return b.emitCall1(RawEnumGenerator.request(session, owner.name, "rawValue", span), receiverId,
 				bodyTyper.lowerType(declaration.underlying, declaration.span), span);
-		}
 		if (FlagsGenerator.conforms(session, declaration) && !declaresMethod(declaration, "rawValue", false)) {
 			var info = FlagsGenerator.signature(owner.name, "rawValue", FlagsGenerator.storage(bodyTyper, declaration));
-			var mark = b.markExprs();
-			b.pushExpr(receiverId);
-			var argsStart = b.commitExprs(mark);
-			return b.emitCallIds(FlagsGenerator.request(session, owner.name, "rawValue", span), argsStart, 1,
+			return b.emitCall1(FlagsGenerator.request(session, owner.name, "rawValue", span), receiverId,
 				info.result, span);
 		}
 		return TypedExprId.NONE;
-	}
-
-	public function typeAbstractMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan,
-			scope:Scope):Null<TypedExpression> {
-		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
-		// A class named as a receiver has its statics as members, though its type is the abstract `Class<T>`.
-		if (receiver.expression.match(TClassRef(_)))
-			return null;
-		switch receiver.type {
-			case TAbstract(id, arguments, _):
-				abstractId = id;
-				typeArguments = arguments;
-			default:
-				return null;
-		}
-		var abstractName = abstractId.name;
-		var rawDeclaration = session.enumAbstractDecls.getById(abstractId.symbol);
-		if (name == "rawValue" && rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)
-			&& (RawEnumGenerator.conforms(session, rawDeclaration) || FlagsGenerator.conforms(session, rawDeclaration)))
-			fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
-		// A member the abstract declares itself wins over the one its conformance synthesizes.
-		if (rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)) {
-			if (FlagsGenerator.conforms(session, rawDeclaration) && FlagsGenerator.isMember(name, false)) {
-				var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
-					typed = calls.callArguments.typeCallArguments(arguments, info.arguments.slice(1), scope, name, span);
-				return new TypedExpression(TCall(FlagsGenerator.request(session, abstractName, name, span),
-					[receiver].concat(typed)), info.result, span);
-			}
-
-			if (name == "toString" && RawEnumGenerator.conforms(session, rawDeclaration)) {
-				if (arguments.length != 0)
-					fail(DiagnosticCode.CALL_FORM, '$name expects no arguments', span);
-				return new TypedExpression(TCall(RawEnumGenerator.request(session, abstractName, name, span),
-					[receiver]), TString, span);
-			}
-		}
-		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
-		if (declaration == null)
-			throw new InternalError('Missing abstract declaration "$abstractName"');
-		var method:Null<AstFunction> = null;
-		for (candidate in declaration.methods)
-			if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
-				method = candidate;
-		if (method == null)
-			throw calls.missingOn(receiver, name, span);
-		var methodKey = abstractName + "." + name,
-			signature = session.signatures.required(methodKey),
-			substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
-				typeArguments);
-		MemberAccess.methodDeclared(session, abstractName, name, signature, span);
-		if (declaration.isExtern == true || method.isExtern == true) {
-			var typed = calls.callArguments.typeDeclaredCallArguments(arguments, signature, scope, methodKey, span,
-				substitutions),
-				callArguments:Array<TypedExpression> = [
-					session.representation.boundaryCast(receiver,
-						session.representation.semanticType(declaration.underlying, declaration.span, substitutions))
-				];
-			for (argument in typed)
-				callArguments.push(argument);
-			return new TypedExpression(TCall(methodKey, callArguments),
-				session.declarations.types.resultType(signature, substitutions),
-				span);
-		}
-		// The receiver's type arguments are known before the arguments are typed: each argument is typed against its parameter
-		// under them, as a class method's is, so a literal takes the parameter's type (`slice.set(0, 0.25)` on an
-		// `ArenaSlice<Float32>` writes a Float32) rather than its own and then conflicting with the receiver's.
-		var prepared = calls.callArguments.typeGenericCallArguments(signature, arguments, scope, span, null,
-			substitutions);
-		return genericInstantiation.specialize(methodKey, signature, prepared.arguments, span, scope, abstractName,
-			false, prepared.substitutions, receiver);
 	}
 
 	/** Columnar version of `typeAbstractMethodCall`; returns `TypedExprId.NONE` when `receiverId` is not an abstract. */
