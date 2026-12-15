@@ -109,6 +109,9 @@ class RenderNode {
 	public var hitTestBehavior(default, set):HitTestBehavior = HitTestBehavior.Auto;
 	/** Controls GPU raster reuse for this node's custom paint. */
 	public var cachePolicy:CachePolicy;
+	/** Set by TreeDiffFrame.mark to the active mark stamp so touched-path checks avoid hash lookups. */
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var diffMarkedStamp:Int = 0;
 
 	/** Whether the node takes input; a disabled node is skipped by focus and its styles select `Disabled`. */
 	public var enabled:Bool;

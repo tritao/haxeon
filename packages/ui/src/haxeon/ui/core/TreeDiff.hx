@@ -1,6 +1,7 @@
 package haxeon.ui.core;
 
 import haxeon.ui.IntIndex;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
@@ -260,7 +261,8 @@ internal class TreeDiffFrame {
 	/** The nodes that trap focus, which the focus manager reads instead of searching the tree. */
 	public final trapNodes:Map<Int, RenderNode> = new Map();
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
-	final markedIds:IntIndex = new IntIndex();
+	static var markCounter:Int = 0;
+	var markStamp:Int = 0;
 	final visitedIds:IntIndex = new IntIndex();
 	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
 	public final removed:Array<Int> = [];
@@ -276,7 +278,7 @@ internal class TreeDiffFrame {
 		visitedExisting.truncate(0);
 		removed.truncate(0);
 		if (replaced.size() > 0) replaced.clear();
-		markedIds.clear();
+		markStamp = ++markCounter;
 		visitedIds.clear();
 	}
 
@@ -328,7 +330,7 @@ internal class TreeDiffFrame {
 		visitedIds.set(node.id.value, 0);
 	}
 
-	internal inline function marked(node:RenderNode):Bool return markedIds.get(node.id.value) >= 0;
+	internal inline function marked(node:RenderNode):Bool return node.diffMarkedStamp == markStamp;
 
 	inline function wasVisited(node:RenderNode):Bool return visitedIds.get(node.id.value) >= 0;
 
@@ -340,7 +342,7 @@ internal class TreeDiffFrame {
 		if (top != root) return;
 		var at:Null<RenderNode> = node;
 		while (at != null && !marked(at)) {
-			markedIds.set(at.id.value, 0);
+			at.diffMarkedStamp = markStamp;
 			at = at.parent;
 		}
 	}
@@ -474,7 +476,7 @@ internal class TreeDiffFrame {
 
 /** The shape of a submitted tree, by node ID. Rebuilding reparents retained nodes, so their old place cannot be read live. */
 internal class RenderTreeTopology {
-	final entries:Map<Int, TopologyEntry> = new Map();
+	final entries:IntNodeMap<TopologyEntry> = new IntNodeMap(256);
 	// Only numeric child IDs are kept here. An entry belongs to a single submitted tree.
 	final spareEntries:Array<TopologyEntry> = [];
 

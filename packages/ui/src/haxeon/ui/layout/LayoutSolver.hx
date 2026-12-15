@@ -5,6 +5,7 @@ import haxeon.ui.LayoutTransaction.LayoutSceneNode;
 import runtime.memory.RawPtr;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.IntIndex;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutContent;
@@ -214,7 +215,7 @@ internal class LayoutSolver {
 	final heightsAssigned:Array<LayoutBox> = [];
 	/** The root box of the last solve, and the boxes it laid out by their node's ID, when this solver owns its nodes. */
 	var rootBox:Null<LayoutBox> = null;
-	final byId:Map<Int, LayoutBox> = new Map();
+	final byId:IntNodeMap<LayoutBox> = new IntNodeMap(256);
 	/** This solve's boxes that left the tree, and those whose content is measured again. */
 	final leaving:Array<LayoutBox> = [];
 	final remeasured:Array<LayoutBox> = [];

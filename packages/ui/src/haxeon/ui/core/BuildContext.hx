@@ -2,6 +2,7 @@ package haxeon.ui.core;
 
 import haxeon.platform.Surface;
 import haxeon.ui.FontCollection;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.gestures.GestureArena;
@@ -139,7 +140,7 @@ class BuildContext implements Disposable {
 	final renderScopeIndex:Map<Int, Int> = new Map();
 	final disposedScopeQueue:Array<RenderScope> = [];
 	final frameMountedScopes:Array<RenderScope> = [];
-	final mountedScopeRoots:Map<Int, RenderNode> = new Map();
+	final mountedScopeRoots:IntNodeMap<RenderNode> = new IntNodeMap(128);
 	final detachedScopeScratch:Array<RenderScope> = [];
 	final pendingScopes:Array<RenderScope> = [];
 	var bindings:Null<Array<NodeBinding>>;
@@ -1054,7 +1055,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The latest mounted scope of each component identity, for keeping a body whose inputs are equal. */
-	final mountedScopes:Map<Int, RenderScope> = new Map();
+	final mountedScopes:IntNodeMap<RenderScope> = new IntNodeMap(128);
 
 	/**
 	 * Since this context was made: the component bodies kept because their description equalled the last one, and those
