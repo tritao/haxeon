@@ -604,11 +604,14 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		program.functions = functions;
 		var names = existing;
-		if (tags && names != null && !required.isEmpty())
+		if (tags && names != null && !required.isEmpty()) {
+			program.functions = functions.copy();
 			IrEnumTagLowering.addAdapters(program, required, names, boxNames, unboxNames);
-		return program.functions;
+			return program.functions;
+		}
+		program.functions = functions;
+		return functions;
 	}
 }
 

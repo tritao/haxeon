@@ -88,6 +88,12 @@ class IrStageMemos {
 	 */
 	public var runChain:Null<Array<IrFunction>> = null;
 
+	/**
+	 * When the stage list's current `functions` array is a stage's own `lastBaseline` (borrowed read-only across consecutive
+	 * per-function stages to avoid `copyFrom`), points to that array so any non-pass stage or list exit detaches a copy first.
+	 */
+	public var borrowedBaseline:Null<Array<IrFunction>> = null;
+
 	public var columnsTaken = false;
 
 	/** The number of the last stage run in this session (`IrFunctionPass.prepareRun`), each run's unique. */
@@ -104,9 +110,20 @@ class IrStageMemos {
 	public inline function chainRuns(functions:Array<IrFunction>):Void
 		runChain = functions;
 
+	/** Detaches a borrowed stage baseline into a fresh copy before any stage or caller that may mutate the list in place. */
+	public inline function detachBorrowed(functions:Array<IrFunction>):Array<IrFunction> {
+		var result = functions;
+		if (borrowedBaseline != null && functions == borrowedBaseline) {
+			borrowedBaseline = null;
+			result = functions.copy();
+		}
+		return result;
+	}
+
 	/** Empties the reusable stage-output buffers at the end of a pipeline run so no `IrFunction` stays reachable. */
 	public function releaseRunBuffers():Void {
 		runChain = null;
+		borrowedBaseline = null;
 		runOutputsA.truncate(0);
 		runOutputsB.truncate(0);
 	}

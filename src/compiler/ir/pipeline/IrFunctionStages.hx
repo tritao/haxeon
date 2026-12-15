@@ -686,7 +686,9 @@ class IrFunctionStages {
 					: facts.markReaders(database, space, stage.visits);
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
 					var reader:Null<IrFactReader> = null,
-						output:Null<Array<IrFunction>> = prevBaseline == null ? null : copyFrom(prevBaseline),
+						borrowPrev = prevBaseline != null && shared && functions == memos.runChain
+							&& (pass.finishAppends() || (pass.keepsPlaces() && !pass.makesRequests())),
+						output:Null<Array<IrFunction>> = prevBaseline == null ? null : (borrowPrev ? prevBaseline : copyFrom(prevBaseline)),
 						hasRequests = stage.hasRequests;
 					inline function processDirty(index:Int):Bool {
 						var fn = functions[index], slot = prevSlots[index];
@@ -772,8 +774,12 @@ class IrFunctionStages {
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					var result = finishMemoized(output ?? functions, output != null,
+					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
 						new IrStageRun(runNumber, prevRun, dirty));
+					if (borrowPrev && result == prevBaseline)
+						memos.borrowedBaseline = prevBaseline;
+					else if (result != functions)
+						memos.borrowedBaseline = null;
 					runState.received = received;
 					if (changes != null) {
 						if (pass.keepsPlaces() && result.length >= count) {
@@ -1118,6 +1124,8 @@ class IrFunctionStages {
 			}
 		}
 		var result = finishMemoized(output ?? functions, output != null, new IrStageRun(runNumber, 0, null));
+		if (result != functions)
+			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
 		runState.received = received;
 		if (changes != null && part == null) {

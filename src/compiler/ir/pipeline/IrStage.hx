@@ -313,9 +313,11 @@ class IrStageList {
 				memos.chainRuns(program.functions);
 			if (enabled == null || enabled(program, context)) {
 				var reader = IrStageHooks.reading(context, stage.name);
-				if (context.meter != null) {
-					var meter:compiler.core.IrPassMeter = context.meter,
-						input = IrStageHooks.censusStart(program.functions),
+				var meter = context.meter;
+				if (meter != null) {
+					if (memos != null)
+						program.functions = memos.detachBorrowed(program.functions);
+					var input = IrStageHooks.censusStart(program.functions),
 						before = meter.start();
 					changes.clear();
 					program = stage.run(program, context);
@@ -330,19 +332,29 @@ class IrStageList {
 						program.functions = functions;
 						var done = stage.donePass;
 						if (done != null) {
+							if (memos != null) {
+								program.functions = memos.detachBorrowed(program.functions);
+								functions = program.functions;
+							}
 							program = done(program, pass);
 							// A program `done` made has functions of its own, not the ones the changes describe.
 							if (program.functions != functions)
 								changes.clear();
 						}
 					} else if (runner != null) {
+						if (memos != null)
+							program.functions = memos.detachBorrowed(program.functions);
 						program = runner(program, context, changes);
 					} else if (stage.placesKept) {
+						if (memos != null)
+							program.functions = memos.detachBorrowed(program.functions);
 						var given = context.options.checkReuse ? program.functions.copy() : null;
 						program = stage.run(program, context);
 						if (given != null)
 							IrStageHooks.checkPlaces(stage.name, given, program.functions);
 					} else {
+						if (memos != null)
+							program.functions = memos.detachBorrowed(program.functions);
 						changes.clear();
 						program = stage.run(program, context);
 					}
@@ -351,6 +363,8 @@ class IrStageList {
 				IrStageHooks.mark(stage.name);
 			}
 		}
+		if (memos != null)
+			program.functions = memos.detachBorrowed(program.functions);
 		return program;
 	}
 
@@ -590,9 +604,11 @@ class IrAssemblyStageList {
 						memos.chainRuns(assembly.functions);
 					if (enabled == null || enabled(assembly, context)) {
 						var reader = IrStageHooks.reading(context, stage.name);
-						if (context.meter != null) {
-							var meter:compiler.core.IrPassMeter = context.meter,
-								input = IrStageHooks.censusStart(assembly.functions),
+						var meter = context.meter;
+						if (meter != null) {
+							if (memos != null)
+								assembly.functions = memos.detachBorrowed(assembly.functions);
+							var input = IrStageHooks.censusStart(assembly.functions),
 								before = meter.start();
 							changes.clear();
 							assembly = stage.runSettled(assembly, context);
@@ -607,14 +623,20 @@ class IrAssemblyStageList {
 								assembly.functions = functions;
 								var done = stage.donePass;
 								if (done != null) {
+									assembly.functions = memos.detachBorrowed(assembly.functions);
+									functions = assembly.functions;
 									done(assembly, pass);
 									// `done` reads the pass into the tables: a list it replaced is not the one the changes describe.
 									if (assembly.functions != functions)
 										changes.clear();
 								}
 							} else if (stage.runWithChanges != null) {
+								if (memos != null)
+									assembly.functions = memos.detachBorrowed(assembly.functions);
 								assembly = stage.runSettledWithChanges(assembly, context, changes);
 							} else if (stage.placesKept) {
+								if (memos != null)
+									assembly.functions = memos.detachBorrowed(assembly.functions);
 								var kept = stage.keptPlaces(assembly),
 									given = context.options.checkReuse ? assembly.functions.slice(0, kept) : null;
 								assembly = stage.runSettled(assembly, context, kept);
@@ -622,6 +644,8 @@ class IrAssemblyStageList {
 								if (given != null)
 									IrStageHooks.checkPlaces(stage.name, given, assembly.functions);
 							} else {
+								if (memos != null)
+									assembly.functions = memos.detachBorrowed(assembly.functions);
 								changes.clear();
 								assembly = stage.runSettled(assembly, context);
 							}
@@ -635,10 +659,14 @@ class IrAssemblyStageList {
 			}
 		} catch (error:haxe.Exception) {
 			// A pass that throws ends the run, and the watch with it: the next compile on this thread must not inherit it.
+			if (memos != null)
+				memos.borrowedBaseline = null;
 			if (watches)
 				IrEntryPrune.watching(null);
 			throw error;
 		}
+		if (memos != null)
+			assembly.functions = memos.detachBorrowed(assembly.functions);
 		// The watch ends with the list, as the prune's check mode covers only the passes after it.
 		if (watches)
 			IrEntryPrune.watching(null);

@@ -46,10 +46,13 @@ class IrNullableScalarFields {
 	/** The rewritten functions with the normalizers made, which come last. */
 	public function withHelpers(rewritten:Array<IrFunction>):Array<IrFunction> {
 		var sorted = [for (helper in helpers) helper];
+		if (sorted.length == 0)
+			return rewritten;
 		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var out = rewritten.copy();
 		for (helper in sorted)
-			rewritten.push(helper);
-		return rewritten;
+			out.push(helper);
+		return out;
 	}
 
 	/**
