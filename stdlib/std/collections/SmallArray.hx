@@ -67,7 +67,7 @@ final class SmallArray<T> {
 			count = n + 1;
 			return count;
 		}
-		overflow = makeSpillArray(cast s0, cast s1, cast s2, cast s3, value);
+		overflow = makeSpillArray((cast s0:T), (cast s1:T), (cast s2:T), (cast s3:T), value);
 		s0 = null;
 		s1 = null;
 		s2 = null;

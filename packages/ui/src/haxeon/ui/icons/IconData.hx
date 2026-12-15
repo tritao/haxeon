@@ -1,100 +1,61 @@
 package haxeon.ui.icons;
 
 import haxeon.ui.Path;
+import std.text.TextCursor;
 
 /** Generated 24×24 vector paths derived from the vendored Lucide SVG assets. */
 class IconData {
 	/** The path of icon `name`, on a 24 by 24 grid, stroked rather than filled. */
 	public static function build(name:IconName):Path {
 		return switch name {
-			case IconName.ArrowUp: new PathBuilder().moveTo(12, 19).lineTo(12, 5).moveTo(5, 12).lineTo(12, 5).lineTo(19,
-				12).build();
-			case IconName.ArrowDown: new PathBuilder().moveTo(12, 5).lineTo(12, 19).moveTo(5, 12).lineTo(12,
-				19).lineTo(19, 12).build();
-			case IconName.ArrowLeft: new PathBuilder().moveTo(19, 12).lineTo(5, 12).moveTo(12, 5).lineTo(5,
-				12).lineTo(12, 19).build();
-			case IconName.ArrowRight: new PathBuilder().moveTo(5, 12).lineTo(19, 12).moveTo(12, 5).lineTo(19,
-				12).lineTo(12, 19).build();
-			case IconName.NewFolder: new PathBuilder().moveTo(20, 11).lineTo(20, 7).lineTo(10, 7).lineTo(8, 4).lineTo(3,
-				4).lineTo(3, 20).lineTo(12, 20)
-				.moveTo(15, 17).lineTo(23, 17).moveTo(19, 13).lineTo(19, 21).build();
-			case IconName.CollapseAll: new PathBuilder().moveTo(8, 3).lineTo(21, 3).lineTo(21, 16)
-				.moveTo(3, 8).lineTo(16, 8).lineTo(16, 21).lineTo(3, 21).lineTo(3, 8)
-				.moveTo(6, 14).lineTo(13, 14).build();
 			case IconName.Settings: settings();
-			case IconName.WindowMinimize: new PathBuilder().moveTo(5, 12).lineTo(19, 12).build();
-			case IconName.WindowMaximize: new PathBuilder().moveTo(5, 5).lineTo(19, 5).lineTo(19, 19).lineTo(5,
-				19).lineTo(5, 5).build();
-			case IconName.WindowRestore: new PathBuilder().moveTo(8, 8).lineTo(8, 4).lineTo(20, 4).lineTo(20,
-				16).lineTo(16, 16)
-				.moveTo(4, 8).lineTo(16, 8).lineTo(16, 20).lineTo(4, 20).lineTo(4, 8).build();
-			case IconName.Check: new PathBuilder().moveTo(4, 12).lineTo(9, 17).lineTo(20, 6).build();
-			case IconName.Remote: new PathBuilder().moveTo(15, 3).lineTo(21, 9).lineTo(15, 15)
-				.moveTo(9, 9).lineTo(3, 15).lineTo(9, 21).build();
-			case IconName.Bell: new PathBuilder().moveTo(18, 8)
-				.cubicTo(18, 4.69, 15.31, 2, 12, 2).cubicTo(8.69, 2, 6, 4.69, 6, 8)
-				.cubicTo(6, 15, 3, 15, 3, 17).lineTo(21, 17).cubicTo(21, 15, 18, 15, 18, 8)
-				.moveTo(10, 21).cubicTo(11, 22.33, 13, 22.33, 14, 21).build();
-			case IconName.AlertTriangle: new PathBuilder().moveTo(12, 3).lineTo(22, 21).lineTo(2, 21).lineTo(12, 3)
-				.moveTo(12, 9).lineTo(12, 14).moveTo(12, 17).lineTo(12, 17.2).build();
-			case IconName.ErrorCircle: new PathBuilder().moveTo(22, 12).cubicTo(22, 17.52, 17.52, 22, 12, 22)
-				.cubicTo(6.48, 22, 2, 17.52, 2, 12).cubicTo(2, 6.48, 6.48, 2, 12, 2).cubicTo(17.52, 2, 22, 6.48, 22, 12)
-				.moveTo(8, 8).lineTo(16, 16).moveTo(16, 8).lineTo(8, 16).build();
-			case IconName.InfoCircle: new PathBuilder().moveTo(22, 12).cubicTo(22, 17.52, 17.52, 22, 12, 22)
-				.cubicTo(6.48, 22, 2, 17.52, 2, 12).cubicTo(2, 6.48, 6.48, 2, 12, 2).cubicTo(17.52, 2, 22, 6.48, 22, 12)
-				.moveTo(12, 11).lineTo(12, 17).moveTo(12, 7).lineTo(12, 7.2).build();
-			case IconName.Search: search();
-			case IconName.Close: close();
-			case IconName.Sun: sun();
-			case IconName.Moon: moon();
-			case IconName.Inspect: inspect();
-			case IconName.Hierarchy: hierarchy();
-			case IconName.Building: building();
-			case IconName.Grid: grid();
-			case IconName.Cube: cube();
-			case IconName.Sliders: sliders();
-			case IconName.Radar: radar();
-			case IconName.Terminal: terminal();
-			case IconName.Activity: activity();
-			case IconName.Magnet: magnet();
-			case IconName.Play: new PathBuilder().moveTo(7, 4).lineTo(19, 12).lineTo(7, 20).lineTo(7, 4).build();
-			case IconName.Pause: new PathBuilder().moveTo(8, 5).lineTo(8, 19).moveTo(16, 5).lineTo(16, 19).build();
-			case IconName.StepForward: new PathBuilder().moveTo(6, 4).lineTo(16, 12).lineTo(6, 20).lineTo(6, 4)
-				.moveTo(19, 5).lineTo(19, 19).build();
-			case IconName.Reset: new PathBuilder().moveTo(4, 5).lineTo(4, 10).lineTo(9, 10)
-				.moveTo(4, 10).cubicTo(6, 6, 9, 4, 13, 4).cubicTo(18, 4, 21, 8, 21, 12)
-				.cubicTo(21, 17, 17, 20, 12, 20).cubicTo(9, 20, 6, 18, 5, 15).build();
-			case IconName.Stop: new PathBuilder().moveTo(6, 6).lineTo(18, 6).lineTo(18, 18).lineTo(6, 18).lineTo(6,
-				6).build();
-			case IconName.ChevronDown: new PathBuilder().moveTo(6, 9).lineTo(12, 15).lineTo(18, 9).build();
-			case IconName.ChevronRight: new PathBuilder().moveTo(9, 6).lineTo(15, 12).lineTo(9, 18).build();
-			case IconName.ChevronUp: new PathBuilder().moveTo(6, 15).lineTo(12, 9).lineTo(18, 15).build();
-			case IconName.Plus: new PathBuilder().moveTo(12, 5).lineTo(12, 19)
-				.moveTo(5, 12).lineTo(19, 12).build();
-			case IconName.Copy: new PathBuilder().moveTo(8, 8).lineTo(19, 8).lineTo(19, 19)
-				.lineTo(8, 19).lineTo(8, 8).moveTo(5, 15).lineTo(5, 5).lineTo(15, 5).build();
-			case IconName.Trash: new PathBuilder().moveTo(4, 7).lineTo(20, 7)
-				.moveTo(9, 7).lineTo(9, 4).lineTo(15, 4).lineTo(15, 7)
-				.moveTo(6, 7).lineTo(7, 20).lineTo(17, 20).lineTo(18, 7)
-				.moveTo(10, 10).lineTo(10, 17).moveTo(14, 10).lineTo(14, 17).build();
-			case IconName.NewFile: new PathBuilder().moveTo(13, 3).lineTo(5, 3).lineTo(5, 21)
-				.lineTo(19, 21).lineTo(19, 9).lineTo(13, 3).lineTo(13, 9).lineTo(19, 9)
-				.moveTo(12, 13).lineTo(12, 19).moveTo(9, 16).lineTo(15, 16).build();
-			case IconName.FolderClosed: new PathBuilder().moveTo(3, 7).lineTo(3, 5)
-				.lineTo(10, 5).lineTo(12, 7).lineTo(21, 7).lineTo(21, 20)
-				.lineTo(3, 20).lineTo(3, 7).build();
-			case IconName.FolderOpen: new PathBuilder().moveTo(3, 7).lineTo(3, 5)
-				.lineTo(10, 5).lineTo(12, 7).lineTo(21, 7).lineTo(21, 10)
-				.moveTo(3, 11).lineTo(22, 11).lineTo(19, 20).lineTo(5, 20).lineTo(3, 11).build();
-			case IconName.Save: new PathBuilder().moveTo(4, 3).lineTo(18, 3).lineTo(21, 6)
-				.lineTo(21, 21).lineTo(3, 21).lineTo(3, 3).lineTo(4, 3)
-				.moveTo(7, 3).lineTo(7, 9).lineTo(17, 9).lineTo(17, 3)
-				.moveTo(7, 21).lineTo(7, 14).lineTo(17, 14).lineTo(17, 21).build();
-			case IconName.Undo: new PathBuilder().moveTo(9, 7).lineTo(4, 12).lineTo(9, 17)
-				.moveTo(4, 12).lineTo(14, 12).cubicTo(18, 12, 20, 14, 20, 18).build();
-			case IconName.Redo: new PathBuilder().moveTo(15, 7).lineTo(20, 12).lineTo(15, 17)
-				.moveTo(20, 12).lineTo(10, 12).cubicTo(6, 12, 4, 14, 4, 18).build();
-			case IconName.MoreVertical: moreVertical();
+			case IconName.ArrowUp: decode("M12 19L12 5M5 12L12 5L19 12");
+			case IconName.ArrowDown: decode("M12 5L12 19M5 12L12 19L19 12");
+			case IconName.ArrowLeft: decode("M19 12L5 12M12 5L5 12L12 19");
+			case IconName.ArrowRight: decode("M5 12L19 12M12 5L19 12L12 19");
+			case IconName.NewFolder: decode("M20 11L20 7L10 7L8 4L3 4L3 20L12 20M15 17L23 17M19 13L19 21");
+			case IconName.CollapseAll: decode("M8 3L21 3L21 16M3 8L16 8L16 21L3 21L3 8M6 14L13 14");
+			case IconName.WindowMinimize: decode("M5 12L19 12");
+			case IconName.WindowMaximize: decode("M5 5L19 5L19 19L5 19L5 5");
+			case IconName.WindowRestore: decode("M8 8L8 4L20 4L20 16L16 16M4 8L16 8L16 20L4 20L4 8");
+			case IconName.Check: decode("M4 12L9 17L20 6");
+			case IconName.Remote: decode("M15 3L21 9L15 15M9 9L3 15L9 21");
+			case IconName.Bell: decode("M18 8C18 4.69 15.31 2 12 2C8.69 2 6 4.69 6 8C6 15 3 15 3 17L21 17C21 15 18 15 18 8M10 21C11 22.33 13 22.33 14 21");
+			case IconName.AlertTriangle: decode("M12 3L22 21L2 21L12 3M12 9L12 14M12 17L12 17.2");
+			case IconName.ErrorCircle: decode("O12 12 10M8 8L16 16M16 8L8 16");
+			case IconName.InfoCircle: decode("O12 12 10M12 11L12 17M12 7L12 7.2");
+			case IconName.Search: decode("M21 21L16.66 16.66O11 11 8");
+			case IconName.Close: decode("M18 6L6 18M6 6L18 18");
+			case IconName.Sun: decode("O12 12 4M12 2L12 4M12 20L12 22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12L4 12M20 12L22 12M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93");
+			case IconName.Moon: decode("M21 12.79C18.7 14.05 15.9 13.95 13.72 12.35C11.54 10.75 10.45 8.14 10.9 5.55C11.08 4.5 11.45 3.5 12 2.62C7.15 2.8 3.25 6.78 3.25 11.68C3.25 16.7 7.32 20.77 12.34 20.77C16 20.77 19.3 18.57 20.72 15.2C21.05 14.42 21.15 13.6 21 12.79");
+			case IconName.Inspect: decode("M9 3L5 3L5 7M15 3L19 3L19 7M9 21L5 21L5 17M15 21L19 21L19 17M12 8L12 16M8 12L16 12");
+			case IconName.Hierarchy: decode("M12 4L12 9M5 9L19 9M5 9L5 13M12 9L12 13M19 9L19 13M2 13L8 13L8 19L2 19L2 13M9 13L15 13L15 19L9 19L9 13M16 13L22 13L22 19L16 19L16 13");
+			case IconName.Building: decode("M3 21L3 8L12 3L21 8L21 21M2 21L22 21M8 21L8 12L16 12L16 21M6 9L6 10M12 7L12 9M18 9L18 10");
+			case IconName.Grid: decode("M3 3L10 3L10 10L3 10L3 3M14 3L21 3L21 10L14 10L14 3M3 14L10 14L10 21L3 21L3 14M14 14L21 14L21 21L14 21L14 14");
+			case IconName.Cube: decode("M12 3L21 8L21 17L12 22L3 17L3 8L12 3M3 8L12 13L21 8M12 13L12 22M12 3L12 13");
+			case IconName.Sliders: decode("M4 6L20 6M4 12L20 12M4 18L20 18M9 3L9 9M15 9L15 15M7 15L7 21");
+			case IconName.Radar: decode("M12 12L19 5M12 12L21 12M12 12L12 3M5.64 5.64C2.13 9.15 2.13 14.85 5.64 18.36M18.36 5.64C21.87 9.15 21.87 14.85 18.36 18.36M8.46 8.46C6.51 10.41 6.51 13.59 8.46 15.54M12 12L12 12.1");
+			case IconName.Terminal: decode("M3 4L21 4L21 20L3 20L3 4M7 9L10 12L7 15M12 15L17 15");
+			case IconName.Activity: decode("M3 12L7 12L10 5L14 19L17 12L21 12");
+			case IconName.Magnet: decode("M4 4L4 13C4 18 7.5 21 12 21C16.5 21 20 18 20 13L20 4L15 4L15 13C15 15 13.8 16 12 16C10.2 16 9 15 9 13L9 4L4 4M4 8L9 8M15 8L20 8");
+			case IconName.Play: decode("M7 4L19 12L7 20L7 4");
+			case IconName.Pause: decode("M8 5L8 19M16 5L16 19");
+			case IconName.StepForward: decode("M6 4L16 12L6 20L6 4M19 5L19 19");
+			case IconName.Reset: decode("M4 5L4 10L9 10M4 10C6 6 9 4 13 4C18 4 21 8 21 12C21 17 17 20 12 20C9 20 6 18 5 15");
+			case IconName.Stop: decode("M6 6L18 6L18 18L6 18L6 6");
+			case IconName.ChevronDown: decode("M6 9L12 15L18 9");
+			case IconName.ChevronRight: decode("M9 6L15 12L9 18");
+			case IconName.ChevronUp: decode("M6 15L12 9L18 15");
+			case IconName.Plus: decode("M12 5L12 19M5 12L19 12");
+			case IconName.Copy: decode("M8 8L19 8L19 19L8 19L8 8M5 15L5 5L15 5");
+			case IconName.Trash: decode("M4 7L20 7M9 7L9 4L15 4L15 7M6 7L7 20L17 20L18 7M10 10L10 17M14 10L14 17");
+			case IconName.NewFile: decode("M13 3L5 3L5 21L19 21L19 9L13 3L13 9L19 9M12 13L12 19M9 16L15 16");
+			case IconName.FolderClosed: decode("M3 7L3 5L10 5L12 7L21 7L21 20L3 20L3 7");
+			case IconName.FolderOpen: decode("M3 7L3 5L10 5L12 7L21 7L21 10M3 11L22 11L19 20L5 20L3 11");
+			case IconName.Save: decode("M4 3L18 3L21 6L21 21L3 21L3 3L4 3M7 3L7 9L17 9L17 3M7 21L7 14L17 14L17 21");
+			case IconName.Undo: decode("M9 7L4 12L9 17M4 12L14 12C18 12 20 14 20 18");
+			case IconName.Redo: decode("M15 7L20 12L15 17M20 12L10 12C6 12 4 14 4 18");
+			case IconName.MoreVertical: decode("O12 5 1O12 12 1O12 19 1");
 		};
 	}
 
@@ -108,144 +69,71 @@ class IconData {
 			else path.lineTo(x, y);
 		}
 		path.close();
-		path.moveTo(15, 12).cubicTo(15, 13.657, 13.657, 15, 12, 15)
-			.cubicTo(10.343, 15, 9, 13.657, 9, 12).cubicTo(9, 10.343, 10.343, 9, 12, 9)
-			.cubicTo(13.657, 9, 15, 10.343, 15, 12);
+		circle(path, 12.0, 12.0, 3.0);
 		return path.build();
 	}
 
-	static function magnet():Path
-		return new PathBuilder()
-			.moveTo(4.0, 4.0).lineTo(4.0, 13.0)
-			.cubicTo(4.0, 18.0, 7.5, 21.0, 12.0, 21.0)
-			.cubicTo(16.5, 21.0, 20.0, 18.0, 20.0, 13.0)
-			.lineTo(20.0, 4.0).lineTo(15.0, 4.0).lineTo(15.0, 13.0)
-			.cubicTo(15.0, 15.0, 13.8, 16.0, 12.0, 16.0)
-			.cubicTo(10.2, 16.0, 9.0, 15.0, 9.0, 13.0)
-			.lineTo(9.0, 4.0).lineTo(4.0, 4.0)
-			.moveTo(4.0, 8.0).lineTo(9.0, 8.0)
-			.moveTo(15.0, 8.0).lineTo(20.0, 8.0).build();
-
-	static function search():Path {
-		var k = 4.4182779984;
-		return new PathBuilder()
-			.moveTo(21.0, 21.0).lineTo(16.66, 16.66)
-			.moveTo(19.0, 11.0)
-			.cubicTo(19.0, 11.0 + k, 11.0 + k, 19.0, 11.0, 19.0)
-			.cubicTo(11.0 - k, 19.0, 3.0, 11.0 + k, 3.0, 11.0)
-			.cubicTo(3.0, 11.0 - k, 11.0 - k, 3.0, 11.0, 3.0)
-			.cubicTo(11.0 + k, 3.0, 19.0, 11.0 - k, 19.0, 11.0)
-			.build();
+	static function circle(path:PathBuilder, cx:Float, cy:Float, r:Float):Void {
+		var k = r * 0.55228475;
+		path.moveTo(cx + r, cy)
+			.cubicTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+			.cubicTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+			.cubicTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+			.cubicTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy);
 	}
 
-	static function close():Path
-		return new PathBuilder().moveTo(18.0, 6.0).lineTo(6.0, 18.0)
-			.moveTo(6.0, 6.0).lineTo(18.0, 18.0).build();
-
-	static function sun():Path {
-		var k = 2.2091389992;
-		return new PathBuilder()
-			.moveTo(16.0, 12.0)
-			.cubicTo(16.0, 12.0 + k, 12.0 + k, 16.0, 12.0, 16.0)
-			.cubicTo(12.0 - k, 16.0, 8.0, 12.0 + k, 8.0, 12.0)
-			.cubicTo(8.0, 12.0 - k, 12.0 - k, 8.0, 12.0, 8.0)
-			.cubicTo(12.0 + k, 8.0, 16.0, 12.0 - k, 16.0, 12.0)
-			.moveTo(12.0, 2.0).lineTo(12.0, 4.0)
-			.moveTo(12.0, 20.0).lineTo(12.0, 22.0)
-			.moveTo(4.93, 4.93).lineTo(6.34, 6.34)
-			.moveTo(17.66, 17.66).lineTo(19.07, 19.07)
-			.moveTo(2.0, 12.0).lineTo(4.0, 12.0)
-			.moveTo(20.0, 12.0).lineTo(22.0, 12.0)
-			.moveTo(4.93, 19.07).lineTo(6.34, 17.66)
-			.moveTo(17.66, 6.34).lineTo(19.07, 4.93).build();
-	}
-
-	static function moon():Path
-		return new PathBuilder()
-			.moveTo(21.0, 12.79)
-			.cubicTo(18.7, 14.05, 15.9, 13.95, 13.72, 12.35)
-			.cubicTo(11.54, 10.75, 10.45, 8.14, 10.9, 5.55)
-			.cubicTo(11.08, 4.5, 11.45, 3.5, 12.0, 2.62)
-			.cubicTo(7.15, 2.8, 3.25, 6.78, 3.25, 11.68)
-			.cubicTo(3.25, 16.7, 7.32, 20.77, 12.34, 20.77)
-			.cubicTo(16.0, 20.77, 19.3, 18.57, 20.72, 15.2)
-			.cubicTo(21.05, 14.42, 21.15, 13.6, 21.0, 12.79).build();
-
-	static function inspect():Path
-		return new PathBuilder()
-			.moveTo(9.0, 3.0).lineTo(5.0, 3.0).lineTo(5.0, 7.0)
-			.moveTo(15.0, 3.0).lineTo(19.0, 3.0).lineTo(19.0, 7.0)
-			.moveTo(9.0, 21.0).lineTo(5.0, 21.0).lineTo(5.0, 17.0)
-			.moveTo(15.0, 21.0).lineTo(19.0, 21.0).lineTo(19.0, 17.0)
-			.moveTo(12.0, 8.0).lineTo(12.0, 16.0)
-			.moveTo(8.0, 12.0).lineTo(16.0, 12.0).build();
-
-	static function hierarchy():Path
-		return new PathBuilder()
-			.moveTo(12.0, 4.0).lineTo(12.0, 9.0).moveTo(5.0, 9.0).lineTo(19.0, 9.0)
-			.moveTo(5.0, 9.0).lineTo(5.0, 13.0).moveTo(12.0, 9.0).lineTo(12.0, 13.0)
-			.moveTo(19.0, 9.0).lineTo(19.0, 13.0)
-			.moveTo(2.0, 13.0).lineTo(8.0, 13.0).lineTo(8.0, 19.0).lineTo(2.0, 19.0).lineTo(2.0, 13.0)
-			.moveTo(9.0, 13.0).lineTo(15.0, 13.0).lineTo(15.0, 19.0).lineTo(9.0, 19.0).lineTo(9.0, 13.0)
-			.moveTo(16.0, 13.0).lineTo(22.0, 13.0).lineTo(22.0, 19.0).lineTo(16.0, 19.0).lineTo(16.0, 13.0).build();
-
-	static function building():Path
-		return new PathBuilder()
-			.moveTo(3.0, 21.0).lineTo(3.0, 8.0).lineTo(12.0, 3.0).lineTo(21.0, 8.0).lineTo(21.0, 21.0)
-			.moveTo(2.0, 21.0).lineTo(22.0, 21.0).moveTo(8.0, 21.0).lineTo(8.0, 12.0)
-			.lineTo(16.0, 12.0).lineTo(16.0, 21.0).moveTo(6.0, 9.0).lineTo(6.0, 10.0)
-			.moveTo(12.0, 7.0).lineTo(12.0, 9.0).moveTo(18.0, 9.0).lineTo(18.0, 10.0).build();
-
-	static function grid():Path
-		return new PathBuilder()
-			.moveTo(3.0, 3.0).lineTo(10.0, 3.0).lineTo(10.0, 10.0).lineTo(3.0, 10.0).lineTo(3.0, 3.0)
-			.moveTo(14.0, 3.0).lineTo(21.0, 3.0).lineTo(21.0, 10.0).lineTo(14.0, 10.0).lineTo(14.0, 3.0)
-			.moveTo(3.0, 14.0).lineTo(10.0, 14.0).lineTo(10.0, 21.0).lineTo(3.0, 21.0).lineTo(3.0, 14.0)
-			.moveTo(14.0, 14.0).lineTo(21.0, 14.0).lineTo(21.0, 21.0).lineTo(14.0, 21.0).lineTo(14.0, 14.0).build();
-
-	static function cube():Path
-		return new PathBuilder()
-			.moveTo(12.0, 3.0).lineTo(21.0, 8.0).lineTo(21.0, 17.0).lineTo(12.0, 22.0)
-			.lineTo(3.0, 17.0).lineTo(3.0, 8.0).lineTo(12.0, 3.0)
-			.moveTo(3.0, 8.0).lineTo(12.0, 13.0).lineTo(21.0, 8.0)
-			.moveTo(12.0, 13.0).lineTo(12.0, 22.0).moveTo(12.0, 3.0).lineTo(12.0, 13.0).build();
-
-	static function sliders():Path
-		return new PathBuilder()
-			.moveTo(4.0, 6.0).lineTo(20.0, 6.0).moveTo(4.0, 12.0).lineTo(20.0, 12.0)
-			.moveTo(4.0, 18.0).lineTo(20.0, 18.0).moveTo(9.0, 3.0).lineTo(9.0, 9.0)
-			.moveTo(15.0, 9.0).lineTo(15.0, 15.0).moveTo(7.0, 15.0).lineTo(7.0, 21.0).build();
-
-	static function radar():Path
-		return new PathBuilder()
-			.moveTo(12.0, 12.0).lineTo(19.0, 5.0).moveTo(12.0, 12.0).lineTo(21.0, 12.0)
-			.moveTo(12.0, 12.0).lineTo(12.0, 3.0)
-			.moveTo(5.64, 5.64).cubicTo(2.13, 9.15, 2.13, 14.85, 5.64, 18.36)
-			.moveTo(18.36, 5.64).cubicTo(21.87, 9.15, 21.87, 14.85, 18.36, 18.36)
-			.moveTo(8.46, 8.46).cubicTo(6.51, 10.41, 6.51, 13.59, 8.46, 15.54)
-			.moveTo(12.0, 12.0).lineTo(12.0, 12.1).build();
-
-	static function terminal():Path
-		return new PathBuilder()
-			.moveTo(3.0, 4.0).lineTo(21.0, 4.0).lineTo(21.0, 20.0).lineTo(3.0, 20.0).lineTo(3.0, 4.0)
-			.moveTo(7.0, 9.0).lineTo(10.0, 12.0).lineTo(7.0, 15.0)
-			.moveTo(12.0, 15.0).lineTo(17.0, 15.0).build();
-
-	static function activity():Path
-		return new PathBuilder()
-			.moveTo(3.0, 12.0).lineTo(7.0, 12.0).lineTo(10.0, 5.0).lineTo(14.0, 19.0)
-			.lineTo(17.0, 12.0).lineTo(21.0, 12.0).build();
-
-	static function moreVertical():Path {
-		var k = 0.55228475;
+	static function decode(spec:String):Path {
 		var path = new PathBuilder();
-		for (cy in [5.0, 12.0, 19.0]) {
-			path.moveTo(13.0, cy)
-				.cubicTo(13.0, cy + k, 12.0 + k, cy + 1.0, 12.0, cy + 1.0)
-				.cubicTo(12.0 - k, cy + 1.0, 11.0, cy + k, 11.0, cy)
-				.cubicTo(11.0, cy - k, 12.0 - k, cy - 1.0, 12.0, cy - 1.0)
-				.cubicTo(12.0 + k, cy - 1.0, 13.0, cy - k, 13.0, cy);
+		var cursor = new TextCursor(spec);
+		while (!cursor.atEnd()) {
+			var op = cursor.advance();
+			if (op == 77) {
+				// 'M'
+				var x = readNum(cursor), y = readNum(cursor);
+				path.moveTo(x, y);
+			} else if (op == 76) {
+				// 'L'
+				var x = readNum(cursor), y = readNum(cursor);
+				path.lineTo(x, y);
+			} else if (op == 67) {
+				// 'C'
+				var x1 = readNum(cursor), y1 = readNum(cursor);
+				var x2 = readNum(cursor), y2 = readNum(cursor);
+				var x = readNum(cursor), y = readNum(cursor);
+				path.cubicTo(x1, y1, x2, y2, x, y);
+			} else if (op == 79) {
+				// 'O' (circle: cx cy r)
+				var cx = readNum(cursor), cy = readNum(cursor), r = readNum(cursor);
+				circle(path, cx, cy, r);
+			}
 		}
 		return path.build();
+	}
+
+	static function readNum(cursor:TextCursor):Float {
+		cursor.skipWhile(c -> c == 32);
+		var value = 0.0;
+		var frac = 0.0;
+		var div = 1.0;
+		var inFrac = false;
+		while (!cursor.atEnd()) {
+			var c = cursor.peek();
+			if (c >= 48 && c <= 57) {
+				cursor.advance();
+				var digit = c - 48;
+				if (inFrac) {
+					div *= 10.0;
+					frac += digit / div;
+				} else {
+					value = value * 10.0 + digit;
+				}
+			} else if (c == 46 && !inFrac) {
+				cursor.advance();
+				inFrac = true;
+			} else {
+				break;
+			}
+		}
+		return value + frac;
 	}
 }

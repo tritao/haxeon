@@ -192,7 +192,7 @@ class Requests {
 				throw error;
 			}
 			promise.resolve(outcome);
-		}, promise.cancel);
+		}, () -> promise.cancel());
 		entries.set(key, entry);
 		promise.setControls(cancelNative, () -> {
 			if (entries.get(key) == entry) entries.remove(key);
