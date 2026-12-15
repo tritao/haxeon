@@ -146,8 +146,9 @@ class GenericElaboration extends TypedTypeMap {
 		return false;
 	}
 
-	/** `type` with each type parameter of `owners` replaced by its representation in `substitutions`. */
-	public static function substitute(type:CompilerType, owners:Array<String>,
+	/** `type` with each type parameter of `owners` replaced by its representation in `substitutions`.
+	 * With null owners, inferred declarations substitute by name across owners and leave inference variables intact. */
+	public static function substitute(type:CompilerType, owners:Null<Array<String>>,
 			substitutions:Map<String, CompilerType>):CompilerType {
 		switch type {
 			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNativeAbstract(_)
@@ -170,14 +171,14 @@ class GenericElaboration extends TypedTypeMap {
  */
 @:nullSafety(Strict)
 private class ParameterSubstitution {
-	final owners:Array<String>;
+	final owners:Null<Array<String>>;
 	final substitutions:Map<String, CompilerType>;
 
 	/** The structures being rebuilt, by their fields, with what they are rebuilt as and whether their own fields reached them. */
 	var structures:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType,
 		reentered:Bool}>> = null;
 
-	public function new(owners:Array<String>, substitutions:Map<String, CompilerType>) {
+	public function new(owners:Null<Array<String>>, substitutions:Map<String, CompilerType>) {
 		this.owners = owners;
 		this.substitutions = substitutions;
 	}
@@ -189,9 +190,9 @@ private class ParameterSubstitution {
 
 	public function withinOrNull(type:CompilerType):Null<CompilerType> {
 		return switch type {
-			case TMonomorph(_) if (!compiler.types.Monomorphs.isUnbound(type)):
+			case TMonomorph(_) if (owners != null && !compiler.types.Monomorphs.isUnbound(type)):
 				within(compiler.types.Monomorphs.follow(type));
-			case TTypeParameter(owner, name) if (owners.indexOf(owner.name) >= 0):
+			case TTypeParameter(owner, name) if (owners == null || owners.indexOf(owner.name) >= 0):
 				substitutions.get(name);
 			// `Null<T>` at a nullable `T` is that type, as resolving `Null<Null<Item>>` gives `Null<Item>`.
 			case TNullable(element):
@@ -277,14 +278,15 @@ private class ParameterSubstitution {
 		active.remove(entry);
 		// A structure named after its fields is named after the substituted ones, as the typer names it at those types; one its own
 		// fields reach keeps its name, which they hold.
-		return !entry.reentered && StringTools.startsWith(name, "$anon:")
+		return !entry.reentered && compiler.semantic.SemanticSignature.isAnonymousName(name)
 			? TAnonymous(compiler.semantic.SemanticSignature.anonymousTypeName(made), made) : result;
 	}
 
 	/** Whether `type` mentions a type parameter this substitution replaces; `visiting` holds the structures it is inside. */
 	function mentions(type:CompilerType, visiting:Array<Array<compiler.types.Type.AnonymousField>>):Bool {
 		return switch type {
-			case TTypeParameter(owner, name): owners.indexOf(owner.name) >= 0 && substitutions.exists(name);
+			case TTypeParameter(owner, name): (owners == null || owners.indexOf(owner.name) >= 0)
+				&& substitutions.exists(name);
 			case TNullable(element), TArray(element), TIterator(element): mentions(element, visiting);
 			case TMap(key, value), TKeyPath(key, value, _): mentions(key, visiting) || mentions(value, visiting);
 			case TFunction(arguments, result, _):

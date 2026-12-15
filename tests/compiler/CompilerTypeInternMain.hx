@@ -1,6 +1,7 @@
 import compiler.core.Parallel;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import compiler.semantic.SemanticSignature;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
@@ -153,6 +154,20 @@ class CompilerTypeInternMain {
 		var after2 = DeclarationTypeTable.substitute(changedInst, subs);
 		assert(TypeRelations.equals(after2, TInstance(NominalKind.Class, owner, [TInt, tpU])),
 			"DeclarationTypeTable.substitute replaces T");
+
+		// A body-inferred record must have the same identity as a literal at the concrete type.
+		var fields:Array<AnonymousField> = [{name: "value", type: tpT, optional: false, isFinal: true}];
+		var record = TAnonymous(SemanticSignature.anonymousTypeName(fields), fields);
+		var expected =
+			SemanticSignature.anonymousTypeName([{name: "value", type: TInt, optional: false, isFinal: true}]);
+		switch DeclarationTypeTable.substitute(record, subs) {
+			case TAnonymous(name, concrete):
+				assert(name == expected && concrete[0].type.match(TInt),
+					"inferred record uses substituted field types for its name");
+				assert(concrete[0].isFinal && TypeRelations.equals(fields[0].type, tpT),
+					"substitution preserves field flags and the original declaration");
+			default: assert(false, "expected an anonymous record");
+		}
 
 		// GenericElaboration COW preserves unchanged args array and collapses Null<Null<Int>>.
 		var after3 = GenericElaboration.substitute(unchangedInst, [owner.name], subs);

@@ -230,12 +230,15 @@ class DeclarationTypeTable implements DeclarationTypes {
 		this.parentFields = workerParent != null ? workerParent.fields : null;
 		this.parentFunctions = workerParent != null ? workerParent.functions : null;
 		this.program = workerParent != null ? workerParent.program
-			: (semantic != null ? semantic.program : throw new InternalError("DeclarationTypeTable requires semantic program"));
+			: (semantic != null
+			? semantic.program : throw new InternalError("DeclarationTypeTable requires semantic program"));
 		this.classes = workerParent != null ? (session == null ? workerParent.classes : session.declarations.classes)
-			: (semantic != null ? semantic.declarations.classes : throw new InternalError("DeclarationTypeTable requires semantic program"));
+			: (semantic != null ? semantic.declarations.classes
+			: throw new InternalError("DeclarationTypeTable requires semantic program"));
 		this.keys = workerParent != null ? workerParent.keys.workerClone()
-			: new DeclarationKeys(semantic != null ? semantic : throw new InternalError("DeclarationTypeTable requires semantic program"),
-				moduleKeys == null ? [] : moduleKeys);
+			: new DeclarationKeys(semantic != null
+			? semantic : throw new InternalError("DeclarationTypeTable requires semantic program"),
+			moduleKeys == null ? [] : moduleKeys);
 		if (workerParent == null && check && semantic != null)
 			keys.check(semantic);
 	}
@@ -347,96 +350,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	public static function substitute(type:CompilerType, substitutions:Null<Map<String, CompilerType>>):CompilerType {
 		if (substitutions == null || compiler.types.DeclarationIndex.isEmpty(substitutions))
 			return type;
-		var replaced = substituteOrNull(type, substitutions, null);
-		return replaced == null ? type : replaced;
-	}
-
-	static function substituteOrNull(type:CompilerType, substitutions:Map<String, CompilerType>,
-			seen:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType}>>):Null<CompilerType>
-		return switch type {
-			case TTypeParameter(_, name):
-				substitutions.get(name);
-			case TNullable(element):
-				var next = substituteOrNull(element, substitutions, seen);
-				next == null ? null : CompilerTypes.nullable(next);
-			case TArray(element):
-				var next = substituteOrNull(element, substitutions, seen);
-				next == null ? null : CompilerTypes.array(next);
-			case TIterator(element):
-				var next = substituteOrNull(element, substitutions, seen);
-				next == null ? null : CompilerTypes.iterator(next);
-			case TMap(key, value):
-				var nextKey = substituteOrNull(key, substitutions, seen);
-				var nextValue = substituteOrNull(value, substitutions, seen);
-				nextKey == null && nextValue == null ? null : CompilerTypes.map(nextKey == null ? key : nextKey,
-					nextValue == null ? value : nextValue);
-			case TKeyPath(root, value, writable):
-				var nextRoot = substituteOrNull(root, substitutions, seen);
-				var nextValue = substituteOrNull(value, substitutions, seen);
-				nextRoot == null && nextValue == null ? null : TKeyPath(nextRoot == null ? root : nextRoot,
-					nextValue == null ? value : nextValue, writable);
-			case TFunction(arguments, result, flags):
-				var nextArguments = substituteEachOrNull(arguments, substitutions, seen);
-				var nextResult = substituteOrNull(result, substitutions, seen);
-				nextArguments == null && nextResult == null ? null : CompilerTypes.fn(nextArguments == null
-					? arguments : nextArguments, nextResult == null ? result : nextResult, flags);
-			case TInstance(kind, name, arguments):
-				if (arguments.length == 0)
-					null;
-				else {
-					var nextArguments = substituteEachOrNull(arguments, substitutions, seen);
-					nextArguments == null ? null : CompilerTypes.instance(kind, name, nextArguments);
-				}
-			case TAbstract(name, arguments, representation):
-				var nextArguments = arguments.length == 0 ? null : substituteEachOrNull(arguments, substitutions, seen);
-				var nextRep = substituteOrNull(representation, substitutions, seen);
-				nextArguments == null && nextRep == null ? null : CompilerTypes.abstractType(name,
-					nextArguments == null ? arguments : nextArguments, nextRep == null ? representation : nextRep);
-			case TAnonymous(name, fields):
-				if (seen != null)
-					for (entry in seen)
-						if (entry.from == fields)
-							return entry.to;
-				var active = seen == null ? [] : seen;
-				var made:Array<compiler.types.Type.AnonymousField> = [];
-				var result = TAnonymous(name, made);
-				var entry = {from: fields, to: result};
-				active.push(entry);
-				var changed = false;
-				for (field in fields) {
-					var next = substituteOrNull(field.type, substitutions, active);
-					if (next != null) {
-						var nextType:CompilerType = next;
-						changed = true;
-						made.push({
-							name: field.name,
-							type: nextType,
-							optional: field.optional,
-							isFinal: field.isFinal
-						});
-					} else {
-						made.push(field);
-					}
-				}
-				active.pop();
-				changed ? result : null;
-			default: null;
-		};
-
-	static function substituteEachOrNull(types:Array<CompilerType>, substitutions:Map<String, CompilerType>,
-			seen:Null<Array<{from:Array<compiler.types.Type.AnonymousField>,
-		to:CompilerType}>>):Null<Array<CompilerType>> {
-		var copied:Null<Array<CompilerType>> = null;
-		for (index in 0...types.length) {
-			var next = substituteOrNull(types[index], substitutions, seen);
-			if (next != null) {
-				if (copied == null) {
-					copied = types.copy();
-				}
-				copied[index] = next;
-			}
-		}
-		return copied;
+		return GenericElaboration.substitute(type, null, substitutions);
 	}
 
 	/** Gives the unannotated field `key` of a class this build does not type again the type an earlier build gave it. */
@@ -621,14 +535,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 		readSignatureOf(fn);
 		var key = keys.inferredKey(fn);
 		if (key == null)
-			return [
-				for (argument in fn.arguments) {
-					var defaultValue = argument.defaultValue;
-					declared.argumentType(argument, substitutions,
-						DeclaredTypes.typedByDefault(argument) && defaultValue != null
-						&& defaultValueType != null ? defaultValueType(defaultValue) : null);
-				}
-			];
+			return [for (argument in fn.arguments) {
+				var defaultValue = argument.defaultValue;
+				declared.argumentType(argument, substitutions,
+					DeclaredTypes.typedByDefault(argument) && defaultValue != null
+					&& defaultValueType != null ? defaultValueType(defaultValue) : null);
+			}];
 		if (session != null)
 			session.readUnit(key);
 		var signature = functionSignature(fn, key);
