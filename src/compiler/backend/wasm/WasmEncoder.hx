@@ -295,10 +295,43 @@ class WasmEncoder {
 	}
 
 	static function encodeData(data:Array<WasmDataSegment>):Bytes {
+		var hasPassive = Lambda.exists(data, segment -> segment.passive == true);
+		var segments = hasPassive ? data : coalesceActiveData(data);
 		var body = new BytesOutput();
-		writeU32(body, data.length);
-		for (segment in data) writeDataSegment(body, segment);
+		writeU32(body, segments.length);
+		for (segment in segments) writeDataSegment(body, segment);
 		return body.getBytes();
+	}
+
+	/** Merges adjacent active data segments (including tiny <= 8-byte alignment gaps) to cut framing overhead. */
+	static function coalesceActiveData(data:Array<WasmDataSegment>):Array<WasmDataSegment> {
+		if (data.length <= 1) return data;
+		var merged:Array<WasmDataSegment> = [];
+		var index = 0;
+		while (index < data.length) {
+			var first = data[index];
+			var end = first.offset + first.bytes.length;
+			var last = index;
+			while (last + 1 < data.length) {
+				var next = data[last + 1];
+				var gap = next.offset - end;
+				if (gap < 0 || gap > 8) break;
+				end = next.offset + next.bytes.length;
+				last++;
+			}
+			if (last == index) {
+				merged.push(first);
+			} else {
+				var combined = Bytes.alloc(end - first.offset);
+				for (i in index...(last + 1)) {
+					var seg = data[i];
+					combined.blit(seg.offset - first.offset, seg.bytes, 0, seg.bytes.length);
+				}
+				merged.push({offset: first.offset, bytes: combined});
+			}
+			index = last + 1;
+		}
+		return merged;
 	}
 
 	/** Segment bytes excluding the data vector count and section framing. */

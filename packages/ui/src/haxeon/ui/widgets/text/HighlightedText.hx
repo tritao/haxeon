@@ -30,7 +30,7 @@ class HighlightedText implements View {
 	public static function matches(value:String, query:String):Array<{start:Int, end:Int}> {
 		var result:Array<{start:Int, end:Int}> = [];
 		var lower = value.toLowerCase();
-		for (term in ~/\s+/g.split(query.trim().toLowerCase())) {
+		for (term in splitWhitespace(query.trim().toLowerCase())) {
 			if (term.isEmpty()) continue;
 			var length = term.codePointCount();
 			var cursor = new TextCursor(lower), point = 0;
@@ -54,6 +54,22 @@ class HighlightedText implements View {
 		}
 		return merged;
 	}
+
+	static function splitWhitespace(text:String):Array<String> {
+		var parts:Array<String> = [];
+		var cursor = new TextCursor(text);
+		while (!cursor.atEnd()) {
+			cursor.skipWhile(isWhitespace);
+			if (cursor.atEnd()) break;
+			var start = cursor.index();
+			cursor.skipWhile(code -> !isWhitespace(code));
+			parts.push(cursor.sliceFrom(start));
+		}
+		return parts;
+	}
+
+	static inline function isWhitespace(code:Int):Bool
+		return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
 
 	public function body(context:BuildContext):ViewRoot {
 		var node = new Text(value, style, color, textStyle, role).makeNode(context);

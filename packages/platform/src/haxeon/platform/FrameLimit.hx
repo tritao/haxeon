@@ -1,5 +1,7 @@
 package haxeon.platform;
 
+import std.text.TextCursor;
+
 
 /** Counts successful presentations toward a diagnostic stop. */
 class FrameLimit {
@@ -35,7 +37,7 @@ class FrameLimit {
 			if (argument != "--frames" && !argument.startsWith("--frames="))
 				continue;
 			var value = argument.substr("--frames=".length);
-			if (!~/[^0-9]/.match(value))
+			if (allAsciiDigits(value))
 				switch Int.parse(value) {
 					case Ok(number) if (number > 0):
 						count = number;
@@ -45,5 +47,13 @@ class FrameLimit {
 			throw 'Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.';
 		}
 		return count;
+	}
+
+	static function allAsciiDigits(value:String):Bool {
+		var cursor = new TextCursor(value);
+		if (cursor.atEnd())
+			return false;
+		cursor.skipWhile(code -> code >= 48 && code <= 57);
+		return cursor.atEnd();
 	}
 }
