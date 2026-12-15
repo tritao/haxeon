@@ -2,8 +2,8 @@ package compiler.ir.analysis;
 
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -161,10 +161,11 @@ class IrNonNullFacts {
 
 	/** The `SymbolId` of the class `body`'s first argument names, or `SymbolId.NONE` for any other first argument. */
 	public static inline function receiverClassId(body:IrBody):SymbolId
-		return body.argumentCount() == 0 ? compiler.core.Symbol.SymbolId.NONE : switch body.valueType(body.argument(0)) {
-			case Obj(_): body.valueSymbolId(body.argument(0));
-			default: compiler.core.Symbol.SymbolId.NONE;
-		};
+		return body.argumentCount() == 0
+			? compiler.core.Symbol.SymbolId.NONE : switch body.valueType(body.argument(0)) {
+				case Obj(_): body.valueSymbolId(body.argument(0));
+				default: compiler.core.Symbol.SymbolId.NONE;
+			};
 
 	/** The receiver `row` dereferences or checks, or a value that does not exist. */
 	public static function checkedRow(body:IrBody, row:Int):IrValueId

@@ -33,7 +33,8 @@ class KeyPathSpecMain {
 		var point = 'struct Point { public var x:Int=0; } ';
 		reject(point + 'class Store { public static final point:Point=new Point(); } ',
 			'(\\Point.x).set(Store.point,1);', 'cannot be assigned', 'E1026');
-		var holder = point + 'class Holder { public function new() {} public var point:Point; public var optional:Null<Point>; } ';
+		var holder = point
+			+ 'class Holder { public function new() {} public var point:Point; public var optional:Null<Point>; } ';
 		reject(holder, 'var p:KeyPath<Holder,Point>=\\Holder.point; var q=p.then(\\Point.x); q.set(new Holder(),1);',
 			'read-only KeyPath', 'E1009');
 		reject(holder, '(\\Holder.optional).then(\\Point.x);', 'matching intermediate types', 'E1009');

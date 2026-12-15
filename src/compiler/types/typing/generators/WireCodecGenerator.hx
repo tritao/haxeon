@@ -777,7 +777,7 @@ class WireCodecGenerator {
 			result = b.emitConditional(b.emitBinary(KLess, left, right, TBool, request.span),
 				intLiteral(-1, request.span),
 				b.emitConditional(b.emitBinary(KLess, right, left, TBool, request.span), intLiteral(1, request.span),
-					intLiteral(0, request.span), TInt, request.span),
+				intLiteral(0, request.span), TInt, request.span),
 				TInt, request.span);
 		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(intCompareName(), [
@@ -835,10 +835,10 @@ class WireCodecGenerator {
 			result = cases[0].id == 0
 				? b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, leftKey, rightKey, TInt, request.span)
 				: b.emitConditional(b.emitBinary(KLess, leftKey, rightKey, TBool, request.span),
-					intLiteral(-1, request.span),
-					b.emitConditional(b.emitBinary(KLess, rightKey, leftKey, TBool, request.span),
-						intLiteral(1, request.span), intLiteral(0, request.span), TInt, request.span),
-					TInt, request.span);
+				intLiteral(-1, request.span),
+				b.emitConditional(b.emitBinary(KLess, rightKey, leftKey, TBool, request.span),
+				intLiteral(1, request.span), intLiteral(0, request.span), TInt, request.span),
+				TInt, request.span);
 		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(enumComparatorName(type), [
 			{local: localNamed("left"), type: type},
@@ -1116,7 +1116,7 @@ class WireCodecGenerator {
 					}
 					var decoded = nullableValueField(session, wireField)
 						? b.emitCastId(local(fieldLocal(index), TNullable(wireField.type), request.span),
-							wireField.type, request.span)
+						wireField.type, request.span)
 						: local(fieldLocal(index), wireField.type, request.span);
 					fieldNames.push(wireField.name);
 					b.pushExpr(declaration == null ? decoded : b.emitCastId(decoded, storedType, request.span));

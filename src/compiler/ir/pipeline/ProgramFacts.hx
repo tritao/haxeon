@@ -327,7 +327,7 @@ class ProgramFacts {
 	}
 
 	static function sameSymbolCounts(a:SymbolMap<Int>, b:SymbolMap<Int>):Bool {
-		if ((cast a : Map<Int, Int>) == (cast b : Map<Int, Int>))
+		if ((cast a:Map<Int, Int>) == (cast b:Map<Int, Int>))
 			return true;
 		var count = 0;
 		for (key => value in a) {
@@ -339,7 +339,7 @@ class ProgramFacts {
 	}
 
 	static function sameSymbolFlags(a:SymbolMap<Bool>, b:SymbolMap<Bool>):Bool {
-		if ((cast a : Map<Int, Bool>) == (cast b : Map<Int, Bool>))
+		if ((cast a:Map<Int, Bool>) == (cast b:Map<Int, Bool>))
 			return true;
 		var count = 0;
 		for (key => value in a) {
@@ -351,7 +351,7 @@ class ProgramFacts {
 	}
 
 	static function sameSymbolIds(a:SymbolMap<SymbolId>, b:SymbolMap<SymbolId>):Bool {
-		if ((cast a : Map<Int, Int>) == (cast b : Map<Int, Int>))
+		if ((cast a:Map<Int, Int>) == (cast b:Map<Int, Int>))
 			return true;
 		var count = 0;
 		for (key => value in a) {
@@ -364,7 +364,7 @@ class ProgramFacts {
 	}
 
 	static function sameSymbolTexts(a:SymbolMap<String>, b:SymbolMap<String>):Bool {
-		if ((cast a : Map<Int, String>) == (cast b : Map<Int, String>))
+		if ((cast a:Map<Int, String>) == (cast b:Map<Int, String>))
 			return true;
 		var count = 0;
 		for (key => value in a) {
@@ -517,7 +517,7 @@ class ProgramFacts {
 		var equatableBase = !baseId.isNone() && equatableTypeIds.exists(baseId);
 		if (equatableBase
 			|| Lambda.exists(classDecl.interfaces,
-				interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), false, new SymbolMap())))
+			interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), false, new SymbolMap())))
 			equatableTypeIds.set(id, true);
 		var observableBase = !baseId.isNone() && observableClasses.exists(baseId) ? baseId : SymbolId.NONE;
 		if (observableBase.isNone() && !Lambda.exists(classDecl.interfaces,

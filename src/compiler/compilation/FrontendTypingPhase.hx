@@ -1514,17 +1514,18 @@ class FrontendTypingPhase {
 						break;
 				}
 			}
-		var forEachKeptFunction:Null<(compiler.types.TypedAst.TypedFunction->Void)->Void> = !hasRestoredFunctions ? null : visit -> {
-			for (name in names) {
-				var module = modules.get(name);
-				if (module != null)
-					for (_ => unit in module.units.all) {
-						var fn = unit.typed;
-						if (fn != null)
-							visit(fn);
-					}
-			}
-		};
+		var forEachKeptFunction:Null<(compiler.types.TypedAst.TypedFunction -> Void) -> Void> = !hasRestoredFunctions
+			? null : visit -> {
+				for (name in names) {
+					var module = modules.get(name);
+					if (module != null)
+						for (_ => unit in module.units.all) {
+							var fn = unit.typed;
+							if (fn != null)
+								visit(fn);
+						}
+				}
+			};
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,

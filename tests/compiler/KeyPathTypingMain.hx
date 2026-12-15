@@ -51,7 +51,8 @@ class KeyPathTypingMain {
 			+ 'function main():Int return Root.run();');
 		if (new compiler.ir.inspect.IrInterpreter(granted).run('main') != 42)
 			throw 'Composition lost the granted setter capability';
-		var friend = compiler.Frontend.compile('@:allow(Friend) class Item { public function new() {} public var value(default,null):Int=0; } '
+		var friend = compiler.Frontend
+			.compile('@:allow(Friend) class Item { public function new() {} public var value(default,null):Int=0; } '
 			+ 'class Friend { public static function run():Int { var item=new Item(); (\\Item.value).set(item,42); return item.value; } } '
 			+ 'function main():Int return Friend.run();');
 		if (new compiler.ir.inspect.IrInterpreter(friend).run('main') != 42)

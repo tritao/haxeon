@@ -134,11 +134,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		if (fields == null)
 			return false;
 		if (settings != previous.settings
-			|| (cast objects : Map<Int, IrObject>) != (cast previous.objects : Map<Int, IrObject>)
+			|| (cast objects:Map<Int, IrObject>) != (cast previous.objects:Map<Int, IrObject>)
 			|| !fields.sharesSolution(previous.fields))
 			return false;
-		if (compiler.core.Maps.size((cast typedKeys : Map<Int, String>))
-			!= compiler.core.Maps.size((cast previous.typedKeys : Map<Int, String>)))
+		if (compiler.core.Maps.size((cast typedKeys:Map<Int, String>))
+			!= compiler.core.Maps.size((cast previous.typedKeys:Map<Int, String>)))
 			return false;
 		for (sym => key in typedKeys)
 			if (previous.typedKeys.get(sym) != key)
@@ -367,9 +367,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			return known && same ? last : last + 1;
 		}
 		var text = kind == TYPED ? {
-				var keyId = SymbolTable.known(key);
-				keyId.isNone() ? null : typedKeys.get(keyId);
-			}
+			var keyId = SymbolTable.known(key);
+			keyId.isNone() ? null : typedKeys.get(keyId);
+		}
 			: kind == ARGUMENTS ? argumentsText(key)
 			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0")
 			: kind == GLOBALS ? (nonNullFields != null && nonNullFields.isNonNullGlobal(key) ? "1" : "0") : settings,

@@ -2208,7 +2208,10 @@ final class TypedBodyBuilder {
 	}
 
 	public function finishForSession(rootStart:Int, rootCount:Int,
-			keepsCheckedBodies:Bool):{statements:Array<TypedStatement>, body:Null<TypedBody>} {
+			keepsCheckedBodies:Bool):{
+				statements:Array<TypedStatement>,
+				body:Null<TypedBody>
+			} {
 		var built = finishDirect(rootStart, rootCount);
 		if (keepsCheckedBodies) {
 			var decoded = built.decode();

@@ -3046,14 +3046,15 @@ class ExpressionTyper {
 					representation.enumParameterType(declaration.typeParameters, parameter, heldType))
 			};
 		}
-		var ok = payload("Ok"), err = payload("Err"),
+		var ok = payload("Ok"),
+			err = payload("Err"),
 			errPayloadId = representation.boundaryCastId(b, err.valueId,
 				representation.enumStorageType(declaration.typeParameters, declaration.cases[err.index].params[0],
-					resultType)),
+				resultType)),
 			errArgMark = b.markExprs();
 		b.pushExpr(errPayloadId);
 		var returnedId = b.emitEnumConstructIds(StdlibNames.RESULT, err.index, b.commitExprs(errArgMark), 1,
-				resultType, span),
+			resultType, span),
 			failedId = b.emitBinary(KEqual, b.emitEnumIndexId(localId, span),
 				b.emitIntLiteral(err.index, TInt, span), TBool, span),
 			stmtMark = b.markStmts();

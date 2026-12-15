@@ -3,14 +3,14 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrNative;
+import compiler.ir.IrOpcode;
+import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.ir.IrOpcode;
-import compiler.ir.passes.objects.IrTypeDescriptors;
 
 /**
  * The boot functions that make the type descriptors make at most 128 each, and keep each descriptor live only while they
@@ -76,10 +76,16 @@ class TypeDescriptorInitializerMain {
 
 		var program = new Parser(new Lexer(new SourceFile("types.hx", source)).tokenize()).parseProgram(),
 			declarations = compiler.types.DeclarationIndex.validated(program),
-			facts = ProgramFacts.empty(), profile = TargetProfile.hashLink;
+			facts = ProgramFacts.empty(),
+			profile = TargetProfile.hashLink;
 		var descriptors:Array<compiler.types.TypeDescriptorContents> = [];
-		natives = [{name: "isInstance", library: "test", symbol: IrTypeDescriptors.IS_INSTANCE,
-			arguments: [Dyn, Dyn, Bool], result: Bool}];
+		natives = [{
+			name: "isInstance",
+			library: "test",
+			symbol: IrTypeDescriptors.IS_INSTANCE,
+			arguments: [Dyn, Dyn, Bool],
+			result: Bool
+		}];
 		var first = SymbolTable.intern("First"), second = SymbolTable.intern("Second");
 		facts.genericClassIds.set(first, true);
 		facts.genericClassIds.set(second, true);

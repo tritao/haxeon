@@ -122,7 +122,8 @@ class CallResolver {
 			expectedType:Null<CompilerType>, platformFirst:Bool = true, contextualGenericArguments:Bool = true,
 			?declaredReceiver:TypedExpression):TypedExpression
 		return bodyTyper.decodedId(b -> {
-			var receiverId = b.encodeExpr(receiver), declared = declaredReceiver,
+			var receiverId = b.encodeExpr(receiver),
+				declared = declaredReceiver,
 				declaredId = declared == null ? TypedExprId.NONE
 					: (declared == receiver ? receiverId : b.encodeExpr(declared));
 			return typeMethodCallId(receiverId, name, arguments, span, scope, expectedType, platformFirst,
@@ -158,7 +159,8 @@ class CallResolver {
 				if (copied != null)
 					return b.encodeExpr(copied);
 			}
-			var extId = typeStaticExtensionCallId(declaredReceiverId == TypedExprId.NONE ? receiverId : declaredReceiverId,
+			var extId = typeStaticExtensionCallId(declaredReceiverId == TypedExprId.NONE
+				? receiverId : declaredReceiverId,
 				receiverId, name, arguments, span, scope, expectedType);
 			if (extId != TypedExprId.NONE)
 				return extId;
@@ -235,7 +237,7 @@ class CallResolver {
 		var argIds = declared == null
 			? [receiverId].concat(callArguments.typeCallArgumentsId(arguments, method.arguments, scope, name, span))
 			: callArguments.typeDeclaredCallArgumentsId(arguments, declared, scope, method.nativeName, span, null,
-				false, receiverId);
+			false, receiverId);
 		return platformCallId(method, argIds, span);
 	}
 
@@ -301,12 +303,12 @@ class CallResolver {
 		}
 		var maybeDynamic = if (isClassRef)
 			DynamicMethods.declaration(session,
-				compiler.semantic.TypeStatics.displayOwner(b.stringAt(b.exprArg0At(receiverId))), name, true) != null
-		else switch recvType {
-			case TInstance(NominalKind.Class, owner, _), TInstance(NominalKind.Interface, owner, _):
-				DynamicMethods.declarationById(session, owner, name, false) != null;
-			default: false;
-		};
+			compiler.semantic.TypeStatics.displayOwner(b.stringAt(b.exprArg0At(receiverId))), name, true) != null
+			else switch recvType {
+				case TInstance(NominalKind.Class, owner, _), TInstance(NominalKind.Interface, owner, _):
+					DynamicMethods.declarationById(session, owner, name, false) != null;
+				default: false;
+			};
 		if (maybeDynamic) {
 			var decoded = b.decodeExpr(receiverId),
 				dynamicMethod = DynamicMethods.resolve(session, decoded, name, span);
@@ -359,7 +361,8 @@ class CallResolver {
 				return abstractCallId;
 		}
 		if (bodyTyper.findFieldType(recvType, name) != null) {
-			var fieldCall = functionValues.typeFunctionFieldCall(b.decodeExpr(receiverId), name, arguments, span, scope);
+			var fieldCall = functionValues.typeFunctionFieldCall(b.decodeExpr(receiverId), name, arguments, span,
+				scope);
 			if (fieldCall != null)
 				return b.encodeExpr(fieldCall);
 		}
@@ -534,7 +537,7 @@ class CallResolver {
 		var semanticArgIds = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span,
 			substitutions, method.isExtern != true),
 			castCallId = methodCallId(receiverId, methodOwnerType, methodInfo.owner, methodKey, method,
-			semanticArgIds, method.isExtern != true, span);
+				semanticArgIds, method.isExtern != true, span);
 		if (scope != null)
 			session.invalidateCallEffects(methodKey, scope);
 		return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(castCallId, b.exprSpanAt(castCallId)) : castCallId;
@@ -676,8 +679,8 @@ class CallResolver {
 			native = bodyTyper.argumentTypesOf(signature, erased),
 			argMark = b.markExprs();
 		for (index in 0...arguments.length) {
-			var argId = bodyTyper.coerceArgumentId(
-				bodyTyper.coerceArgumentId(b.encodeExpr(arguments[index]), expected[index], name, index + 1),
+			var argId = bodyTyper.coerceArgumentId(bodyTyper.coerceArgumentId(b.encodeExpr(arguments[index]),
+				expected[index], name, index + 1),
 				native[index], name, index + 1);
 			b.pushExpr(argId);
 		}
@@ -714,7 +717,8 @@ class CallResolver {
 		for (index in 0...arguments.length) {
 			if (index > 0)
 				lineId = b.emitBinary(KAdd, lineId, b.emitStringLiteral(",", TString, span), TString, span);
-			var partId = StringConversion.convertId(session, bodyTyper.typeArgumentId(arguments, index, scope, TDynamic),
+			var partId = StringConversion.convertId(session,
+				bodyTyper.typeArgumentId(arguments, index, scope, TDynamic),
 				bodyTyper, scope);
 			lineId = b.emitBinary(KAdd, lineId, partId, TString, span);
 		}
@@ -939,9 +943,9 @@ class CallResolver {
 						physicalArguments = representation.adaptMethodArguments(ownerType, methodOwner, method,
 							values.slice(1)),
 						methodResult = representation.resolveMethodResult(ownerType, methodOwner, method),
-						call = new TypedExpression(
-							TCall(physicalOwner == null ? methodKey : physicalOwner.name + "." + name,
-								[values[0]].concat(physicalArguments)),
+						call = new TypedExpression(TCall(physicalOwner == null
+							? methodKey : physicalOwner.name + "." + name,
+							[values[0]].concat(physicalArguments)),
 							methodResult.physical, span);
 					representation.memberResultBoundary(call, methodResult, ownerType, methodOwner, method);
 				}));

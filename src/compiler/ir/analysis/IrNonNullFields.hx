@@ -4,10 +4,9 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrNonNullFacts.IrNonNullFlowQuery;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.IrOpcode;
@@ -15,6 +14,7 @@ import compiler.ir.IrPassScratch.IrNonNullScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrNonNullFacts.IrNonNullFlowQuery;
 import compiler.ir.reuse.IrFunctionValues;
 
 /**
@@ -212,7 +212,8 @@ class IrFieldStores {
 			|| returnNullable != other.returnNullable || !sameValues(returnSources, other.returnSources)
 			|| !sameValues(globalNullable, other.globalNullable) || !sameValues(globalCopied, other.globalCopied)
 			|| !sameValues(globalInits, other.globalInits)
-			|| !sameValues(globalInitCalls, other.globalInitCalls) || objects(inits).length != objects(other.inits).length)
+			|| !sameValues(globalInitCalls, other.globalInitCalls)
+			|| objects(inits).length != objects(other.inits).length)
 			return false;
 		for (index in 0...objects(inits).length)
 			if (!objects(inits)[index].same(objects(other.inits)[index]))
@@ -343,7 +344,8 @@ class IrFieldStores {
 			output.text(keys.fields[value]);
 		}
 
-	static function readKeys(into:Null<Array<Int>>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Null<Array<Int>> {
+	static function readKeys(into:Null<Array<Int>>, keys:IrFieldKeys,
+			input:compiler.query.QueryStore.QueryStoreReader):Null<Array<Int>> {
 		for (_ in 0...input.count())
 			into = append(into, readKey(keys, input));
 		return into;
@@ -361,7 +363,8 @@ class IrFieldStores {
 			output.text(value);
 	}
 
-	static function readTexts(into:Null<Array<String>>, input:compiler.query.QueryStore.QueryStoreReader):Null<Array<String>> {
+	static function readTexts(into:Null<Array<String>>,
+			input:compiler.query.QueryStore.QueryStoreReader):Null<Array<String>> {
 		for (_ in 0...input.count())
 			into = append(into, input.text());
 		return into;
@@ -573,7 +576,7 @@ class IrNonNullFields {
 
 	/** The argument table is fresh for each solve and shared only together with the entire solution. */
 	public inline function sharesSolution(other:IrNonNullFields):Bool
-		return (cast provenArguments : Map<Int, Array<Int>>) == (cast other.provenArguments : Map<Int, Array<Int>>);
+		return (cast provenArguments:Map<Int, Array<Int>>) == (cast other.provenArguments:Map<Int, Array<Int>>);
 
 	/** Pre-populates `known` for every object so concurrent reads of `fieldsOfId` never mutate it. */
 	public function warm():Void
@@ -1345,8 +1348,11 @@ class IrNonNullFields {
 		}
 		var count = 0;
 		for (index in 0...functions.length) {
-			var fn = functions[index], fnSym = fn.symbol.symbolId(), first = -1,
-				isMethod = methods.exists(fnSym), start = isMethod ? 1 : 0;
+			var fn = functions[index],
+				fnSym = fn.symbol.symbolId(),
+				first = -1,
+				isMethod = methods.exists(fnSym),
+				start = isMethod ? 1 : 0;
 			var hasDeclaredArgs = (fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0;
 			if (isUserFunction(fn) && fn.retention != IrRetention.Expose && functionIndices.get(fnSym) == index
 				&& !called.exists(fnSym) && (fn.retention == IrRetention.Reachable || hasDeclaredArgs))
@@ -1654,10 +1660,12 @@ class IrNonNullFields {
 								var source = flowProven ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 								var ownerId = body.valueSymbolId(objVal);
 								if (source == NOT_FRESH)
-									made.nullable = IrFieldStores.append(made.nullable, !ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+									made.nullable = IrFieldStores.append(made.nullable,
+										!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
 										: keys.key(type, name));
 								else if (source != IrObjectInit.FRESH) {
-									made.copied = IrFieldStores.append(made.copied, !ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+									made.copied = IrFieldStores.append(made.copied,
+										!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
 										: keys.key(type, name));
 									made.copied = IrFieldStores.append(made.copied, source);
 								}
@@ -1674,7 +1682,8 @@ class IrNonNullFields {
 				case IrOpcode.StructureGet:
 					switch body.valueType(body.output(row)) {
 						case Function(_, _), Dyn, SharedRef:
-							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods,
+								compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 						default:
 					}
 				case IrOpcode.StructureSet:
@@ -1684,7 +1693,8 @@ class IrNonNullFields {
 					if (isReference(body.valueType(value))
 						&& (flow == null || !flow.isNonNull(value))
 						&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
-						made.anyOwner = IrFieldStores.append(made.anyOwner, compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+						made.anyOwner = IrFieldStores.append(made.anyOwner,
+							compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 				case IrOpcode.Call:
 					if (bootActive) {
 						var sym = body.symbol(row);
@@ -1720,7 +1730,8 @@ class IrNonNullFields {
 						outId = body.valueSymbolId(outVal),
 						object = objectsById.get(!outId.isNone() ? outId : sym.symbolId());
 					if (object != null && !object.isValue)
-						made.inits = IrFieldStores.append(made.inits, tries ? new IrObjectInit(type, false) : initOf(body, block, row,
+						made.inits = IrFieldStores.append(made.inits,
+							tries ? new IrObjectInit(type, false) : initOf(body, block, row,
 							outVal, type, false, receiver, keys, flowFreshFieldSets));
 				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
 					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
@@ -1742,7 +1753,8 @@ class IrNonNullFields {
 			}
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
-			made.inits = IrFieldStores.append(made.inits, body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
+			made.inits = IrFieldStores.append(made.inits,
+				body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
 				flowFreshFieldSets) : initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys,
 				flowFreshFieldSets));
 		return made.settled();
@@ -1942,7 +1954,8 @@ class IrNonNullFields {
 			}
 			if (count < 0) {
 				var ownerId = body.valueSymbolId(objVal);
-				made.methodCallees = IrFieldStores.append(made.methodCallees, !ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
+				made.methodCallees = IrFieldStores.append(made.methodCallees,
+					!ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
 					: keys.key(type, methodSym.name));
 				count = arguments.length;
 				arguments.push(0);
@@ -1971,7 +1984,8 @@ class IrNonNullFields {
 		var name = body.definingRow(body.operand(row, 1));
 		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, body.symbol(row).name);
 		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, owner);
-		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, name >= 0 && body.opcode(name) == IrOpcode.ConstString ? body.string(name) : "*");
+		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls,
+			name >= 0 && body.opcode(name) == IrOpcode.ConstString ? body.string(name) : "*");
 	}
 
 	/**

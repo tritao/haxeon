@@ -1266,7 +1266,7 @@ class BodyTyper implements BodyTyping {
 				parameter = body.arguments[index];
 			defaults.push(DefaultArguments.valueDefault(argument, parameter.type, session.relations)
 				? coerce(typeDefaultExpression(argument, parameter.type, body.name), parameter.type,
-					'default argument ${index + 1} to "${body.name}"')
+				'default argument ${index + 1} to "${body.name}"')
 				: null);
 		}
 		var db = new TypedBodyBuilder();
@@ -1314,7 +1314,8 @@ class BodyTyper implements BodyTyping {
 		var rootCount = db.stmtStack.length - rootMark,
 			finished = db.finishForSession(db.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
 		// The dispatch entry is the function's own second entry, not a boundary helper: the scalar call ABI applies to it.
-		return {name: requiredString(body.dispatchEntry),
+		return {
+			name: requiredString(body.dispatchEntry),
 			role: DefaultArgumentsFunction,
 			origin: body.name,
 			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
@@ -1329,7 +1330,8 @@ class BodyTyper implements BodyTyping {
 			body: finished.body,
 			cells: [],
 			cellCaptures: [],
-			span: span};
+			span: span
+		};
 	}
 
 	/**
@@ -2859,7 +2861,7 @@ class BodyTyper implements BodyTyping {
 			return generic == null || rawGeneric
 				? valueId
 				: b.encodeExpr(callResolver.functionValues.instantiateLocalValue(generic, b.decodeExpr(valueId),
-					expectedType));
+				expectedType));
 		}
 		// Fast path 0: Own-class `this.field` and own-class static field reads (bare identifier inside a class).
 		if (bound == null && resolvedName.indexOf(".") < 0) {
@@ -2920,7 +2922,8 @@ class BodyTyper implements BodyTyping {
 					: b.encodeExpr(inlineValue);
 			}
 			if (thisType != null
-				&& (findFieldType(thisType, resolvedStatic) != null || enumConstantOwner(thisType, resolvedStatic) != null))
+				&& (findFieldType(thisType, resolvedStatic) != null
+				|| enumConstantOwner(thisType, resolvedStatic) != null))
 				return typedMemberWithFlowId(implicitReceiverId(prefixSpan, scope), resolvedStatic, prefixSpan, scope);
 		}
 		var isBare = reference != null && reference.isBare,
@@ -2929,7 +2932,8 @@ class BodyTyper implements BodyTyping {
 			return enumLiteralId;
 		// A value of the enum abstract that is expected here outranks a class of the same name, as a
 		// value of an expected enum does above; the class stays reachable wherever no value is expected.
-		var abstractValueId = isBare ? expectedEnumAbstractValueId(resolvedStatic, expectedType, prefixSpan) : TypedExprId.NONE;
+		var abstractValueId = isBare ? expectedEnumAbstractValueId(resolvedStatic, expectedType,
+			prefixSpan) : TypedExprId.NONE;
 		if (abstractValueId != TypedExprId.NONE)
 			return abstractValueId;
 		var inferredEnumLiteralId = uniqueEnumLiteralId(resolvedStatic, prefixSpan);
@@ -3130,7 +3134,7 @@ class BodyTyper implements BodyTyping {
 		var caseEnd = parts.length - 1;
 		while (caseEnd >= 2) {
 			var caseEnum = BodyTyper.enumName(session.declarations.enumQualifierType(leadingParts(resolvedStatic, parts,
-					caseEnd - 1))),
+				caseEnd - 1))),
 				caseName = parts[caseEnd - 1];
 			if (caseEnum != null && enumDeclaresCase(caseEnum, caseName)) {
 				var caseReference = leadingParts(resolvedStatic, parts, caseEnd),

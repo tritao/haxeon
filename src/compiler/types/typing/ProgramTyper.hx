@@ -124,7 +124,7 @@ typedef KeptDeclarations = {
 	 * Visits functions restored from disk (`StoredModules`) when no in-memory `memberDemands` exists yet, so
 	 * specialization member demands of unchanged restored bodies are still accounted for during partial builds.
 	 */
-	final ?forEachKeptFunction:Null<(TypedFunction->Void)->Void>;
+	final ?forEachKeptFunction:Null<(TypedFunction -> Void) -> Void>;
 }
 
 /** An owner specialization whose members are typed as code reaches them (`SpecializationMembers`). */
@@ -1293,9 +1293,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * Seeds `memberNotes` from functions restored from disk (`StoredModules`) when a session restarted without an in-memory
 	 * `ProgramUnitsMark.unitNotes`, skipping units selected or invalidated for this build and uncarried specialization members.
 	 */
-	function seedRestoredMemberNotes(forEach:(TypedFunction->Void)->Void, selected:Null<Map<String, Bool>>,
+	function seedRestoredMemberNotes(forEach:(TypedFunction -> Void) -> Void, selected:Null<Map<String, Bool>>,
 			carried:Null<Map<String, TypedClass>>):Void {
-		var invalidated:Map<String, Bool> = invalidatedUnits ?? [], typedAgain:Map<String, Bool> = selected ?? [],
+		var invalidated:Map<String, Bool> = invalidatedUnits ?? [],
+			typedAgain:Map<String, Bool> = selected ?? [],
 			declarations = demandDeclarations;
 		function note(name:String):Void
 			memberNotes.set(name, true);
