@@ -537,8 +537,13 @@ class CompileServer:
         started = time.monotonic()
         responses = self.request({"arguments": self.arguments}, before_close)
         wall = time.monotonic() - started
-        with open(f"/proc/{self.process.pid}/status") as status:
-            peak = next(int(row.split()[1]) * 1024 for row in status if row.startswith("VmHWM:"))
+        # A server that died during the request may have no VmHWM or no /proc entry at all.
+        # Keep the sample next to the request, but report the failed build and its log first.
+        try:
+            with open(f"/proc/{self.process.pid}/status") as status:
+                peak = next((int(row.split()[1]) * 1024 for row in status if row.startswith("VmHWM:")), None)
+        except (FileNotFoundError, ProcessLookupError):
+            peak = None
         messages = [response["message"] for response in responses if "message" in response]
         # The build's own report (phases, IR passes), kept for reading a change in the metrics.
         with open(os.path.join(os.path.dirname(self.log_path), "server-messages.log"), "a") as report:
@@ -548,8 +553,10 @@ class CompileServer:
             log = source.read()
             self.offset = source.tell()
         if [response.get("status") for response in responses if "status" in response] != [0]:
-            sys.stderr.write("\n".join(messages)[-4000:] + "\n")
+            sys.stderr.write("\n".join(messages)[-4000:] + "\n" + log[-2000:] + "\n")
             raise SystemExit(f"perf-guard: the {label} build failed; server log: {self.log_path}")
+        if peak is None:
+            raise SystemExit(f"perf-guard: no peak RSS for the {label} build; server log: {self.log_path}")
         line = next(message for message in messages if message.startswith("driver allocation phases:"))
         fields = dict(field.split("=", 1) for field in line.split(":", 1)[1].split())
         build = {"label": label, "wall": wall, "peak_rss_bytes": peak,
