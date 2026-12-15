@@ -1407,7 +1407,10 @@ class FrontendTypingPhase {
 				continue;
 			for (unitName => unit in state.units.all) {
 				var typed = unit.typed;
+				// A lambda is indexed with its enclosing body. Selecting it separately would mark it as
+				// independently typed when publishing an otherwise unchanged restored module.
 				if ((typed != null ? typed.releasedReaches != null : context.readsBodies)
+					&& !LambdaName.is(unitName)
 					&& owners.exists(unitName)
 					&& !selected.exists(unitName))
 					selected.set(unitName, true);
