@@ -2,6 +2,9 @@ package compiler.ir.analysis;
 
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -178,18 +181,7 @@ class IrTypeAwareWalk {
 		return live;
 	}
 
-	static function sameNames(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
-		for (name in left.keys())
-			if (!right.exists(name))
-				return false;
-		for (name in right.keys())
-			if (!left.exists(name))
-				return false;
-		return true;
-	}
-
-	static function sameSymbolSets(left:compiler.core.Symbol.SymbolMap<Bool>,
-			right:compiler.core.Symbol.SymbolMap<Bool>):Bool {
+	static function sameSymbolSets(left:SymbolMap<Bool>, right:SymbolMap<Bool>):Bool {
 		for (id in left.keys())
 			if (!right.exists(id))
 				return false;
@@ -207,9 +199,9 @@ class IrTypeAwareWalk {
 			targets:Map<String, Bool>):Bool {
 		if (left == right || Maps.isEmpty(targets))
 			return true;
-		var leftRefs:Null<Map<String, Bool>> = null,
-			rightRefs:Null<Map<String, Bool>> = null;
-		inline function collect(fn:IrFunction, out:Null<Map<String, Bool>>):Null<Map<String, Bool>> {
+		var leftRefs:Null<SymbolMap<Bool>> = null,
+			rightRefs:Null<SymbolMap<Bool>> = null;
+		inline function collect(fn:IrFunction, out:Null<SymbolMap<Bool>>):Null<SymbolMap<Bool>> {
 			var body = fn.encodedBody();
 			if (body.mayContain(IrOpcode.Call) || body.mayContain(IrOpcode.StaticClosure)
 				|| body.mayContain(IrOpcode.InstanceClosure)) {
@@ -218,11 +210,11 @@ class IrTypeAwareWalk {
 					while (row >= 0 && row != terminator) {
 						switch body.opcode(row) {
 							case IrOpcode.Call | IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
-								var target = body.symbol(row).name;
-								if (targets.exists(target)) {
+								var sym = body.symbol(row);
+								if (targets.exists(sym.name)) {
 									if (out == null)
-										out = [];
-									out.set(target, true);
+										out = new SymbolMap<Bool>();
+									out.set(sym.symbolId(), true);
 								}
 							default:
 						}
@@ -238,7 +230,7 @@ class IrTypeAwareWalk {
 			return true;
 		if (leftRefs == null || rightRefs == null)
 			return false;
-		return sameNames(leftRefs, rightRefs);
+		return sameSymbolSets(leftRefs, rightRefs);
 	}
 
 	/**
@@ -307,17 +299,9 @@ class IrTypeAwareWalk {
 
 	/** Whether two walks found the same, for `--check-reuse`. */
 	static function sameResult(left:IrWalkResult, right:IrWalkResult):Bool {
-		function same(a:Map<String, Bool>, b:Map<String, Bool>):Bool {
-			for (key in a.keys())
-				if (!b.exists(key))
-					return false;
-			for (key in b.keys())
-				if (!a.exists(key))
-					return false;
-			return true;
-		}
 		return compiler.ir.IrDeclarationEquality.sameSymbolSet(left.reached, right.reached)
-			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
+			&& compiler.ir.IrDeclarationEquality.sameNameSet(left.createdClasses, right.createdClasses)
+			&& compiler.ir.IrDeclarationEquality.sameNameSet(left.demanded, right.demanded)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.calledNatives, right.calledNatives)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.readGlobals, right.readGlobals)
@@ -392,27 +376,14 @@ class IrTypeAwareWalk {
 		return total;
 	}
 
-	static function countSymbols(set:compiler.core.Symbol.SymbolMap<Bool>):Int {
+	static function countSymbols(set:SymbolMap<Bool>):Int {
 		var total = 0;
 		for (_ in set.keys())
 			total++;
 		return total;
 	}
 
-	static function objectsKept(program:IrProgram, reached:Map<String, Bool>):Int {
-		var total = 0;
-		for (object in program.objects) {
-			var any = false;
-			for (method in object.methods)
-				if (reached.exists(method.functionName.name))
-					any = true;
-			if (any)
-				total++;
-		}
-		return total;
-	}
-
-	static function objectsKeptSymbols(program:IrProgram, reached:compiler.core.Symbol.SymbolMap<Bool>):Int {
+	static function objectsKeptSymbols(program:IrProgram, reached:SymbolMap<Bool>):Int {
 		var total = 0;
 		for (object in program.objects) {
 			var any = false;
@@ -431,6 +402,7 @@ private typedef DispatchSite = {
 	final typeName:String;
 	final method:String;
 	final isInterface:Bool;
+	final candidateIds:Array<SymbolId>;
 }
 
 @:nullSafety(Strict)
@@ -438,13 +410,13 @@ private class IrTypeAwareWalkState {
 	final program:IrProgram;
 	final roots:IrWalkRoots;
 	/** The dynamic sites (`IrTypeAwareWalk.run`) by the id of the native's name. */
-	final dynamicSites:Map<Int, Array<String>> = [];
+	final dynamicSites:Map<Int, Array<SymbolId>> = [];
 
 	final requireProviders:Bool;
 	final keepCreatedClassMethods:Bool;
 	final classDependencies:Null<IrClassDependencies>;
 	final memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult>>;
-	final dependencySymbolsDone:Map<String, Bool> = [];
+	final dependencySymbolsDone = new SymbolMap<Bool>();
 	final index:IrProgramIndex;
 	/** The program's functions, the last of each name, and its natives, by the id of their names (`IrSymbol`). */
 	final functions:Map<Int, IrFunction> = [];
@@ -453,37 +425,38 @@ private class IrTypeAwareWalkState {
 	final cNatives:Map<Int, IrCNative> = [];
 	/** The class each native returns an instance of, by the symbol id of its name (`IrConstructed.nativeResults`). */
 	final nativeResults:Map<Int, String>;
-	final staticTypes = new compiler.core.Symbol.SymbolMap<IrType>();
+	final staticTypes = new SymbolMap<IrType>();
 
 	/** Operation, then the id of the type served (`IrTypeIds`), to the functions serving it. */
-	final providers:Map<String, Map<Int, Array<IrFunction>>> = [];
+	final providers = new SymbolMap<Map<Int, Array<IrFunction>>>();
 
 	/** The functions reached, by symbol id. */
-	final reached = new compiler.core.Symbol.SymbolMap<Bool>();
+	final reached = new SymbolMap<Bool>();
 	/** The ids of the types created: the classes, and each enum in both its forms (`create`). */
 	final created:Map<Int, Bool> = [];
 
-	final createdClasses:Map<String, Bool> = [];
-	final createdEnums:Map<String, Bool> = [];
+	final createdClassIds = new SymbolMap<Bool>();
+	final createdEnums = new SymbolMap<Bool>();
 
 	/** The typed operations asked for, as `demanded` rows: by operation, then type id, so each row's text is written once. */
-	final demandedIds:Map<String, Map<Int, Bool>> = [];
+	final demandedIds = new SymbolMap<Map<Int, Bool>>();
 
-	final demanded:Map<String, Bool> = [];
 	final missing:Array<String> = [];
 	final pending:Array<IrFunction> = [];
 	final sites:Array<DispatchSite> = [];
 	/** The methods with a dispatch site, by receiver class and by receiver interface. */
-	final classSites:Map<String, Map<String, Bool>> = [];
+	final classSites = new SymbolMap<SymbolMap<Bool>>();
 
-	final interfaceSites:Map<String, Map<String, Bool>> = [];
-	final dynamicOperations:Map<String, Bool> = [];
+	final interfaceSites = new SymbolMap<SymbolMap<Bool>>();
+	final dynamicOperations = new SymbolMap<Bool>();
 	final nativesDone:Map<Int, Bool> = [];
 	var stringUsed:Bool = false;
 	var providersReached:Int = 0;
-	final declarationOnly = new compiler.core.Symbol.SymbolMap<Bool>();
-	final calledNatives = new compiler.core.Symbol.SymbolMap<Bool>();
-	final readGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
+	final declarationOnly = new SymbolMap<Bool>();
+	final calledNatives = new SymbolMap<Bool>();
+	final readGlobals = new SymbolMap<Bool>();
+	final boxDynamicOpId:SymbolId;
+	final viewDynamicOpId:SymbolId;
 
 	/** The summary a walk outside a session reads each function into, one after the other. */
 	final scratch = IrWalkSummary.scratch();
@@ -496,8 +469,10 @@ private class IrTypeAwareWalkState {
 		this.memo = memo;
 		this.program = program;
 		this.roots = roots;
+		this.boxDynamicOpId = SymbolTable.intern(ProviderOperation.BoxDynamic);
+		this.viewDynamicOpId = SymbolTable.intern(ProviderOperation.ViewDynamic);
 		for (name => operations in dynamicSites)
-			this.dynamicSites.set(IrSymbol.of(name).id, operations);
+			this.dynamicSites.set(IrSymbol.of(name).id, [for (op in operations) SymbolTable.intern(op)]);
 		this.requireProviders = requireProviders;
 		this.keepCreatedClassMethods = keepCreatedClassMethods;
 		index = IrProgramIndex.of(program);
@@ -508,9 +483,10 @@ private class IrTypeAwareWalkState {
 					// Indexed by the whole operation and by its base: a typed operation names the former (`inline-enum-helper:box`), a dynamic
 					// site asks for the latter (every `equals:...` helper of a type).
 					var id = IrTypeIds.id(type);
-					addProvider(providers, operation, id, fn);
-					if (IrProviders.base(operation) != operation)
-						addProvider(providers, IrProviders.base(operation), id, fn);
+					addProvider(providers, SymbolTable.intern(operation), id, fn);
+					var baseOp = IrProviders.base(operation);
+					if (baseOp != operation)
+						addProvider(providers, SymbolTable.intern(baseOp), id, fn);
 				case None:
 			}
 		}
@@ -520,10 +496,10 @@ private class IrTypeAwareWalkState {
 			cNatives.set(IrSymbol.of(native.name).id, native);
 		nativeResults = IrConstructed.nativeResults(program);
 		for (field in program.staticFields)
-			staticTypes.set(compiler.core.Symbol.SymbolTable.intern(field.name), IrTypeTools.valueType(field.type));
+			staticTypes.set(SymbolTable.intern(field.name), IrTypeTools.valueType(field.type));
 	}
 
-	static function addProvider(providers:Map<String, Map<Int, Array<IrFunction>>>, operation:String, type:Int,
+	static function addProvider(providers:SymbolMap<Map<Int, Array<IrFunction>>>, operation:SymbolId, type:Int,
 			fn:IrFunction):Void {
 		var byType = providers.get(operation);
 		if (byType == null) {
@@ -538,7 +514,7 @@ private class IrTypeAwareWalkState {
 		served.push(fn);
 	}
 
-	function providersOf(operation:String, type:Int):Null<Array<IrFunction>> {
+	function providersOf(operation:SymbolId, type:Int):Null<Array<IrFunction>> {
 		var byType = providers.get(operation);
 		return byType == null ? null : byType.get(type);
 	}
@@ -553,6 +529,15 @@ private class IrTypeAwareWalkState {
 			expand();
 			if (pending.length == 0)
 				break;
+		}
+		var createdClasses:Map<String, Bool> = [];
+		for (id in createdClassIds.keys())
+			createdClasses.set(id.name(), true);
+		var demanded:Map<String, Bool> = [];
+		for (opId => types in demandedIds) {
+			var opName = opId.name();
+			for (type in types.keys())
+				demanded.set(IrProviders.row(IrTypeIds.type(type), opName), true);
 		}
 		return {
 			reached: reached,
@@ -643,13 +628,15 @@ private class IrTypeAwareWalkState {
 			var requested = IrEnumDynamicDispatch.helperType(symbol);
 			if (requested == null || functions.exists(symbol.id))
 				continue;
-			var operation = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX)
-				? ProviderOperation.BoxDynamic : ProviderOperation.ViewDynamic,
+			var isBox = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX),
+				operationId = isBox ? boxDynamicOpId : viewDynamicOpId,
 				type = IrTypeIds.id(requested);
 			createId(type);
-			var served = providersOf(operation, type);
-			if (demand(operation, type) && served == null && requireProviders)
+			var served = providersOf(operationId, type);
+			if (demand(operationId, type) && served == null && requireProviders) {
+				var operation = isBox ? ProviderOperation.BoxDynamic : ProviderOperation.ViewDynamic;
 				missing.push('${fn.name}: $operation of ${TypeKey.of(IrTypeIds.type(type)).toString()} has no provider');
+			}
 			if (served != null)
 				for (provider in served)
 					reach(provider.symbol, false);
@@ -657,7 +644,7 @@ private class IrTypeAwareWalkState {
 	}
 
 	/** Records that reached code asks `operation` of the type with id `type`; true the first time it is asked. */
-	function demand(operation:String, type:Int):Bool {
+	function demand(operation:SymbolId, type:Int):Bool {
 		var types = demandedIds.get(operation);
 		if (types == null) {
 			types = [];
@@ -665,7 +652,6 @@ private class IrTypeAwareWalkState {
 		} else if (types.exists(type))
 			return false;
 		types.set(type, true);
-		demanded.set(IrProviders.row(IrTypeIds.type(type), operation), true);
 		return true;
 	}
 
@@ -706,24 +692,35 @@ private class IrTypeAwareWalkState {
 	}
 
 	function site(typeName:String, method:String, isInterface:Bool):Void {
-		var seen = isInterface ? interfaceSites : classSites, methods = seen.get(typeName);
+		var typeId = SymbolTable.intern(typeName),
+			methodId = SymbolTable.intern(method),
+			seen = isInterface ? interfaceSites : classSites,
+			methods = seen.get(typeId);
 		if (methods == null) {
-			methods = [];
-			seen.set(typeName, methods);
+			methods = new SymbolMap<Bool>();
+			seen.set(typeId, methods);
 		}
-		if (!methods.exists(method)) {
-			methods.set(method, true);
-			sites.push({typeName: typeName, method: method, isInterface: isInterface});
+		if (!methods.exists(methodId)) {
+			methods.set(methodId, true);
+			var candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
+			var candidateIds = [for (c in candidates) SymbolTable.intern(c.name)];
+			sites.push({
+				typeName: typeName,
+				method: method,
+				isInterface: isInterface,
+				candidateIds: candidateIds
+			});
 		}
 	}
 
 	/** Makes a class created, with the classes it extends and the types its fields hold. */
 	function createClass(name:String):Void {
-		var current:Null<String> = name;
-		while (current != null && !createdClasses.exists(current)) {
-			createdClasses.set(current, true);
-			created.set(IrTypeIds.id(Obj(current)), true);
-			var object = index.object(current);
+		var current = SymbolTable.intern(name);
+		var bases = index.objectBaseIds();
+		while (!current.isNone() && !createdClassIds.exists(current)) {
+			createdClassIds.set(current, true);
+			created.set(IrTypeIds.id(Obj(current.name())), true);
+			var object = index.objectById(current);
 			if (object == null)
 				break;
 			for (field in object.fields)
@@ -731,7 +728,8 @@ private class IrTypeAwareWalkState {
 			if (keepCreatedClassMethods)
 				for (method in object.methods)
 					reach(method.functionName, false);
-			current = object.base;
+			var base = bases.get(current);
+			current = base != null ? base : SymbolId.NONE;
 		}
 	}
 
@@ -746,8 +744,9 @@ private class IrTypeAwareWalkState {
 			case Obj(name):
 				createClass(name);
 			case Enum(name), EnumTag(name):
-				if (!createdEnums.exists(name)) {
-					createdEnums.set(name, true);
+				var enumId = SymbolTable.intern(name);
+				if (!createdEnums.exists(enumId)) {
+					createdEnums.set(enumId, true);
 					// The tag form and the full form of one enum are the same enum to its providers.
 					created.set(IrTypeIds.id(Enum(name)), true);
 					created.set(IrTypeIds.id(EnumTag(name)), true);
@@ -771,10 +770,9 @@ private class IrTypeAwareWalkState {
 				if (declared != null && !reached.exists(declared.symbolId()))
 					declarationOnly.set(declared.symbolId(), true);
 			}
-			var candidates = site.isInterface ? index.implementorsOf(site.typeName) : index.subtypesOf(site.typeName);
-			for (candidate in candidates)
-				if (createdClasses.exists(candidate.name)) {
-					var method = index.findMethodSymbol(candidate.name, site.method);
+			for (candidateId in site.candidateIds)
+				if (createdClassIds.exists(candidateId)) {
+					var method = index.findMethodSymbol(candidateId.name(), site.method);
 					if (method != null)
 						reach(method, false);
 				}
@@ -796,16 +794,17 @@ private class IrTypeAwareWalkState {
 					dependencies = classDependencies;
 				if (native == null || dependencies == null)
 					continue;
-				if (dependencySymbolsDone.exists(native.symbol) || dependencies.symbols.indexOf(native.symbol) < 0)
+				var depSymId = SymbolTable.intern(native.symbol);
+				if (dependencySymbolsDone.exists(depSymId) || dependencies.symbols.indexOf(native.symbol) < 0)
 					continue;
-				dependencySymbolsDone.set(native.symbol, true);
+				dependencySymbolsDone.set(depSymId, true);
 				for (object in program.objects)
 					for (dependency in dependencies.of(object.name, native.symbol))
 						reachNamed(dependency, false);
 			}
 		if (stringUsed)
-			for (name in createdClasses.keys()) {
-				var method = index.findMethodSymbol(name, "__string");
+			for (id in createdClassIds.keys()) {
+				var method = index.findMethodSymbol(id.name(), "__string");
 				if (method != null)
 					reach(method, false);
 			}

@@ -3,6 +3,9 @@ package compiler.backend.hl;
 import portable.Lz4;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlWriter.HlSectionIndices;
 import compiler.backend.hl.incremental.HlRelocations;
@@ -263,8 +266,8 @@ class HlSectionWriter {
 	/** By source hash, the section that carries the snapshot. */
 	var snapshotHomes:Map<Int, Int> = [];
 
-	/** By path, the section's position in `paths`. */
-	var sectionIds:Map<String, Int> = [];
+	/** By path symbol id, the section's position in `paths`. */
+	var sectionIds = new SymbolMap<Int>();
 
 	/** The files of every section of a module without lines, or of a write that lays out none (`filesOf`). */
 	final noFiles:Array<Int> = [];
@@ -411,12 +414,13 @@ class HlSectionWriter {
 	 * puts the sections in file order (`paths`, `sectionIds`) and lists what each owns.
 	 */
 	function assignHomes(cache:HlSectionCache, modules:Map<String, Int>, declarations:DeclarationOwners):Void {
-		var ids:Map<String, Int> = [], named:Array<String> = [];
+		var ids = new SymbolMap<Int>(), named:Array<String> = [];
 		function section(module:String):Int {
-			var id = ids.get(module);
+			var moduleId = SymbolTable.intern(module);
+			var id = ids.get(moduleId);
 			if (id == null) {
 				id = named.length;
-				ids.set(module, id);
+				ids.set(moduleId, id);
 				named.push(module);
 			}
 			return id;
@@ -439,10 +443,14 @@ class HlSectionWriter {
 		// The sections in file order: modules in path order, the shared section last.
 		var order = cache.orderOf(named);
 		var renumbered = [for (_ in named) -1];
-		for (index in 0...order.length)
-			renumbered[ids.get(order[index]) ?? throw new InternalError('Section ${order[index]} has no id')] = index;
+		var nextSectionIds = new SymbolMap<Int>();
+		for (index in 0...order.length) {
+			var orderId = SymbolTable.intern(order[index]);
+			renumbered[ids.get(orderId) ?? throw new InternalError('Section ${order[index]} has no id')] = index;
+			nextSectionIds.set(orderId, index);
+		}
 		paths = order;
-		sectionIds = [for (index in 0...order.length) order[index] => index];
+		sectionIds = nextSectionIds;
 		functionHomes = [for (home in functionHomes) renumbered[home]];
 		typeHomes = [for (home in typeHomes) home >= 0 ? renumbered[home] : home];
 		globalHomes = [for (home in globalHomes) home >= 0 ? renumbered[home] : home];
@@ -585,7 +593,7 @@ class HlSectionWriter {
 		ownedGlobals = last.ownedGlobals;
 		var marks = [for (_ in paths) false], missing = false;
 		function section(module:String):Int {
-			var id = sectionIds.get(module);
+			var id = sectionIds.get(SymbolTable.intern(module));
 			if (id == null) {
 				missing = true;
 				return 0;
@@ -842,7 +850,7 @@ class HlSectionWriter {
 		}
 		// Only a session's build of numbered tables is laid out for the next write to continue.
 		var laidOut = manifestPlan == null && memoize && relocations.serial != 0,
-			entries:Map<String, HlSectionEntry> = [],
+			entries = new SymbolMap<HlSectionEntry>(),
 			written:Array<HlSectionEntry> = [],
 			encoded = 0,
 			changed = 0,
@@ -927,7 +935,7 @@ class HlSectionWriter {
 			if (result.relinked)
 				relinked = true;
 			if (memoize && !laidOut)
-				entries.set(paths[id], result.entry);
+				entries.set(SymbolTable.intern(paths[id]), result.entry);
 			written.push(result.entry);
 		}
 		var linked = manifestPlan != null ? linkManifest(manifestPlan.manifest, manifestPlan.dirtySections,
@@ -1028,14 +1036,14 @@ class HlSectionWriter {
 			memoize:Bool):HlSectionOutput {
 		paths = [for (sec in manifest.sections) sec.path];
 		ownedFunctions = [for (sec in manifest.sections) sec.ownedFunctions];
-		var written:Array<HlSectionEntry> = [], entries:Map<String, HlSectionEntry> = [];
+		var written:Array<HlSectionEntry> = [], entries = new SymbolMap<HlSectionEntry>();
 		for (id in 0...paths.length) {
 			var kept = cache.kept(paths[id]);
 			if (kept == null)
 				throw new InternalError('HashLink sections: missing stored section ${paths[id]}');
 			written.push(kept);
 			if (memoize)
-				entries.set(paths[id], kept);
+				entries.set(SymbolTable.intern(paths[id]), kept);
 		}
 		var linked = linkManifest(manifest, null, null);
 		var head = new HlWriter();
@@ -1081,11 +1089,13 @@ class HlSectionWriter {
 	function assignHomesFromManifest(manifest:compiler.backend.hl.persistence.HlSectionManifest, cache:HlSectionCache,
 			modules:Map<String, Int>, declarations:DeclarationOwners):Void {
 		paths = [for (sec in manifest.sections) sec.path];
-		sectionIds = [for (id in 0...paths.length) paths[id] => id];
+		sectionIds = new SymbolMap<Int>();
+		for (id in 0...paths.length)
+			sectionIds.set(SymbolTable.intern(paths[id]), id);
 		ownedFunctions = [for (sec in manifest.sections) sec.ownedFunctions];
 		functionHomes = manifest.functionHomes;
 		function section(module:String):Int {
-			var id = sectionIds.get(module);
+			var id = sectionIds.get(SymbolTable.intern(module));
 			if (id == null)
 				throw new InternalError('HashLink sections: manifest missing section $module');
 			return id;
@@ -1107,7 +1117,7 @@ class HlSectionWriter {
 	/** Links function and native indices using manifest `nativeOrder` for clean sections and `written` for dirty ones. */
 	function linkManifest(manifest:compiler.backend.hl.persistence.HlSectionManifest, dirtySections:Null<Array<Bool>>,
 			written:Null<Array<HlSectionEntry>>):Array<Int> {
-		var linked = [for (_ in 0...functionPositions.length) -1], natives:Map<String, Int> = [], count = 0, next = 0;
+		var linked = [for (_ in 0...functionPositions.length) -1], natives = new SymbolMap<Int>(), count = 0, next = 0;
 		for (id in 0...manifest.sections.length) {
 			for (position in ownedFunctions[id])
 				linked[relocations.functionIndices[position]] = next++;
@@ -1118,12 +1128,14 @@ class HlSectionWriter {
 				manifest.sections[id].nativeOrder;
 			};
 			if (nativeOrder != null)
-				for (key in nativeOrder)
-					if (!natives.exists(key))
-						natives.set(key, count++);
+				for (key in nativeOrder) {
+					var keyId = SymbolTable.intern(key);
+					if (!natives.exists(keyId))
+						natives.set(keyId, count++);
+				}
 		}
 		for (native in code.natives) {
-			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
+			var slot = natives.get(SymbolTable.intern(code.strings[native.library] + "\n" + code.strings[native.name]));
 			if (slot != null)
 				linked[native.functionIndex] = next + slot;
 		}
@@ -1135,7 +1147,7 @@ class HlSectionWriter {
 		if (!hasDebug)
 			return noFilePaths;
 		var result:Array<String> = [],
-			seen:Null<Map<String, Bool>> = null,
+			seen:Null<SymbolMap<Bool>> = null,
 			last:Null<String> = null,
 			sources = code.sources;
 		for (position in owned)
@@ -1145,16 +1157,17 @@ class HlSectionWriter {
 					continue;
 				last = path;
 				if (seen != null) {
-					if (!seen.exists(path)) {
-						seen.set(path, true);
+					var pathId = SymbolTable.intern(path);
+					if (!seen.exists(pathId)) {
+						seen.set(pathId, true);
 						result.push(path);
 					}
 				} else if (result.indexOf(path) < 0) {
 					result.push(path);
 					if (result.length >= 8) {
-						var set:Map<String, Bool> = [];
+						var set = new SymbolMap<Bool>();
 						for (p in result)
-							set.set(p, true);
+							set.set(SymbolTable.intern(p), true);
 						seen = set;
 					}
 				}
@@ -1179,18 +1192,20 @@ class HlSectionWriter {
 	 * functions in section order, then the natives in order of first use.
 	 */
 	function link(written:Array<HlSectionEntry>):Array<Int> {
-		var linked = [for (_ in 0...functionPositions.length) -1], natives:Map<String, Int> = [], count = 0, next = 0;
+		var linked = [for (_ in 0...functionPositions.length) -1], natives = new SymbolMap<Int>(), count = 0, next = 0;
 		for (id in 0...written.length) {
 			for (position in ownedFunctions[id])
 				linked[relocations.functionIndices[position]] = next++;
 			var collected = written[id].collected;
 			if (collected != null)
-				for (key in collected.nativeOrder)
-					if (!natives.exists(key))
-						natives.set(key, count++);
+				for (key in collected.nativeOrder) {
+					var keyId = SymbolTable.intern(key);
+					if (!natives.exists(keyId))
+						natives.set(keyId, count++);
+				}
 		}
 		for (native in code.natives) {
-			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
+			var slot = natives.get(SymbolTable.intern(code.strings[native.library] + "\n" + code.strings[native.name]));
 			if (slot != null)
 				linked[native.functionIndex] = next + slot;
 		}
@@ -1430,7 +1445,7 @@ private class SectionEncoder {
 				? keptCollected.imports : tables.functionImports.copy(),
 			nativeOrder = sameNativeOrder && keptCollected != null ? keptCollected.nativeOrder
 				: tables.nativeOrder.copy();
-		var sharedId = writer.sectionIds.get(HlSectionWriter.SHARED_SECTION);
+		var sharedId = writer.sectionIds.get(SymbolTable.intern(HlSectionWriter.SHARED_SECTION));
 		var lazyShared:Array<String> = [];
 		if (sharedId != null && id == sharedId) {
 			for (global in ownedGlobals) {
@@ -1597,10 +1612,11 @@ private class SectionEncoder {
 		if (position < 0) {
 			var native = code.natives[writer.nativePositions[functionIndex]],
 				key = code.strings[native.library] + "\n" + code.strings[native.name],
-				known = tables.nativeKeys.get(key);
+				keyId = SymbolTable.intern(key),
+				known = tables.nativeKeys.get(keyId);
 			if (known == null) {
 				known = tables.natives.length;
-				tables.nativeKeys.set(key, known);
+				tables.nativeKeys.set(keyId, known);
 				tables.natives.push(writer.nativePositions[functionIndex]);
 				tables.nativeOrder.push(key);
 				useType(native.type);
@@ -2348,7 +2364,7 @@ private class HlSectionTables {
 	/** Positions in `HlCode.natives`, one per library and name. */
 	public final natives:Array<Int> = [];
 
-	public final nativeKeys:Map<String, Int> = [];
+	public final nativeKeys = new SymbolMap<Int>();
 
 	/** The keys of `natives`, in order. */
 	public final nativeOrder:Array<String> = [];
@@ -2386,7 +2402,7 @@ private class HlSectionTables {
 	/** By function then by `HlLoweredFunction.uses` entry, the index in the dense table of what the function names there. */
 	public final uses:Array<Int> = [];
 
-	final nameIndices:Map<String, Int> = [];
+	final nameIndices = new SymbolMap<Int>();
 
 	public function new() {}
 
@@ -2418,11 +2434,12 @@ private class HlSectionTables {
 	}
 
 	public function name(text:String):Int {
-		var known = nameIndices.get(text);
+		var textId = SymbolTable.intern(text);
+		var known = nameIndices.get(textId);
 		if (known == null) {
 			known = names.length;
 			names.push(text);
-			nameIndices.set(text, known);
+			nameIndices.set(textId, known);
 		}
 		return known;
 	}
@@ -2449,8 +2466,8 @@ private class HlSectionTables {
 @:allow(compiler.backend.hl.HlSectionWriter)
 @:nullSafety(Strict)
 class HlSectionCache {
-	/** The sections, by path, of a write that laid out none (`layout`), as a live build's. */
-	final entries:Map<String, HlSectionEntry>;
+	/** The sections, by path symbol id, of a write that laid out none (`layout`), as a live build's. */
+	final entries:SymbolMap<HlSectionEntry>;
 
 	/** The marks of the snapshots validated (`HlValidator`), which hold while they are the same objects. */
 	final validation:HlValidationMarks;
@@ -2463,11 +2480,11 @@ class HlSectionCache {
 	 * revision `declaredRevision` and the modules those of `declaredModules`. A home is a function of the name and those alone,
 	 * so the memo is shared by the builds that have them.
 	 */
-	final homes:Map<String, String>;
+	final homes:SymbolMap<String>;
 
 	final declared:DeclarationLineage;
 	final declaredRevision:Int;
-	final declaredModules:Map<String, Bool>;
+	final declaredModules:SymbolMap<Bool>;
 	final moduleCount:Int;
 
 	/** Whether the homes are the last build's: its declarations and modules were the same. */
@@ -2476,7 +2493,7 @@ class HlSectionCache {
 	/** The last file order of the sections (`orderOf`), with the set of them. */
 	var order:Array<String> = [];
 
-	var ordered:Map<String, Bool> = [];
+	var ordered = new SymbolMap<Bool>();
 
 	/**
 	 * Where the last write put everything, with its sections: a write of a module that extends its tables continues it
@@ -2502,7 +2519,7 @@ class HlSectionCache {
 	static function following(previous:Null<HlSectionCache>, format:String, modules:Map<String, Int>,
 			declarations:DeclarationOwners):HlSectionCache {
 		var alike = previous != null && previous.format == format,
-			entries:Map<String, HlSectionEntry> = previous != null && alike ? previous.entries : [],
+			entries:SymbolMap<HlSectionEntry> = previous != null && alike ? previous.entries : new SymbolMap<HlSectionEntry>(),
 			layout = previous != null && alike ? previous.layout : null,
 			validation = previous == null ? new HlValidationMarks() : previous.validation;
 		if (previous != null && previous.declares(modules, declarations)) {
@@ -2514,13 +2531,13 @@ class HlSectionCache {
 			result.layout = layout;
 			return result;
 		}
-		var declaredModules:Map<String, Bool> = [], moduleCount = 0;
+		var declaredModules = new SymbolMap<Bool>(), moduleCount = 0;
 		for (module in modules.keys()) {
-			declaredModules.set(module, true);
+			declaredModules.set(SymbolTable.intern(module), true);
 			moduleCount++;
 		}
-		var result = new HlSectionCache(entries, validation, format, [], declarations.lineage, declarations.revision(),
-			declaredModules, moduleCount);
+		var result = new HlSectionCache(entries, validation, format, new SymbolMap<String>(), declarations.lineage,
+			declarations.revision(), declaredModules, moduleCount);
 		result.layout = layout;
 		return result;
 	}
@@ -2531,10 +2548,11 @@ class HlSectionCache {
 
 	/** The section at `path` the last write wrote, if it was encoded alike. */
 	function kept(path:String):Null<HlSectionEntry> {
+		var pathId = SymbolTable.intern(path);
 		var last = layout;
 		if (last == null)
-			return entries.get(path);
-		var id = last.ids.get(path);
+			return entries.get(pathId);
+		var id = last.ids.get(pathId);
 		return id == null ? null : last.sections[id];
 	}
 
@@ -2544,7 +2562,7 @@ class HlSectionCache {
 			return false;
 		var count = 0;
 		for (module in modules.keys()) {
-			if (!declaredModules.exists(module))
+			if (!declaredModules.exists(SymbolTable.intern(module)))
 				return false;
 			count++;
 		}
@@ -2553,11 +2571,12 @@ class HlSectionCache {
 
 	/** The section `name` belongs to: the module that declares what it is named after, or the shared section. */
 	function homeOf(name:String, declarations:DeclarationOwners, modules:Map<String, Int>):String {
-		var known = homes.get(name);
+		var nameId = SymbolTable.intern(name);
+		var known = homes.get(nameId);
 		if (known != null)
 			return known;
 		var resolved = HlSectionWriter.declaringModule(name, declarations, modules) ?? HlSectionWriter.SHARED_SECTION;
-		homes.set(name, resolved);
+		homes.set(nameId, resolved);
 		return resolved;
 	}
 
@@ -2566,7 +2585,7 @@ class HlSectionCache {
 		var same = named.length == order.length;
 		if (same)
 			for (name in named)
-				if (!ordered.exists(name)) {
+				if (!ordered.exists(SymbolTable.intern(name))) {
 					same = false;
 					break;
 				}
@@ -2577,12 +2596,15 @@ class HlSectionCache {
 		if (modules.length < named.length)
 			modules.push(HlSectionWriter.SHARED_SECTION);
 		order = modules;
-		ordered = [for (name in modules) name => true];
+		var nextOrdered = new SymbolMap<Bool>();
+		for (name in modules)
+			nextOrdered.set(SymbolTable.intern(name), true);
+		ordered = nextOrdered;
 		return order;
 	}
 
 	/** The cache after this one, with the sections of the build just written and where it put everything. */
-	function next(written:Map<String, HlSectionEntry>, layout:Null<HlSectionLayout>):HlSectionCache {
+	function next(written:SymbolMap<HlSectionEntry>, layout:Null<HlSectionLayout>):HlSectionCache {
 		var result = new HlSectionCache(written, validation, format, homes, declared, declaredRevision, declaredModules,
 			moduleCount);
 		result.order = order;
@@ -2593,11 +2615,11 @@ class HlSectionCache {
 
 	/** Creates a section cache from persisted query-store sections for a restarted plain build. */
 	public static function fromStored(format:String, stored:Map<String, HlStoredSection>):HlSectionCache {
-		var entries:Map<String, HlSectionEntry> = [
-			for (path => section in stored)
-				path => HlSectionEntry.fromStored(section)
-		];
-		return new HlSectionCache(entries, new HlValidationMarks(), format, [], new DeclarationLineage(), -1, [], 0);
+		var entries = new SymbolMap<HlSectionEntry>();
+		for (path => section in stored)
+			entries.set(SymbolTable.intern(path), HlSectionEntry.fromStored(section));
+		return new HlSectionCache(entries, new HlValidationMarks(), format, new SymbolMap<String>(),
+			new DeclarationLineage(), -1, new SymbolMap<Bool>(), 0);
 	}
 
 	/** Exports the sections of this cache in process-independent form for persistence in the query store. */
@@ -2621,10 +2643,11 @@ class HlSectionCache {
 				}
 			}
 		} else {
-			for (path => entry in entries) {
+			for (pathId => entry in entries) {
 				var fp = entry.fingerprint;
 				if (fp != null) {
 					var nonNullFp:HlSectionFingerprint = fp;
+					var path = pathId.name();
 					result.set(path, {
 						path: path,
 						fingerprint: nonNullFp,
@@ -2651,7 +2674,7 @@ private class HlSectionLayout {
 	public final serial:Int;
 	public final functionIndices:Array<Int>;
 	public final paths:Array<String>;
-	public final ids:Map<String, Int>;
+	public final ids:SymbolMap<Int>;
 	public final functionHomes:Array<Int>;
 	public final typeHomes:Array<Int>;
 	public final globalHomes:Array<Int>;

@@ -324,7 +324,7 @@ class HlLower {
 	/** Objects a native signature reaches, which keep the layout the natives were built against (see `reservedSlots`). */
 	var nativeVisible:Map<String, Bool> = [];
 
-	final regenerated:Map<String, Bool> = [];
+	final regenerated = new SymbolMap<Bool>();
 	final developmentMetadata:Bool;
 
 	final typedInterfaces:HlTypedMethodTables;
@@ -399,7 +399,7 @@ class HlLower {
 			symbols.classIds = p.classIds.ids;
 			if (regenerated != null)
 				for (name in regenerated)
-					this.regenerated.set(name, true);
+					this.regenerated.set(SymbolTable.intern(name), true);
 			var hlCode = new HlCode();
 			if (sources != null)
 				hlCode.sources = sources;
@@ -468,12 +468,12 @@ class HlLower {
 	 */
 	public static function discoverCNatives(program:IrProgram):Array<IrNative> {
 		var result:Array<IrNative> = [],
-			dispatchArities:Map<String, Bool> = [];
+			dispatchArities:Map<Int, Bool> = [];
 		for (native in program.cNatives) {
 			var direct = HlLoweringDecisions.directCNative(native);
 			if (direct != null) {
-				if (native.blocking && !dispatchArities.exists(HlLoweringDecisions.BLOCKING_NATIVE)) {
-					dispatchArities.set(HlLoweringDecisions.BLOCKING_NATIVE, true);
+				if (native.blocking && !dispatchArities.exists(-1)) {
+					dispatchArities.set(-1, true);
 					result.push({
 						name: HlLoweringDecisions.BLOCKING_NATIVE,
 						library: "std",
@@ -490,7 +490,8 @@ class HlLower {
 				bytesResult = HlLoweringDecisions.isManagedPointerBytes(native),
 				aggregateResult = HlLoweringDecisions.isAggregateResult(native),
 				utf8Result = HlLoweringDecisions.isUtf8Result(native),
-				dispatchKey = '$arity:$pointerResult:$bytesResult:$aggregateResult:$utf8Result';
+				dispatchKey = (arity << 4) | (pointerResult ? 1 : 0) | (bytesResult ? 2 : 0)
+					| (aggregateResult ? 4 : 0) | (utf8Result ? 8 : 0);
 			if (!dispatchArities.exists(dispatchKey)) {
 				dispatchArities.set(dispatchKey, true);
 				result.push({
@@ -536,8 +537,10 @@ class HlLower {
 	public static function discoverRuntimeNatives(program:IrProgram,
 			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Array<IrNative> {
 		var runtimeNatives = program.natives.copy();
-		addRuntimeNatives(runtimeNatives, [for (native in runtimeNatives) native.name => native], null, program, null,
-			memo);
+		var byId = new SymbolMap<IrNative>();
+		for (native in runtimeNatives)
+			byId.set(SymbolTable.intern(native.name), native);
+		addRuntimeNatives(runtimeNatives, byId, null, program, null, memo);
 		return runtimeNatives;
 	}
 
@@ -584,15 +587,17 @@ class HlLower {
 				changed:Array<String>
 			} {
 		var runtimeNatives = baseline.copy(), changed:Array<String> = [];
-		var byName = [for (native in runtimeNatives) native.name => native];
+		var byId = new SymbolMap<IrNative>();
+		for (native in runtimeNatives)
+			byId.set(SymbolTable.intern(native.name), native);
 		for (native in program.natives)
-			addNative(runtimeNatives, byName, native, changed);
-		addRuntimeNatives(runtimeNatives, byName, changed, program, selected, memo);
+			addNative(runtimeNatives, byId, native, changed);
+		addRuntimeNatives(runtimeNatives, byId, changed, program, selected, memo);
 		return {natives: runtimeNatives, changed: changed};
 	}
 
 	/** The natives the typed interface tables and the rows of `program`'s functions (all, or only `selected`) call, added. */
-	static function addRuntimeNatives(runtimeNatives:Array<IrNative>, byName:Map<String, IrNative>,
+	static function addRuntimeNatives(runtimeNatives:Array<IrNative>, byName:SymbolMap<IrNative>,
 			changed:Null<Array<String>>,
 			program:IrProgram, selected:Null<Array<String>>,
 			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
@@ -616,7 +621,7 @@ class HlLower {
 		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
 		// second then needs no new native, which would take a reload. So does a function an entry was spliced into, and the type
 		// tests' guarded read (`ObjectClassId`).
-		if (byName.exists(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
+		if (byName.exists(SymbolTable.intern(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID))
 			|| Lambda.exists(program.functions,
 			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(fn.kind)
 			|| fn.mayContain(IrOpcode.ClassId)))
@@ -627,12 +632,12 @@ class HlLower {
 				arguments: [IrType.Dyn],
 				result: IrType.I32
 			}, changed);
-		var selectedNames:Map<String, Bool> = [];
+		var selectedNames = new SymbolMap<Bool>();
 		if (selected != null)
 			for (name in selected)
-				selectedNames.set(name, true);
+				selectedNames.set(SymbolTable.intern(name), true);
 		for (fn in program.functions)
-			if (selected == null || selectedNames.exists(fn.name)) {
+			if (selected == null || selectedNames.exists(fn.symbol.symbolId())) {
 				var own = memo == null ? null : memo.of(fn);
 				if (own == null) {
 					own = functionNatives(fn);
@@ -1045,7 +1050,7 @@ class HlLower {
 					continue;
 				}
 				var fn = program.functions[position];
-				var kept = trustCache && !regenerated.exists(fn.name)
+				var kept = trustCache && !regenerated.exists(fn.symbol.symbolId())
 					&& published != null ? published.entries.get(fn.name) : null;
 				if (kept != null) {
 					// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
@@ -1261,19 +1266,19 @@ class HlLower {
 					if (requestKeys.table(key) == compiler.backend.hl.incremental.HlRequestKeys.FUNCTIONS)
 						ensureImportedType(current.answer(key));
 			}
-			var dirtyPaths:Map<String, Bool> = [];
+			var dirtyPaths = new SymbolMap<Bool>();
 			for (id in 0...activePlan.dirtySections.length)
 				if (activePlan.dirtySections[id])
-					dirtyPaths.set(activePlan.manifest.sections[id].path, true);
+					dirtyPaths.set(SymbolTable.intern(activePlan.manifest.sections[id].path), true);
 			var typeCount = symbols.types.length;
 			for (tIndex in 0...typeCount)
 				switch symbols.types[tIndex] {
 					case Object(name, _, _, _, methods, bindings, _, _) | Structure(name, _, _, methods, bindings):
 						var typeName = symbols.string(name);
 						if (HlSymbolTable.isSharedDefinition(typeName)
-							|| dirtyPaths.exists(compiler.backend.hl.HlSectionWriter.homeOf(typeName,
+							|| dirtyPaths.exists(SymbolTable.intern(compiler.backend.hl.HlSectionWriter.homeOf(typeName,
 							mInputs.declarations,
-							mInputs.modules))) {
+							mInputs.modules)))) {
 							for (method in methods)
 								ensureImportedType(method.functionIndex);
 							var at = 1;
@@ -2405,9 +2410,10 @@ class HlLower {
 	 * native already there with another signature goes into `changed` when there is one (the list began as a published
 	 * module's), and is an internal error when there is not.
 	 */
-	static function addNative(natives:Array<IrNative>, byName:Map<String, IrNative>, native:IrNative,
+	static function addNative(natives:Array<IrNative>, byName:SymbolMap<IrNative>, native:IrNative,
 			changed:Null<Array<String>>):Void {
-		var known = byName.get(native.name);
+		var nameId = SymbolTable.intern(native.name);
+		var known = byName.get(nameId);
 		if (known != null) {
 			if (known == native)
 				return;
@@ -2426,7 +2432,7 @@ class HlLower {
 			result: native.result
 		};
 		natives.push(added);
-		byName.set(native.name, added);
+		byName.set(nameId, added);
 	}
 
 	static function sameNative(native:IrNative, arguments:Array<IrType>, result:IrType, library:String,
@@ -5272,20 +5278,20 @@ class HlLower {
 	 * type lists for the runtime's reflective test (`realtime_implements` walks the bases for theirs).
 	 */
 	function implementedInterfaces(object:IrObject):Array<String> {
-		var inherited:Map<String, Bool> = [];
+		var inherited = new SymbolMap<Bool>();
 		var baseName = object.base == null ? "" : Std.string(object.base);
 		while (baseName.length > 0 && view.hasObject(baseName)) {
 			var base = view.object(baseName);
 			if (base == null)
 				break;
 			for (name in closeInterfaces(base.interfaces))
-				inherited.set(name, true);
+				inherited.set(SymbolTable.intern(name), true);
 			baseName = base.base == null ? "" : Std.string(base.base);
 		}
 		return [
 			for (name in closeInterfaces(object.interfaces))
 				// These interfaces describe compiler-selected value operations, resolved statically: the runtime's test does not list them.
-				if (!inherited.exists(name) && !isValueCapability(name)) name
+				if (!inherited.exists(SymbolTable.intern(name)) && !isValueCapability(name)) name
 		];
 	}
 
@@ -5294,11 +5300,12 @@ class HlLower {
 			|| name == StdlibNames.DIFFABLE;
 
 	function closeInterfaces(names:Array<String>):Array<String> {
-		var result:Array<String> = [], seen:Map<String, Bool> = [];
+		var result:Array<String> = [], seen = new SymbolMap<Bool>();
 		function visit(name:String):Void {
-			if (seen.exists(name))
+			var id = SymbolTable.intern(name);
+			if (seen.exists(id))
 				return;
-			seen.set(name, true);
+			seen.set(id, true);
 			result.push(name);
 			var bases = interfaceBases.get(name);
 			if (bases != null)
