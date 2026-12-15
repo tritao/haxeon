@@ -31,6 +31,17 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 
 	public function new() {}
 
+	public function dropAnswer(id:Int, kind:Int):Void {
+		if (id < answered.length)
+			answered[id] = false;
+		if (id < objects.length)
+			objects[id] = null;
+		if (id < fieldNames.length)
+			fieldNames[id] = null;
+		if (id < texts.length)
+			texts[id] = null;
+	}
+
 	public function printOf(id:Int, kind:Int):Null<String> {
 		if (id >= answered.length || !answered[id])
 			return null;

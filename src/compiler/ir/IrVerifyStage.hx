@@ -410,6 +410,30 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		};
 	}
 
+	/** The stage sweeps fact ids independently of the verifier's per-kind answer columns. */
+	public function dropAnswer(id:Int, kind:Int):Void {
+		if (id < keys.length)
+			keys[id] = 0;
+		if (id < functions.length)
+			functions[id] = null;
+		if (id < answered.length)
+			answered[id] = false;
+		if (id >= places.length || places[id] == 0)
+			return;
+		var place = places[id] - 1;
+		places[id] = 0;
+		switch kind {
+			case IrVerifyProgram.SIGNATURES: signatures.release(place);
+			case IrVerifyProgram.OBJECTS: objects.release(place);
+			case IrVerifyProgram.INTERFACES: interfaces.release(place);
+			case IrVerifyProgram.ENUMS: enums.release(place);
+			case IrVerifyProgram.GLOBALS: globals.release(place);
+			case IrVerifyProgram.CLOSURE_CASTS | IrVerifyProgram.INLINE_ENUMS: texts.release(place);
+			case IrVerifyProgram.CLASS_IDS: numbers.release(place);
+			case _: flags.release(place);
+		}
+	}
+
 	/** The signature of the function signature fact `id` last answered, which its answers no longer hold, or null. */
 	function takeSignature(id:Int):Null<IrVerifier.IrSignature> {
 		if (id >= functions.length)
@@ -550,6 +574,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 @:nullSafety(Strict)
 class IrVerifyAnswerColumn<V> {
 	final answers:Array<Null<V>> = [];
+	final free:Array<Int> = [];
 	final same:(V, V) -> Bool;
 	final printer:(V) -> String;
 
@@ -560,6 +585,9 @@ class IrVerifyAnswerColumn<V> {
 
 	/** A new place, with no answer yet. */
 	public function add():Int {
+		var place = free.pop();
+		if (place != null)
+			return place;
 		answers.push(null);
 		return answers.length - 1;
 	}
@@ -592,6 +620,13 @@ class IrVerifyAnswerColumn<V> {
 		return answer;
 	}
 
-	public function clear():Void
+	public function release(place:Int):Void {
+		answers[place] = null;
+		free.push(place);
+	}
+
+	public function clear():Void {
 		answers.truncate(0);
+		free.truncate(0);
+	}
 }

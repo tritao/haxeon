@@ -770,6 +770,9 @@ class IrStageFacts extends QueryKindBase {
 				if (!sym.isNone() || keys[id].length == 0)
 					ids[space][kinds[id]].remove(sym);
 			}
+			var prints = printers.get(spaceSymbols[space]);
+			if (prints != null)
+				prints.dropAnswer(id, kinds[id]);
 			spaceOf[id] = -1;
 			readerHead[id] = 0;
 			keys[id] = "";
@@ -871,4 +874,7 @@ class IrFactVisits<V> implements IrFactReaders {
 interface IrFactPrints {
 	/** The print of the answer fact `id`, of `kind`, was last worked out from; null when it has none in this process. */
 	function printOf(id:Int, kind:Int):Null<String>;
+
+	/** Release the answer before the fact's id can be reused by a different kind. */
+	function dropAnswer(id:Int, kind:Int):Void;
 }
