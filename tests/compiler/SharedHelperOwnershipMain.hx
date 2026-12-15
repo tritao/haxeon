@@ -69,6 +69,33 @@ class SharedHelperOwnershipMain {
 			if (sorted == null || sorted.length != 2 || sorted[0] != current || sorted[1] != other)
 				throw "assembly order lost the current owner's helper";
 		}
+		// Once the duplicate is gone, the sole holder can change its body in two independent
+		// copies of the same state. Equal version numbers must not carry a body across copies.
+		left.units.setIr(old.name, null);
+		var paths = ["Left", "Right"];
+		function check(expected:IrFunction):Void {
+			var sorted = order.arranged(modules, paths, _ -> throw "unexpected duplicate");
+			if (sorted == null || sorted.length != 2 || sorted[0] != expected || sorted[1] != other)
+				throw "assembly reused a stale body";
+			sorted.pop();
+		}
+		check(current);
+		check(current);
+		var first = right.copy(), second = right.copy();
+		first.units.setIr(old.name, old);
+		var replacement = body("helper", 5);
+		second.units.setIr(old.name, replacement);
+		for (state in [first, second, right]) {
+			modules.set("Right", state);
+			check(state == first ? old : state == second ? replacement : current);
+		}
+		right.units.setIr(current.name, null);
+		left.units.setIr(old.name, old);
+		check(old);
+		right.units.setIr(current.name, current);
+		var shared = order.arranged(modules, paths, _ -> current);
+		if (shared == null || shared[0] != current)
+			throw "a newly shared helper did not consult its owner";
 		left.units.setIr(other.name, null);
 		if (order.arranged(modules, ["Left", "Right"], _ -> current) != null)
 			throw "a duplicate hid a missing function";

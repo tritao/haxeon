@@ -94,6 +94,13 @@ class ModuleUnit {
 	}
 }
 
+/** Identifies one version across copies without keeping the module or its typed bodies alive. */
+final class UnitVersion {
+	public final number:Int;
+	public function new(number:Int)
+		this.number = number;
+}
+
 /**
  * The units of a module, by name: each the record of a function the module holds (`ModuleUnit`). A unit is listed while any of
  * its parts is set, and every change goes through here, so that a copy of a module's state (`ModuleState.copy`) is a copy of
@@ -124,6 +131,16 @@ class ModuleUnits {
 
 	/** Incremented whenever a unit's typed function or IR is added, replaced or removed. */
 	public var version(default, null) = 0;
+
+	var stamp:Null<UnitVersion>;
+
+	/** Two copies can reach the same version number through different edits. */
+	public function versionStamp():UnitVersion {
+		var held = stamp;
+		if (held == null || held.number != version)
+			stamp = held = new UnitVersion(version);
+		return held;
+	}
 
 	public function new()
 		units = [];
@@ -223,7 +240,8 @@ class ModuleUnits {
 
 	/** Adds opened structure shapes of every unit not in `skip` into `target`. */
 	public function collectOpenedStructures(typedUnits:Map<String, Bool>, skip:Map<String, Bool>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>, settled:Bool):Void {
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>,
+			settled:Bool):Void {
 		if (openedStructuresCount == 0)
 			return;
 		for (name => unit in units) {
@@ -475,6 +493,7 @@ class ModuleUnits {
 		result.sharedHelperCount = sharedHelperCount;
 		result.keyPathHelperCount = keyPathHelperCount;
 		result.version = version;
+		result.stamp = stamp;
 		return result;
 	}
 

@@ -45,7 +45,7 @@ class SessionState {
 
 	public var types(default, null):TypeRegistry;
 	public var genericSpecializations(default, null):GenericSpecializationRegistry;
-	/** The order of the functions the last assembly started from; every copy shares it, as it is a function of their names. */
+	/** The last assembly's order. Copies share it and validate module versions before reusing bodies. */
 	public final assemblyOrder:FrontendCompilation.AssemblyOrder;
 
 	/** The sorted object name order from the last assembly; shared across copies as an accelerator. */
@@ -304,6 +304,7 @@ class SessionState {
 	 * publishes as wholes (`SessionScope.objectPublication`) are not among them: a build that releases this keeps no session.
 	 */
 	public function releaseGeneratedIr():Void {
+		assemblyOrder.releaseFunctions();
 		for (state in modules)
 			state.units.releaseIr();
 		modulePrunes.clear();

@@ -20,6 +20,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIds;
 import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
 import compiler.modules.ModuleState;
+import compiler.modules.ModuleUnits.UnitVersion;
 import compiler.semantic.SemanticAssembly;
 import compiler.semantic.SemanticAssembly.SemanticAssemblyResult;
 import compiler.types.TypedAst.TypedProgram;
@@ -343,11 +344,15 @@ typedef TypeMentions = {
 	final enums:Array<String>;
 }
 
-/**
- * The names of the functions the last assembly started from, in name order (`FrontendIrAssemblyPhase.collectCachedIr`): a build whose
- * functions have the same names takes the order instead of sorting them, which was most of what collecting them cost. It is a
- * function of the names alone, so every copy of the session state shares it (`SessionState.assemblyOrder`).
- */
+/** A placement with exactly one module per function. Only the order is reusable when helpers have multiple owners. */
+private typedef AssemblyPlacement = {
+	final functions:Array<IrFunction>;
+	final owners:Array<Int>;
+	final counts:Array<Int>;
+	final versions:Array<UnitVersion>;
+}
+
+/** Shared across session copies. Validate each module before reusing its part of the last assembly. */
 @:nullSafety(Strict)
 class AssemblyOrder {
 	/** The names in order, and their symbols' ids. */
@@ -357,6 +362,12 @@ class AssemblyOrder {
 
 	/** By symbol id, the name's place in `names` plus one; 0 for a name it does not have. */
 	final places:Array<Int> = [];
+
+	// Later stages append generated functions to their working array. Never lend them the saved array.
+	var placement:Null<AssemblyPlacement>;
+
+	public function releaseFunctions():Void
+		placement = null;
 
 	public function new() {}
 
@@ -368,12 +379,25 @@ class AssemblyOrder {
 			owned:String->IrFunction):Null<Array<IrFunction>> {
 		if (names.length == 0)
 			return null;
+		var previous = placement;
+		placement = null;
+		if (previous != null && previous.versions.length == moduleNames.length
+			&& refresh(previous, modules, moduleNames)) {
+			placement = previous;
+			return previous.functions.copy();
+		}
 		var result:Array<Null<IrFunction>> = [], distinct = 0;
+		var owners:Array<Int> = [], counts:Array<Int> = [], versions:Array<UnitVersion> = [], unique = true;
+		owners.resize(names.length);
 		result.resize(names.length);
 		for (moduleName in moduleNames) {
 			var state = modules.get(moduleName);
-			if (state == null)
+			if (state == null) {
+				unique = false;
 				continue;
+			}
+			var count = 0;
+			versions.push(state.units.versionStamp());
 			for (_ => unit in state.units.all) {
 				var fn = unit.ir;
 				if (fn == null)
@@ -384,18 +408,55 @@ class AssemblyOrder {
 				var slot = place - 1;
 				if (result[slot] == null) {
 					result[slot] = fn;
+					owners[slot] = counts.length;
+					count++;
 					distinct++;
-				} else
+				} else {
+					unique = false;
 					result[slot] = owned(names[slot]);
+				}
 			}
+			counts.push(count);
 		}
 		if (distinct != names.length)
 			return null;
-		return cast result;
+		var functions:Array<IrFunction> = cast result;
+		if (unique)
+			placement = {functions: functions.copy(), owners: owners, counts: counts, versions: versions};
+		return functions;
+	}
+
+	/** The caller detaches the placement before patching it. A failed check discards all partial updates.
+	 * Each changed module must fill exactly its old slots, once each. Other layouts go through full placement. */
+	function refresh(last:AssemblyPlacement, modules:Map<String, ModuleState>, moduleNames:Array<String>):Bool {
+		for (index in 0...moduleNames.length) {
+			var state = modules.get(moduleNames[index]);
+			if (state == null)
+				return false;
+			var version = state.units.versionStamp();
+			if (last.versions[index] == version)
+				continue;
+			var count = 0;
+			for (name => unit in state.units.all) {
+				var fn = unit.ir;
+				if (fn == null)
+					continue;
+				var id = fn.symbol.id, slot = id < places.length ? places[id] - 1 : -1;
+				if (slot < 0 || last.owners[slot] != index || names[slot] != name)
+					return false;
+				last.functions[slot] = fn;
+				count++;
+			}
+			if (count != last.counts[index])
+				return false;
+			last.versions[index] = version;
+		}
+		return true;
 	}
 
 	/** Keeps the order of `functions`, which are in name order, each name once. */
 	public function keep(functions:Array<IrFunction>):Void {
+		placement = null;
 		for (id in ids)
 			places[id] = 0;
 		names = [for (fn in functions) fn.name];
