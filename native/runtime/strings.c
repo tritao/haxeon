@@ -1213,6 +1213,14 @@ void realtime_set_frame_expander( int (*expand)( void **frames, int count, void 
 	frame_expander = expand;
 }
 
+/* The frames `count` captured addresses stand for, into `out` (`size` at most): a C-compiled host's inlined frames restored. */
+int realtime_expand_frames( void **frames, int count, void **out, int size ) {
+	if( frame_expander != NULL ) return frame_expander(frames, count, out, size);
+	if( count > size ) count = size;
+	memcpy(out, frames, count * sizeof(void*));
+	return count;
+}
+
 /* The symbols of `count` captured frame addresses, in order; a frame with no symbol is left out. */
 static varray *frame_symbols( void **frames, int count ) {
 	void *expanded[0x400];

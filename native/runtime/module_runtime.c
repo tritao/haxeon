@@ -1,40 +1,56 @@
 #include "runtime.h"
 
-/* Room for the module's frames that a re-raised exception names, as text. */
+/* Room for the module's frames that a re-raised exception names, as text; and the most frames a stack holds. */
 #define MODULE_FRAMES_TEXT 8192
+#define MODULE_MAX_FRAMES 0x400
 
 static bool is_prefix( const uchar *text, const uchar *prefix ) {
 	while( *prefix ) if( *text++ != *prefix++ ) return false;
 	return true;
 }
 
+/* Whether a frame's symbol ("Type.method(file:line)") is a constructor's. */
+static bool is_constructor( const uchar *text ) {
+	for( const uchar *c = text; *c; c++ )
+		if( c[0] == '.' && c[1] == 'n' && c[2] == 'e' && c[3] == 'w' && c[4] == '(' ) return true;
+	return false;
+}
+
 /*
  * Names `count` frames of the module's exception, one "\n  at <symbol>" line each, into `out` (a NUL-terminated host string
  * of `size` units). The frames end with the host's own below the call into the module; the stack the host raises from shows
- * those again, so they are left out: the frames are compared from the bottom of both.
+ * those again, so they are left out from the first frame that stack holds too (an exception kept from an earlier call
+ * came through other host frames, and a deep stack is cut at its top: comparing from the bottom would miss both).
  * Named now, while the module that owns the code is held, never later: its code may retire before the host reports.
  */
-static void module_frames_text( void **frames, int count, uchar *out, int size ) {
-	void *host[HL_EXC_MAX_STACK];
+static void module_frames_text( void **taken, int count, uchar *out, int size ) {
+	void *host[MODULE_MAX_FRAMES], *frames[MODULE_MAX_FRAMES];
 	int host_count, length = 0;
 	out[0] = 0;
 	if( hl_setup.resolve_symbol == NULL || count <= 0 ) return;
-	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, HL_EXC_MAX_STACK);
-	while( count > 0 && host_count > 0 && frames[count - 1] == host[host_count - 1] ) {
-		count--;
-		host_count--;
+	if( count > MODULE_MAX_FRAMES ) count = MODULE_MAX_FRAMES;
+	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, MODULE_MAX_FRAMES);
+	for( int i = 0; i < count; i++ ) {
+		bool shared = false;
+		for( int j = 0; j < host_count && !shared; j++ ) shared = taken[i] == host[j];
+		if( shared ) { count = i; break; }
 	}
-	bool leading = true;
+	count = realtime_expand_frames(taken, count, frames, MODULE_MAX_FRAMES);
+	// The frames that made the exception lead it: the call stack's capture, std.Exception's constructor and those of its
+	// subclasses, then the runtime's raise for an error it made. Like CallStack's constructor stack, they are left out.
+	enum { LEADING, CONSTRUCTORS, NAMED } state = LEADING;
 	for( int i = 0; i < count; i++ ) {
 		uchar symbol[512];
 		int symbol_length = 512;
 		uchar *text = hl_setup.resolve_symbol(frames[i], symbol, &symbol_length);
 		if( text == NULL ) continue;
-		// The frames that took them, at the top of an exception's own: its constructors and the runtime's raise.
-		if( leading && (is_prefix(text, USTR("haxe.CallStack.")) || is_prefix(text, USTR("std.Exception.new"))
-			|| is_prefix(text, USTR("std.RuntimeError.raise"))) )
-			continue;
-		leading = false;
+		if( state != NAMED ) {
+			if( is_prefix(text, USTR("std.RuntimeError.raise(")) ) { state = NAMED; continue; }
+			if( state == LEADING && is_prefix(text, USTR("haxe.CallStack.")) ) continue;
+			if( state == LEADING && is_prefix(text, USTR("std.Exception.new(")) ) { state = CONSTRUCTORS; continue; }
+			if( state == CONSTRUCTORS && is_constructor(text) ) continue;
+			state = NAMED;
+		}
 		int needed = 6 + (int)ustrlen(text);
 		if( length + needed + 1 > size ) break;
 		memcpy(out + length, USTR("\n  at "), 6 * sizeof(uchar));
@@ -42,6 +58,14 @@ static void module_frames_text( void **frames, int count, uchar *out, int size )
 		length += needed;
 		out[length] = 0;
 	}
+}
+
+/* Whether `value` is a std.Exception, whose fields this file reads. */
+static bool is_exception( vdynamic *value ) {
+	if( value == NULL ) return false;
+	for( hl_type *t = value->t; t != NULL && t->kind == HOBJ; t = t->obj->super )
+		if( ucmp(t->obj->name, USTR("std.Exception")) == 0 ) return true;
+	return false;
 }
 
 /* The field `name` of object `value` when it has one of kind `kind`, or NULL. */
@@ -69,13 +93,13 @@ static void exception_frames( vdynamic *exception, void ***frames, int *count ) 
 	*count = 0;
 	for( int depth = 0; depth < 8; depth++ ) {
 		vdynamic *inner = (vdynamic*)object_field(exception, "native", HDYN);
-		if( inner == NULL || inner == exception || object_field(inner, "stackFrames", HBYTES) == NULL ) break;
+		if( !is_exception(exception) || inner == NULL || inner == exception || !is_exception(inner) ) break;
 		exception = inner;
 	}
-	void **block = (void**)object_field(exception, "stackFrames", HBYTES);
+	void **block = is_exception(exception) ? (void**)object_field(exception, "stackFrames", HBYTES) : NULL;
 	if( block == NULL || (int_val)block[0] <= 0 ) return;
 	*count = (int)(int_val)block[0];
-	if( *count > HL_EXC_MAX_STACK ) *count = HL_EXC_MAX_STACK;
+	if( *count > MODULE_MAX_FRAMES ) *count = MODULE_MAX_FRAMES;
 	*frames = block + 1;
 }
 
@@ -113,9 +137,10 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 	thread->exc_value = NULL;
 	thread->exc_stack_count = 0;
 	memset(thread->exc_stack_trace,0,sizeof(thread->exc_stack_trace));
-	uchar *text = formatted;
+	// An exception that cannot be named still says where it was made.
+	uchar *text = formatted != NULL && formatted[0] != 0 ? formatted : (uchar*)USTR("Runtime module call raised an exception");
 	vdynamic *message = NULL;
-	if( text != NULL && text[0] != 0 ) {
+	{
 		int length = (int)ustrlen(text), frames_length = (int)ustrlen(frames);
 		vbyte *copy = (vbyte*)hl_gc_alloc_noptr((length + frames_length + 1) * (int)sizeof(uchar));
 		memcpy(copy, text, length * sizeof(uchar));
@@ -123,9 +148,7 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 		message = hl_alloc_dynamic(&hlt_bytes);
 		message->v.ptr = copy;
 	}
-	if( message != NULL )
-		hl_throw_error(HL_ERROR_INVALID_STATE, message);
-	hl_error("Runtime module call raised an exception");
+	hl_throw_error(HL_ERROR_INVALID_STATE, message);
 }
 
 HL_PRIM hl_runtime_module *HL_NAME(load)( vbyte *bytes, int length, vbyte *identity, int identity_length ) {

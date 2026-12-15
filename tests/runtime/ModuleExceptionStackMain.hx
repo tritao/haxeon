@@ -60,7 +60,9 @@ class ModuleExceptionStackMain {
 		var lines = message.split("\n");
 		if (lines[0] != "Null access")
 			throw '$what: the message does not start with the module\'s own: $message';
-		if (lines[1].indexOf("Exception.new") >= 0 || lines[1].indexOf("RuntimeError.raise") >= 0)
+		if (lines.length < 2)
+			throw '$what: the message names no frames: $message';
+		if (lines[1].indexOf(".new(") >= 0 || lines[1].indexOf("RuntimeError.raise") >= 0)
 			throw '$what: the message starts with the frames that made the exception: $message';
 		var last = -1;
 		for (frame in frames) {
@@ -69,7 +71,7 @@ class ModuleExceptionStackMain {
 				throw '$what: the message does not name $frame after the frames before it: $message';
 			last = at;
 		}
-		if (indexOf(lines, "LoadedModule") >= 0)
+		if (indexOf(lines, "LoadedModule") >= 0 || indexOf(lines, "ModuleExceptionStackMain.") >= 0)
 			throw '$what: the message repeats the host\'s frames: $message';
 	}
 

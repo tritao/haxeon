@@ -111,6 +111,7 @@ REALTIME_INTERNAL vstring *realtime_string_of_ustr( const uchar *data );
 /* Sets what restores the frames a capture leaves out before captured frames are named (strings.c): native/aot/hlc_stack.c's,
    in a program compiled ahead of time. */
 void realtime_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );
+int realtime_expand_frames( void **frames, int count, void **out, int size );
 
 /* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' (`owner`),
    or is memory it does not own (an FFI callback's argument), or a mapped file's, which a finalized object it keeps (`owner`)
