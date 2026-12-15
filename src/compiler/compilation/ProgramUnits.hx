@@ -510,8 +510,9 @@ class ProgramUnits {
 			var typedClass = lookupTypedClass != null ? lookupTypedClass(initOwner) : findTypedClass(build, initOwner);
 			if (typedClass == null)
 				return false;
+			var packageCode = state != null && state.packageCode;
 			for (field in typedClass.fields)
-				if ((field.isStatic || state == null || !state.packageCode)
+				if ((field.isStatic || !packageCode)
 					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)
 					&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name)
 					return true;

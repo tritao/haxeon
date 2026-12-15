@@ -16,7 +16,7 @@ class GenericReferenceSharingMain {
 	static function main():Void {
 		var program = Frontend.compile(File.getContent("tests/programs/generic-reference-sharing.hx"));
 		// Generated IR names nothing only a target makes, whatever its arrays of shared references.
-		var declarations = [for (object in program.objects) object.name => object];
+		var declarations = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 		for (fn in program.functions)
 			compiler.ir.IrVerifier.verifyTargetFree(fn, declarations);
 		var made:Array<String> = [];
