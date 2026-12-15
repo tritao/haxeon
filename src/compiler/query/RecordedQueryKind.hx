@@ -414,8 +414,6 @@ class RecordedQueryKind extends QueryKindBase {
 			remember(key, change, revision);
 			return change;
 		}
-		walkEpoch++;
-		counter = 0;
 		enter(key, reads);
 		while (path.length > 0) {
 			var top = path.length - 1, node = path[top], position = positions[top];
@@ -432,9 +430,9 @@ class RecordedQueryKind extends QueryKindBase {
 				if (successor < effectiveIn.length && effectiveIn[successor] == revision) {
 					if (effective[successor] > latest[node])
 						latest[node] = effective[successor];
-				} else if (successor >= visitedIn.length || visitedIn[successor] != walkEpoch)
+				} else if (successor >= order.length || order[successor] == 0)
 					enter(successor, readsOf(successor));
-				else if (onPath[successor] && order[successor] < lowest[node])
+				else if (order[successor] < lowest[node])
 					lowest[node] = order[successor];
 				continue;
 			}
@@ -445,13 +443,13 @@ class RecordedQueryKind extends QueryKindBase {
 			walkReads.resize(top > 0 ? ends[top - 1] : 0);
 			if (lowest[node] == order[node]) {
 				// `node` heads a component: every member gets the latest change of all of them.
-				var start = members.lastIndexOf(node), change = 0;
+				var start = order[node] - 1, change = 0;
 				for (index in start...members.length)
 					if (latest[members[index]] > change)
 						change = latest[members[index]];
 				for (index in start...members.length) {
 					var member = members[index];
-					onPath[member] = false;
+					order[member] = 0;
 					remember(member, change, revision);
 				}
 				members.resize(start);
@@ -481,12 +479,9 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Puts `node` on the walk's path, with what it reads. */
 	function enter(node:Int, reads:Null<Array<Int>>):Void {
 		growWalk(node);
-		visitedIn[node] = walkEpoch;
-		order[node] = counter;
-		lowest[node] = counter;
-		counter++;
 		members.push(node);
-		onPath[node] = true;
+		order[node] = members.length;
+		lowest[node] = members.length;
 		latest[node] = ownChange(node);
 		path.push(node);
 		positions.push(walkReads.length);
@@ -514,11 +509,9 @@ class RecordedQueryKind extends QueryKindBase {
 		positions = [];
 		ends = [];
 		walkReads = [];
-		visitedIn = [];
 		order = [];
 		lowest = [];
 		latest = [];
-		onPath = [];
 	}
 
 	// The walk's stacks, kept between walks so that a walk allocates nothing once they have grown. What each node on the path reads
@@ -529,22 +522,17 @@ class RecordedQueryKind extends QueryKindBase {
 	var positions:Array<Int> = [];
 	var ends:Array<Int> = [];
 	var walkReads:Array<Int> = [];
-	var counter = 0;
 
-	// The walk's state per key, valid where `visitedIn` holds the walk's number.
-	var visitedIn:Array<Int> = [];
+	// A positive order is the one-based position in members. A finished component frees a suffix,
+	// so positions still order all active nodes. Completed keys are memoized in effectiveIn.
 	var order:Array<Int> = [];
 	var lowest:Array<Int> = [];
 	var latest:Array<Int> = [];
-	var onPath:Array<Bool> = [];
-	var walkEpoch = 0;
 
 	function growWalk(key:Int):Void
-		while (visitedIn.length <= key) {
-			visitedIn.push(0);
+		while (order.length <= key) {
 			order.push(0);
 			lowest.push(0);
 			latest.push(0);
-			onPath.push(false);
 		}
 }

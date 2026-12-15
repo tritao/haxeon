@@ -232,6 +232,27 @@ class QueryEngineMain {
 		database.newRevision(false);
 		expect(recorded.latestChange(a) == start, "a new revision walks again");
 
+		// The first cycle finishes before the second starts. The second reads the first again,
+		// then reaches its own root through a sibling still in the open component.
+		var left = recorded.node(start), right = recorded.node(start), root = recorded.node(start);
+		recorded.reads[root] = [
+			QueryRead.of(recorded.index, b),
+			QueryRead.of(recorded.index, left),
+			QueryRead.of(recorded.index, right)
+		];
+		recorded.reads[left] = [QueryRead.of(recorded.index, root)];
+		recorded.reads[right] = [QueryRead.of(recorded.index, c), QueryRead.of(recorded.index, left)];
+		recorded.own[right] = edited;
+		database.newRevision(false);
+		expect(recorded.latestChange(root) == edited && recorded.latestChange(left) == edited
+			&& recorded.latestChange(b) == start,
+			"a completed component stays separate when its stack positions are reused");
+		recorded.own[right] = start;
+		recorded.own[d] = edited;
+		database.newRevision(false);
+		expect(recorded.latestChange(root) == edited && recorded.latestChange(right) == edited,
+			"a later change to a shared dependency reaches both components");
+
 		expect(recorded.latestChange(f) == start, "an input read before the start");
 		database.set(outside, 0, 2);
 		expect(recorded.latestChange(f) == database.revision, "a read of another kind changes with it");
