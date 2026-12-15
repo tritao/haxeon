@@ -486,13 +486,7 @@ class ConversionResolver {
 			return b.emitCastId(valueId, expected, span);
 		}
 		var rootStart = ab.commitStmts(rootMark);
-		var compactBody:Null<TypedBody> = ab.finishDirect(rootStart, rootCount);
-		var statements:Array<TypedStatement> = [];
-		if (session.keepsCheckedBodies && compactBody != null) {
-			statements = compactBody.decode();
-			compactBody.release();
-			compactBody = null;
-		}
+		var compactBody = ab.finishDirect(rootStart, rootCount);
 		session.closureConversion.addEnvironment(environmentName, envCaptures);
 		session.closureConversion.addFunction({
 			name: adapterName, role: OtherFunction,
@@ -503,7 +497,6 @@ class ConversionResolver {
 			isConstructor: false,
 			arguments: arguments,
 			result: targetResult,
-			statements: statements,
 			body: compactBody,
 			cells: [],
 			cellCaptures: [],
@@ -640,7 +633,7 @@ class ConversionResolver {
 			var rootMark = fb.markStmts();
 			fb.pushStmt(fb.emitReturnId(convertedId, span));
 			var rootCount = fb.stmtStack.length - rootMark,
-				finished = fb.finishForSession(fb.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
+				compactBody = fb.finishDirect(fb.commitStmts(rootMark), rootCount);
 			session.closureConversion.addEnvironment(environment, captures);
 			session.closureConversion.addFunction({
 				name: functionName, role: IterationFunction,
@@ -651,8 +644,7 @@ class ConversionResolver {
 				isConstructor: false,
 				arguments: [],
 				result: result,
-				statements: finished.statements,
-				body: finished.body,
+				body: compactBody,
 				cells: [],
 				cellCaptures: [],
 				span: span

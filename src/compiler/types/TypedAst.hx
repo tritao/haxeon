@@ -823,9 +823,7 @@ typedef TypedFunction = {
 	 */
 	final ?dispatchEntry:String;
 
-	final statements:Array<TypedStatement>;
-
-	/** Compact columnar representation of `statements`, populated at `BodyTyper` exit when AST trees are not kept. */
+	/** Compact columnar representation of the function body (null for signatures/headers or after `releaseBody`). */
 	var ?body:Null<TypedBody>;
 
 	/** The locals the function keeps in a cell, with the cell's class. */
@@ -860,20 +858,10 @@ class TypedReaches {
 		this.createdStart = createdStart;
 	}
 
-	public static function of(statements:Array<TypedStatement>):TypedReaches {
-		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
-		compiler.types.typing.ProgramTyper.ReachedBodies.reachesOf(statements, name -> noted.set(name, true),
-			name -> created.set(name, true));
-		var values = [for (name in noted.keys()) name], createdStart = values.length;
-		for (name in created.keys())
-			values.push(name);
-		return new TypedReaches(values, createdStart);
-	}
-
 	public static function ofFunction(fn:TypedFunction):TypedReaches {
 		var body = fn.body;
 		if (body == null)
-			return of(fn.statements);
+			return new TypedReaches([], 0);
 		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
 		body.reaches(name -> noted.set(name, true), name -> created.set(name, true));
 		var values = [for (name in noted.keys()) name], createdStart = values.length;
@@ -900,33 +888,14 @@ class TypedAstTools {
 	public static inline function hasStrippedInitializer(field:TypedField):Bool
 		return field.initializer == null && field.hasStoredInitializer == true;
 
-	public static function statementsOf(fn:TypedFunction):Array<TypedStatement> {
-		if (fn.statements.length > 0)
-			return fn.statements;
-		var body = fn.body;
-		return body != null ? body.decode() : fn.statements;
-	}
-
-	/** Runs `run` on `fn.body` directly, or on a temporary encoded `TypedBody` when only `fn.statements` is populated. */
+	/** Runs `run` on `fn.body` when present. */
 	public static function withBody(fn:TypedFunction, run:TypedBody->Void):Void {
 		var body = fn.body;
-		if (body != null) {
+		if (body != null)
 			run(body);
-		} else if (fn.statements.length > 0) {
-			var encoded = TypedBody.encode(fn.statements);
-			try {
-				run(encoded);
-			} catch (e) {
-				encoded.release();
-				throw e;
-			}
-			encoded.release();
-		}
 	}
 
 	public static function releaseBody(fn:TypedFunction):Void {
-		if (fn.statements.length > 0)
-			fn.statements.truncate(0);
 		var body = fn.body;
 		if (body != null) {
 			body.release();

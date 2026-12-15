@@ -110,16 +110,21 @@ class StructPropertiesMain {
 	}
 
 	static function constantReturn(functions:Array<compiler.types.TypedAst.TypedFunction>, name:String):Int {
-		for (fn in functions)
-			if (fn.name == Frontend.functionName(name) && fn.statements.length == 1)
-				switch fn.statements[0] {
-					case compiler.types.TypedAst.TypedStatement.TReturn(expression, _):
-						switch expression.expression {
-							case compiler.types.TypedAst.TypedExpressionKind.TIntLiteral(value): return value;
-							case _: throw 'Function "$name" did not fold its layout query to an integer literal';
-						}
-					case _:
-				}
+		for (fn in functions) {
+			var body = fn.body;
+			if (fn.name == Frontend.functionName(name) && body != null) {
+				var stmts = body.decode();
+				if (stmts.length == 1)
+					switch stmts[0] {
+						case compiler.types.TypedAst.TypedStatement.TReturn(expression, _):
+							switch expression.expression {
+								case compiler.types.TypedAst.TypedExpressionKind.TIntLiteral(value): return value;
+								case _: throw 'Function "$name" did not fold its layout query to an integer literal';
+							}
+						case _:
+					}
+			}
+		}
 		throw 'Missing constant-returning function "$name"';
 	}
 

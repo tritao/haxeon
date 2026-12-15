@@ -2490,12 +2490,14 @@ class TestMain {
 		if (genericAbiMains.length != 1)
 			throw "Generic ABI fixture did not produce one main function";
 		var genericAbiExpressions:Array<TypedExpression> = [];
-		for (statement in genericAbiMains[0].statements)
-			switch statement {
-				case TVar(_, initializer, _), TReturn(initializer, _):
-					genericAbiExpressions.push(initializer);
-				default:
-			}
+		var genericAbiMainBody = genericAbiMains[0].body;
+		if (genericAbiMainBody != null)
+			for (statement in genericAbiMainBody.decode())
+				switch statement {
+					case TVar(_, initializer, _), TReturn(initializer, _):
+						genericAbiExpressions.push(initializer);
+					default:
+				}
 		if (genericAbiExpressions.length != 2)
 			throw "Generic ABI fixture did not preserve both call expressions";
 		var textPhysical:Null<TypedExpression> = switch genericAbiExpressions[0].expression {

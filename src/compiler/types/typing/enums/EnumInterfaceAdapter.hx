@@ -70,7 +70,7 @@ class EnumInterfaceAdapter {
 		b.pushStmt(b.emitFieldAssignId(ctorReceiver, "value", b.emitLocal(value, request.type, span), span));
 		b.pushStmt(b.emitReturnVoid(span));
 		var ctorCount = b.stmtStack.length - ctorMark,
-			ctorFinished = b.finishForSession(b.commitStmts(ctorMark), ctorCount, session.keepsCheckedBodies),
+			ctorBody = b.finishDirect(b.commitStmts(ctorMark), ctorCount),
 			constructor:TypedFunction = {
 				name: key + ".new", role: OtherFunction, origin: request.origin, originKind: Helper, owner: key,
 				isStatic: false, isConstructor: true,
@@ -78,8 +78,7 @@ class EnumInterfaceAdapter {
 					local: value,
 					type: request.type
 				}], result: TVoid,
-				statements: ctorFinished.statements,
-				body: ctorFinished.body,
+				body: ctorBody,
 				cells: [], cellCaptures: [], span: span
 			},
 			methods:Array<TypedFunction> = [constructor],
@@ -135,7 +134,7 @@ class EnumInterfaceAdapter {
 						b.pushStmt(b.emitReturnId(callId, span));
 				}
 				var rootCount = b.stmtStack.length - rootMark,
-					finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
+					compactBody = b.finishDirect(b.commitStmts(rootMark), rootCount);
 				methods.push({
 					name: key + "." + contract.name,
 					role: OtherFunction,
@@ -146,8 +145,7 @@ class EnumInterfaceAdapter {
 					isConstructor: false,
 					arguments: args,
 					result: result,
-					statements: finished.statements,
-					body: finished.body,
+					body: compactBody,
 					cells: [],
 					cellCaptures: [],
 					span: span

@@ -150,7 +150,8 @@ class GenericElaborationMain {
 						first = method;
 		if (first == null)
 			throw '$label: Box.first was not typed';
-		var found = sourceIn(first.statements);
+		var firstBody = first.body;
+		var found = sourceIn(firstBody != null ? firstBody.decode() : []);
 		if (found == null)
 			throw '$label: no boundary in Box.first names its type parameter';
 		switch found {

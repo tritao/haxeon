@@ -176,9 +176,6 @@ class IrGenerator {
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
 
-	/** Lazily created encoder for synthesized functions that only carry `TypedStatement` trees (`fn.body == null`). */
-	var bodyEncoder:Null<TypedBodyBuilder> = null;
-
 	/** Whether lowering records the facts it reads (`reads`), for a session that keeps what it makes. */
 	var recordsReads = false;
 
@@ -229,10 +226,6 @@ class IrGenerator {
 		builderScratch = new IrBuilderScratch();
 		scratch = new FunctionScratch(false);
 		ownerAliases = new compiler.semantic.SemanticTypeMap<KnownOwner>();
-		if (bodyEncoder != null) {
-			bodyEncoder.release();
-			bodyEncoder = null;
-		}
 	}
 
 	/** A generator for a typed program, for callers that need one outside a build (tests, tools). */
@@ -496,17 +489,8 @@ class IrGenerator {
 					builder.store(scratch.cellLocal(local), cell);
 				}
 		var body = fn.body;
-		var encodedTemp = false;
-		if (body == null) {
-			var enc = bodyEncoder;
-			if (enc == null)
-				bodyEncoder = enc = new TypedBodyBuilder();
-			body = enc.encode(fn.statements);
-			encodedTemp = true;
-		}
-		IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
-		if (encodedTemp)
-			body.release();
+		if (body != null)
+			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
 				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));

@@ -259,7 +259,7 @@ class FlagsGenerator {
 			throw new InternalError("Missing Flags helper result");
 		b.pushStmt(b.emitReturnId(resultId, span));
 		var rootCount = b.stmtStack.length - rootMark,
-			finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(b.commitStmts(rootMark), rootCount);
 		var fn:TypedFunction = {
 			name: name, role: ProviderFunction(TAbstract(DeclarationId.of(request.owner), [], bitsType),
 				compiler.core.Provides.ProviderOperations
@@ -273,8 +273,7 @@ class FlagsGenerator {
 			isInline: true,
 			arguments: arguments,
 			result: info.result,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

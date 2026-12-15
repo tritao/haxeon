@@ -210,7 +210,7 @@ class CompareGenerator {
 		}
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: compareName(type),
 			role: ProviderFunction(type, Compare),
@@ -222,8 +222,7 @@ class CompareGenerator {
 			isConstructor: false,
 			arguments: [{local: leftLocal, type: type}, {local: rightLocal, type: type}],
 			result: TInt,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

@@ -79,8 +79,6 @@ class WireCodecGenerator {
 	/** Whether this generation makes the JSON codecs (`generateJson`) rather than the binary ones (`generate`). */
 	final jsonMode:Bool;
 
-	final keepsCheckedBodies:Bool;
-
 	final b:TypedBodyBuilder = new TypedBodyBuilder();
 
 	/** The locals of the function being made, by text (`localNamed`). */
@@ -89,9 +87,8 @@ class WireCodecGenerator {
 	/** Value-decoder types actually called by a root decoder or another reachable value decoder. */
 	final decodeNeeded:Map<String, CompilerType> = [];
 
-	function new(jsonMode:Bool, keepsCheckedBodies:Bool) {
+	function new(jsonMode:Bool) {
 		this.jsonMode = jsonMode;
-		this.keepsCheckedBodies = keepsCheckedBodies;
 	}
 
 	inline function writerClassName():String
@@ -139,15 +136,15 @@ class WireCodecGenerator {
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().wireCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false,
-			session.keepsCheckedBodies).generateRequested(session, classes, enums, requested, generated);
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false)
+			.generateRequested(session, classes, enums, requested, generated);
 	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().jsonCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true,
-			session.keepsCheckedBodies).generateRequested(session, classes, enums, requested, generated);
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true)
+			.generateRequested(session, classes, enums, requested, generated);
 	}
 
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
@@ -1692,7 +1689,7 @@ class WireCodecGenerator {
 		locals = [];
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: name, role: ProviderFunction(type,
 				ProviderOperations.detailed(jsonMode ? ProviderOperation.Json : ProviderOperation.Wire, kind)),
@@ -1704,8 +1701,7 @@ class WireCodecGenerator {
 			isConstructor: false,
 			arguments: arguments,
 			result: result,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: request.span

@@ -69,8 +69,10 @@ class MemberBoundarySourceMain {
 					main = method;
 		if (main == null)
 			throw '$label: Main.main was not typed';
+		var mainBody = main.body;
+		var mainStatements = mainBody != null ? mainBody.decode() : [];
 		for (name in ["read", "called"]) {
-			var source = declaredSource(main.statements, name);
+			var source = declaredSource(mainStatements, name);
 			if (source == null)
 				throw '$label: the cast that gives "$name" names no type parameter';
 			switch source.source {

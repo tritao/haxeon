@@ -487,12 +487,6 @@ class ClosureTyper {
 				+ '${outerContext.name}:$capturedIdentity';
 		if (environment != null)
 			session.closureConversion.addEnvironment(environment, captures);
-		var decodedStatements:Array<compiler.types.TypedAst.TypedStatement> = [];
-		if (session.keepsCheckedBodies && compactBody != null) {
-			decodedStatements = compactBody.decode();
-			compactBody.release();
-			compactBody = null;
-		}
 		session.closureConversion.addFunction({
 			name: lambdaName,
 			role: LambdaFunction,
@@ -503,7 +497,6 @@ class ClosureTyper {
 			isConstructor: false,
 			arguments: lambdaArguments,
 			result: inferredResult,
-			statements: decodedStatements,
 			body: compactBody,
 			cells: lambdaCells,
 			cellCaptures: copyMap(captureCells),

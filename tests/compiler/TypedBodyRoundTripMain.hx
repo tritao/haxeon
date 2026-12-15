@@ -150,16 +150,15 @@ class TypedBodyRoundTripMain {
 		var program = Frontend.type(SOURCE);
 		var checkedCount = 0;
 		for (fn in program.functions) {
-			var original = TypedAstTools.statementsOf(fn);
-			if (original.length == 0)
+			var body = fn.body;
+			if (body == null || body.rootCount == 0)
 				continue;
 			checkedCount++;
-			var body = fn.body != null ? fn.body : TypedBody.encode(original, builder);
 			var bodyNotes:Map<String, Bool> = [], bodyCreates:Map<String, Bool> = [];
 			body.reaches(n -> bodyNotes.set(n, true), c -> bodyCreates.set(c, true));
 
 			var dec = body.decode();
-			assert(dec.length == original.length, 'decoded statement count mismatch in ${fn.name}');
+			assert(dec.length == body.rootCount, 'decoded statement count mismatch in ${fn.name}');
 			var astNotes:Map<String, Bool> = [], astCreates:Map<String, Bool> = [];
 			ReachedBodies.reachesOf(dec, n -> astNotes.set(n, true), c -> astCreates.set(c, true));
 
@@ -176,8 +175,6 @@ class TypedBodyRoundTripMain {
 			var redecoded = reencoded.decode();
 			assert(redecoded.length == dec.length, 're-encoded statement count mismatch in ${fn.name}');
 			reencoded.release();
-			if (fn.body == null)
-				body.release();
 		}
 		assert(checkedCount > 0, "expected at least one non-empty TypedFunction");
 		builder.release();

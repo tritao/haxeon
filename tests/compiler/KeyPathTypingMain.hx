@@ -95,13 +95,15 @@ class KeyPathTypingMain {
 	static function typePath(prefix:String, path:String):compiler.types.Type.CompilerType {
 		var program =
 			compiler.Frontend.type(prefix + 'function main():Int { var path = ' + path + '; path = path; return 42; }');
-		for (fn in program.functions)
-			if (fn.name == 'main')
-				for (statement in fn.statements)
+		for (fn in program.functions) {
+			var body = fn.body;
+			if (fn.name == 'main' && body != null)
+				for (statement in body.decode())
 					switch statement {
 						case TVar(_, value, _): return value.type;
 						default:
 					}
+		}
 		throw 'Missing path binding';
 	}
 

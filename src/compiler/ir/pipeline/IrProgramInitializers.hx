@@ -207,23 +207,31 @@ class IrProgramInitializers {
 					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
 					initializer, field.span));
 			}
-			if (statements.length > 0)
-				functions.push(generator.generateFunction({
-					name: classDecl.name + "."
-						+ IrProgramAssembler.LIVE_INITIALIZER,
-					// Made by the compiler, so it says what it is (`IrProviders.check`).
-					role: OtherFunction,
-					owner: classDecl.name,
-					isStatic: false,
-					// Gives it a receiver without a prototype slot, as a constructor has.
-					isConstructor: true,
-					arguments: [],
-					result: TVoid,
-					statements: statements,
-					cells: [],
-					cellCaptures: [],
-					span: classDecl.span
-				}));
+			if (statements.length > 0) {
+				var body = compiler.types.TypedBody.encode(statements);
+				try {
+					functions.push(generator.generateFunction({
+						name: classDecl.name + "."
+							+ IrProgramAssembler.LIVE_INITIALIZER,
+						// Made by the compiler, so it says what it is (`IrProviders.check`).
+						role: OtherFunction,
+						owner: classDecl.name,
+						isStatic: false,
+						// Gives it a receiver without a prototype slot, as a constructor has.
+						isConstructor: true,
+						arguments: [],
+						result: TVoid,
+						body: body,
+						cells: [],
+						cellCaptures: [],
+						span: classDecl.span
+					}));
+				} catch (error:haxe.Exception) {
+					body.release();
+					throw error;
+				}
+				body.release();
+			}
 		}
 		return functions;
 	}
@@ -257,37 +265,56 @@ class IrProgramInitializers {
 				new TypedExpression(TToDynamic(value), TDynamic, span)
 			]), TString, span));
 		}
-		return generator.generateFunction({
-			name: anonymousStringName(anonymous.name),
-			role: ProviderFunction(TAnonymous(anonymous.name, anonymous.fields),
-				compiler.core.Provides.ProviderOperation.StructureString),
-			owner: anonymous.name,
-			isStatic: false,
-			isConstructor: false,
-			arguments: [],
-			result: TString,
-			statements: [TReturn(join(line, text("}")), span)],
-			cells: [],
-			cellCaptures: [],
-			span: span
-		});
+		var body = compiler.types.TypedBody.encode([TReturn(join(line, text("}")), span)]);
+		try {
+			var generated = generator.generateFunction({
+				name: anonymousStringName(anonymous.name),
+				role: ProviderFunction(TAnonymous(anonymous.name, anonymous.fields),
+					compiler.core.Provides.ProviderOperation.StructureString),
+				owner: anonymous.name,
+				isStatic: false,
+				isConstructor: false,
+				arguments: [],
+				result: TString,
+				body: body,
+				cells: [],
+				cellCaptures: [],
+				span: span
+			});
+			body.release();
+			return generated;
+		} catch (error:haxe.Exception) {
+			body.release();
+			throw error;
+		}
 	}
 
 	static function initializerFunction(generator:IrGenerator, name:String, statements:Array<TypedStatement>,
-			span:SourceSpan):IrFunction
-		return generator.generateFunction({
-			name: name,
-			role: UserFunction,
-			owner: null,
-			isStatic: true,
-			isConstructor: false,
-			arguments: [],
-			result: TVoid,
-			statements: statements,
-			cells: [],
-			cellCaptures: [],
-			span: span
-		});
+			span:SourceSpan):IrFunction {
+		var body = statements.length > 0 ? compiler.types.TypedBody.encode(statements) : null;
+		try {
+			var generated = generator.generateFunction({
+				name: name,
+				role: UserFunction,
+				owner: null,
+				isStatic: true,
+				isConstructor: false,
+				arguments: [],
+				result: TVoid,
+				body: body,
+				cells: [],
+				cellCaptures: [],
+				span: span
+			});
+			if (body != null)
+				body.release();
+			return generated;
+		} catch (error:haxe.Exception) {
+			if (body != null)
+				body.release();
+			throw error;
+		}
+	}
 
 	static function orderedClasses(classes:Array<compiler.types.TypedAst.TypedClass>,
 			?order:Array<String>):Array<compiler.types.TypedAst.TypedClass> {

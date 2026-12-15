@@ -185,13 +185,7 @@ class TypedTypeMap {
 
 	public function typedFunction(fn:TypedFunction):TypedFunction {
 		var existingBody = fn.body;
-		var compactBody:Null<TypedBody> = null;
-		var mapped:Array<TypedStatement> = [];
-		if (existingBody != null) {
-			compactBody = mapTypedBody(existingBody);
-		} else {
-			mapped = statements(fn.statements);
-		}
+		var compactBody:Null<TypedBody> = existingBody != null ? mapTypedBody(existingBody) : null;
 		var origin = fn.origin, owner = fn.owner, dispatchEntry = fn.dispatchEntry;
 		return {name: name(fn.name),
 			role: switch fn.role {
@@ -214,7 +208,6 @@ class TypedTypeMap {
 				}],
 				result: map(fn.result),
 				dispatchEntry: dispatchEntry == null ? null : name(dispatchEntry),
-				statements: compactBody != null ? [] : mapped,
 				body: compactBody,
 				cells: cells(fn.cells),
 				cellCaptures: cellCaptures(fn.cellCaptures),

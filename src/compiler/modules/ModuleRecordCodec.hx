@@ -513,7 +513,6 @@ class ModuleRecordReader {
 			arguments: arguments,
 			result: result,
 			dispatchEntry: dispatchEntry,
-			statements: [],
 			cells: cells,
 			cellCaptures: cellCaptures,
 			span: at,

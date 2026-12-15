@@ -371,7 +371,6 @@ class StoredModuleCodec {
 			arguments: arguments,
 			result: result,
 			dispatchEntry: dispatchEntry,
-			statements: [],
 			cells: [],
 			cellCaptures: [],
 			span: at

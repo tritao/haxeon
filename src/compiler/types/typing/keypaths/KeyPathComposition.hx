@@ -61,7 +61,7 @@ class KeyPathComposition {
 			emitBody(fb);
 			var rootCount = fb.stmtStack.length - rootMark,
 				rootStart = fb.commitStmts(rootMark),
-				finished = fb.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+				compactBody = fb.finishDirect(rootStart, rootCount);
 			// Every user makes the same function; the first in declaration order supplies its origin.
 			session.closureConversion.addFunctionOnce({
 				name: name + suffix,
@@ -74,8 +74,7 @@ class KeyPathComposition {
 				isConstructor: false,
 				arguments: arguments,
 				result: result,
-				statements: finished.statements,
-				body: finished.body,
+				body: compactBody,
 				cells: [],
 				cellCaptures: [],
 				span: span

@@ -187,12 +187,6 @@ class EnumEqualityGenerator {
 			typer.abortBuilder();
 			throw error;
 		}
-		var statements:Array<TypedStatement> = [];
-		if (session.keepsCheckedBodies && compactBody != null) {
-			statements = compactBody.decode();
-			compactBody.release();
-			compactBody = null;
-		}
 		return {
 			name: session.helperNames.named(PARAMETERS_PREFIX, type),
 			role: ProviderFunction(type, ReflectParameters),
@@ -204,7 +198,6 @@ class EnumEqualityGenerator {
 			isConstructor: false,
 			arguments: [{local: valueLocal, type: type}],
 			result: result,
-			statements: statements,
 			body: compactBody,
 			cells: [],
 			cellCaptures: [],
@@ -241,7 +234,7 @@ class EnumEqualityGenerator {
 		b.pushStmt(b.emitReturnId(valueId, span));
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: session.helperNames.named(CREATE_PREFIX, type),
 			role: ProviderFunction(type, ReflectCreate),
@@ -253,8 +246,7 @@ class EnumEqualityGenerator {
 			isConstructor: false,
 			arguments: [{local: indexBinding.local, type: TInt}, {local: givenBinding.local, type: givenType}],
 			result: TDynamic,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span
@@ -345,7 +337,7 @@ class EnumEqualityGenerator {
 		}
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: session.helperNames.named(reflective ? REFLECTIVE_PREFIX : EQUALS_PREFIX, type),
 			role: ProviderFunction(type, reflective ? ReflectEquals : Equals),
@@ -363,8 +355,7 @@ class EnumEqualityGenerator {
 				{local: rightLocal, type: type}
 			],
 			result: TBool,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

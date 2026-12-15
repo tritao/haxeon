@@ -210,7 +210,7 @@ class RawEnumGenerator {
 		}
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		var fn:TypedFunction = {
 			name: helper,
 			role: ProviderFunction(nominal, compiler.core.Provides.ProviderOperations
@@ -224,8 +224,7 @@ class RawEnumGenerator {
 			isInline: request.method != "toString",
 			arguments: [{local: valueLocal, type: inputType}],
 			result: outputType,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

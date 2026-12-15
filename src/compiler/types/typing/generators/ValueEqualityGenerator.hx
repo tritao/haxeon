@@ -302,12 +302,6 @@ class ValueEqualityGenerator {
 			typer.abortBuilder();
 			throw error;
 		}
-		var statements:Array<TypedStatement> = [];
-		if (session.keepsCheckedBodies && compactBody != null) {
-			statements = compactBody.decode();
-			compactBody.release();
-			compactBody = null;
-		}
 		return {
 			name: session.helperNames.named(PREFIX, type),
 			role: ProviderFunction(type, Equals),
@@ -325,7 +319,6 @@ class ValueEqualityGenerator {
 				{local: rightLocal, type: type}
 			],
 			result: TBool,
-			statements: statements,
 			body: compactBody,
 			cells: [],
 			cellCaptures: [],

@@ -458,7 +458,6 @@ class SemanticIndex {
 			isConstructor: false,
 			arguments: [],
 			result: expression.type,
-			statements: [],
 			cells: [],
 			cellCaptures: [],
 			span: expression.span

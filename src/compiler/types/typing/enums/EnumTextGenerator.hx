@@ -153,7 +153,7 @@ class EnumTextGenerator {
 		}
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: name,
 			role: ProviderFunction(type, EnumText),
@@ -165,8 +165,7 @@ class EnumTextGenerator {
 			isConstructor: false,
 			arguments: [{local: valueLocal, type: type}],
 			result: TString,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

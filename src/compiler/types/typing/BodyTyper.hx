@@ -521,85 +521,57 @@ class BodyTyper implements BodyTyping {
 			closureParameters = opened.closureParameters,
 			scopedParameters = opened.scopedParameters;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
-		var typedBody = typeOpenedBody(fn, opened, specializedName == null, session.keepsCheckedBodies);
-		var compactBody = typedBody.compact, decodedEarly = typedBody.decoded;
-		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
+		var typedBody = typeOpenedBody(fn, opened, specializedName == null, false);
+		var compactBody = typedBody.compact;
 		// Once per source function, on the body as typed (`ClosureEscapes`, `ScopedSpans`).
 		if (specializedName == null && !partial && (closureParameters.length > 0 || scopedParameters.length > 0)) {
-			var checked:Null<Array<TypedStatement>> = null,
-				borrowed = context.borrowedArguments(),
-				builder = typedBody.builder;
+			var builder = typedBody.builder;
 			if (compactBody != null && builder != null) {
-				borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
-				checked = compactBody.decodeWithBorrowed(builder.lastBorrowedExprIds, borrowed);
-			} else if (decodedEarly != null && decodedEarly.length > 0)
-				checked = decodedEarly;
-			if (checked != null)
+				var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+				var checked = compactBody.decodeWithBorrowed(builder.lastBorrowedExprIds, borrowed);
 				checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
+			}
 		}
-		if (!session.keepsCheckedBodies && compactBody != null) {
-			if (inference != null) {
-				closeSignature(declaration, functionName, argumentTypes, result);
-				var map = settleFrame(monomorphs);
-				if (map != null) {
+		if (inference != null) {
+			closeSignature(declaration, functionName, argumentTypes, result);
+			var map = settleFrame(monomorphs);
+			if (map != null) {
+				if (compactBody != null)
 					compactBody = map.mapTypedBody(compactBody);
-					arguments = [for (argument in arguments) {
-						local: argument.local, type: map.type(argument.type), filledByCallee: argument.filledByCallee
-					}];
-				}
-				result = session.monomorphs.settled(result);
-				settleInference(inference, declaration, monomorphs, argumentTypes, arguments, result, fn);
-			} else {
-				var map = settleFrame(monomorphs);
-				if (map != null)
-					compactBody = map.mapTypedBody(compactBody);
+				arguments = [for (argument in arguments) {
+					local: argument.local, type: map.type(argument.type), filledByCallee: argument.filledByCallee
+				}];
 			}
-			if (!partial && compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-				if (compiler.types.analysis.AstScan.returnsBody(fn.body))
-					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
-						fn.span);
-				if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
-					fail(DiagnosticCode.FUNCTION_COMPLETION,
-						'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
-			}
-			if (!partial && (switch (result) {
-				case TVoid: false;
-				default: true;
-			}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
-				(type, cases) -> this.exhaustiveSwitch(type, cases)))
-				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
-			if (specializedName == null)
-				compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
-					session.warn);
+			result = session.monomorphs.settled(result);
+			settleInference(inference, declaration, monomorphs, argumentTypes, arguments, result, fn);
 		} else {
-			var typedStatements = decodedEarly != null
-				? decodedEarly : (compactBody == null ? EMPTY_STATEMENTS : compactBody.decode());
-			if (compactBody != null) {
-				compactBody.release();
-				compactBody = null;
-			}
-			if (inference != null) {
-				closeSignature(declaration, functionName, argumentTypes, result);
-				var map = settleFrame(monomorphs);
-				if (map != null) {
-					typedStatements = map.statements(typedStatements);
-					arguments = [for (argument in arguments) {
-						local: argument.local, type: map.type(argument.type), filledByCallee: argument.filledByCallee
-					}];
-				}
-				result = session.monomorphs.settled(result);
-				settleInference(inference, declaration, monomorphs, argumentTypes, arguments, result, fn);
-			}
-			statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
-			// What did not type leaves the body incomplete: it ends as its statements that typed do.
-			if (!partial)
-				checkCompletion(fn, statements, result);
-			// Once per source function: a specialization's body is the same code at other types.
-			if (specializedName == null)
-				compiler.types.analysis.LostStructChanges.check(statements, arguments, session.relations, session.warn);
-			if (!session.keepsCheckedBodies && statements.length > 0)
-				compactBody = bodyBuilder.encode(statements);
+			var map = settleFrame(monomorphs);
+			if (map != null && compactBody != null)
+				compactBody = map.mapTypedBody(compactBody);
 		}
+		if (!partial) {
+			if (compactBody != null) {
+				if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
+					if (compiler.types.analysis.AstScan.returnsBody(fn.body))
+						fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
+							fn.span);
+					if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
+						fail(DiagnosticCode.FUNCTION_COMPLETION,
+							'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
+				}
+				if ((switch (result) {
+					case TVoid: false;
+					default: true;
+				}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
+					(type, cases) -> this.exhaustiveSwitch(type, cases)))
+					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
+			} else {
+				checkCompletion(fn, EMPTY_STATEMENTS, result);
+			}
+		}
+		if (specializedName == null && compactBody != null)
+			compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
+				session.warn);
 		var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 			typeParameters = fn.typeParameters;
 		if (specializedName != null && typeParameters != null) {
@@ -615,7 +587,7 @@ class BodyTyper implements BodyTyping {
 			specializedName == null ? null : owner == null ? fn.name : owner
 			+ "." + fn.name, typeArguments, owner, physicalOwner, isStatic, opened.isConstructor,
 			abstractReceiver != null,
-			arguments, result, compactBody != null ? EMPTY_STATEMENTS : statements, compactBody,
+			arguments, result, compactBody,
 			context.storage.hasCells() ? context.storage.cellsCopy() : EMPTY_CELLS, functionContext.warnings,
 			isNullSafeContext(functionContext));
 		if (context.storage.hasCells())
@@ -853,7 +825,7 @@ class BodyTyper implements BodyTyping {
 	/** The typed function `name` of `fn`, made of what typing gave it. */
 	function typedFunction(fn:AstFunction, name:String, origin:Null<String>, typeArguments:Null<Array<CompilerType>>,
 			owner:Null<String>, physicalOwner:Null<String>, isStatic:Bool, isConstructor:Bool, takesReceiver:Bool,
-			arguments:Array<TypedArgument>, result:CompilerType, statements:Array<TypedStatement>,
+			arguments:Array<TypedArgument>, result:CompilerType,
 			body:Null<compiler.types.TypedBody>, cells:Map<TypedLocal, String>,
 			warnings:Array<compiler.core.Diagnostic>, isNullSafe:Bool):TypedFunction {
 		var isInline = fn.isInline == true,
@@ -880,7 +852,6 @@ class BodyTyper implements BodyTyping {
 				arguments: arguments,
 				result: result,
 				dispatchEntry: dispatchEntry,
-				statements: statements,
 				body: body,
 				cells: cells,
 				cellCaptures: EMPTY_STRING_MAP,
@@ -904,7 +875,6 @@ class BodyTyper implements BodyTyping {
 			arguments: arguments,
 			result: result,
 			dispatchEntry: dispatchEntry,
-			statements: statements,
 			body: body,
 			cells: cells,
 			cellCaptures: EMPTY_STRING_MAP,
@@ -1069,8 +1039,7 @@ class BodyTyper implements BodyTyping {
 				result = elaboration.type(body.result);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
 			session.elaborateParameterUses(usesMark, elaboration.type);
-			var compactBody = !session.keepsCheckedBodies
-				&& statements.length > 0 ? bodyBuilder.encode(statements) : null;
+			var compactBody = statements.length > 0 ? bodyBuilder.encode(statements) : null;
 			var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 				typeParameters = fn.typeParameters;
 			if (specializedName != null && typeParameters != null) {
@@ -1092,7 +1061,7 @@ class BodyTyper implements BodyTyping {
 			var resultFunction = typedFunction(fn, functionName, specializedName == null ? null : body.name,
 				typeArguments, owner, physicalOwner, body.isStatic, body.isConstructor, body.receiver != null,
 				arguments,
-				result, compactBody != null ? EMPTY_STATEMENTS : statements, compactBody, cells,
+				result, compactBody, cells,
 				functionContext.warnings, isNullSafeContext(functionContext));
 			for (cell in body.cells)
 				session.closureConversion.addCell(rename.name(cell.cellClass), elaboration.type(cell.type), cell.kind);
@@ -1114,9 +1083,10 @@ class BodyTyper implements BodyTyping {
 		var cells:Map<TypedLocal, String> = body.cells.length == 0 ? EMPTY_CELLS : [];
 		for (cell in body.cells)
 			cells.set(cell.local, cell.cellClass);
+		var compactBody = body.statements.length > 0 ? bodyBuilder.encode(body.statements) : null;
 		return typedFunction(body.declaration, body.name, null, null, body.owner, null, body.isStatic,
 			body.isConstructor,
-			body.receiver != null, body.arguments, body.result, body.statements, null, cells, body.warnings, false);
+			body.receiver != null, body.arguments, body.result, compactBody, cells, body.warnings, false);
 	}
 
 	static function requiredBodyContext(context:Null<TypingContext>):TypingContext {
@@ -1342,7 +1312,7 @@ class BodyTyper implements BodyTyping {
 				db.pushStmt(db.emitReturnId(callId, span));
 		}
 		var rootCount = db.stmtStack.length - rootMark,
-			finished = db.finishForSession(db.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
+			compactBody = db.finishDirect(db.commitStmts(rootMark), rootCount);
 		// The dispatch entry is the function's own second entry, not a boundary helper: the scalar call ABI applies to it.
 		return {
 			name: requiredString(body.dispatchEntry),
@@ -1356,8 +1326,7 @@ class BodyTyper implements BodyTyping {
 			isConstructor: false,
 			arguments: arguments,
 			result: body.result,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

@@ -2207,20 +2207,6 @@ final class TypedBodyBuilder {
 		return finishDirect(rootStart, rootCount);
 	}
 
-	public function finishForSession(rootStart:Int, rootCount:Int,
-			keepsCheckedBodies:Bool):{
-				statements:Array<TypedStatement>,
-				body:Null<TypedBody>
-			} {
-		var built = finishDirect(rootStart, rootCount);
-		if (keepsCheckedBodies) {
-			var decoded = built.decode();
-			built.release();
-			return {statements: decoded, body: null};
-		}
-		return {statements: [], body: built};
-	}
-
 	public function finishDirect(rootStart:Int, rootCount:Int):TypedBody {
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;

@@ -155,7 +155,7 @@ class EnumConformanceMethods {
 						origin:HelperRequests.subjectOrigin(type),
 						originKind:Helper, typeArguments:null, owner:null,
 						isStatic:true, isConstructor:false, isInline:typed.isInline, isKept:false, isExposed:false,
-						arguments:typed.arguments, result:typed.result, statements:typed.statements, body:typed.body,
+						arguments:typed.arguments, result:typed.result, body:typed.body,
 						cells:typed.cells, cellCaptures:typed.cellCaptures, span:typed.span
 				};
 			default: throw new InternalError('Invalid enum conformance method receiver "$type"');

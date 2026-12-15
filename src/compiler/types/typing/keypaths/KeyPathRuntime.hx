@@ -200,7 +200,7 @@ class KeyPathRuntime {
 		emitBody(b);
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
-			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(rootStart, rootCount);
 		return {
 			name: name,
 			role: ProviderFunction(definition.root,
@@ -213,8 +213,7 @@ class KeyPathRuntime {
 			isConstructor: false,
 			arguments: arguments,
 			result: result,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: definition.span

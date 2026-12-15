@@ -221,7 +221,7 @@ class TypeReflection {
 			rootMark = b.markStmts();
 		b.pushStmt(b.emitReturnId(coercedId, span));
 		var rootCount = b.stmtStack.length - rootMark,
-			finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
+			compactBody = b.finishDirect(b.commitStmts(rootMark), rootCount);
 		return {
 			name: session.helperNames.named(empty ? CREATE_EMPTY_PREFIX : CREATE_PREFIX, type),
 			role: ProviderFunction(type, empty ? ReflectConstructEmpty : ReflectConstruct),
@@ -233,8 +233,7 @@ class TypeReflection {
 			isConstructor: false,
 			arguments: arguments,
 			result: TDynamic,
-			statements: finished.statements,
-			body: finished.body,
+			body: compactBody,
 			cells: [],
 			cellCaptures: [],
 			span: span

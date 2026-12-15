@@ -55,9 +55,11 @@ class NullSafetyInitialization {
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
 		if (constructor != null) {
-			var flow = new ConstructorFlow(checker, warns, warnings);
-			pending = constructor.body != null ? flow.assignBody(constructor.body,
-				pending) : flow.assign(constructor.statements, pending);
+			var body = constructor.body;
+			if (body != null) {
+				var flow = new ConstructorFlow(checker, warns, warnings);
+				pending = flow.assignBody(body, pending);
+			}
 		}
 		for (field in unassigned)
 			if (pending.exists(field.name))
@@ -216,93 +218,6 @@ private class ConstructorFlow {
 				text == "this" || StringTools.endsWith(text, ":this") || aliases.exists(text);
 			case KCast:
 				isThisId(body, body.exprArg0At(exprId));
-			default: false;
-		};
-
-	/** The fields of `pending` still unassigned after `statements`. */
-	public function assign(statements:Array<TypedStatement>, pending:Map<String, Bool>):Map<String, Bool> {
-		for (statement in statements)
-			pending = assignStatement(statement, pending);
-		return pending;
-	}
-
-	function assignStatement(statement:TypedStatement, pending:Map<String, Bool>):Map<String, Bool> {
-		switch statement {
-			case TFieldAssign(object, name, value, _) if (isThis(object)):
-				pending.remove(name);
-				use(value, pending);
-			case TDoWhile(body, condition, _):
-				use(condition, pending);
-				pending = assign(body, pending);
-			case TIf(_, thenBranch, elseBranch, _) if (elseBranch.length > 0):
-				var afterThen = assign(thenBranch, pending.copy()), afterElse = assign(elseBranch, pending.copy());
-				pending = afterThen;
-				for (name in afterElse.keys())
-					pending.set(name, true);
-			case TExpression(value, _) if (value.expression.match(TBlockExpression(_, _))):
-				switch value.expression {
-					case TBlockExpression(body, result):
-						pending = assign(body, pending);
-						use(result, pending);
-					default:
-				}
-			case TVar(local, value, _) if (isThis(value)):
-				aliases.set(local.text, true);
-			default:
-				useStatement(statement, pending);
-		}
-		return pending;
-	}
-
-	function useStatement(statement:TypedStatement, pending:Map<String, Bool>):Void {
-		if (Maps.isEmpty(pending))
-			return;
-		switch statement {
-			// An assignment that is not one of the constructor's own steps (inside an `if` without `else`, a loop) is a use, as in Haxe.
-			case TFieldAssign(object, name, value, span) if (isThis(object)):
-				if (pending.exists(name))
-					report('Cannot use field $name until initialization.', span);
-				use(value, pending);
-			default:
-				TypedChildren.ofStatement(statement, value -> use(value, pending),
-					list -> useStatements(list, pending));
-		}
-	}
-
-	function useStatements(statements:Array<TypedStatement>, pending:Map<String, Bool>):Void
-		for (statement in statements)
-			useStatement(statement, pending);
-
-	function use(value:TypedExpression, pending:Map<String, Bool>):Void {
-		if (Maps.isEmpty(pending))
-			return;
-		switch value.expression {
-			case TField(object, name) if (isThis(object)):
-				if (pending.exists(name))
-					report('Cannot use field $name until initialization.', value.span);
-			case TMethodRef(_, _, true):
-			// Binding the implementation stores a closure without running its body.
-			case TMethodRef(object, method) if (isThis(object)):
-				report('Cannot use method ${memberName(method)} until all instance fields are initialized.',
-					value.span);
-			case TMethodCall(object, method, arguments) if (isThis(object)):
-				report('Cannot call method ${memberName(method)} until all instance fields are initialized.',
-					value.span);
-				for (argument in arguments)
-					use(argument, pending);
-			case TLocal(_) if (isThis(value)):
-				report('Cannot use "this" until all instance fields are initialized.', value.span);
-			default:
-				TypedChildren.ofExpression(value.expression, child -> use(child, pending),
-					list -> useStatements(list, pending));
-		}
-	}
-
-	function isThis(value:TypedExpression):Bool
-		return switch value.expression {
-			case TLocal(local): local.text == "this" || StringTools.endsWith(local.text, ":this")
-				|| aliases.exists(local.text);
-			case TCast(inner): isThis(inner);
 			default: false;
 		};
 

@@ -1815,7 +1815,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (prevSynth != null && (invalidatedUnits == null || !invalidatedUnits.exists(synthName))) {
 				typedMethods.push(prevSynth);
 				keptSpecializationMethods.set(prevSynth.name, true);
-			} else
+			} else {
+				var initStatements = instanceInitializerStatements(instanceInitializers, declaration.name,
+					session.representation.receiverType(declaration.name, substitutions));
 				typedMethods.push({
 					name: synthName,
 					role: GenericFunction,
@@ -1828,13 +1830,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isConstructor: true,
 					arguments: [],
 					result: TVoid,
-					statements: instanceInitializerStatements(instanceInitializers, declaration.name,
-						session.representation.receiverType(declaration.name, substitutions)),
+					body: initStatements.length > 0 ? bodyTyper.bodyBuilder.encode(initStatements) : null,
 					cells: [],
 					cellCaptures: [],
 					span: declaration.span,
 					warnings: []
 				});
+			}
 		}
 		var typed:TypedClass = {
 			name: shape.name,
@@ -3329,6 +3331,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				session.recordComposedUnit(classDecl.name + ".new");
 			var initStatements = instanceInitializerStatements(instanceInitializers, classDecl.name,
 				specialization == null ? null : session.representation.receiverType(classDecl.name, substitutions)),
+				initBody = initStatements.length > 0 ? bodyTyper.bodyBuilder.encode(initStatements) : null,
 				ctorSpan = compiler.semantic.ImplicitConstructors.constructorSpan(classDecl);
 			if (specialization == null) {
 				typedMethods.push({
@@ -3342,7 +3345,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isConstructor: true,
 					arguments: [],
 					result: TVoid,
-					statements: initStatements,
+					body: initBody,
 					cells: [],
 					cellCaptures: [],
 					span: ctorSpan,
@@ -3361,7 +3364,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isConstructor: true,
 					arguments: [],
 					result: TVoid,
-					statements: initStatements,
+					body: initBody,
 					cells: [],
 					cellCaptures: [],
 					span: ctorSpan,
@@ -3748,7 +3751,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				argumentTypes, session.relations)
 				? null : DefaultArguments.dispatchName(named
 				+ "." + method.name),
-			statements: EMPTY_STATEMENTS,
 			cells: EMPTY_CELLS,
 			cellCaptures: EMPTY_CAPTURES,
 			span: method.span
@@ -3760,11 +3762,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (fields.length == 0)
 			return method;
 		var statements = instanceInitializerStatements(fields, className, receiverType);
-		var combined = statements.concat(compiler.types.TypedAst.TypedAstTools.statementsOf(method));
-		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
-			&& combined.length > 0 ? bodyTyper.bodyBuilder.encode(combined) : null;
-		if (method.body != null)
-			method.body.release();
+		var existingBody = method.body;
+		var existing = existingBody != null ? existingBody.decode() : EMPTY_STATEMENTS;
+		var combined = statements.concat(existing);
+		var compactBody:Null<compiler.types.TypedBody> = combined.length > 0 ? bodyTyper.bodyBuilder.encode(combined) : null;
+		if (existingBody != null)
+			existingBody.release();
 		return {
 			name: method.name,
 			role: method.role,
@@ -3782,7 +3785,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			arguments: method.arguments,
 			result: method.result,
 			dispatchEntry: method.dispatchEntry,
-			statements: compactBody != null ? EMPTY_STATEMENTS : combined,
 			body: compactBody,
 			cells: method.cells,
 			cellCaptures: method.cellCaptures,
@@ -4141,13 +4143,11 @@ class ReachedBodies {
 	public static function reachesOf(statements:Array<TypedStatement>, note:String->Void, create:String->Void):Void
 		reachesOfCode(statements, null, note, create);
 
-	/** Direct column walk when `fn.body` is present, falling back to `fn.statements`. */
+	/** Direct column walk when `fn.body` is present. */
 	public static function reachesOfFunction(fn:TypedFunction, note:String->Void, create:String->Void):Void {
 		var body = fn.body;
 		if (body != null)
 			body.reaches(note, create);
-		else
-			reachesOfCode(fn.statements, null, note, create);
 	}
 
 	/** What a typed field initializer reaches, by the rule of `reachesOf`. */
