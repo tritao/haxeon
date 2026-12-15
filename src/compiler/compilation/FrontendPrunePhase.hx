@@ -374,10 +374,34 @@ class FrontendPrunePhase {
 		return holder != null && ModuleStructures.declared(holder, origin, owners);
 	}
 
-	/** A dispatch entry belongs to the method that supplies its defaults, just as a lambda belongs to its enclosing unit. */
-	static function originReached(origin:String, reached:ProgramUnits.ProgramUnitsMark):Bool {
-		var target = compiler.types.typing.calls.DefaultArguments.dispatchTarget(origin) ?? origin;
-		return reached.has(LambdaName.outermost(target));
+	/** Whether `origin` (or its enclosing dispatch target, lambda, or non-specialization/non-shared origin chain) is reached by `ProgramUnits`. */
+	static function originReached(state:ModuleState, origin:String, reached:ProgramUnits.ProgramUnitsMark):Bool {
+		var current:Null<String> = origin, depth = 0;
+		while (current != null && depth++ < 16) {
+			if (reached.has(current))
+				return true;
+			var target = compiler.types.typing.calls.DefaultArguments.dispatchTarget(current);
+			if (target != null && target != current) {
+				current = target;
+				continue;
+			}
+			if (LambdaName.is(current)) {
+				var outer = LambdaName.outermost(current);
+				if (outer != current) {
+					current = outer;
+					continue;
+				}
+			}
+			var fn = state.units.typed(current);
+			if (fn == null || fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
+				|| ModuleFunctionEdges.shared(fn))
+				break;
+			var parent = fn.origin;
+			if (parent == null || parent == current)
+				break;
+			current = parent;
+		}
+		return false;
 	}
 
 	/**
@@ -421,7 +445,7 @@ class FrontendPrunePhase {
 				if ((!LambdaName.is(lambdaName)
 					|| !typedByName.exists(LambdaName.outermost(lambdaName))
 					|| typedByName.exists(lambdaName))
-					&& (!state.packageCode || originReached(lambdaName, readSpecializations)))
+					&& (!state.packageCode || originReached(state, lambdaName, readSpecializations)))
 					valid.set(lambdaName, true);
 		}
 		// An unchanged caller can retain a call to a generated specialization.
@@ -454,7 +478,7 @@ class FrontendPrunePhase {
 				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
 				&& (!state.packageCode || specialization || readSpecializations.has(cached)
-				|| originReached(origin, readSpecializations))
+					|| originReached(state, origin, readSpecializations))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
@@ -507,7 +531,7 @@ class FrontendPrunePhase {
 		}
 		if (build.lowerToIr)
 			for (pending in state.units.pendingNames())
-				if (!state.packageCode || originReached(pending, readSpecializations))
+				if (!state.packageCode || originReached(state, pending, readSpecializations))
 					valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
 		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.

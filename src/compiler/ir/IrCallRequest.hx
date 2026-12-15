@@ -202,15 +202,66 @@ class IrCallRequests {
 	}
 
 	static function parseStringArray(json:String):Null<Array<String>> {
-		var parsed:Dynamic = haxe.Json.parse(json);
-		if (!Std.isOfType(parsed, Array))
+		var len = json.length;
+		if (len < 2 || StringTools.fastCodeAt(json, 0) != "[".code || StringTools.fastCodeAt(json, len - 1) != "]".code)
 			return null;
-		var raw:Array<Dynamic> = cast parsed,
-			result:Array<String> = [];
-		for (item in raw) {
-			if (!Std.isOfType(item, String))
+		var result:Array<String> = [], pos = 1;
+		while (pos < len - 1) {
+			while (pos < len - 1 && StringTools.fastCodeAt(json, pos) <= 32)
+				pos++;
+			if (pos >= len - 1)
+				break;
+			if (StringTools.fastCodeAt(json, pos) != "\"".code)
 				return null;
-			result.push(cast item);
+			pos++;
+			var start = pos, buf:Null<StringBuf> = null;
+			while (pos < len - 1) {
+				var c = StringTools.fastCodeAt(json, pos);
+				if (c == "\"".code)
+					break;
+				if (c == "\\".code) {
+					if (buf == null) {
+						buf = new StringBuf();
+						buf.addSub(json, start, pos - start);
+					}
+					pos++;
+					if (pos >= len - 1)
+						return null;
+					var esc = StringTools.fastCodeAt(json, pos);
+					switch esc {
+						case "\"".code, "\\".code, "/".code: buf.addChar(esc);
+						case "n".code: buf.addChar("\n".code);
+						case "r".code: buf.addChar("\r".code);
+						case "t".code: buf.addChar("\t".code);
+						case "b".code: buf.addChar(8);
+						case "f".code: buf.addChar(12);
+						case "u".code:
+							if (pos + 4 >= len - 1)
+								return null;
+							var code = Std.parseInt("0x" + json.substr(pos + 1, 4));
+							if (code == null)
+								return null;
+							buf.addChar(code);
+							pos += 4;
+						default:
+							return null;
+					}
+				} else if (buf != null) {
+					buf.addChar(c);
+				}
+				pos++;
+			}
+			if (pos >= len - 1 || StringTools.fastCodeAt(json, pos) != "\"".code)
+				return null;
+			result.push(buf != null ? buf.toString() : json.substr(start, pos - start));
+			pos++;
+			while (pos < len - 1 && StringTools.fastCodeAt(json, pos) <= 32)
+				pos++;
+			if (pos < len - 1) {
+				if (StringTools.fastCodeAt(json, pos) != ",".code)
+					return null;
+				pos++;
+			}
 		}
 		return result;
 	}
