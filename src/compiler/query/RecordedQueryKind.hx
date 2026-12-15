@@ -296,8 +296,10 @@ class RecordedQueryKind extends QueryKindBase {
 				filtered.push(QueryRead.of(index, key));
 		}
 		function reached(key:Int):Void {
+			if (found.exists(key))
+				return;
 			var held = result(key);
-			if (found.exists(key) || held == null || !readsAny(held.reads, changed))
+			if (held == null || !readsAny(held.reads, changed))
 				return;
 			found.set(key, true);
 			var read = QueryRead.of(index, key);
