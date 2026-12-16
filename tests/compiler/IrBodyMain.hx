@@ -197,6 +197,13 @@ class IrBodyMain {
 	}
 
 	static function main():Void {
+		var names = IrIdentityWriter.shared();
+		var texts = ["", "café", "🐝", "ascii", "café", "終"];
+		var indices = [for (text in texts) names.string(text)];
+		var decoded = IrIdentityReader.of(names.toBytes());
+		for (i in 0...texts.length)
+			expect(decoded.text(indices[i]) == texts[i], "identity UTF-8 byte offsets");
+
 		checkEnumMentions();
 		checkSignatures();
 		checkTemporaryNames();

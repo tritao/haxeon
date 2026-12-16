@@ -294,23 +294,22 @@ class IrFunctionTable extends QueryObjectTable {
 		#if hl
 		if (idBytes.length >= 128) {
 			var maxPacked = portable.Lz4.maxCompressedSize(idBytes.length);
-			var packed = haxe.io.Bytes.alloc(maxPacked);
+			var packed = haxe.io.Bytes.alloc((maxPacked + 3) & ~3);
 			var packedSize = portable.Lz4.compressInto(idBytes, idBytes.length, packed, portable.Lz4.FAST);
 			if (packedSize > 0 && packedSize < idBytes.length) {
 				output.int(idBytes.length);
-				var view = #if haxeon haxe.io.Bytes.view(packed, 0, packedSize) #else packed.sub(0, packedSize) #end;
-				output.bytes(view);
+				output.ownedBytes(packed, packedSize);
 			} else {
 				output.int(0);
-				output.bytes(idBytes);
+				output.ownedBytes(idBytes, idBytes.length);
 			}
 		} else {
 			output.int(0);
-			output.bytes(idBytes);
+			output.ownedBytes(idBytes, idBytes.length);
 		}
 		#else
 		output.int(0);
-		output.bytes(idBytes);
+		output.ownedBytes(idBytes, idBytes.length);
 		#end
 		output.ints(functionBodies, 0, functionBodies.length);
 		var mapped:Array<Int> = [];

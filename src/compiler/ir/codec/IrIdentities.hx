@@ -21,8 +21,12 @@ class IrIdentityWriter {
 	final fingerprint:Bool;
 	final stringIndices:Map<String, Int> = [];
 	var emptyStringIndex = -1;
-	final stringEnds = new IrColumn();
-	final stringBytes = new BytesOutput();
+	#if haxeon
+	final strings:Array<String> = [];
+	#else
+	final strings:Array<Bytes> = [];
+	#end
+	var stringSize = 0;
 	final typeIndices:IdIndices;
 	final typeEnds = new IrColumn();
 	final typeBytes = new BytesOutput();
@@ -41,7 +45,6 @@ class IrIdentityWriter {
 
 	function new(fingerprint:Bool, dense:Bool) {
 		this.fingerprint = fingerprint;
-		stringBytes.bigEndian = false;
 		typeBytes.bigEndian = false;
 		typeIndices = new IdIndices(dense);
 		symbolIndices = new IdIndices(dense);
@@ -62,8 +65,8 @@ class IrIdentityWriter {
 
 	/** Puts the length of each table in its section of `lengths`. */
 	function measure(lengths:Array<Int>):Void {
-		lengths[IrBodyCodec.STRING_ENDS] = stringEnds.length;
-		lengths[IrBodyCodec.STRING_BYTES] = stringBytes.length;
+		lengths[IrBodyCodec.STRING_ENDS] = strings.length;
+		lengths[IrBodyCodec.STRING_BYTES] = stringSize;
 		lengths[IrBodyCodec.TYPE_ENDS] = typeEnds.length;
 		lengths[IrBodyCodec.TYPE_BYTES] = typeBytes.length;
 		lengths[IrBodyCodec.SYMBOLS] = symbols.length;
@@ -73,13 +76,24 @@ class IrIdentityWriter {
 
 	/** Writes the tables into `bytes` from `base`, each at its section's offset (`measure`, `IrBodyCodec.place`). Ends the table. */
 	function fill(bytes:Bytes, base:Int, offsets:Array<Int>):Void {
-		stringEnds.writeTo(bytes, base + offsets[IrBodyCodec.STRING_ENDS]);
+		// Write each name once, directly into its final section, with the cumulative byte offset alongside.
+		var endAt = base + offsets[IrBodyCodec.STRING_ENDS], textAt = base + offsets[IrBodyCodec.STRING_BYTES], end = 0;
+		for (text in strings) {
+			#if haxeon
+			portable.io.Utf8.write(bytes, textAt + end, text);
+			end += text.byteLength();
+			#else
+			bytes.blit(textAt + end, text, 0, text.length);
+			end += text.length;
+			#end
+			bytes.setInt32(endAt, end);
+			endAt += 4;
+		}
 		typeEnds.writeTo(bytes, base + offsets[IrBodyCodec.TYPE_ENDS]);
 		symbols.writeTo(bytes, base + offsets[IrBodyCodec.SYMBOLS]);
 		anchors.writeTo(bytes, base + offsets[IrBodyCodec.ANCHORS]);
 		writePositions(bytes, base + offsets[IrBodyCodec.POSITION_TABLE]);
-		var texts = stringBytes.getBytes(), types = typeBytes.getBytes();
-		bytes.blit(base + offsets[IrBodyCodec.STRING_BYTES], texts, 0, texts.length);
+		var types = typeBytes.getBytes();
 		bytes.blit(base + offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
 	}
 
@@ -93,9 +107,15 @@ class IrIdentityWriter {
 				emptyStringIndex = known;
 			return known;
 		}
-		var index = stringEnds.length, bytes = Bytes.ofString(written);
-		stringBytes.writeFullBytes(bytes, 0, bytes.length);
-		stringEnds.push(stringBytes.length);
+		var index = strings.length;
+		#if haxeon
+		strings.push(written);
+		stringSize += written.byteLength();
+		#else
+		var bytes = Bytes.ofString(written);
+		strings.push(bytes);
+		stringSize += bytes.length;
+		#end
 		stringIndices.set(written, index);
 		if (text.length == 0)
 			emptyStringIndex = index;

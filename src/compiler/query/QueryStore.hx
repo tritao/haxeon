@@ -139,11 +139,10 @@ class QueryStoreWriter {
 	/** How much of `body` is written. */
 	var length = 0;
 
-	/** The chunks before `body`, how much of each is written, and where each starts in the body. */
+	/** The chunks before `body`, and how much of each is written. */
 	final chunks:Array<Bytes> = [];
 
 	final chunkLengths:Array<Int> = [];
-	final chunkStarts:Array<Int> = [];
 
 	/** The size of the next chunk. */
 	var chunkSize = FIRST_CHUNK;
@@ -308,6 +307,27 @@ class QueryStoreWriter {
 		bytesSlice(value, 0, value.length);
 	}
 
+	/**
+	 * Writes the first `count` bytes of a word-aligned buffer the caller gives up. When the payload would spill into a new
+	 * chunk, keep its buffer as that chunk and use any spare capacity for subsequent writes.
+	 */
+	public function ownedBytes(value:Bytes, count:Int):Void {
+		if (count < 0 || count > value.length || value.length & 3 != 0)
+			throw new InternalError("invalid owned query store buffer");
+		var held = body;
+		if (held == null || output != null || running != null || length == held.length
+			|| count <= held.length - length - 4) {
+			bytesSlice(value, 0, count);
+			return;
+		}
+		raw(count);
+		keepChunk(held);
+		body = value;
+		length = (count + 3) & ~3;
+		if (length != count)
+			value.fill(count, length - count, 0);
+	}
+
 	/** Slice `[offset, offset + count)` of `value` written identically to `bytes`, without allocating a sub-buffer. */
 	public function bytesSlice(value:Bytes, offset:Int, count:Int):Void {
 		var digest = running;
@@ -435,14 +455,17 @@ class QueryStoreWriter {
 				body = held = nextChunkOf(room);
 			return held;
 		}
-		chunks.push(held);
-		chunkLengths.push(length);
-		chunkStarts.push(flushed);
-		flushed += length;
+		keepChunk(held);
 		var next = nextChunkOf(room);
 		body = next;
 		length = 0;
 		return next;
+	}
+
+	function keepChunk(held:Bytes):Void {
+		chunks.push(held);
+		chunkLengths.push(length);
+		flushed += length;
 	}
 
 	/** A new chunk of at least `room` bytes, each larger than the one before up to a limit. */

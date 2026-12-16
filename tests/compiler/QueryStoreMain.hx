@@ -305,7 +305,30 @@ class QueryStoreMain {
 		expect(exactReader.bytes().length == blockSize - 4, "exact block-boundary body reads cleanly");
 	}
 
+	static function checkOwnedBytes():Void {
+		var block = QueryStoreWriter.BLOCK_SIZE;
+		for (count in [0, 5, block - 1, block, block + 1]) {
+			var packed = haxe.io.Bytes.alloc((count + 11) & ~3);
+			packed.fill(0, packed.length, 0xA5);
+			var copied = @:privateAccess new QueryStoreWriter();
+			var owned = @:privateAccess new QueryStoreWriter();
+			var a = copied.beginSection(), b = owned.beginSection();
+			copied.bytesSlice(packed, 0, count);
+			owned.ownedBytes(packed, count);
+			copied.int(42);
+			owned.int(42);
+			copied.endSection(a);
+			owned.endSection(b);
+			var reference = @:privateAccess copied.finish([1, 1]).bytes();
+			var result = @:privateAccess owned.finish([1, 1]);
+			expect(result.bytes().compare(reference) == 0, "owned buffer padding and checksums for " + count);
+			if (count >= block)
+				expect(result.segments.segmentBytes(2) == packed, "the segment keeps the transferred buffer");
+		}
+	}
+
 	static function main():Void {
+		checkOwnedBytes();
 		var names = ["", "café", "🐝", "ascii", "café", "終"];
 		var writer = @:privateAccess new QueryStoreWriter();
 		for (name in names)
