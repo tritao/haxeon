@@ -1507,12 +1507,17 @@ internal class LayoutSolver {
 		}
 		if (!fits(Ellipsis)) return "";
 		var middle = node.truncation == TextTruncation.Middle;
-		var document = new haxeon.editor.TextDocument(node.text);
-		var total = document.codepointCount;
+		var text = node.text;
+		var positions:Array<std.text.TextIndex> = [];
+		for (index in text.indices())
+			positions.push(index);
+		var end = text.endIndex();
+		positions.push(end);
+		var total = positions.length - 1;
 		inline function cut(count:Int):String {
 			var prefix = middle ? (count + 1) >> 1 : count;
-			return document.sliceCodepoints(0, prefix) + Ellipsis + document.sliceCodepoints(total - (count - prefix),
-				total);
+			var suffixStart = total - (count - prefix);
+			return text.slice(positions[0], positions[prefix]) + Ellipsis + text.slice(positions[suffixStart], end);
 		}
 		var low = 0, high = total;
 		while (low < high) {

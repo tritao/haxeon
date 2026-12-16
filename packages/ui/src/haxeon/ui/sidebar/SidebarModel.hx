@@ -123,7 +123,7 @@ class SidebarModel {
 		return true;
 	}
 	/** Replace the default order, such as a layout preset's; a user's saved order still wins. Does not notify. */
-	public function setDefaultOrder(@:escaping compare:SidebarMode->SidebarMode->Int):Void {
+	public function setDefaultOrder(@:escaping compare:Null<SidebarMode->SidebarMode->Int>):Void {
 		defaultOrder = compare == null ? registrationOrder : compare;
 		arrange();
 	}

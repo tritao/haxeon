@@ -5,7 +5,7 @@ import haxeon.Hashing;
 /** Caller-chosen stable key; the validated string is the complete identity value. */
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
-	public inline function new(value:String) {
+	public inline function new(value:Null<String>) {
 		if (value == null || value.isEmpty()) throw "Widget keys must not be empty";
 		this = value;
 	}

@@ -36,19 +36,19 @@ class Stack implements View {
 				new StyleIdentity("stack", key.rawValue, key.rawValue, null, Tags), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
-				var child = context.withStyleParent(computed,
-					() -> context.withScope(new Key(layer.key), () -> {
-						var placement = new RootModifier {
-							positioning = LayoutPositioning.Absolute,
-							positionX = layer.x,
-							positionY = layer.y,
-							zIndex = layer.zIndex,
-							clipToParent = layer.clipToParent
-						};
-						if (layer.width != null) placement.width = cast layer.width;
-						if (layer.height != null) placement.height = cast layer.height;
-						return context.build(layer.view, placement);
-					}));
+				var buildLayer = () -> context.withScope(new Key(layer.key), () -> {
+					var placement = new RootModifier {
+						positioning = LayoutPositioning.Absolute,
+						positionX = layer.x,
+						positionY = layer.y,
+						zIndex = layer.zIndex,
+						clipToParent = layer.clipToParent
+					};
+					if (layer.width != null) placement.width = cast layer.width;
+					if (layer.height != null) placement.height = cast layer.height;
+					return context.build(layer.view, placement);
+				});
+				var child = computed != null ? context.withStyleParent(computed, buildLayer) : buildLayer();
 				root.add(child);
 			}
 			return root;

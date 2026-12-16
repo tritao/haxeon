@@ -45,11 +45,47 @@ class Tooltip implements View {
 	public final startAtAnchorMiddle:Bool;
 	static inline final PADDING = 10.0;
 	static inline final EDGE = 6.0;
-	/** Private resolver inputs; resolved nodes own their own mutable styles. */
-	static final DefaultHiddenStyle:LayoutStyle = inlineTooltipStyle(0.0, -28.0, false);
-	static final DefaultVisibleStyle:LayoutStyle = inlineTooltipStyle(0.0, -28.0, true);
-	static final FitRootStyle:LayoutStyle = inlineRootStyle(false);
-	static final FillRootStyle:LayoutStyle = inlineRootStyle(true);
+	/** Private resolver inputs; resolved nodes own their own mutable styles (lazily created so unused tooltips stay tree-shakeable). */
+	static var defaultHiddenStyleCache:Null<LayoutStyle> = null;
+	static var defaultVisibleStyleCache:Null<LayoutStyle> = null;
+	static var fitRootStyleCache:Null<LayoutStyle> = null;
+	static var fillRootStyleCache:Null<LayoutStyle> = null;
+
+	static function defaultHiddenStyle():LayoutStyle {
+		var style = defaultHiddenStyleCache;
+		if (style == null) {
+			style = inlineTooltipStyle(0.0, -28.0, false);
+			defaultHiddenStyleCache = style;
+		}
+		return style;
+	}
+
+	static function defaultVisibleStyle():LayoutStyle {
+		var style = defaultVisibleStyleCache;
+		if (style == null) {
+			style = inlineTooltipStyle(0.0, -28.0, true);
+			defaultVisibleStyleCache = style;
+		}
+		return style;
+	}
+
+	static function fitRootStyle():LayoutStyle {
+		var style = fitRootStyleCache;
+		if (style == null) {
+			style = inlineRootStyle(false);
+			fitRootStyleCache = style;
+		}
+		return style;
+	}
+
+	static function fillRootStyle():LayoutStyle {
+		var style = fillRootStyleCache;
+		if (style == null) {
+			style = inlineRootStyle(true);
+			fillRootStyleCache = style;
+		}
+		return style;
+	}
 
 	static function inlineTooltipStyle(x:Float, y:Float, visible:Bool):LayoutStyle {
 		var result = new LayoutStyle {
@@ -133,11 +169,11 @@ class Tooltip implements View {
 			// Preserve signed zero for explicit coordinates rather than treating -0 as the default +0.
 			var defaultPosition = x == 0.0 && 1.0 / x > 0.0 && y == -28.0;
 			var tooltipStyle = defaultPosition
-				? (visible ? DefaultVisibleStyle : DefaultHiddenStyle) : inlineTooltipStyle(x,
+				? (visible ? defaultVisibleStyle() : defaultHiddenStyle()) : inlineTooltipStyle(x,
 				y,
 				visible);
 			var tooltip = new AnonymousTooltipContent(content, tooltipStyle, visible);
-			var rootStyle = fillAnchor ? FillRootStyle : FitRootStyle;
+			var rootStyle = fillAnchor ? fillRootStyle() : fitRootStyle();
 			var anchorModifier = new RootModifier();
 			anchorModifier.on(UiEventKind.HoverEnter, _ -> {
 				focused.update(false);

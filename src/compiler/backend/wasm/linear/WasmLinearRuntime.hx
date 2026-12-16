@@ -5,6 +5,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.runtime.WasmFmod;
@@ -3129,7 +3130,7 @@ class WasmLinearRuntime {
 				id = module.runtimeTypeId(Obj(object.name)),
 				inClassTable = classNameCount > 0 && id >= compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE
 					&& id < compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE + classNameCount;
-			if (methodIndex == null && inClassTable)
+			if (methodIndex == null && (inClassTable || isSyntheticRuntimeObject(object)))
 				continue;
 			builder.localGet(value);
 			builder.emit(I32Load(0));
@@ -3426,6 +3427,8 @@ class WasmLinearRuntime {
 			bytes = haxe.io.Bytes.alloc(count * 4),
 			any = false;
 		for (object in program.objects) {
+			if (isSyntheticRuntimeObject(object))
+				continue;
 			var id = module.runtimeTypeId(Obj(object.name)),
 				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
 			if (classIndex >= 0 && classIndex < count) {
@@ -3439,9 +3442,30 @@ class WasmLinearRuntime {
 		return {address: address, count: count, end: address + count * 4};
 	}
 
+	/**
+	 * Whether `object` is a compiler-internal synthetic helper class (`$cell:`, `$lambda-env:`, value/enum/scalar
+	 * wrappers) whose name does not need to be embedded in `Data` for `Std.string` or dynamic-array diagnostics.
+	 */
+	public static function isSyntheticRuntimeObject(object:IrObject):Bool {
+		if (object.boxedValue != null || object.inlineEnum != null || object.optionalComponents != null
+			|| object.nullableResult != null)
+			return true;
+		var name = object.name;
+		return StringTools.startsWith(name, "$cell:")
+			|| StringTools.startsWith(name, "$lambda-env:")
+			|| StringTools.startsWith(name, "$value-interface-box:")
+			|| StringTools.startsWith(name, "$optional-scalar:")
+			|| StringTools.startsWith(name, "$nullable-scalar:")
+			|| StringTools.startsWith(name, "$inline-enum:");
+	}
+
 	/** Static strings used by object and enum dynamic stringification. */
 	public static function dynamicStringConstants(program:IrProgram, descriptors:EnumStringDescriptors):Array<String> {
-		var result:Array<String> = [for (object in program.objects) object.name];
+		var result:Array<String> = [
+			for (object in program.objects)
+				if (!isSyntheticRuntimeObject(object))
+				object.name
+		];
 		if (descriptors.hasPayload) {
 			result.push(",");
 			result.push(")");

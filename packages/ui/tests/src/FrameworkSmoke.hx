@@ -5071,11 +5071,6 @@ class FrameworkSmoke {
 	static function checkUiOverlay():Void {
 		var fonts = FontCollection.create();
 		defer fonts.dispose();
-		var rejected = false;
-		try UiOverlay.attach(null, null, null, FloatMethods.NaN, fonts) catch (error:BindingError) {
-			rejected = error.kind == BindingErrorKind.InvalidArgument && error.operation == "UiOverlay.attach";
-		}
-		if (!rejected) throw "UiOverlay did not reject an invalid logical width";
 		fonts.addDefaultFonts();
 
 		scoped var runtime = Runtime.start();
@@ -5111,6 +5106,12 @@ class FrameworkSmoke {
 			binding.dispose();
 			if (pasteWaits()) throw "A disconnected context still read the clipboard";
 		}
+
+		var rejected = false;
+		try UiOverlay.attach(window, surface, runtime.events, FloatMethods.NaN, fonts) catch (error:BindingError) {
+			rejected = error.kind == BindingErrorKind.InvalidArgument && error.operation == "UiOverlay.attach";
+		}
+		if (!rejected) throw "UiOverlay did not reject an invalid logical width";
 
 		var overlay = UiOverlay.attach(window, surface, runtime.events, 320, fonts);
 		defer overlay.dispose();

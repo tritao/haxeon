@@ -106,7 +106,8 @@ class WasmLinearDynamicArrays {
 		for (type in viewedElementTypes(program).concat(unboxedStorage(program)).concat(WasmNumberBoxes.WIDTHS))
 			result.push(staticTypeName(type));
 		for (object in program.objects)
-			result.push(object.name);
+			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+				result.push(object.name);
 		for (enumDecl in program.enums)
 			result.push(enumDecl.name);
 		return result;
@@ -123,7 +124,11 @@ class WasmLinearDynamicArrays {
 			return {address: 0, count: 0, end: start};
 		var plan = module.runtimeTypeIds,
 			denseCount = plan == null ? 0 : plan.classHashes.length,
-			objectNames:Map<String, Bool> = [for (object in program.objects) object.name => true],
+			objectNames:Map<String, Bool> = [
+				for (object in program.objects)
+					if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+					object.name => true
+			],
 			entries:Array<{id:Int, nameAddr:Int}> = [],
 			seen:Map<Int, Bool> = [];
 		function add(type:IrType, name:String):Void {
@@ -147,7 +152,8 @@ class WasmLinearDynamicArrays {
 		for (type in core.concat(WasmNumberBoxes.WIDTHS))
 			add(type, staticTypeName(type));
 		for (object in program.objects)
-			add(Obj(object.name), object.name);
+			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+				add(Obj(object.name), object.name);
 		for (enumDecl in program.enums)
 			add(Enum(enumDecl.name), enumDecl.name);
 		for (type in viewedElementTypes(program))

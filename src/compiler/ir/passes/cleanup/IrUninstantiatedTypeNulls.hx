@@ -31,18 +31,23 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	var createdTypes:Map<String, Bool> = [];
 	var parentOf:Map<String, String> = [];
+	var objectInterfaces:Map<String, Array<String>> = [];
+	var interfaceBases:Map<String, Array<String>> = [];
 	var foldableClasses:Map<String, Bool> = [];
+	var foldableInterfaces:Map<String, Bool> = [];
 	var allTypesCreated = false;
 
 	final scratch:IrPassScratch;
 	final reached:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final objects:Array<IrObject>;
+	final interfaces:Array<IrInterface>;
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
-			objects:Array<IrObject>) {
+			objects:Array<IrObject>, interfaces:Array<IrInterface>) {
 		this.scratch = scratch;
 		this.reached = reached;
 		this.objects = objects;
+		this.interfaces = interfaces;
 	}
 
 	override public function parallel():Bool
@@ -71,7 +76,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		}
 		function noteType(type:IrType):Void
 			switch type {
-				case Enum(name), EnumTag(name), Obj(name):
+				case Enum(name), EnumTag(name), Obj(name), Virtual(name):
 					mixName(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					noteType(inner);
@@ -114,24 +119,56 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		createdTypes = [];
 		parentOf = [];
+		objectInterfaces = [];
+		interfaceBases = [];
 		foldableClasses = [];
+		foldableInterfaces = [];
 		allTypesCreated = false;
+		for (iface in interfaces) {
+			foldableInterfaces.set(iface.name, true);
+			if (iface.bases.length > 0)
+				interfaceBases.set(iface.name, iface.bases);
+		}
 		for (obj in objects) {
 			if (obj.base != null)
 				parentOf.set(obj.name, obj.base);
+			if (obj.interfaces.length > 0)
+				objectInterfaces.set(obj.name, obj.interfaces);
 			if (!obj.isValue && obj.nativeLayout == null)
 				foldableClasses.set(obj.name, true);
 		}
+		function markInterfaceCreated(ifaceName:String):Void {
+			if (createdTypes.exists(ifaceName))
+				return;
+			createdTypes.set(ifaceName, true);
+			var bases = interfaceBases.get(ifaceName);
+			if (bases != null)
+				for (base in bases)
+					markInterfaceCreated(base);
+		}
 		function markCreated(name:String):Void {
+			if (foldableInterfaces.exists(name)) {
+				markInterfaceCreated(name);
+				return;
+			}
 			var cur:Null<String> = name;
 			while (cur != null && !createdTypes.exists(cur)) {
 				createdTypes.set(cur, true);
+				var ifaces = objectInterfaces.get(cur);
+				if (ifaces != null)
+					for (iface in ifaces)
+						markInterfaceCreated(iface);
 				cur = parentOf.get(cur);
 			}
 		}
+		// Value and native-layout objects can exist without NewObject; conservatively mark any interfaces they implement.
+		for (obj in objects)
+			if ((obj.isValue || obj.nativeLayout != null) && obj.interfaces.length > 0)
+				for (iface in obj.interfaces)
+					markInterfaceCreated(iface);
 		function markType(type:IrType):Void
 			switch type {
-				case Enum(name), EnumTag(name), Obj(name):
+				case Enum(name), EnumTag(name), Obj(name), Virtual(name):
 					markCreated(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					markType(inner);
@@ -235,6 +272,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		return switch type {
 			case Enum(name) | EnumTag(name) | Nullable(Enum(name)) | Nullable(EnumTag(name)): name;
 			case Obj(name): foldableClasses.exists(name) ? name : null;
+			case Virtual(name): foldableInterfaces.exists(name) ? name : null;
 			default: null;
 		};
 

@@ -214,7 +214,7 @@ class StyleBuilder {
 		mark(property, StyleSource.codeOf(source));
 	}
 
-	internal function setMask(value:Mask, source:Null<StyleSource>):Void {
+	internal function setMask(value:Null<Mask>, source:Null<StyleSource>):Void {
 		values.mask = value;
 		mark(StyleProperty.Mask, StyleSource.codeOf(source));
 	}

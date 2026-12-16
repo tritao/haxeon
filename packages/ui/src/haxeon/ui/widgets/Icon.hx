@@ -30,8 +30,8 @@ private class ColorKey {
 /** Font-independent vector icon rendered from an embedded typed path. */
 class Icon implements View {
 	// Icons rebuild with the same few colors, so the text of a color is kept in a small table compared by value.
-	static final colorKeys:Array<ColorKey> = [for (_ in 0...16) new ColorKey()];
-	static final namePrefixes:Map<Int, String> = new Map();
+	static var colorKeys:Null<Array<ColorKey>> = null;
+	static var namePrefixes:Null<Map<Int, String>> = null;
 
 	/** Identifies the icon among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
@@ -66,7 +66,12 @@ class Icon implements View {
 			* 31 + (color.green * 255.0).toInt() * 17 + (color.blue * 255.0).toInt() * 7
 			+ (color.alpha * 255.0).toInt())
 			& 15;
-		var entry = colorKeys[slot];
+		var keys = colorKeys;
+		if (keys == null) {
+			keys = [for (_ in 0...16) new ColorKey()];
+			colorKeys = keys;
+		}
+		var entry = keys[slot];
 		if (entry.red != color.red
 			|| entry.green != color.green || entry.blue != color.blue || entry.alpha != color.alpha) {
 			entry.red = color.red;
@@ -80,10 +85,15 @@ class Icon implements View {
 
 	static function namePrefix(name:IconName):String {
 		var id = Type.enumIndex(name);
-		var known = namePrefixes.get(id);
+		var prefixes = namePrefixes;
+		if (prefixes == null) {
+			prefixes = new Map();
+			namePrefixes = prefixes;
+		}
+		var known = prefixes.get(id);
 		if (known == null) {
 			known = "icon:" + id + ":";
-			namePrefixes.set(id, known);
+			prefixes.set(id, known);
 		}
 		return known;
 	}

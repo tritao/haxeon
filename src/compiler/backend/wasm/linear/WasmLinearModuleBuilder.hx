@@ -196,6 +196,8 @@ class WasmLinearModuleBuilder {
 		strings = [];
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
 		for (fn in program.functions) {
+			if (!reachable.exists(fn.symbol.symbolId()))
+				continue;
 			var body = fn.encodedBody();
 			for (row in body.rows())
 				if (body.opcode(row) == IrOpcode.ConstString) {

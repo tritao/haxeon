@@ -291,7 +291,8 @@ class IrPipeline {
 
 	static function uninstantiatedTypeNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrUninstantiatedTypeNulls(context.passScratch,
-			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, assembly.objects);
+			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, assembly.objects,
+			assembly.interfaces);
 
 	/** What the prune walks: the program as it stands, with `functions`. */
 	static function pruneInputOf(assembly:IrAssembly, context:IrPipelineContext,

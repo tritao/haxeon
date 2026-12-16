@@ -54,7 +54,7 @@ class CommandRegistry implements Observable {
 	}
 
 	/** Registers every command in `entries` under `scope` without replacing an existing ID. */
-	public function registerAll(entries:Array<Command>, scope:String = GlobalScope):Void {
+	public function registerAll(entries:Null<Array<Command>>, scope:String = GlobalScope):Void {
 		validateScope(scope);
 		if (entries == null || entries.length == 0)
 			return;
@@ -393,14 +393,12 @@ class CommandRegistry implements Observable {
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (history == null)
 			throw "History commands require an edit history";
-		registerAll([
-			new Command(undoId, "Undo", () -> {
-				history.undo();
-			}, new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
+		registerAll([new Command(undoId, "Undo", () -> {
+			history.undo();
+		}, new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
 			new Command(redoId, "Redo", () -> {
-				history.redo();
-			}, new Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)
-		]);
+			history.redo();
+		}, new Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)]);
 	}
 
 	/** Adds undo/redo commands that follow the document in the invocation context. */
@@ -408,22 +406,20 @@ class CommandRegistry implements Observable {
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (document == null)
 			throw "Document history commands require a document";
-		registerAll([
-			Command.contextual(undoId, "Undo", context -> {
-				if (context.document != document)
-					return CommandResult.rejected("The active document changed");
-				return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
-			}, new Shortcut(UiKey.Z, UiModifier.Control), context -> {
-				return context.document == document && document.canUndo;
-			}),
+		registerAll([Command.contextual(undoId, "Undo", context -> {
+			if (context.document != document)
+				return CommandResult.rejected("The active document changed");
+			return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
+		}, new Shortcut(UiKey.Z, UiModifier.Control), context -> {
+			return context.document == document && document.canUndo;
+		}),
 			Command.contextual(redoId, "Redo", context -> {
-				if (context.document != document)
-					return CommandResult.rejected("The active document changed");
-				return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
-			}, new Shortcut(UiKey.Y, UiModifier.Control), context -> {
-				return context.document == document && document.canRedo;
-			})
-		]);
+			if (context.document != document)
+				return CommandResult.rejected("The active document changed");
+			return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
+		}, new Shortcut(UiKey.Y, UiModifier.Control), context -> {
+			return context.document == document && document.canRedo;
+		})]);
 	}
 
 	function validateScope(scope:String):Void {
