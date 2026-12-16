@@ -1272,10 +1272,13 @@ class IrPipeline {
 	 * and `IrVerifyStage` only process live functions.
 	 */
 	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram {
+		var memos = context.stageMemos;
+		var cache = memos == null || memos.checks ? null
+			: new compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldCache(memos.nullFoldCache);
 		compiler.ir.passes.cleanup.IrWholeProgramNullFold.prunePreservingMethodDeclarations(program,
-			context.exportedFunctions);
+			context.exportedFunctions, cache);
 		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
-			context.passScratch, context.stageMemos == null);
+			context.passScratch, context.stageMemos == null, cache);
 		return program;
 	}
 

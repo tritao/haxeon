@@ -1,6 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -10,6 +11,60 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.analysis.IrReachability.IrBodyEdges;
+import compiler.query.WrittenQueryKind;
+
+/** Body-local facts only. Row numbers are valid for this exact frozen body. */
+@:nullSafety(Strict)
+class IrNullFoldFacts {
+	public final body:IrBody;
+	var walk:Null<IrBodyEdges>;
+	public final methods:Array<SymbolId> = [];
+	public final globals:Array<SymbolId> = [];
+	public final fields:Array<SymbolId> = [];
+	public final reads:Array<Int> = [];
+	public var opaque = false;
+
+	public function new(body:IrBody) {
+		this.body = body;
+	}
+
+	/** One-shot builds walk directly and never need to materialize edges. */
+	public function edges():IrBodyEdges {
+		var result = walk;
+		if (result == null)
+			walk = result = IrBodyEdges.forWalk(body);
+		return result;
+	}
+}
+
+/** Publish a new snapshot per build so removals release bodies and rollback restores the old snapshot. */
+@:nullSafety(Strict)
+class IrNullFoldCache {
+	final previous:Null<SymbolMap<IrNullFoldFacts>>;
+	final current = new SymbolMap<IrNullFoldFacts>();
+
+	public function new(store:WrittenQueryKind<SymbolMap<IrNullFoldFacts>>) {
+		previous = store.value(0);
+		store.write(0, current);
+	}
+
+	public function facts(fn:IrFunction):IrNullFoldFacts {
+		var key = fn.symbol.symbolId(), body = fn.encodedBody();
+		var found = current.get(key);
+		if (found != null && found.body == body)
+			return found;
+		var old = previous == null ? null : previous.get(key);
+		var result = old != null && old.body == body ? old : IrWholeProgramNullFold.collect(body);
+		// Record only the initial input. Subsequent fixed-point rounds may replace it.
+		if (found == null && body.frozen)
+			current.set(key, result);
+		return result;
+	}
+
+	public function edges(fn:IrFunction):IrBodyEdges
+		return facts(fn).edges();
+}
 
 /**
  * Whole-program post-inliner null folding for closed builds (`pruneFromEntry && !livePatching`).
@@ -27,7 +82,7 @@ class IrWholeProgramNullFold {
 	static inline final MAX_ITERATIONS = 3;
 
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
-			freezeEdited:Bool):Bool {
+			freezeEdited:Bool, ?cache:IrNullFoldCache):Bool {
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
@@ -44,42 +99,21 @@ class IrWholeProgramNullFold {
 		var stats = statsEnv != null && statsEnv.length > 0 && statsEnv != "0";
 
 		for (iter in 0...MAX_ITERATIONS) {
+			var inputs:Array<IrNullFoldFacts> = [];
 			var writtenGlobals = new SymbolMap<Bool>();
 			var writtenFields = new SymbolMap<Bool>();
 			var hasOpaqueFieldWrite = false;
 
 			// 1. Collect all non-null writes across reachable functions.
 			for (fn in program.functions) {
-				var body = fn.encodedBody();
-				if (!body.mayContain(IrOpcode.GlobalSet) && !body.mayContain(IrOpcode.FieldSet)
-					&& !body.mayContain(IrOpcode.StructureSet) && !body.mayContain(IrOpcode.Call))
-					continue;
-				var constNulls = collectConstNullValues(body);
-				for (b in 0...body.blockCount()) {
-					var row = body.firstRow(b);
-					while (row >= 0) {
-						switch body.opcode(row) {
-							case IrOpcode.GlobalSet:
-								var val:Int = body.operand(row, 0);
-								if (val < 0 || val >= constNulls.length || !constNulls[val])
-									writtenGlobals.set(body.symbol(row).symbolId(), true);
-							case IrOpcode.FieldSet:
-								var val:Int = body.operand(row, 1);
-								if (val < 0 || val >= constNulls.length || !constNulls[val])
-									writtenFields.set(body.symbol(row).symbolId(), true);
-							case IrOpcode.StructureSet:
-								writtenFields.set(body.symbol(row).symbolId(), true);
-							case IrOpcode.Call:
-								switch body.symbol(row).name {
-									case "__reflect_copy":
-										hasOpaqueFieldWrite = true;
-									default:
-								}
-							default:
-						}
-						row = body.nextRow(row);
-					}
-				}
+				var facts = cache == null ? collect(fn.encodedBody()) : cache.facts(fn);
+				inputs.push(facts);
+				for (id in facts.globals)
+					writtenGlobals.set(id, true);
+				for (id in facts.fields)
+					writtenFields.set(id, true);
+				if (facts.opaque)
+					hasOpaqueFieldWrite = true;
 			}
 
 			// 2. Fold provably-null GlobalGet / FieldGet reads and simplify affected functions.
@@ -93,7 +127,7 @@ class IrWholeProgramNullFold {
 				if (!checkGlobals && !checkFields)
 					continue;
 
-				if (!hasFoldableRead(body, checkGlobals, checkFields, knownGlobals, writtenGlobals, writtenFields,
+				if (!hasFoldableRead(inputs[i], checkGlobals, checkFields, knownGlobals, writtenGlobals, writtenFields,
 					excludedObjects))
 					continue;
 
@@ -122,7 +156,7 @@ class IrWholeProgramNullFold {
 			changedAny = true;
 			program.index = null;
 			var before = program.functions.length;
-			prunePreservingMethodDeclarations(program, exportedFunctions);
+			prunePreservingMethodDeclarations(program, exportedFunctions, cache);
 			if (stats)
 				Sys.println('null-fold iter=$iter: folded=$foldedReads in $foldedFunctions funcs, pruned=${before - program.functions.length} (remaining=${program.functions.length})');
 		}
@@ -134,14 +168,20 @@ class IrWholeProgramNullFold {
 	 * `MethodCall`s on uninstantiated base classes (matching `IrEntryPrune`'s verifier invariant).
 	 */
 	public static function prunePreservingMethodDeclarations(program:IrProgram,
-			exportedFunctions:Null<Array<String>>):Void {
-		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false);
+			exportedFunctions:Null<Array<String>>, ?cache:IrNullFoldCache):Void {
+		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
+			cache == null ? null : cache.edges);
 		var reachable = walk.reachable;
 		var calledMethodNames = new SymbolMap<Bool>();
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
 			var body = fn.encodedBody();
+			if (cache != null) {
+				for (id in cache.facts(fn).methods)
+					calledMethodNames.set(id, true);
+				continue;
+			}
 			if (!body.mayContain(IrOpcode.MethodCall))
 				continue;
 			for (b in 0...body.blockCount()) {
@@ -183,6 +223,39 @@ class IrWholeProgramNullFold {
 			builder.argument(argument.name, argument.type);
 		builder.unreachable();
 		return builder.finish(fn.name, fn.result, fn.kind);
+	}
+
+	public static function collect(body:IrBody):IrNullFoldFacts {
+		var facts = new IrNullFoldFacts(body);
+		var constNulls = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
+			? collectConstNullValues(body) : [];
+		for (b in 0...body.blockCount()) {
+			var row = body.firstRow(b);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.GlobalGet | IrOpcode.FieldGet:
+						facts.reads.push(row);
+					case IrOpcode.MethodCall:
+						facts.methods.push(body.symbol(row).symbolId());
+					case IrOpcode.GlobalSet:
+						var val:Int = body.operand(row, 0);
+						if (val < 0 || val >= constNulls.length || !constNulls[val])
+							facts.globals.push(body.symbol(row).symbolId());
+					case IrOpcode.FieldSet:
+						var val:Int = body.operand(row, 1);
+						if (val < 0 || val >= constNulls.length || !constNulls[val])
+							facts.fields.push(body.symbol(row).symbolId());
+					case IrOpcode.StructureSet:
+						facts.fields.push(body.symbol(row).symbolId());
+					case IrOpcode.Call:
+						if (body.symbol(row).name == "__reflect_copy")
+							facts.opaque = true;
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return facts;
 	}
 
 	static function collectConstNullValues(body:IrBody):Array<Bool> {
@@ -252,20 +325,18 @@ class IrWholeProgramNullFold {
 		return out.exists() && isNullableReferenceType(body.valueType(out), excludedObjects);
 	}
 
-	static function hasFoldableRead(body:IrBody, checkGlobals:Bool, checkFields:Bool, knownGlobals:SymbolMap<Bool>,
+	static function hasFoldableRead(facts:IrNullFoldFacts, checkGlobals:Bool, checkFields:Bool,
+			knownGlobals:SymbolMap<Bool>,
 			writtenGlobals:SymbolMap<Bool>, writtenFields:SymbolMap<Bool>, excludedObjects:Map<String, Bool>):Bool {
-		for (b in 0...body.blockCount()) {
-			var row = body.firstRow(b);
-			while (row >= 0) {
-				var op = body.opcode(row);
-				if (checkGlobals && op == IrOpcode.GlobalGet
-					&& isFoldableGlobalGet(body, row, knownGlobals, writtenGlobals, excludedObjects))
-					return true;
-				if (checkFields && op == IrOpcode.FieldGet
-					&& isFoldableFieldGet(body, row, writtenFields, excludedObjects))
-					return true;
-				row = body.nextRow(row);
-			}
+		var body = facts.body;
+		for (row in facts.reads) {
+			var op = body.opcode(row);
+			if (checkGlobals && op == IrOpcode.GlobalGet
+				&& isFoldableGlobalGet(body, row, knownGlobals, writtenGlobals, excludedObjects))
+				return true;
+			if (checkFields && op == IrOpcode.FieldGet
+				&& isFoldableFieldGet(body, row, writtenFields, excludedObjects))
+				return true;
 		}
 		return false;
 	}

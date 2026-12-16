@@ -126,6 +126,7 @@ class TestCatalog {
 		"StrengthReductionMain",
 		"DeadPureValuesMain",
 		"UninstantiatedTypeNullsMain",
+		"WholeProgramNullFoldMain",
 		"ReceiverCheckElisionMain",
 		"NonNullFactsMain",
 		"NonNullArgumentsMain",

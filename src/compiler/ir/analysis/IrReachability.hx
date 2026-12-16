@@ -15,7 +15,6 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.semantic.SemanticSignature;
 
 /**
@@ -276,7 +275,8 @@ class IrReachability {
 		return IrProgramIndex.of(program).findMethod(objectName, "__string");
 
 	/** The names of the functions and natives called by the reachable functions (and the element reader dynamic iterators use). */
-	public static function natives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+	public static function natives(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId()))
@@ -327,8 +327,7 @@ class IrBodyEdges {
 
 	/** What `fn` gives the walk and the trim. */
 	public static function of(fn:IrFunction):IrBodyEdges {
-		var summary = new IrBodyEdges();
-		summary.readEdges(fn.encodedBody());
+		var summary = forWalk(fn.encodedBody());
 		summary.readTrim(fn);
 		return summary;
 	}
@@ -337,6 +336,12 @@ class IrBodyEdges {
 	public static function trimmed(fn:IrFunction):IrBodyEdges {
 		var summary = new IrBodyEdges();
 		summary.readTrim(fn);
+		return summary;
+	}
+
+	public static function forWalk(body:IrBody):IrBodyEdges {
+		var summary = new IrBodyEdges();
+		summary.readEdges(body);
 		return summary;
 	}
 
@@ -549,14 +554,15 @@ class IrReachabilityWalk {
 	final signature:Null<IrFunction->Void>;
 
 	public function new(program:IrProgram, keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges,
-			?signature:IrFunction->Void) {index = IrProgramIndex.of(program);
-	this.keepLiveClasses = keepLiveClasses;
-	this.edges = edges;
-	this.signature = signature;
-	for (fn in program.functions)
-		unreached.set(fn.symbol.id, fn);
-	nativeResults = IrConstructed.nativeResults(program);
-	arrayGetAny = IrSymbol.of("__array_get_any");
+			?signature:IrFunction->Void) {
+		index = IrProgramIndex.of(program);
+		this.keepLiveClasses = keepLiveClasses;
+		this.edges = edges;
+		this.signature = signature;
+		for (fn in program.functions)
+			unreached.set(fn.symbol.id, fn);
+		nativeResults = IrConstructed.nativeResults(program);
+		arrayGetAny = IrSymbol.of("__array_get_any");
 	}
 
 	/** Whether a function reached so far calls `name`, or references it as a static closure. */
