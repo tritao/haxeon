@@ -294,10 +294,12 @@ class IrPipeline {
 	static function constantBranches(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrConstantBranches(context.passScratch);
 
-	static function uninstantiatedTypeNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+	static function uninstantiatedTypeNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
+		var memos = context.stageMemos;
 		return new IrUninstantiatedTypeNulls(context.passScratch,
 			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, assembly.objects,
-			assembly.interfaces);
+			assembly.interfaces, memos == null || memos.checks ? null : memos.typeCreationCache);
+	}
 
 	/** What the prune walks: the program as it stands, with `functions`. */
 	static function pruneInputOf(assembly:IrAssembly, context:IrPipelineContext,

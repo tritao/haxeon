@@ -8,7 +8,21 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
+import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
+import compiler.query.WrittenQueryKind;
+
+/** Direct contributions only. Reachability and the class/interface closure belong to the current run. */
+@:nullSafety(Strict)
+class IrTypeCreationCache {
+	public var run:Int;
+	public final byPosition:Array<Null<Array<String>>>;
+
+	public function new(run:Int, count:Int) {
+		this.run = run;
+		byPosition = [for (_ in 0...count) null];
+	}
+}
 
 /**
  * Folds `x == null` / `x != null` branches for enums and reference classes that no reachable function in the program
@@ -27,7 +41,13 @@ import compiler.ir.reuse.IrFactReader;
  */
 @:nullSafety(Strict)
 class IrUninstantiatedTypeNulls extends IrFunctionPass {
+	static final NO_CREATIONS:Array<String> = [];
+
 	static inline final TYPE_CREATED = 0;
+	static inline final CLASS_CREATED = 1;
+	static inline final INTERFACE_CREATED = 2;
+
+	final cache:Null<WrittenQueryKind<IrTypeCreationCache>>;
 
 	var createdTypes:Map<String, Bool> = [];
 	var parentOf:Map<String, String> = [];
@@ -43,7 +63,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	final interfaces:Array<IrInterface>;
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
-			objects:Array<IrObject>, interfaces:Array<IrInterface>) {
+			objects:Array<IrObject>, interfaces:Array<IrInterface>, ?cache:WrittenQueryKind<IrTypeCreationCache>) {
+		this.cache = cache;
 		this.scratch = scratch;
 		this.reached = reached;
 		this.objects = objects;
@@ -117,6 +138,33 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		prepareTypes(functions, summaries, names, null);
+	}
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:IrStageRun):Void {
+		var store = cache;
+		if (store == null) {
+			prepare(functions, summaries, names);
+			return;
+		}
+		// A delta run preserves the ordered function names, so calls still resolve to the same
+		// internal/external boundary. Any other input (including restart) needs a fresh table.
+		var state = store.value(0), changed = run.changed;
+		if (state == null || changed == null || state.run != run.since) {
+			state = new IrTypeCreationCache(run.number, functions.length);
+			store.write(0, state);
+		} else {
+			store.changeInPlace(0);
+			for (index in changed)
+				state.byPosition[index] = null;
+			state.run = run.number;
+		}
+		prepareTypes(functions, summaries, names, state);
+	}
+
+	function prepareTypes(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			state:Null<IrTypeCreationCache>):Void {
 		createdTypes = [];
 		parentOf = [];
 		objectInterfaces = [];
@@ -166,10 +214,22 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 			if ((obj.isValue || obj.nativeLayout != null) && obj.interfaces.length > 0)
 				for (iface in obj.interfaces)
 					markInterfaceCreated(iface);
+		var recording:Null<Array<String>> = null;
+		function contribute(name:String):Void {
+			if (state != null) {
+				// NewObject often names the same class as its output. Keep collection linear.
+				var list = recording;
+				if (list == null)
+					recording = [name];
+				else if (list[list.length - 1] != name)
+					list.push(name);
+			}
+			markCreated(name);
+		}
 		function markType(type:IrType):Void
 			switch type {
 				case Enum(name), EnumTag(name), Obj(name), Virtual(name):
-					markCreated(name);
+					contribute(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					markType(inner);
 				case Function(args, res):
@@ -184,6 +244,15 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 			var fn = functions[index];
 			if (reached != null && !reached.exists(fn.symbol.symbolId()))
 				continue;
+			if (state != null) {
+				var known = state.byPosition[index];
+				if (known != null) {
+					for (name in known)
+						markCreated(name);
+					continue;
+				}
+				recording = null;
+			}
 			if (fn.retention != Reachable)
 				for (arg in fn.arguments)
 					markType(arg.type);
@@ -191,9 +260,9 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 			for (row in body.rows())
 				switch body.opcode(row) {
 					case IrOpcode.MakeEnum:
-						markCreated(body.symbol(row).name);
+						contribute(body.symbol(row).name);
 					case IrOpcode.NewObject:
-						markCreated(body.symbol(row).name);
+						contribute(body.symbol(row).name);
 						var out = body.output(row);
 						if (out.exists())
 							markType(body.valueType(out));
@@ -206,6 +275,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 						var callee = body.symbol(row).name;
 						if (isReflectionCreate(callee)) {
 							allTypesCreated = true;
+							// Leave this slot unknown. A partial list would miss reflection next run.
 							return;
 						}
 						// Any call to an external/native function (absent from the program's defined functions)
@@ -217,11 +287,18 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 						}
 					default:
 				}
+			if (state != null)
+				state.byPosition[index] = recording ?? NO_CREATIONS;
 		}
 	}
 
-	override public function fact(kind:Int, key:String):Int
+	override public function fact(kind:Int, key:String):Int {
+		// A declaration can become ineligible for folding without its callers changing.
+		if (kind == CLASS_CREATED && !foldableClasses.exists(key)
+			|| kind == INTERFACE_CREATED && !foldableInterfaces.exists(key))
+			return 1;
 		return allTypesCreated || createdTypes.exists(key) ? 1 : 0;
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody(), found = false;
@@ -268,20 +345,17 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		return value == -1 ? -1 : body.successor(terminator, value == 1 ? 0 : 1);
 	}
 
-	function uninstantiatedTypeName(type:IrType):Null<String>
-		return switch type {
-			case Enum(name) | EnumTag(name) | Nullable(Enum(name)) | Nullable(EnumTag(name)): name;
-			case Obj(name): foldableClasses.exists(name) ? name : null;
-			case Virtual(name): foldableInterfaces.exists(name) ? name : null;
-			default: null;
-		};
-
 	function isGuaranteedNull(body:IrBody, value:IrValueId, reader:IrFactReader):Bool {
 		var row = body.definingRow(value);
 		if (row >= 0 && body.opcode(row) == IrOpcode.ConstNull)
 			return true;
-		var typeName = uninstantiatedTypeName(body.valueType(value));
-		return typeName != null && reader.read(TYPE_CREATED, typeName) == 0;
+		return switch body.valueType(value) {
+			case Enum(name) | EnumTag(name) | Nullable(Enum(name)) | Nullable(EnumTag(name)): reader.read(TYPE_CREATED,
+				name) == 0;
+			case Obj(name): reader.read(CLASS_CREATED, name) == 0;
+			case Virtual(name): reader.read(INTERFACE_CREATED, name) == 0;
+			default: false;
+		};
 	}
 
 	/**

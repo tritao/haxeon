@@ -5,8 +5,11 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls;
+import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
 import compiler.ir.pipeline.IrFunctionIndex;
+import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
+import compiler.query.WrittenQueryKind;
 
 class UninstantiatedTypeNullsMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -33,6 +36,74 @@ class UninstantiatedTypeNullsMain {
 			if (body.opcode(row) == IrOpcode.Call && body.symbol(row).name == target)
 				return true;
 		return false;
+	}
+
+	/** Compare the session's direct contributions with a fresh scan after each change. */
+	static function warmEdits(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
+			dead:IrFunction):Void {
+		var db = new compiler.query.QueryDatabase();
+		var cache = new WrittenQueryKind<IrTypeCreationCache>("test type creation", true);
+		db.register(cache);
+		var reached = new SymbolMap<Bool>();
+		reached.set(creator.symbol.symbolId(), true);
+		var functions = [creator, dead];
+		var run = 0;
+		function check(changed:Null<Array<Int>>, expected:Bool):Void {
+			db.newRevision(false);
+			var warm = new IrUninstantiatedTypeNulls(new IrPassScratch(), reached, objects, interfaces, cache);
+			var cold = new IrUninstantiatedTypeNulls(new IrPassScratch(), reached, objects, interfaces);
+			var index = new IrFunctionIndex("uninstantiated-type-nulls", functions);
+			var summaries = [for (fn in functions) warm.summarize(fn)];
+			var previous = run++;
+			warm.prepareRun(functions, summaries, index, new IrStageRun(run, previous, changed));
+			cold.prepare(functions, summaries, index);
+			for (name in ["UsedIcon", "UnusedIcon", "ActiveOverlay", "BaseOverlay", "BaseDelegate", "UnusedTooltip"])
+				expect(warm.fact(0, name) == cold.fact(0, name), "creation differs for " + name);
+			expect((warm.fact(0, "UnusedIcon") == 1) == expected, "last creator or external call changed");
+		}
+		check(null, false);
+		var state = cache.value(0);
+		if (state == null) throw "missing creation cache";
+		var first = state.byPosition[0];
+		var commit = db.commit();
+		reached.set(dead.symbol.symbolId(), true);
+		check([], true);
+		expect(cache.value(0) == state && first != null && state.byPosition[0] == first, "unchanged creator reused");
+		reached.remove(dead.symbol.symbolId());
+		// Direct creation facts stay valid while the class and interface inheritance edges change.
+		var derived = objects[2], sub = interfaces[2];
+		objects[2] = {name: "ActiveOverlay", isValue: false, base: null, interfaces: [], fields: [], methods: []};
+		interfaces[2] = {name: "SubDelegate", bases: [], methods: []};
+		check([], false);
+		objects[2] = derived;
+		interfaces[2] = sub;
+		check([], false);
+		db.rollBack(commit);
+		expect(cache.value(0) == null, "rollback drops mutated contributions");
+		reached.set(dead.symbol.symbolId(), true);
+		check([], true);
+		var b = new IrBuilder();
+		b.returnVoid();
+		functions[1] = b.finish(dead.name, Void, Ordinary);
+		check([1], false);
+		b = new IrBuilder();
+		b.call("__reflect_create", [], Dyn);
+		b.returnVoid();
+		functions[1] = b.finish(dead.name, Void, Ordinary);
+		check([1], true);
+		check([], true);
+		b = new IrBuilder();
+		b.call("provider", [], Enum("UnusedIcon"));
+		b.returnVoid();
+		functions[1] = b.finish(dead.name, Void, Ordinary);
+		check([1], true);
+		b = new IrBuilder();
+		b.returnVoid();
+		functions.push(b.finish("provider", Void, Ordinary));
+		check(null, false);
+		functions.pop();
+		check(null, true);
+		db.commit();
 	}
 
 	static function main():Void {
@@ -131,6 +202,7 @@ class UninstantiatedTypeNullsMain {
 		expect(hasCall(outBaseClass, "liveBase"), "base class with instantiated subclass must not fold");
 		expect(!hasCall(outUnusedIface, "deadIface"), "uninstantiated interface null check should fold");
 		expect(hasCall(outBaseIface, "liveBaseIface"), "super-interface of instantiated implementor must not fold");
+		warmEdits(objects, interfaces, creator, deadCreator);
 		Sys.println("PASS: uninstantiated type nulls fold enums, classes, and interfaces soundly");
 	}
 }

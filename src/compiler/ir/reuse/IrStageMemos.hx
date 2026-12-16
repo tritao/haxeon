@@ -3,6 +3,7 @@ package compiler.ir.reuse;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
+import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
 import compiler.query.WrittenQueryKind;
@@ -437,6 +438,9 @@ class IrStageMemos {
 	public final valueDynamicDispatchCache =
 		new WrittenQueryKind<IrValueDynamicDispatchCache>("ir-warm value-dynamic-dispatch", true);
 
+	/** Direct type creation facts for the last pre-prune null-folding run. */
+	public final typeCreationCache = new WrittenQueryKind<IrTypeCreationCache>("ir-warm type-creation", true);
+
 	/** Cached prepared state of `IrOverrideBridges`. */
 	public final overrideBridgesCache = new WrittenQueryKind<IrOverrideBridgesCache>("ir-warm override-bridges", true);
 
@@ -588,7 +592,8 @@ class IrStageMemos {
 		warmRegistered = true;
 		var kinds:Array<compiler.query.QueryKind.QueryKindBase> = [
 			stageRuns, livenessPublished, inlineEnumSetup, enumRuntimeSpecCaches,
-			valueDynamicDispatchCache, overrideBridgesCache, staticNullChecksCache, runtimeSurfaceCache,
+			valueDynamicDispatchCache, typeCreationCache, overrideBridgesCache, staticNullChecksCache,
+			runtimeSurfaceCache,
 			valueArrayRewriteCache, valueConstructorJoinsCache, optionalScalarFlowCache,
 			nullableScalarFlowFinishCache, enumTagEscapesCaches, enumTagLoweringCache, interfaceDispatchCache,
 			genericOwnerErasureCache, entryPruneCache, typedDispatchCaches, enumDynamicDispatchInputCache,
@@ -623,6 +628,7 @@ class IrStageMemos {
 		inlineEnumSetup.clear();
 		enumRuntimeSpecCaches.clear();
 		valueDynamicDispatchCache.clear();
+		typeCreationCache.clear();
 		overrideBridgesCache.clear();
 		staticNullChecksCache.clear();
 		runtimeSurfaceCache.clear();
