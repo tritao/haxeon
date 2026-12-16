@@ -198,6 +198,21 @@ abstract ParserTokens(TokenTable) to TokenTable {
 		return new ParserTokens(TokenTable.ofTokens(tokens));
 }
 
+/** Scratch columns for successive, non-overlapping parses. A finished body owns its columns and source locations. */
+@:allow(compiler.syntax.Parser)
+@:nullSafety(Strict)
+class ParserScratch {
+	final bodies = new AstBodyBuilder();
+	final standalone = new AstBodyBuilder();
+
+	public function new() {}
+
+	function reset():Void {
+		bodies.reset();
+		standalone.reset();
+	}
+}
+
 /** Recursive-descent parser for the supported Haxe-compatible source subset. */
 @:nullSafety(Strict)
 class Parser {
@@ -205,8 +220,8 @@ class Parser {
 
 	final tokens:TokenTable;
 	final embedded:Null<compiler.core.EmbeddedText>;
-	final bodyBuilder = new AstBodyBuilder();
-	final standaloneBuilder = new AstBodyBuilder();
+	final bodyBuilder:AstBodyBuilder;
+	final standaloneBuilder:AstBodyBuilder;
 	var activeBuilder:AstBodyBuilder;
 	final stmtStack:Array<AstStmtId> = [];
 	final exprStack:Array<AstExprId> = [];
@@ -267,7 +282,13 @@ class Parser {
 
 	var recoveryDiagnostics:Array<compiler.core.Diagnostic> = [];
 
-	public function new(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText, ?inactive:Array<Int>) {
+	public function new(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText, ?inactive:Array<Int>,
+			?scratch:ParserScratch) {
+		var buffers = scratch ?? new ParserScratch();
+		if (scratch != null)
+			buffers.reset();
+		bodyBuilder = buffers.bodies;
+		standaloneBuilder = buffers.standalone;
 		this.tokens = tokens;
 		this.embedded = embedded;
 		this.inactive = inactive ?? [];

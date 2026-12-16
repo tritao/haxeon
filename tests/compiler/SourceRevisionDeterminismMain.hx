@@ -1,5 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.core.Diagnostic.CompileError;
 
 class SourceRevisionDeterminismMain {
 	static function create(source:String):Compiler {
@@ -10,7 +12,42 @@ class SourceRevisionDeterminismMain {
 		return c;
 	}
 
+	static function checkParseWorkers():Void {
+		var sources = [for (i in 0...12)
+			'function read(n:Int = $i):Int { var f = () -> "file$i"; return f().length + n; }'];
+		var entry = "function main():Int return " + [for (i in 0...sources.length) 'Part$i.read()'].join(" + ") + ";";
+		function make(threads:Int):Compiler {
+			var c = create(entry);
+			c.options = new CompileOptions({parseThreads: threads, checkReuse: true});
+			for (i in 0...sources.length)
+				c.update('Part$i.hx', sources[i]);
+			return c;
+		}
+		var expected = make(1).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		for (threads in [1, 3]) {
+			var warm = make(threads);
+			warm.compile("Main");
+			warm.update("Part0.hx", 'function read():Int { var f = () -> "discard"; return (');
+			for (i in 1...sources.length)
+				warm.update('Part$i.hx', sources[i] + "\n");
+			var failed = false;
+			try {
+				warm.compile("Main");
+			} catch (_:CompileError) {
+				failed = true;
+			}
+			if (!failed)
+				throw "Incomplete body parsed successfully";
+			for (i in 0...sources.length)
+				warm.update('Part$i.hx', sources[i]);
+			var recovered = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (expected.compare(recovered) != 0)
+				throw 'Parse recovery with $threads workers changed the compiled program';
+		}
+	}
+
 	static function main():Void {
+		checkParseWorkers();
 		var cases = [
 			"function main():Int { return 42; }",
 			"class Main { static var cached:Int=42; static function main():Int return cached; }",

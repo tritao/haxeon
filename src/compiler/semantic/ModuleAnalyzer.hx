@@ -16,6 +16,7 @@ import compiler.syntax.Ast.AstVisibility;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import compiler.syntax.Parser.ParserScratch;
 import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
 
@@ -26,6 +27,12 @@ class ModuleAnalyzer {
 	final types:TypeRegistry;
 	final natives:NativeRegistry;
 	final buildSemanticModels:Bool;
+
+	/** The serial graph walk borrows these buffers for one module at a time. Prefetch workers own their own. */
+	var parseScratch:Null<ParserScratch> = null;
+
+	public function releaseParseScratch():Void
+		parseScratch = null;
 
 	/** Parse a module that does not parse as the parser repairs it (`AnalysisRequest.repairsSyntax`). */
 	public var repairsSyntax = false;
@@ -664,10 +671,10 @@ class ModuleAnalyzer {
 		// Schedule longest sources first (LPT) so large files start early instead of forming straggler tails.
 		var order = [for (index in 0...pending.length) index];
 		order.sort((left, right) -> pending[right].source.text.length - pending[left].source.text.length);
-		compiler.core.Parallel.forEachWith(pending.length, threads, () -> 0, (slot, _) -> {
+		compiler.core.Parallel.forEachWith(pending.length, threads, () -> new ParserScratch(), (slot, scratch) -> {
 			var index = order[slot];
 			try
-				parsed[index] = parseText(pending[index], true)
+				parsed[index] = parseText(pending[index], true, null, scratch)
 			catch (_:haxe.Exception) {}
 		}, 1);
 		for (index in 0...pending.length) {
@@ -698,12 +705,16 @@ class ModuleAnalyzer {
 	 * The parse of `state`'s current source, including any declared embedded inputs; with `repairs`, as the parser repairs it
 	 * (`repairedParse`).
 	 */
-	function parseText(state:ModuleState, preScan = false, ?repairs:Array<compiler.core.Diagnostic>):LookupParse {
+	function parseText(state:ModuleState, preScan = false, ?repairs:Array<compiler.core.Diagnostic>,
+			?worker:ParserScratch):LookupParse {
+		var scratch = worker ?? parseScratch ?? new ParserScratch();
+		if (worker == null)
+			parseScratch = null;
 		var keepTokens = buildSemanticModels || keepsTokens && !state.packageCode,
 			conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(!keepTokens),
 			embedded = new compiler.core.EmbeddedText(),
-			parser = new Parser(tokens, embedded, conditional.inactive);
+			parser = new Parser(tokens, embedded, conditional.inactive, scratch);
 		parser.escapingByDefault = options != null
 			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
 		var program = try {
@@ -715,6 +726,8 @@ class ModuleAnalyzer {
 			} else state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
 			if (!keepTokens)
 				Lexer.releaseBorrowed();
+			if (worker == null)
+				parseScratch = scratch;
 			parsed;
 		} catch (error:haxe.Exception) {
 			if (!keepTokens)

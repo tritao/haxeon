@@ -666,6 +666,7 @@ class FrontendCompilation {
 		startPass(build);
 		checkCancelled(token);
 		FrontendGraphPhase.resolveGraph(build);
+		context.moduleAnalyzer.releaseParseScratch();
 		compiler.syntax.Lexer.releaseScratch();
 		if (PeakProbe.on())
 			PeakProbe.mark("graph-done",
