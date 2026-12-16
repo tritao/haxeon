@@ -25,22 +25,6 @@ class ControlFlow {
 		return isTrueLiteral(condition) && !canBreakCurrentLoop(body);
 
 	/**
-	 * Whether the statements certainly return or throw. Code after such statements is reported as unreachable, so this
-	 * recognises only the forms that rule has always been written against; an infinite loop is not one of them.
-	 */
-	public static function alwaysReturns(statements:Array<TypedStatement>,
-			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
-		return alwaysTerminates(statements, exhaustive, false, false);
-
-	/**
-	 * Whether the statements certainly return or throw without counting a `try` whose every branch does: code after only such
-	 * a `try` is accepted with a warning, as Haxe accepts it (`BodyTyper.typeColumnarBlock`).
-	 */
-	public static function alwaysReturnsOutsideTry(statements:Array<TypedStatement>,
-			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
-		return alwaysTerminates(statements, exhaustive, false, false, false);
-
-	/**
 	 * Whether a body returns on every path, for the missing-return check. As in Haxe, a switch ending in the wildcard
 	 * arm `case _:` has a default and a bare block runs its body, which `alwaysReturns` does not count: dead code after
 	 * one of them has always been accepted.

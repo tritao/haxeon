@@ -38,14 +38,10 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeArgumentId(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
-	function typeArgument(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeWrittenId(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeWritten(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
-	function typeVariable(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
-			scope:Scope):TypedExpression;
 	function typeColumnarExpression(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
@@ -74,13 +70,10 @@ interface BodyTyping {
 	function rejectUnscopable(name:String, type:CompilerType, span:compiler.core.Source.SourceSpan):Void;
 
 	/** Records one argument against its corresponding parameter. */
-	function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void;
 	function recordBorrowedArgumentId(argumentId:compiler.types.TypedBody.TypedExprId, type:CompilerType,
 			flag:Int):Void;
 
 	/** Records the arguments a call passes to parameters that do not keep them (`TypingContext.borrowedArguments`). */
-	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
-			flags:Array<Int>):Void;
 	function recordBorrowedArgumentsId(argumentIds:Array<compiler.types.TypedBody.TypedExprId>,
 			types:Array<CompilerType>, flags:Array<Int>):Void;
 

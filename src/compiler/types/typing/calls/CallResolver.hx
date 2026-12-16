@@ -21,8 +21,6 @@ import compiler.types.IterationProtocol;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.DecisionShape;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.CompilerTypes;
@@ -562,22 +560,6 @@ class CallResolver {
 			});
 	}
 
-	/**
-	 * The receiver an extension is passed: as written where the first argument takes null (`Null<T>`, `Dynamic`, or a generic
-	 * one, whose type the receiver fixes), else its non-null value, as a member call reads it.
-	 */
-	function receiverFor(declared:TypedExpression, receiver:TypedExpression,
-			first:Null<CompilerType>):TypedExpression {
-		if (declared == receiver)
-			return receiver;
-		if (first == null)
-			return declared;
-		return switch first {
-			case TNullable(_), TDynamic, TNull: declared;
-			default: receiver;
-		};
-	}
-
 	/** The module giving a number's methods, which are Haxe functions too (ADR 0007, section 24); null for any other type. */
 	static function numberMethodsOf(type:CompilerType):Null<{module:String, kind:String}>
 		return switch compiler.types.Monomorphs.follow(type) {
@@ -765,13 +747,6 @@ class CallResolver {
 		return leftOut != null ? MissingMember.leftOut(leftOut, span) : MissingMember.field(staticOwner(owner), name,
 			span);
 	}
-
-	/** The error for a member `receiver` lacks: a static one when the receiver is a class named as such. */
-	public function missingOn(receiver:TypedExpression, name:String, span:SourceSpan):MissingMember
-		return switch receiver.expression {
-			case TClassRef(owner): missingStatic(owner, name, span);
-			default: missingMember(receiver.type, name, span);
-		};
 
 	/** The error for a member a value of `type` lacks: one `@:only` left out of this build names its targets. */
 	function missingMember(type:CompilerType, name:String, span:SourceSpan):MissingMember {

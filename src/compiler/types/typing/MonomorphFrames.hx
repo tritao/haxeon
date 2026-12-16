@@ -254,10 +254,6 @@ class MonomorphFrames {
 		return true;
 	}
 
-	/** Whether a body is being typed, which can settle the type variables made in it. */
-	public function canCreate():Bool
-		return frames.length > 0;
-
 	/**
 	 * Whether a body being typed has made a type variable: only then can a type met mention one. A lambda's body can meet one of
 	 * the body around it (a callback's result, `CallArguments.openResult`).

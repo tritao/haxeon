@@ -1603,17 +1603,6 @@ class TypeRepresentation {
 			default: false;
 		};
 
-	/** a2 removes this diagnostic when erased map ABI crossings retain their storage kind. */
-	function rejectMapStorageChange(value:TypedExpression, target:CompilerType, owner:Null<CompilerType>):Void {
-		if (isNullMapValue(value)) return;
-		if (hasMapStorageChange(mapBoundaryType(value.type), mapBoundaryType(target), [])) {
-			var context = owner == null ? "Generic map boundary" : 'Type "${SemanticSignature.display(owner)}"';
-			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				'$context: scalar map values in unspecialized generic owners are not supported yet at a storage-changing boundary (${SemanticSignature.display(value.type)} to ${SemanticSignature.display(target)})',
-				value.span));
-		}
-	}
-
 	/**
 	 * What a map of `key` to `value` is stored as, to compare two maps' storage: the `HashMap` it is an instance of, spelled from
 	 * its arguments, which never spell an open literal structure (a value that is not stored as itself is `Dynamic`); an
@@ -1637,13 +1626,6 @@ class TypeRepresentation {
 		return switch type {
 			case TNullable(value), TAbstract(_, _, value): mapBoundaryType(value);
 			default: type;
-		};
-
-	static function isNullMapValue(value:TypedExpression):Bool
-		return switch value.expression {
-			case TNullLiteral: true;
-			case TAbiCast(inner): isNullMapValue(inner);
-			default: false;
 		};
 
 	function hasMapStorageChange(actual:CompilerType, physical:CompilerType,

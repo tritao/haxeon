@@ -7,7 +7,6 @@ import compiler.semantic.SemanticSignature;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 
@@ -26,24 +25,6 @@ class ThrownValue {
 			});
 		return TypeRelations.equals(valueType, TNull) ? bodyTyper.coerceId(valueId, TDynamic, "thrown value",
 			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : valueId;
-	}
-	/**
-	 * `value` as `throw` at `span` throws it: `throw null` throws a null Dynamic, as in Haxe, where a catch of Dynamic (or Any) binds
-	 * null, a catch of Exception a ValueException of null, and a catch of any other type lets it through. A value whose static
-	 * type is not Exception or a subclass of it is recorded in the unit's lint facts (`UnitRecords.nonExceptionThrows`), which
-	 * `haxeon lint --only throw-non-exception` reports.
-	 */
-	public static function of(session:TypingSession, bodyTyper:BodyTyping, value:TypedExpression,
-			span:SourceSpan):TypedExpression {
-		session.nullSafety.checkThrow(value, span);
-		if (!isException(session, value.type) && !inAbstractMethod(session))
-			session.output.records.lintFacts().nonExceptionThrows.push({
-				span: span,
-				thrown: SemanticSignature.display(Monomorphs.follow(value.type)),
-				unit: session.currentContext.name
-			});
-		return TypeRelations.equals(value.type, TNull) ? bodyTyper.coerce(value, TDynamic, "thrown value",
-			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : value;
 	}
 
 	/** Whether the body is an abstract method's, whose throw the parser wrote, not its author. */

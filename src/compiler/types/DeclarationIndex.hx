@@ -1409,13 +1409,6 @@ class DeclarationIndex {
 		return false;
 	}
 
-	function resolveBareNominal(name:String, kind:compiler.types.Type.NominalKind, arity:Int,
-			span:SourceSpan):CompilerType {
-		if (arity != 0)
-			fail('Type "$name" expects $arity type arguments, got 0', span);
-		return CompilerTypes.bareInstance(kind, DeclarationId.of(name));
-	}
-
 	/**
 	 * Non-generic aliases resolved with no type-parameter substitutions. Resolving an alias rebuilds its whole
 	 * type tree, including the spelled-out name of every anonymous type in it, and large projects mention the

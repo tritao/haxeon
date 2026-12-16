@@ -1605,9 +1605,6 @@ final class TypedBodyBuilder {
 	public inline function pushExpr(id:TypedExprId):Void
 		exprStack.push(id);
 
-	public inline function truncateExprs(mark:Int):Void
-		exprStack.truncate(mark);
-
 	public function commitExprs(mark:Int):Int {
 		var count = exprStack.length - mark;
 		if (count <= 0)
@@ -2512,39 +2509,8 @@ final class TypedBodyBuilder {
 	public function emitDeclare(local:TypedLocal, type:CompilerType, span:SourceSpan):TypedStmtId
 		return emitStmt(SDeclare, span, internLocal(local), internType(type), 0);
 
-	public function emitVar(local:TypedLocal, init:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SVar, span, internLocal(local), encodeExpr(init), 0);
-
-	public function emitAssign(local:TypedLocal, value:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SAssign, span, internLocal(local), encodeExpr(value), 0);
-
-	public function emitCapturedAssign(name:String, value:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SCapturedAssign, span, internString(name), encodeExpr(value), 0);
-
-	public function emitFieldAssign(object:TypedExpression, name:String, value:TypedExpression,
-			span:SourceSpan):TypedStmtId
-		return emitStmt(SFieldAssign, span, encodeExpr(object), internString(name), encodeExpr(value));
-
-	public function emitStaticFieldAssign(name:String, field:String, value:TypedExpression,
-			span:SourceSpan):TypedStmtId
-		return emitStmt(SStaticFieldAssign, span, internString(name), internString(field), encodeExpr(value));
-
-	public function emitIndexAssign(array:TypedExpression, index:TypedExpression, value:TypedExpression,
-			span:SourceSpan):TypedStmtId
-		return emitStmt(SIndexAssign, span, encodeExpr(array), encodeExpr(index), encodeExpr(value));
-
-	public function emitMapAssign(map:TypedExpression, key:TypedExpression, value:TypedExpression,
-			span:SourceSpan):TypedStmtId
-		return emitStmt(SMapAssign, span, encodeExpr(map), encodeExpr(key), encodeExpr(value));
-
-	function emitReturn(expr:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SReturn, span, encodeExpr(expr), 0, 0);
-
 	public function emitReturnVoid(span:SourceSpan):TypedStmtId
 		return emitStmt(SReturnVoid, span, 0, 0, 0);
-
-	public function emitThrow(expr:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SThrow, span, encodeExpr(expr), 0, 0);
 
 	public function emitDefer(bodyStart:Int, bodyCount:Int, span:SourceSpan, scopedDisposal:Bool):TypedStmtId
 		return emitStmt(SDefer, span, bodyStart, bodyCount, scopedDisposal ? 1 : 0);
@@ -2565,42 +2531,11 @@ final class TypedBodyBuilder {
 		return emitStmt(STry, span, tryStart, tryCount, meta);
 	}
 
-	function emitIf(cond:TypedExpression, thenStart:Int, thenCount:Int, elseStart:Int, elseCount:Int,
-			span:SourceSpan):TypedStmtId {
-		var condId = encodeExpr(cond);
-		var meta = pushPool4(thenStart, thenCount, elseStart, elseCount);
-		return emitStmt(SIf, span, condId, meta, 0);
-	}
-
-	public function emitWhile(cond:TypedExpression, bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId {
-		var condId = encodeExpr(cond);
-		return emitStmt(SWhile, span, condId, bodyStart, bodyCount);
-	}
-
-	function emitDoWhile(bodyStart:Int, bodyCount:Int, cond:TypedExpression, span:SourceSpan):TypedStmtId {
-		var condId = encodeExpr(cond);
-		return emitStmt(SDoWhile, span, condId, bodyStart, bodyCount);
-	}
-
-	public function emitForIn(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterable:TypedExpression,
-			bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId {
-		var iterId = encodeExpr(iterable);
-		var kId = keyLocal == null ? -1 : internLocal(keyLocal);
-		var vId = valueLocal == null ? -1 : internLocal(valueLocal);
-		var meta = pushPool4(kId, vId, bodyStart, bodyCount);
-		return emitStmt(SForIn, span, iterId, meta, 0);
-	}
-
 	public function emitBreak(span:SourceSpan):TypedStmtId
 		return emitStmt(SBreak, span, 0, 0, 0);
 
 	public function emitContinue(span:SourceSpan):TypedStmtId
 		return emitStmt(SContinue, span, 0, 0, 0);
-
-	public function makeSwitchCase(arms:Array<TypedSwitchArm>, stmtsStart:Int, stmtsCount:Int):TypedBodySwitchCase {
-		var armsStart = encodeSwitchArms(arms);
-		return new TypedBodySwitchCase(armsStart, arms.length, stmtsStart, stmtsCount);
-	}
 
 	public function makeSwitchCaseIds(arms:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchArmId>,
 			stmtsStart:Int, stmtsCount:Int):TypedBodySwitchCase {
@@ -2619,10 +2554,6 @@ final class TypedBodyBuilder {
 		return new TypedBodySwitchCase(start, 1, stmtsStart, stmtsCount);
 	}
 
-	public function emitSwitch(subject:TypedExpression, builtCases:Array<TypedBodySwitchCase>, defStart:Int,
-			defCount:Int, hasDefault:Bool, span:SourceSpan):TypedStmtId
-		return emitSwitchId(encodeExpr(subject), builtCases, defStart, defCount, hasDefault, span);
-
 	public function emitSwitchId(subjId:TypedExprId, builtCases:Array<TypedBodySwitchCase>, defStart:Int,
 			defCount:Int, hasDefault:Bool, span:SourceSpan):TypedStmtId {
 		var caseTable = switchCases;
@@ -2640,9 +2571,6 @@ final class TypedBodyBuilder {
 
 	public function emitCapturedIncrement(name:String, valueType:CompilerType, delta:Int, span:SourceSpan):TypedStmtId
 		return emitStmt(SCapturedIncrement, span, internString(name), internType(valueType), delta);
-
-	public function emitExpressionStmt(expr:TypedExpression, span:SourceSpan):TypedStmtId
-		return emitStmt(SExpression, span, encodeExpr(expr), 0, 0);
 
 	public inline function emitVarId(local:TypedLocal, initId:TypedExprId, span:SourceSpan):TypedStmtId
 		return emitStmt(SVar, span, internLocal(local), initId, 0);
@@ -3164,11 +3092,6 @@ final class TypedBodyBuilder {
 		return emitExprDirect(KTuple, TVoid, span, start, elements.length, 0);
 	}
 
-	public function emitSwitchExprCase(arms:Array<TypedSwitchArm>, resultId:TypedExprId):TypedBodySwitchExprCase {
-		var armsStart = encodeSwitchArms(arms);
-		return new TypedBodySwitchExprCase(armsStart, arms.length, resultId);
-	}
-
 	public function emitSwitchExprCaseIds(arms:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchArmId>,
 			resultId:TypedExprId):TypedBodySwitchExprCase {
 		var armsStart = encodeSwitchArmIds(arms);
@@ -3236,25 +3159,25 @@ final class TypedBodyBuilder {
 			case TDeclare(local, type, span):
 				emitDeclare(local, type, span);
 			case TVar(local, init, span):
-				emitVar(local, init, span);
+				emitVarId(local, encodeExpr(init), span);
 			case TAssign(local, value, span):
-				emitAssign(local, value, span);
+				emitAssignId(local, encodeExpr(value), span);
 			case TCapturedAssign(name, value, span):
-				emitCapturedAssign(name, value, span);
+				emitCapturedAssignId(name, encodeExpr(value), span);
 			case TFieldAssign(object, name, value, span):
-				emitFieldAssign(object, name, value, span);
+				emitFieldAssignId(encodeExpr(object), name, encodeExpr(value), span);
 			case TStaticFieldAssign(name, field, value, span):
-				emitStaticFieldAssign(name, field, value, span);
+				emitStaticFieldAssignId(name, field, encodeExpr(value), span);
 			case TIndexAssign(array, index, value, span):
-				emitIndexAssign(array, index, value, span);
+				emitIndexAssignId(encodeExpr(array), encodeExpr(index), encodeExpr(value), span);
 			case TMapAssign(map, key, value, span):
-				emitMapAssign(map, key, value, span);
+				emitMapAssignId(encodeExpr(map), encodeExpr(key), encodeExpr(value), span);
 			case TReturn(expr, span):
-				emitReturn(expr, span);
+				emitReturnId(encodeExpr(expr), span);
 			case TReturnVoid(span):
 				emitReturnVoid(span);
 			case TThrow(expr, span):
-				emitThrow(expr, span);
+				emitThrowId(encodeExpr(expr), span);
 			case TDefer(body, span, scopedDisposal):
 				var start = encodeStmts(body);
 				emitDefer(start, body.length, span, scopedDisposal);
@@ -3269,16 +3192,16 @@ final class TypedBodyBuilder {
 			case TIf(cond, thenBranch, elseBranch, span):
 				var thenStart = encodeStmts(thenBranch);
 				var elseStart = encodeStmts(elseBranch);
-				emitIf(cond, thenStart, thenBranch.length, elseStart, elseBranch.length, span);
+				emitIfId(encodeExpr(cond), thenStart, thenBranch.length, elseStart, elseBranch.length, span);
 			case TWhile(cond, body, span):
 				var bodyStart = encodeStmts(body);
-				emitWhile(cond, bodyStart, body.length, span);
+				emitWhileId(encodeExpr(cond), bodyStart, body.length, span);
 			case TDoWhile(body, cond, span):
 				var bodyStart = encodeStmts(body);
-				emitDoWhile(bodyStart, body.length, cond, span);
+				emitDoWhileId(bodyStart, body.length, encodeExpr(cond), span);
 			case TForIn(keyLocal, valueLocal, iterable, body, span):
 				var bodyStart = encodeStmts(body);
-				emitForIn(keyLocal, valueLocal, iterable, bodyStart, body.length, span);
+				emitForInId(keyLocal, valueLocal, encodeExpr(iterable), bodyStart, body.length, span);
 			case TBreak(span):
 				emitBreak(span);
 			case TContinue(span):
@@ -3287,16 +3210,17 @@ final class TypedBodyBuilder {
 				var builtCases:Array<TypedBodySwitchCase> = [];
 				for (sc in cases) {
 					var stmtsStart = encodeStmts(sc.statements);
-					builtCases.push(makeSwitchCase(sc.arms, stmtsStart, sc.statements.length));
+					var armsStart = encodeSwitchArms(sc.arms);
+					builtCases.push(new TypedBodySwitchCase(armsStart, sc.arms.length, stmtsStart, sc.statements.length));
 				}
 				var defStart = encodeStmts(defaultBranch);
-				emitSwitch(subject, builtCases, defStart, defaultBranch.length, hasDefault, span);
+				emitSwitchId(encodeExpr(subject), builtCases, defStart, defaultBranch.length, hasDefault, span);
 			case TIncrement(local, valueType, delta, span):
 				emitIncrement(local, valueType, delta, span);
 			case TCapturedIncrement(name, valueType, delta, span):
 				emitCapturedIncrement(name, valueType, delta, span);
 			case TExpression(expr, span):
-				emitExpressionStmt(expr, span);
+				emitExpressionStmtId(encodeExpr(expr), span);
 		};
 	}
 

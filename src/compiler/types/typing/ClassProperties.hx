@@ -12,7 +12,6 @@ import compiler.syntax.Ast.AstFieldAccess;
 import compiler.types.StructProperties;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -90,22 +89,6 @@ class ClassProperties {
 	 * that side reads or writes the variable: a side that is not an accessor, or the property of `this` inside that side's own
 	 * accessor. Errors are at the property's name in `span`.
 	 */
-	/** `instanceAccessor` when the caller already resolved `found = instanceField(session, type, name)`. */
-	public static function instanceAccessorFor(session:TypingSession, found:Null<DeclaredField>, name:String,
-			read:Bool, receiver:TypedExpression, span:SourceSpan):Null<String> {
-		if (found == null || !callsAccessor(accessOf(found.field, read)))
-			return null;
-		var simple = accessorName(name, read), context = session.currentContext;
-		if (isThis(receiver) && context.functionName == context.lexicalOwner + "." + simple) {
-			requireStorage(found.field, read, span);
-			return null;
-		}
-		var method = MemberAccess.methodInfo(session, found.declaration.name, simple);
-		if (method == null || method.isStatic)
-			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
-		return method.owner + "." + simple;
-	}
-
 	/** Columnar version of `instanceAccessor`. */
 	public static function instanceAccessorId(session:TypingSession, type:CompilerType, name:String, read:Bool,
 			builder:TypedBodyBuilder, receiverId:TypedExprId, span:SourceSpan):Null<String> {
@@ -170,13 +153,6 @@ class ClassProperties {
 		throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 			'This expression cannot be accessed for ${read ? "reading" : "writing"}',
 			AbstractProperties.nameSpan(span, name, read)));
-
-	static function isThis(receiver:TypedExpression):Bool
-		return switch receiver.expression {
-			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
-			case TCast(inner): isThis(inner);
-			default: false;
-		};
 
 	/**
 	 * Haxe's check of a class's properties (typeloadFields): each accessor a `get` or `set` side names is declared, a static's as a

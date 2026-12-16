@@ -2781,12 +2781,6 @@ class BodyTyper implements BodyTyping {
 		return expressionTyper.typeColumnarExpressionId(expressions.body, expressions.id(index), scope, expectedType,
 			inferDynamicLambdaResult);
 
-	/** `typeArgumentId` as a value of its own (`typeColumnarExpression`). */
-	public function typeArgument(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope,
-			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression
-		return typeColumnarExpression(expressions.body, expressions.id(index), scope, expectedType,
-			inferDynamicLambdaResult);
-
 	/**
 	 * Expression `id` of `body` typed as a value of its own, decoded from the builder it is typed in and read as a value
 	 * (`ExpressionTyper.typedValue`); outside a body it is typed in a builder of its own.
@@ -2795,12 +2789,6 @@ class BodyTyper implements BodyTyping {
 			inferDynamicLambdaResult:Bool = false):TypedExpression
 		return decodedId(_ -> expressionTyper.typedValueId(expressionTyper.typeColumnarExpressionId(body, id, scope,
 			expectedType, inferDynamicLambdaResult)));
-
-	/** `name` read as a value, as the dispatcher reads a variable written in the body. */
-	public function typeVariable(name:String, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):TypedExpression
-		return decodedId(_ -> expressionTyper.typedValueId(expressionTyper.typeVariableId(name, span, reference,
-			scope)));
 
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
@@ -3762,11 +3750,6 @@ class BodyTyper implements BodyTyping {
 		var fieldId = b.emitStaticField(owner, name, type, span);
 		return refinedFieldValueId(b, fieldId, scope.resolveAccessId(b, fieldId));
 	}
-
-	/** A read of a static field, with any branch-local null refinement applied. */
-	function staticFieldValue(owner:String, name:String, type:CompilerType, span:SourceSpan,
-			scope:Scope):TypedExpression
-		return decodedId(_ -> staticFieldValueId(owner, name, type, span, scope));
 
 	/**
 	 * The object whose member `name` is read or written, as flow has narrowed it. Where null safety checks, a nullable one is
@@ -4960,21 +4943,8 @@ class BodyTyper implements BodyTyping {
 
 	/**
 	 * Records the arguments a call passes to parameters that do not keep them, for the body's `ClosureEscapes` and `ScopedSpans`
-	 * analyses: `arguments[i]` goes to a parameter of type `types[i]` declared with `flags`' flag `i`.
+	 * analyses: `argumentIds[i]` goes to a parameter of type `types[i]` declared with `flags`' flag `i`.
 	 */
-	public function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
-			flags:Array<Int>):Void {
-		for (index in 0...arguments.length)
-			if (index < types.length)
-				recordBorrowedArgument(arguments[index], types[index], ArgumentFlags.flag(flags, index));
-	}
-
-	public function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void {
-		if (session.inBody() && (ClosureEscapes.isBorrowedParameter(type, flag) || (flag & ArgumentFlags.SCOPED) != 0))
-			session.currentContext.borrowedArguments().set(ClosureEscapes.core(argument), true);
-	}
-
-	/** Columnar version of `recordBorrowedArguments`. */
 	public function recordBorrowedArgumentsId(argumentIds:Array<TypedExprId>, types:Array<CompilerType>,
 			flags:Array<Int>):Void {
 		for (index in 0...argumentIds.length)

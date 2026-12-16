@@ -337,10 +337,6 @@ class BuiltinMethodCalls {
 			call.span)
 	];
 
-	/** Whether `name` is an Int64 method the compiler implements (`typeInt64IntrinsicId`). */
-	public static function isInt64Intrinsic(name:String):Bool
-		return INT64_INTRINSICS.exists(name);
-
 	/** `receiver.name(arguments)` of an Int64 method the compiler implements; `TypedExprId.NONE` for any other. */
 	public function typeInt64IntrinsicId(receiverId:TypedExprId, name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExprId {

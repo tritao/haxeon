@@ -11,7 +11,6 @@ import compiler.syntax.Ast.AstMetadata;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 
@@ -198,12 +197,6 @@ class NullSafety {
 		return declaration == null ? OFF : resolve(owner, declaration, []);
 	}
 
-	/** The mode of a member with `memberMetadata` of `owner`, as Haxe's `safety_mode` reads the rules, the type's metadata, then the member's. */
-	public function memberMode(owner:String, memberMetadata:Array<AstMetadata>):{mode:NullSafetyMode, warns:Bool} {
-		var declaration = declarationOf(owner);
-		return declaration == null ? OFF : resolve(owner, declaration, memberMetadata);
-	}
-
 	function resolve(owner:String, declaration:CheckedDeclaration,
 			memberMetadata:Array<AstMetadata>):{
 				mode:NullSafetyMode,
@@ -347,36 +340,6 @@ class NullSafety {
 			default: false;
 		};
 
-	/**
-	 * Whether `value` may be null where the checker reads it: its type is nullable after the flow facts, or the mode does not trust
-	 * the fact that made it present. A Loose body trusts a field's narrowing across calls, which the typer's facts forget.
-	 */
-	public function isNullable(value:TypedExpression):Bool {
-		var context = session.currentContext;
-		return switch value.type {
-			case TNull, TNullable(_): true;
-			default:
-				switch value.expression {
-					case TNullLiteral: true;
-					// A closure may run after its captured local changed, so Strict trusts no narrowing of one.
-					case TCaptured(_) if (context.nullSafetyClosure):
-						var stored = value.storageType;
-						stored != null && stored.match(TNullable(_));
-					// StrictThreaded narrows no field but a final one: another thread may write it.
-					case TCast(field) if (context.nullSafetyMode == StrictThreaded):
-						field.type.match(TNullable(_)) && isMutableField(field);
-					default: false;
-				}
-		};
-	}
-
-	function isMutableField(field:TypedExpression):Bool
-		return switch field.expression {
-			case TField(object, name): !isFinalField(object.type, name);
-			case TStaticField(owner, name): !isFinalStatic(owner, name);
-			default: false;
-		};
-
 	function isFinalField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
@@ -410,30 +373,6 @@ class NullSafety {
 	}
 
 	// --- Checks
-
-	/** Where `value` meets `expected`: a nullable value where null is not taken, then a nullable element where it is not (`Array<Null<T>>` as `Array<T>`). */
-	public function checkConversion(value:TypedExpression, expected:CompilerType, use:NullSafetyUse):Void {
-		if (use == Unchecked || !active())
-			return;
-		var expectedType = Monomorphs.follow(expected);
-		if (acceptsNull(expectedType))
-			return;
-		if (Monomorphs.follow(value.type).match(TDynamic)) {
-			checkDynamic(use, expectedType, value.span);
-			return;
-		}
-		if (isNullable(value)) {
-			reportUse(use, value.type, value.span, expectedType);
-			return;
-		}
-		var actual = unfoldNull(Monomorphs.follow(value.type));
-		if (nestedMismatch(actual, expectedType, 0))
-			report('Cannot unify ${SemanticSignature.display(actual)} with ${SemanticSignature.display(expectedType)}',
-				switch use {
-					case Assignment(span), Return(span), Cast(span), FieldInitializer(_, span): span;
-					default: value.span;
-				});
-	}
 
 	/**
 	 * A Dynamic, which may hold null, meeting `expected`, which does not take it; an explicit cast says the conversion is meant.
@@ -571,26 +510,6 @@ class NullSafety {
 				return true;
 		return false;
 	}
-
-	/** A member of `receiver` read, written or called at `span`. */
-	public function checkReceiver(receiver:TypedExpression, member:String, span:SourceSpan):Void
-		if (active() && isNullable(receiver))
-			report('Cannot access "$member" of a nullable value.', span);
-
-	/** A call of the function value `callee`. */
-	public function checkCallee(callee:TypedExpression):Void
-		if (active() && isNullable(callee))
-			report("Cannot call a nullable value.", callee.span);
-
-	/** A `for` over `iterable`. */
-	public function checkIterable(iterable:TypedExpression):Void
-		if (active() && isNullable(iterable))
-			report("Cannot iterate over nullable value.", iterable.span);
-
-	/** A `throw` of `value`, at `span`. */
-	public function checkThrow(value:TypedExpression, span:SourceSpan):Void
-		if (active() && isNullable(value))
-			report("Cannot throw nullable value.", span);
 
 	// --- Columnar TypedBodyBuilder / TypedExprId equivalents
 

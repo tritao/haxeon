@@ -22,7 +22,6 @@ import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.types.typing.enums.EnumDynamicBox;
 import compiler.types.typing.enums.EnumRuntimeType;
@@ -774,17 +773,9 @@ class ConversionResolver {
 	}
 
 	/**
-	 * Whether `value` is a null literal, through the casts a `cast null` makes of it (`ExpressionTyper.typeCast`): a cast of
+	 * Whether `id` is a null literal, through the casts a `cast null` makes of it (`ExpressionTyper.typeCast`): a cast of
 	 * null opens no structure (ADR 0040), since null is no shape's foreign object.
 	 */
-	public static function isNullValue(value:TypedExpression):Bool
-		return switch value.expression {
-			case TNullLiteral: true;
-			case TCast(inner) | TToDynamic(inner) | TNullableWrap(inner): isNullValue(inner);
-			case TParameterConversion(inner, _): isNullValue(inner);
-			default: false;
-		};
-
 	public static function isNullValueId(b:TypedBodyBuilder, id:TypedExprId):Bool
 		return switch b.exprKindAt(id) {
 			case KNullLiteral: true;

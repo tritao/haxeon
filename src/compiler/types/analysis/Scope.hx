@@ -8,7 +8,6 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -415,14 +414,6 @@ class Scope {
 	/** The receiver (`this`) as this scope sees it, or null outside a method. */
 	public function receiverBinding():Null<LocalBinding>
 		return root().receiver;
-
-	/** The binding a typed node names: a `TLocal`'s local, or a `TCaptured`'s capture; null for any other node. */
-	public function typedBinding(expression:TypedExpression):Null<LocalBinding>
-		return switch expression.expression {
-			case TLocal(local): localBinding(local);
-			case TCaptured(field): captureBinding(field);
-			default: null;
-		};
 
 	public function typedBindingId(b:TypedBodyBuilder, id:TypedExprId):Null<LocalBinding>
 		return switch b.exprKindAt(id) {
@@ -835,20 +826,6 @@ class Scope {
 	public function resolveExpression(place:FlowPlace):Null<CompilerType>
 		return facts.resolve(place);
 
-	/** The refined type of the place `access` reads (`FlowAnalysis.accessPlace`), or null; finds the place only when a fact may match. */
-	public function resolveAccess(access:TypedExpression):Null<CompilerType> {
-		if (!facts.mayResolveExpressions())
-			return null;
-		var place = FlowAnalysis.accessPlace(access, places, false);
-		return place == null ? null : facts.resolve(place);
-	}
-
-	/** Whether the place `access` reads had a null check or other refinement here that an assignment or call cleared. */
-	public function accessWasCleared(access:TypedExpression):Bool {
-		var place = FlowAnalysis.accessPlace(access, places, false);
-		return place != null && facts.wasCleared(place);
-	}
-
 	public function resolveAccessId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
 		if (!facts.mayResolveExpressions())
 			return null;
@@ -864,9 +841,6 @@ class Scope {
 	/** Forgets `place` and every field read from it. */
 	public function invalidateExpression(place:FlowPlace):Void
 		facts.invalidateUnder(place);
-
-	public function invalidateExpressionValue(place:FlowPlace):Void
-		facts.invalidate(place);
 
 	/** Forgets what a call may change in `region`. */
 	public function invalidateRegion(region:FlowRegion):Void
