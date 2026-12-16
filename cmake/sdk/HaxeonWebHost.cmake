@@ -90,6 +90,7 @@ function(haxeon_add_web_host target)
   # to the function table at run time (haxeon-host.js, callback_create).
   target_link_options(${target} PRIVATE
     "$<$<CONFIG:Release>:-Oz>"
+    "-sENVIRONMENT=web"
     "-sINITIAL_MEMORY=${HAXEON_WEB_MEMORY_SIZE}"
     "-sALLOW_MEMORY_GROWTH=0"
     "-sEXPORTED_FUNCTIONS=@${HOST_EXPORTS}"

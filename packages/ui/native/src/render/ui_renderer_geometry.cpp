@@ -64,6 +64,7 @@ uint64_t parameters_generation(const RenderCommand &command) {
 /* Whether what a pipeline paints follows its vertices' positions alone (not the position before placement, as a path's
    paint does), so a copy of a mesh's vertices moved by whole pixels draws the mesh moved. */
 bool movable_pipeline(const UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
+    if (!pipeline.id) return false;
     for (const auto movable : {state.ui_fill_pipeline, state.ui_glyph_pipeline, state.ui_shadow_pipeline,
                                state.solid_pipeline, state.fill_stencil_pipeline,
                                state.fill_stencil_even_odd_pipeline, state.fill_cover_pipeline})
@@ -232,6 +233,40 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     using KeptBatch = State::KeptBatch;
     using ItemRecord = State::ItemRecord;
     if (!state_->in_frame || state_->in_pass) return fail(*state_, "geometry preparation requires a frame between passes");
+    // Ensure any lazily-initialized pipelines needed by live commands in this plan are created
+    // between render passes (nkgpu forbids shader/pipeline creation inside an active pass).
+    for (const auto &pass : plan.passes) {
+        if (pass.kind == RenderPassKind::Effect) {
+            bool ok = true;
+            if (pass.effect.kind == EffectKind::Blur)
+                ok = ensure_blur_pipeline(*state_);
+            else if (pass.effect.kind == EffectKind::DropShadow)
+                ok = ensure_drop_shadow_pipeline(*state_);
+            else if (pass.effect.kind != EffectKind::Custom)
+                ok = ensure_effect_pipeline(*state_);
+            if (!ok)
+                return false;
+        } else if (pass.kind == RenderPassKind::Mask) {
+            if (!ensure_mask_pipeline(*state_))
+                return false;
+        }
+        for (const auto &command : pass.commands) {
+            if (command.kind == RenderCommandKind::Image ||
+                command.kind == RenderCommandKind::CompositeTarget) {
+                if (!ensure_composite_pipeline(*state_))
+                    return false;
+            } else if ((command.kind == RenderCommandKind::Path ||
+                        command.kind == RenderCommandKind::StrokePath) &&
+                       !keeps_mesh(command)) {
+                if (!ensure_fill_stencil_pipeline(*state_, false) ||
+                    !ensure_fill_stencil_pipeline(*state_, true) ||
+                    !ensure_path_pipeline(*state_) ||
+                    !ensure_path_cover_pipeline(*state_) ||
+                    !ensure_path_fringe_pipeline(*state_))
+                    return false;
+            }
+        }
+    }
     state_->prepared_passes.resize(plan.passes.size());
     for (auto &pass : state_->prepared_passes) pass.prepared = false;
     const auto available = state_->stream_config.memory_budget_bytes - state_->stream_bytes;

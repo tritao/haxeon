@@ -1093,8 +1093,8 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	 *
 	 * `stride` is the byte distance between vertices in vertex buffer slot zero,
 	 * or 0 for a pipeline without vertex buffers whose shader reads its inputs
-	 * from storage buffers or builtins. The shader must belong to `renderer`. Add vertex attributes and, when
-	 * needed, an index type before calling nkgpu_pipeline_end().
+	 * from storage buffers or builtins. The shader must belong to `renderer`. Add vertex attributes
+	 * and, when needed, an index type before calling nkgpu_pipeline_end().
 	 */
 	extern fn nkgpu_pipeline_begin(
 		renderer: nkgpu_renderer,

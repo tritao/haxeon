@@ -566,6 +566,12 @@ struct UiRendererImpl::State {
 
 namespace ui_renderer_detail {
 
+bool ensure_composite_pipeline(UiRendererImpl::State &state);
+bool ensure_clear_pipeline(UiRendererImpl::State &state);
+bool ensure_fill_stencil_pipeline(UiRendererImpl::State &state, bool even_odd);
+bool ensure_path_pipeline(UiRendererImpl::State &state);
+bool ensure_path_cover_pipeline(UiRendererImpl::State &state);
+bool ensure_path_fringe_pipeline(UiRendererImpl::State &state);
 bool ensure_effect_pipeline(UiRendererImpl::State &state);
 bool ensure_blur_pipeline(UiRendererImpl::State &state);
 bool ensure_drop_shadow_pipeline(UiRendererImpl::State &state);

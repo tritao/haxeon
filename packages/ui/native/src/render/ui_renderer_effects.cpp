@@ -90,6 +90,8 @@ bool draw_composite(UiRendererImpl::State &state, float x, float y, float width,
         }
     }
     const std::array<float, 4> tint = {opacity, opacity, opacity, opacity};
+    if (!ensure_composite_pipeline(state))
+        return false;
     return draw_mesh(state, state.composite_pipeline, vertices, kQuadIndices, tint.data(), sizeof(tint),
                      image, sampler, state.composite_vertices, external_image);
 }

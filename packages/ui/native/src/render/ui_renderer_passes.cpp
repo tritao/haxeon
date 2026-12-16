@@ -271,6 +271,8 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
     render_pass.depth_stencil_action.load_action = NKGPU_LOADACTION_CLEAR;
     render_pass.depth_stencil_action.store_action = NKGPU_STOREACTION_DISCARD;
     render_pass.depth_stencil_action.clear_depth = 1.0f;
+    if (clear_by_draw && !ensure_clear_pipeline(state))
+        return false;
     if (state.recording) {
         nkgpu_batch_pass pass{};
         pass.struct_size = sizeof(pass);
@@ -620,6 +622,8 @@ bool UiRendererImpl::beginSurfacePass(ResourceId target, const SurfaceDescriptor
          description.filter != SurfaceFilter::Linear) ||
         description.color_space != SurfaceColorSpace::Linear)
         return fail(*state_, "invalid producer surface descriptor");
+    if (!ensure_surface_mesh_pipeline(*state_))
+        return false;
     return beginTargetPass(target, description.width, description.height, load_existing);
 }
 

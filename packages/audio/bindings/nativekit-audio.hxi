@@ -235,7 +235,8 @@ interface NativeKitAudio @target("portable") @library("nativekit_audio") @depend
 		NK_AUDIO_DSP_OSCILLATOR_PARAMETER_PHASE = 3;
 	}
 	/**
-	 * Instrument-wide parameter identifiers; see nk_audio_dsp_oscillator_parameter for per-source ones.
+	 * Instrument-wide parameter identifiers; see nk_audio_dsp_oscillator_parameter for per-source
+	 * ones.
 	 */
 	enum nk_audio_dsp_parameter : u32 {
 		NK_AUDIO_DSP_PARAMETER_WAVEFORM = 0;
@@ -2027,7 +2028,8 @@ interface NativeKitAudio @target("portable") @library("nativekit_audio") @depend
 		 */
 		oscillator_parameter: nk_audio_dsp_oscillator_parameter;
 		/**
-		 * Zero-based oscillator source for the oscillator parameter events; zero for other event kinds.
+		 * Zero-based oscillator source for the oscillator parameter events; zero for other event
+		 * kinds.
 		 */
 		oscillator_index: u32;
 		/**

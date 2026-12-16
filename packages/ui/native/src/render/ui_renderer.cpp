@@ -175,6 +175,106 @@ static bool ensure_texture_pipeline(UiRendererImpl::State &state, UiShaderKind k
                            color_options, pipeline);
 }
 
+bool ensure_composite_pipeline(UiRendererImpl::State &state) {
+    return ensure_texture_pipeline(state, UiShaderKind::Composite, state.composite_shader,
+                                   state.composite_pipeline);
+}
+
+static nkgpu_stencil_state make_stencil_state(nkgpu_stencil_face_state front,
+                                              nkgpu_stencil_face_state back) {
+    nkgpu_stencil_state result{};
+    result.enabled = 1;
+    result.read_mask = 0xFF;
+    result.write_mask = 0xFF;
+    result.front = front;
+    result.back = back;
+    return result;
+}
+
+bool ensure_clear_pipeline(UiRendererImpl::State &state) {
+    if (state.clear_pipeline.id)
+        return true;
+    if (!state.solid_shader.id && !create_shader(state, UiShaderKind::Solid, state.solid_shader))
+        return false;
+    return create_pipeline(state, state.solid_shader, sizeof(SolidVertex),
+                           {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}},
+                           PipelineOptions{}, state.clear_pipeline);
+}
+
+bool ensure_fill_stencil_pipeline(UiRendererImpl::State &state, bool even_odd) {
+    auto &pipeline = even_odd ? state.fill_stencil_even_odd_pipeline : state.fill_stencil_pipeline;
+    if (pipeline.id)
+        return true;
+    if (!state.solid_shader.id && !create_shader(state, UiShaderKind::Solid, state.solid_shader))
+        return false;
+    const auto stencil =
+        even_odd
+            ? make_stencil_state(
+                  stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
+                               NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_INVERT),
+                  stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
+                               NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_INVERT))
+            : make_stencil_state(
+                  stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
+                               NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_INCREMENT_WRAP),
+                  stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
+                               NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_DECREMENT_WRAP));
+    PipelineOptions options{};
+    options.stencil = &stencil;
+    options.set_color_mask = true;
+    options.color_mask = NKGPU_COLORMASK_NONE;
+    return create_pipeline(state, state.solid_shader, sizeof(SolidVertex),
+                           {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, options,
+                           pipeline);
+}
+
+static bool ensure_path_variant(UiRendererImpl::State &state, const PipelineOptions &options,
+                                nkgpu_pipeline &pipeline) {
+    if (pipeline.id)
+        return true;
+    if (!state.path_shader.id && !create_shader(state, UiShaderKind::Path, state.path_shader))
+        return false;
+    return create_pipeline(state, state.path_shader, sizeof(PathVertex),
+                           {{0, offsetof(PathVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
+                            {1, offsetof(PathVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
+                           options, pipeline);
+}
+
+bool ensure_path_pipeline(UiRendererImpl::State &state) {
+    if (state.path_pipeline.id)
+        return true;
+    const auto premultiplied = premultiplied_blend();
+    PipelineOptions options{};
+    options.blend = &premultiplied;
+    return ensure_path_variant(state, options, state.path_pipeline);
+}
+
+bool ensure_path_cover_pipeline(UiRendererImpl::State &state) {
+    if (state.path_cover_pipeline.id)
+        return true;
+    const auto premultiplied = premultiplied_blend();
+    const auto zero_cover = stencil_face(NKGPU_COMPAREFUNC_NOT_EQUAL, NKGPU_STENCILOP_ZERO,
+                                         NKGPU_STENCILOP_ZERO, NKGPU_STENCILOP_ZERO);
+    const auto cover_stencil = make_stencil_state(zero_cover, zero_cover);
+    PipelineOptions options{};
+    options.blend = &premultiplied;
+    options.stencil = &cover_stencil;
+    return ensure_path_variant(state, options, state.path_cover_pipeline);
+}
+
+bool ensure_path_fringe_pipeline(UiRendererImpl::State &state) {
+    if (state.path_fringe_pipeline.id)
+        return true;
+    const auto premultiplied = premultiplied_blend();
+    const auto equal_keep = stencil_face(NKGPU_COMPAREFUNC_EQUAL, NKGPU_STENCILOP_KEEP,
+                                         NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_KEEP);
+    const auto fringe_stencil = make_stencil_state(equal_keep, equal_keep);
+    PipelineOptions options{};
+    options.blend = &premultiplied;
+    options.stencil = &fringe_stencil;
+    return ensure_path_variant(state, options, state.path_fringe_pipeline);
+}
+
 bool ensure_effect_pipeline(UiRendererImpl::State &state) {
     return ensure_texture_pipeline(state, UiShaderKind::Effect, state.effect_shader,
                                    state.effect_pipeline);
@@ -252,44 +352,14 @@ bool UiRendererImpl::initialize() {
     if (state_->initialized)
         return fail(*state_, "UI renderer is already initialized");
 
-    if (!create_shader(*state_, UiShaderKind::Solid, state_->solid_shader) ||
-        !create_shader(*state_, UiShaderKind::Path, state_->path_shader) ||
-        !create_shader(*state_, UiShaderKind::Composite, state_->composite_shader) ||
-        !create_shader(*state_, UiShaderKind::UiFill, state_->ui_fill_shader) ||
+    if (!create_shader(*state_, UiShaderKind::UiFill, state_->ui_fill_shader) ||
         !create_shader(*state_, UiShaderKind::UiGlyph, state_->ui_glyph_shader) ||
         !create_shader(*state_, UiShaderKind::UiShadow, state_->ui_shadow_shader))
         return false;
 
     const auto premultiplied = premultiplied_blend();
-    auto make_stencil = [](nkgpu_stencil_face_state front, nkgpu_stencil_face_state back) {
-        nkgpu_stencil_state result{};
-        result.enabled = 1;
-        result.read_mask = 0xFF;
-        result.write_mask = 0xFF;
-        result.front = front;
-        result.back = back;
-        return result;
-    };
-    const auto keep = stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
-                                   NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_KEEP);
-    const auto increment_front = stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
-                                              NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_INCREMENT_WRAP);
-    const auto decrement_back = stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
-                                             NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_DECREMENT_WRAP);
-    const auto invert = stencil_face(NKGPU_COMPAREFUNC_ALWAYS, NKGPU_STENCILOP_KEEP,
-                                     NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_INVERT);
-    const auto zero_cover = stencil_face(NKGPU_COMPAREFUNC_NOT_EQUAL, NKGPU_STENCILOP_ZERO,
-                                         NKGPU_STENCILOP_ZERO, NKGPU_STENCILOP_ZERO);
-    const auto equal_keep = stencil_face(NKGPU_COMPAREFUNC_EQUAL, NKGPU_STENCILOP_KEEP,
-                                         NKGPU_STENCILOP_KEEP, NKGPU_STENCILOP_KEEP);
-    const auto fill_stencil = make_stencil(increment_front, decrement_back);
-    const auto even_odd_stencil = make_stencil(invert, invert);
-    const auto cover_stencil = make_stencil(zero_cover, zero_cover);
-    const auto fringe_stencil = make_stencil(equal_keep, equal_keep);
-
-    PipelineOptions color_options{};
-    color_options.blend = &premultiplied;
-    PipelineOptions quad_options = color_options;
+    PipelineOptions quad_options{};
+    quad_options.blend = &premultiplied;
     quad_options.instanced = true;
     constexpr VertexAttribute quad_attributes[] = {
         {0, offsetof(QuadInstance, corners), NKGPU_VERTEXFORMAT_FLOAT4},
@@ -303,51 +373,8 @@ bool UiRendererImpl::initialize() {
     };
     // Only shadows consume the final attribute (the four corner radii).
     const auto paint_attributes = std::span{quad_attributes}.first<7>();
-    PipelineOptions stencil_options{};
-    stencil_options.stencil = &fill_stencil;
-    stencil_options.set_color_mask = true;
-    stencil_options.color_mask = NKGPU_COLORMASK_NONE;
-    PipelineOptions even_odd_options = stencil_options;
-    even_odd_options.stencil = &even_odd_stencil;
-    PipelineOptions cover_options{};
-    cover_options.blend = &premultiplied;
-    cover_options.stencil = &cover_stencil;
-    PipelineOptions fringe_options{};
-    fringe_options.blend = &premultiplied;
-    fringe_options.stencil = &fringe_stencil;
 
-    if (!create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
-                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, color_options,
-                         state_->solid_pipeline) ||
-        !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
-                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, PipelineOptions{},
-                         state_->clear_pipeline) ||
-        !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
-                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         stencil_options, state_->fill_stencil_pipeline) ||
-        !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
-                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         even_odd_options, state_->fill_stencil_even_odd_pipeline) ||
-        !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
-                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, cover_options,
-                         state_->fill_cover_pipeline) ||
-        !create_pipeline(*state_, state_->path_shader, sizeof(PathVertex),
-                         {{0, offsetof(PathVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(PathVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->path_pipeline) ||
-        !create_pipeline(*state_, state_->path_shader, sizeof(PathVertex),
-                         {{0, offsetof(PathVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(PathVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         cover_options, state_->path_cover_pipeline) ||
-        !create_pipeline(*state_, state_->path_shader, sizeof(PathVertex),
-                         {{0, offsetof(PathVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(PathVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         fringe_options, state_->path_fringe_pipeline) ||
-        !create_pipeline(*state_, state_->composite_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->composite_pipeline) ||
-        !create_pipeline(*state_, state_->ui_fill_shader, sizeof(QuadInstance), paint_attributes,
+    if (!create_pipeline(*state_, state_->ui_fill_shader, sizeof(QuadInstance), paint_attributes,
                          quad_options, state_->ui_fill_pipeline) ||
         !create_pipeline(*state_, state_->ui_glyph_shader, sizeof(QuadInstance), paint_attributes,
                          quad_options, state_->ui_glyph_pipeline) ||
