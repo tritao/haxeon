@@ -661,7 +661,32 @@ class IrBodyMain {
 			"renumbering keeps every row and is stable");
 	}
 
+	/** Folding a shared body must preserve the original and link each replacement as its value's definition. */
+	static function sharedConstantFolding():Void {
+		for (merge in [false, true]) {
+			nextId = 0;
+			var condition = value("condition", Bool), a = value("a", I32), b = value("b", I32), out = value("out", I32);
+			var fn = merge ? built("Main.merge", [condition], I32, [
+				{id: 0, rows: [branch(condition, 1, 2)]},
+				{id: 1, rows: [constInt(a, 42), jump(3)]},
+				{id: 2, rows: [constInt(b, 42), jump(3)]},
+				{id: 3, rows: [phi(out, [{block: 1, value: a}, {block: 2, value: b}]), returns(out)]}
+			]) : built("Main.sum", [condition], I32, [
+				{id: 0, rows: [constInt(a, 20), constInt(b, 22), binary(IrOpcode.Add, out, a, b), returns(out)]}
+			]);
+			var frozen = fn.body.freeze(true), before = IrBodyCodec.encode(fn), body = frozen.thaw();
+			var fold = new compiler.ir.passes.cleanup.IrSccp();
+			expect(fold.analyze(body) > 0 && fold.apply(body, new compiler.ir.IrPassScratch()), "fold shared value");
+			var row = body.definingRow(IrValueId.of(out.id));
+			expect(row >= 0 && body.opcode(row) == IrOpcode.ConstInt && body.aux(row) == 42
+				&& body.layoutDifference() == null && body.freeze(true).layoutDifference() == null,
+				"folded constant defines the original output");
+			expect(IrBodyCodec.encode(fn).compare(before) == 0, "folding preserves the shared input");
+		}
+	}
+
 	static function bodyPasses():Void {
+		sharedConstantFolding();
 		nextId = 0;
 		var condition = value("condition", Bool),
 			x = value("x", I32),

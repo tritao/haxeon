@@ -296,8 +296,8 @@ class IrSccp {
 					var s = state[outId];
 					if (isMaterializableConst(s)) {
 						var where = body.position(row);
-						body.removeRow(b, row);
 						var newRow = emitConst(body, out, s, valInt[outId], valFloat[outId], where);
+						body.removeRow(b, row);
 						body.linkBefore(b, firstNonPhi, newRow);
 						foldedValues++;
 					}
@@ -341,8 +341,8 @@ class IrSccp {
 						var s = state[outId];
 						if (isMaterializableConst(s)) {
 							var where = body.position(row);
-							body.removeRow(b, row);
 							var newRow = emitConst(body, out, s, valInt[outId], valFloat[outId], where);
+							body.removeRow(b, row);
 							body.linkBefore(b, next, newRow);
 							foldedValues++;
 						}
@@ -913,6 +913,10 @@ class IrSccp {
 			default: false;
 		};
 
+	/**
+	 * Make the replacement before unlinking the old definition so a shared body detaches with room to append.
+	 * The new row only becomes the definition when linked, after the old row is removed.
+	 */
 	static inline function emitConst(body:IrBody, out:IrValueId, s:Int, iVal:Int, fVal:Float,
 			where:IrPosition):Int {
 		body.beginRow();
