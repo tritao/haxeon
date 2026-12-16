@@ -8,6 +8,7 @@ import compiler.core.SourceAnchor;
  */
 class SourceAnchorReuseMain {
 	static function main():Void {
+		checkRetiredSource();
 		var history = new SourceAnchorHistory(),
 			kept = file("Kept.hx", "class A {\n\tfunction a() {}\n\tfunction b() {}\n}", ["a", "b"]),
 			edited = file("Edited.hx", "class A {\n\tfunction c() {}\n\tfunction d() {}\n}", ["c", "d"]),
@@ -50,6 +51,23 @@ class SourceAnchorReuseMain {
 			expect(place(after, anchor) == place(fresh(["Kept.hx" => kept, "Edited.hx" => removed]), anchor),
 				'anchor $anchor is not where a fresh build places it');
 		Sys.println("PASS: a build takes the anchor placements of unchanged files from the last build, which a failed build leaves as they were");
+	}
+
+	static function checkRetiredSource():Void {
+		var source = new SourceFile("Old.hx", "a\nb\nc");
+		source.declareAnchors([0, 2, 4], [1, 3, 5], ["a", "b", "a"]);
+		var view = source.generatedView("test"),
+			a = source.anchorId(0),
+			b = source.anchorId(1),
+			whole = source.anchorId(SourceFile.FILE_ANCHOR);
+		expect(source.anchorIndex(a) == 2, "expected the last declaration for a repeated key");
+		source.releaseText(true);
+		source.declareAnchors([], [], []);
+		expect(view.anchorIndex(a) == 2 && view.anchorLine(2) == 3, "lost generated location after retirement");
+		expect(source.anchorIndex(b) == 1 && source.anchorOffset(1) == 2, "lost retired declaration");
+		expect(source.anchorIndex(whole) == SourceFile.FILE_ANCHOR, "lost retired file anchor");
+		expect(source.anchorIndex(SourceAnchor.of("Old.hx", "missing").id) == SourceFile.NO_ANCHOR,
+			"missing declaration resolved after retirement");
 	}
 
 	static function fresh(files:Map<String, SourceFile>):SourceAnchors

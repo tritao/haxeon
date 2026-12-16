@@ -58,6 +58,7 @@ class SourceFile {
 	var anchorLines:haxe.ds.ReadOnlyArray<Int> = [];
 	var anchorIndices:Null<Map<Int, Int>> = null;
 	var wholeFile = -1;
+	var anchorsDeclared = false;
 
 	/** A source file of `text`, or, given `viewOf`, that file's view for `generatedReason` (`generatedView`). */
 	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String,
@@ -114,8 +115,11 @@ class SourceFile {
 	 */
 	public function releaseText(releaseBytes:Bool = false):Void {
 		text = "";
-		if (releaseBytes)
+		if (releaseBytes) {
 			bytes = EMPTY_BYTES;
+			// Retained spans still need the declarations, but no longer need a separate lookup table.
+			anchorIndices = null;
+		}
 		var existingViews = views;
 		if (existingViews != null)
 			for (view in existingViews) {
@@ -169,7 +173,7 @@ class SourceFile {
 			origin.declareAnchors(starts, ends, keys);
 			return;
 		}
-		if (anchorIndices != null)
+		if (anchorsDeclared)
 			return;
 		var order = [for (index in 0...starts.length) index];
 		// A total order: of two declarations with one range, the one kept must not depend on the sort.
@@ -198,6 +202,7 @@ class SourceFile {
 		anchorIds = ids;
 		anchorLines = lines;
 		anchorIndices = indices;
+		anchorsDeclared = true;
 	}
 
 	/** The declaration whose range holds `offset`, as an index for `anchorId` and the others, or `FILE_ANCHOR`. */
@@ -221,7 +226,18 @@ class SourceFile {
 			return origin.anchorIndex(id);
 		if (id == anchorId(FILE_ANCHOR))
 			return FILE_ANCHOR;
-		var indices = anchorIndices, index = indices == null ? null : indices.get(id);
+		var indices = anchorIndices;
+		if (indices == null) {
+			// Match Map.set for repeated keys: the last declaration wins.
+			var i = anchorIds.length;
+			while (i > 0) {
+				i--;
+				if (anchorIds[i] == id)
+					return i;
+			}
+			return NO_ANCHOR;
+		}
+		var index = indices.get(id);
 		return index == null ? NO_ANCHOR : index;
 	}
 

@@ -20,6 +20,11 @@ exercises the last root for each of two specializations. At both `9fa38abe0` and
 counts stayed at 103 module states and 208 IR functions. Source files grew from 361 to 2,261
 on both revisions. Live memory rose by about 1.2 MiB in each run.
 
+After releasing retired declaration lookup maps, live memory grew from
+9.6 to 10.6 MiB across the same interval (previously 9.7 to 10.9 MiB). All 2,000 edits
+matched fresh output. The file counts were unchanged. Retired lookups scan the retained
+declaration IDs in reverse to preserve the last match for duplicate keys.
+
 Keep the memory investigation open. `Compiler.retireSources` can release text and bytes while
 `SourceFileTable` still holds the file and its declaration metadata for packed spans. Any change
 to that lifetime must preserve diagnostics from older results, generated views and rollback.
