@@ -31,6 +31,7 @@ write_fragment() {
             source=$(cd "$root/packages/$package" && pwd)
             case $package in
                 nativekit) target=haxeon_nativekit libraries="nativekit nativekit_gpu" ;;
+                canvas) source="$source/native" target=nativekit_canvas libraries=nativekit_canvas ;;
                 ui) source="$source/native" target=nativekit_ui libraries=nativekit_ui ;;
                 audio) source="$source/native" target=nativekit_audio libraries=nativekit_audio ;;
             esac
@@ -47,8 +48,8 @@ write_fragment() {
         "$root/packages/platform/bindings/nativekit.hxi"
         "$root/packages/platform/bindings/nativekit-net.hxi"
         "$root/packages/gpu/bindings/nativekit-gpu.hxi"
+        "$root/packages/canvas/bindings/nativekit-canvas.hxi"
         "$root/packages/ui/bindings/nativekit-ui.hxi"
-        "$root/packages/ui/bindings/nativekit-ui-browser.hxi"
     )
     for package in "${pkgs[@]}"; do
         if [[ "$package" == "audio" ]]; then
@@ -66,8 +67,8 @@ write_fragment() {
 
 generated="$build/generated"
 generated_ui="$build/generated-ui"
-write_fragment "$generated" nativekit ui audio
-write_fragment "$generated_ui" nativekit ui
+write_fragment "$generated" nativekit canvas ui audio
+write_fragment "$generated_ui" nativekit canvas ui
 
 EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
 mkdir -p "$destination/.."
@@ -92,6 +93,6 @@ build_profile() {
     cp "$pbuild"/host/{host.js,host.wasm,haxeon_memory_contract.json} "$dest/"
 }
 
-build_profile canvas "$destination" "$generated" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
-build_profile ui "$destination-ui" "$generated_ui" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
-build_profile skribidi "$destination-skribidi" "$generated" -DNKUI_WEB_CANVAS_TEXT=OFF -DNKUI_EMBED_DEFAULT_FONT=ON
+build_profile canvas "$destination" "$generated" -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile ui "$destination-ui" "$generated_ui" -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile skribidi "$destination-skribidi" "$generated" -DNKCANVAS_WEB_CANVAS_TEXT=OFF -DNKCANVAS_EMBED_DEFAULT_FONT=ON

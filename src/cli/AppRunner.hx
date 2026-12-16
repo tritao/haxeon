@@ -265,7 +265,7 @@ class AppRunner {
 		if (module != bundledModule)
 			File.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
-			optimizeWasmModule(home, bundledModule, project.root);
+			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
 		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
 			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
 		return Path.join([bundle, "index.html"]);
@@ -382,12 +382,12 @@ class AppRunner {
 		return null;
 	}
 
-	static function optimizeWasmModule(home:String, modulePath:String, cwd:String):Void {
+	static function optimizeWasmModule(home:String, modulePath:String, cwd:String, wasmGc:Bool):Void {
 		var tool = wasmOpt(home);
 		if (tool == null)
 			return;
 		var optimized = modulePath + ".opt";
-		var status = ProcessRunner.run(tool, [
+		var args = [
 			"-Os",
 			"--enable-bulk-memory",
 			"--enable-sign-ext",
@@ -396,13 +396,16 @@ class AppRunner {
 			"--enable-multivalue",
 			"--enable-reference-types",
 			"--enable-exception-handling",
-			"--enable-gc",
-			"--merge-similar-functions",
-			"--strip-debug",
-			modulePath,
-			"-o",
-			optimized
-		], cwd, new Map(), false);
+			"--enable-gc"
+		];
+		if (wasmGc)
+			args.push("--closed-world");
+		args.push("--merge-similar-functions");
+		args.push("--strip-debug");
+		args.push(modulePath);
+		args.push("-o");
+		args.push(optimized);
+		var status = ProcessRunner.run(tool, args, cwd, new Map(), false);
 		if (status == 0 && FileSystem.exists(optimized)) {
 			File.copy(optimized, modulePath);
 			FileSystem.deleteFile(optimized);
