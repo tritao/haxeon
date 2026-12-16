@@ -86,6 +86,7 @@ class FocusManager {
 
 	/** The trap that holds focus: of the mounted, drawn traps, the last in tree order, as a nested one is inside its own. */
 	function topTrap(traps:IntNodeMap<RenderNode>):Null<RenderNode> {
+		if (traps.size() == 0) return null;
 		var nodes = nodesById;
 		var best:Null<RenderNode> = null;
 		traps.forEach((id, node) -> {
@@ -232,7 +233,7 @@ class FocusManager {
 
 	/** Whether the widget `id` can take focus in the current tree. */
 	public function contains(id:WidgetId):Bool
-		return find(id) != null;
+		return eligibleNode(id) != null;
 
 	function move(direction:Int):Null<WidgetId> {
 		ensureCollected();

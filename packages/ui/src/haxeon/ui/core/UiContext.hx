@@ -1648,6 +1648,8 @@ class UiContext implements Disposable {
 		focusBeforeWindowBlur = null;
 		if (customPaint != null) customPaint.dispose(session);
 		events.setHitTestProvider(null);
+		events.releaseTree();
+		focus.releaseTree();
 		submitted = new SubmittedTree();
 		session.dispose();
 		clipboard.dispose();

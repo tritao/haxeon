@@ -98,6 +98,9 @@ class EventDispatcher {
 		hitTestProvider = null;
 	}
 
+	inline function findNode(id:WidgetId):Null<RenderNode>
+		return nodesById != null ? nodesById.get(id.value) : (root == null ? null : root.find(id));
+
 	internal function setRoot(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>):Void {
 		this.root = root;
 		this.nodesById = nodesById;
@@ -105,7 +108,7 @@ class EventDispatcher {
 			var stale:Array<Int> = [];
 			for (pointerId in capturedIds.keys()) {
 				var id = capturedIds.get(pointerId);
-				if (root == null || id == null || root.find(id) == null) stale.push(pointerId);
+				if (root == null || id == null || findNode(id) == null) stale.push(pointerId);
 			}
 			for (pointerId in stale) clearPointerCapture(pointerId);
 		}
@@ -113,11 +116,12 @@ class EventDispatcher {
 			var stale:Array<Int> = [];
 			for (pointerId in pressedIds.keys()) {
 				var id = pressedIds.get(pointerId);
-				if (root == null || id == null || root.find(id) == null) stale.push(pointerId);
+				if (root == null || id == null || findNode(id) == null) stale.push(pointerId);
 			}
 			for (pointerId in stale) {
 				pressedIds.remove(pointerId);
 				pressedButtons.remove(pointerId);
+				suppressedClicks.remove(pointerId);
 			}
 		}
 		if (pointerLocations.length > 0) {
@@ -146,7 +150,7 @@ class EventDispatcher {
 		var targetPath = capturedPath(pointerId);
 		if (targetPath.length == 0) targetPath = path;
 		updateHover(pointerId, targetPath, x, y);
-		if (targetPath.length > 0) {
+		if (targetPath.length > 0 && pathHasHandler(targetPath, targetPath.length - 1, UiEventKind.PointerMove)) {
 			var event = new UiEvent(UiEventKind.PointerMove,
 				targetPath[targetPath.length - 1].id,
 				x,
@@ -181,7 +185,8 @@ class EventDispatcher {
 		suppressedClicks.remove(pointerId);
 		rememberPointer(pointerId, x, y);
 		var path = hitPath(x, y);
-		if (root != null) dispatchOutsidePointerDown(path, x, y, button, modifiers, pointerId, data, timestamp);
+		var now = timestamp < 0.0 ? PlatformClock.now() : timestamp;
+		if (root != null) dispatchOutsidePointerDown(path, x, y, button, modifiers, pointerId, data, now);
 		if (path.length == 0) return;
 		var target = path[path.length - 1];
 		pressedIds.set(pointerId, target.id);
@@ -191,24 +196,26 @@ class EventDispatcher {
 			if (path[index].focusable && path[index].enabled && changeFocus(path[index].id)) break;
 			index--;
 		}
-		var event = new UiEvent(UiEventKind.PointerDown,
-			target.id,
-			x,
-			y,
-			0.0,
-			0.0,
-			button,
-			UiKey.Unknown,
-			modifiers,
-			null,
-			data,
-			0,
-			pointerId,
-			timestamp < 0.0 ? PlatformClock.now() : timestamp);
 		updatePathState(path, StyleState.Pressed, button == 0);
-		dispatchPath(path, event);
-		if (event.defaultPrevented) suppressedClicks.set(pointerId, true);
-		applyPointerCaptureRequest(pointerId, event);
+		if (pathHasHandler(path, path.length - 1, UiEventKind.PointerDown)) {
+			var event = new UiEvent(UiEventKind.PointerDown,
+				target.id,
+				x,
+				y,
+				0.0,
+				0.0,
+				button,
+				UiKey.Unknown,
+				modifiers,
+				null,
+				data,
+				0,
+				pointerId,
+				now);
+			dispatchPath(path, event);
+			if (event.defaultPrevented) suppressedClicks.set(pointerId, true);
+			applyPointerCaptureRequest(pointerId, event);
+		}
 	}
 
 	function dispatchOutsidePointerDown(path:Array<RenderNode>,
@@ -219,29 +226,34 @@ class EventDispatcher {
 			pointerId:Int,
 			data:Dynamic,
 			timestamp:Float):Void {
-		var target = path.length == 0 ? root : path[path.length - 1];
-		if (target == null) return;
-		var event = new UiEvent(UiEventKind.PointerDown,
-			target.id,
-			x,
-			y,
-			0.0,
-			0.0,
-			button,
-			UiKey.Unknown,
-			modifiers,
-			null,
-			data,
-			0,
-			pointerId,
-			timestamp < 0.0 ? PlatformClock.now() : timestamp);
 		var currentRoot = root;
-		if (currentRoot != null)
-			currentRoot.walk(node -> {
-				if (event.propagationStopped || contains(path, node)) return;
-				event.setCurrentTarget(node);
-				node.invokePointerDownOutside(event);
-			});
+		if (currentRoot == null) return;
+		var target = path.length == 0 ? currentRoot : path[path.length - 1];
+		var event:Null<UiEvent> = null;
+		currentRoot.walk(node -> {
+			if (!node.hasPointerDownOutsideHandlers() || contains(path, node)) return;
+			var outside = event;
+			if (outside != null && outside.propagationStopped) return;
+			if (outside == null) {
+				outside = new UiEvent(UiEventKind.PointerDown,
+					target.id,
+					x,
+					y,
+					0.0,
+					0.0,
+					button,
+					UiKey.Unknown,
+					modifiers,
+					null,
+					data,
+					0,
+					pointerId,
+					timestamp);
+				event = outside;
+			}
+			outside.setCurrentTarget(node);
+			node.invokePointerDownOutside(outside);
+		});
 	}
 
 	static function contains(path:Array<RenderNode>, node:RenderNode):Bool {
@@ -278,10 +290,12 @@ class EventDispatcher {
 		if (path.length > 0) {
 			var target = path[path.length - 1];
 			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
-			dispatchPath(path,
-				new UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null,
-				data, 0,
-				pointerId));
+			if (pathHasHandler(path, path.length - 1, UiEventKind.PointerUp)) {
+				var upEvent = new UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown,
+					modifiers, null, data, 0, pointerId);
+				dispatchPath(path, upEvent);
+				if (upEvent.defaultPrevented) clickSuppressed = true;
+			}
 		}
 		if (probe != null) {
 			var now = PlatformClock.now();
@@ -290,7 +304,8 @@ class EventDispatcher {
 		}
 		if (!clickSuppressed && pressed != null
 			&& pressedButton == button && releasePath.length > 0
-			&& releasePath[releasePath.length - 1].id.equals(pressed)) {
+			&& releasePath[releasePath.length - 1].id.equals(pressed)
+			&& pathHasHandler(releasePath, releasePath.length - 1, UiEventKind.Click)) {
 			dispatchPath(releasePath,
 				new UiEvent(UiEventKind.Click, pressed, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null, data, 0,
 				pointerId));
@@ -334,14 +349,14 @@ class EventDispatcher {
 				0,
 				pointerId));
 		}
-		updateHover(pointerId, [], x, y);
+		updateHover(pointerId, NoPath, x, y);
 		forgetPointer(pointerId);
 	}
 
 	internal function scroll(x:Float, y:Float, deltaX:Float, deltaY:Float,
 			modifiers:UiModifier = UiModifier.empty()):Void {
 		var path = hitPath(x, y);
-		if (path.length > 0) dispatchPath(path,
+		if (path.length > 0 && pathHasHandler(path, path.length - 1, UiEventKind.Scroll)) dispatchPath(path,
 			new UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
 			modifiers));
 	}
@@ -389,15 +404,17 @@ class EventDispatcher {
 			event.preventDefault();
 			return true;
 		}
-		if (key == UiKey.Tab && (kind == UiEventKind.KeyDown
+		if (key == UiKey.Tab && modifiers.remove(UiModifier.Shift).isEmpty() && (kind == UiEventKind.KeyDown
 			|| kind == UiEventKind.KeyRepeat))
 			return moveFocus(modifiers.contains(UiModifier.Shift)) || event.handled || inModal;
 		if (kind == UiEventKind.KeyDown && (key == UiKey.Enter || key == UiKey.Space)) {
-			var handled = pathHasHandler(path, path.length - 1, UiEventKind.Activate);
-			var activation = new UiEvent(UiEventKind.Activate, node.id, 0.0, 0.0, 0.0, 0.0, 0, key,
-				modifiers, null, null, scancode);
-			dispatchPath(path, activation);
-			return handled || activation.defaultPrevented || activation.handled || event.handled || inModal;
+			if (pathHasHandler(path, path.length - 1, UiEventKind.Activate)) {
+				var activation = new UiEvent(UiEventKind.Activate, node.id, 0.0, 0.0, 0.0, 0.0, 0, key,
+					modifiers, null, null, scancode);
+				dispatchPath(path, activation);
+				return true;
+			}
+			return event.handled || inModal;
 		}
 		return event.handled || inModal;
 	}
@@ -494,10 +511,12 @@ class EventDispatcher {
 					dispatchPath(path, event);
 				}
 			}
-			updateHover(pointerId, [], -1.0, -1.0);
+			updateHover(pointerId, NoPath, -1.0, -1.0);
 			return;
 		}
-		updateHover(pointerId, [], 0.0, 0.0);
+		var pressedP = pressedPath(pointerId);
+		if (pressedP.length > 0) updatePathState(pressedP, StyleState.Pressed, false);
+		updateHover(pointerId, NoPath, 0.0, 0.0);
 		clearPointerCapture(pointerId);
 		pressedIds.remove(pointerId);
 		pressedButtons.remove(pointerId);
@@ -512,13 +531,17 @@ class EventDispatcher {
 		for (pointerId in active) pointerCancel(pointerId, 0.0, 0.0);
 		var hovering:Array<Int> = [];
 		for (pointerId in hoverPaths.keys()) hovering.push(pointerId);
+		for (location in pointerLocations) if (hovering.indexOf(location.pointerId) < 0)
+			hovering.push(location.pointerId);
 		for (pointerId in hovering) clearPointer(pointerId);
 	}
 
 	internal function focusEvent(id:WidgetId, kind:String):Void {
-		var node = root == null ? null : root.find(id);
-		if (node != null) updateDirectState(node, kind);
-		dispatchDirect(id, kind);
+		var node = focus.eligibleNode(id);
+		if (node == null) node = findNode(id);
+		if (node == null) return;
+		updateDirectState(node, kind);
+		dispatchPreparedDirect(node, new UiEvent(kind, id));
 	}
 
 	/** Returns the deepest node currently under a pointer, if any. */
@@ -548,8 +571,16 @@ class EventDispatcher {
 
 	/** Returns the deepest cursor intent for the hovered or captured pointer path. */
 	public function cursorShape(pointerId:Int = 0):UiCursorShape {
-		var captured = capturedPath(pointerId);
-		var path:Null<Array<RenderNode>> = captured.length == 0 ? hoverPaths.get(pointerId) : captured;
+		var capturedId = capturedIds.get(pointerId);
+		if (capturedId != null) {
+			var node = findNode(capturedId);
+			while (node != null) {
+				if (node.cursor != null) return cast node.cursor;
+				node = node.parent;
+			}
+			return UiCursorShape.Arrow;
+		}
+		var path = hoverPaths.get(pointerId);
 		if (path == null) return UiCursorShape.Arrow;
 		var index = path.length - 1;
 		while (index >= 0) {
@@ -562,6 +593,9 @@ class EventDispatcher {
 	function updateHover(pointerId:Int, path:Array<RenderNode>, x:Float, y:Float):Void {
 		var previous = hoverPaths.get(pointerId);
 		if (previous == null) previous = NoPath;
+		if (previous.length == 0 && path.length == 0) return;
+		if (path.length == 0) hoverPaths.remove(pointerId);
+		else hoverPaths.set(pointerId, path);
 		var common = 0;
 		while (common < previous.length && common < path.length
 			&& previous[common].id.equals(path[common].id)) common++;
@@ -577,7 +611,7 @@ class EventDispatcher {
 				0.0,
 				0,
 				UiKey.Unknown,
-				haxeon.ui.core.UiEvent.UiModifier.empty(),
+				UiModifier.empty(),
 				null,
 				null,
 				0,
@@ -596,14 +630,13 @@ class EventDispatcher {
 				0.0,
 				0,
 				UiKey.Unknown,
-				haxeon.ui.core.UiEvent.UiModifier.empty(),
+				UiModifier.empty(),
 				null,
 				null,
 				0,
 				pointerId),
 				index);
 		}
-		hoverPaths.set(pointerId, path);
 	}
 
 	/** Skip constructing a routed event and path snapshot only when no node can observe it. */
@@ -618,19 +651,19 @@ class EventDispatcher {
 	function capturedPath(pointerId:Int):Array<RenderNode> {
 		var id = capturedIds.get(pointerId);
 		if (id == null || root == null) return NoPath;
-		return HitTest.pathTo(root.find(id));
+		return HitTest.pathTo(findNode(id));
 	}
 
 	function hitPath(x:Float, y:Float):Array<RenderNode> {
 		if (root == null) return NoPath;
 		var provider = hitTestProvider;
-		return provider == null ? [] : provider(x, y);
+		return provider == null ? NoPath : provider(x, y);
 	}
 
 	function pressedPath(pointerId:Int):Array<RenderNode> {
 		var id = pressedIds.get(pointerId);
 		if (id == null || root == null) return NoPath;
-		return HitTest.pathTo(root.find(id));
+		return HitTest.pathTo(findNode(id));
 	}
 
 	function applyPointerCaptureRequest(pointerId:Int, event:UiEvent):Void {
@@ -733,23 +766,15 @@ class EventDispatcher {
 	}
 
 	function notifyFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
-		if (previous != null && (next == null || !previous.equals(next))) dispatchDirect(previous, UiEventKind.Blur);
-		if (next != null && (previous == null || !previous.equals(next))) dispatchDirect(next, UiEventKind.Focus);
-	}
-
-	function dispatchDirect(id:WidgetId, kind:String):Void {
-		var currentRoot = root;
-		if (currentRoot == null) return;
-		var node = focus.eligibleNode(id);
-		if (node == null) node = currentRoot.find(id);
-		if (node == null) return;
-		dispatchPreparedDirect(node, new UiEvent(kind, id));
+		if (previous != null && (next == null || !previous.equals(next))) focusEvent(previous, UiEventKind.Blur);
+		if (next != null && (previous == null || !previous.equals(next))) focusEvent(next, UiEventKind.Focus);
 	}
 
 	/** Dispatch an existing non-bubbling event without allocating traversal storage. */
 	function dispatchPreparedDirect(node:RenderNode, event:UiEvent):Void {
 		captureDirect(node, event);
 		if (event.propagationStopped) return;
+		if (!node.hasEventHandler(event.kind, true)) return;
 		event.phase = UiEventPhase.Target;
 		event.setCurrentTarget(node);
 		node.invoke(event);
@@ -760,7 +785,7 @@ class EventDispatcher {
 	function captureDirect(node:RenderNode, event:UiEvent):Void {
 		var parent = node.parent;
 		if (parent != null) captureDirect(parent, event);
-		if (event.propagationStopped) return;
+		if (event.propagationStopped || !node.hasEventHandler(event.kind, false)) return;
 		event.phase = UiEventPhase.Capture;
 		event.setCurrentTarget(node);
 		node.invoke(event);
@@ -810,8 +835,10 @@ class EventDispatcher {
 		var clickStarted = clickProbe == null ? 0.0 : PlatformClock.now();
 		event.phase = UiEventPhase.Capture;
 		for (index in 0...(length - 1)) {
-			event.setCurrentTarget(path[index]);
-			path[index].invoke(event);
+			var node = path[index];
+			if (!node.hasEventHandler(event.kind, false)) continue;
+			event.setCurrentTarget(node);
+			node.invoke(event);
 			if (event.propagationStopped) return;
 		}
 		if (clickProbe != null) {
@@ -820,9 +847,12 @@ class EventDispatcher {
 			clickStarted = now;
 		}
 		var targetIndex = length - 1;
-		event.phase = UiEventPhase.Target;
-		event.setCurrentTarget(path[targetIndex]);
-		path[targetIndex].invoke(event);
+		var targetNode = path[targetIndex];
+		if (targetNode.hasEventHandler(event.kind, true)) {
+			event.phase = UiEventPhase.Target;
+			event.setCurrentTarget(targetNode);
+			targetNode.invoke(event);
+		}
 		if (clickProbe != null) {
 			var now = PlatformClock.now();
 			clickProbe("clickTargetSeconds", now - clickStarted);
@@ -832,9 +862,12 @@ class EventDispatcher {
 		event.phase = UiEventPhase.Bubble;
 		var index = targetIndex - 1;
 		while (index >= 0) {
-			event.setCurrentTarget(path[index]);
-			path[index].invoke(event);
-			if (event.propagationStopped) return;
+			var node = path[index];
+			if (node.hasEventHandler(event.kind, false)) {
+				event.setCurrentTarget(node);
+				node.invoke(event);
+				if (event.propagationStopped) return;
+			}
 			index--;
 		}
 		if (clickProbe != null) clickProbe("clickBubbleSeconds", PlatformClock.now() - clickStarted);

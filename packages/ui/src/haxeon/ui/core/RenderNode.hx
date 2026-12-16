@@ -1606,6 +1606,9 @@ class RenderNode {
 		return false;
 	}
 
+	@:allow(haxeon.ui.core.EventDispatcher) inline function hasPointerDownOutsideHandlers():Bool
+		return outsidePointerDownHandlers != null;
+
 	@:allow(haxeon.ui.core.EventDispatcher) function invokePointerDownOutside(event:UiEvent):Void {
 		if (outsidePointerDownHandlers == null) return;
 		for (handler in outsidePointerDownHandlers) {

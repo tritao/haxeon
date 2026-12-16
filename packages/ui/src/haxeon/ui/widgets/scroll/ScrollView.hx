@@ -44,7 +44,17 @@ class ScrollView implements View {
 	public final style:LayoutStyle;
 
 	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(default, null):ScrollController;
+	public var controller(get, never):ScrollController;
+	var controllerValue:Null<ScrollController>;
+
+	function get_controller():ScrollController {
+		var current = controllerValue;
+		if (current == null) {
+			current = new ScrollController();
+			controllerValue = current;
+		}
+		return current;
+	}
 
 	/** Called with each scroll event the view handles. */
 	public final onScroll:Null<UiEvent->Void>;
@@ -94,7 +104,7 @@ class ScrollView implements View {
 		this.axis = axis;
 		this.style = style ?? new LayoutStyle();
 		suppliedController = controller != null;
-		this.controller = controller == null ? new ScrollController() : controller;
+		controllerValue = controller;
 		this.onScroll = onScroll;
 		this.showScrollbar = showScrollbar;
 		this.label = label;
@@ -125,10 +135,14 @@ class ScrollView implements View {
 			viewportStyle.clipVertical = viewportStyle.clipVertical || axis == ScrollAxis.Vertical
 				|| axis == ScrollAxis.Both;
 			viewport.style = viewportStyle;
+			var resolvedController = controllerValue;
 			if (!suppliedController) {
-				var stored:State<ScrollController> = context.scopedState(viewport.id, () -> controller);
-				controller = stored.value;
+				var stored:State<ScrollController> = context.scopedState(viewport.id,
+					() -> resolvedController != null ? resolvedController : new ScrollController());
+				resolvedController = stored.value;
+				controllerValue = resolvedController;
 			}
+			var controller:ScrollController = resolvedController != null ? resolvedController : this.controller;
 			// Virtual content is built by the surrounding owner before ScrollView builds. Subscribe that owner to
 			// offset changes, so translating retained rows cannot leave an obsolete materialization window on screen.
 			if (contentFollowsOffset) controller.follow();

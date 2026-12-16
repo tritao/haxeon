@@ -251,9 +251,13 @@ class PinchRecognizer extends GestureRecognizer {
 class VelocityTracker {
 	/** How far back, in seconds, samples count. */
 	public static inline var WindowSeconds:Float = 0.1;
-	final times:Array<Float> = [];
-	final xs:Array<Float> = [];
-	final ys:Array<Float> = [];
+	static inline var Capacity:Int = 32;
+	static inline var Mask:Int = 31;
+	final times:Array<Float> = [for (_ in 0...Capacity) 0.0];
+	final xs:Array<Float> = [for (_ in 0...Capacity) 0.0];
+	final ys:Array<Float> = [for (_ in 0...Capacity) 0.0];
+	var head:Int = 0;
+	var count:Int = 0;
 
 	/** The horizontal velocity `compute` found, in px/s. */
 	public var velocityX(default, null):Float = 0.0;
@@ -266,22 +270,26 @@ class VelocityTracker {
 
 	/** Drops every sample and zeroes the velocity. */
 	public function reset():Void {
-		times.truncate(0);
-		xs.truncate(0);
-		ys.truncate(0);
+		head = 0;
+		count = 0;
 		velocityX = 0.0;
 		velocityY = 0.0;
 	}
 
 	/** Records the pointer at `x`, `y` at `time` seconds. */
 	public function add(time:Float, x:Float, y:Float):Void {
-		times.push(time);
-		xs.push(x);
-		ys.push(y);
-		while (times.length > 2 && time - times[0] > WindowSeconds) {
-			times.shift();
-			xs.shift();
-			ys.shift();
+		if (count == Capacity) {
+			head = (head + 1) & Mask;
+			count--;
+		}
+		var slot = (head + count) & Mask;
+		times[slot] = time;
+		xs[slot] = x;
+		ys[slot] = y;
+		count++;
+		while (count > 2 && time - times[head] > WindowSeconds) {
+			head = (head + 1) & Mask;
+			count--;
 		}
 	}
 
@@ -289,36 +297,46 @@ class VelocityTracker {
 	public function compute(now:Float, reversalSlop:Float = 0.0):Void {
 		velocityX = 0.0;
 		velocityY = 0.0;
-		var count = times.length;
-		if (count < 2 || now - times[count - 1] > WindowSeconds)
+		var n = count;
+		if (n < 2)
+			return;
+		var lastSlot = (head + n - 1) & Mask;
+		if (now - times[lastSlot] > WindowSeconds)
 			return;
 		var first = 0;
-		while (first < count - 1 && times[count - 1] - times[first] > WindowSeconds)
+		while (first < n - 1 && times[lastSlot] - times[(head + first) & Mask] > WindowSeconds)
 			first++;
-		velocityX = axisVelocity(xs, first, count - 1, reversalSlop);
-		velocityY = axisVelocity(ys, first, count - 1, reversalSlop);
+		velocityX = axisVelocity(xs, first, n - 1, reversalSlop);
+		velocityY = axisVelocity(ys, first, n - 1, reversalSlop);
 	}
 
 	// Scroll releases follow the last stroke on each axis. Walk back to its turning point,
 	// ignoring small corrections and leaving the full window intact for other recognizers.
 	function axisVelocity(values:Array<Float>, first:Int, last:Int, slop:Float):Float {
+		var lastVal = values[(head + last) & Mask];
 		if (slop > 0) {
 			var i = last;
-			while (i > first && (values[last] - values[i]).abs() < slop) i--;
-			var direction = values[last] > values[i] ? 1 : -1;
+			while (i > first && (lastVal - values[(head + i) & Mask]).abs() < slop) i--;
+			var direction = lastVal > values[(head + i) & Mask] ? 1 : -1;
 			var turn = i;
+			var turnVal = values[(head + turn) & Mask];
 			while (i > first) {
 				i--;
-				var delta = (values[i] - values[turn]) * direction;
+				var val = values[(head + i) & Mask];
+				var delta = (val - turnVal) * direction;
 				if (delta >= slop) {
 					first = turn;
 					break;
 				}
-				if (delta < 0) turn = i;
+				if (delta < 0) {
+					turn = i;
+					turnVal = val;
+				}
 			}
 		}
-		var elapsed = times[last] - times[first];
+		var firstSlot = (head + first) & Mask;
+		var elapsed = times[(head + last) & Mask] - times[firstSlot];
 		if (elapsed < 0.004) return 0.0;
-		return (values[last] - values[first]) / elapsed;
+		return (lastVal - values[firstSlot]) / elapsed;
 	}
 }

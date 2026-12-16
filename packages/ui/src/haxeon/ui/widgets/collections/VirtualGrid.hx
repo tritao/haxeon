@@ -49,8 +49,25 @@ class VirtualGrid implements View {
 	public final virtualization:VirtualizationPolicy;
 
 	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(default, null):ScrollController;
+	public var controller(get, never):ScrollController;
+	var controllerValue:Null<ScrollController>;
 	final suppliedController:Bool;
+
+	function get_controller():ScrollController {
+		var current = controllerValue;
+		if (current == null) {
+			current = makeController();
+			controllerValue = current;
+		}
+		return current;
+	}
+
+	function makeController():ScrollController {
+		var result = new ScrollController();
+		result.seedViewport(viewportStyle.width.sizing == LayoutSizing.Fixed ? viewportStyle.width.value : 0.0,
+			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
+		return result;
+	}
 
 	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
 	public var materializedFirst(default, null):Int;
@@ -114,10 +131,11 @@ class VirtualGrid implements View {
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
 			viewportHeight) : viewportStyle;
 		this.suppliedController = controller != null;
-		this.controller = controller == null ? new ScrollController() : controller;
-		this.controller.seedViewport(this.viewportStyle.width.sizing == LayoutSizing.Fixed
-			? this.viewportStyle.width.value : 0.0,
-			this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
+		this.controllerValue = controller;
+		if (controller != null)
+			controller.seedViewport(this.viewportStyle.width.sizing == LayoutSizing.Fixed
+				? this.viewportStyle.width.value : 0.0,
+				this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
 		this.fallbackViewportWidth = viewportWidth;
 		this.fallbackViewportHeight = viewportHeight;
 	}
@@ -130,10 +148,13 @@ class VirtualGrid implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		if (!suppliedController) {
+			var existing = controllerValue;
 			var stateId = context.id("scroll-state");
-			var stored:State<ScrollController> = context.state(stateId, controller);
-			controller = stored.value;
+			var stored:State<ScrollController> = context.lazyState(stateId,
+				() -> existing != null ? existing : makeController());
+			controllerValue = stored.value;
 		}
+		var controller = this.controller;
 		var viewportWidth = controller.viewportWidth > 0.0 ? controller.viewportWidth
 			: (viewportStyle.width.sizing == LayoutSizing.Fixed
 			? viewportStyle.width.value : fallbackViewportWidth);

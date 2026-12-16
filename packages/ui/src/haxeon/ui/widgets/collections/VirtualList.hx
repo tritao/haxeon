@@ -43,7 +43,24 @@ class VirtualList implements View {
 	public final virtualization:VirtualizationPolicy;
 
 	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(default, null):ScrollController;
+	public var controller(get, never):ScrollController;
+	var controllerValue:Null<ScrollController>;
+
+	function get_controller():ScrollController {
+		var current = controllerValue;
+		if (current == null) {
+			current = makeController();
+			controllerValue = current;
+		}
+		return current;
+	}
+
+	function makeController():ScrollController {
+		var result = new ScrollController();
+		result.seedViewport(0.0,
+			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
+		return result;
+	}
 
 	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
 	public var materializedFirst(default, null):Int;
@@ -126,9 +143,10 @@ class VirtualList implements View {
 		this.keyForIndex = keyForIndex;
 		this.suppliedController = controller != null;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
-		this.controller = controller == null ? new ScrollController() : controller;
-		this.controller.seedViewport(0.0,
-			this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
+		this.controllerValue = controller;
+		if (controller != null)
+			controller.seedViewport(0.0,
+				this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
 		this.fallbackViewportHeight = viewportHeight;
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
 		this.rowNodeStyle = NodeStyle.of(new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
@@ -146,9 +164,12 @@ class VirtualList implements View {
 		// Retain an internally owned controller, but never replace one supplied
 		// by the caller. Keyboard reveal and scrolling must share one instance.
 		if (!suppliedController) {
-			var stored:State<ScrollController> = context.state(context.id("scroll-state"), controller);
-			controller = stored.value;
+			var existing = controllerValue;
+			var stored:State<ScrollController> = context.lazyState(context.id("scroll-state"),
+				() -> existing != null ? existing : makeController());
+			controllerValue = stored.value;
 		}
+		var controller = this.controller;
 		// ScrollView translates this content in place. Only the window reads the row position.
 		var scroll = new ScrollView("viewport", new VirtualListWindow(this), viewportStyle,
 			ScrollAxis.Vertical, controller);
