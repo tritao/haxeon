@@ -33,6 +33,8 @@ class StyleBuilder {
 	var codesShared:Bool;
 	/* Whether a style holds `matchingRules`. */
 	var rulesShared:Bool;
+	/* The tokens declarations that refer to theme tokens read; the resolver sets them. */
+	internal var tokens:Null<haxeon.ui.theme.ThemeTokens> = null;
 
 	/** A builder starting from `from`'s values, or from none. */
 	public function new(?from:ComputedStyle) {
@@ -54,6 +56,13 @@ class StyleBuilder {
 		codesShared = true;
 		rulesShared = true;
 		return new ComputedStyle(values, codes, matchingRules);
+	}
+
+	/* The tokens to resolve a token declaration against. Throws when the builder has none. */
+	internal function themeTokens():haxeon.ui.theme.ThemeTokens {
+		var result = tokens;
+		if (result == null) throw "A declaration of a theme token needs the theme's tokens";
+		return result;
 	}
 
 	/** Whether `property` is set so far. */

@@ -16,7 +16,11 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /**
  * Horizontal value slider with Haxe-owned pointer, keyboard, and semantic behavior. It draws only its track and thumb:
@@ -28,6 +32,20 @@ import haxeon.ui.style.StyleState;
 class Slider implements View {
 	/** The style type of Slider's nodes, "slider". */
 	public static final WidgetType = new StyleType("slider");
+
+	/** The theme's rules for sliders, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.borderStrong),
+			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.accent),
+			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textPrimary)
+		]),
+		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Disabled), [
+			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.border),
+			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.border),
+			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textDisabled)
+		])
+	];
 
 	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;

@@ -18,6 +18,12 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
@@ -30,6 +36,35 @@ class ComboBox<T> implements View {
 
 	/** The class of the button beside its field. */
 	public static final AccessoryClass = new StyleClass("field-accessory");
+
+	/** The theme's rules for the trigger and its accessory, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, TriggerClass), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
+			// Corners as a select trigger's: the two sit side by side.
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
+		ThemeRules.background(TextField.WidgetType, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, TriggerClass, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.accent),
+			StyleValue.borderWidth(2.0)
+		]),
+		// A control inside a field (the toggle): it shows the field's background and border through it, and marks hover,
+		// press and focus inside them. It overrides every state the default `secondary` class sets.
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, AccessoryClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
+			StyleValue.borderWidth(0.0)
+		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusSmall))),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, AccessoryClass, StyleState.Hovered),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceSunken, AccessoryClass, StyleState.Pressed),
+		ThemeRules.border(Button.WidgetType, \ThemeTokens.focusRing, 1.0, AccessoryClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.WidgetType, AccessoryClass, StyleState.Selected),
+		ThemeRules.clearBackground(Button.WidgetType, AccessoryClass, StyleState.Disabled)
+	];
 
 	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */

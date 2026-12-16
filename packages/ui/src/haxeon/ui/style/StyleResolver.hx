@@ -64,6 +64,10 @@ internal class StyleResolver {
 	var cachedApplicationRevision = -2;
 	var cachedEnvironmentIdentity = -2;
 	var cachedEnvironmentRevision = -2;
+	var tokens:haxeon.ui.theme.ThemeTokens = new haxeon.ui.theme.ThemeTokens();
+	var tokensRevision = 0;
+	var cachedTokens:Null<haxeon.ui.theme.ThemeTokens> = null;
+	var cachedTokensRevision = -2;
 	var hasTransitions = false;
 	var hasIdentityRules = false;
 
@@ -399,6 +403,7 @@ internal class StyleResolver {
 		cacheMissCount++;
 
 		var result = defaultStyle.edit();
+		result.tokens = tokens;
 
 		if (parent != null)
 			for (property in ComputedStyle.inheritedProperties())
@@ -507,7 +512,8 @@ internal class StyleResolver {
 		var environmentRevision = environment == null ? -1 : environment.revision;
 		if (themeIdentity != cachedThemeIdentity || themeRevision != cachedThemeRevision
 			|| applicationIdentity != cachedApplicationIdentity || applicationRevision != cachedApplicationRevision
-			|| environmentIdentity != cachedEnvironmentIdentity || environmentRevision != cachedEnvironmentRevision) {
+			|| environmentIdentity != cachedEnvironmentIdentity || environmentRevision != cachedEnvironmentRevision
+			|| tokens != cachedTokens || tokensRevision != cachedTokensRevision) {
 			resetCacheFor(theme, application, themeIdentity, themeRevision,
 				applicationIdentity, applicationRevision, environmentIdentity, environmentRevision);
 		}
@@ -528,6 +534,18 @@ internal class StyleResolver {
 		cachedApplicationRevision = applicationRevision;
 		cachedEnvironmentIdentity = environmentIdentity;
 		cachedEnvironmentRevision = environmentRevision;
+		cachedTokens = tokens;
+		cachedTokensRevision = tokensRevision;
+	}
+
+	/**
+	 * Resolves declarations of theme tokens against `tokens` from now on. `revision` changes when a token the sheets
+	 * refer to does; either change drops the cached styles.
+	 */
+	public function useTokens(tokens:haxeon.ui.theme.ThemeTokens, revision:Int):Void {
+		if (tokens == null) throw "Style resolution requires theme tokens";
+		this.tokens = tokens;
+		tokensRevision = revision;
 	}
 
 	/** Hashes only the assigned fields of `local`, avoiding full-struct hashing on sparse local styles. */

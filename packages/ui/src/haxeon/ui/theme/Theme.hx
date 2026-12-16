@@ -1,42 +1,19 @@
 package haxeon.ui.theme;
 
 import haxeon.ui.Color;
-import haxeon.ui.Insets;
-import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
-import haxeon.ui.properties.PropertyEditor;
-import haxeon.ui.properties.PropertyInspector;
-import haxeon.ui.style.StyleClass;
-import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.controls.BinaryControl;
-import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ComboBox;
-import haxeon.ui.widgets.controls.ProgressBar;
-import haxeon.ui.widgets.controls.Radio;
-import haxeon.ui.widgets.controls.Select;
-import haxeon.ui.widgets.controls.SearchField;
-import haxeon.ui.widgets.controls.SelectionPopup;
-import haxeon.ui.widgets.controls.Slider;
-import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.layout.SplitView;
-import haxeon.ui.widgets.overlays.Dialog;
-import haxeon.ui.widgets.overlays.Menu;
-import haxeon.ui.widgets.overlays.Popup;
-import haxeon.ui.widgets.overlays.Tooltip;
-import haxeon.ui.widgets.text.TextField;
-import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet;
-import haxeon.ui.style.StyleState;
-import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.TextRole;
 
-/** The look of a UI: its tokens, text roles and the built-in rules generated from them. */
+/** The look of a UI: its tokens, text roles and the standard widgets' rules over the tokens. */
 class Theme {
 	/** The colors and metrics the theme is built from. */
 	public final tokens:ThemeTokens;
 
-	/** The built-in rules for the standard widgets, generated from `tokens` by `refreshStyles`. */
+	/**
+	 * The rules of the standard widgets, which each widget declares over the tokens (`ThemeRules`). Every theme shares
+	 * them; `tokens` gives their values.
+	 */
 	public final styles:StyleSheet;
 
 	/** The fill behind selected text in a focused field. */
@@ -66,7 +43,7 @@ class Theme {
 	/** A theme over `tokens`, or the default dark tokens when null. */
 	public function new(?tokens:ThemeTokens) {
 		this.tokens = tokens == null ? new ThemeTokens() : tokens;
-		styles = new StyleSheet("Theme");
+		styles = ThemeRules.sheet;
 		textSelection = Color.rgba(0.2, 0.43, 0.82, 0.55);
 		textSelectionInactive = Color.rgba(0.2, 0.43, 0.82, 0.30);
 		textCaret = Color.rgba(0.96, 0.97, 0.99, 1.0);
@@ -77,7 +54,6 @@ class Theme {
 		caption = new TextRoleStyle(new TextStyle(12.0), new ParagraphStyle(), this.tokens.textSecondary);
 		button = new TextRoleStyle(new TextStyle(),
 			new ParagraphStyle(TextWrap.None), this.tokens.textOnAccent);
-		refreshStyles();
 	}
 
 	/** The built-in light theme. */
@@ -110,6 +86,7 @@ class Theme {
 		tokens.overlayBackdrop = rgba(0.0, 0.0, 0.0, 0.54);
 		tokens.tooltipBackground = light ? rgba(0.13, 0.17, 0.23) : rgba(0.08, 0.09, 0.11);
 		tokens.selectionPopupShadow = rgba(0.0, 0.0, 0.0, light ? 0.20 : 0.42);
+		tokens.separator = rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue, 0.14);
 		var theme = new Theme(tokens);
 		theme.textCaret = tokens.textPrimary;
 		return theme;
@@ -118,247 +95,6 @@ class Theme {
 	static inline function rgba(red:Float, green:Float, blue:Float,
 			alpha:Float = 1.0):Color return Color.rgba(red, green, blue, alpha);
 
-	static final Clear:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
-
-	static function selector(widget:StyleType, ?cls:StyleClass, ?state:StyleState):StyleSelector {
-		var sel = StyleSelector.widget(widget);
-		if (cls != null) sel = sel.className(cls);
-		if (state != null) sel = sel.state(state);
-		return sel;
-	}
-
-	function bgRule(widget:StyleType, color:Color, ?cls:StyleClass, ?state:StyleState):Void
-		styles.rule(selector(widget, cls, state), [StyleValue.background(color)]);
-
-	function textRule(widget:StyleType, color:Color, ?cls:StyleClass, ?state:StyleState):Void
-		styles.rule(selector(widget, cls, state), [StyleValue.textColor(color)]);
-
-	function borderRule(widget:StyleType, color:Color, width:Float = 1.0, ?cls:StyleClass, ?state:StyleState):Void
-		styles.rule(selector(widget, cls, state), [StyleValue.borderColor(color), StyleValue.borderWidth(width)]);
-
-	static function withRadius(decls:Array<StyleValue>, r:Float):Array<StyleValue> {
-		decls.push(StyleValue.radius(StyleProperty.RadiusTopLeft, r));
-		decls.push(StyleValue.radius(StyleProperty.RadiusTopRight, r));
-		decls.push(StyleValue.radius(StyleProperty.RadiusBottomRight, r));
-		decls.push(StyleValue.radius(StyleProperty.RadiusBottomLeft, r));
-		return decls;
-	}
-
-	/** Rebuilds `styles` after a change to `tokens`. */
-	public function refreshStyles():Void {
-		styles.clear();
-		styles.rule(selector(Button.WidgetType), withRadius([
-			StyleValue.background(tokens.accent),
-			StyleValue.paddingSymmetric(tokens.spacingLarge, tokens.spacingMedium)
-		], tokens.radiusMedium));
-		bgRule(Button.WidgetType, tokens.accentPressed, null, StyleState.Selected);
-		borderRule(Button.WidgetType, tokens.textOnAccent, 1.0, null, StyleState.Focused);
-		bgRule(Button.WidgetType, tokens.accentHover, null, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.accentPressed, null, StyleState.Pressed);
-		bgRule(Button.WidgetType, tokens.surfaceSunken, null, StyleState.Disabled);
-
-		bgRule(Button.WidgetType, tokens.surfaceRaised, Button.NavigationClass);
-		bgRule(Button.WidgetType, tokens.surfaceHover, Button.NavigationClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceSunken, Button.NavigationClass, StyleState.Pressed);
-		borderRule(Button.WidgetType, tokens.focusRing, 1.0, Button.NavigationClass, StyleState.Focused);
-		bgRule(Button.WidgetType, tokens.selection, Button.NavigationClass, StyleState.Selected);
-		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
-		// background, with the label dimmed, not the base button's sunken one.
-		bgRule(Button.WidgetType, tokens.surfaceRaised, Button.NavigationClass, StyleState.Disabled);
-
-		styles.rule(selector(Button.WidgetType, Button.SecondaryClass), [
-			StyleValue.background(tokens.surfaceRaised),
-			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
-		]);
-		styles.rule(selector(Button.WidgetType, Button.SecondaryClass, StyleState.Hovered), [
-			StyleValue.background(tokens.surfaceHover), StyleValue.borderColor(tokens.borderStrong)
-		]);
-		bgRule(Button.WidgetType, tokens.surfaceSunken, Button.SecondaryClass, StyleState.Pressed);
-		styles.rule(selector(Button.WidgetType, Button.SecondaryClass, StyleState.Focused),
-			[StyleValue.borderColor(tokens.focusRing)]);
-		bgRule(Button.WidgetType, tokens.selection, Button.SecondaryClass, StyleState.Selected);
-		bgRule(Button.WidgetType, tokens.surfaceSunken, Button.SecondaryClass, StyleState.Disabled);
-
-		styles.rule(selector(Button.WidgetType, Tabs.HeaderClass), withRadius([
-			StyleValue.fontSize(tokens.tabHeaderFontSize),
-			StyleValue.background(Clear),
-			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0))
-		], 0.0));
-		bgRule(Button.WidgetType, tokens.surfaceHover, Tabs.HeaderClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceRaised, Tabs.HeaderClass, StyleState.Selected);
-		bgRule(Button.WidgetType, Clear, Tabs.HeaderClass, StyleState.Disabled);
-		borderRule(Button.WidgetType, tokens.focusRing, 1.0, Tabs.HeaderClass, StyleState.Focused);
-
-		bgRule(Button.WidgetType, Clear, Tabs.CloseClass);
-		bgRule(Button.WidgetType, Clear, Tabs.CloseClass, StyleState.Focused);
-		bgRule(Button.WidgetType, Clear, Tabs.CloseClass, StyleState.Pressed);
-		bgRule(Button.WidgetType, tokens.surfaceHover, Tabs.CloseClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, Clear, Tabs.CloseClass, StyleState.Disabled);
-
-		styles.rule(selector(Button.WidgetType, PropertyInspector.SectionHeaderClass), [
-			StyleValue.background(Clear),
-			StyleValue.borderWidth(0.0)
-		]);
-		bgRule(Button.WidgetType, tokens.surfaceHover, PropertyInspector.SectionHeaderClass, StyleState.Hovered);
-		borderRule(Button.WidgetType, tokens.focusRing, 1.0, PropertyInspector.SectionHeaderClass, StyleState.Focused);
-
-		styles.rule(selector(Button.WidgetType, Menu.ItemClass), withRadius([
-			StyleValue.width(LayoutAxis.grow()),
-			StyleValue.height(LayoutAxis.fit(30.0)),
-			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
-			StyleValue.background(Clear)
-		], 4.0));
-		bgRule(Button.WidgetType, Clear, Menu.ItemClass, StyleState.Disabled);
-		bgRule(Button.WidgetType, tokens.surfaceHover, Menu.ItemClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceHover, Menu.ItemClass, StyleState.Focused);
-		bgRule(Button.WidgetType, tokens.surfaceRaised, Menu.ItemClass, StyleState.Pressed);
-
-		styles.rule(selector(Button.WidgetType, Select.TriggerClass), [
-			StyleValue.background(tokens.surfaceSunken),
-			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
-			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
-		]);
-		bgRule(Button.WidgetType, tokens.surfaceHover, Select.TriggerClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceRaised, Select.TriggerClass, StyleState.Pressed);
-		styles.rule(selector(Button.WidgetType, Select.TriggerClass, StyleState.Focused), [
-			StyleValue.background(tokens.surfaceSunken), StyleValue.borderColor(tokens.accent),
-			StyleValue.borderWidth(2.0)
-		]);
-
-		styles.rule(selector(Button.WidgetType, SelectionPopup.OptionClass), [
-			StyleValue.background(Clear),
-			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
-		]);
-		bgRule(Button.WidgetType, tokens.surfaceHover, SelectionPopup.OptionClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceHover, SelectionPopup.OptionClass, StyleState.Focused);
-		bgRule(Button.WidgetType, tokens.selection, SelectionPopup.OptionClass, StyleState.Selected);
-
-		styles.rule(selector(TextField.WidgetType), [
-			StyleValue.textColor(tokens.textPrimary), StyleValue.background(tokens.surfaceSunken),
-			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
-		]);
-		textRule(TextField.WidgetType, tokens.textDisabled, null, StyleState.Disabled);
-		styles.rule(selector(TextField.WidgetType, null, StyleState.Focused),
-			[StyleValue.borderColor(tokens.focusRing)]);
-
-		styles.rule(selector(TextField.WidgetType, SearchField.InputClass), [
-			StyleValue.background(Clear),
-			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0)
-		]);
-		styles.rule(selector(TextField.WidgetType, PropertyEditor.InputClass), [
-			StyleValue.height(LayoutAxis.fixed(32.0)),
-			StyleValue.padding(new Insets(8.0, 5.0, 8.0, 5.0)),
-			StyleValue.textColor(tokens.textPrimary),
-			StyleValue.background(tokens.surfaceSunken),
-			StyleValue.borderColor(tokens.border),
-			StyleValue.borderWidth(1.0)
-		]);
-		textRule(TextField.WidgetType, tokens.textDisabled, PropertyEditor.InputClass, StyleState.Disabled);
-		styles.rule(selector(TextField.WidgetType, PropertyEditor.InputClass, StyleState.Hovered),
-			[StyleValue.borderColor(tokens.borderStrong)]);
-		styles.rule(selector(TextField.WidgetType, PropertyEditor.InputClass, StyleState.Focused),
-			[StyleValue.borderColor(tokens.focusRing)]);
-
-		styles.rule(selector(TextField.WidgetType, ComboBox.TriggerClass), withRadius([
-			StyleValue.background(tokens.surfaceSunken),
-			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
-			// Corners as a select trigger's: the two sit side by side.
-			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
-		], tokens.radiusMedium));
-		bgRule(TextField.WidgetType, tokens.surfaceHover, ComboBox.TriggerClass, StyleState.Hovered);
-		styles.rule(selector(TextField.WidgetType, ComboBox.TriggerClass, StyleState.Focused), [
-			StyleValue.background(tokens.surfaceSunken), StyleValue.borderColor(tokens.accent),
-			StyleValue.borderWidth(2.0)
-		]);
-
-		// A control inside a field (a combo box's toggle): it shows the field's background and border through it, and marks
-		// hover, press and focus inside them. It overrides every state the default `secondary` class sets.
-		styles.rule(selector(Button.WidgetType, ComboBox.AccessoryClass), withRadius([
-			StyleValue.background(Clear),
-			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0)
-		], tokens.radiusSmall));
-		bgRule(Button.WidgetType, tokens.surfaceRaised, ComboBox.AccessoryClass, StyleState.Hovered);
-		bgRule(Button.WidgetType, tokens.surfaceSunken, ComboBox.AccessoryClass, StyleState.Pressed);
-		borderRule(Button.WidgetType, tokens.focusRing, 1.0, ComboBox.AccessoryClass, StyleState.Focused);
-		bgRule(Button.WidgetType, Clear, ComboBox.AccessoryClass, StyleState.Selected);
-		bgRule(Button.WidgetType, Clear, ComboBox.AccessoryClass, StyleState.Disabled);
-
-		for (widget in [BinaryControl.CheckboxType, BinaryControl.ToggleType, Radio.WidgetType]) {
-			textRule(widget, tokens.textPrimary);
-			textRule(widget, tokens.textDisabled, null, StyleState.Disabled);
-		}
-
-		bgRule(BinaryControl.CheckboxIndicatorType, tokens.borderStrong);
-		bgRule(BinaryControl.CheckboxIndicatorType, tokens.accent, null, StyleState.Checked);
-		bgRule(BinaryControl.CheckboxIndicatorType, tokens.border, null, StyleState.Disabled);
-
-		styles.rule(selector(BinaryControl.ToggleIndicatorType), [
-			StyleValue.background(tokens.borderStrong), StyleValue.alignX(LayoutAlignmentX.Start)
-		]);
-		styles.rule(selector(BinaryControl.ToggleIndicatorType, null, StyleState.Checked), [
-			StyleValue.background(tokens.accent), StyleValue.alignX(LayoutAlignmentX.End)
-		]);
-		bgRule(BinaryControl.ToggleIndicatorType, tokens.border, null, StyleState.Disabled);
-		bgRule(BinaryControl.ToggleThumbType, Color.rgba(0.98, 0.98, 0.99, 1.0));
-
-		bgRule(Radio.IndicatorType, tokens.borderStrong);
-		bgRule(Radio.IndicatorType, tokens.accent, null, StyleState.Selected);
-		bgRule(Radio.IndicatorType, tokens.border, null, StyleState.Disabled);
-		bgRule(Radio.DotType, tokens.surface);
-		bgRule(Radio.MarkType, Clear);
-		bgRule(Radio.MarkType, tokens.accent, null, StyleState.Selected);
-		styles.rule(selector(Radio.MarkType, null, StyleState.Selected).state(StyleState.Disabled),
-			[StyleValue.background(tokens.border)]);
-
-		styles.rule(selector(Slider.WidgetType), [
-			StyleValue.sliderTrackColor(tokens.borderStrong),
-			StyleValue.sliderFillColor(tokens.accent),
-			StyleValue.sliderThumbColor(tokens.textPrimary)
-		]);
-		styles.rule(selector(Slider.WidgetType, null, StyleState.Disabled), [
-			StyleValue.sliderTrackColor(tokens.border),
-			StyleValue.sliderFillColor(tokens.border),
-			StyleValue.sliderThumbColor(tokens.textDisabled)
-		]);
-		bgRule(SplitView.DividerType,
-			Color.rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue,
-			0.14));
-		bgRule(SplitView.DividerType, tokens.accent, null, StyleState.Focused);
-		bgRule(SplitView.DividerType, tokens.accentHover, null, StyleState.Hovered);
-		bgRule(SplitView.DividerType, tokens.accentPressed, null, StyleState.Pressed);
-		styles.rule(selector(ProgressBar.WidgetType), [
-			StyleValue.progressTrackColor(tokens.surfaceSunken),
-			StyleValue.progressFillColor(tokens.accent)
-		]);
-		styles.rule(selector(Popup.ContentType), withRadius([
-			StyleValue.padding(new Insets(8.0, 8.0, 8.0, 8.0)),
-			StyleValue.background(tokens.surface)
-		], 5.0));
-		styles.rule(selector(SelectionPopup.WidgetType), withRadius([
-			StyleValue.background(tokens.surface), StyleValue.borderColor(tokens.border),
-			StyleValue.borderWidth(1.0), StyleValue.shadowColor(tokens.selectionPopupShadow),
-			StyleValue.number(StyleProperty.ShadowOffsetY, 3.0), StyleValue.shadowBlur(8.0)
-		], tokens.radiusMedium));
-		bgRule(Popup.BackdropType, tokens.overlayBackdrop);
-		bgRule(Dialog.BackdropType, tokens.overlayBackdrop);
-		styles.rule(selector(Dialog.PanelType), withRadius([
-			StyleValue.padding(new Insets(24.0, 24.0, 24.0, 24.0)),
-			StyleValue.background(tokens.surface),
-			StyleValue.number(StyleProperty.ChildGap, 16.0)
-		], 8.0));
-		textRule(Dialog.HeadingType, tokens.textPrimary);
-		styles.rule(selector(Tooltip.WidgetType), withRadius([
-			StyleValue.fontSize(tokens.tooltipFontSize),
-			StyleValue.padding(new Insets(10.0, 7.0, 10.0, 7.0)),
-			StyleValue.background(tokens.surfaceRaised),
-			StyleValue.textColor(tokens.textPrimary),
-			StyleValue.shadowColor(tokens.selectionPopupShadow),
-			StyleValue.number(StyleProperty.ShadowOffsetY, 2.0),
-			StyleValue.shadowBlur(3.0)
-		], tokens.radiusSmall));
-	}
 
 	/** The body text color, or the disabled one. */
 	public function textColor(enabled:Bool):Color

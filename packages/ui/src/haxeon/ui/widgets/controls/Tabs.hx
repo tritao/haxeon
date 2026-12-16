@@ -22,6 +22,12 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.icons.IconName;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeTokens;
 
 /**
  * Scrollable tab strip over the selected tab's page. A local strip keeps the user's selection itself; a controlled one
@@ -36,6 +42,24 @@ class Tabs implements View {
 
 	/** The class of a tab's close button. */
 	public static final CloseClass = new StyleClass("tab-close");
+
+	/** The theme's rules for tab headers and close buttons, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, HeaderClass), [
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0))
+		].concat(StyleValue.radiusAll(0.0))),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
+		ThemeRules.clearBackground(Button.WidgetType, HeaderClass, StyleState.Disabled),
+		ThemeRules.border(Button.WidgetType, \ThemeTokens.focusRing, 1.0, HeaderClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.WidgetType, CloseClass),
+		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Pressed),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, CloseClass, StyleState.Hovered),
+		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Disabled)
+	];
 
 	/** Identifies the strip among its siblings, so its selection survives rebuilds: required, and never empty. */
 	public final key:String;

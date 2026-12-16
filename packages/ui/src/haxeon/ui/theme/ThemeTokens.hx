@@ -5,10 +5,13 @@ import haxeon.ui.Insets;
 
 /**
  * The colors and metrics a theme is built from. Each color says what it means (`accent`, `textPrimary`, `surface`,
- * `border` and their kin), not where it is used: the theme's rules map the palette onto the widgets, and an
+ * `border` and their kin), not where it is used: the widgets' rules refer to the tokens (`\ThemeTokens.accent`), and an
  * application restyles one widget with its own rules rather than with a token of that widget.
+ *
+ * Reads are tracked: a body that reads a token runs again when it changes, and a change to a token a rule refers to
+ * restyles what the rule matches.
  */
-class ThemeTokens {
+class ThemeTokens implements Observable {
 	/** The brand color: primary buttons, selected controls and progress. */
 	public var accent:Color;
 
@@ -42,11 +45,14 @@ class ThemeTokens {
 	/** A surface under the pointer. */
 	public var surfaceHover:Color;
 
-	/** Ordinary borders and separators. */
+	/** Ordinary borders. */
 	public var border:Color;
 
 	/** Borders that must stand out; also the track of an unchecked toggle. */
 	public var borderStrong:Color;
+
+	/** Hairlines drawn over content, such as a split view's divider: the text color, faint. */
+	public var separator:Color;
 
 	/** The keyboard focus indicator. */
 	public var focusRing:Color;
@@ -120,6 +126,9 @@ class ThemeTokens {
 	/** The height of a text field with its icons: a search field. */
 	public var fieldHeight:Float = 38.0;
 
+	/** The space inside a button, around its label. */
+	public var buttonPadding:Insets = new Insets(12.0, 8.0, 12.0, 8.0);
+
 	/** The space inside a text field, around its text and icons. */
 	public var fieldPadding:Insets = new Insets(10.0, 7.0, 10.0, 7.0);
 
@@ -150,6 +159,7 @@ class ThemeTokens {
 		surfaceHover = Color.rgba(0.12, 0.18, 0.28, 1.0);
 		border = Color.rgba(0.31, 0.35, 0.42, 1.0);
 		borderStrong = Color.rgba(0.16, 0.18, 0.22, 1.0);
+		separator = Color.rgba(textPrimary.red, textPrimary.green, textPrimary.blue, 0.14);
 		focusRing = Color.rgba(0.27, 0.52, 0.91, 1.0);
 		selection = Color.rgba(0.16, 0.29, 0.50, 1.0);
 		info = Color.rgba(0.25, 0.61, 0.89, 1.0);

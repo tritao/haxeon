@@ -18,6 +18,11 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 
 /**
  * Shared Haxe implementation for checkbox and switch-style boolean controls. The caller owns the value: activation flips
@@ -39,6 +44,29 @@ class BinaryControl implements View implements Observable {
 
 	/** The style type of a toggle's thumb, "toggle-thumb". */
 	public static final ToggleThumbType = new StyleType("toggle-thumb");
+
+	/** The theme's rules for check boxes and toggles, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.textColor(CheckboxType, \ThemeTokens.textPrimary),
+		ThemeRules.textColor(CheckboxType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.textColor(ToggleType, \ThemeTokens.textPrimary),
+		ThemeRules.textColor(ToggleType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.background(CheckboxIndicatorType, \ThemeTokens.borderStrong),
+		ThemeRules.background(CheckboxIndicatorType, \ThemeTokens.accent, null, StyleState.Checked),
+		ThemeRules.background(CheckboxIndicatorType, \ThemeTokens.border, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(ToggleIndicatorType), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.borderStrong),
+			StyleValue.alignX(LayoutAlignmentX.Start)
+		]),
+		ThemeRules.rule(ThemeRules.select(ToggleIndicatorType, null, StyleState.Checked), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
+			StyleValue.alignX(LayoutAlignmentX.End)
+		]),
+		ThemeRules.background(ToggleIndicatorType, \ThemeTokens.border, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(ToggleThumbType), [
+			StyleValue.background(Color.rgba(0.98, 0.98, 0.99, 1.0))
+		])
+	];
 
 	/** Identifies the control among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;

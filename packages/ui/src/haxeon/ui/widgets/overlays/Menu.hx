@@ -27,11 +27,30 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
 class Menu implements View {
 	/** The class of each item's button. */
 	public static final ItemClass = new StyleClass("menu-item");
+
+	/** The theme's rules for menu items, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, ItemClass), [
+			StyleValue.width(LayoutAxis.grow()),
+			StyleValue.height(LayoutAxis.fit(30.0)),
+			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
+			StyleValue.background(ThemeRules.Clear)
+		].concat(StyleValue.radiusAll(4.0))),
+		ThemeRules.clearBackground(Button.WidgetType, ItemClass, StyleState.Disabled),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, ItemClass, StyleState.Pressed)
+	];
 
 	static final ItemClasses = [ItemClass, Button.NavigationClass];
 

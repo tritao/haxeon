@@ -22,6 +22,11 @@ import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.theme.ThemeTokens;
 
 /** Informational tooltip layered above its anchor. Content never participates in pointer hit testing. */
 class Tooltip implements View {
@@ -30,6 +35,19 @@ class Tooltip implements View {
 
 	/** The style type of the layer that holds the tip, "tooltip-layer". */
 	public static final LayerType = new StyleType("tooltip-layer");
+
+	/** The theme's rules for tooltips, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tooltipFontSize),
+			StyleValue.padding(new Insets(10.0, 7.0, 10.0, 7.0)),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.colorToken(StyleProperty.ShadowColor, \ThemeTokens.selectionPopupShadow),
+			StyleValue.number(StyleProperty.ShadowOffsetY, 2.0),
+			StyleValue.shadowBlur(3.0)
+		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusSmall)))
+	];
 
 	/** Hosts without a hovering pointer (touch) turn this off; a tooltip then draws only its anchor. */
 	public static var hoverEnabled:Bool = true;

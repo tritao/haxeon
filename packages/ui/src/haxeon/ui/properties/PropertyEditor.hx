@@ -28,11 +28,37 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.platform.PlatformClock;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.Insets;
 
 /** Descriptor-driven inspector that routes edits through the active document. */
 class PropertyEditor implements View implements Observable {
 	/** The class of a property's text field. */
 	public static final InputClass = new StyleClass("property-input");
+
+	/** The theme's rules for the inputs, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass), [
+			StyleValue.height(LayoutAxis.fixed(32.0)),
+			StyleValue.padding(new Insets(8.0, 5.0, 8.0, 5.0)),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		]),
+		ThemeRules.textColor(TextField.WidgetType, \ThemeTokens.textDisabled, InputClass, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass, StyleState.Hovered), [
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
+		]),
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
+		])
+	];
 
 	/** Private input templates: their consumers copy the style before exposing it. */
 	static final GrowInputStyle:LayoutStyle = makeInputStyle(0.0);

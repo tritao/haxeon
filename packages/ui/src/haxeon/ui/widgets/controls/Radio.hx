@@ -13,8 +13,12 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
 class Radio implements View {
@@ -29,6 +33,21 @@ class Radio implements View {
 
 	/** The style type of its check mark, "radio-mark". */
 	public static final MarkType = new StyleType("radio-mark");
+
+	/** The theme's rules for radio buttons, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.textColor(WidgetType, \ThemeTokens.textPrimary),
+		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.background(IndicatorType, \ThemeTokens.borderStrong),
+		ThemeRules.background(IndicatorType, \ThemeTokens.accent, null, StyleState.Selected),
+		ThemeRules.background(IndicatorType, \ThemeTokens.border, null, StyleState.Disabled),
+		ThemeRules.background(DotType, \ThemeTokens.surface),
+		ThemeRules.clearBackground(MarkType),
+		ThemeRules.background(MarkType, \ThemeTokens.accent, null, StyleState.Selected),
+		ThemeRules.rule(ThemeRules.select(MarkType, null, StyleState.Selected).state(StyleState.Disabled), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.border)
+		])
+	];
 
 	final key:Key;
 	/** The text beside the button, and its accessible name. */

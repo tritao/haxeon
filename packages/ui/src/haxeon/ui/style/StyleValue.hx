@@ -20,6 +20,7 @@ import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import haxeon.ui.style.StyleProperty.StyleValueKind;
+import haxeon.ui.theme.ThemeTokens;
 
 /** One typed declaration passed to a StyleRule. */
 class StyleValue {
@@ -40,6 +41,10 @@ class StyleValue {
 	@:allow(haxeon.ui.style.StyleBuilder)
 	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		throw "Style declarations require a concrete value kind";
+
+	/* Reads the theme tokens the declaration refers to, so what tracks the read sees them change. */
+	@:allow(haxeon.ui.style.StyleSheet)
+	function readTokens(tokens:ThemeTokens):Void {}
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */
 	public function inspect():Dynamic
@@ -135,6 +140,30 @@ class StyleValue {
 	/** Sets the insets property `property`. */
 	public static function insets(property:StyleInsetsProperty, value:Insets):StyleValue
 		return new StyleInsetsValue(property, value);
+
+	/**
+	 * Sets the color property `property` to the theme token `token` (`\ThemeTokens.accent`): the value the active
+	 * theme gives it when the style is resolved, so a theme switch or a token change restyles.
+	 */
+	public static function colorToken(property:StyleColorProperty, token:KeyPath<ThemeTokens, Color>):StyleValue
+		return new StyleColorTokenValue(property, token);
+
+	/** Sets the number property `property` to the theme token `token`, as `colorToken` does. */
+	public static function numberToken(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>):StyleValue
+		return new StyleNumberTokenValue(property, token);
+
+	/** Sets the insets property `property` to the theme token `token`, as `colorToken` does. */
+	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>):StyleValue
+		return new StyleInsetsTokenValue(property, token);
+
+	/** Sets all four corner radii to the theme token `token`. */
+	public static function radiusAllToken(token:KeyPath<ThemeTokens, Float>):Array<StyleValue>
+		return [
+			numberToken(StyleProperty.RadiusTopLeft, token),
+			numberToken(StyleProperty.RadiusTopRight, token),
+			numberToken(StyleProperty.RadiusBottomRight, token),
+			numberToken(StyleProperty.RadiusBottomLeft, token)
+		];
 
 	/** Sets the transform property `property`. */
 	public static function matrix(property:StyleTransformProperty, value:Transform2D):StyleValue
@@ -545,4 +574,51 @@ private class StyleReferenceValue<T> extends StyleValue {
 		}
 		throw "Style property does not support interpolation";
 	}
+}
+
+// A token declaration writes the token's value in the active theme, which the resolver gives the builder. Its value is
+// never interpolated or compared by value: transitions read the resolved value back from the builder.
+private class StyleColorTokenValue extends StyleValue {
+	public final token:KeyPath<ThemeTokens, Color>;
+	public function new(property:StyleColorProperty, token:KeyPath<ThemeTokens, Color>) {
+		super(property);
+		this.token = token;
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setColor(cast property, token.get(style.themeTokens()), source);
+	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleColorTokenValue)
+			&& token == (cast other:StyleColorTokenValue).token;
+}
+
+private class StyleNumberTokenValue extends StyleValue {
+	public final token:KeyPath<ThemeTokens, Float>;
+	public function new(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>) {
+		super(property);
+		this.token = token;
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setNumber(cast property, token.get(style.themeTokens()), source);
+	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleNumberTokenValue)
+			&& token == (cast other:StyleNumberTokenValue).token;
+}
+
+private class StyleInsetsTokenValue extends StyleValue {
+	public final token:KeyPath<ThemeTokens, Insets>;
+	public function new(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>) {
+		super(property);
+		this.token = token;
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setInsets(cast property, token.get(style.themeTokens()), source);
+	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleInsetsTokenValue)
+			&& token == (cast other:StyleInsetsTokenValue).token;
 }

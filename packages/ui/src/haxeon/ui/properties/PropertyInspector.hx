@@ -19,6 +19,11 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /**
  * Shared scrollable inspector composition.
@@ -30,6 +35,16 @@ import haxeon.ui.semantics.Semantics;
 class PropertyInspector implements View {
 	/** The class of a section's header button. */
 	public static final SectionHeaderClass = new StyleClass("inspector-section-header");
+
+	/** The theme's rules for section headers, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, SectionHeaderClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.borderWidth(0.0)
+		]),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
+		ThemeRules.border(Button.WidgetType, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.Focused)
+	];
 
 	/** Identifies the inspector among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;

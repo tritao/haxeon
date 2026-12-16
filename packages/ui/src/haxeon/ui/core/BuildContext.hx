@@ -127,6 +127,11 @@ class BuildContext implements Disposable {
 	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
 
+	/* Reads the theme tokens the active sheets' rules refer to; it runs again, moving `tokenRuns`, when one changes. */
+	var tokenWatch:Null<Derived<Int>> = null;
+	var tokenWatchKey:Int = 0;
+	var tokenRuns:Int = 0;
+
 	var focusRequester:WidgetId->Bool;
 	var deferredFocusRequester:WidgetId->Void;
 	final claimed:IdSet;
@@ -205,7 +210,6 @@ class BuildContext implements Disposable {
 		this.styleResolver = new StyleResolver(this.animations);
 		this.environment = new StyleEnvironment();
 		this.theme = theme == null ? new Theme() : theme;
-		this.theme.refreshStyles();
 		this.styleSheet = styleSheet == null ? new StyleSheet("Application") : styleSheet;
 		styleParent = null;
 		viewportWidth = 0.0;
@@ -260,7 +264,6 @@ class BuildContext implements Disposable {
 		if (theme == null) throw "Build context requires a theme";
 		this.theme = theme;
 		styleEpoch++;
-		this.theme.refreshStyles();
 		baseTextStyleStack = [ResolvedTextStyle.fromTheme(theme)];
 		if (textStyleStack.length == 0) textStyleStack.push(baseTextStyleStack[0]);
 		else textStyleStack[0] = baseTextStyleStack[0];
@@ -298,14 +301,36 @@ class BuildContext implements Disposable {
 	}
 
 	/** Resolves one node against the active inherited style and current layers. */
-	public function resolveStyle(target:StyleTarget,
-			local:Null<LayoutStyle>, ?localTextColor:haxeon.ui.Color):ComputedStyle return styleResolver.resolve(target,
-		styleParent,
-		theme.styles,
-		styleSheet,
-		local,
-		environment,
-		localTextColor);
+	public function resolveStyle(target:StyleTarget, local:Null<LayoutStyle>,
+			?localTextColor:haxeon.ui.Color):ComputedStyle {
+		tokensRevision();
+		return styleResolver.resolve(target, styleParent, theme.styles, styleSheet, local, environment, localTextColor);
+	}
+
+	/*
+	 * The revision of the theme tokens the active sheets refer to, which moves when one of them changes; it also hands
+	 * the active tokens to the resolver. The watch is made again when the sheets or the theme change.
+	 */
+	function tokensRevision():Int {
+		var key = (styleEpoch * 1000003 + theme.styles.revision) * 1009 + styleSheet.revision;
+		var watch = tokenWatch;
+		if (watch == null || key != tokenWatchKey) {
+			if (watch != null) watch.dispose();
+			watch = new Derived(readStyleTokens);
+			tokenWatch = watch;
+			tokenWatchKey = key;
+		}
+		watch.ensureCurrent();
+		styleResolver.useTokens(theme.tokens, tokenRuns);
+		return tokenRuns;
+	}
+
+	function readStyleTokens():Int {
+		var tokens = theme.tokens;
+		theme.styles.readTokens(tokens);
+		styleSheet.readTokens(tokens);
+		return ++tokenRuns;
+	}
 
 	/**
 	 * A node of `kind` styled as `identity`: the one way a widget makes a styled node. Resolves its style
@@ -347,6 +372,7 @@ class BuildContext implements Disposable {
 	 */
 	public function resolveStyled(id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle, ?authored:StyleState,
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
+		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
 			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
 	}
@@ -355,6 +381,7 @@ class BuildContext implements Disposable {
 	internal function resolveStyledLocal(id:WidgetId, identity:StyleIdentity, local:LayoutStyle,
 			authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):ComputedStyle {
+		tokensRevision();
 		return styleResolver.resolveIdentityLocal(identity, styleStatesLocal(id, identity, authored, local),
 			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
 	}
@@ -417,7 +444,7 @@ class BuildContext implements Disposable {
 		// the replacement has taken the same number of edits (light to dark) as the sheet it replaced.
 		var result = styleEpoch * 1000003 + theme.styles.revision;
 		result = result * 1000003 + styleSheet.revision * 1009 + environment.revision;
-		return result;
+		return result * 1000003 + tokensRevision();
 	}
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */

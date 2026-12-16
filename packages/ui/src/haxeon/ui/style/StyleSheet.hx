@@ -71,6 +71,13 @@ class StyleSheet {
 		revision++;
 	}
 
+	/** Reads every theme token its rules refer to in `tokens`, so a tracked reader sees a change to any of them. */
+	public function readTokens(tokens:haxeon.ui.theme.ThemeTokens):Void {
+		for (rule in rules)
+			for (declaration in rule.declarations)
+				declaration.readTokens(tokens);
+	}
+
 	/** Whether it has no rules and no transitions. */
 	public function isEmpty():Bool
 		return rules.length == 0 && transitions.length == 0;

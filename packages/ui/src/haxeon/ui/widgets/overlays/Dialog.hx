@@ -3,6 +3,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
@@ -13,6 +14,11 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
@@ -30,6 +36,17 @@ class Dialog implements View {
 
 	/** The style type of its title, "dialog-heading". */
 	public static final HeadingType = new StyleType("dialog-heading");
+
+	/** The theme's rules for the dialog, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop),
+		ThemeRules.rule(ThemeRules.select(PanelType), [
+			StyleValue.padding(new Insets(24.0, 24.0, 24.0, 24.0)),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
+			StyleValue.number(StyleProperty.ChildGap, 16.0)
+		].concat(StyleValue.radiusAll(8.0))),
+		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)
+	];
 
 	final key:Key;
 	final content:View;

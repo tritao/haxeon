@@ -3109,16 +3109,21 @@ class FrameworkSmoke {
 
 		var theme = new Theme();
 		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != 8.0) return 225;
-		// The built-in rules read the palette when they are built, so a palette change shows after refreshStyles.
+		// The theme's rules refer to its tokens, so a token change restyles without remaking the rules.
+		var tokenContext = new BuildContext(new StateStore(), null, null, null, theme);
+		var hoveredButton = new StyleTarget(Button.WidgetType, null, null, null, StyleState.Hovered);
+		var revisionBefore = tokenContext.styleRevision;
+		if (tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background)
+			!= theme.tokens.accentHover) return 225;
 		var customHover = Color.rgba(0.51, 0.52, 0.53, 1.0);
 		theme.tokens.accentHover = customHover;
-		theme.refreshStyles();
-		var hoverRules = [
-			for (rule in theme.styles.rules)
-				if (rule.selector.widgetType == "button" && rule.selector.classNames.length == 0
-				&& rule.selector.stateMask == StyleState.Hovered) rule
-		];
-		if (hoverRules.length != 1 || StyleValue.colorOf(hoverRules[0].declarations[0]) != customHover) return 225;
+		if (tokenContext.styleRevision == revisionBefore
+			|| tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background) != customHover)
+			return 225;
+		// A token no rule refers to leaves the styles as they are.
+		var revisionAfter = tokenContext.styleRevision;
+		theme.tokens.danger = Color.rgba(0.9, 0.1, 0.1, 1.0);
+		if (tokenContext.styleRevision != revisionAfter) return 225;
 		theme.body.color = Color.rgba(0.10, 0.14, 0.21, 1.0);
 		theme.button.color = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		var styleTheme = new StyleSheet("StyleTheme");

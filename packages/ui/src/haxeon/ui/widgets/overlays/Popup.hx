@@ -21,6 +21,11 @@ import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
@@ -32,6 +37,15 @@ class Popup implements View {
 
 	/** The style type of its content panel, "popup-content". */
 	public static final ContentType = new StyleType("popup-content");
+
+	/** The theme's rules for the popup, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(ContentType), [
+			StyleValue.padding(new Insets(8.0, 8.0, 8.0, 8.0)),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface)
+		].concat(StyleValue.radiusAll(5.0))),
+		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop)
+	];
 
 	/* A backdrop that does not dim. */
 	static final BackdropSource = new StyleSource("local", "popup-backdrop", -1, "local");

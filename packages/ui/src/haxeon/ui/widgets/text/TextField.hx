@@ -46,6 +46,10 @@ import haxeon.ui.theme.TextRole;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 
 import haxeon.platform.PlatformClock;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.TextEditorState;
 #if !wasm
@@ -61,6 +65,20 @@ import std.process.OperatingSystem;
 class TextField implements View {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
 	public static final WidgetType = new StyleType("text-field");
+
+	/** The theme's rules for text fields, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		]),
+		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
+		])
+	];
 
 	/* A text color the field was given. */
 	static final LocalTextColorSource = new StyleSource("local", "text-field", -1, "local");

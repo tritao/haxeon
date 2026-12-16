@@ -23,6 +23,12 @@ import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeTokens;
 
 /** What a popup's caller reads back from its last build: the IDs of its option rows, to move focus to them. */
 internal class SelectionPopupLink {
@@ -41,6 +47,25 @@ internal class SelectionPopup implements View {
 
 	/** The class of each option's button. */
 	public static final OptionClass = new StyleClass("selection-option");
+
+	/** The theme's rules for the popup and its options, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, OptionClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
+		]),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.selection, OptionClass, StyleState.Selected),
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0),
+			StyleValue.colorToken(StyleProperty.ShadowColor, \ThemeTokens.selectionPopupShadow),
+			StyleValue.number(StyleProperty.ShadowOffsetY, 3.0),
+			StyleValue.shadowBlur(8.0)
+		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium)))
+	];
 
 	static final OptionClasses = [OptionClass];
 

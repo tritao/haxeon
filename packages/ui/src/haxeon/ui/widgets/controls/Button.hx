@@ -23,6 +23,10 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeTokens;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
 class Button implements View {
@@ -34,6 +38,42 @@ class Button implements View {
 
 	/** The class of a `ButtonVariant.Navigation` button. */
 	public static final NavigationClass = new StyleClass("navigation");
+
+	/** The theme's rules for buttons and their classes, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
+			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding)
+		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
+		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Selected),
+		ThemeRules.border(WidgetType, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
+		ThemeRules.background(WidgetType, \ThemeTokens.accentHover, null, StyleState.Hovered),
+		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Pressed),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
+		ThemeRules.border(WidgetType, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
+		ThemeRules.background(WidgetType, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
+		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
+		// background, with the label dimmed, not the base button's sunken one.
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		]),
+		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Hovered), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
+		]),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
+		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
+		]),
+		ThemeRules.background(WidgetType, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
+		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
+	];
 
 	static final NoClasses:Array<StyleClass> = [];
 	static final SecondaryClasses:Array<StyleClass> = [SecondaryClass];

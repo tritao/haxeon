@@ -18,11 +18,23 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.style.Density;
 import haxeon.ui.widgets.Icon;
 
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
 class SearchField implements View {
 	/** The class of a search field's text field. */
 	public static final InputClass = new StyleClass("search-input");
+
+	/** The theme's rules for the input, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass), [
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
+			StyleValue.borderWidth(0.0)
+		])
+	];
 
 	/** Identifies the field among its siblings, so its text and focus survive rebuilds: required, and never empty. */
 	public final key:String;

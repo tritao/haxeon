@@ -19,6 +19,10 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /**
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
@@ -27,6 +31,14 @@ import haxeon.ui.style.StyleProperty;
 class ProgressBar implements View implements Observable {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
 	public static final WidgetType = new StyleType("progress-bar");
+
+	/** The theme's rules for progress bars, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType), [
+			StyleValue.colorToken(StyleProperty.ProgressTrackColor, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.ProgressFillColor, \ThemeTokens.accent)
+		])
+	];
 
 	/**
 	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.

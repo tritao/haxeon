@@ -17,12 +17,36 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
 class Select<T> implements View {
 	/** The class of the button that opens a select. */
 	public static final TriggerClass = new StyleClass("select-trigger");
+
+	/** The theme's rules for the trigger, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, TriggerClass), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		]),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
+		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, TriggerClass, StyleState.Pressed),
+		ThemeRules.rule(ThemeRules.select(Button.WidgetType, TriggerClass, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.accent),
+			StyleValue.borderWidth(2.0)
+		])
+	];
 
 	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */

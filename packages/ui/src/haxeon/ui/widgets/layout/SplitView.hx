@@ -16,6 +16,10 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 /**
 	Two-pane composition with a controlled, draggable leading or trailing
@@ -24,6 +28,14 @@ import haxeon.ui.semantics.Semantics;
 class SplitView implements View {
 	/** The style type of the divider, "split-divider". */
 	public static final DividerType = new StyleType("split-divider");
+
+	/** The theme's rules for the divider, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.background(DividerType, \ThemeTokens.separator),
+		ThemeRules.background(DividerType, \ThemeTokens.accent, null, StyleState.Focused),
+		ThemeRules.background(DividerType, \ThemeTokens.accentHover, null, StyleState.Hovered),
+		ThemeRules.background(DividerType, \ThemeTokens.accentPressed, null, StyleState.Pressed)
+	];
 
 	final key:Key;
 	final leading:View;

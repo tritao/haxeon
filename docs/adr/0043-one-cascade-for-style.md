@@ -48,14 +48,19 @@ properties. Five things in its shape cost more than they should.
    property. `LayoutStyle` keeps its authoring API (447 call sites build one); its setters cannot be key-path targets,
    so the local-style overlay (`StyleResolver.applyLocal`, `NodeStyle.overriddenBy`) stays written out, field by field
    and by name, as the hottest paths of a resolution.
-2. **Rules refer to tokens.** A theme token is a typed reference (`Token<Color>`, `Token<Float>`) owned by
-   `ThemeTokens`; a declaration may hold a token in place of a value, and the resolver reads the token's current value.
-   Setting a token bumps the theme's revision, which restyles through the existing `NeedsStyle` path, so the theme's
-   rules are made once and `refreshStyles` goes. Widget bodies read tokens through the same tracked reads, so a body
-   that reads one runs again when it changes. Per-token invalidation is not built until measured: a theme change is
-   rare and already a full restyle.
-   Widget rules live with their widget (`Button` declares the button rules over the theme's tokens); rules for
-   application classes live with the application component that owns the class.
+2. **Rules refer to tokens.** A token is a field of `ThemeTokens`, and a declaration may name one by its key path
+   (`StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent)`, with `numberToken` and `insetsToken`) in
+   place of a value; the resolver reads the active theme's value when it resolves. `ThemeTokens` is an `Observable`
+   class, so widget bodies keep reading `tokens.accent` and a body that reads a token runs again when it changes. The
+   build context watches the tokens its sheets' rules name (a `Derived` over them): a change to one moves its style
+   revision, which restyles through the existing `NeedsStyle` path and drops the resolver's cache, so rules are made
+   once and `refreshStyles` goes. A token no rule names restyles nothing. Per-token restyling is not built until
+   measured: a theme change is rare and already a full restyle.
+   Widget rules live with their widget, in a `Rules` static over the tokens (`Button.Rules`), added to one shared sheet
+   (`ThemeRules.sheet`) that every theme layers: a theme is its tokens, and the program holds the rules of the widgets
+   it uses. Rules for application classes live with the application component that owns the class. The static
+   initialisers run in dependency order, so the rules of a class on `Button` follow `Button`'s own, as the cascade's
+   ties need. A rule colour derived from another token is a token of its own (`separator`), set by the palette.
 3. **Text is part of the cascade.** The font, size, letter spacing, colour, wrapping, alignment, line height, direction
    and tab width are inherited style properties. A text role is a typed style class the theme gives rules to;
    `withTextStyle(override)` becomes a container whose local style sets inherited text properties, and the text style
@@ -73,8 +78,8 @@ properties. Five things in its shape cost more than they should.
    layered between the application's sheet and local style, nearer scopes later. Selectors still match the node alone;
    the resolver keys its cache by the chain of scoped sheets in effect.
 
-Smaller: `StyleValue.radiusAll` already sets all four corners; the theme's own four-corner helper goes with step 3. Grid
-(track) layout is a feature of its own and is not part of this decision.
+Smaller: `StyleValue.radiusAll` and `radiusAllToken` set all four corners; the theme's own helper is gone. Grid (track)
+layout is a feature of its own and is not part of this decision.
 
 ## Steps
 
