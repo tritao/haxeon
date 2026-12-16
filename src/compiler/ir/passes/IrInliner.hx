@@ -1377,8 +1377,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> IrPassScratch.worker(),
 						(pos, scratch) -> {
 							var index = pendingIds[pos];
-							editedBodies[pos] = inliner.cleanUpUnfrozen(inputFunctions[index], pendingBodies[pos],
-								scratch);
+							var edited = inliner.cleanUpUnfrozen(inputFunctions[index], pendingBodies[pos], scratch);
+							editedBodies[pos] = edited == null ? null : edited.prepareForRetention(scratch.bodyBuilder);
 						});
 					for (pos in 0...pendingIds.length) {
 						var index = pendingIds[pos], edited = editedBodies[pos];
@@ -1389,7 +1389,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> IrPassScratch.worker(),
 						(pos, scratch) -> {
 							var index = pendingIds[pos];
-							results[index] = inliner.cleanUpWith(inputFunctions[index], pendingBodies[pos], null,
+							results[index] = inliner.cleanUpWith(inputFunctions[index], pendingBodies[pos],
 								scratch);
 						});
 				}
@@ -1796,10 +1796,26 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * body, as a function decoded only when something reads its blocks (`IrFunction.ofBody`); a function nothing changed is its
 	 * source, which keeps its body for the backends.
 	 */
-	function cleanUp(fn:IrFunction, inlined:IrBody, ?working:IrBody):IrFunction
-		return cleanUpWith(fn, inlined, working, passScratch);
+	function cleanUp(fn:IrFunction, inlined:IrBody, ?working:IrBody):IrFunction {
+		if (working == null)
+			return cleanUpWith(fn, inlined, passScratch);
+		var cleaned = cleanUpKept(working, passScratch);
+		return IrFunction.ofBody(cleaned == null ? inlined : cleaned, fn);
+	}
 
-	function cleanUpPasses(body:IrBody, scratch:IrPassScratch):Void {
+	/** Cleanup after keeping an inline form. Freezing may have kept the working body itself.
+	 * Edit a thaw in that case, and reuse the kept form when cleanup changes nothing. */
+	static function cleanUpKept(working:IrBody, scratch:IrPassScratch):Null<IrBody> {
+		var body = working.forEditing(scratch.bodyBuilder), before = body.edits;
+		cleanUpPasses(body, scratch);
+		if (body.edits != before)
+			return body.freeze(true, scratch.bodyBuilder);
+		if (body != working)
+			body.release(); // The unused thaw must give up its loan on the kept form.
+		return null;
+	}
+
+	static function cleanUpPasses(body:IrBody, scratch:IrPassScratch):Void {
 		IrJumpThreading.threadConstantBranchesBody(body, scratch);
 		IrResultAreaPromotion.runBody(body, scratch);
 		IrDeadPureValues.runBody(body, scratch);
@@ -1807,25 +1823,20 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		IrJumpThreading.runBody(body, scratch);
 	}
 
-	/** Runs the cleanup passes and compacts on a worker without calling `freeze`, for parallel memoized cleanup. */
+	/** Run cleanup without publishing a result. Null means the original function can be reused. */
 	function cleanUpUnfrozen(fn:IrFunction, inlined:IrBody, scratch:IrPassScratch):Null<IrBody> {
-		var body = inlined.frozen ? inlined.thaw(scratch.bodyBuilder) : inlined,
+		var body = inlined.forEditing(scratch.bodyBuilder),
 			before = body.edits;
 		cleanUpPasses(body, scratch);
 		var id = idOfKey(fn.symbol.givenFunctionKey());
 		if (id >= 0 && sourceUnchanged[id] && body.edits == before)
 			return null;
-		return body.edited ? compiler.ir.IrBodyBuilder.compact(body, scratch.bodyBuilder) : body;
+		return body;
 	}
 
-	function cleanUpWith(fn:IrFunction, inlined:IrBody, working:Null<IrBody>, scratch:IrPassScratch):IrFunction {
-		var body = working != null ? working : inlined.frozen ? inlined.thaw(scratch.bodyBuilder) : inlined,
-			before = body.edits;
-		cleanUpPasses(body, scratch);
-		if (working != null && body.edits == before)
-			return IrFunction.ofBody(inlined, fn);
-		var id = idOfKey(fn.symbol.givenFunctionKey());
-		if (id >= 0 && sourceUnchanged[id] && body.edits == before) {
+	function cleanUpWith(fn:IrFunction, inlined:IrBody, scratch:IrPassScratch):IrFunction {
+		var body = cleanUpUnfrozen(fn, inlined, scratch);
+		if (body == null) {
 			var own = fn.body;
 			if (!own.frozen)
 				own.freeze(false);
@@ -3085,8 +3096,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/**
 	 * Memoized wave-parallel inlining for cold compile-server builds and large signature edits (`>= 64` dirty functions):
 	 * runs the exact same SCC-acyclic wave layering as `finishColdWaves`, keeps 1-file body edits on the serial path with
-	 * zero overhead, records all facts/dependencies in worker-local buffers, and commits memos and `body.freeze(true, ...)`
-	 * sequentially on the main thread in deterministic caller order.
+	 * zero overhead, freezes bodies and records dependencies on workers, then commits memos on the main thread
+	 * in deterministic caller order.
 	 */
 	function finishMemoizedWaves(threads:Int):Void {
 		var queries = this.queries, memos = this.memos;
@@ -3263,12 +3274,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var rule = 0;
 		if (!unchanged) {
 			if (looksInlinable(id) && (rule = keptRule(body)) != 0) {
-				formBody = (body.edited ? compiler.ir.IrBodyBuilder.compact(body,
-					scratch.bodyBuilder) : body.thaw(scratch.bodyBuilder)).freeze(false, scratch.bodyBuilder);
-				var beforeClean = body.edits;
-				cleanUpPasses(body, scratch);
-				if (body.edits != beforeClean)
-					cleanedBody = body.freeze(true, scratch.bodyBuilder);
+				formBody = body.freeze(true, scratch.bodyBuilder);
+				cleanedBody = cleanUpKept(body, scratch);
 			} else {
 				cleanUpPasses(body, scratch);
 				cleanedBody = body.freeze(true, scratch.bodyBuilder);

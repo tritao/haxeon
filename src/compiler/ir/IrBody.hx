@@ -1294,7 +1294,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * unless its edits left it as a compaction would (`compactedInPlace`); one the compile drops when it ends is frozen as it is.
 	 */
 	public function freeze(retained:Bool, ?builder:IrBodyBuilder):IrBody {
-		var result = edited && retained && !compactedInPlace() ? IrBodyBuilder.compact(this, builder) : this;
+		var result = retained ? prepareForRetention(builder) : this;
 		if (!result.frozen) {
 			result.frozen = true;
 			result.repackIfGrown();
@@ -1302,6 +1302,10 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		}
 		return result;
 	}
+
+	/** Prepare an owned body for a cache. Workers may do this before the publishing thread freezes it. */
+	public function prepareForRetention(?builder:IrBodyBuilder):IrBody
+		return edited && !compactedInPlace() ? IrBodyBuilder.compact(this, builder) : this;
 
 	/**
 	 * Whether the columns are already what a compaction (`IrBodyBuilder.compact`) would make of them, which the body then

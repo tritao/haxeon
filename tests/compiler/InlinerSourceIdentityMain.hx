@@ -132,7 +132,38 @@ class InlinerSourceIdentityMain {
 		throw "--check-reuse took a kept cleaned form that is not the cleanup of its unchanged source";
 	}
 
+	/** A kept form can be the working body itself after a layout-preserving edit. */
+	static function keptInPlace():Void {
+		var scratch = new compiler.ir.IrPassScratch();
+		for (dead in [false, true]) {
+			var b = new IrBuilder(), value = b.constInt(1);
+			if (dead)
+				b.constInt(3);
+			b.returnValue(value);
+			var body = b.finish("kept", I32, Ordinary).body.thaw();
+			body.setAux(body.firstRow(0), 2);
+			var prepared = body.prepareForRetention(scratch.bodyBuilder);
+			if (prepared != body || prepared.frozen || prepared.edited)
+				throw "Preparing an already compact body should keep it mutable until publication";
+			var kept = prepared.freeze(true, scratch.bodyBuilder);
+			var before = IrBodyCodec.encode(IrFunction.ofBody(kept));
+			var cleaned = @:privateAccess IrInliner.cleanUpKept(body, scratch);
+			var loans = @:privateAccess kept.lends;
+			if (loans != 0)
+				throw "Cleanup left the kept form on loan";
+			if (kept != body || IrBodyCodec.encode(IrFunction.ofBody(kept)).compare(before) != 0)
+				throw "Cleanup changed the kept form";
+			if (dead) {
+				if (cleaned == null || !cleaned.frozen || cleaned.layoutDifference() != null
+					|| IrRows.count(IrFunction.ofBody(cleaned), IrOpcode.ConstInt) != 1)
+					throw "Cleanup should publish a separate compact body without the dead constant";
+			} else if (cleaned != null)
+				throw "Unchanged cleanup should reuse the kept form";
+		}
+	}
+
 	static function main():Void {
+		keptInPlace();
 		keptCleanups();
 		var session = new InlinerSession(), first = program(1);
 		session.run(first);
