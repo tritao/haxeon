@@ -29,13 +29,13 @@ fi
     --depends=NativeKit \
     --dependency-hxi="$platform_dir/bindings/nativekit.hxi" \
     --include="$repo_dir/modules/audio/include" \
-    --include="$repo_dir/modules/audio/bindings" \
+    --include="$module_dir/bindings" \
     --include="$repo_dir/include" \
     --exclude-header="$repo_dir/include/nativekit.h" \
     --exclude-header="$repo_dir/include/nativekit_resource.h" \
-    --source-label=modules/audio/bindings/nativekit_audio_import.h \
+    --source-label=bindings/nativekit_audio_import.h \
     --output="$destination" \
-    "$repo_dir/modules/audio/bindings/nativekit_audio_import.h"
+    "$module_dir/bindings/nativekit_audio_import.h"
 
 if [[ ${1:-} == "--check" ]] && ! cmp -s "$output" "$destination"; then
     echo "Haxeon audio binding is stale; run tools/update-haxeon-hxi.sh" >&2
