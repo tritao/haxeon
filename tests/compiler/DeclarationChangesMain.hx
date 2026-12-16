@@ -1,9 +1,11 @@
 import compiler.Compiler;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.query.QueryDatabase;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.DeclarationPrints.ModulePrints;
+import compiler.semantic.DeclarationReads;
 
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last
@@ -13,6 +15,7 @@ import compiler.semantic.DeclarationPrints.ModulePrints;
 @:access(compiler.Compiler)
 class DeclarationChangesMain {
 	static function main():Void {
+		workerMemberReads();
 		sharedReadsAcrossRollback();
 		refreshedReadsAfterRestart();
 		projectedUnitReads();
@@ -52,6 +55,39 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** Split and full-name reads must agree, even when a restart loaded only the full names. */
+	static function workerMemberReads():Void {
+		var owner = SymbolTable.intern("pkg.Lib");
+		function check(facts:DeclarationFacts):Void {
+			var raw = facts.existing(Signature, "pkg.Lib.run"), indexed = facts.existing(Body, "pkg.Lib.run");
+			if (raw < 0 || indexed < 0)
+				throw new InternalError("Missing member facts");
+			var count = facts.factCount(), worker = new DeclarationReads(facts, false).workerClone();
+			worker.beginShared();
+			worker.readMember(Signature, "pkg.Lib", "run");
+			worker.readMemberBySymbol(Signature, owner, "run");
+			worker.readMemberBySymbol(Body, owner, "run");
+			worker.readMember(ClassField, "pkg.Lib", "missing");
+			worker.readMemberBySymbol(ClassField, owner, "missing");
+			worker.read(ClassField, "pkg.Lib.missing");
+			worker.readMember(ClassField, "pkg.Other", "missing");
+			var reads = worker.endShared();
+			if (reads.join(",") != [raw, indexed, count, count + 1].join(",") || facts.factCount() != count
+				|| worker.workerLocalNames.join(",") != "pkg.Lib.missing,pkg.Other.missing")
+				throw new InternalError("Worker member reads changed fact identity or modified the parent");
+		}
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var revision = facts.beginBuild(false), raw = facts.id(Signature, "pkg.Lib.run");
+		var indexed = facts.memberIdBySymbol(Body, owner, "run");
+		facts.recordUnit(facts.id(Unit, "App.main"), new UnitReads(revision, [raw, indexed], "App"));
+		database.commit();
+		check(facts);
+		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
+		if (!next.load("members", [database.save("members", true).bytes()]))
+			throw new InternalError("Failed to restore member facts");
+		check(restored);
 	}
 
 	/** An abandoned source build must return the external fingerprint to its comparison-only role. */

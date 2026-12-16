@@ -52,6 +52,9 @@ class DeclarationReads {
 	/** Snapshot of `facts.factCount()` when a worker recorder was created; ids `< parentFactCount` are valid `facts` ids directly. */
 	public final parentFactCount:Int;
 
+	/** Qualified names shared across fact aspects within one worker. Never mutate the parent index on a miss. */
+	var workerMemberNames:Null<Map<String, Map<String, String>>> = null;
+
 	var workerLocalIds:Null<Array<Map<String, Int>>> = null;
 
 	/** Worker-local aspects for ids `>= parentFactCount`, read by the main thread on merge. */
@@ -136,6 +139,23 @@ class DeclarationReads {
 		}
 		workerMarkCount++;
 		reads.push(id);
+	}
+
+	function workerMemberId(aspect:FactAspect, owner:String, member:String):Int {
+		var owners = workerMemberNames;
+		if (owners == null)
+			workerMemberNames = owners = [];
+		var members = owners.get(owner);
+		if (members == null) {
+			members = [];
+			owners.set(owner, members);
+		}
+		var name = members.get(member);
+		if (name == null) {
+			name = owner + "." + member;
+			members.set(member, name);
+		}
+		return workerFactId(aspect, name);
 	}
 
 	function workerFactId(aspect:FactAspect, name:String):Int {
@@ -274,8 +294,8 @@ class DeclarationReads {
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void
 		if (!unitsOnly && recordingUnits.length > 0) {
 			if (isWorker) {
-				var known = facts.existingMember(aspect, owner, member);
-				workerRecord(known >= 0 ? known : workerFactId(aspect, owner + "." + member));
+				var known = facts.indexedMember(aspect, owner, member);
+				workerRecord(known >= 0 ? known : workerMemberId(aspect, owner, member));
 			} else
 				record(facts.memberId(aspect, owner, member));
 		}
@@ -284,8 +304,8 @@ class DeclarationReads {
 	public function readMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Void
 		if (!unitsOnly && recordingUnits.length > 0) {
 			if (isWorker) {
-				var known = facts.existingMemberBySymbol(aspect, owner, member);
-				workerRecord(known >= 0 ? known : workerFactId(aspect, owner.name() + "." + member));
+				var known = facts.indexedMemberBySymbol(aspect, owner, member);
+				workerRecord(known >= 0 ? known : workerMemberId(aspect, owner.name(), member));
 			} else
 				record(facts.memberIdBySymbol(aspect, owner, member));
 		}

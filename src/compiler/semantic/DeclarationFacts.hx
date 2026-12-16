@@ -422,8 +422,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return factId;
 	}
 
-	/** Read-only `SymbolId`-indexed lookup matching `existingMember(aspect, owner.name(), member)` for parallel workers. */
-	public function existingMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
+	/** Read-only `SymbolId`-indexed lookup matching `indexedMember(aspect, owner.name(), member)` for parallel workers. */
+	public function indexedMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
 		var symInt = owner.toInt();
 		if (symInt >= 0 && symInt < symbolRows.length) {
 			var row = symbolRows[symInt];
@@ -436,23 +436,20 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				}
 			}
 		}
-		return existingMember(aspect, owner.name(), member);
+		return indexedMember(aspect, owner.name(), member);
 	}
 
 	/** How many facts have been interned so far (strictly read-only after `ensureLoaded`). */
 	public inline function factCount():Int
 		return names.length;
 
-	/** The fact `aspect` of `owner.member`, or -1 when nothing named it yet (strictly read-only after `ensureLoaded`). */
-	public function existingMember(aspect:FactAspect, owner:String, member:String):Int {
+	/**
+	 * Probe only the split member index. Facts interned by full name or loaded from the store
+	 * may be absent here. Workers resolve a miss by full name through their own recorder.
+	 */
+	public function indexedMember(aspect:FactAspect, owner:String, member:String):Int {
 		var members = memberIds[aspect].get(owner);
-		if (members != null) {
-			var known = members.get(member);
-			if (known != null)
-				return known;
-		}
-		var known = ids[aspect].get(owner + "." + member);
-		return known == null ? -1 : known;
+		return members == null ? -1 : (members.get(member) ?? -1);
 	}
 
 	/** The fact `aspect` of `name`, or -1 when nothing named it yet: nothing read it, so nothing needs to see it change. */
