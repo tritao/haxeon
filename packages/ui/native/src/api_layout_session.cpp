@@ -901,6 +901,7 @@ extern "C" nkcanvas_result nkui_layout_session_commit(nkui_layout_session sessio
             auto *list = resolve(it->second);
             if (list && list->custom_refs)
                 --list->custom_refs;
+            state->custom_plan_cache.erase(it->first);
             it = state->custom_paints.erase(it);
         }
         for (auto it = state->custom_paint_composites.begin();

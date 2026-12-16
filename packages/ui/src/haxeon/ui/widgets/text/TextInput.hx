@@ -26,7 +26,6 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 import std.reactive.Signal;
-import std.text.TextIndex;
 
 private class TextInputState {
 	public var text:String;
@@ -121,22 +120,25 @@ private class TextInputState {
 		return current;
 	}
 
-	public static function codePointCount(value:String):Int {
-		var count = 0;
-		for (_ in value.indices()) count++;
-		return count;
-	}
+	public static inline function codePointCount(value:String):Int
+		return value.codePointCount();
 
 	public static function sliceCodePoints(value:String, start:Int, end:Int):String {
 		if (start >= end) return "";
-		var positions:Array<TextIndex> = [];
-		for (index in value.indices()) positions.push(index);
+		var s = start < 0 ? 0 : start;
 		var stop = value.endIndex();
-		positions.push(stop);
-		var total = positions.length - 1;
-		var s = start < 0 ? 0 : (start > total ? total : start);
-		var e = end < s ? s : (end > total ? total : end);
-		return value.slice(positions[s], positions[e]);
+		var startIdx = stop;
+		var endIdx = stop;
+		var current = 0;
+		for (index in value.indices()) {
+			if (current == s) startIdx = index;
+			if (current == end) {
+				endIdx = index;
+				break;
+			}
+			current++;
+		}
+		return startIdx == endIdx ? "" : value.slice(startIdx, endIdx);
 	}
 
 	public static function stripLineBreaks(value:String):String {
@@ -289,9 +291,13 @@ class TextInput implements View {
 						state.scrollX = caretX;
 					if (state.scrollX < 0.0) state.scrollX = 0.0;
 				}
-				var caretHeight = caret.ascender + caret.descender;
-				if (caretHeight <= 0.0) caretHeight = textHeight;
-				caretRect = new Rect(caretX - state.scrollX, textY + caret.y, 1.5, caretHeight);
+				var caretTop = caret.y + caret.ascender.min(caret.descender);
+				var caretHeight = (caret.descender - caret.ascender).abs();
+				if (caretHeight <= 0.0) {
+					caretTop = 0.0;
+					caretHeight = textHeight;
+				}
+				caretRect = new Rect(caretX - state.scrollX, textY + caretTop, 1.5, caretHeight);
 			}
 
 			if (focused && state.hasSelection() && !showPlaceholder && textLayout != null) {
@@ -378,18 +384,20 @@ class TextInput implements View {
 
 			root.on(UiEventKind.Focus, _ -> {
 				if (!isEnabled) return;
-				context.textInput.activate(id);
+				if (!isReadOnly) context.textInput.activate(id);
 				state.bump();
 			});
-			root.on(UiEventKind.Blur, _ -> {
+			var onBlur = (_:UiEvent) -> {
 				state.dragging = false;
 				context.textInput.deactivate(id);
 				state.bump();
-			});
+			};
+			root.on(UiEventKind.Blur, onBlur);
+			root.on(UiEventKind.FocusLost, onBlur);
 			root.on(UiEventKind.PointerDown, event -> {
 				if (!isEnabled || event.button != 0) return;
 				context.requestFocus(id);
-				context.textInput.activate(id);
+				if (!isReadOnly) context.textInput.activate(id);
 				var offset = hitOffset(event.x);
 				if (event.modifiers.contains(UiModifier.Shift)) state.caret = offset;
 				else {
@@ -398,6 +406,7 @@ class TextInput implements View {
 				}
 				state.dragging = true;
 				state.bump();
+				event.capturePointer();
 				event.stopPropagation();
 			});
 			root.on(UiEventKind.PointerMove, event -> {
@@ -455,7 +464,10 @@ class TextInput implements View {
 						context.clipboard.readText(answer -> {
 							switch answer {
 								case Ok(pasted) if (!pasted.isEmpty()):
-									var next = state.replaceRange(state.selectionStart(), state.selectionEnd(), pasted);
+									if (!isEnabled || isReadOnly || !context.textInput.isOwner(id)) return;
+									var clean = TextInputState.stripLineBreaks(pasted);
+									if (clean.isEmpty() && !state.hasSelection()) return;
+									var next = state.replaceRange(state.selectionStart(), state.selectionEnd(), clean);
 									emitChange(next);
 								default:
 							}

@@ -1194,7 +1194,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return true;
 	}
 
-	function clearComposition():Bool {
+	@:allow(haxeon.ui.widgets.text.TextField) function clearComposition():Bool {
 		if (compositionStart == -1 && compositionEnd == -1)
 			return false;
 		compositionStart = -1;
@@ -1314,15 +1314,16 @@ private class FieldHistoryEdit {
 	public final composition:Bool;
 	public var composing:Bool;
 	public function new(edit:TextEditTransaction, before:TextSelection,
-			after:TextSelection) {start = edit.replacementStart;
-	removed = edit.replacedText == null ? "" : edit.replacedText;
-	inserted = edit.replacementText == null ? "" : edit.replacementText;
-	this.before = before;
-	this.after = after;
-	time = PlatformClock.now();
-	typing = edit.historyKind == TextEditorHistoryKind.Typing;
-	composition = edit.historyKind == TextEditorHistoryKind.Composition;
-	composing = edit.hasComposition;
+			after:TextSelection) {
+		start = edit.replacementStart;
+		removed = edit.replacedText == null ? "" : edit.replacedText;
+		inserted = edit.replacementText == null ? "" : edit.replacementText;
+		this.before = before;
+		this.after = after;
+		time = PlatformClock.now();
+		typing = edit.historyKind == TextEditorHistoryKind.Typing;
+		composition = edit.historyKind == TextEditorHistoryKind.Composition;
+		composing = edit.hasComposition;
 	}
 }
 

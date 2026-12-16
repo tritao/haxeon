@@ -431,7 +431,8 @@ internal class LayoutSolver {
 		if (!inside(box.hitX, box.hitY, box.hitWidth, box.hitHeight, localX, localY)) return;
 		if (box.hitChildren) for (child in box.children) visitHit(child, x, y);
 		var best = hitBest;
-		if (box.hitSelf && hitsSelf(box, x, y) && (best == null || paintsAbove(box, best))) hitBest = box;
+		if (box.hitSelf && hitsSelf(box, x, y, localX, localY) && (best == null || paintsAbove(box, best)))
+			hitBest = box;
 	}
 
 	/** Whether box `a` paints above box `b`: by its stacking context's rank, then its key within the context. */
@@ -440,14 +441,9 @@ internal class LayoutSolver {
 			> second.paintKey;
 	}
 
-	function hitsSelf(box:LayoutBox, x:Float, y:Float):Bool {
+	function hitsSelf(box:LayoutBox, x:Float, y:Float, localX:Float, localY:Float):Bool {
 		if (!inside(box.clipX, box.clipY, box.clipWidth, box.clipHeight, x, y)) return false;
-		var determinant = box.wa * box.wd - box.wb * box.wc;
-		if (determinant.abs() < 0.000001) return false;
-		var dx = x - box.wtx, dy = y - box.wty;
-		var localX = (box.wd * dx - box.wc * dy) / determinant - box.x;
-		var localY = (box.wa * dy - box.wb * dx) / determinant - box.y;
-		return inside(0.0, 0.0, box.outWidth, box.outHeight, localX, localY);
+		return inside(0.0, 0.0, box.outWidth, box.outHeight, localX - box.x, localY - box.y);
 	}
 
 	static inline function inside(rx:Float, ry:Float, rw:Float, rh:Float, x:Float, y:Float):Bool {
@@ -901,17 +897,19 @@ internal class LayoutSolver {
 			// Relative to the anchor: its world transform undone, then the box's.
 			ensureWorld(anchor);
 			var determinant = anchor.wa * anchor.wd - anchor.wb * anchor.wc;
-			var ia = anchor.wd / determinant, ib = -anchor.wb / determinant;
-			var ic = -anchor.wc / determinant, id = anchor.wa / determinant;
-			var itx = -(ia * anchor.wtx + ic * anchor.wty), ity = -(ib * anchor.wtx + id * anchor.wty);
-			var na = ia * a + ic * b, nb = ib * a + id * b, nc = ia * c + ic * d, nd = ib * c + id * d;
-			var ntx = ia * tx + ic * ty + itx, nty = ib * tx + id * ty + ity;
-			a = na;
-			b = nb;
-			c = nc;
-			d = nd;
-			tx = ntx;
-			ty = nty;
+			if (determinant.abs() >= 0.000001) {
+				var ia = anchor.wd / determinant, ib = -anchor.wb / determinant;
+				var ic = -anchor.wc / determinant, id = anchor.wa / determinant;
+				var itx = -(ia * anchor.wtx + ic * anchor.wty), ity = -(ib * anchor.wtx + id * anchor.wty);
+				var na = ia * a + ic * b, nb = ib * a + id * b, nc = ia * c + ic * d, nd = ib * c + id * d;
+				var ntx = ia * tx + ic * ty + itx, nty = ib * tx + id * ty + ity;
+				a = na;
+				b = nb;
+				c = nc;
+				d = nd;
+				tx = ntx;
+				ty = nty;
+			}
 		}
 		record.ref.placed.a = cast a;
 		record.ref.placed.b = cast b;
@@ -1302,7 +1300,9 @@ internal class LayoutSolver {
 		box.overlay = style.overlay;
 		if (dirty || below) {
 			box.dirtyStamp = solveStamp;
-			remeasured.push(box);
+			if (node.intrinsicContent != null
+				|| (fallbackMeasure != null && node.visualKind == LayoutVisualKind.Custom))
+				remeasured.push(box);
 		}
 		box.size = size;
 		return box;
@@ -1543,10 +1543,10 @@ internal class LayoutSolver {
 		var style = node.storedStyle;
 		// Unconstrained by a parent, content is still bounded by the viewport, so content that takes all the room it is
 		// given reports a width it can have.
-		var minWidth = width > 0.0 ? width : limit(style.width, true, viewportWidth);
-		var maxWidth = width > 0.0 ? width : limit(style.width, false, viewportWidth);
-		var constraints = new LayoutMeasureConstraints(minWidth, maxWidth, limit(style.height, true, viewportHeight),
-			limit(style.height, false, viewportHeight));
+		var minWidth = width >= 0.0 ? width : limit(style.width, true, viewportWidth);
+		var maxWidth = width >= 0.0 ? width : limit(style.width, false, viewportWidth);
+		var minHeight = limit(style.height, true, viewportHeight);
+		var maxHeight = limit(style.height, false, viewportHeight);
 		var version = content != null ? content.getVersion() : node.measureVersion;
 		var cached = box.contentMeasures;
 		if (cached == null) {
@@ -1555,10 +1555,11 @@ internal class LayoutSolver {
 		}
 		measureRequests++;
 		var source:Dynamic = content != null ? content : fallback;
-		var result = cached.find(source, version, constraints);
+		var result = cached.find(source, version, minWidth, maxWidth, minHeight, maxHeight);
 		if (result != null) measureHits++;
 		else {
 			measureCalls++;
+			var constraints = new LayoutMeasureConstraints(minWidth, maxWidth, minHeight, maxHeight);
 			if (content != null) result = content.measure(constraints);
 			else if (fallback != null) result = fallback(node.nodeId, constraints);
 			if (result != null) cached.keep(source, version, constraints, result);
@@ -1567,7 +1568,7 @@ internal class LayoutSolver {
 			|| !result.height.isFinite()) return;
 		box.measured = true;
 		box.measuredWidth = clampRange(result.width, minWidth, maxWidth);
-		box.measuredHeight = clampRange(result.height, constraints.minHeight, constraints.maxHeight);
+		box.measuredHeight = clampRange(result.height, minHeight, maxHeight);
 		box.contentBaseline = result.baseline;
 		box.contentHasBaseline = result.hasBaseline;
 	}
@@ -1700,7 +1701,8 @@ internal class LayoutSolver {
 			} else {
 				size = axis.sizing == LayoutSizing.Percent ? inner * axis.value : fit;
 				used += size;
-				if (axis.sizing == LayoutSizing.Grow) weights += axis.growWeight;
+				if (axis.sizing == LayoutSizing.Grow && axis.growWeight > 0.0 && (axis.max <= 0.0 || size < axis.max))
+					weights += axis.growWeight;
 			}
 			if (horizontal) childBox.width = size;
 			else childBox.height = size;
@@ -1813,9 +1815,11 @@ internal class LayoutSolver {
 			for (childBox in box.children) {
 				var childStyle = childBox.node.storedStyle;
 				if (childStyle.positioning != LayoutPositioning.Absolute && childBox.line == each) {
-					used += horizontal ? childBox.width : childBox.height;
+					var size = horizontal ? childBox.width : childBox.height;
+					used += size;
 					var axis = horizontal ? childStyle.width : childStyle.height;
-					if (axis.sizing == LayoutSizing.Grow) weights += axis.growWeight;
+					if (axis.sizing == LayoutSizing.Grow && axis.growWeight > 0.0
+						&& (axis.max <= 0.0 || size < axis.max)) weights += axis.growWeight;
 					members++;
 				}
 			}
@@ -1964,7 +1968,10 @@ internal class LayoutSolver {
 			for (childBox in box.children) {
 				if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute && childBox.line == each) {
 					used += (members > 0 ? mainGap : 0.0) + (horizontal ? childBox.width : childBox.height);
-					if (horizontal) baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
+					if (horizontal
+						&& alignmentY(childBox.node.storedStyle.alignSelf, style.childAlignY)
+						== LayoutAlignmentY.Baseline)
+						baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 					members++;
 				}
 			}
@@ -2090,7 +2097,13 @@ internal class LayoutSolver {
 				bottom = bottom.max(childBox.relY - style.padding.top + childBox.outHeight);
 			}
 			locatingIn = box;
-			scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
+			try {
+				scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
+			} catch (error:Dynamic) {
+				locatingIn = null;
+				throw error;
+			}
+			locatingIn = null;
 			box.scrollX = single(scroll.scrollX());
 			box.scrollY = single(scroll.scrollY());
 		}
@@ -2689,12 +2702,13 @@ private class ContentMeasures {
 
 	public function new() {}
 
-	public function find(source:Dynamic, version:Int, constraints:LayoutMeasureConstraints):Null<LayoutMeasureResult> {
+	public function find(source:Dynamic, version:Int, minWidth:Float, maxWidth:Float, minHeight:Float,
+			maxHeight:Float):Null<LayoutMeasureResult> {
 		if (source != this.source || version != this.version) return null;
 		for (index in 0...this.constraints.length) {
 			var kept = this.constraints[index];
-			if (kept.minWidth == constraints.minWidth && kept.maxWidth == constraints.maxWidth
-				&& kept.minHeight == constraints.minHeight && kept.maxHeight == constraints.maxHeight)
+			if (kept.minWidth == minWidth && kept.maxWidth == maxWidth
+				&& kept.minHeight == minHeight && kept.maxHeight == maxHeight)
 				return results[index];
 		}
 		return null;

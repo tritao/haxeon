@@ -62,6 +62,7 @@ class TextField implements View {
 
 	/** Shared only by internal read-only selection paths. */
 	static final NoAdditionalSelections:Array<TextSelection> = [];
+	static final EmptyRangeRects:Array<TextRangeRect> = [];
 
 	/**
 	 * Identifies the field among its siblings, so its selection and history survive rebuilds: required, and never
@@ -676,6 +677,7 @@ class TextField implements View {
 			editor.focused = false;
 			editor.draggingSelection = false;
 			editor.cancelPointerClick();
+			if (editor.compositionEnd > editor.compositionStart) editor.clearComposition();
 			semantics.states = semantics.states.remove(AccessibilityState.Focused);
 			refresh();
 			context.textInput.deactivate(id);
@@ -899,7 +901,12 @@ class TextField implements View {
 						case Ok(text): text;
 						case Err(_): return;
 					};
-					if (editor.isDisposed() || !editor.focused) return;
+					if (editor.isDisposed() || !editor.focused || !latest().enabled || latest().readOnly) return;
+					if (!latest().multiline) {
+						var out = new std.text.StringBuilder();
+						for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
+						pasted = out.toString();
+					}
 					if (delegateEdit(Paste(pasted))) return;
 					var beforePaste = editor.documentRevision();
 					if (editor.insert(pasted, TextEditorHistoryKind.Paste)) {
@@ -938,8 +945,6 @@ class TextField implements View {
 				&& event.key == UiKey.PageDown) changed = editor.moveCaretVertically(latest().pageStep(editor,
 				editorContent, 1),
 				extend);
-			else if (multiline && event.key == UiKey.Up) changed = editor.moveCaretVertically(-1, extend);
-			else if (multiline && event.key == UiKey.Down) changed = editor.moveCaretVertically(1, extend);
 			#if (mac || ios)
 			else if (event.modifiers.contains(UiModifier.Super) && event.key == UiKey.Up) changed = editor.placeCaret(0,
 				extend);
@@ -947,6 +952,8 @@ class TextField implements View {
 				&& event.key == UiKey.Down) changed = editor.placeCaret(editor.documentLength(),
 				extend);
 			#end
+			else if (multiline && event.key == UiKey.Up) changed = editor.moveCaretVertically(-1, extend);
+			else if (multiline && event.key == UiKey.Down) changed = editor.moveCaretVertically(1, extend);
 			else if (event.key == UiKey.Left) changed = editor.moveCaret(-1, extend);
 			else if (event.key == UiKey.Right) changed = editor.moveCaret(1, extend);
 			else if (event.key == UiKey.Home) changed = multiline && !command ? editor.moveCaretToLineBoundary(false,
@@ -1104,24 +1111,31 @@ class TextField implements View {
 		// The selection is reported clamped into the text-input window, and its rectangles must lie within what
 		// is reported: those reaching past a clamped edge are left out.
 		var window = editor.surroundingText(2048, 2048);
-		var selectionGeometry:Array<TextRangeRect> = [];
-		if (window.selectionStart != window.selectionEnd)
+		var selectionGeometry:Array<TextRangeRect> = EmptyRangeRects;
+		if (window.selectionStart != window.selectionEnd) {
+			var list:Array<TextRangeRect> = [];
 			for (rect in editor.layout.selectionRangeRects(editor.anchorPosition(),
 				editor.focusPosition(),
 				visibleTop,
 				visibleBottom)) if (rect.start >= window.selectionStart
-				&& rect.end <= window.selectionEnd) selectionGeometry.push(transformTextRangeRect(rect,
+				&& rect.end <= window.selectionEnd) list.push(transformTextRangeRect(rect,
 				geometry,
 				transform,
 				editor.scrollOffsetY,
 				editor.scrollOffsetX));
-		var compositionGeometry:Array<TextRangeRect> = [];
-		for (rect in editor.compositionRangeRects(visibleTop,
-			visibleBottom)) compositionGeometry.push(transformTextRangeRect(rect,
-			geometry,
-			transform,
-			editor.scrollOffsetY,
-			editor.scrollOffsetX));
+			if (list.length > 0) selectionGeometry = list;
+		}
+		var compositionGeometry:Array<TextRangeRect> = EmptyRangeRects;
+		if (editor.compositionEnd > editor.compositionStart) {
+			var list:Array<TextRangeRect> = [];
+			for (rect in editor.compositionRangeRects(visibleTop,
+				visibleBottom)) list.push(transformTextRangeRect(rect,
+				geometry,
+				transform,
+				editor.scrollOffsetY,
+				editor.scrollOffsetX));
+			if (list.length > 0) compositionGeometry = list;
+		}
 		context.textInput.update(window,
 			editor.documentLength(),
 			window.selectionStart,

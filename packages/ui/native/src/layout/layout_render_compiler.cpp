@@ -79,18 +79,6 @@ bool valid_radii(const Primitive &primitive) {
            primitive.radius_bottom_right >= 0.0f;
 }
 
-LayoutRect intersect(LayoutRect left, const LayoutRect &right) {
-    const float x = std::max(left.x, right.x);
-    const float y = std::max(left.y, right.y);
-    const float right_edge = std::min(left.x + left.width, right.x + right.width);
-    const float bottom_edge = std::min(left.y + left.height, right.y + right.height);
-    left.x = x;
-    left.y = y;
-    left.width = std::max(0.0f, right_edge - x);
-    left.height = std::max(0.0f, bottom_edge - y);
-    return left;
-}
-
 PreparedPaint solid_paint(const LayoutColor &color) {
     PreparedPaint paint{};
     paint.transform[0] = paint.transform[3] = 1.0f;
@@ -503,6 +491,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             auto &root = raster_roots[index];
             root.last = position;
             const LayoutNode &record = *member.record;
+            if (!record.paint.drawn) continue;
             const LayoutTransform to_cache =
                 transform_layout(compose_transform(root.world_to_cache, transform_array(scene.world(member))));
             if ((record.style.background.alpha > 0.0f ||
@@ -1087,9 +1076,8 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         continuation.load_existing = true;
         RenderCommand composite{RenderCommandKind::CompositeTarget, active_raster_target, 0.0f, 0.0f,
                                 root.bounds.width, root.bounds.height};
-        composite.transform = root.cache_to_world;
-        if (root.outer_clip.width > 0.0f && root.outer_clip.height > 0.0f)
-            set_scissor(composite, root.outer_clip, pixel_scale);
+        composite.transform = device_transform(transform_layout(root.cache_to_world), pixel_scale);
+        set_scissor(composite, root.outer_clip, pixel_scale);
         continuation.commands.push_back(std::move(composite));
         out.append_pass(std::move(continuation));
         current_main_pass = out.plan_.passes.size() - 1;
@@ -1435,10 +1423,10 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                             ++out.reused_segments_;
                         } else {
                             const float inset = primitive.border_width * 0.5f;
-                            const float left = box.x + inset;
-                            const float top = box.y + inset;
-                            const float right = box.x + box.width - inset;
-                            const float bottom = box.y + box.height - inset;
+                            const float left = box.x + std::min(inset, box.width * 0.5f);
+                            const float top = box.y + std::min(inset, box.height * 0.5f);
+                            const float right = std::max(left, box.x + box.width - inset);
+                            const float bottom = std::max(top, box.y + box.height - inset);
                             const float limit = std::max(0.0f, 0.5f * std::min(right - left, bottom - top));
                             const auto corner = [&](float radius) {
                                 return std::min(limit, std::max(0.0f, radius - inset));

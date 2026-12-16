@@ -180,16 +180,19 @@ class TextEditorLayout implements Disposable {
 		paragraphStyle = nextParagraphStyle;
 
 		var previous = paragraphs;
-		var reusable = new Map<String, Array<TextEditorParagraphRecord>>();
-		for (record in previous) {
-			var records = reusable.get(record.text);
-			if (records == null) {
-				records = [];
-				reusable.set(record.text, records);
+		for (record in previous) record.reused = false;
+		var reusable:Null<Map<String, Array<TextEditorParagraphRecord>>> = null;
+		if (!styleChanged) {
+			reusable = new Map();
+			for (record in previous) {
+				var records = reusable.get(record.text);
+				if (records == null) {
+					records = [];
+					reusable.set(record.text, records);
+				}
+				records.push(record);
 			}
-			records.push(record);
 		}
-		var used:Array<TextEditorParagraphRecord> = [];
 		var next:Array<TextEditorParagraphRecord> = [];
 		var nextCount = chunkCount(nextOffsets);
 		for (index in 0...nextCount) {
@@ -197,19 +200,19 @@ class TextEditorLayout implements Disposable {
 			var paragraphText = nextOffsets.sliceCodepoints(range.start, range.end);
 			var previousRecord = index < previous.length ? previous[index] : null;
 			var record:Null<TextEditorParagraphRecord> = null;
-			if (previousRecord != null && !containsRecord(used, previousRecord) && previousRecord.text == paragraphText
+			if (previousRecord != null && !previousRecord.reused && previousRecord.text == paragraphText
 				&& fitsWidth(previousRecord, nextWidth) && !styleChanged) {
 				record = previousRecord;
-			} else if (!styleChanged) {
+			} else if (reusable != null) {
 				var matching = reusable.get(paragraphText);
 				if (matching != null)
 					while (matching.length > 0 && record == null) {
 						var candidate:Null<TextEditorParagraphRecord> = matching.pop();
-						if (candidate != null && fitsWidth(candidate, nextWidth) && !containsRecord(used, candidate))
+						if (candidate != null && fitsWidth(candidate, nextWidth) && !candidate.reused)
 							record = candidate;
 					}
 			}
-			if (record == null && previousRecord != null && !containsRecord(used, previousRecord))
+			if (record == null && previousRecord != null && !previousRecord.reused)
 				record = previousRecord;
 			if (record != null) {
 				var textChanged = record.text != paragraphText;
@@ -222,7 +225,7 @@ class TextEditorLayout implements Disposable {
 			} else {
 				record = new TextEditorParagraphRecord(paragraphText, this);
 			}
-			used.push(record);
+			record.reused = true;
 			record.start = range.start;
 			record.end = range.end;
 			record.paragraphCount = chunkParagraphCount(nextOffsets, index);
@@ -231,7 +234,7 @@ class TextEditorLayout implements Disposable {
 			next.push(record);
 		}
 		for (record in previous)
-			if (!containsRecord(used, record))
+			if (!record.reused)
 				record.dispose();
 
 		width = nextWidth;
@@ -1478,6 +1481,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public var measuredWidth:Float = 0.0;
 	public var measuredHeight:Float = 0.0;
 	public var metricsValid:Bool = false;
+	public var reused:Bool = false;
 	public var firstCaretY:Float = 0.0;
 	public var hasFirstCaretY:Bool = false;
 	public var renderColor:Null<Color>;

@@ -117,16 +117,17 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
             has_backdrop = has_backdrop || list_slot->list->has_backdrop_effects();
     }
     const nkcanvas::ResourceId compile_target = has_backdrop ? backdrop_root_target() : main_target;
-    std::vector<uint32_t> compiled_custom_nodes;
+    uint64_t compiled_custom_count = 0;
     std::vector<uint32_t> custom_plan_nodes;
     std::vector<std::pair<uint32_t, const nkcanvas::RenderPlan *>> custom_plan_storage;
     nkcanvas::LayoutRenderCompiler::CustomPaintPlans custom_plans;
     nkcanvas::LayoutRenderCompiler::CustomPaintComposites custom_composites;
     nkcanvas::LayoutRenderCompiler::RasterPaintNodes raster_paint_nodes;
     {
-        compiled_custom_nodes.reserve(session_state->custom_paints.size());
-        custom_plan_nodes.reserve(session_state->custom_paints.size());
-        session_state->custom_plan_cache.reserve(session_state->custom_paints.size() * 2 + 1);
+        if (!session_state->custom_paints.empty()) {
+            custom_plan_nodes.reserve(session_state->custom_paints.size());
+            session_state->custom_plan_cache.reserve(session_state->custom_paints.size() * 2 + 1);
+        }
         custom_composites.reserve(session_state->custom_paint_composites.size());
         for (const auto &[node_id, list_handle] : session_state->custom_paints) {
             const auto *item = session_state->scene->find(node_id);
@@ -165,7 +166,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
                 entry.list_revision = list_slot->revision;
                 entry.compile_target = compile_target;
                 entry.plan = std::move(custom_plan);
-                compiled_custom_nodes.push_back(node_id);
+                ++compiled_custom_count;
             }
             custom_plan_nodes.push_back(node_id);
         }
@@ -345,8 +346,9 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         if (session_state->reusable_plan.plan.use_count() > 1)
             nkcanvas::SealedRenderPlan::materialize(*session_state->reusable_plan.plan);
         session_state->reusable_plan.plan.reset();
-        session_state->reusable_plan.valid = false;
     }
+    session_state->reusable_plan.valid = false;
+    session_state->reusable_plan.borrowed = false;
     ++session_state->stats.render_plan_compiles;
     const uint64_t commands_before = renderer_slot->stats.compositor.render_plan_commands;
     const uint64_t custom_bytes_before = session_state->stats.custom_paint_bytes;
@@ -380,10 +382,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
     add_effect_cache_pixel_scale(plan, frame_info->pixel_scale);
     accumulate_render_plan_stats(renderer_slot->stats, plan);
-    for (const auto node_id : compiled_custom_nodes) {
-        (void)node_id;
-        ++session_state->stats.custom_paint_nodes;
-    }
+    session_state->stats.custom_paint_nodes += compiled_custom_count;
     for (const auto &[node_id, custom_plan] : custom_plan_storage) {
         (void)custom_plan;
         const auto found = session_state->custom_paints.find(node_id);

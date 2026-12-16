@@ -38,13 +38,14 @@ class TextInputBridge implements Disposable {
 	var publishedGeometry:Bool = false;
 
 	/** A bridge attached to no surface; the host attaches it to the window's. */
-	public function new() {surface = null;
-	requestedActive = false;
-	activeOwner = null;
-	platformActive = false;
-	platformSupported = false;
-	platformChecked = false;
-	disposed = false;
+	public function new() {
+		surface = null;
+		requestedActive = false;
+		activeOwner = null;
+		platformActive = false;
+		platformSupported = false;
+		platformChecked = false;
+		disposed = false;
 	}
 
 	/** Connects the bridge to `surface`, whose platform text input it drives. Throws when the surface is gone. */
@@ -301,9 +302,11 @@ class TextInputBridge implements Disposable {
 		}
 	}
 
+	static final EmptyRangeBytes:haxe.io.Bytes = haxe.io.Bytes.alloc(0);
+
 	static function encodeRangeRects(rects:Null<Array<TextRangeRect>>):haxe.io.Bytes {
 		if (rects == null || rects.length == 0)
-			return haxe.io.Bytes.alloc(0);
+			return EmptyRangeBytes;
 		if (rects.length > (0x7fffffff / 32).toInt())
 			throw "Text input geometry contains too many rectangles";
 		var bytes = haxe.io.Bytes.alloc(rects.length * 32);

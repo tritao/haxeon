@@ -347,9 +347,10 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
         }
         if (roots != 1) return fail(error, 0, "layout tree must have exactly one root");
         std::vector<uint8_t> state(nodes.size(), 0);
+        std::vector<std::size_t> path;
         for (std::size_t start = 0; start < nodes.size(); ++start) {
             std::size_t index = start;
-            std::vector<std::size_t> path;
+            path.clear();
             while (state[index] == 0) {
                 state[index] = 1;
                 path.push_back(index);
