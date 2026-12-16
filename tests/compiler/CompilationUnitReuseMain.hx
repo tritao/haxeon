@@ -174,6 +174,7 @@ class CompilationUnitReuseMain {
 		]);
 		FileSystem.createDirectory(tmpRoot);
 		try {
+			testSourceDigest(Path.join([tmpRoot, "digest"]));
 			testUnitExportBetweenProjectSaves(Path.join([tmpRoot, "both-stores"]));
 			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
 			testInitializerOwnership(Path.join([tmpRoot, "initializers"]));
@@ -190,6 +191,24 @@ class CompilationUnitReuseMain {
 		if (FileSystem.exists(tmpRoot))
 			FileTree.remove(tmpRoot);
 		trace("ok: compilation unit reuse tests passed");
+	}
+
+	static function testSourceDigest(root:String):Void {
+		FileSystem.createDirectory(root);
+		var block = StringTools.lpad("", "x", 16384);
+		var text = block.substr(1) + "🐝" + block + " mylib.Type";
+		var entries = [{name: "A", text: text}, {name: "B", text: ""}, {name: "C", text: block}];
+		for (entry in entries)
+			File.saveContent(Path.join([root, entry.name + ".hx"]), entry.text);
+		var expected = CompilationUnitBuilder.computeSourceDigestFromTexts(entries);
+		assert(CompilationUnitBuilder.computeSourceDigestFromDirectory(root).equals(expected),
+			"empty files, exact blocks and split UTF-8 bytes must hash like complete sources");
+		var scan = CompilationUnitBuilder.scanPackageUnit([root], null, ["mylib" => true]);
+		assert(scan.sourceDigest.equals(expected) && scan.dependencies.join(",") == "mylib",
+			"dependency discovery and digest-only scans must agree");
+		File.saveContent(Path.join([root, "A.hx"]), text.substr(0, text.length - 1) + "X");
+		assert(!CompilationUnitBuilder.computeSourceDigestFromDirectory(root).equals(expected),
+			"a same-size edit in the last block must change the digest");
 	}
 
 	static function testStdlibUnitReuse(cacheDir:String):Void {

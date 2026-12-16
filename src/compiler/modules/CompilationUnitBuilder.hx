@@ -136,8 +136,9 @@ class CompilationUnitBuilder {
 	 */
 	public static function computeSourceDigestFromTexts(entries:Array<{name:String, text:String}>):UnitDigest {
 		var hashed:Array<{name:String, first:Int, second:Int, length:Int}> = [];
+		var h = new SourceHasher();
 		for (entry in entries) {
-			var h = hashSourceBytes(Bytes.ofString(entry.text));
+			h.hashBytes(Bytes.ofString(entry.text));
 			hashed.push({name: entry.name, first: h.first, second: h.second, length: h.length});
 		}
 		return finishHashedSources(hashed);
@@ -562,17 +563,6 @@ class CompilationUnitBuilder {
 			+ SemanticSignature.type(entry.result);
 	}
 
-	static function hashSourceBytes(bytes:Bytes):{first:Int, second:Int, length:Int} {
-		var contentHash:Int = cast 0x811C9DC5;
-		var second:Int = cast 0x2545F491;
-		for (index in 0...bytes.length) {
-			var code = bytes.get(index);
-			contentHash = (contentHash ^ code) * 16777619;
-			second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
-		}
-		return {first: contentHash, second: second, length: bytes.length};
-	}
-
 	static function finishHashedSources(entries:Array<{name:String, first:Int, second:Int, length:Int}>):UnitDigest {
 		var sorted = entries.copy();
 		sorted.sort((left, right) -> Reflect.compare(left.name, right.name));
@@ -595,13 +585,14 @@ class CompilationUnitBuilder {
 		if (rootPath == "" || !FileSystem.exists(rootPath) || !FileSystem.isDirectory(rootPath))
 			return;
 		var visitedDirs:Map<String, Bool> = [];
-		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs, candidatePackages, referenced);
+		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs, candidatePackages, referenced,
+			new SourceHasher());
 	}
 
 	static function walkDirectory(directory:String, packageName:String, packagePrefix:Null<String>,
 			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
 			visitedDirs:Map<String, Bool>, candidatePackages:Null<Map<String, Bool>>,
-			referenced:Null<Map<String, Bool>>):Void {
+			referenced:Null<Map<String, Bool>>, hasher:SourceHasher):Void {
 		var real = Paths.key(FileSystem.fullPath(directory));
 		if (visitedDirs.exists(real))
 			return;
@@ -614,7 +605,7 @@ class CompilationUnitBuilder {
 			if (FileSystem.isDirectory(full)) {
 				if (isPackageSegment(entry))
 					walkDirectory(full, prefix + entry, packagePrefix, out, seen, visitedDirs, candidatePackages,
-						referenced);
+						referenced, hasher);
 			} else if (entry != "import.hx" && StringTools.endsWith(entry, ".hx")) {
 				var stem = entry.substr(0, entry.length - 3);
 				if (!isModuleIdentifier(stem))
@@ -626,11 +617,13 @@ class CompilationUnitBuilder {
 				if (seen.exists(moduleName))
 					continue;
 				seen.set(moduleName, true);
-				var bytes = File.getBytes(full);
-				var h = hashSourceBytes(bytes);
-				out.push({name: moduleName, first: h.first, second: h.second, length: h.length});
-				if (candidatePackages != null && referenced != null)
+				if (candidatePackages != null && referenced != null) {
+					var bytes = File.getBytes(full);
+					hasher.hashBytes(bytes);
 					scanReferencedPackages(bytes, candidatePackages, referenced);
+				} else
+					hasher.hashFile(full);
+				out.push({name: moduleName, first: hasher.first, second: hasher.second, length: hasher.length});
 			}
 		}
 	}
@@ -692,4 +685,73 @@ class CompilationUnitBuilder {
 		}
 		return true;
 	}
+}
+
+/** The two source hashes and byte length, accumulated in file order across arbitrary read boundaries. */
+@:nullSafety(Strict)
+private class SourceHasher {
+	public var first(default, null):Int = 0;
+	public var second(default, null):Int = 0;
+	public var length(default, null):Int = 0;
+	#if haxeon
+	var scratch:Null<Bytes>;
+	#end
+
+	public function new() {}
+
+	function reset():Void {
+		first = cast 0x811C9DC5;
+		second = cast 0x2545F491;
+		length = 0;
+	}
+
+	function add(bytes:Bytes, count:Int):Void {
+		var a = first, b = second;
+		for (index in 0...count) {
+			var code = bytes.get(index);
+			a = (a ^ code) * 16777619;
+			b = (((b << 5) | (b >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
+		}
+		first = a;
+		second = b;
+		length += count;
+	}
+
+	public function hashBytes(bytes:Bytes):Void {
+		reset();
+		add(bytes, bytes.length);
+	}
+
+	public function hashFile(path:String):Void {
+		#if haxeon
+		// Input recording needs the complete bytes and the read-failure notifications from File.getBytes.
+		if (!std.fs.FileObservation.isRecording()) {
+			var buffer = scratch;
+			if (buffer == null)
+				scratch = buffer = Bytes.alloc(16384);
+			hashStream(path, buffer);
+			return;
+		}
+		#end
+		hashBytes(File.getBytes(path));
+	}
+
+	#if haxeon
+	function hashStream(path:String, buffer:Bytes):Void {
+		scoped var file = switch std.fs.FileHandle.open(path, Read) {
+			case Ok(handle): handle;
+			case Err(error): throw 'Cannot open $path ($error)';
+		};
+		reset();
+		while (true) {
+			var count = switch file.read(buffer) {
+				case Ok(n): n;
+				case Err(error): throw 'Cannot read $path ($error)';
+			};
+			if (count == 0)
+				break;
+			add(buffer, count);
+		}
+	}
+	#end
 }
