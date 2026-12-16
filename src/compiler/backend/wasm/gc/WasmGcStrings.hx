@@ -1,6 +1,6 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.core.InternalError;
 import compiler.ir.IrOpcode;
@@ -736,7 +736,7 @@ class WasmGcStrings {
 		var classes = [
 			for (object in program.objects)
 				if (!object.isValue && plan.hasObjectType(object.name)
-				&& !WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				&& !WasmModuleSupport.isSyntheticRuntimeObject(object)
 				&& (reflectsClasses || constructed.exists(object.name))) object.name
 		];
 		classes.sort((left, right) -> depth(right) - depth(left));
@@ -750,7 +750,7 @@ class WasmGcStrings {
 			body.push(RefTest({nullable: false, heap: Type(objectType)}));
 			body.push(If(null));
 			for (instruction in (methodIndex == null
-				? gc.stringLiteral(WasmLinearRuntime.runtimeClassName(name), outputLocal) : [
+				? gc.stringLiteral(WasmModuleSupport.runtimeClassName(name), outputLocal) : [
 					LocalGet(valueLocal),
 					RefCast({nullable: false, heap: Type(objectType)}),
 					Call(methodIndex),

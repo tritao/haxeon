@@ -388,7 +388,7 @@ class AppRunner {
 			return;
 		var optimized = modulePath + ".opt";
 		var args = [
-			"-Os",
+			"-Oz",
 			"--enable-bulk-memory",
 			"--enable-sign-ext",
 			"--enable-mutable-globals",
@@ -542,9 +542,9 @@ class AppRunner {
 		if (platform == "web") {
 			lines.push('set(HAXEON_WEB_EXPORTS ${quote(webExports(project))})');
 			if (app.webText == "skribidi")
-				lines.push('set(NKUI_WEB_CANVAS_TEXT OFF CACHE BOOL "" FORCE)');
+				lines.push('set(NKCANVAS_WEB_CANVAS_TEXT OFF CACHE BOOL "" FORCE)');
 			else
-				lines.push('set(NKUI_EMBED_DEFAULT_FONT OFF CACHE BOOL "" FORCE)');
+				lines.push('set(NKCANVAS_EMBED_DEFAULT_FONT OFF CACHE BOOL "" FORCE)');
 		}
 		var names:Array<String> = [];
 		for (resolved in project.packages.packages) {

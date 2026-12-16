@@ -8,6 +8,7 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.IrFunction;
@@ -72,6 +73,31 @@ class WasmModuleSupport {
 
 	public static function enumCaseKey(name:String, constructor:Int):String
 		return "$enum-case:" + name.length + ":" + name + ":" + constructor;
+
+	/**
+	 * Whether `object` is a compiler-internal synthetic helper class (`$cell:`, `$lambda-env:`, value/enum/scalar
+	 * wrappers) whose name does not need to be embedded in `Data` for `Std.string` or dynamic-array diagnostics.
+	 */
+	public static function isSyntheticRuntimeObject(object:IrObject):Bool {
+		if (object.boxedValue != null || object.inlineEnum != null || object.optionalComponents != null
+			|| object.nullableResult != null)
+			return true;
+		var name = object.name;
+		return StringTools.startsWith(name, "$cell:")
+			|| StringTools.startsWith(name, "$lambda-env:")
+			|| StringTools.startsWith(name, "$function-adapter-env:")
+			|| StringTools.startsWith(name, "$closure-env:")
+			|| StringTools.startsWith(name, "$value-interface-box:")
+			|| StringTools.startsWith(name, "$optional-scalar:")
+			|| StringTools.startsWith(name, "$nullable-scalar:")
+			|| StringTools.startsWith(name, "$inline-enum:");
+	}
+
+	/** Runtime display name for `name`, collapsing `$generic:$owner:Owner[...]<...>` specializations to `Owner`. */
+	public static inline function runtimeClassName(name:String):String {
+		var owner = compiler.semantic.GeneratedNames.ownerSpecializationDeclaration(name);
+		return owner != null ? owner : name;
+	}
 
 	/** Scans reachable functions once for used globals, constructed objects/enums, string literals, and linear-memory ops. */
 	public static function collectProgramUsage(program:IrProgram,

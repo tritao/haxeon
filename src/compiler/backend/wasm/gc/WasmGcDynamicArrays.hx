@@ -14,6 +14,7 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
@@ -508,7 +509,7 @@ class WasmGcDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(name): compiler.backend.wasm.linear.WasmLinearRuntime.runtimeClassName(name);
+			case Obj(name): WasmModuleSupport.runtimeClassName(name);
 			case Enum(name), EnumTag(name), Virtual(name), Abstract(name): name;
 			default: "Object";
 		};
@@ -566,7 +567,7 @@ class WasmGcDynamicArrays {
 		for (object in objectsBaseFirst(live.objects, live.reflects))
 			if (plan.hasObjectType(object))
 				when([RefTest({nullable: false, heap: Type(plan.objectType(object))})],
-					compiler.backend.wasm.linear.WasmLinearRuntime.runtimeClassName(object));
+					WasmModuleSupport.runtimeClassName(object));
 		for (enumDecl in program.enums)
 			if (plan.hasEnumType(enumDecl.name) && (live.reflects || live.enums.exists(enumDecl.name)))
 				when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
@@ -615,7 +616,7 @@ class WasmGcDynamicArrays {
 		}
 		var names = [
 			for (object in program.objects)
-				if (!object.isValue && !compiler.backend.wasm.linear.WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				if (!object.isValue && !WasmModuleSupport.isSyntheticRuntimeObject(object)
 				&& (reflects || constructed.exists(object.name))) object.name
 		];
 		names.sort((left, right) -> depthOf(left) - depthOf(right));
