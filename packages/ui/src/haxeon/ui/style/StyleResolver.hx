@@ -792,141 +792,106 @@ internal class StyleResolver {
 			declaration.applyTo(result, source);
 	}
 
+	static final LocalFieldsMask:Int = haxeon.Diff.bit(\LayoutStyle.width)
+		| haxeon.Diff.bit(\LayoutStyle.height)
+		| haxeon.Diff.bit(\LayoutStyle.direction)
+		| haxeon.Diff.bit(\LayoutStyle.childAlignX)
+		| haxeon.Diff.bit(\LayoutStyle.childAlignY)
+		| haxeon.Diff.bit(\LayoutStyle.childDistribution)
+		| haxeon.Diff.bit(\LayoutStyle.positioning)
+		| haxeon.Diff.bit(\LayoutStyle.aspectRatio)
+		| haxeon.Diff.bit(\LayoutStyle.wrapMode)
+		| haxeon.Diff.bit(\LayoutStyle.rowGap)
+		| haxeon.Diff.bit(\LayoutStyle.columnGap)
+		| haxeon.Diff.bit(\LayoutStyle.alignSelf)
+		| haxeon.Diff.bit(\LayoutStyle.positionX)
+		| haxeon.Diff.bit(\LayoutStyle.positionY)
+		| haxeon.Diff.bit(\LayoutStyle.zIndex)
+		| haxeon.Diff.bit(\LayoutStyle.overlay)
+		| haxeon.Diff.bit(\LayoutStyle.clipToParent)
+		| haxeon.Diff.bit(\LayoutStyle.padding)
+		| haxeon.Diff.bit(\LayoutStyle.childGap)
+		| haxeon.Diff.bit(\LayoutStyle.background)
+		| haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)
+		| haxeon.Diff.bit(\LayoutStyle.radiusTopRight)
+		| haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)
+		| haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)
+		| haxeon.Diff.bit(\LayoutStyle.clipHorizontal)
+		| haxeon.Diff.bit(\LayoutStyle.clipVertical)
+		| haxeon.Diff.bit(\LayoutStyle.visible)
+		| haxeon.Diff.bit(\LayoutStyle.transform)
+		| haxeon.Diff.bit(\LayoutStyle.transformOriginX)
+		| haxeon.Diff.bit(\LayoutStyle.transformOriginY);
+
 	/**
-	 * The LayoutStyle fields the last applyLocal checked: every style field, unless a new one has no style property yet
+	 * The LayoutStyle fields applyLocal checks: every style field, unless a new one has no style property yet
 	 * (`assigned` is the record of them, not a field to apply).
 	 */
-	public static var localFieldsHandled(default, null):Int = 0;
+	public static var localFieldsHandled(default, null):Int = LocalFieldsMask;
 
 	/** Applies the fields the widget's style assigned, over the theme's and stylesheet's rules. */
 	function applyLocal(result:StyleBuilder, local:Null<LayoutStyle>):Void {
-		if (local == null)
-			return;
-		var source = LocalWidgetSource;
+		if (local == null) return;
 		var changed = local.assigned;
-		// `handled` collects every field checked here, for localFieldsHandled.
-		var handled = 0, bit = 0;
-		bit = haxeon.Diff.bit(\LayoutStyle.width);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setAxis(StyleProperty.Width, local.width, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.height);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setAxis(StyleProperty.Height, local.height, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.direction);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.direction(local.direction), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.childAlignX);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.alignX(local.childAlignX), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.childAlignY);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.alignY(local.childAlignY), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.childDistribution);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.distribution(local.childDistribution), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.positioning);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.positioning(local.positioning), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.aspectRatio);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.AspectRatio, local.aspectRatio, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.wrapMode);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.wrapMode(local.wrapMode), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.rowGap);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.RowGap, local.rowGap, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.columnGap);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.ColumnGap, local.columnGap, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.alignSelf);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setDeclaration(StyleValue.alignSelf(local.alignSelf), source);
-		bit = haxeon.Diff.bit(\LayoutStyle.positionX);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.PositionX, local.positionX, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.positionY);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.PositionY, local.positionY, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.zIndex);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setInteger(StyleProperty.ZIndex, local.zIndex, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.overlay);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setBoolean(StyleProperty.Overlay, local.overlay, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.clipToParent);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setBoolean(StyleProperty.ClipToParent, local.clipToParent, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.padding);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setInsets(StyleProperty.Padding, local.padding, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.childGap);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.ChildGap, local.childGap, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.background);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setColor(StyleProperty.Background, local.background, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.radiusTopLeft);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setNumber(StyleProperty.RadiusTopLeft, local.radiusTopLeft, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.radiusTopRight);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if (changed == 0) return;
+		var source = LocalWidgetSource;
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.width)) != 0) result.setAxis(StyleProperty.Width, local.width,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.height)) != 0) result.setAxis(StyleProperty.Height, local.height,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) result.setDirection(local.direction, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) result.setChildAlignX(local.childAlignX,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) result.setChildAlignY(local.childAlignY,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0)
+			result.setChildDistribution(local.childDistribution, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) result.setPositioning(local.positioning,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) result.setNumber(StyleProperty.AspectRatio,
+			local.aspectRatio, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0) result.setWrapMode(local.wrapMode, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0) result.setNumber(StyleProperty.RowGap, local.rowGap,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,
+			local.columnGap, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) result.setAlignSelf(local.alignSelf, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) result.setNumber(StyleProperty.PositionX,
+			local.positionX, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) result.setNumber(StyleProperty.PositionY,
+			local.positionY, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0) result.setInteger(StyleProperty.ZIndex, local.zIndex,
+			source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0) result.setBoolean(StyleProperty.Overlay,
+			local.overlay, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) result.setBoolean(StyleProperty.ClipToParent,
+			local.clipToParent, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) result.setInsets(StyleProperty.Padding,
+			local.padding, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0) result.setNumber(StyleProperty.ChildGap,
+			local.childGap, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.background)) != 0) result.setColor(StyleProperty.Background,
+			local.background, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) result.setNumber(StyleProperty.RadiusTopLeft,
+			local.radiusTopLeft, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0)
 			result.setNumber(StyleProperty.RadiusTopRight, local.radiusTopRight, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.radiusBottomRight);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0)
 			result.setNumber(StyleProperty.RadiusBottomRight, local.radiusBottomRight, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0)
 			result.setNumber(StyleProperty.RadiusBottomLeft, local.radiusBottomLeft, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.clipHorizontal);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
 			result.setBoolean(StyleProperty.ClipHorizontal, local.clipHorizontal, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.clipVertical);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setBoolean(StyleProperty.ClipVertical, local.clipVertical, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.visible);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setBoolean(StyleProperty.Visible, local.visible, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.transform);
-		handled |= bit;
-		if ((changed & bit) != 0)
-			result.setMatrix(StyleProperty.Transform, local.transform, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.transformOriginX);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) result.setBoolean(StyleProperty.ClipVertical,
+			local.clipVertical, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.visible)) != 0) result.setBoolean(StyleProperty.Visible,
+			local.visible, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) result.setMatrix(StyleProperty.Transform,
+			local.transform, source);
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0)
 			result.setNumber(StyleProperty.TransformOriginX, local.transformOriginX, source);
-		bit = haxeon.Diff.bit(\LayoutStyle.transformOriginY);
-		handled |= bit;
-		if ((changed & bit) != 0)
+		if ((changed & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0)
 			result.setNumber(StyleProperty.TransformOriginY, local.transformOriginY, source);
-		localFieldsHandled = handled;
 	}
 
 

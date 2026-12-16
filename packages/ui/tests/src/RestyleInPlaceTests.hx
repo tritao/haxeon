@@ -923,7 +923,8 @@ private class PopupHost implements View {
    */
 	static function paintTrace(node:RenderNode, expected:Int = 2):PaintTrace {
 		var trace = new PaintTrace();
-		var handlers:Array<Dynamic> = Reflect.field(node, "paintHandlers");
+		var paintData:Dynamic = Reflect.field(node, "paintData");
+		var handlers:Array<Dynamic> = paintData == null ? null : Reflect.field(paintData, "handlers");
 		check(handlers != null && handlers.length == expected, "Builder or caller paint was lost or duplicated");
 		for (handler in handlers) {
 			var paint:Canvas->ResolvedLayoutItem->Void = cast handler;
@@ -1613,8 +1614,10 @@ private class PopupHost implements View {
 			check(signature(left) == signature(right),
 				"Popup differs from a full rebuild at step "
 				+ popupSteps + ":\n--- patched\n" + signature(left) + "--- reference\n" + signature(right));
-			check(Reflect.field(node, "paintHandlers") == null
-				&& Reflect.field(rebuilt.menu(), "paintHandlers") == null,
+			var nodePaint:Dynamic = Reflect.field(node, "paintData");
+			var rebuiltPaint:Dynamic = Reflect.field(rebuilt.menu(), "paintData");
+			check((nodePaint == null || Reflect.field(nodePaint, "handlers") == null)
+				&& (rebuiltPaint == null || Reflect.field(rebuiltPaint, "handlers") == null),
 				"Popup should render natively without custom paint at step " + popupSteps);
 			check(popup.active == rebuilt.active && popup.chosen == rebuilt.chosen
 				&& popup.selections == rebuilt.selections && popup.closes == rebuilt.closes

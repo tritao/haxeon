@@ -59,8 +59,8 @@ import haxeon.ui.style.ComputedStyle;
 		handlers = root.handlers == null ? 0 : root.handlers.length;
 		outside = root.outsidePointerDownHandlers == null ? 0 : root.outsidePointerDownHandlers.length;
 		resolved = root.resolvedHandlers == null ? 0 : root.resolvedHandlers.length;
-		paint = root.paintHandlers == null ? 0 : root.paintHandlers.length;
-		decorations = root.decorations == null ? 0 : root.decorations.length;
+		paint = root.paintHandlerCount();
+		decorations = root.decorationCount();
 	}
 
 	/** Whether `child` is one the body built, or the current root of a nested scope it built. */
@@ -88,8 +88,8 @@ import haxeon.ui.style.ComputedStyle;
 		if ((root.outsidePointerDownHandlers == null ? 0 : root.outsidePointerDownHandlers.length) != outside)
 			return "outside-press listeners";
 		if ((root.resolvedHandlers == null ? 0 : root.resolvedHandlers.length) != resolved) return "resolved callbacks";
-		if ((root.paintHandlers == null ? 0 : root.paintHandlers.length) != paint) return "paint";
-		if ((root.decorations == null ? 0 : root.decorations.length) != decorations) return "decorations";
+		if (root.paintHandlerCount() != paint) return "paint";
+		if (root.decorationCount() != decorations) return "decorations";
 		if (root.children.length != children.length) return "children";
 		// A nested scope that ran again replaced its own root here; the declared child resolves to it.
 		for (child in root.children) if (!owns(child)) return "children";

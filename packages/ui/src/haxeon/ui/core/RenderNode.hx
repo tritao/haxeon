@@ -33,9 +33,30 @@ import haxeon.ui.core.UiEvent;
 
 /** One Haxe-owned node joins visual layout, interaction, focus, and state identity. */
 class RenderNode {
+	static inline final FLAG_MAY_CONTAIN_SCOPE:Int = 1 << 0;
+	static inline final FLAG_HIT_SELF:Int = 1 << 1;
+	static inline final FLAG_HIT_CHILDREN:Int = 1 << 2;
+	static inline final FLAG_RESOLVED_PINNED:Int = 1 << 3;
+	static inline final FLAG_FOCUSABLE:Int = 1 << 4;
+	static inline final FLAG_FOCUS_TRAP:Int = 1 << 5;
+	static inline final FLAG_ENABLED:Int = 1 << 6;
+	static inline final FLAG_RECORDS_INTERACTION:Int = 1 << 7;
+	static inline final FLAG_PAINT_KEY_RESOLVED:Int = 1 << 8;
+
+	var nodeFlags:Int = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED;
+
+	inline function flag(bit:Int):Bool return (nodeFlags & bit) != 0;
+	inline function setFlag(bit:Int, value:Bool):Bool {
+		if (value) nodeFlags |= bit;
+		else nodeFlags &= ~bit;
+		return value;
+	}
+
 	// Conservative subtree hint. Detaching a scope can leave an extra branch to visit,
 	// but attaching one must mark every ancestor, even on an already mounted tree.
-	internal var mayContainScope:Bool = false;
+	internal var mayContainScope(get, set):Bool;
+	inline function get_mayContainScope():Bool return flag(FLAG_MAY_CONTAIN_SCOPE);
+	inline function set_mayContainScope(value:Bool):Bool return setFlag(FLAG_MAY_CONTAIN_SCOPE, value);
 
 	function includeScopesOf(child:RenderNode):Void {
 		if (!child.mayContainScope) return;
@@ -99,9 +120,11 @@ class RenderNode {
 	static final DefaultTextStyle:TextStyle = new TextStyle();
 	static final DefaultParagraphStyle:ParagraphStyle = new ParagraphStyle();
 	/** Whether this node's own resolved bounds participate in geometric picking. */
-	public var hitSelf(default, set):Bool = true;
+	public var hitSelf(get, set):Bool;
+	inline function get_hitSelf():Bool return flag(FLAG_HIT_SELF);
 	/** Whether descendants participate in geometric picking below this node. */
-	public var hitChildren(default, set):Bool = true;
+	public var hitChildren(get, set):Bool;
+	inline function get_hitChildren():Bool return flag(FLAG_HIT_CHILDREN);
 	/** Optional external content measured when this node is Custom. */
 	public var intrinsicContent(default, set):Null<LayoutContent> = null;
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
@@ -206,7 +229,9 @@ class RenderNode {
 	 */
 	public var resolved(get, set):Null<ResolvedLayoutItem>;
 	var pinnedResolved:Null<ResolvedLayoutItem> = null;
-	var resolvedPinned:Bool = false;
+	var resolvedPinned(get, set):Bool;
+	inline function get_resolvedPinned():Bool return flag(FLAG_RESOLVED_PINNED);
+	inline function set_resolvedPinned(value:Bool):Bool return setFlag(FLAG_RESOLVED_PINNED, value);
 
 	function resolveFromBox():Null<ResolvedLayoutItem> {
 		var box = layoutBox;
@@ -388,10 +413,14 @@ class RenderNode {
 	}
 
 	/** Whether the node can take keyboard focus. */
-	public var focusable:Bool;
+	public var focusable(get, set):Bool;
+	inline function get_focusable():Bool return flag(FLAG_FOCUSABLE);
+	inline function set_focusable(value:Bool):Bool return setFlag(FLAG_FOCUSABLE, value);
 
 	/** Whether focus stays within the node's subtree, as in a modal dialog: Tab cycles inside it. */
-	public var focusTrap:Bool;
+	public var focusTrap(get, set):Bool;
+	inline function get_focusTrap():Bool return flag(FLAG_FOCUS_TRAP);
+	inline function set_focusTrap(value:Bool):Bool return setFlag(FLAG_FOCUS_TRAP, value);
 
 	/** Whether the node's own bounds take pointer input; computed view over `hitTestBehavior`. */
 	public var hitTestSelf(get, set):Bool;
@@ -416,7 +445,9 @@ class RenderNode {
 	var topologyChildren:Array<Int> = NoChildIds;
 
 	/** Whether the node takes input; a disabled node is skipped by focus and its styles select `Disabled`. */
-	public var enabled:Bool;
+	public var enabled(get, set):Bool;
+	inline function get_enabled():Bool return flag(FLAG_ENABLED);
+	inline function set_enabled(value:Bool):Bool return setFlag(FLAG_ENABLED, value);
 	/** Generic pseudo-state flags maintained by the routed interaction system. */
 	/** Interaction state (hover, press, focus) the widget saw when it built this node. */
 	public var states(default, set):StyleState = StyleState.empty();
@@ -424,7 +455,9 @@ class RenderNode {
 	 * Whether a widget recorded interaction state on this node: only then does its paint key take its hover, which custom
 	 * paint reads as it paints.
 	 */
-	public var recordsInteraction(default, null):Bool = false;
+	public var recordsInteraction(get, never):Bool;
+	inline function get_recordsInteraction():Bool return flag(FLAG_RECORDS_INTERACTION);
+	inline function setRecordsInteraction(value:Bool):Void setFlag(FLAG_RECORDS_INTERACTION, value);
 
 	/** Invalidate a retained custom display list without changing geometry or text. */
 	public function invalidatePaint():Void {
@@ -435,7 +468,7 @@ class RenderNode {
 
 	inline function set_states(value:StyleState):StyleState {
 		if (states != value || !recordsInteraction) paintKeyResolved = false;
-		recordsInteraction = true;
+		setRecordsInteraction(true);
 		return states = value;
 	}
 
@@ -443,7 +476,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.EventDispatcher) function routeStates(value:StyleState):Void {
 		var recorded = recordsInteraction;
 		states = value;
-		recordsInteraction = recorded;
+		setRecordsInteraction(recorded);
 	}
 
 	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
@@ -499,12 +532,26 @@ class RenderNode {
 	var handlers:Null<Array<HandlerEntry>>;
 	var outsidePointerDownHandlers:Null<Array<UiEvent->Void>>;
 	var resolvedHandlers:Null<Array<ResolvedLayoutItem->Void>>;
-	var paintHandlers:Null<Array<Canvas->ResolvedLayoutItem->Void>>;
-	var paintCacheKeys:Null<Array<Null<String>>>;
-	var paintKey:Null<String>;
-	var paintKeyResolved:Bool = false;
-	var decorations:Null<Array<Decoration>>;
-	var decorationCacheKeys:Null<Array<Null<String>>>;
+	var paintData:Null<RenderNodePaintData> = null;
+	var paintKeyResolved(get, set):Bool;
+	inline function get_paintKeyResolved():Bool return flag(FLAG_PAINT_KEY_RESOLVED);
+	inline function set_paintKeyResolved(value:Bool):Bool return setFlag(FLAG_PAINT_KEY_RESOLVED, value);
+
+	inline function ensurePaintData():RenderNodePaintData {
+		var existing = paintData;
+		if (existing != null) return existing;
+		var created = new RenderNodePaintData();
+		paintData = created;
+		return created;
+	}
+
+	@:allow(haxeon.ui.core.ScopeRootBoundary)
+	inline function paintHandlerCount():Int
+		return paintData == null || paintData.handlers == null ? 0 : paintData.handlers.length;
+
+	@:allow(haxeon.ui.core.ScopeRootBoundary)
+	inline function decorationCount():Int
+		return paintData == null || paintData.decorations == null ? 0 : paintData.decorations.length;
 	/** Shared by every node without classes or tags; never mutated. */
 	static final NoStrings:Array<String> = [];
 
@@ -519,11 +566,7 @@ class RenderNode {
 		storedStyle = resolved != null ? resolved : (style == null ? new NodeStyle() : NodeStyle.of(style));
 		children = NoChildren;
 		parent = null;
-		focusable = false;
-		focusTrap = false;
 		cachePolicy = CachePolicy.None;
-		enabled = true;
-		recordsInteraction = false;
 		styleType = null;
 		styleKey = null;
 		styleId = null;
@@ -544,10 +587,6 @@ class RenderNode {
 		handlers = null;
 		outsidePointerDownHandlers = null;
 		resolvedHandlers = null;
-		paintHandlers = null;
-		paintCacheKeys = null;
-		decorations = null;
-		decorationCacheKeys = null;
 		this.visualKind = kind;
 		marks = InputsChanged;
 	}
@@ -1043,13 +1082,14 @@ class RenderNode {
 		if (handler == null) throw "Render paint handlers cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
 		CustomPaintCache.enable();
-		var handlersList = paintHandlers;
-		var keysList = paintCacheKeys;
+		var data = ensurePaintData();
+		var handlersList = data.handlers;
+		var keysList = data.handlerCacheKeys;
 		if (handlersList == null || keysList == null) {
 			handlersList = [];
 			keysList = [];
-			paintHandlers = handlersList;
-			paintCacheKeys = keysList;
+			data.handlers = handlersList;
+			data.handlerCacheKeys = keysList;
 		}
 		handlersList.push(handler);
 		keysList.push(cacheKey);
@@ -1067,13 +1107,14 @@ class RenderNode {
 		if (decoration == null) throw "Render decorations cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
 		CustomPaintCache.enable();
-		var decoList = decorations;
-		var keysList = decorationCacheKeys;
+		var data = ensurePaintData();
+		var decoList = data.decorations;
+		var keysList = data.decorationCacheKeys;
 		if (decoList == null || keysList == null) {
 			decoList = [];
 			keysList = [];
-			decorations = decoList;
-			decorationCacheKeys = keysList;
+			data.decorations = decoList;
+			data.decorationCacheKeys = keysList;
 		}
 		decoList.push(decoration);
 		keysList.push(cacheKey);
@@ -1082,8 +1123,10 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.UiContext) @:allow(haxeon.ui.core
-		.CustomPaintCache) function hasPaintHandler():Bool return paintHandlers != null
-		|| decorations != null || hasStyleDecorations();
+		.CustomPaintCache) function hasPaintHandler():Bool {
+		var data = paintData;
+		return (data != null && (data.handlers != null || data.decorations != null)) || hasStyleDecorations();
+	}
 
 	/** Normalize styled boxes before comparing or submitting native layout. */
 	@:allow(haxeon.ui.core.TreeDiff) function syncPaintKind():Void {
@@ -1156,7 +1199,7 @@ class RenderNode {
 
 	function set_hitSelf(value:Bool):Bool {
 		if (value != hitSelf) {
-			hitSelf = value;
+			setFlag(FLAG_HIT_SELF, value);
 			markInputs();
 		}
 		return value;
@@ -1164,7 +1207,7 @@ class RenderNode {
 
 	function set_hitChildren(value:Bool):Bool {
 		if (value != hitChildren) {
-			hitChildren = value;
+			setFlag(FLAG_HIT_CHILDREN, value);
 			markInputs();
 		}
 		return value;
@@ -1254,27 +1297,29 @@ class RenderNode {
 
 	/** Returns the complete opt-in fingerprint for safe retained paint reuse. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function retainedPaintKey():Null<String> {
-		if (paintKeyResolved) return paintKey;
+		if (paintKeyResolved) return paintData == null ? null : paintData.paintKey;
 		paintKeyResolved = true;
-		paintKey = null;
+		if (paintData != null) paintData.paintKey = null;
 		if (!hasPaintHandler()) return null;
 		var base = buildBasePaintKey();
 		if (base == null) return null;
 		var style = computedStyle == null ? null : computedStyle.getDecorationsReadOnly();
 		var result = style != null && style.decorations.length > 0 ? base + "|style-decorations:" + style.key() : base;
 		// Existing content revisions and routed states invalidate the complete local fingerprint.
-		paintKey = recordsInteraction
+		var resolvedKey = recordsInteraction
 			? result + "|hover:" + (states & haxeon.ui.style.StyleState.Hovered).rawValue : result;
-		return paintKey;
+		ensurePaintData().paintKey = resolvedKey;
+		return resolvedKey;
 	}
 
 	function buildBasePaintKey():Null<String> {
 		var result = "paint";
-		if (paintCacheKeys != null) for (key in paintCacheKeys) {
+		var data = paintData;
+		if (data != null && data.handlerCacheKeys != null) for (key in data.handlerCacheKeys) {
 			if (key == null) return null;
 			result += "|handler:" + key;
 		}
-		if (decorationCacheKeys != null) for (key in decorationCacheKeys) {
+		if (data != null && data.decorationCacheKeys != null) for (key in data.decorationCacheKeys) {
 			if (key == null) return null;
 			result += "|decoration:" + key;
 		}
@@ -1311,12 +1356,13 @@ class RenderNode {
 		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
 		if (style != null && styleDecorations != null && nativeShadowDecoration() == null)
 			for (decoration in styleDecorations.decorations) decoration.paint(canvas, item, style);
-		var decoList = decorations;
+		var data = paintData;
+		var decoList = data == null ? null : data.decorations;
 		if (decoList != null && decoList.length > 0) {
 			var decorationStyle = style == null ? ComputedStyle.empty() : style;
 			for (decoration in decoList) decoration.paint(canvas, item, decorationStyle);
 		}
-		var handlersList = paintHandlers;
+		var handlersList = data == null ? null : data.handlers;
 		if (handlersList != null) for (handler in handlersList) handler(canvas, item);
 		if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
 			- (RenderCost.encode - encodedBefore);
@@ -1717,4 +1763,15 @@ enum abstract UiDirtyFlag(Int) implements Flags {
 	var NeedsSemantics = 1 << 6;
 	/** Resolved transforms, clips, bounds, or paint order must be refreshed. */
 	var NeedsHitGeometry = 1 << 7;
+}
+
+/** Lazily allocated custom-paint and decoration storage, kept off ordinary box/text nodes. */
+private class RenderNodePaintData {
+	public var handlers:Null<Array<Canvas->ResolvedLayoutItem->Void>> = null;
+	public var handlerCacheKeys:Null<Array<Null<String>>> = null;
+	public var paintKey:Null<String> = null;
+	public var decorations:Null<Array<Decoration>> = null;
+	public var decorationCacheKeys:Null<Array<Null<String>>> = null;
+
+	public function new() {}
 }
