@@ -109,10 +109,9 @@ class ScrollView implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
-			var viewportStyle = style;
 			var id = context.rootId("scroll");
 			var viewport = context.styled(id, LayoutVisualKind.Box,
-				new StyleIdentity("scroll-view", key.rawValue, key.rawValue, null, ["scroll-view"]), viewportStyle);
+				new StyleIdentity("scroll-view", key.rawValue, key.rawValue, null, ["scroll-view"]), style);
 			var computed = viewport.computedStyle;
 			// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 			var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
@@ -127,7 +126,7 @@ class ScrollView implements View {
 				|| axis == ScrollAxis.Both;
 			viewport.style = viewportStyle;
 			if (!suppliedController) {
-				var stored:State<ScrollController> = context.resourceState(viewport.id, () -> controller, _ -> {});
+				var stored:State<ScrollController> = context.scopedState(viewport.id, () -> controller);
 				controller = stored.value;
 			}
 			// Virtual content is built by the surrounding owner before ScrollView builds. Subscribe that owner to
@@ -228,17 +227,20 @@ class ScrollView implements View {
 				var dx = axis == ScrollAxis.Horizontal || axis == ScrollAxis.Both ? event.deltaX : 0.0;
 				var dy = axis == ScrollAxis.Vertical || axis == ScrollAxis.Both ? event.deltaY : 0.0;
 				if (axis != ScrollAxis.Vertical && event.modifiers.contains(UiModifier.Shift) && dx == 0) {
-					dx = dy;
+					dx = event.deltaY;
 					dy = 0;
 				}
-				if (dx != 0 || dy != 0) visibility.value.reveal();
+				if (dy != 0) visibility.value.reveal();
+				if (dx != 0) {
+					var h = horizontalVisibility;
+					if (h != null) h.reveal();
+				}
 				if (controller.scrollBy(dx, dy)) event.stopPropagation();
 			});
 			// A touch drag scrolls 1:1 and flings on release. Mouse input has no UiTouchData and keeps its wheel and
 			// scrollbar behaviour. The drag claims the pointer (capture and preventDefault) only once it passes the
 			// slop, so taps reach their buttons and an inner scroll view keeps a drag from the outer one.
-			var touch = context.resourceState(context.id("touch-scroll"), () -> new TouchScrollState(),
-				_ -> {}).value;
+			var touch = context.scopedState(context.id("touch-scroll"), () -> new TouchScrollState()).value;
 			viewport.on(UiEventKind.PointerDown, event -> {
 				if (event.button != 0 || !(event.data is UiTouchData)) return;
 				if (touch.tracking && (touch.scrolling || touch.pulling) && touch.pointer != event.pointerId) return;
@@ -261,10 +263,10 @@ class ScrollView implements View {
 					var absY = movedY.abs();
 					if (movedX * movedX + movedY * movedY < TouchSlop * TouchSlop) return;
 					var verticalDrag = axis != ScrollAxis.Horizontal && absY >= absX;
-					if (verticalDrag && onTouchScrollStart != null) onTouchScrollStart();
 					var canPull = onPullRefresh != null && verticalDrag && touch.startedAtTop
 						&& controller.offsetY <= 0.0 && movedY > 0.0;
 					if (canPull) {
+						if (onTouchScrollStart != null) onTouchScrollStart();
 						touch.pulling = true;
 						touch.lastX = event.x;
 						touch.lastY = event.y;
@@ -280,6 +282,7 @@ class ScrollView implements View {
 						touch.tracking = false;
 						return;
 					}
+					if (verticalDrag && onTouchScrollStart != null) onTouchScrollStart();
 					// Keep the full first delta even when the browser batches a fast swipe into one move.
 					touch.scrolling = true;
 					event.capturePointer();
@@ -293,6 +296,8 @@ class ScrollView implements View {
 						touch.lastY = event.y;
 						touch.velocity.reset();
 						touch.velocity.add(PlatformClock.now(), event.x, event.y);
+						event.preventDefault();
+						return;
 					} else {
 						touch.lastX = event.x;
 						touch.lastY = event.y;
@@ -344,29 +349,51 @@ class ScrollView implements View {
 			});
 			var handleKey = (event:UiEvent) -> {
 				if (event.defaultPrevented) return;
-				var amount = 0.0;
-				if (event.key == UiKey.Down) amount = 40.0;
-				else if (event.key == UiKey.Up) amount = -40.0;
-				else if (event.key == UiKey.PageDown) amount = controller.viewportHeight * 0.9;
-				else if (event.key == UiKey.PageUp) amount = -controller.viewportHeight * 0.9;
-				else if (event.key == UiKey.Home) {
-					if (controller.jumpTo(controller.offsetX, 0.0)) event.preventDefault();
-					return;
-				} else if (event.key == UiKey.End) {
-					if (controller.jumpTo(controller.offsetX, controller.maxScrollY)) event.preventDefault();
-					return;
-				} else return;
-				if (controller.scrollBy(0.0, amount)) event.preventDefault();
+				var allowY = axis != ScrollAxis.Horizontal;
+				var allowX = axis != ScrollAxis.Vertical;
+				if (allowY) {
+					if (event.key == UiKey.Down) {
+						if (controller.scrollBy(0.0, 40.0)) event.preventDefault();
+						return;
+					} else if (event.key == UiKey.Up) {
+						if (controller.scrollBy(0.0, -40.0)) event.preventDefault();
+						return;
+					} else if (event.key == UiKey.PageDown) {
+						if (controller.scrollBy(0.0, controller.viewportHeight * 0.9)) event.preventDefault();
+						return;
+					} else if (event.key == UiKey.PageUp) {
+						if (controller.scrollBy(0.0, -controller.viewportHeight * 0.9)) event.preventDefault();
+						return;
+					} else if (event.key == UiKey.Home) {
+						if (controller.jumpTo(controller.offsetX, 0.0)) event.preventDefault();
+						return;
+					} else if (event.key == UiKey.End) {
+						if (controller.jumpTo(controller.offsetX, controller.maxScrollY)) event.preventDefault();
+						return;
+					}
+				}
+				if (allowX) {
+					if (event.key == UiKey.Right) {
+						if (controller.scrollBy(40.0, 0.0)) event.preventDefault();
+					} else if (event.key == UiKey.Left) {
+						if (controller.scrollBy(-40.0, 0.0)) event.preventDefault();
+					} else if (!allowY && event.key == UiKey.Home) {
+						if (controller.jumpTo(0.0, controller.offsetY)) event.preventDefault();
+					} else if (!allowY && event.key == UiKey.End) {
+						if (controller.jumpTo(controller.maxScrollX, controller.offsetY)) event.preventDefault();
+					}
+				}
 			};
 			viewport.on(UiEventKind.KeyDown, handleKey);
 			viewport.on(UiEventKind.KeyRepeat, handleKey);
 			// A scrollbar hosted outside the viewport forwards its keys and wheel to the scroll view.
+			var forwardedKey = overlayHost == viewport ? null : new Handler(handleKey);
 			if (scrollbar)
 				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, visibility.value, true,
-					overlayHost == viewport ? null : new Handler(handleKey))));
+					forwardedKey)));
 			if (horizontalVisibility != null)
 				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, horizontalVisibility, false,
-					null)));
+					forwardedKey)));
 			return viewport;
 		});
 	}
@@ -465,11 +492,11 @@ class ScrollView implements View {
 		var unfocus = (_:UiEvent) -> visibility.setFocused(false);
 		thumb.on(UiEventKind.Blur, unfocus);
 		thumb.on(UiEventKind.FocusLost, unfocus);
-		var dragState:State<ScrollbarDragState> = context.resourceState(thumbId,
-			() -> new ScrollbarDragState(), _ -> {});
+		var dragState:State<ScrollbarDragState> = context.scopedState(thumbId, () -> new ScrollbarDragState());
 		function beginDrag(event:UiEvent):Void {
-			if (event.button != 0 || dragState.value.dragging) return;
 			var drag = dragState.value;
+			if (drag.dragging && !visibility.dragging) drag.dragging = false;
+			if (event.button != 0 || drag.dragging) return;
 			controller.cancelAnimation();
 			drag.dragging = true;
 			drag.pointerId = event.pointerId;
@@ -479,7 +506,6 @@ class ScrollView implements View {
 			drag.travel = axisTravel(track, thumb, vertical);
 			visibility.setFocused(false);
 			visibility.setDragging(true);
-			dragState.update(drag);
 			event.capturePointer();
 			event.stopPropagation();
 			event.preventDefault();
@@ -508,7 +534,6 @@ class ScrollView implements View {
 			if (!dragState.value.dragging || dragState.value.pointerId != event.pointerId) return;
 			dragState.value.dragging = false;
 			visibility.setDragging(false);
-			dragState.update(dragState.value);
 			event.releasePointer();
 			event.preventDefault();
 		};
@@ -526,11 +551,11 @@ class ScrollView implements View {
 				event.preventDefault();
 		});
 		track.on(UiEventKind.PointerDown, event -> {
-			if (event.button != 0 || track.resolved == null) return;
+			if (event.button != 0 || track.resolved == null || !visibility.shown.value) return;
 			// A finger on the visible track scrubs from the current position. Never jump
 			// thousands of rows because it landed just beyond the thumb.
 			if (event.data is UiTouchData) {
-				if (visibility.shown.value) beginDrag(event);
+				beginDrag(event);
 				return;
 			}
 			visibility.reveal();
@@ -607,7 +632,8 @@ internal struct Scrollbar implements ValueView {
 			track.on(UiEventKind.KeyRepeat, key);
 			track.on(UiEventKind.Scroll, event -> {
 				visibility.reveal();
-				if (controller.scrollBy(0, event.deltaY)) event.stopPropagation();
+				var moved = vertical ? controller.scrollBy(0, event.deltaY) : controller.scrollBy(event.deltaX, 0);
+				if (moved) event.stopPropagation();
 			});
 		}
 		return track;

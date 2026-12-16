@@ -373,11 +373,16 @@ class StateStore implements Disposable {
 		disposers.set(id.value, disposer);
 	}
 
+	/** Enables per-frame liveness cleanup for widget state without registering a disposer callback. */
+	public function trackUnmount(id:WidgetId):Void {
+		if (id == null || !handles.exists(id.value)) throw "State tracking requires initialized state";
+		managed.add(ResourceId.widget(id).rawValue);
+	}
+
 	/** Registers a resource cleanup callback and enables per-frame liveness cleanup. */
 	public function onUnmount(id:WidgetId, @:escaping disposer:Void->Void):Void {
 		onDispose(id, disposer);
-		var resource = ResourceId.widget(id);
-		managed.add(resource.rawValue);
+		managed.add(ResourceId.widget(id).rawValue);
 	}
 
 	/** Releases registered widget resources and clears the store. */

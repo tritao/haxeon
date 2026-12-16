@@ -2,8 +2,8 @@ package compiler.backend.wasm.linear;
 
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmStringPool;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
-import compiler.core.InternalError;
 import compiler.ir.Ir.IrType;
 
 private typedef LinearEnumStringCase = {
@@ -20,7 +20,7 @@ private typedef LinearEnumStringGroup = {
 @:nullSafety(Strict)
 class WasmLinearEnumStringTable {
 	public static function place(module:WasmModule, model:EnumStringDescriptors, layout:WasmLayout,
-			strings:Map<String, Int>, start:Int):{
+			pool:WasmStringPool, start:Int):{
 				address:Int,
 				count:Int,
 				end:Int
@@ -32,7 +32,7 @@ class WasmLinearEnumStringTable {
 				var item = group.cases[index], offsets:Array<Int> = [];
 				for (field in 0...item.parameters.length)
 					offsets.push(layout.enumField(group.name, index, field).offset);
-				cases.push({name: requiredString(strings, item.name), descriptor: item.descriptor, offsets: offsets});
+				cases.push({name: pool.intern(item.name), descriptor: item.descriptor, offsets: offsets});
 			}
 			groups.push({type: module.runtimeTypeId(Enum(group.name)), cases: cases});
 		}
@@ -94,7 +94,7 @@ class WasmLinearEnumStringTable {
 						bytes.setInt32(cursor, entry.tagNames.length);
 						cursor += 4;
 						for (name in entry.tagNames) {
-							bytes.setInt32(cursor, requiredString(strings, name));
+							bytes.setInt32(cursor, pool.intern(name));
 							cursor += 4;
 						}
 					}
@@ -108,11 +108,4 @@ class WasmLinearEnumStringTable {
 	/** Equal logical shapes can share an encoding only when their linear offsets also match. */
 	static function physicalKey(descriptor:Int, offsets:Array<Int>):String
 		return descriptor + ":" + offsets.join(",");
-
-	static function requiredString(strings:Map<String, Int>, name:String):Int {
-		var result = strings.get(name);
-		if (result == null)
-			throw new InternalError('Missing enum string "$name"');
-		return result;
-	}
 }

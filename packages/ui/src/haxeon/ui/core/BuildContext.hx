@@ -1715,6 +1715,16 @@ class BuildContext implements Disposable {
 		state.value.bind(node, read);
 	}
 
+	/** Lazily creates widget state that is released automatically when its widget unmounts (no disposer needed). */
+	public function scopedState<T>(id:WidgetId, create:Void->T):State<T> {
+		if (id == null || create == null) throw "Scoped state requires an ID and factory";
+		if (!stateStore.contains(id)) {
+			stateStore.initialize(id, create());
+			stateStore.trackUnmount(id);
+		} else stateStore.touch(id);
+		return stateStore.handle(id);
+	}
+
 	/** Lazily creates resource-backed state and releases it when its widget unmounts. */
 	public function resourceState<T>(id:WidgetId, create:Void->T, @:escaping dispose:T->Void):State<T> {
 		if (id == null || create == null

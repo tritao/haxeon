@@ -126,8 +126,8 @@ internal class SelectionPopup implements View {
 		dropdown.on(UiEventKind.Scroll, ownWheel);
 		var optionParent:RenderNode;
 		{
-			var scrollState = context.resourceState(context.id("option-scroll"),
-				() -> new SelectionPopupScrollState(activeIndex), _ -> {}).value;
+			var scrollState = context.scopedState(context.id("option-scroll"),
+				() -> new SelectionPopupScrollState(activeIndex)).value;
 			if (scrollState.activeIndex != activeIndex) {
 				scrollState.activeIndex = activeIndex;
 				scrollState.revealPending = true;

@@ -236,6 +236,18 @@ class WasmLinearModuleBuilder {
 				nextData = WasmModuleSupport.align(offset + bytes.length, 8);
 			}
 		var pool = new WasmStringPool();
+		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, pool, nextData);
+		nextData = enumStrings.end;
+		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, pool,
+			nextData, liveNamedObjects) : {
+				address: 0,
+				count: 0,
+				end: nextData
+			};
+		nextData = classNames.end;
+		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, pool, nextData,
+			liveNamedObjects, usedNatives, reachable);
+		nextData = arrayTypeNameSparse.end;
 		for (value in usage.constStrings)
 			if (!strings.exists(value))
 				pool.intern(value);
@@ -265,18 +277,6 @@ class WasmLinearModuleBuilder {
 			stringPoolArenaCursor = module.globals.length;
 			module.globals.push({type: I32, mutable: true, init: [I32Const(poolArenaAddr)]});
 		}
-		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, strings, nextData);
-		nextData = enumStrings.end;
-		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, strings,
-			nextData, liveNamedObjects) : {
-				address: 0,
-				count: 0,
-				end: nextData
-			};
-		nextData = classNames.end;
-		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData,
-			liveNamedObjects, usedNatives, reachable);
-		nextData = arrayTypeNameSparse.end;
 		var liveTraceObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects,
 			liveTraceEnums:Null<Map<String, Bool>> = reflectsClasses ? null : constructedEnums;
 		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData, liveTraceObjects, liveTraceEnums);
@@ -445,16 +445,16 @@ class WasmLinearModuleBuilder {
 			fuelChargeFunction = WasmRuntimeNeutralProfile.addFuelFunction(module, fuelImport);
 			context.fuelChargeFunction = fuelChargeFunction;
 		}
-		linkRuntime();
-		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
-			runtimeNeutral ? requiredFuelFunction() : null);
-		WasmLinearGc.build(context);
 		if (stringPool != null) {
 			var fn = addLinearStringPoolFunction();
 			context.stringPool = stringPool;
 			context.stringPoolFn = fn;
 			functions.set("__haxeon_string_literal", fn);
 		}
+		linkRuntime();
+		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
+			runtimeNeutral ? requiredFuelFunction() : null);
+		WasmLinearGc.build(context);
 		allocator = WasmLinearAllocator.build(context);
 		functions.set("__haxeon_alloc", allocator);
 		// Lane storage comes first: the dynamic-view array runtime is built differently when it is linked.

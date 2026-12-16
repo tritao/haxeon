@@ -104,23 +104,13 @@ class WasmLinearDynamicArrays {
 			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Array<String> {
 		if (!uses(program, usedNatives))
 			return [];
-		var result = MESSAGES.copy();
-		for (type in viewedElementTypes(program, reachable).concat(unboxedStorage(program, usedNatives))
-			.concat(WasmNumberBoxes.WIDTHS))
-			result.push(staticTypeName(type));
-		for (object in program.objects)
-			if (!WasmModuleSupport.isSyntheticRuntimeObject(object)
-				&& (liveObjects == null || liveObjects.exists(object.name)))
-				result.push(WasmModuleSupport.runtimeClassName(object.name));
-		for (enumDecl in program.enums)
-			result.push(enumDecl.name);
-		return result;
+		return MESSAGES.copy();
 	}
 
-	/** Places the sorted sparse `(typeId, stringAddr)` table for non-class types used by `__haxeon_array_type_name`. */
-	public static function placeSparseTypeNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
-			start:Int, ?liveObjects:Map<String, Bool>, ?usedNatives:Map<String, Bool>,
-			?reachable:SymbolMap<Bool>):{
+	/** Places the sorted sparse `(typeId, stringPoolId)` table for non-class types used by `__haxeon_array_type_name`. */
+	public static function placeSparseTypeNameTable(module:WasmModule, program:IrProgram,
+			pool:compiler.backend.wasm.WasmStringPool, start:Int, ?liveObjects:Map<String, Bool>,
+			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):{
 				address:Int,
 				count:Int,
 				end:Int
@@ -135,7 +125,7 @@ class WasmLinearDynamicArrays {
 					&& (liveObjects == null || liveObjects.exists(object.name)))
 					object.name => true
 			],
-			entries:Array<{id:Int, nameAddr:Int}> = [],
+			entries:Array<{id:Int, nameId:Int}> = [],
 			seen:Map<Int, Bool> = [];
 		function add(type:IrType, name:String):Void {
 			var id = module.runtimeTypeId(type),
@@ -148,11 +138,8 @@ class WasmLinearDynamicArrays {
 				return;
 			if (seen.exists(id))
 				return;
-			var addr = strings.get(name);
-			if (addr == null)
-				throw new InternalError('Missing dynamic-array runtime string "$name"');
 			seen.set(id, true);
-			entries.push({id: id, nameAddr: addr});
+			entries.push({id: id, nameId: pool.intern(name)});
 		}
 		var core:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)];
 		for (type in core.concat(WasmNumberBoxes.WIDTHS))
@@ -173,7 +160,7 @@ class WasmLinearDynamicArrays {
 		for (i in 0...entries.length) {
 			var at = i * 8;
 			bytes.setInt32(at, entries[i].id);
-			bytes.setInt32(at + 4, entries[i].nameAddr);
+			bytes.setInt32(at + 4, entries[i].nameId);
 		}
 		module.data.push({offset: address, bytes: bytes, censusCategory: "array type names"});
 		return {address: address, count: entries.length, end: address + entries.length * 8};
@@ -577,12 +564,16 @@ class WasmLinearDynamicArrays {
 			WasmLinearTables.emitDenseClassLookup(builder, id, context.classNameTable, context.classNameCount, key,
 				found -> {
 					builder.localGet(found);
+					builder.i32Const(1);
+					builder.emit(I32Sub);
+					builder.call(builder.functionRef(context.stringPoolFn));
 					builder.return_();
 				});
 			WasmLinearTables.emitSortedPairLookup(builder, id, context.arrayTypeNameSparseTable,
 				context.arrayTypeNameSparseCount, low, high, mid, row, key, foundRow -> {
 					builder.localGet(foundRow);
 					builder.emit(I32Load(4));
+					builder.call(builder.functionRef(context.stringPoolFn));
 					builder.return_();
 				});
 			builder.i32Const(string("Object"));

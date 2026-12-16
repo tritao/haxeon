@@ -63,9 +63,8 @@ class Menu implements View {
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
 		var widestItem = 160.0;
-		var focusState:MenuFocusState = context.resourceState(context.id("menu-focus"),
-			() -> new MenuFocusState(),
-			_ -> {}).value;
+		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus"),
+			() -> new MenuFocusState()).value;
 		// The enabled items, in order, as their modifiers report them: the keyboard moves through these.
 		var itemIds:Array<Null<WidgetId>> = [];
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];

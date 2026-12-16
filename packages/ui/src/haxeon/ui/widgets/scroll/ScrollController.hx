@@ -14,7 +14,9 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	public var animated(default, null):Bool = false;
 	var targetX:Float;
 	var targetY:Float;
-	final binding:ScrollControllerBindingState = new ScrollControllerBindingState();
+	var boundScheduler:Null<haxeon.ui.animation.AnimationScheduler>;
+	var boundOwner:Null<ScrollBinding>;
+	var boundChanged:Null<ScrollController->Void>;
 
 	/** How far the content is scrolled left, in logical pixels. */
 	public var offsetX(default, null):Float;
@@ -63,6 +65,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var rowHeight:Float = 0.0;
 
 	internal function followRows(height:Float):Void {
+		if (!height.isFinite() || height <= 0.0) throw "Row height must be finite and positive";
 		var rows = rowRevision;
 		if (rows == null) rowRevision = rows = new std.reactive.Signal(0);
 		rows.value;
@@ -72,7 +75,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	function windowChanged():Bool
 		return builtViewportHeight != viewportHeight
-			|| (builtOffsetY / rowHeight).toInt() != (offsetY / rowHeight).toInt();
+			|| rowHeight <= 0.0
+			|| (builtOffsetY / rowHeight).floor() != (offsetY / rowHeight).floor();
 
 	/**
 	 * Reads `revision`, so the build reading it runs again when the offset moves, and records the offset and viewport it
@@ -113,7 +117,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** While a scrollbar is held, list owners can defer extending the range under the pointer. */
 	public var isDraggingScrollbar(get, never):Bool;
 	function get_isDraggingScrollbar():Bool {
-		var owner = binding.owner;
+		var owner = boundOwner;
 		return owner != null && owner.draggingScrollbar();
 	}
 
@@ -169,6 +173,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	 * viewport it has then: to its start when it does not fit or lies before, else to its end when it lies after.
 	 */
 	public function revealRange(vertical:Bool, start:Float, end:Float):Void {
+		if (!start.isFinite() || !end.isFinite()) throw "Reveal range must be finite";
 		revealKind = 1;
 		revealVertical = vertical;
 		revealStart = start;
@@ -266,7 +271,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		cancelAnimation();
 		flingX = flingStartVelocity(velocityX, offsetX, maxScrollX, hasMetrics);
 		flingY = flingStartVelocity(velocityY, offsetY, maxScrollY, hasMetrics);
-		if (isFlinging && binding.scheduler != null) binding.scheduler.track(this);
+		if (isFlinging && boundScheduler != null) boundScheduler.track(this);
 	}
 
 	/** Ends momentum where the content is now. */
@@ -290,10 +295,12 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	static inline function flingDecay(deltaSeconds:Float):Float
 		return FlingFriction.pow(deltaSeconds);
 
+	static final InvNegLogFlingFriction:Float = 1.0 / -FlingFriction.log();
+
 	/** Distance factor (`distance = velocity * factor`) covered while velocity decays exponentially by `decay`. */
 	@:allow(haxeon.ui.widgets.text)
 	static inline function flingTravel(decay:Float):Float
-		return (1.0 - decay) / -FlingFriction.log();
+		return (1.0 - decay) * InvNegLogFlingFriction;
 
 	/** Velocity remaining after applying `decay`, clamped to zero below `FlingMinVelocity`. */
 	@:allow(haxeon.ui.widgets.text)
@@ -338,12 +345,13 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	public function scrollBy(x:Float, y:Float):Bool {
 		if (!x.isFinite() || !y.isFinite()) throw "Scroll movement must be finite";
 		if (!animated || animationDuration == 0) return jumpTo(offsetX + x, offsetY + y);
+		stopFling();
 		var nextX = clampX((x * (targetX - offsetX) < 0 ? offsetX : targetX) + x);
 		var nextY = clampY((y * (targetY - offsetY) < 0 ? offsetY : targetY) + y);
 		if (nextX == targetX && nextY == targetY) return false;
 		targetX = nextX;
 		targetY = nextY;
-		if (binding.scheduler != null) binding.scheduler.track(this);
+		if (boundScheduler != null) boundScheduler.track(this);
 		notifyChanged();
 		return true;
 	}
@@ -351,7 +359,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	public function advance(deltaSeconds:Float):Bool {
 		if (!deltaSeconds.isFinite() || deltaSeconds < 0) throw "Scroll time must be finite and non-negative";
 		var flinging = advanceFling(deltaSeconds);
-		if (deltaSeconds == 0) return flinging || offsetX != targetX || offsetY != targetY;
+		if (deltaSeconds == 0 || (offsetX == targetX && offsetY == targetY))
+			return flinging || offsetX != targetX || offsetY != targetY;
 		var remaining = animationDuration == 0 ? 0 : (0.01).pow(deltaSeconds / animationDuration);
 		var nextX = targetX + (offsetX - targetX) * remaining;
 		var nextY = targetY + (offsetY - targetY) * remaining;
@@ -368,7 +377,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** Stops a smooth scroll or a fling where it is. */
 	public function cancelAnimation():Void {
 		stopFling();
-		if (binding.scheduler != null) binding.scheduler.remove(this);
+		if (boundScheduler != null) boundScheduler.remove(this);
 		targetX = offsetX;
 		targetY = offsetY;
 	}
@@ -379,21 +388,21 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
 	function bind(@:escaping callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
 			?owner:ScrollBinding):Void {
-		if (binding.scheduler != null && binding.scheduler != clock) binding.scheduler.remove(this);
-		binding.changed = callback;
-		binding.scheduler = clock;
-		binding.owner = owner;
+		if (boundScheduler != null && boundScheduler != clock) boundScheduler.remove(this);
+		boundChanged = callback;
+		boundScheduler = clock;
+		boundOwner = owner;
 		if (clock != null
 			&& (offsetX != targetX || offsetY != targetY || isFlinging)) clock.track(this);
 	}
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
 	function unbind(owner:ScrollBinding):Void {
-		if (binding.owner != owner) return;
+		if (boundOwner != owner) return;
 		cancelAnimation();
-		binding.changed = null;
-		binding.scheduler = null;
-		binding.owner = null;
+		boundChanged = null;
+		boundScheduler = null;
+		boundOwner = null;
 	}
 
 	@:allow(haxeon.ui.widgets.collections.ListView)
@@ -429,18 +438,11 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 
 	function notifyChanged():Void {
-		var callback = binding.changed;
+		var callback = boundChanged;
 		if (callback != null)
 			callback(this);
 	}
 
 	static function finiteNonNegative(value:Float):Bool
 		return value.isFinite() && value >= 0.0;
-}
-
-private class ScrollControllerBindingState {
-	public var scheduler:Null<haxeon.ui.animation.AnimationScheduler>;
-	public var owner:Null<ScrollBinding>;
-	public var changed:Null<ScrollController->Void>;
-	public function new() {}
 }

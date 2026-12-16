@@ -64,12 +64,12 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var afterBuild:Null < (@:escaping callback:Void->Void) -> Void > = null;
 
 	var notifyQueued = false;
+	var flushNotifyCallback:Null<Void->Void>;
 
 	public function attach(clock:AnimationScheduler):Void {
 		var previous = scheduler;
 		if (previous == clock) return;
-		cancelHandle();
-		if (previous != null) previous.remove(this);
+		detachScheduler(previous);
 		scheduler = clock;
 		updateAnimation();
 	}
@@ -78,8 +78,12 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	public function releaseBuild():Void {
 		afterBuild = null;
 		notifyQueued = false;
-		cancelHandle();
-		if (scheduler != null) scheduler.remove(this);
+		detachScheduler(scheduler);
+	}
+
+	function detachScheduler(target:Null<AnimationScheduler>):Void {
+		if (handle != null) cancelHandle();
+		else if (target != null) target.remove(this);
 	}
 
 	function notifyChanged():Void {
@@ -94,10 +98,16 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		if (notifyQueued || queue == null)
 			return;
 		notifyQueued = true;
-		queue(() -> {
-			notifyQueued = false;
-			signal();
-		});
+		var flush = flushNotifyCallback;
+		if (flush == null) {
+			flush = () -> {
+				if (!notifyQueued || afterBuild == null) return;
+				notifyQueued = false;
+				signal();
+			};
+			flushNotifyCallback = flush;
+		}
+		queue(flush);
 	}
 
 	function signal():Void {
@@ -227,8 +237,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		if (animating()) {
 			handle = activeScheduler.track(this);
 		} else {
-			cancelHandle();
-			activeScheduler.remove(this);
+			detachScheduler(activeScheduler);
 		}
 	}
 
@@ -280,8 +289,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	public function dispose():Void {
-		cancelHandle();
-		if (scheduler != null) scheduler.remove(this);
+		detachScheduler(scheduler);
 		afterBuild = null;
 		notifyQueued = false;
 		scheduler = null;

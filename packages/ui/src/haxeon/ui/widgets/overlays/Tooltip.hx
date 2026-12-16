@@ -159,8 +159,8 @@ class Tooltip implements View {
 		return context.withScope(key, () -> {
 			var state:State<Bool> = context.state(context.id("visible"), false);
 			var focused = context.state(context.id("focused"), false);
-			var pointer = context.resourceState(context.id("pointer-state"),
-				() -> new TooltipPointerState(), _ -> {}).value;
+			var pointer = context.scopedState(context.id("pointer-state"),
+				() -> new TooltipPointerState()).value;
 			if (pointer.dismissRevision != dismissRevision) {
 				pointer.dismissRevision = dismissRevision;
 				pointer.suppressed = true;
@@ -234,7 +234,7 @@ class Tooltip implements View {
 	}
 	function buildPositioned(context:BuildContext):RenderNode {
 		return context.withScope(key, () -> {
-			var state = context.resourceState(context.id("visible"), () -> false, _ -> {});
+			var state = context.scopedState(context.id("visible"), () -> false);
 			var focused = context.state(context.id("focused"), false);
 			var delay = context.resourceState(context.id("hover-delay"),
 				() -> new TooltipHoverDelay(context.animations, value -> {

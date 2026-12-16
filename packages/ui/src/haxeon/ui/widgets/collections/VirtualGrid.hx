@@ -50,6 +50,7 @@ class VirtualGrid implements View {
 
 	/** The scroll position, which a caller can share to read or move it. */
 	public var controller(default, null):ScrollController;
+	final suppliedController:Bool;
 
 	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
 	public var materializedFirst(default, null):Int;
@@ -112,6 +113,7 @@ class VirtualGrid implements View {
 		materializedLast = 0;
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
 			viewportHeight) : viewportStyle;
+		this.suppliedController = controller != null;
 		this.controller = controller == null ? new ScrollController() : controller;
 		this.controller.seedViewport(this.viewportStyle.width.sizing == LayoutSizing.Fixed
 			? this.viewportStyle.width.value : 0.0,
@@ -127,9 +129,11 @@ class VirtualGrid implements View {
 
 
 	public function body(context:BuildContext):ViewRoot {
-		var stateId = context.id("scroll-state");
-		var stored:State<ScrollController> = context.state(stateId, controller);
-		controller = stored.value;
+		if (!suppliedController) {
+			var stateId = context.id("scroll-state");
+			var stored:State<ScrollController> = context.state(stateId, controller);
+			controller = stored.value;
+		}
 		var viewportWidth = controller.viewportWidth > 0.0 ? controller.viewportWidth
 			: (viewportStyle.width.sizing == LayoutSizing.Fixed
 			? viewportStyle.width.value : fallbackViewportWidth);

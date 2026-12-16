@@ -201,7 +201,7 @@ class WasmLinearRuntime {
 					unsigned64String, context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT), context.functions,
 					context.enumStringTable, context.enumStringRows,
 					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload,
-					context.classNameTable, context.classNameCount));
+					context.classNameTable, context.classNameCount, context.stringPoolFn));
 				index;
 			case "__dynamic_object_type_id":
 				var body:Array<WasmInstruction> = [
@@ -3054,7 +3054,8 @@ class WasmLinearRuntime {
 
 	static function dynamicString(module:WasmModule, name:String, strings:Map<String, Int>, program:IrProgram,
 			integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>, functions:Map<String, Int>,
-			enumTable:Int, enumRows:Int, enumPayloads:Bool, classNameTable:Int, classNameCount:Int):WasmFunction {
+			enumTable:Int, enumRows:Int, enumPayloads:Bool, classNameTable:Int, classNameCount:Int,
+			stringPoolFn:Int):WasmFunction {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
@@ -3154,6 +3155,9 @@ class WasmLinearRuntime {
 			builder.localSet(kind);
 			WasmLinearTables.emitDenseClassLookup(builder, kind, classNameTable, classNameCount, kind, found -> {
 				builder.localGet(found);
+				builder.i32Const(1);
+				builder.emit(I32Sub);
+				builder.call(builder.functionRef(stringPoolFn));
 				builder.return_();
 			});
 		}
@@ -3173,8 +3177,7 @@ class WasmLinearRuntime {
 		});
 		if (enumRows > 0 && functions != null)
 			emitEnumString(builder, value, enumTable, enumRows, strings, integerString, int64String, unsigned64String,
-				floatString,
-				functions, enumPayloads);
+				floatString, functions, enumPayloads, stringPoolFn);
 		// Keep dynamic object stringification total. Some objects can arrive
 		// through generated/native boundaries without appearing in the program's
 		// concrete object table; they still follow the standard "Object" fallback.
@@ -3190,7 +3193,7 @@ class WasmLinearRuntime {
 	/** Scan static constructor and field descriptors using one formatter for every enum. */
 	static function emitEnumString(builder:WasmFunctionBuilder, value:WasmLocalRef, table:Int, rows:Int,
 			strings:Map<String, Int>, integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>,
-			functions:Map<String, Int>, hasPayloads:Bool):Void {
+			functions:Map<String, Int>, hasPayloads:Bool, stringPoolFn:Int):Void {
 		var row = builder.local("enumRow", I32),
 			cursor = builder.local("enumCursor", I32),
 			field = builder.local("enumField", I32),
@@ -3236,6 +3239,7 @@ class WasmLinearRuntime {
 				b.localSet(cursor);
 				b.localGet(cursor);
 				b.emit(I32Load(0));
+				b.call(b.functionRef(stringPoolFn));
 				b.localSet(result);
 				b.localGet(cursor);
 				b.emit(I32Load(4));
@@ -3380,6 +3384,7 @@ class WasmLinearRuntime {
 							b.emit(I32Mul);
 							b.i32Add();
 							b.emit(I32Load(0));
+							b.call(b.functionRef(stringPoolFn));
 							b.localSet(part);
 						});
 					});
@@ -3414,9 +3419,9 @@ class WasmLinearRuntime {
 		}));
 	}
 
-	/** Places the dense class-id -> static class name string address table shared by `__std_string` and array diagnostics. */
-	public static function placeClassNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
-			start:Int, ?liveObjects:Map<String, Bool>):{
+	/** Places the dense class-id -> (stringPoolId + 1) table shared by `__std_string` and array diagnostics. */
+	public static function placeClassNameTable(module:WasmModule, program:IrProgram,
+			pool:compiler.backend.wasm.WasmStringPool, start:Int, ?liveObjects:Map<String, Bool>):{
 				address:Int,
 				count:Int,
 				end:Int
@@ -3434,7 +3439,7 @@ class WasmLinearRuntime {
 			var id = module.runtimeTypeId(Obj(object.name)),
 				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
 			if (classIndex >= 0 && classIndex < count) {
-				bytes.setInt32(classIndex * 4, requiredStringOffset(strings, runtimeClassName(object.name)));
+				bytes.setInt32(classIndex * 4, pool.intern(runtimeClassName(object.name)) + 1);
 				any = true;
 			}
 		}
@@ -3458,16 +3463,12 @@ class WasmLinearRuntime {
 	/** Static strings used by object and enum dynamic stringification. */
 	public static function dynamicStringConstants(program:IrProgram, descriptors:EnumStringDescriptors,
 			?liveObjects:Map<String, Bool>):Array<String> {
-		var result:Array<String> = [
-			for (object in program.objects)
-				if (!isSyntheticRuntimeObject(object) && (liveObjects == null || liveObjects.exists(object.name)))
-				runtimeClassName(object.name)
-		];
+		var result:Array<String> = [];
 		if (descriptors.hasPayload) {
 			result.push(",");
 			result.push(")");
 		}
-		return result.concat(descriptors.names());
+		return result;
 	}
 
 	/** `__string_hash(text)`: FNV-1a over the text's UTF-8 bytes, 0 for null. */
