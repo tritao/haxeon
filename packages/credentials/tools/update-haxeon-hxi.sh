@@ -30,7 +30,7 @@ fi
 	--include="$package_dir/bindings" \
 	--include="$nativekit_dir/include" \
 	--exclude-header="$nativekit_dir/include/nativekit.h" \
-	--source-label=modules/credentials/bindings/nativekit_credentials_import.h \
+	--source-label=bindings/nativekit_credentials_import.h \
 	--output="$destination" \
 	"$package_dir/bindings/nativekit_credentials_import.h"
 

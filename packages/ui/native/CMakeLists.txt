@@ -122,7 +122,6 @@ target_include_directories(nativekit_ui
     PRIVATE
         src
         "${NKCANVAS_SOURCE_DIR}/src"
-        "${NKUI_VENDOR_DIR}/nanovg/src"
         "${NKUI_NATIVEKIT_DIR}/src"
         "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
 target_link_libraries(nativekit_ui PUBLIC NativeKit::canvas NativeKit::gpu NativeKit::nativekit)

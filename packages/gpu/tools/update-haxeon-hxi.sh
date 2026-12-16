@@ -34,7 +34,7 @@ fi
     --include="$nativekit_dir/include" \
     --exclude-header="$nativekit_dir/include/nativekit.h" \
     --exclude-header="$nativekit_dir/include/nativekit_graphics.h" \
-    --source-label=modules/gpu/bindings/nativekit_gpu_import.h \
+    --source-label=bindings/nativekit_gpu_import.h \
     --output="$destination" \
     "$gpu_dir/bindings/nativekit_gpu_import.h"
 
