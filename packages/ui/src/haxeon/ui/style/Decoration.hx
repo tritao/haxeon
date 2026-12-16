@@ -100,8 +100,11 @@ class DecorationChain {
 		return new DecorationChain();
 
 	/** A chain of `decorations`. Throws when one is null. */
-	public static function of(decorations:Array<Decoration>):DecorationChain
+	public static function of(decorations:Array<Decoration>):DecorationChain {
+		if (decorations != null && decorations.length > 0)
+			haxeon.ui.core.CustomPaintCache.enable();
 		return new DecorationChain(decorations);
+	}
 
 	/** A chain of the same decorations. */
 	public function copy():DecorationChain

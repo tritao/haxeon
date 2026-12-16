@@ -194,28 +194,47 @@ class WasmLinearModuleBuilder {
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
 		strings = [];
+		var constructedObjects:Map<String, Bool> = [];
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
 			var body = fn.encodedBody();
 			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.ConstString) {
-					var value = body.string(row);
-					if (!strings.exists(value)) {
-						var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds);
-						var offset = nextData;
-						module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
-						strings.set(value, offset);
-						nextData = WasmModuleSupport.align(offset + bytes.length, 8);
-					}
+				switch body.opcode(row) {
+					case IrOpcode.ConstString:
+						var value = body.string(row);
+						if (!strings.exists(value)) {
+							var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds);
+							var offset = nextData;
+							module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
+							strings.set(value, offset);
+							nextData = WasmModuleSupport.align(offset + bytes.length, 8);
+						}
+					case IrOpcode.NewObject, IrOpcode.ValueInit:
+						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
+							case Obj(name): constructedObjects.set(name, true);
+							default:
+						}
+					default:
 				}
 		}
 		var usesDynamicString = usedNatives.exists("__std_string"),
-			usesClassNames = usesDynamicString || WasmLinearDynamicArrays.uses(program);
+			usesDynamicArrays = WasmLinearDynamicArrays.uses(program),
+			usesClassNames = usesDynamicString || usesDynamicArrays,
+			reflectsClasses = usedNatives.exists("__type_class_create")
+				|| usedNatives.exists("__type_class_create_empty"),
+			liveNamedObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects;
+		if (liveNamedObjects != null && usesDynamicArrays)
+			for (type in WasmLinearDynamicArrays.viewedElementTypes(program))
+				switch IrTypeTools.valueType(type) {
+					case Obj(name): liveNamedObjects.set(name, true);
+					default:
+				}
 		for (value in ["null", "true", "false", "Object"]
-			.concat(usesDynamicString ? WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors) : [])
-			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
+			.concat(usesDynamicString ? WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors,
+			liveNamedObjects) : [])
+			.concat(WasmLinearDynamicArrays.runtimeStrings(program, liveNamedObjects)))
 			if (!strings.exists(value)) {
 				var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds),
 					offset = nextData;
@@ -226,13 +245,14 @@ class WasmLinearModuleBuilder {
 		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, strings, nextData);
 		nextData = enumStrings.end;
 		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, strings,
-			nextData) : {
+			nextData, liveNamedObjects) : {
 				address: 0,
 				count: 0,
 				end: nextData
 			};
 		nextData = classNames.end;
-		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData);
+		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData,
+			liveNamedObjects);
 		nextData = arrayTypeNameSparse.end;
 		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData);
 		nextData = gcTrace.end;

@@ -1035,6 +1035,7 @@ class RenderNode {
 		if (visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
 		if (handler == null) throw "Render paint handlers cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
+		CustomPaintCache.enable();
 		var handlersList = paintHandlers;
 		var keysList = paintCacheKeys;
 		if (handlersList == null || keysList == null) {
@@ -1058,6 +1059,7 @@ class RenderNode {
 		if (visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
 		if (decoration == null) throw "Render decorations cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
+		CustomPaintCache.enable();
 		var decoList = decorations;
 		var keysList = decorationCacheKeys;
 		if (decoList == null || keysList == null) {

@@ -3130,7 +3130,8 @@ class WasmLinearRuntime {
 				id = module.runtimeTypeId(Obj(object.name)),
 				inClassTable = classNameCount > 0 && id >= compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE
 					&& id < compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE + classNameCount;
-			if (methodIndex == null && (inClassTable || isSyntheticRuntimeObject(object)))
+			if (methodIndex == null
+				&& (inClassTable || isSyntheticRuntimeObject(object) || !strings.exists(object.name)))
 				continue;
 			builder.localGet(value);
 			builder.emit(I32Load(0));
@@ -3414,7 +3415,7 @@ class WasmLinearRuntime {
 
 	/** Places the dense class-id -> static class name string address table shared by `__std_string` and array diagnostics. */
 	public static function placeClassNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
-			start:Int):{
+			start:Int, ?liveObjects:Map<String, Bool>):{
 				address:Int,
 				count:Int,
 				end:Int
@@ -3427,7 +3428,7 @@ class WasmLinearRuntime {
 			bytes = haxe.io.Bytes.alloc(count * 4),
 			any = false;
 		for (object in program.objects) {
-			if (isSyntheticRuntimeObject(object))
+			if (isSyntheticRuntimeObject(object) || (liveObjects != null && !liveObjects.exists(object.name)))
 				continue;
 			var id = module.runtimeTypeId(Obj(object.name)),
 				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
@@ -3460,10 +3461,11 @@ class WasmLinearRuntime {
 	}
 
 	/** Static strings used by object and enum dynamic stringification. */
-	public static function dynamicStringConstants(program:IrProgram, descriptors:EnumStringDescriptors):Array<String> {
+	public static function dynamicStringConstants(program:IrProgram, descriptors:EnumStringDescriptors,
+			?liveObjects:Map<String, Bool>):Array<String> {
 		var result:Array<String> = [
 			for (object in program.objects)
-				if (!isSyntheticRuntimeObject(object))
+				if (!isSyntheticRuntimeObject(object) && (liveObjects == null || liveObjects.exists(object.name)))
 				object.name
 		];
 		if (descriptors.hasPayload) {

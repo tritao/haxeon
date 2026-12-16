@@ -166,7 +166,7 @@ class UiContext implements Disposable {
 	final hitTestProvider:Float->Float->Array<RenderNode>;
 
 	var disposed:Bool;
-	final customPaint = new CustomPaintCache();
+	var customPaint:Null<CustomPaintCache> = null;
 
 
 	var accessibilityBridge:Null<AccessibilityBridge>;
@@ -1062,7 +1062,7 @@ class UiContext implements Disposable {
 		animations.cancelAll();
 		buildContext.releaseRetained();
 		// The painters may be new code: paint every node again instead of reusing its list by key.
-		customPaint.forgetKeys();
+		if (customPaint != null) customPaint.forgetKeys();
 	}
 
 	/** How far the last frame submission got before it stopped, for a crash report: 0 when it completed. */
@@ -1140,11 +1140,19 @@ class UiContext implements Disposable {
 		if (root == null) throw "Submit a view before rendering the UI context";
 		diagnosticStage = 21;
 		diagnosticStage = 22;
-		customPaint.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
-			submitted.inspectionNode);
-		var paintedNodes = customPaint.painted;
-		var paintSkippedNodes = customPaint.skipped;
-		var emptyPaintNodes = customPaint.empty;
+		var paintedNodes = 0, paintSkippedNodes = 0, emptyPaintNodes = 0;
+		var cache = customPaint;
+		if (cache == null && submitted.paintNodes.length > 0 && CustomPaintCache.factory != null) {
+			cache = CustomPaintCache.factory();
+			customPaint = cache;
+		}
+		if (cache != null) {
+			cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
+				submitted.inspectionNode);
+			paintedNodes = cache.painted;
+			paintSkippedNodes = cache.skipped;
+			emptyPaintNodes = cache.empty;
+		}
 		diagnosticStage = 24;
 		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
@@ -1454,7 +1462,7 @@ class UiContext implements Disposable {
 		for (change in interactionStates.changes()) {
 			var node = submitted.nodesById.get(change.id);
 			// Layout is already submitted; only the custom paint list depends on a state its painter reads.
-			if (node != null && node.hasPaintHandler()) customPaint.invalidate(node.id.value);
+			if (node != null && node.hasPaintHandler() && customPaint != null) customPaint.invalidate(node.id.value);
 		}
 		return buildContext.hasPendingRenderScopes() || buildContext.rootDependenciesDirty();
 	}
@@ -1659,7 +1667,7 @@ class UiContext implements Disposable {
 		if (disposed) return;
 		pendingFocus = null;
 		focusBeforeWindowBlur = null;
-		customPaint.dispose(session);
+		if (customPaint != null) customPaint.dispose(session);
 		events.setHitTestProvider(null);
 		submitted = new SubmittedTree();
 		session.dispose();

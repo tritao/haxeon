@@ -11,6 +11,14 @@ import haxeon.ui.core.RenderNode;
 
 /** The retained display lists of custom painters, by node id, and their bindings in the layout session. */
 internal class CustomPaintCache {
+	/** Registered on demand by `onPaint`, `addDecoration`, or `DecorationChain.of` so pure-style apps tree-shake custom paint. */
+	@:allow(haxeon.ui.core.UiContext) static var factory:Null<() -> CustomPaintCache> = null;
+
+	@:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.style.DecorationChain)
+	static function enable():Void {
+		if (factory == null) factory = () -> new CustomPaintCache();
+	}
+
 	final entries:IntNodeMap<PaintEntry> = new IntNodeMap(64);
 	// The keys of `entries`, which a frame walks without the key array a map's iteration makes.
 	final entryIds:Array<Int> = [];

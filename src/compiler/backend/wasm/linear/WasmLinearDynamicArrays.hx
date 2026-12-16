@@ -99,14 +99,15 @@ class WasmLinearDynamicArrays {
 	}
 
 	/** Static strings the runtime needs for diagnostics; empty unless dynamic views are used. */
-	public static function runtimeStrings(program:IrProgram):Array<String> {
+	public static function runtimeStrings(program:IrProgram, ?liveObjects:Map<String, Bool>):Array<String> {
 		if (!uses(program))
 			return [];
 		var result = MESSAGES.copy();
 		for (type in viewedElementTypes(program).concat(unboxedStorage(program)).concat(WasmNumberBoxes.WIDTHS))
 			result.push(staticTypeName(type));
 		for (object in program.objects)
-			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				&& (liveObjects == null || liveObjects.exists(object.name)))
 				result.push(object.name);
 		for (enumDecl in program.enums)
 			result.push(enumDecl.name);
@@ -115,7 +116,7 @@ class WasmLinearDynamicArrays {
 
 	/** Places the sorted sparse `(typeId, stringAddr)` table for non-class types used by `__haxeon_array_type_name`. */
 	public static function placeSparseTypeNameTable(module:WasmModule, program:IrProgram, strings:Map<String, Int>,
-			start:Int):{
+			start:Int, ?liveObjects:Map<String, Bool>):{
 				address:Int,
 				count:Int,
 				end:Int
@@ -126,7 +127,8 @@ class WasmLinearDynamicArrays {
 			denseCount = plan == null ? 0 : plan.classHashes.length,
 			objectNames:Map<String, Bool> = [
 				for (object in program.objects)
-					if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+					if (!WasmLinearRuntime.isSyntheticRuntimeObject(object)
+					&& (liveObjects == null || liveObjects.exists(object.name)))
 					object.name => true
 			],
 			entries:Array<{id:Int, nameAddr:Int}> = [],
@@ -152,7 +154,8 @@ class WasmLinearDynamicArrays {
 		for (type in core.concat(WasmNumberBoxes.WIDTHS))
 			add(type, staticTypeName(type));
 		for (object in program.objects)
-			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object))
+			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				&& (liveObjects == null || liveObjects.exists(object.name)))
 				add(Obj(object.name), object.name);
 		for (enumDecl in program.enums)
 			add(Enum(enumDecl.name), enumDecl.name);
@@ -207,7 +210,7 @@ class WasmLinearDynamicArrays {
 		};
 
 	/** Element types that `__array_check_cast` and typed reference allocation receive as type values. */
-	static function viewedElementTypes(program:IrProgram):Array<IrType> {
+	public static function viewedElementTypes(program:IrProgram):Array<IrType> {
 		var result:Array<IrType> = [], seen:Map<String, Bool> = [];
 		for (fn in program.functions) {
 			var body = fn.encodedBody(), typeValues:Map<Int, IrType> = [];
