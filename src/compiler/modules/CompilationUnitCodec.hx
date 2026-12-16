@@ -173,15 +173,15 @@ class CompilationUnitCodec {
 
 	static function encodeHeaderSection(header:CompilationUnitHeader):SegmentedBytes {
 		var sink = new ByteSink();
-		writeText(sink, header.unitName);
-		writeText(sink, header.compilerVersion);
-		writeText(sink, header.targetProfileKey);
-		writeText(sink, header.optionsKey);
+		sink.writeLengthPrefixedString(header.unitName);
+		sink.writeLengthPrefixedString(header.compilerVersion);
+		sink.writeLengthPrefixedString(header.targetProfileKey);
+		sink.writeLengthPrefixedString(header.optionsKey);
 		writeDigest(sink, header.sourceDigest);
 		var deps = CompilationUnitArtifact.sortDependencyInterfaces(header.dependencyInterfaces);
 		sink.writeInt32(deps.length);
 		for (dep in deps) {
-			writeText(sink, dep.unitName);
+			sink.writeLengthPrefixedString(dep.unitName);
 			writeDigest(sink, dep.interfaceDigest);
 		}
 		writeDigest(sink, header.interfaceDigest);
@@ -216,19 +216,19 @@ class CompilationUnitCodec {
 		var modules = CompilationUnitArtifact.sortModules(unitInterface.modules);
 		sink.writeInt32(modules.length);
 		for (mod in modules) {
-			writeText(sink, mod.moduleName);
+			sink.writeLengthPrefixedString(mod.moduleName);
 			writeDigest(sink, mod.outlineDigest);
 			var digests = mod.declarationDigests;
 			sink.writeInt32(digests.length);
 			for (entry in digests) {
-				writeText(sink, entry.name);
+				sink.writeLengthPrefixedString(entry.name);
 				writeDigest(sink, entry.digest);
 			}
 			var signatures = mod.signatures;
 			sink.writeInt32(signatures.length);
 			for (sig in signatures) {
-				writeText(sink, sig.name);
-				writeText(sink, sig.signature);
+				sink.writeLengthPrefixedString(sig.name);
+				sink.writeLengthPrefixedString(sig.signature);
 			}
 			writeBlob(sink, mod.outlineBytes);
 		}
@@ -283,7 +283,7 @@ class CompilationUnitCodec {
 			writeNamedBlobs(sink, implementation.irPayloads);
 		else {
 			sink.writeInt32(1);
-			writeText(sink, segment.name);
+			sink.writeLengthPrefixedString(segment.name);
 			sink.writeInt32(segment.bytes.length);
 			sink.appendSegments(segment.bytes);
 		}
@@ -304,26 +304,26 @@ class CompilationUnitCodec {
 		var providers = CompilationUnitArtifact.sortProviders(tables.providers);
 		sink.writeInt32(providers.length);
 		for (provider in providers) {
-			writeText(sink, provider.typeName);
-			writeText(sink, provider.operation);
+			sink.writeLengthPrefixedString(provider.typeName);
+			sink.writeLengthPrefixedString(provider.operation);
 		}
 		var roots = CompilationUnitArtifact.sortRoots(tables.roots);
 		sink.writeInt32(roots.length);
 		for (root in roots) {
 			sink.writeInt32(root.kind);
-			writeText(sink, root.symbol);
+			sink.writeLengthPrefixedString(root.symbol);
 		}
 		var natives = CompilationUnitArtifact.sortRequiredNatives(tables.requiredNatives);
 		sink.writeInt32(natives.length);
 		for (entry in natives) {
-			writeText(sink, entry.name);
-			writeText(sink, entry.library);
-			writeText(sink, entry.symbol);
+			sink.writeLengthPrefixedString(entry.name);
+			sink.writeLengthPrefixedString(entry.library);
+			sink.writeLengthPrefixedString(entry.symbol);
 		}
 		var runtimeModules = CompilationUnitArtifact.sortStrings(tables.runtimeModules);
 		sink.writeInt32(runtimeModules.length);
 		for (modName in runtimeModules)
-			writeText(sink, modName);
+			sink.writeLengthPrefixedString(modName);
 		return sink.finish();
 	}
 
@@ -373,13 +373,6 @@ class CompilationUnitCodec {
 		sink.writeInt32(digest.fourth);
 	}
 
-	static function writeText(sink:ByteSink, value:String):Void {
-		var encoded = Bytes.ofString(value);
-		sink.writeInt32(encoded.length);
-		if (encoded.length > 0)
-			sink.write(encoded);
-	}
-
 	static function writeBlob(sink:ByteSink, value:Bytes):Void {
 		sink.writeInt32(value.length);
 		if (value.length > 0)
@@ -390,7 +383,7 @@ class CompilationUnitCodec {
 		var sorted = CompilationUnitArtifact.sortNamedBlobs(blobs);
 		sink.writeInt32(sorted.length);
 		for (blob in sorted) {
-			writeText(sink, blob.name);
+			sink.writeLengthPrefixedString(blob.name);
 			writeBlob(sink, blob.bytes);
 		}
 	}

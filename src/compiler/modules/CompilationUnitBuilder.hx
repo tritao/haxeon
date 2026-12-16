@@ -251,9 +251,10 @@ class CompilationUnitBuilder {
 		var inlineBodies:Array<NamedBlob> = [];
 		var unitUnitNames:Map<String, Bool> = [];
 
+		var outlineSink = new ByteSink();
 		for (mod in unitModules) {
 			var outline = mod.outline;
-			var outlineBytes = encodeOutline(outline);
+			var outlineBytes = encodeOutline(outline, outlineSink);
 			var outlineDigest = UnitDigest.ofBytes(outlineBytes);
 
 			var declarationDigests:Array<NamedDigest> = [];
@@ -427,10 +428,9 @@ class CompilationUnitBuilder {
 		return null;
 	}
 
-	static function encodeOutline(outline:Null<ModuleOutline>):Bytes {
+	static function encodeOutline(outline:Null<ModuleOutline>, sink:ByteSink):Bytes {
 		if (outline == null)
 			return Bytes.alloc(0);
-		var sink = new ByteSink();
 		writeStringList(sink, outline.dependencies);
 		sink.writeInt32(outline.resolutionReads.length);
 		for (read in outline.resolutionReads)
@@ -438,8 +438,8 @@ class CompilationUnitBuilder {
 		writeStringList(sink, outline.classes);
 		writeStringList(sink, outline.resolvableClasses);
 		writeStringList(sink, outline.resolvableEnums);
-		writeLengthText(sink, outline.entryPoint);
-		writeLengthText(sink, outline.offeredKey);
+		sink.writeLengthPrefixedString(outline.entryPoint);
+		sink.writeLengthPrefixedString(outline.offeredKey);
 		var nameDigest = new Digest();
 		outline.nameParts.feed(nameDigest);
 		sink.writeInt32(nameDigest.first);
@@ -447,17 +447,10 @@ class CompilationUnitBuilder {
 		return sink.flattenAndReset();
 	}
 
-	static function writeLengthText(sink:ByteSink, value:String):Void {
-		var encoded = Bytes.ofString(value);
-		sink.writeInt32(encoded.length);
-		if (encoded.length > 0)
-			sink.write(encoded);
-	}
-
 	static function writeStringList(sink:ByteSink, values:Array<String>):Void {
 		sink.writeInt32(values.length);
 		for (value in values)
-			writeLengthText(sink, value);
+			sink.writeLengthPrefixedString(value);
 	}
 
 	/** Build the class digest text and exported signatures from the same member descriptions. */

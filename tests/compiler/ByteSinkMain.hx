@@ -77,6 +77,26 @@ class ByteSinkMain {
 		}
 		expect(many.finish().length == 200 * 5001, "interleaved writes keep all bytes");
 
+		var strings = new ByteSink();
+		var big = new StringBuf();
+		for (_ in 0...2000)
+			big.add("€");
+		for (padding in [253, 250, 0]) {
+			var expected = new BytesOutput();
+			expected.bigEndian = false;
+			var pad = Bytes.alloc(padding);
+			strings.write(pad);
+			expected.write(pad);
+			for (text in ["é🐝", "", "ascii", big.toString()]) {
+				var utf8 = Bytes.ofString(text);
+				expected.writeInt32(utf8.length);
+				expected.write(utf8);
+				strings.writeLengthPrefixedString(text);
+			}
+			expect(strings.flattenAndReset().compare(expected.getBytes()) == 0,
+				"UTF-8 length and content after " + padding + " bytes");
+		}
+
 		// Varints.
 		var varints = new ByteSink();
 		for (value in [0, 1, 127, 128, 300, 16383, 16384, 0x7FFFFFFF])

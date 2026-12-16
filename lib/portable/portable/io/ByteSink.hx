@@ -2,6 +2,14 @@ package portable.io;
 
 import haxe.io.Bytes;
 
+#if haxeon
+@:hlNative("haxeon_runtime", "__string_utf8_length")
+internal extern function stringUtf8Length(value:String):Int;
+
+@:hlNative("haxeon_runtime", "__bytes_set_utf8")
+internal extern function bytesSetUtf8(bytes:Bytes, pos:Int, value:String):Void;
+#end
+
 /**
  * Where an encoder puts bytes. Writes copy into chunks that are never reallocated, so a hundred-megabyte result costs about itself in
  * allocation instead of a doubling buffer plus a final copy. `appendShared` takes a whole `Bytes` by reference instead of copying it, for
@@ -133,7 +141,34 @@ class ByteSink {
 
 	/** The UTF-8 bytes of `text`. */
 	public function writeString(text:String):Void
-		write(Bytes.ofString(text));
+		writeUtf8(text, false);
+
+	/** A little-endian 32-bit byte count followed by the UTF-8 bytes of the string. */
+	public function writeLengthPrefixedString(text:String):Void
+		writeUtf8(text, true);
+
+	function writeUtf8(text:String, prefixed:Bool):Void {
+		#if haxeon
+		var size = stringUtf8Length(text);
+		if (prefixed)
+			writeInt32(size);
+		if (size == 0)
+			return;
+		if (used == chunk.length && size <= nextChunk)
+			room();
+		// The runtime writes a whole string. Let the usual segmented path handle chunk crossings.
+		if (size <= chunk.length - used) {
+			bytesSetUtf8(chunk, used, text);
+			used += size;
+		} else
+			appendShared(Bytes.ofString(text));
+		#else
+		var bytes = Bytes.ofString(text);
+		if (prefixed)
+			writeInt32(bytes.length);
+		write(bytes);
+		#end
+	}
 
 	/** An unsigned LEB128 integer. */
 	public function writeUnsignedVarint(value:Int):Void {
