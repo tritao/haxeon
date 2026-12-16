@@ -122,7 +122,7 @@ jobs:
       # Skribidi's own tests, built against the dependencies NativeKit vendors rather than fetched ones.
       - name: Build and run Skribidi's tests
         run: |
-          vendor=vendor/nativekit/vendor
+          vendor=vendor/nativekit/modules/canvas/vendor
           cmake -S $vendor/skribidi -B out/skribidi-tests -GNinja -DCMAKE_BUILD_TYPE=Debug -DSKRIBIDI_EXAMPLE=OFF \
             -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_HARFBUZZ=$PWD/$vendor/harfbuzz \
             -DFETCHCONTENT_SOURCE_DIR_SHEENBIDI=$PWD/$vendor/sheenbidi \

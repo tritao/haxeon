@@ -35,7 +35,7 @@ if [[ -n "${!library_variable:-}" ]]; then
     library_path="$library_path:${!library_variable}"
 fi
 export "$library_variable=$library_path"
-export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$repo_dir/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
+export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$repo_dir/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$repo_dir/vendor/sokol/assets/logo_s_large.png"}
 
 launcher=()

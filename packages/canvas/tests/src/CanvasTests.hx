@@ -20,7 +20,7 @@ import haxeon.canvas.TextStyle;
 import haxeon.canvas.TextStyle.ParagraphStyle;
 import haxeon.canvas.VisualEffect.BlurEffect;
 
-final TEST_FONT_PATH = "../../../vendor/nativekit/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf";
+final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf";
 
 @:test function pathAndPaintLifecycle():Void {
 	var builder = new PathBuilder();

@@ -213,7 +213,7 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         sessions_lock.unlock();
         cpu_lock.unlock();
         if (out_step)
-            return register_ui_frame_step(std::move(submission), out_step);
+            return register_canvas_frame_step(std::move(submission), out_step);
         const bool enqueued = submit_standalone_frame(std::move(submission));
         render_cost.mark(8);
         if (!enqueued)

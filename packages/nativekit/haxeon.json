@@ -20,16 +20,18 @@
 			"nativekit/docs",
 			"nativekit/vendor/*/tests",
 			"nativekit/vendor/*/examples",
-			"nativekit/vendor/miniaudio/extras",
-			"nativekit/vendor/harfbuzz/test",
-			"nativekit/vendor/harfbuzz/docs",
-			"nativekit/vendor/harfbuzz/perf",
-			"nativekit/vendor/skribidi/test",
-			"nativekit/vendor/skribidi/example",
-			"nativekit/vendor/sheenbidi/Tests",
-			"nativekit/vendor/sheenbidi/Tools",
-			"nativekit/vendor/sheenbidi/Docs",
-			"nativekit/vendor/nanovg/example"
+			"nativekit/modules/*/vendor/*/tests",
+			"nativekit/modules/*/vendor/*/examples",
+			"nativekit/modules/audio/vendor/miniaudio/extras",
+			"nativekit/modules/canvas/vendor/harfbuzz/test",
+			"nativekit/modules/canvas/vendor/harfbuzz/docs",
+			"nativekit/modules/canvas/vendor/harfbuzz/perf",
+			"nativekit/modules/canvas/vendor/skribidi/test",
+			"nativekit/modules/canvas/vendor/skribidi/example",
+			"nativekit/modules/canvas/vendor/sheenbidi/Tests",
+			"nativekit/modules/canvas/vendor/sheenbidi/Tools",
+			"nativekit/modules/canvas/vendor/sheenbidi/Docs",
+			"nativekit/modules/canvas/vendor/nanovg/example"
 		]
 	},
 	"target": "host"

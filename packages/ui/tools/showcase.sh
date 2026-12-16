@@ -55,8 +55,8 @@ if [[ "$build_only" == true ]]; then
     exit 0
 fi
 
-font_path=${NKUI_TEST_FONT_PATH:-"$repo_dir/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
-emoji_path=${NKUI_COLOR_FONT_PATH:-"$repo_dir/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
+font_path=${NKUI_TEST_FONT_PATH:-"$repo_dir/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
+emoji_path=${NKUI_COLOR_FONT_PATH:-"$repo_dir/modules/canvas/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
 hashlink_dir=$("$haxeon_dir/scripts/hashlink-path.sh")
 library_path="$build_dir:$build_dir/nativekit/modules/gpu:$build_dir/nativekit:$haxeon_dir/out:$hashlink_dir"
 library_variable=LD_LIBRARY_PATH

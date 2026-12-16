@@ -47,7 +47,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             endif()
             list(JOIN NKUI_PROGRAM_LIBRARY_DIRS ":" NKUI_PROGRAM_LIBRARY_PATH)
         endif()
-        set(NKUI_FONT_DATA "${NKUI_NATIVEKIT_DIR}/vendor/skribidi/example/data")
+        set(NKUI_FONT_DATA "${NKUI_NATIVEKIT_DIR}/modules/canvas/vendor/skribidi/example/data")
         set(NKUI_PROGRAM_ENVIRONMENT
             "${NKUI_PROGRAM_LIBRARY_VARIABLE}=${NKUI_PROGRAM_LIBRARY_PATH}"
             "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf")

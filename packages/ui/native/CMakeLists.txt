@@ -41,7 +41,7 @@ if(NK_BUILD_SHARED AND NOT EMSCRIPTEN)
 endif()
 
 if(NOT DEFINED NKUI_VENDOR_DIR)
-    set(NKUI_VENDOR_DIR "${NKUI_NATIVEKIT_DIR}/vendor")
+    set(NKUI_VENDOR_DIR "${NKUI_NATIVEKIT_DIR}/modules/canvas/vendor")
 endif()
 
 option(NKUI_ENABLE_SECTION_GC

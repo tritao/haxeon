@@ -28,7 +28,7 @@ LayoutNode box(uint32_t id, int32_t parent) {
     return node;
 }
 
-class RecordingRenderer final : public UiRenderer {
+class RecordingRenderer final : public CanvasRenderer {
   public:
     bool initialize() override { return true; }
     bool valid() const override { return true; }
@@ -140,7 +140,7 @@ class RecordingRenderer final : public UiRenderer {
         ++commit_count;
         return true;
     }
-    UiRendererStats stats() const override { return {}; }
+    CanvasRendererStats stats() const override { return {}; }
     const char *lastError() const override { return error.c_str(); }
 
   private:
@@ -190,7 +190,7 @@ class MutableSurfaceProducer final : public SurfaceProducer {
         return true;
     }
     uint32_t generation() const override { return generation_value; }
-    SurfaceRenderResult render(UiRenderer &, ResourceId, const SurfaceDescriptor &) const override {
+    SurfaceRenderResult render(CanvasRenderer &, ResourceId, const SurfaceDescriptor &) const override {
         return SurfaceRenderResult::Rendered;
     }
 
@@ -1450,7 +1450,7 @@ int main() {
                 return true;
             }
             uint32_t generation() const override { return 1; }
-            SurfaceRenderResult render(UiRenderer &, ResourceId,
+            SurfaceRenderResult render(CanvasRenderer &, ResourceId,
                                        const SurfaceDescriptor &) const override {
                 return SurfaceRenderResult::Rendered;
             }

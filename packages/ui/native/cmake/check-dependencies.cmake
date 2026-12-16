@@ -14,7 +14,7 @@ set(licenses
 foreach(dependency IN LISTS dependencies)
     execute_process(
         COMMAND git -C "${NK_REPO_DIR}" ls-files -s --
-            "vendor/${dependency}"
+            "modules/canvas/vendor/${dependency}"
         RESULT_VARIABLE git_result
         OUTPUT_VARIABLE git_output
         ERROR_VARIABLE git_error
@@ -29,7 +29,7 @@ foreach(dependency IN LISTS dependencies)
     endif()
 
     execute_process(
-        COMMAND git -C "${NK_REPO_DIR}/vendor/${dependency}" rev-parse HEAD
+        COMMAND git -C "${NK_REPO_DIR}/modules/canvas/vendor/${dependency}" rev-parse HEAD
         RESULT_VARIABLE git_result
         OUTPUT_VARIABLE actual
         ERROR_VARIABLE git_error
@@ -44,13 +44,13 @@ foreach(dependency IN LISTS dependencies)
 endforeach()
 
 foreach(license IN LISTS licenses)
-    set(license_path "${NK_REPO_DIR}/vendor/${license}")
+    set(license_path "${NK_REPO_DIR}/modules/canvas/vendor/${license}")
     if(NOT EXISTS "${license_path}")
-        message(FATAL_ERROR "missing dependency license: vendor/${license}")
+        message(FATAL_ERROR "missing dependency license: modules/canvas/vendor/${license}")
     endif()
     file(SIZE "${license_path}" license_size)
     if(license_size EQUAL 0)
-        message(FATAL_ERROR "empty dependency license: vendor/${license}")
+        message(FATAL_ERROR "empty dependency license: modules/canvas/vendor/${license}")
     endif()
 endforeach()
 
