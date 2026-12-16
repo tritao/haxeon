@@ -6,7 +6,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
-import compiler.types.typing.ProgramTyper.ReachedBodies;
 
 /**
  * Verifies lossless `TypedBody.encode -> decode` round-trip (including `SourceSpan` with `generatedView`,
@@ -159,19 +158,19 @@ class TypedBodyRoundTripMain {
 
 			var dec = body.decode();
 			assert(dec.length == body.rootCount, 'decoded statement count mismatch in ${fn.name}');
-			var astNotes:Map<String, Bool> = [], astCreates:Map<String, Bool> = [];
-			ReachedBodies.reachesOf(dec, n -> astNotes.set(n, true), c -> astCreates.set(c, true));
+			var reencoded = TypedBody.encode(dec, builder);
+			var reNotes:Map<String, Bool> = [], reCreates:Map<String, Bool> = [];
+			reencoded.reaches(n -> reNotes.set(n, true), c -> reCreates.set(c, true));
 
-			for (n in astNotes.keys())
+			for (n in reNotes.keys())
 				assert(bodyNotes.exists(n), 'body.reaches missed note "$n" in ${fn.name}');
 			for (n in bodyNotes.keys())
-				assert(astNotes.exists(n), 'body.reaches had extra note "$n" in ${fn.name}');
-			for (c in astCreates.keys())
+				assert(reNotes.exists(n), 'body.reaches had extra note "$n" in ${fn.name}');
+			for (c in reCreates.keys())
 				assert(bodyCreates.exists(c), 'body.reaches missed create "$c" in ${fn.name}');
 			for (c in bodyCreates.keys())
-				assert(astCreates.exists(c), 'body.reaches had extra create "$c" in ${fn.name}');
+				assert(reCreates.exists(c), 'body.reaches had extra create "$c" in ${fn.name}');
 
-			var reencoded = TypedBody.encode(dec, builder);
 			var redecoded = reencoded.decode();
 			assert(redecoded.length == dec.length, 're-encoded statement count mismatch in ${fn.name}');
 			reencoded.release();

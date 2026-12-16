@@ -420,7 +420,8 @@ class BuiltinFunctionCalls {
 			return bodyTyper.typeExpressionId(DiffIntrinsics.expand(session, name, written.get("T"),
 				arguments.toSyntax(), span,
 				argument -> b.exprTypeAt(calls.callArguments.typeExpressionValueId(argument, scope)),
-				argument -> calls.callArguments.typeExpressionValue(argument, scope)),
+				argument -> compiler.types.typing.keypaths.KeyPathTyping.knownId(session, b,
+					calls.callArguments.typeExpressionValueId(argument, scope))),
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {

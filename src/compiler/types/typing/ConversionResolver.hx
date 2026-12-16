@@ -39,18 +39,14 @@ class ConversionResolver {
 
 	final withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId;
 
-	public final decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression;
-
 	public function new(session:TypingSession,
 			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
 			@:escaping collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId, method:String) -> TypedExprId,
-			@:escaping withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId,
-			@:escaping decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression) {
+			@:escaping withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId) {
 		this.session = session;
 		this.abstractMethodCallId = abstractMethodCallId;
 		this.collectionMethodCallId = collectionMethodCallId;
 		this.withBuilder = withBuilder;
-		this.decodedId = decodedId;
 	}
 
 	/**
@@ -131,14 +127,9 @@ class ConversionResolver {
 	}
 
 	/**
-	 * `value` as an `expected`, `context` naming it in a mismatch. `use` is where the value meets the type, for the null-safety
+	 * `valueId` as an `expected`, `context` naming it in a mismatch. `use` is where the value meets the type, for the null-safety
 	 * checker (`NullSafety.checkConversion`), which checks after the conversion has filled the type variables on either side.
 	 */
-	public function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
-			?use:NullSafetyUse):TypedExpression
-		return decodedId(b -> coerceId(b, b.encodeExpr(value), expected, context,
-			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use));
-
 	public function coerceId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			code:DiagnosticCode = DiagnosticCode.VALUE_CONVERSION, ?use:NullSafetyUse):TypedExprId {
 		var converted = convertId(b, valueId, expected, context, 0, code);

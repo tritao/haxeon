@@ -690,8 +690,7 @@ class ProgramUnits {
 						if (initializer != null
 							&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
 							beginNotes(null);
-							compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfInitializer(initializer,
-								noteReach, create);
+							initializer.reaches(noteReach, create);
 							endNotes(name);
 							break;
 						}

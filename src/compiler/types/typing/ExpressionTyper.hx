@@ -1648,13 +1648,22 @@ class ExpressionTyper {
 							'Annotation "${annotation.name}" expects one argument, got ${annotation.arguments.length}',
 							annotation.span);
 					var nominal = TAbstract(DeclarationId.of(schema.name), [], expected),
-						typed = bodyTyper.coerce(bodyTyper.typeExpression(annotation.arguments[0], new Scope(),
-							nominal), nominal, 'annotation argument "value"',
+						b = bodyTyper.pushBuilder(),
+						value:NativeTypeAnnotationValue;
+					try {
+						var typedId = bodyTyper.coerceId(bodyTyper.typeExpressionId(annotation.arguments[0],
+							new Scope(), nominal), nominal, 'annotation argument "value"',
 							DiagnosticCode.ANNOTATION_OR_SCHEMA);
+						value = annotationConstantId(b, typedId, annotation);
+						bodyTyper.abortBuilder();
+					} catch (error:haxe.Exception) {
+						bodyTyper.abortBuilder();
+						throw error;
+					}
 					arguments.push({
 						name: "value",
 						type: SemanticSignature.type(expected),
-						value: annotationConstant(typed, annotation)
+						value: value
 					});
 				}
 			}
@@ -1679,35 +1688,48 @@ class ExpressionTyper {
 
 	function typeAnnotationArgument(name:String, expected:CompilerType, expression:AstExpression,
 			annotation:AstMetadata):NativeTypeAnnotationArgument {
-		var typed = bodyTyper.coerce(bodyTyper.typeExpression(expression, new Scope(), expected), expected,
-			'annotation argument "$name"', DiagnosticCode.ANNOTATION_OR_SCHEMA),
-			value = annotationConstant(typed, annotation);
+		var b = bodyTyper.pushBuilder(),
+			value:NativeTypeAnnotationValue;
+		try {
+			var typedId = bodyTyper.coerceId(bodyTyper.typeExpressionId(expression, new Scope(), expected), expected,
+				'annotation argument "$name"', DiagnosticCode.ANNOTATION_OR_SCHEMA);
+			value = annotationConstantId(b, typedId, annotation);
+			bodyTyper.abortBuilder();
+		} catch (error:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			throw error;
+		}
 		return {name: name, type: SemanticSignature.type(expected), value: value};
 	}
 
-	function annotationConstant(expression:TypedExpression, annotation:AstMetadata):NativeTypeAnnotationValue
-		return switch expression.expression {
-			case TIntLiteral(value): IntValue(value);
-			case TFloatLiteral(value) if (Math.isFinite(value)): FloatValue(value);
-			case TStringLiteral(value): StringValue(value);
-			case TBoolLiteral(value): BoolValue(value);
-			case TNullLiteral: NullValue;
-			case TNullableWrap(value), TAbiCast(value),
-				TParameterConversion(value, _): annotationConstant(value, annotation);
-			case TNegate(value):
-				switch value.expression {
-					case TIntLiteral(integer): IntValue(-integer);
-					case TFloatLiteral(number) if (Math.isFinite(number)): FloatValue(-number);
+	function annotationConstantId(b:TypedBodyBuilder, id:TypedExprId,
+			annotation:AstMetadata):NativeTypeAnnotationValue
+		return switch b.exprKindAt(id) {
+			case KIntLiteral: IntValue(b.exprArg0At(id));
+			case KFloatLiteral if (Math.isFinite(b.floatAt(b.exprArg0At(id)))): FloatValue(b.floatAt(b.exprArg0At(id)));
+			case KStringLiteral: StringValue(b.stringAt(b.exprArg0At(id)));
+			case KBoolLiteral: BoolValue(b.exprArg0At(id) != 0);
+			case KNullLiteral: NullValue;
+			case KNullableWrap | KAbiCast | KParameterConversion:
+				annotationConstantId(b, b.exprArg0At(id), annotation);
+			case KNegate:
+				var innerId = b.exprArg0At(id);
+				switch b.exprKindAt(innerId) {
+					case KIntLiteral: IntValue(-b.exprArg0At(innerId));
+					case KFloatLiteral if (Math.isFinite(b.floatAt(b.exprArg0At(innerId)))):
+						FloatValue(-b.floatAt(b.exprArg0At(innerId)));
 					case _: invalidAnnotationConstant(annotation);
 				}
-			case TIntToFloat(value):
-				switch value.expression {
-					case TIntLiteral(integer): FloatValue(integer);
+			case KIntToFloat:
+				var innerId = b.exprArg0At(id);
+				switch b.exprKindAt(innerId) {
+					case KIntLiteral: FloatValue(b.exprArg0At(innerId));
 					case _: invalidAnnotationConstant(annotation);
 				}
-			case TFloatToInt(value):
-				switch value.expression {
-					case TFloatLiteral(number): IntValue(Std.int(number));
+			case KFloatToInt:
+				var innerId = b.exprArg0At(id);
+				switch b.exprKindAt(innerId) {
+					case KFloatLiteral: IntValue(Std.int(b.floatAt(b.exprArg0At(innerId))));
 					case _: invalidAnnotationConstant(annotation);
 				}
 			case _: invalidAnnotationConstant(annotation);
@@ -3218,15 +3240,21 @@ class ExpressionTyper {
 			|| ClassProperties.staticAccessor(session, found.owner, place.field, false) != null);
 	}
 
+	function typeReceiverId(object:AstExpression, scope:Scope):TypedExprId
+		return switch object {
+			case Variable(name, span, reference): bodyTyper.typeVariableExpressionId(name, span, reference, scope, null,
+				null, false, true);
+			default: bodyTyper.typeExpressionId(object, scope);
+		};
+
 	/** The class `object` names (`Counter`, `pack.Counter`), or null when it names a value or nothing. */
 	function classReference(object:AstExpression, scope:Scope):Null<String> {
 		var mark = session.checkpoint();
-		try
-			return switch bodyTyper.typeReceiver(object, scope).expression {
-				case TClassRef(className): className;
-				default: null;
-			}
-				catch (_:CompileError) {
+		try {
+			var b = bodyTyper.activeBuilder,
+				id = typeReceiverId(object, scope);
+			return b.exprKindAt(id) == KClassRef ? b.stringAt(b.exprArg0At(id)) : null;
+		} catch (_:CompileError) {
 			session.rewind(mark);
 			return null;
 		}
@@ -3240,10 +3268,12 @@ class ExpressionTyper {
 	function isAccessorProperty(object:AstExpression, field:String, scope:Scope):Bool {
 		var mark = session.checkpoint();
 		try {
-			var type = switch bodyTyper.typeReceiver(object, scope).type {
-				case TNullable(element): element;
-				case other: other;
-			};
+			var b = bodyTyper.activeBuilder,
+				id = typeReceiverId(object, scope),
+				type = switch b.exprTypeAt(id) {
+					case TNullable(element): element;
+					case other: other;
+				};
 			return AbstractProperties.find(session, type, field) != null
 				|| InterfaceProperties.find(session, type, field) != null
 				|| ClassProperties.hasInstanceAccessor(session, type, field);

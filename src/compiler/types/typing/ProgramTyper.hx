@@ -28,7 +28,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedStatement;
-import compiler.types.TypedChildren;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedExpression;
@@ -40,6 +39,8 @@ import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.types.TypedAst.TypedProgram;
+import compiler.types.TypedBody;
+import compiler.types.TypedTypeMap;
 import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
@@ -1654,7 +1655,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				fields.push(field);
 				continue;
 			}
-			var initializer:TypedExpression, warnings:Array<compiler.core.Diagnostic>;
+			var initializer:TypedBody, warnings:Array<compiler.core.Diagnostic>;
 			// A specialization for a constrained parameter is typed for its arguments, as its methods are (ADR 0032).
 			if (!field.isStatic
 				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0) {
@@ -1817,7 +1818,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				typedMethods.push(prevSynth);
 				keptSpecializationMethods.set(prevSynth.name, true);
 			} else {
-				var initStatements = instanceInitializerStatements(instanceInitializers, declaration.name,
+				var initBody = instanceInitializerBody(instanceInitializers, declaration.name,
 					session.representation.receiverType(declaration.name, substitutions));
 				typedMethods.push({
 					name: synthName,
@@ -1831,7 +1832,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isConstructor: true,
 					arguments: [],
 					result: TVoid,
-					body: initStatements.length > 0 ? bodyTyper.bodyBuilder.encode(initStatements) : null,
+					body: initBody,
 					cells: [],
 					cellCaptures: [],
 					span: declaration.span,
@@ -1978,7 +1979,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'C types and native records can only appear in value structs or native value record fields',
 					field.span);
-			var initializer:Null<TypedExpression> = null,
+			var initializer:Null<TypedBody> = null,
 				initializerContextWarnings:Null<Array<compiler.core.Diagnostic>> = null,
 				inlineValue:Null<TypedExpression> = null,
 				parsedInitializer = field.initializer;
@@ -2627,7 +2628,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	public function typeFieldInitializer(classDecl:AstClass, field:compiler.syntax.Ast.AstField,
 			type:Null<CompilerType>,
 			provisional:CompilerType->Void):{
-				initializer:TypedExpression,
+				initializer:TypedBody,
 				warnings:Array<compiler.core.Diagnostic>,
 				type:CompilerType
 			} {
@@ -2651,7 +2652,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
 			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
 		bodyTyper.leaveBody(context);
-		return {initializer: initializer, warnings: context.warnings, type: type == null ? initializer.type : type};
+		return {
+			initializer: initializer,
+			warnings: context.warnings,
+			type: type == null ? TypedBody.initializerType(initializer) : type
+		};
 	}
 
 	/**
@@ -2662,7 +2667,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function elaboratedInitializer(classDecl:AstClass, field:compiler.syntax.Ast.AstField, unit:String,
 			representation:Map<String, CompilerType>, type:Null<CompilerType>, provisional:CompilerType->Void):{
-				initializer:TypedExpression,
+				initializer:TypedBody,
 				warnings:Array<compiler.core.Diagnostic>,
 				type:CompilerType
 			} {
@@ -2677,16 +2682,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		context.memberInitializer = true;
 		scope.defineReceiver(session.representation.receiverType(classDecl.name, own), field.span);
 		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
-			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
-		if (type == null && structureMentionsParameter(initializer.type))
+			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field)),
+			initType = TypedBody.initializerType(initializer);
+		if (type == null && structureMentionsParameter(initType))
 			BodyTyper.fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				'Cannot infer the type of field "${classDecl.name}.${field.name}" in generic class "${classDecl.name}" from its initializer; annotate it',
 				field.span);
-		var elaborated = elaboration.expression(initializer);
+		var elaborated = elaboration.mapTypedBody(initializer);
 		session.closureConversion.mapTypesSince(mark, elaboration);
 		session.elaborateParameterUses(usesMark, elaboration.type);
 		bodyTyper.leaveBody(context);
-		return {initializer: elaborated, warnings: context.warnings, type: initializer.type};
+		return {initializer: elaborated, warnings: context.warnings, type: initType};
 	}
 
 	/** Whether `type` has a structure that mentions a type parameter, which `DeclarationTypeTable.substitute` does not reach. */
@@ -3330,9 +3336,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			&& (specialization != null || (selected == null || selected.exists(classDecl.name + ".new")))) {
 			if (specialization == null)
 				session.recordComposedUnit(classDecl.name + ".new");
-			var initStatements = instanceInitializerStatements(instanceInitializers, classDecl.name,
+			var initBody = instanceInitializerBody(instanceInitializers, classDecl.name,
 				specialization == null ? null : session.representation.receiverType(classDecl.name, substitutions)),
-				initBody = initStatements.length > 0 ? bodyTyper.bodyBuilder.encode(initStatements) : null,
 				ctorSpan = compiler.semantic.ImplicitConstructors.constructorSpan(classDecl);
 			if (specialization == null) {
 				typedMethods.push({
@@ -3758,16 +3763,51 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		};
 	}
 
+	function instanceInitializerBody(fields:Array<TypedField>, className:String,
+			?receiverType:CompilerType):Null<TypedBody> {
+		if (fields.length == 0)
+			return null;
+		var b = bodyTyper.bodyBuilder;
+		b.begin();
+		var rootMark = b.markStmts(),
+			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType;
+		for (field in fields) {
+			var initializer = field.initializer;
+			if (initializer == null) {
+				b.abort();
+				throw new InternalError('Missing initializer for "$className.${field.name}"');
+			}
+			var receiverId = b.emitLocal(TypedLocal.RECEIVER, receiver, field.span),
+				valueId = TypedTypeMap.copyRawExpr(initializer, TypedBody.initializerExpr(initializer), b);
+			b.pushStmt(b.emitFieldAssignId(receiverId, field.name, valueId, field.span));
+		}
+		return b.finishDirect(b.commitStmts(rootMark), fields.length);
+	}
+
 	function prependInstanceInitializers(method:TypedFunction, className:String, fields:Array<TypedField>,
 			?receiverType:CompilerType):TypedFunction {
 		if (fields.length == 0)
 			return method;
-		var statements = instanceInitializerStatements(fields, className, receiverType);
+		var b = bodyTyper.bodyBuilder;
+		b.begin();
+		var rootMark = b.markStmts(),
+			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType;
+		for (field in fields) {
+			var initializer = field.initializer;
+			if (initializer == null) {
+				b.abort();
+				throw new InternalError('Missing initializer for "$className.${field.name}"');
+			}
+			var receiverId = b.emitLocal(TypedLocal.RECEIVER, receiver, field.span),
+				valueId = TypedTypeMap.copyRawExpr(initializer, TypedBody.initializerExpr(initializer), b);
+			b.pushStmt(b.emitFieldAssignId(receiverId, field.name, valueId, field.span));
+		}
 		var existingBody = method.body;
-		var existing = existingBody != null ? existingBody.decode() : EMPTY_STATEMENTS;
-		var combined = statements.concat(existing);
-		var compactBody:Null<compiler.types.TypedBody> = combined.length > 0
-			? bodyTyper.bodyBuilder.encode(combined) : null;
+		if (existingBody != null)
+			for (i in 0...existingBody.rootCount)
+				b.pushStmt(TypedTypeMap.copyRawStmt(existingBody, existingBody.poolAt(existingBody.rootStart + i), b));
+		var count = b.stmtStack.length - rootMark,
+			compactBody = b.finishDirect(b.commitStmts(rootMark), count);
 		if (existingBody != null)
 			existingBody.release();
 		return {
@@ -3793,21 +3833,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			span: method.span,
 			warnings: method.warnings
 		};
-	}
-
-	static function instanceInitializerStatements(fields:Array<TypedField>, className:String,
-			?receiverType:CompilerType):Array<TypedStatement> {
-		var statements:Array<TypedStatement> = [];
-		for (field in fields) {
-			var initializer = field.initializer;
-			if (initializer == null)
-				throw new InternalError('Missing initializer for "$className.${field.name}"');
-			statements.push(TFieldAssign(new TypedExpression(TLocal(TypedLocal.RECEIVER),
-				receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType,
-				field.span),
-				field.name, initializer, field.span));
-		}
-		return statements;
 	}
 
 	function validateInterfaceImplementation(classDecl:AstClass, interfaceInstance:CompilerType,
@@ -4137,80 +4162,11 @@ class ReachedBodies {
 		return false;
 	}
 
-	/**
-	 * What typed code reaches, the rule typing's closure follows: `note` is given each function it calls or takes as a value, each
-	 * constructor a `super` call runs and each accessor of a static field it reads; `create` each class it constructs, all of
-	 * whose methods it reaches.
-	 */
-	public static function reachesOf(statements:Array<TypedStatement>, note:String->Void, create:String->Void):Void
-		reachesOfCode(statements, null, note, create);
-
 	/** Direct column walk when `fn.body` is present. */
 	public static function reachesOfFunction(fn:TypedFunction, note:String->Void, create:String->Void):Void {
 		var body = fn.body;
 		if (body != null)
 			body.reaches(note, create);
-	}
-
-	/** What a typed field initializer reaches, by the rule of `reachesOf`. */
-	public static function reachesOfInitializer(value:TypedExpression, note:String->Void, create:String->Void):Void
-		reachesOfCode(null, value, note, create);
-
-	static function reachesOfCode(statements:Null<Array<TypedStatement>>, value:Null<TypedExpression>,
-			note:String->Void,
-			create:String->Void):Void {
-		var walkStatements:Array<TypedStatement>->Void = _ -> {};
-		function expression(value:TypedExpression):Void {
-			switch value.expression {
-				case TCall(name, arguments):
-					note(name);
-					if (SpecializationMembers.readsByNameCall(name)) {
-						var demand = SpecializationMembers.callNote(name,
-							arguments.length < 2 ? null : switch arguments[1].expression {
-								case TStringLiteral(value): value;
-								default: null;
-							});
-						if (demand != null)
-							note(demand);
-					}
-				case TFunctionRef(name):
-					note(name);
-					// A reference to a read by name is called with any name.
-					if (SpecializationMembers.readsByNameCall(name))
-						note(SpecializationMembers.REFLECTION);
-				// A method taken as a value names its declaration, as a call does.
-				case TMethodCall(_, name, _), TMethodRef(_, name, _):
-					note(name);
-				case TCollectionCall(receiver, operation, _):
-					var demand = SpecializationMembers.mapOperationNote(receiver.type, operation);
-					if (demand != null)
-						note(demand);
-				case TField(object, name), TPostfixField(object, name, _):
-					var demand = SpecializationMembers.fieldNote(object.type, name);
-					if (demand != null)
-						note(demand);
-				case TCast(converted), TAbiCast(converted):
-					SpecializationMembers.castNotes(converted.type, value.type, note);
-				case TToInterface(converted, _):
-					if (SpecializationMembers.readsByName(converted.type))
-						note(SpecializationMembers.REFLECTION);
-				case TSuperCall(owner, _):
-					note(owner + ".new");
-				case TNew(typeName, _, _):
-					create(typeName);
-				case TStaticField(owner, field):
-					note(owner + ".get_" + field);
-					note(owner + ".set_" + field);
-				default:
-			}
-			TypedChildren.ofExpression(value.expression, expression, walkStatements);
-		}
-		walkStatements = list -> for (statement in list)
-			TypedChildren.ofStatement(statement, expression, walkStatements);
-		if (statements != null)
-			walkStatements(statements);
-		if (value != null)
-			expression(value);
 	}
 
 	/** Whether typed functions, generated ones (by name) or adapters were added since the last walk. */

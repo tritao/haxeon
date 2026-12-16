@@ -903,7 +903,7 @@ typedef TypedField = {
 	final name:String;
 	final metadata:Array<compiler.syntax.Ast.AstMetadata>;
 	final type:CompilerType;
-	final initializer:Null<TypedExpression>;
+	final initializer:Null<TypedBody>;
 
 	/** Evaluated constant retained for compile-time inline-field substitution. */
 	final inlineValue:Null<TypedExpression>;

@@ -12,9 +12,9 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.DecisionShape;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.calls.DefaultArguments;
@@ -104,15 +104,23 @@ class DynamicMethods {
 			key = (implementationOwner ?? owner) + "." + method.name,
 			arguments = session.declarations.types.argumentTypes(method, substitutions),
 			target = DefaultArguments.hasDispatchEntry(method.arguments, arguments, session.relations)
-				? DefaultArguments.dispatchName(key) : key,
-			receiver = new TypedExpression(TLocal(TypedLocal.RECEIVER),
-				session.representation.receiverType(owner, substitutions), method.span);
+				? DefaultArguments.dispatchName(key) : key;
+		var b = new TypedBodyBuilder();
+		b.begin();
+		var initId = if (method.isExtern == true)
+				b.emitNullLiteral(type, method.span);
+			else if (method.isStatic)
+				b.emitFunctionRef(target, type, method.span);
+			else {
+				var receiverId = b.emitLocal(TypedLocal.RECEIVER,
+					session.representation.receiverType(owner, substitutions), method.span);
+				b.emitMethodRef(receiverId, target, type, method.span, 2);
+			};
 		return {
 			name: method.name,
 			metadata: method.metadata ?? [],
 			type: type,
-			initializer: new TypedExpression(method.isExtern == true ? TNullLiteral
-				: method.isStatic ? TFunctionRef(target) : TMethodRef(receiver, target, true), type, method.span),
+			initializer: TypedBody.makeInitializer(b, initId),
 			inlineValue: null,
 			isDynamicMethod: true,
 			readAccess: null,

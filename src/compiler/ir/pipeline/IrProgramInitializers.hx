@@ -11,12 +11,17 @@ import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedAstTools;
+import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedProgram;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedTypeMap;
 
 /** Boot functions required to restore the stripped initializers of a set of modules. */
 @:nullSafety(Strict)
@@ -115,15 +120,6 @@ class IrProgramInitializers {
 			madeFunctions.push(fn);
 			return fn;
 		}
-		// Made only when a function is made again: a field restored without its initializer (`hasStoredInitializer`) keeps the
-		// function made from it (`generated`).
-		function assign(classDecl:compiler.types.TypedAst.TypedClass,
-				field:compiler.types.TypedAst.TypedField):TypedStatement {
-			var initializer = field.initializer;
-			if (initializer == null)
-				throw new InternalError('Static field "${classDecl.name}.${field.name}" has no initializer to make again');
-			return TStaticFieldAssign(classDecl.name, field.name, initializer, field.span);
-		}
 		var probes = new SymbolMap<IrFunction>();
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
@@ -133,7 +129,7 @@ class IrProgramInitializers {
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = PROBE + global;
 					probes.set(SymbolTable.intern(global), made(probe, [field],
-						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
+						() -> staticInitializerFunction(generator, probe, [classDecl], [field], field.span)));
 				}
 		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
 			loops:Array<compiler.types.TypedAst.TypedClass> = [],
@@ -178,7 +174,7 @@ class IrProgramInitializers {
 				if (field.isStatic && field.isDynamicMethod == true && TypedAstTools.hasInitializer(field)) {
 					var name = METHOD + functions.length;
 					functions.push(made(name, [field],
-						() -> initializerFunction(generator, name, [assign(classDecl, field)], field.span)));
+						() -> staticInitializerFunction(generator, name, [classDecl], [field], field.span)));
 				}
 		for (classDecl in classes)
 			for (field in classDecl.fields)
@@ -213,8 +209,7 @@ class IrProgramInitializers {
 				end = start + 8 < fields.length ? start + 8 : fields.length,
 				name = PART + offset;
 			functions.push(made(name, fields.slice(start, end),
-				() -> initializerFunction(generator, name,
-				[for (index in start...end) assign(owners[index], fields[index])],
+				() -> staticInitializerFunction(generator, name, owners.slice(start, end), fields.slice(start, end),
 				spans[start])));
 		}
 		var calls =
@@ -244,7 +239,7 @@ class IrProgramInitializers {
 		for (classDecl in typed.classes) {
 			if (classDecl.isValue || classDecl.isNativeValue || !published(classDecl.name))
 				continue;
-			var statements:Array<TypedStatement> = [];
+			var migrated:Array<TypedField> = [];
 			for (field in classDecl.fields) {
 				var initializer = field.initializer;
 				var publishedName = switch generator.lowerType(field.type) {
@@ -259,12 +254,23 @@ class IrProgramInitializers {
 				if (field.isStatic || initializer == null || !IrProgramDeclarations.hasPhysicalStorage(field)
 					|| publishedField(classDecl.name, publishedName))
 					continue;
-				statements.push(TFieldAssign(new TypedExpression(TLocal(TypedLocal.RECEIVER),
-					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
-					initializer, field.span));
+				migrated.push(field);
 			}
-			if (statements.length > 0) {
-				var body = compiler.types.TypedBody.encode(statements);
+			if (migrated.length > 0) {
+				var b = new TypedBodyBuilder();
+				b.begin();
+				var rootMark = b.markStmts(),
+					receiverType = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []);
+				for (field in migrated) {
+					var initializer = field.initializer;
+					if (initializer == null)
+						continue;
+					var receiverId = b.emitLocal(TypedLocal.RECEIVER, receiverType, field.span),
+						valueId = TypedTypeMap.copyRawExpr(initializer, TypedBody.initializerExpr(initializer), b);
+					b.pushStmt(b.emitFieldAssignId(receiverId, field.name, valueId, field.span));
+				}
+				var count = b.stmtStack.length - rootMark,
+					body = b.finishDirect(b.commitStmts(rootMark), count);
 				try {
 					functions.push(generator.generateFunction({
 						name: classDecl.name + "."
@@ -345,9 +351,26 @@ class IrProgramInitializers {
 		}
 	}
 
-	static function initializerFunction(generator:IrGenerator, name:String, statements:Array<TypedStatement>,
-			span:SourceSpan):IrFunction {
-		var body = statements.length > 0 ? compiler.types.TypedBody.encode(statements) : null;
+	static function staticInitializerFunction(generator:IrGenerator, name:String, owners:Array<TypedClass>,
+			fields:Array<TypedField>, span:SourceSpan):IrFunction {
+		var body:Null<TypedBody> = null;
+		if (fields.length > 0) {
+			var b = new TypedBodyBuilder();
+			b.begin();
+			var rootMark = b.markStmts();
+			for (index in 0...fields.length) {
+				var classDecl = owners[index],
+					field = fields[index],
+					initializer = field.initializer;
+				if (initializer == null) {
+					b.abort();
+					throw new InternalError('Static field "${classDecl.name}.${field.name}" has no initializer to make again');
+				}
+				var valueId = TypedTypeMap.copyRawExpr(initializer, TypedBody.initializerExpr(initializer), b);
+				b.pushStmt(b.emitStaticFieldAssignId(classDecl.name, field.name, valueId, field.span));
+			}
+			body = b.finishDirect(b.commitStmts(rootMark), fields.length);
+		}
 		try {
 			var generated = generator.generateFunction({
 				name: name,

@@ -1,11 +1,12 @@
 package compiler.types.typing;
 
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody;
 
 typedef ResolvedInlineConstant = {
 	/** Constants and enum abstract types read while resolving this value, including cached aliases. */
 	final dependencies:Array<String>;
-	final initializer:TypedExpression;
+	final initializer:TypedBody;
 	final value:TypedExpression;
 }
 

@@ -32,18 +32,12 @@ import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
  */
 interface BodyTyping {
 	// Expressions, statements and types.
-	function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeArgumentId(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeWrittenId(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
-	function typeWritten(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression;
-	function typeColumnarExpression(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
-			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
@@ -59,9 +53,6 @@ interface BodyTyping {
 			position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId;
 	/** `declared`, the receiver of a method call, as the value the method is called on (`BodyTyper.methodReceiver`). */
 	function methodReceiverId(declaredId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
-
-	function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
-			?use:NullSafetyUse):TypedExpression;
 
 	/** Whether `type` is a span, which `@:scoped` may mark (`ScopedSpans`). */
 	function isSpanType(type:CompilerType):Bool;
@@ -86,8 +77,6 @@ interface BodyTyping {
 	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
 	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;
 	function abortBuilder():Void;
-	function decodedId(build:compiler.types.TypedBody.TypedBodyBuilder->compiler.types.TypedBody
-		.TypedExprId):TypedExpression;
 	function settleMonomorphsEmpty(frame:MonomorphFrame):Void;
 	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
@@ -102,12 +91,6 @@ interface BodyTyping {
 			cases:Array<{arms:Array<SwitchArmId>}>):Bool;
 
 	// Expression forms BodyTyper owns.
-	function typeVariableExpression(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
-			scope:Scope, expectedType:Null<CompilerType>,
-			?bound:compiler.types.analysis.Scope.LocalBinding, rawGeneric:Bool = false,
-			receiver:Bool = false):TypedExpression;
-
-	function typeReceiver(object:AstExpression, scope:Scope):TypedExpression;
 	function typeColumnarReceiverId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarMemberId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
@@ -151,13 +134,11 @@ interface BodyTyping {
 	function elaborateGenericCallId(call:compiler.types.TypedAst.ParameterGenericCall,
 			argIds:Array<compiler.types.TypedBody.TypedExprId>, span:compiler.core.Source.SourceSpan,
 			@:escaping represent:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId;
-	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
-			declarationName:String):TypedExpression;
 	function typeDefaultExpressionId(argument:AstArgument, expected:CompilerType,
 			declarationName:String):compiler.types.TypedBody.TypedExprId;
 	function posInfosExpression(span:SourceSpan):AstExpression;
 	function typeInlineInitializer(field:compiler.syntax.Ast.AstField, owner:String, expected:Null<CompilerType>,
-			typeParameters:Array<String>):TypedExpression;
+			typeParameters:Array<String>):{initializer:compiler.types.TypedBody, value:Null<TypedExpression>};
 
 	// Members, fields and receivers.
 	function findFieldType(type:CompilerType, name:String):Null<CompilerType>;

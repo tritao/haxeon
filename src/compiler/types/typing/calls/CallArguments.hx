@@ -145,15 +145,6 @@ class CallArguments {
 		];
 	}
 
-	public function typeExpressionValue(expression:AstExpression, scope:Scope,
-			?expectedType:CompilerType):TypedExpression {
-		session.immediateLambda = switch expression {
-			case Lambda(_, _, _, span, _): span;
-			default: null;
-		};
-		return bodyTyper.typeExpression(expression, scope, expectedType);
-	}
-
 	public function typeExpressionValueId(expression:AstExpression, scope:Scope,
 			?expectedType:CompilerType):TypedExprId {
 		session.immediateLambda = switch expression {

@@ -30,17 +30,7 @@ class InlineConstantEvaluator {
 		return literal(value, expression.span, expression.type);
 	}
 
-	/**
-	 * The constant `expression` located at `span`, where it is used, as Haxe locates an inlined constant; `expression` itself when it
-	 * does not evaluate. A use then holds no position of the declaration, which a warm build does not retype the use for when only
-	 * the declaration's position moves.
-	 */
-	public static function locatedAt(expression:TypedExpression, span:compiler.core.Source.SourceSpan):TypedExpression {
-		var value = evaluateValue(expression);
-		return value == null ? expression : literal(value, span, expression.type);
-	}
-
-	/** Columnar version of `locatedAt`, emitting directly into `b` with an optional semantic reference. */
+	/** Columnar emission of `expression` located at `span`, directly into `b` with an optional semantic reference. */
 	public static function emitLocatedId(b:TypedBodyBuilder, expression:TypedExpression,
 			span:compiler.core.Source.SourceSpan, ?semanticReference:String):TypedExprId {
 		var value = evaluateValue(expression),
@@ -50,22 +40,15 @@ class InlineConstantEvaluator {
 		return id;
 	}
 
-	/**
-	 * The text of `expression` when it is a constant Int or Bool, as the runtime prints it; null otherwise. A sized integer
-	 * (unsigned ones print differently), a Float (each target formats its digits its own way) or a nullable value stays a
-	 * conversion at runtime.
-	 */
-	public static function text(expression:TypedExpression):Null<String> {
-		if (!expression.type.match(TInt | TBool))
+	/** Evaluates `id` in `b` as an inline constant, returning a `TypedExpression` literal or null if not constant. */
+	public static function evaluateId(b:TypedBodyBuilder, id:TypedExprId):Null<TypedExpression> {
+		var value = evaluateValueId(b, id);
+		if (value == null)
 			return null;
-		return switch evaluateValue(expression) {
-			case InlineConstantValue.Integer(number): Std.string(number);
-			case InlineConstantValue.Boolean(flag): flag ? "true" : "false";
-			default: null;
-		};
+		return literal(value, b.exprSpanAt(id), b.exprTypeAt(id));
 	}
 
-	/** Columnar version of `text`. */
+	/** The text of `id` in `b` when it is a constant Int or Bool, as the runtime prints it; null otherwise. */
 	public static function textId(b:TypedBodyBuilder, id:TypedExprId):Null<String> {
 		if (!b.exprTypeAt(id).match(TInt | TBool))
 			return null;

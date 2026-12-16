@@ -8,11 +8,11 @@ import compiler.types.KeyPathType;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedClass;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.AnonymousTypeRegistry;
@@ -180,18 +180,17 @@ class KeyPathRuntime {
 		return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span);
 
 	/** A cache field's initial value: no value yet. */
-	public static function nil(type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
+	public static function nil(type:CompilerType, span:SourceSpan):TypedBody {
+		var b = new TypedBodyBuilder();
+		b.begin();
+		return TypedBody.makeInitializer(b, nilId(b, type, span));
+	}
 
 	/** Whether `value` is a cache field's initial value (`nil`). */
-	public static function isNil(value:TypedExpression):Bool
-		return switch value.expression {
-			case TNullableWrap(inner): switch inner.expression {
-					case TNullLiteral: true;
-					default: false;
-				};
-			default: false;
-		};
+	public static function isNil(value:TypedBody):Bool {
+		var root = TypedBody.initializerExpr(value);
+		return value.exprKindAt(root) == KNullableWrap && value.exprKindAt(value.exprArg0At(root)) == KNullLiteral;
+	}
 
 	function fn(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
 			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {

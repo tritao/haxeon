@@ -13,8 +13,8 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstFunctions;
 import compiler.types.DeclarationTypes;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedBody;
 import compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys;
 import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
@@ -27,7 +27,7 @@ typedef FieldInitializerUnit = {
 	final type:CompilerType;
 
 	/** The typed initializer, or null when its typing failed (its error is recorded). */
-	final initializer:Null<TypedExpression>;
+	final initializer:Null<TypedBody>;
 
 	final warnings:Null<Array<Diagnostic>>;
 
@@ -85,7 +85,7 @@ interface DeclarationTyping {
 	 */
 	function typeFieldInitializer(owner:AstClass, field:AstField, type:Null<CompilerType>,
 			provisional:CompilerType->Void):{
-				initializer:TypedExpression,
+				initializer:TypedBody,
 				warnings:Array<Diagnostic>,
 				type:CompilerType
 			};

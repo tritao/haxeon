@@ -12,7 +12,8 @@ import compiler.semantic.ModuleFields;
 import compiler.semantic.TypeStatics;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedClass;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * The order static initialization runs in, as Haxe 4.3.7 orders it on HashLink (`Finalization.sort_types`, then genhl's
@@ -176,11 +177,14 @@ class StaticInitializationOrder {
 		order.push(classDecl);
 	}
 
-	public static function isFunctionExpression(initializer:Null<TypedExpression>):Bool
-		return initializer != null && switch initializer.expression {
-			case TLambda(_, _, _): true;
-			case TToDynamic(value), TNullableWrap(value): isFunctionExpression(value);
-			case _: false;
+	public static function isFunctionExpression(initializer:Null<TypedBody>):Bool
+		return initializer != null && isFunctionExprId(initializer, TypedBody.initializerExpr(initializer));
+
+	static function isFunctionExprId(body:TypedBody, id:TypedExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KLambda: true;
+			case KToDynamic | KNullableWrap: isFunctionExprId(body, body.exprArg0At(id));
+			default: false;
 		};
 
 	/** Haxe's `walk_static_field`: the initializer or body of a static member, once. */

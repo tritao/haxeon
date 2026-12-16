@@ -50,7 +50,7 @@ class DiffIntrinsics {
 	public static function expand(session:TypingSession, name:String, typeArgument:Null<CompilerType>,
 			arguments:Array<AstExpression>, span:SourceSpan,
 			typeOf:AstExpression->CompilerType,
-			pathOf:AstExpression->compiler.types.TypedAst.TypedExpression):AstExpression {
+			pathOf:AstExpression->Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>):AstExpression {
 		var operation = name.substr(name.lastIndexOf(".") + 1);
 		switch operation {
 			case "fingerprint":
@@ -89,7 +89,7 @@ class DiffIntrinsics {
 							root:resolved.root, fields:resolved.fields
 						};
 					case _:
-						var resolved = KeyPathTyping.known(session, pathOf(arguments[0]));
+						var resolved = pathOf(arguments[0]);
 						resolved == null ? null : {root: resolved.root, fields: resolved.fields};
 				};
 				if (path == null || path.fields.length != 1)

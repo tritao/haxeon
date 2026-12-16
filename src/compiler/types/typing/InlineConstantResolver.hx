@@ -70,21 +70,21 @@ class InlineConstantResolver {
 		try {
 			session.typeSharedUnit(unit, () -> {
 				var expectedType = constantType,
-					initializer = bodyTyper.typeInlineInitializer(resolvedField, constantOwner, expectedType,
+					resolved = bodyTyper.typeInlineInitializer(resolvedField, constantOwner, expectedType,
 						typeParameters),
-					literal = InlineConstantEvaluator.evaluate(initializer);
-				if (literal == null)
+					value = resolved.value;
+				if (value == null)
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Inline field "$constantOwner.$name" requires a compile-time constant initializer',
 						fieldSpan);
 				else {
+					var resolvedValue:compiler.types.TypedAst.TypedExpression = value;
 					var targets = [for (target in dependencies.keys()) target];
 					targets.sort(Reflect.compare);
 					typed.push({
 						dependencies: targets,
-						initializer: initializer,
-						value: bodyTyper.coerce(literal, expectedType == null ? initializer.type : expectedType,
-							'inline field "$constantOwner.$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING)
+						initializer: resolved.initializer,
+						value: resolvedValue
 					});
 				}
 			});

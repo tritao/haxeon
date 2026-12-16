@@ -21,9 +21,11 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Provides;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
+import compiler.types.TypedTypeMap;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
 import compiler.syntax.Ast.AstType;
@@ -1061,7 +1063,9 @@ class WireCodecGenerator {
 					var field = fields[index].field,
 						initializer = field.initializer;
 					if (initializer != null)
-						b.pushStmt(b.emitVarId(fieldLocal(index), b.encodeExpr(initializer), request.span));
+						b.pushStmt(b.emitVarId(fieldLocal(index),
+							TypedTypeMap.copyRawExpr(initializer, TypedBody.initializerExpr(initializer), b),
+							request.span));
 					else if (requiresWirePresence(field.type))
 						b.pushStmt(b.emitVarId(fieldLocal(index),
 							nullableValueField(session, field) ? nullValue(TNullable(field.type), request.span)
@@ -1378,24 +1382,43 @@ class WireCodecGenerator {
 			default: false;
 		};
 
-	function isWireDefaultExpression(expression:TypedExpression):Bool
-		return switch expression.expression {
-			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TBoolLiteral(_),
-				TNullLiteral,
-				TEnumLiteral(_, _): true;
-			case TNullableWrap(value), TCast(value), TAbiCast(value), TParameterConversion(value, _),
-				TIntToFloat(value), TIntToInt64(value),
-				TFloatToInt(value):
-				isWireDefaultExpression(value);
-			case TEnumConstruct(_, _, arguments):
-				[for (argument in arguments) if (!isWireDefaultExpression(argument)) false].length == 0;
-			case TArrayLiteral(values):
-				[for (value in values) if (!isWireDefaultExpression(value)) false].length == 0;
-			case TMapLiteral(entries):
-				[
-					for (entry in entries)
-						if (!isWireDefaultExpression(entry.key) || !isWireDefaultExpression(entry.value)) false
-				].length == 0;
+	function isWireDefaultExpression(body:TypedBody):Bool
+		return isWireDefaultExprId(body, TypedBody.initializerExpr(body));
+
+	function isWireDefaultExprId(body:TypedBody, id:TypedExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KIntLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral | KNullLiteral
+				| KEnumLiteral: true;
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion | KIntToFloat | KIntToInt64 | KFloatToInt:
+				isWireDefaultExprId(body, body.exprArg0At(id));
+			case KEnumConstruct:
+				var meta = body.exprAuxAt(id), ok = true;
+				if (meta >= 0) {
+					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+					for (i in 0...count)
+						if (!isWireDefaultExprId(body, body.poolAt(start + i))) {
+							ok = false;
+							break;
+						}
+				}
+				ok;
+			case KArrayLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id), ok = true;
+				for (i in 0...count)
+					if (!isWireDefaultExprId(body, body.poolAt(start + i))) {
+						ok = false;
+						break;
+					}
+				ok;
+			case KMapLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id), ok = true;
+				for (i in 0...count)
+					if (!isWireDefaultExprId(body, body.poolAt(start + i * 2))
+						|| !isWireDefaultExprId(body, body.poolAt(start + i * 2 + 1))) {
+						ok = false;
+						break;
+					}
+				ok;
 			default: false;
 		};
 

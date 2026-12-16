@@ -554,6 +554,29 @@ final class TypedBody {
 		cold = null;
 	}
 
+	/** Wraps a single expression `exprId` already emitted in `b` as a 1-statement `TypedBody` initializer and finishes `b`. */
+	public static function makeInitializer(b:TypedBodyBuilder, exprId:TypedExprId):TypedBody {
+		var rootMark = b.markStmts();
+		b.pushStmt(b.emitExpressionStmtId(exprId, b.exprSpanAt(exprId)));
+		return b.finishDirect(b.commitStmts(rootMark), 1);
+	}
+
+	/** The root expression ID of a field-initializer `TypedBody` (single `SExpression` root statement). */
+	public static inline function initializerExpr(body:TypedBody):TypedExprId
+		return body.stmtArg0At(body.poolAt(body.rootStart));
+
+	/** The semantic type of a field-initializer `TypedBody`'s root expression. */
+	public static inline function initializerType(body:TypedBody):CompilerType
+		return body.types[body.exprTypeAt(initializerExpr(body))];
+
+	/** The source span of a field-initializer `TypedBody`'s root expression. */
+	public static inline function initializerSpan(body:TypedBody):SourceSpan
+		return body.decodeExprSpan(initializerExpr(body));
+
+	/** Decodes the root expression of a single-expression `TypedBody` into a `TypedExpression`. */
+	public static function decodeInitializer(body:TypedBody):TypedExpression
+		return body.decodeExpr(initializerExpr(body));
+
 	/**
 	 * Direct zero-allocation walk of this body's columns for `ReachedBodies.reachesOf`, matching
 	 * `TypedChildren.ofStatement` and `TypedChildren.ofExpression` child-for-child.

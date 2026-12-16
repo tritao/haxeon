@@ -37,6 +37,10 @@ class TypedTypeMap {
 	public static function copyRawExpr(src:TypedBody, id:TypedExprId, dst:TypedBodyBuilder):TypedExprId
 		return IDENTITY.rewriteExpr(src, id, dst);
 
+	/** Copies statement `id` from `src` into `dst` without modifying types, names, or structure. */
+	public static function copyRawStmt(src:TypedBody, id:TypedStmtId, dst:TypedBodyBuilder):TypedStmtId
+		return IDENTITY.rewriteStmt(src, id, dst);
+
 	public function type(value:CompilerType):CompilerType
 		return map(value);
 

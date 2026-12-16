@@ -442,7 +442,7 @@ class SemanticIndex {
 	 * Indexes the typed initializer of field `owner`, whose type is `type`. An unannotated field has no declared type to index
 	 * before typing: its type is its initializer's, known from here.
 	 */
-	public function indexTypedInitializer(owner:String, type:CompilerType, expression:TypedExpression,
+	public function indexTypedInitializer(owner:String, type:CompilerType, initializer:TypedBody,
 			resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
 		currentCaller = resolve(owner);
@@ -451,26 +451,19 @@ class SemanticIndex {
 			declarationTypes.set(field, type);
 			inferredFieldTypes.set(owner, type);
 		}
-		var synthetic:TypedFunction = {
-			name: owner, role: UserFunction,
-			owner: null,
-			isStatic: true,
-			isConstructor: false,
-			arguments: [],
-			result: expression.type,
-			cells: [],
-			cellCaptures: [],
-			span: expression.span
-		};
-		var encoded = TypedBody.encode([TExpression(expression, expression.span)]);
-		try {
-			var rootExpr:TypedExprId = encoded.stmtArg0At(encoded.poolAt(encoded.rootStart));
-			indexExpression(synthetic, encoded, rootExpr, resolve, resolveEnumCase);
-		} catch (e) {
-			encoded.release();
-			throw e;
-		}
-		encoded.release();
+		var rootExpr = TypedBody.initializerExpr(initializer),
+			synthetic:TypedFunction = {
+				name: owner, role: UserFunction,
+				owner: null,
+				isStatic: true,
+				isConstructor: false,
+				arguments: [],
+				result: initializer.types[initializer.exprTypeAt(rootExpr)],
+				cells: [],
+				cellCaptures: [],
+				span: initializer.decodeExprSpan(rootExpr)
+			};
+		indexExpression(synthetic, initializer, rootExpr, resolve, resolveEnumCase);
 		currentCaller = null;
 	}
 

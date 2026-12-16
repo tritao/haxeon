@@ -44,9 +44,22 @@ class EnumAbstractValues {
 		try {
 			var storage = typer.lowerType(declaration.underlying, declaration.span);
 			// The initializer is the abstract's own code, typed where a value is first used, which may be another class.
-			var expression = MemberAccess.allowed(session,
-				() -> typer.coerce(typer.typeExpression(value.value, new Scope(),
-				storage), storage, 'enum abstract value "$key"', DiagnosticCode.ASSIGNMENT_OR_BINDING));
+			var expression = MemberAccess.allowed(session, () -> {
+				var b = typer.pushBuilder();
+				try {
+					var id = typer.coerceId(typer.typeExpressionId(value.value, new Scope(), storage), storage,
+						'enum abstract value "$key"', DiagnosticCode.ASSIGNMENT_OR_BINDING),
+						rootMark = b.markStmts();
+					b.pushStmt(b.emitExpressionStmtId(id, b.exprSpanAt(id)));
+					var valBody = typer.finishBuilder(b.commitStmts(rootMark), 1),
+						decoded = compiler.types.TypedBody.decodeInitializer(valBody);
+					valBody.release();
+					return decoded;
+				} catch (error:haxe.Exception) {
+					typer.abortBuilder();
+					throw error;
+				}
+			});
 			session.constants.enumAbstractConstantOwner = previous;
 			session.constants.enumAbstractConstantsInProgress.remove(key);
 			session.constants.enumAbstractConstants.set(key, expression);

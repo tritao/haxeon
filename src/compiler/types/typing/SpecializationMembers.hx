@@ -142,11 +142,10 @@ class SpecializationMembers {
 	}
 
 	/** Gives `note` what field initializer `value` reaches that concerns the members of specializations of `declarations`. */
-	public static function notesOfInitializer(value:compiler.types.TypedAst.TypedExpression,
+	public static function notesOfInitializer(value:compiler.types.TypedBody,
 			declarations:DemandDeclarations,
 			note:String->Void):Void
-		ProgramTyper.ReachedBodies.reachesOfInitializer(value, name -> if (declarations.concerns(name)) note(name),
-			ignore);
+		value.reaches(name -> if (declarations.concerns(name)) note(name), ignore);
 
 	static function ignore(_:String):Void {}
 

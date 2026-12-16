@@ -45,21 +45,6 @@ class KeyPathTyping {
 	public static inline final HELPER_PREFIX = "$keypath.";
 	public static inline final LITERAL_PREFIX = "$keypath.literal:";
 
-	public static function known(session:TypingSession, value:TypedExpression):Null<KeyPathDefinition>
-		return switch value.expression {
-			case TCall(name,
-				_) if (StringTools.startsWith(name, LITERAL_PREFIX)): session.keyPaths.definitions.get(name);
-			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _):
-				var definition = known(session, inner);
-				switch value.type {
-					case TKeyPath(root, fieldType, _) if (definition != null
-						&& compiler.types.TypeRelations.equals(root, definition.root)
-						&& compiler.types.TypeRelations.equals(fieldType, definition.value)): definition;
-					default: null;
-				}
-			default: null;
-		};
-
 	public static function knownId(session:TypingSession, builder:TypedBodyBuilder,
 			valueId:TypedExprId):Null<KeyPathDefinition>
 		return switch builder.exprKindAt(valueId) {
