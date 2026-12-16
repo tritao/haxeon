@@ -16,6 +16,7 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
@@ -94,6 +95,7 @@ class IrRuntimeSurface {
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
 				scanFrom = candidates != null ? toldPrefix : 0;
+			var typeMarks = new IrValueMarks();
 			inline function holds(i:Int):Bool {
 				var fn = allFunctions[i], prev = prevIn[i];
 				if (fn == prev)
@@ -102,7 +104,7 @@ class IrRuntimeSurface {
 					|| (cache.sensitiveEntryNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))
 					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId())
 					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
-					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev))
+					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev, typeMarks))
 					return false;
 				dirty.push(i);
 				return true;

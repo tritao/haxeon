@@ -5,6 +5,7 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.IrSymbol;
@@ -14,6 +15,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
+import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
 
@@ -177,7 +179,25 @@ class IrBodyMain {
 			"join collapses after sealing");
 	}
 
+	static function checkEnumMentions():Void {
+		var marks = new IrValueMarks();
+		function signature(types:Array<IrType>):IrFunction
+			return built("mentions", [for (i in 0...types.length) new IrValue(i, "arg" + i, types[i])], Void, []);
+		var both = signature([Enum("A"), Enum("A"), Enum("B")]),
+			nested = signature([Function([Array(Enum("A"))], EnumTag("B"))]),
+			reversed = signature([Enum("B"), Enum("A")]),
+			onlyA = signature([Enum("A")]),
+			onlyB = signature([Enum("B")]),
+			empty = signature([I32]);
+		inline function same(left:IrFunction, right:IrFunction):Bool
+			return IrEnumRuntimeSpecializations.sameFunctionMentions(left, right, marks);
+		expect(same(both, nested) && same(nested, both), "nested and repeated enum mentions");
+		expect(!same(both, reversed) && !same(onlyA, onlyB), "enum mention order and identity");
+		expect(!same(onlyB, empty) && same(onlyA, onlyA) && same(both, nested), "independent enum comparisons");
+	}
+
 	static function main():Void {
+		checkEnumMentions();
 		checkSignatures();
 		checkTemporaryNames();
 		checkScratchBindings();

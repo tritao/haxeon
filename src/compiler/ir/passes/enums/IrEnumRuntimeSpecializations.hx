@@ -3,6 +3,7 @@ package compiler.ir.passes.enums;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 
@@ -39,31 +40,22 @@ class IrEnumRuntimeSpecializations {
 	static function mentionsOf(functions:Array<IrFunction>,
 			mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<String> {
-		var marks:Array<Int> = [];
+		var marks = new IrValueMarks();
 		if (stageMemos == null)
-			return [for (fn in functions) for (name in readMentions(fn, marks, 1)) name];
+			return [for (fn in functions) for (name in readMentions(fn, marks)) name];
 		var summary = mentions.of(stageMemos);
-		var reads = 0;
-		return summary.collect(stageMemos.database, functions, fn -> readMentions(fn, marks, ++reads), name -> name,
-			stageMemos.checks,
-			"enum specializations");
+		return summary.collect(stageMemos.database, functions, fn -> {
+			marks.clear();
+			return readMentions(fn, marks);
+		}, name -> name, stageMemos.checks, "enum specializations");
 	}
 
-	/**
-	 * What `fn` names (`mentionsOf`), in the order it names them. Each type is read once.
-	 * `marks` holds, by type id, the number of the read that last visited the type, and `read` is this read's: a type visited
-	 * under the same number is not visited again. A caller that keeps no contribution gives every read one number, and reads only
-	 * what the union so far lacks; one that keeps each function's gives each its own, sharing the marks instead of making them.
-	 */
-	static function readMentions(fn:IrFunction, marks:Array<Int>, read:Int):haxe.ds.ReadOnlyArray<String> {
+	/** Read each type once, in encounter order. Keep marks for a union, clear them between independent reads. */
+	static function readMentions(fn:IrFunction, marks:IrValueMarks):haxe.ds.ReadOnlyArray<String> {
 		var names:Array<String> = [], body = fn.encodedBody();
 		inline function visitId(id:Int):Void {
-			if (id >= marks.length)
-				marks.resize(id + 1 + (id >> 1));
-			if (marks[id] != read) {
-				marks[id] = read;
+			if (marks.add(id))
 				mentions(IrTypeIds.type(id), names);
-			}
 		}
 		for (index in 0...body.argumentCount())
 			visitId(body.valueTypeId(body.argument(index)));
@@ -79,8 +71,6 @@ class IrEnumRuntimeSpecializations {
 				row = body.nextRow(row);
 			}
 		}
-		if (names.length == 0)
-			return [];
 		return names;
 	}
 
@@ -165,10 +155,11 @@ class IrEnumRuntimeSpecializations {
 	}
 
 	/** Returns whether `left` and `right` mention the exact same specialized enum names. */
-	public static function sameFunctionMentions(left:IrFunction, right:IrFunction):Bool {
-		var marks:Array<Int> = [];
-		var leftMentions = readMentions(left, marks, 1),
-			rightMentions = readMentions(right, marks, 2);
+	public static function sameFunctionMentions(left:IrFunction, right:IrFunction, marks:IrValueMarks):Bool {
+		marks.clear();
+		var leftMentions = readMentions(left, marks);
+		marks.clear();
+		var rightMentions = readMentions(right, marks);
 		if (leftMentions.length != rightMentions.length)
 			return false;
 		for (index in 0...leftMentions.length)
