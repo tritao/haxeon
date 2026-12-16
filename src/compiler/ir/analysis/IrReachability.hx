@@ -313,7 +313,19 @@ class IrBodyEdges {
 	public final names:Array<IrSymbol> = [];
 
 	/** A mention's type, a dispatch's method name (as `IrType.Obj`); null otherwise. */
-	public final details:Array<Null<IrType>> = [];
+	final details:Array<Null<IrType>> = [];
+
+	/** Keep row indexes aligned, but omit the trailing nulls (often the entire column). */
+	function addDetail(index:Int, detail:Null<IrType>):Void {
+		if (detail != null) {
+			while (details.length < index)
+				details.push(null);
+			details.push(detail);
+		}
+	}
+
+	public inline function detailAt(index:Int):Null<IrType>
+		return index < details.length ? details[index] : null;
 
 	/** Whether a block ends unreachable: that terminator lowers to a call of the fatal native, which no `Call` instruction names. */
 	public var fatal(default, null) = false;
@@ -327,7 +339,8 @@ class IrBodyEdges {
 
 	/** What `fn` gives the walk and the trim. */
 	public static function of(fn:IrFunction):IrBodyEdges {
-		var summary = forWalk(fn.encodedBody());
+		var summary = new IrBodyEdges();
+		summary.readEdges(fn.encodedBody(), true);
 		summary.readTrim(fn);
 		return summary;
 	}
@@ -339,22 +352,23 @@ class IrBodyEdges {
 		return summary;
 	}
 
-	public static function forWalk(body:IrBody):IrBodyEdges {
+	/** Only for walks with keepLiveClasses=false. They dispatch methods but ignore type mentions. */
+	public static function forDispatchWalk(body:IrBody):IrBodyEdges {
 		var summary = new IrBodyEdges();
-		summary.readEdges(body);
+		summary.readEdges(body, false);
 		return summary;
 	}
 
-	function readEdges(body:IrBody):Void {
+	function readEdges(body:IrBody, includeMentions:Bool):Void {
 		var summary = this,
 			none = IrSymbol.of(""),
 			constructed:Map<Int, Bool> = [],
 			seen:Map<String, Bool> = [],
-			mentioned:Map<Int, Bool> = [];
+			mentioned:Null<Map<Int, Bool>> = includeMentions ? [] : null;
 		function add(kind:Int, name:IrSymbol, detail:Null<IrType>):Void {
 			summary.kinds.push(kind);
 			summary.names.push(name);
-			summary.details.push(detail);
+			summary.addDetail(summary.kinds.length - 1, detail);
 		}
 		function once(key:String):Bool {
 			if (seen.exists(key))
@@ -366,7 +380,7 @@ class IrBodyEdges {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
 				var output = body.output(row), opcode = body.opcode(row);
-				if (output.exists()) {
+				if (mentioned != null && output.exists()) {
 					var type = body.valueTypeId(output);
 					if (!mentioned.exists(type)) {
 						mentioned.set(type, true);
@@ -449,7 +463,7 @@ class IrBodyEdges {
 		for (index in 0...edges.kinds.length) {
 			output.int(edges.kinds[index]);
 			output.text(edges.names[index].name);
-			var detail = edges.details[index];
+			var detail = edges.detailAt(index);
 			output.int(detail == null ? -1 : table.typeIndex(detail));
 		}
 		output.int(edges.fatal ? 1 : 0);
@@ -471,7 +485,7 @@ class IrBodyEdges {
 			edges.kinds.push(kind);
 			edges.names.push(IrSymbol.of(input.text()));
 			var detail = input.int();
-			edges.details.push(detail < 0 ? null : table.typeAt(detail));
+			edges.addDetail(edges.kinds.length - 1, detail < 0 ? null : table.typeAt(detail));
 		}
 		edges.fatal = input.int() != 0;
 		for (_ in 0...input.count())
@@ -493,7 +507,7 @@ class IrBodyEdges {
 		for (index in 0...count) {
 			if (left.kinds[index] != right.kinds[index] || left.names[index] != right.names[index])
 				return false;
-			var a = left.details[index], b = right.details[index];
+			var a = left.detailAt(index), b = right.detailAt(index);
 			if (a == null || b == null) {
 				if (a != null || b != null)
 					return false;
@@ -657,12 +671,12 @@ class IrReachabilityWalk {
 
 	/** `visitBody` from a body's summary: the same steps in the same order. */
 	function replay(summary:IrBodyEdges, pending:Array<IrSymbol>):Void {
-		var kinds = summary.kinds, names = summary.names, details = summary.details;
+		var kinds = summary.kinds, names = summary.names;
 		for (index in 0...kinds.length) {
 			var name = names[index];
 			switch kinds[index] {
 				case IrBodyEdges.MENTION:
-					var type = details[index];
+					var type = summary.detailAt(index);
 					if (keepLiveClasses && type != null)
 						mention(type, pending);
 				case IrBodyEdges.CONSTRUCT:
@@ -678,7 +692,7 @@ class IrReachabilityWalk {
 					used.set(arrayGetAny.id, true);
 				case IrBodyEdges.CLASS_DISPATCH | IrBodyEdges.INTERFACE_DISPATCH:
 					if (!keepLiveClasses)
-						switch details[index] {
+						switch summary.detailAt(index) {
 							case Obj(method):
 								dispatch(name.name, kinds[index] == IrBodyEdges.INTERFACE_DISPATCH, method, pending);
 							default:

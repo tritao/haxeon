@@ -4,6 +4,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.analysis.IrReachability.IrBodyEdges;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldCache;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldFacts;
@@ -20,7 +21,31 @@ class WholeProgramNullFoldMain {
 		return fn;
 	}
 
+	static function checkEdges():Void {
+		var b = new IrBuilder();
+		var receiver = b.argument("receiver", Obj("Owner"));
+		b.call("before", [], I32);
+		b.methodCall(receiver, "handle", [], I32);
+		b.returnValue(b.call("after", [], I32));
+		var fn = b.finish("caller", I32, Ordinary);
+		var full = IrBodyEdges.of(fn);
+		var dispatch = IrBodyEdges.forDispatchWalk(fn.encodedBody());
+		if (full.kinds.indexOf(IrBodyEdges.MENTION) < 0 || dispatch.kinds.length != 3
+			|| dispatch.kinds[0] != IrBodyEdges.CALL || dispatch.kinds[1] != IrBodyEdges.CLASS_DISPATCH
+			|| dispatch.kinds[2] != IrBodyEdges.CALL)
+			throw "invalid dispatch edge sequence";
+		if (dispatch.detailAt(0) != null || dispatch.detailAt(2) != null)
+			throw "call unexpectedly has a detail";
+		switch dispatch.detailAt(1) {
+			case Obj("handle"):
+			default: throw "missing dispatch method between ordinary calls";
+		}
+		if (!IrBodyEdges.same(full, IrBodyEdges.of(fn)))
+			throw "unstable full edge summary";
+	}
+
 	static function main():Void {
+		checkEdges();
 		var b = new IrBuilder();
 		b.returnValue(b.globalGet("hook", Dyn));
 		var reader = b.finish("main", Dyn, Ordinary);

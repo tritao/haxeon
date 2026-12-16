@@ -13,27 +13,38 @@ import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrReachability.IrBodyEdges;
 import compiler.query.WrittenQueryKind;
+import haxe.ds.ReadOnlyArray;
 
 /** Body-local facts only. Row numbers are valid for this exact frozen body. */
 @:nullSafety(Strict)
 class IrNullFoldFacts {
 	public final body:IrBody;
 	var walk:Null<IrBodyEdges>;
-	public final methods:Array<SymbolId> = [];
-	public final globals:Array<SymbolId> = [];
-	public final fields:Array<SymbolId> = [];
-	public final reads:Array<Int> = [];
-	public var opaque = false;
+	static final NO_SYMBOLS:Array<SymbolId> = [];
+	static final NO_READS:Array<Int> = [];
 
-	public function new(body:IrBody) {
+	public final methods:ReadOnlyArray<SymbolId>;
+	public final globals:ReadOnlyArray<SymbolId>;
+	public final fields:ReadOnlyArray<SymbolId>;
+	public final reads:ReadOnlyArray<Int>;
+	public final opaque:Bool;
+
+	/** The collector owns the mutable lists. Only completed summaries share empty lists. */
+	public function new(body:IrBody, methods:Array<SymbolId>, globals:Array<SymbolId>, fields:Array<SymbolId>,
+			reads:Array<Int>, opaque:Bool) {
 		this.body = body;
+		this.methods = methods.length == 0 ? NO_SYMBOLS : methods;
+		this.globals = globals.length == 0 ? NO_SYMBOLS : globals;
+		this.fields = fields.length == 0 ? NO_SYMBOLS : fields;
+		this.reads = reads.length == 0 ? NO_READS : reads;
+		this.opaque = opaque;
 	}
 
 	/** One-shot builds walk directly and never need to materialize edges. */
 	public function edges():IrBodyEdges {
 		var result = walk;
 		if (result == null)
-			walk = result = IrBodyEdges.forWalk(body);
+			walk = result = IrBodyEdges.forDispatchWalk(body);
 		return result;
 	}
 }
@@ -226,7 +237,8 @@ class IrWholeProgramNullFold {
 	}
 
 	public static function collect(body:IrBody):IrNullFoldFacts {
-		var facts = new IrNullFoldFacts(body);
+		var methods:Array<SymbolId> = [], globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
+		var reads:Array<Int> = [], opaque = false;
 		var constNulls = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
 			? collectConstNullValues(body) : [];
 		for (b in 0...body.blockCount()) {
@@ -234,28 +246,28 @@ class IrWholeProgramNullFold {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.GlobalGet | IrOpcode.FieldGet:
-						facts.reads.push(row);
+						reads.push(row);
 					case IrOpcode.MethodCall:
-						facts.methods.push(body.symbol(row).symbolId());
+						methods.push(body.symbol(row).symbolId());
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
 						if (val < 0 || val >= constNulls.length || !constNulls[val])
-							facts.globals.push(body.symbol(row).symbolId());
+							globals.push(body.symbol(row).symbolId());
 					case IrOpcode.FieldSet:
 						var val:Int = body.operand(row, 1);
 						if (val < 0 || val >= constNulls.length || !constNulls[val])
-							facts.fields.push(body.symbol(row).symbolId());
+							fields.push(body.symbol(row).symbolId());
 					case IrOpcode.StructureSet:
-						facts.fields.push(body.symbol(row).symbolId());
+						fields.push(body.symbol(row).symbolId());
 					case IrOpcode.Call:
 						if (body.symbol(row).name == "__reflect_copy")
-							facts.opaque = true;
+							opaque = true;
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
-		return facts;
+		return new IrNullFoldFacts(body, methods, globals, fields, reads, opaque);
 	}
 
 	static function collectConstNullValues(body:IrBody):Array<Bool> {
