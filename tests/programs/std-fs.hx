@@ -31,6 +31,20 @@ function paths():Int {
 	if (Path.of("x/archive.tar.gz").extension() != "gz" || Path.of(".hidden").extension() != ""
 		|| !Path.of("/x").isAbsolute() || Path.of("x").isAbsolute())
 		return 5;
+	if (Path.of("./a").toString() != "a" || Path.of("a/.").toString() != "a" || Path.of("a/./b").toString() != "a/b"
+		|| Path.of("a//b").toString() != "a/b" || Path.of("a/").toString() != "a")
+		return 31;
+	var clean = "/café/.hidden/../a.b/終";
+	if (Path.of(clean).toString() != clean || Path.of(".").toString() != ".")
+		return 32;
+	#if !wasm
+	if (Sys.systemName() == "Windows") {
+		if (Path.of("C:\\dir\\file").toString() != "C:/dir/file" || Path.of("C:/").toString() != "C:/"
+			|| Path.of("//server/share/file").toString() != "//server/share/file")
+			return 33;
+	} else if (Path.of("a\\b").toString() != "a\\b" || Path.of("//a/b").toString() != "/a/b")
+		return 34;
+	#end
 	return 0;
 }
 

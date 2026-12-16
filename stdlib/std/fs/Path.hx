@@ -97,6 +97,10 @@ abstract Path(String) {
 
 	static function normalize(text:String):String {
 		var source = onWindows() ? text.replace("\\", "/") : text;
+		// Keep the original string when splitting and rejoining would leave every component unchanged.
+		if (source != "" && !source.endsWith("/") && !source.contains("//") && !source.startsWith("./")
+			&& !source.endsWith("/.") && !source.contains("/./"))
+			return source;
 		// A network share's leading `//` is its root, not a repeated separator.
 		var share = onWindows() && source.startsWith("//") && !source.startsWith("///");
 		var absolute = source.startsWith("/");
