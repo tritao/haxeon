@@ -683,25 +683,29 @@ class WasmGcTypePlan {
 					collectType(method.result);
 				}
 		}
+		var globalFilter = filterNamedTypes ? usedGlobals : null,
+			nativeFilter = filterNamedTypes ? usedNatives : null,
+			cNativeFilter = filterNamedTypes ? usedCNatives : null,
+			functionFilter = filterNamedTypes ? reachableFunctions : null;
 		for (field in program.staticFields)
-			if (!filterNamedTypes || usedGlobals == null || usedGlobals.exists(SymbolTable.intern(field.name)))
+			if (globalFilter == null || globalFilter.exists(SymbolTable.intern(field.name)))
 				collectType(IrTypeTools.valueType(field.type));
 		for (native in program.natives)
-			if (!filterNamedTypes || usedNatives == null || usedNatives.exists(native.name)) {
+			if (nativeFilter == null || nativeFilter.exists(native.name)) {
 				addFunctionSignature(native.arguments, native.result);
 				for (argument in native.arguments)
 					collectType(argument);
 				collectType(native.result);
 			}
 		for (native in program.cNatives)
-			if (!filterNamedTypes || usedCNatives == null || usedCNatives.exists(SymbolTable.intern(native.name))) {
+			if (cNativeFilter == null || cNativeFilter.exists(SymbolTable.intern(native.name))) {
 				addFunctionSignature(native.arguments, native.result);
 				for (argument in native.arguments)
 					collectType(argument);
 				collectType(native.result);
 			}
 		for (fn in program.functions)
-			if (!filterNamedTypes || reachableFunctions == null || reachableFunctions.exists(fn.symbol.symbolId()))
+			if (functionFilter == null || functionFilter.exists(fn.symbol.symbolId()))
 				collectFunction(fn);
 		if (filterNamedTypes)
 			drainLiveDeclarations();
