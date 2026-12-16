@@ -608,11 +608,14 @@ private class IrTypeAwareWalkState {
 			if (made != null)
 				createClass(made);
 			callTarget(symbol);
+			dispatcherSite(symbol);
 		}
 		for (symbol in summary.staticClosures)
 			callTarget(symbol);
-		for (symbol in summary.instanceClosures)
+		for (symbol in summary.instanceClosures) {
 			reach(symbol, false);
+			dispatcherSite(symbol);
+		}
 		for (type in summary.types)
 			createId(type);
 		for (symbol in summary.readGlobals) {
@@ -690,6 +693,17 @@ private class IrTypeAwareWalkState {
 					dynamicOperations.set(operation, true);
 		}
 	}
+
+	/**
+	 * A call or method value of a typed dispatcher (`IrTypedDispatch.callName`), which IR generation names for a generic
+	 * interface's method before `typed-interface-dispatch` generates it: the interface method call it stands for.
+	 */
+	inline function dispatcherSite(symbol:IrSymbol):Void
+		switch symbol.request {
+			case TypedDispatch(contract, method):
+				site(contract, method, true);
+			default:
+		}
 
 	function site(typeName:String, method:String, isInterface:Bool):Void {
 		var typeId = SymbolTable.intern(typeName),

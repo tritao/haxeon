@@ -159,6 +159,7 @@ map-for-in	52
 map-nested-values	42
 map-key-value-for-in	42
 map-key-value-iterator	42
+typed-dispatch-walk	42
 key-value-iterable-collections	42
 implicit-collection-runtime	42
 map-nullable-get	42
