@@ -70,7 +70,7 @@ class LoopNarrowingMain {
 	}
 
 	static function expectValue(label:String, source:String):Void {
-		var value = new IrInterpreter(Frontend.compile(source)).run("main");
+		var value = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		if (value != 42)
 			throw '$label returned $value instead of 42';
 	}

@@ -13,7 +13,7 @@ class FloatHashIrMain {
 			+ 'return haxeon.Hashing.hash(a)==haxeon.Hashing.hash(b) && haxeon.Hashing.hash(z)==haxeon.Hashing.hash(nz) '
 			+ '&& haxeon.Hashing.hash(1.5)==0x3ff80000 && haxeon.Hashing.hash(-1.5)==0xbff80000 ? 42 : 1; }';
 		var interpreted = new IrInterpreter(Frontend.compile(source));
-		if (interpreted.run("main") != 42) throw "Float hash differs in the IR interpreter";
+		if (interpreted.run("Main.main") != 42) throw "Float hash differs in the IR interpreter";
 		var positiveInfinity = haxe.io.FPHelper.i64ToDouble(0, 0x7ff00000);
 		var negativeInfinity = haxe.io.FPHelper.i64ToDouble(0, 0xfff00000);
 		var negativeNaN = haxe.io.FPHelper.i64ToDouble(1, 0xfff80000);

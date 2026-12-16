@@ -112,7 +112,7 @@ class EnumTagPatchMain {
 			throw "A retained object lost scalar enum metadata after patching";
 		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
-		if (fresh.callInt(fresh.requireFunctionId("main")) != 42)
+		if (fresh.callInt(fresh.requireFunctionId("Main.main")) != 42)
 			throw "Reloaded enum tag metadata failed";
 		retained.release();
 		live.dispose();

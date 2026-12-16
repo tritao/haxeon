@@ -43,7 +43,7 @@ class InterpreterInt32Main {
 		c.update("Main.hx",
 			'function sub(value:Int):Int return value-1; function add(value:Int):Int return value+1; function mul(value:Int):Int return value*65536; function concat(a:String,b:String,c:String):String return a+b+c; function main():Int { if(sub(-2147483648)!=2147483647)return 1; if(add(2147483647)!=-2147483648)return 2; if(mul(65536)!=0)return 3; if(concat("one","two","three")!="onetwothree")return 4; return 42; }');
 		var p = c.compile("Main").ir;
-		if (new compiler.ir.inspect.IrInterpreter(p).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(p).run("Main.main") != 42)
 			throw "Interpreter scalar result";
 		var stem = "out/interpreter-int32-" + target + inlining + "-" + Std.random(0x7fffffff),
 			path = stem + (target == "hl" ? ".hl" : ".wasm");

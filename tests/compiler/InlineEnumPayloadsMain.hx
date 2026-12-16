@@ -5,9 +5,9 @@ import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
-import compiler.ir.passes.arrays.IrArrayFactory;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.arrays.IrArrayFactory;
 
 /**
  * Boxed enums (such as recursive AST enums) flatten value-struct payloads inline into their constructor fields
@@ -280,7 +280,7 @@ class InlineEnumPayloadsMain {
 			// eval(Pair(Span("d.hx", 1, 4), ...)) = 1 + 4 + 112 + 16 = 133
 			// checkEscaping() = 9 + 2 = 11
 			// total = 144
-			var got = new IrInterpreter(program).run("main");
+			var got = new IrInterpreter(program).run("Main.main");
 			if (got != 144)
 				throw 'Expected 144 from IrInterpreter (inlining=$inlining), got $got';
 
@@ -324,7 +324,7 @@ class InlineEnumPayloadsMain {
 			session.update("Main.hx", StringTools.replace(source, "makeLeaf(100, s1)", "makeLeaf(200, s1)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
-			if (new IrInterpreter(warmed).run("main") != 244)
+			if (new IrInterpreter(warmed).run("Main.main") != 244)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
 	}

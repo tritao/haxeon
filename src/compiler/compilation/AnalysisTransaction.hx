@@ -383,7 +383,6 @@ class AnalysisTransaction {
 			if (newAst.fields != null)
 				for (field in newAst.fields)
 					locals.set(field.name, true);
-			var canonicalEntry = dirtyState.canonicalEntry.length > 0 ? dirtyState.canonicalEntry : entryModule;
 			var bodyBuilder = new AstBodyBuilder();
 			var canonicalTargets:Array<{target:FastBodyTarget, canonical:AstFunction}> = [];
 			for (target in targets) {
@@ -399,8 +398,8 @@ class AnalysisTransaction {
 						classAliases.set(parameter, parameter);
 					targetAliases = classAliases;
 				}
-				var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, dirtyState.name, canonicalEntry,
-					locals, target.owner == null ? null : target.canonicalName, targetAliases, bodyBuilder);
+				var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, dirtyState.name, locals,
+					target.owner == null ? null : target.canonicalName, targetAliases, bodyBuilder);
 				if (target.owner != null)
 					canonical = AstFunctions.withName(canonical, target.fn.name);
 				canonicalTargets.push({target: target, canonical: canonical});
@@ -810,7 +809,7 @@ class AnalysisTransaction {
 				d -> d.body(newFn.body, PositionsCount.Ignored));
 			var shifted = !bodyChanged && (oldFn.span.start != newFn.span.start || oldFn.span.end != newFn.span.end);
 			if (bodyChanged) {
-				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, moduleName, newFn.name);
+				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, newFn.name);
 				if (!eligibleFunction(newFn, 0, false, canonicalName, true))
 					return null;
 				targets.push({
@@ -822,7 +821,7 @@ class AnalysisTransaction {
 					bodyChanged: true
 				});
 			} else if (shifted && shiftedCount < MAX_FAST_SHIFTED_FUNCTIONS) {
-				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, moduleName, newFn.name);
+				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, newFn.name);
 				if (eligibleFunction(newFn, 0, false, canonicalName, false)) {
 					shiftedCount++;
 					targets.push({

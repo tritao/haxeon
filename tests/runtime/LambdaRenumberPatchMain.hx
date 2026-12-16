@@ -166,7 +166,7 @@ class LambdaRenumberPatchMain {
 			compiler: compiler,
 			build: (build: Dynamic),
 			live: live,
-			mainId: live.requireFunctionId("main")
+			mainId: live.requireFunctionId("Main.main")
 		};
 		var value = session.live.callInt(session.mainId);
 		if (value != expected)
@@ -193,7 +193,7 @@ class LambdaRenumberPatchMain {
 			throw '$label: stored handlers return $now instead of $stored';
 		var clean = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
-		var value = clean.callInt(clean.requireFunctionId("main"));
+		var value = clean.callInt(clean.requireFunctionId("Main.main"));
 		clean.dispose();
 		if (value != fresh)
 			throw '$label: the full module returned $value instead of $fresh';

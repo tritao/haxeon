@@ -454,7 +454,6 @@ class CompilationUnitBuilder {
 		writeStringList(sink, outline.resolvableClasses);
 		writeStringList(sink, outline.resolvableEnums);
 		writeLengthText(sink, outline.entryPoint);
-		sink.writeByte(outline.inferredMain ? 1 : 0);
 		writeLengthText(sink, outline.offeredKey);
 		var nameDigest = new Digest();
 		outline.nameParts.feed(nameDigest);

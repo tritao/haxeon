@@ -22,7 +22,7 @@ typedef TypingRequest = {
 	/** The signatures of the native functions the program may call, by name. */
 	final ?externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
 
-	/** The function the program starts at, when not `main`. */
+	/** The function the program starts at; without one, `main` of a program typed as parsed, else `Main.main`. */
 	final ?entryPoint:String;
 
 	/** Where the entry point is declared, for the error a missing one reports. */

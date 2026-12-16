@@ -362,9 +362,7 @@ class WasmScalarAbi {
 		var candidates = new SymbolMap<Bool>(),
 			excluded = new SymbolMap<Bool>(),
 			castArities:Map<Int, Bool> = [],
-			entry = WasmModuleSupport.hasFunction(program,
-				"main") ? "main" : WasmModuleSupport.hasFunction(program, "Main.main")
-				? "Main.main" : program.entryPoint;
+			entry = WasmModuleSupport.mainOf(program);
 		if (WasmModuleSupport.hasFunction(program, "__init"))
 			roots.push("__init");
 		var reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, roots);
@@ -431,7 +429,8 @@ class WasmScalarAbi {
 							}
 						case IrOpcode.ToDyn:
 							if (!planningBoundaries && closureArity(body.valueType(body.operand(row, 0))) >= 0)
-								excluded.set(SymbolTable.intern(closureKey(body.valueType(body.operand(row, 0)))), true);
+								excluded.set(SymbolTable.intern(closureKey(body.valueType(body.operand(row, 0)))),
+									true);
 						default:
 					}
 			}
@@ -838,7 +837,8 @@ class WasmScalarAbi {
 						uniqueRoot(body, row, input, roots);
 					case IrOpcode.MethodCall if (owner == input):
 						var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-						target != null && methodClones.exists(SymbolTable.intern(target)) && uniqueRoot(body, row, input, roots);
+						target != null && methodClones.exists(SymbolTable.intern(target))
+							&& uniqueRoot(body, row, input, roots);
 					default: false;
 				};
 				if (!allowed)
@@ -1021,7 +1021,8 @@ class WasmScalarAbi {
 						if (values.isValue(virtual.signature.result))
 							handles.set(out.id, resultTypes(virtual.signature));
 					case IrOpcode.CallClosure
-						if (scalarClosures.exists(SymbolTable.intern(IrTypeIdentity.text(body.valueType(body.operand(row, 0)))))):
+						if (scalarClosures.exists(SymbolTable.intern(IrTypeIdentity.text(body.valueType(body.operand(row,
+						0)))))):
 						var out = body.value(body.output(row)),
 							closure = body.value(body.operand(row, 0)),
 							arguments = body.operandValues(row, 1);

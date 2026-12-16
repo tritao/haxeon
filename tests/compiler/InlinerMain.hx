@@ -52,7 +52,7 @@ class InlinerMain {
 			"a fresh receiver stays scalar through a read-only method that calls out");
 		expect(allocations(programFunction(receiverProgram, "$scalar-arguments:Value.inspect")) == 0,
 			"a read-only receiver stays scalar through its own nested method");
-		expect(new compiler.ir.inspect.IrInterpreter(receiverProgram).run("main") == 42,
+		expect(new compiler.ir.inspect.IrInterpreter(receiverProgram).run(named("main")) == 42,
 			"a scalar fresh receiver preserves its result");
 		var nestedConstructors =
 			Frontend.compile("struct Child { public final text:String; public function new(text:String) this.text = text; } "
@@ -82,7 +82,7 @@ class InlinerMain {
 		IrVerifier.verify(equality);
 		expect(allocations(programFunction(equality, named("same"))) == 0,
 			"generated equality accepts scalar getter results without allocating with inlining disabled");
-		expect(new compiler.ir.inspect.IrInterpreter(equality).run("main") == 42,
+		expect(new compiler.ir.inspect.IrInterpreter(equality).run(named("main")) == 42,
 			"scalar generated equality preserves its result");
 		var capturedValue =
 			Frontend.compile("struct Child { public final text:String; public function new(text:String) this.text = text; } "
@@ -148,7 +148,7 @@ class InlinerMain {
 		expect(changed > 0, "the inliner should rewrite at least one function");
 		expect(after.get(named("twice")) == before.get(named("twice")),
 			"a function with no inlinable calls keeps its identity");
-		var mainCalls = callsIn(after.get("main"));
+		var mainCalls = callsIn(after.get(named("main")));
 		expect(mainCalls.indexOf(named("twice")) < 0, "twice should be inlined into main");
 		expect(mainCalls.indexOf(named("pickFirst")) < 0,
 			"an inline function with several returns should be inlined into main");
@@ -156,8 +156,9 @@ class InlinerMain {
 		expect(mainCalls.indexOf(named("fib")) >= 0, "a recursive function must stay a call");
 		expect(mainCalls.indexOf(named("withTry")) >= 0, "a callee with exception handling must stay a call");
 		expect(callsIn(after.get(named("fib"))).indexOf(named("fib")) >= 0, "recursion must not be unrolled away");
-		expect(before.get("main") != after.get("main"), "the original main must be left untouched for the IR cache");
-		expect(callsIn(before.get("main")).indexOf(named("twice")) >= 0,
+		expect(before.get(named("main")) != after.get(named("main")),
+			"the original main must be left untouched for the IR cache");
+		expect(callsIn(before.get(named("main"))).indexOf(named("twice")) >= 0,
 			"the cached IR of main must still contain the call");
 		// Scalar replacement removes an allocation that never leaves its block, and only then.
 		var scalarProgram =
@@ -197,7 +198,7 @@ class InlinerMain {
 			+ "function identity(box:Box):Box return box; function main():Int { var original = new Box(1); var copy = original; copy.value = 2; "
 			+ "var returned = identity(copy); returned.value = 3; return original.value; }");
 		IrInliner.run(returnedValue, compiler.ir.pipeline.TargetProfile.wasm);
-		if (new compiler.ir.inspect.IrInterpreter(returnedValue).run("main") != 1)
+		if (new compiler.ir.inspect.IrInterpreter(returnedValue).run(named("main")) != 1)
 			throw "a value copy returned by a read-only callee must remain independent of its source";
 		for (name in ["perIteration", "perIterationNested"])
 			expect(allocations(programFunction(flowProgram, named(name))) == 0,
@@ -407,13 +408,14 @@ class InlinerMain {
 			"a function that never looked at the base is not redone");
 		expect(overridden.indexOf(named("viaLeaf")) < 0, "a function that never looked at the base is not reported");
 		// Unchanged input: every function keeps its inlined identity and nothing is reported as changed.
-		var inlinedMain = after.get("main"),
-			cleanedMain = cache.cleaned("main");
+		var inlinedMain = after.get(named("main")),
+			cleanedMain = cache.cleaned(named("main"));
 		program.functions = originals.copy();
 		expect(cache.run(program).length == 0,
 			"an unchanged program must report no changed functions");
-		expect(programFunction(program, "main") == inlinedMain, "an unchanged caller keeps its inlined identity");
-		expect(cleanedMain != null && cache.cleaned("main") == cleanedMain, "unchanged cleanup is reused");
+		expect(programFunction(program, named("main")) == inlinedMain,
+			"an unchanged caller keeps its inlined identity");
+		expect(cleanedMain != null && cache.cleaned(named("main")) == cleanedMain, "unchanged cleanup is reused");
 		// Editing a callee changes exactly the functions that inlined it.
 		var edited = Frontend.compile(StringTools.replace(source, "function twice(x:Int):Int return x + x;",
 			"function twice(x:Int):Int return x * 2;"));
@@ -423,26 +425,26 @@ class InlinerMain {
 		program.functions = hybrid;
 		var names = cache.run(program);
 		expect(names.indexOf(named("twice")) >= 0, "the edited callee is reported as changed");
-		expect(names.indexOf("main") >= 0, "a caller that inlined the edited callee is reported as changed");
+		expect(names.indexOf(named("main")) >= 0, "a caller that inlined the edited callee is reported as changed");
 		expect(names.indexOf(named("fib")) < 0 && names.indexOf(named("loops")) < 0,
 			"functions that did not inline the callee are not reported");
 		// The published encodings are reused: the edited callee reaches the inlined caller, and a repeat reports nothing.
-		var editedMain = programFunction(program, "main");
+		var editedMain = programFunction(program, named("main"));
 		expect(editedMain != inlinedMain
 			&& !(IrBodyCodec.encode(editedMain).compare(IrBodyCodec.encode(inlinedMain)) == 0),
 			"the inlined caller carries the edited callee");
 		program.functions = hybrid;
 		expect(cache.run(program).length == 0,
 			"a repeated compile of the edit reports no changed functions");
-		expect(programFunction(program, "main") == editedMain,
+		expect(programFunction(program, named("main")) == editedMain,
 			"the caller keeps the identity of the edited inlined form");
 		// A build that is not taken leaves what the taken one published: its run is undone with its transaction.
 		program.functions = originals.copy();
-		expect(cache.runDiscarded(program).indexOf("main") >= 0,
+		expect(cache.runDiscarded(program).indexOf(named("main")) >= 0,
 			"a discarded build of the old callee changes the caller");
 		program.functions = hybrid;
 		expect(cache.run(program).length == 0, "what a taken build published is unaffected by a discarded build");
-		expect(programFunction(program, "main") == editedMain,
+		expect(programFunction(program, named("main")) == editedMain,
 			"the caller keeps the identity the taken build published");
 		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
 	}

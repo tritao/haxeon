@@ -23,7 +23,7 @@ class AddedFunctionPatchMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 2)
 			throw "The program did not run correctly before the edits";
 		var edits = [
@@ -54,7 +54,7 @@ class AddedFunctionPatchMain {
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
 			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
 				changed.artifact.hashLink().runtimeIdentity).unwrap(),
-				reloaded = fresh.callInt(fresh.requireFunctionId("main"));
+				reloaded = fresh.callInt(fresh.requireFunctionId("Main.main"));
 			fresh.dispose();
 			if (reloaded != edit.expected)
 				throw 'After ${edit.label} the full module returned $reloaded instead of ${edit.expected}';

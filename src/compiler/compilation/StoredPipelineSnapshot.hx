@@ -2,9 +2,9 @@ package compiler.compilation;
 
 import compiler.compilation.PipelineSnapshot.PipelineInputs;
 import compiler.core.InternalError;
+import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.IrFunction;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryObjectTable;
@@ -165,6 +165,10 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		writeFlagMap(ir.uninitializedGlobals, output);
 		writeOptionalSymbolSet(ir.reachedNatives, output);
 		writeOptionalFlagMap(ir.createdClasses, output);
+		var mainFunction = ir.mainFunction;
+		output.flag(mainFunction != null);
+		if (mainFunction != null)
+			output.text(mainFunction);
 		written = current;
 	}
 
@@ -218,6 +222,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 				ir.uninitializedGlobals = readFlagMap(input);
 				ir.reachedNatives = readOptionalSymbolSet(input);
 				ir.createdClasses = readOptionalFlagMap(input);
+				ir.mainFunction = input.flag() ? input.text() : null;
 				var inputs:PipelineInputs = {
 					functions: functions,
 					initializers: initializers,

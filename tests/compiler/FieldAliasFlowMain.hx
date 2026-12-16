@@ -14,7 +14,7 @@ class FieldAliasFlowMain {
 			compiler.update("Main.hx",
 				expected == 51 ? StringTools.replace(source, "alias.item=41", "alias.item=42") : source);
 			var compiled = compiler.compile("Main"),
-				interpreted = new IrInterpreter(compiled.ir).run("main"),
+				interpreted = new IrInterpreter(compiled.ir).run("Main.main"),
 				native = GeneratedProgramRunner.exitCode(compiled);
 			if (interpreted != expected || native != expected)
 				throw 'field alias flow expected $expected, interpreter=$interpreted, HashLink=$native';
@@ -65,7 +65,7 @@ class FieldAliasFlowMain {
 			'class Options { public var style:Null<Style>; public function new() style = null; } '
 			+ 'function main():Int { var options = new Options(); options.style = new Style(); '
 			+ 'options.style.width = 40; options.style.height = 2; return options.style.width + options.style.height; }');
-		var compiled = compiler.compile("Main"), value = new IrInterpreter(compiled.ir).run("main");
+		var compiled = compiler.compile("Main"), value = new IrInterpreter(compiled.ir).run("Main.main");
 		if (value != 42)
 			throw 'inline setters that store their own fields returned $value instead of 42';
 		compiler.update("Style.hx", StringTools.replace(style, "{ assigned |= 1;", "{ Log.add(v); assigned |= 1;"));

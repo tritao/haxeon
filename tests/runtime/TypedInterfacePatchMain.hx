@@ -21,7 +21,7 @@ class TypedInterfacePatchMain {
 		var first = compiler.compile("Main"),
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
-			main = live.requireFunctionId("main");
+			main = live.requireFunctionId("Main.main");
 		if (live.callInt(main) != 2) throw "Initial typed class entry failed";
 		compiler.update("Main.hx", source(true, 9));
 		var appended = compiler.compile("Main");

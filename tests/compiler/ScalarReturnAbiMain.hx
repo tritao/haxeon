@@ -6,10 +6,10 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 /**
  * Verifies HashLink's lower-overhead small-struct and nullable scalar return ABI:
@@ -193,7 +193,7 @@ class ScalarReturnAbiMain {
 			// useInlinedBranches(true) = 2 + 2 + 7 + 16 = 27
 			// useInlinedBranches(false) = 3 + 5 + 12 + 1 = 21
 			// total = 131
-			var got = new IrInterpreter(program).run("main");
+			var got = new IrInterpreter(program).run("Main.main");
 			if (got != 131)
 				throw 'Expected 131 from IrInterpreter (inlining=$inlining), got $got';
 
@@ -203,7 +203,7 @@ class ScalarReturnAbiMain {
 			session.update("Main.hx", StringTools.replace(source, "makeSingle(10)", "makeSingle(20)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
-			if (new IrInterpreter(warmed).run("main") != 141)
+			if (new IrInterpreter(warmed).run("Main.main") != 141)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
 		Sys.println("PASS: lower-overhead small-struct/nullable return ABI and multi-block result-area promotion");

@@ -5,8 +5,8 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrReferenceIdentity;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 
 class ReferenceIdentityMain {
 	/** A compiler of `source` as module `Main`, beside stand-ins for the prelude's value capabilities. */
@@ -43,7 +43,7 @@ class ReferenceIdentityMain {
 			+ 'class ReactiveSource { public final hash:Int; public function new() hash = IdentityHash.of(this); }');
 		hashCompiler.update("Main.hx", 'import std.reactive.ReactiveSource; '
 			+ 'function main():Int { var source = new ReactiveSource(); return source.hash == source.hash ? 42 : 1; }');
-		if (new IrInterpreter(hashCompiler.compile("Main").ir).run("main") != 42)
+		if (new IrInterpreter(hashCompiler.compile("Main").ir).run("Main.main") != 42)
 			throw "interpreter object hash is unstable";
 		for (inlineEnabled in [false, true]) {
 			var compiler = make('interface View { function value():Int; } '
@@ -60,7 +60,8 @@ class ReferenceIdentityMain {
 			compiler.configure("reference-identity", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			var p = compiler.compile("Main").ir;
-			if (new IrInterpreter(p).run("main") != 42) throw 'class/interface identity failed (inline=$inlineEnabled)';
+			if (new IrInterpreter(p).run("Main.main") != 42)
+				throw 'class/interface identity failed (inline=$inlineEnabled)';
 		}
 		for (capability in ["Equatable", "Hashable"]) {
 			rejects('class Bad implements ' + capability + ' {} function main():Int return 42;',

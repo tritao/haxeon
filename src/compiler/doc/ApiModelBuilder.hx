@@ -112,7 +112,7 @@ class ApiModelBuilder {
 		for (decl in program.abstracts)
 			if (decl.visibility != AstVisibility.Private)
 				types.push(abstractDeclaration(decl));
-		// A module's functions are named after it (`pack.Mod.f`), except the entry module's `main`; none can be private.
+		// A module's functions are named after it (`pack.Mod.f`); none can be private.
 		for (fn in program.functions) {
 			var module = moduleName(fn.span),
 				prefix = module + ".",
@@ -153,13 +153,7 @@ class ApiModelBuilder {
 
 	/** The module-level function or variable `name` of the module `module`, as its module record holds it. */
 	public function moduleMember(module:String, name:String):Null<ApiMember> {
-		// The entry module's main is named main alone (`ModuleCanonicalizer.canonicalFunction`).
 		var fn = semantic.signatures.get(module + "." + name);
-		if (fn == null && name == "main") {
-			var main = semantic.signatures.get("main");
-			if (main != null && moduleName(main.span) == module)
-				fn = main;
-		}
 		if (fn != null)
 			return moduleFunction(fn, name);
 		var storage = semantic.declarations.classes.exists(ModuleFields.storageName(module))
@@ -217,8 +211,9 @@ class ApiModelBuilder {
 			decl.visibility.isInternal()),
 			scope = parametersIn(decl.name, decl.typeParameters),
 			result = ApiTypeEncoder.encode(TInstance(compiler.types.Type.NominalKind.Enum, DeclarationId.of(decl.name),
-				[for (parameter in decl.typeParameters) scope.get(parameter) ?? TTypeParameter(DeclarationId.of(decl.name),
-					parameter)])),
+				[for (parameter in decl.typeParameters) scope.get(parameter)
+				?? TTypeParameter(DeclarationId.of(decl.name),
+				parameter)])),
 			members:Array<ApiMember> = [for (entry in decl.cases) {source: source(entry.span, entry.metadata),
 				kind: "enumConstructor",
 				name: entry.name,
@@ -242,9 +237,9 @@ class ApiModelBuilder {
 							given = value.value;
 					var valueExpr = given ?? constant.defaultValue;
 					{
-						name: constant.name,
-						value: valueExpr != null ? expressionText(valueExpr) : "",
-						isDefault: given == null
+						name:constant.name,
+							value:valueExpr != null ? expressionText(valueExpr) : "",
+							isDefault:given == null
 					};
 				}]}];
 		// Its static variables are kept in a storage class (`TypeStatics`); its members are private unless written public.

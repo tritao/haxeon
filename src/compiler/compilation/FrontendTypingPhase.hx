@@ -238,6 +238,7 @@ class FrontendTypingPhase {
 				runtimeDependencies: [],
 				keyPathUses: [],
 				openedStructures: [],
+				enumSpecializations: [],
 				typedUnits: [],
 				anonymousUnits: [],
 				lintUnits: [],
@@ -442,6 +443,7 @@ class FrontendTypingPhase {
 			build.runtimeDependencies = runtimeDependencies;
 			build.keyPathUses = typedResult.keyPathUses;
 			build.openedStructures = typedResult.openedStructures;
+			build.enumSpecializations = typedResult.enumSpecializations;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
 			build.lintUnits = typedResult.lintUnits;
@@ -1596,12 +1598,14 @@ class FrontendTypingPhase {
 	/**
 	 * What unchanged cached functions, and the generated functions they call, still take from the previous typed program:
 	 * generic owners and the other generated classes (no source declares them) they refer to, and the static fields they read.
+	 * A function of a module the program no longer has counts as one typed again (`withFunctionsLeaving`).
 	 */
-	static function retainedFromPrevious(context:CompilationContext, modules:Array<String>, selected:Map<String, Bool>,
+	static function retainedFromPrevious(context:CompilationContext, modules:Array<String>, given:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool):Null<RetainedFromPrevious> {
 		var previous = context.state.typedDeclarations;
 		if (previous == null)
 			return null;
+		var selected = withFunctionsLeaving(context.state, context.session, modules, given);
 		var facts = context.state.declarationFacts;
 		var session = context.session, demand = new RetentionDemand(facts);
 		var cached = lowerToIr && session != null
@@ -1746,6 +1750,36 @@ class FrontendTypingPhase {
 			helpers: helpers,
 			specializations: specializations
 		};
+	}
+
+	/**
+	 * `selected` with the functions of the modules the last build had (`ProgramUnitsMark`) and this one does not, but for their
+	 * shared helpers and specializations, which stay while something that stays uses them. None is typed, so what they name and
+	 * the shared helpers they used are no part of the program unless something else asks for them: retention leaves them to
+	 * typing as it does the functions it types again.
+	 */
+	static function withFunctionsLeaving(session:SessionState, scope:Null<SessionScope>, modules:Array<String>,
+			selected:Map<String, Bool>):Map<String, Bool> {
+		var last = scope == null ? null : scope.programUnits;
+		if (last == null)
+			return selected;
+		var result:Null<Map<String, Bool>> = null, inBuild = [for (module in modules) module => true];
+		for (list in [last.built, last.joined])
+			for (module in list) {
+				var state = inBuild.exists(module) ? null : session.modules.get(module);
+				inBuild.set(module, true);
+				if (state != null)
+					for (name => unit in state.units.all) {
+						var fn = unit.typed;
+						if (fn == null || selected.exists(name) || ModuleFunctionEdges.shared(fn)
+							|| fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
+							continue;
+						var made = result ?? selected.copy();
+						made.set(name, true);
+						result = made;
+					}
+			}
+		return result ?? selected;
 	}
 
 	/** Generated specializations contribute outgoing requests only after a root reaches them. */
@@ -2137,7 +2171,8 @@ class FrontendTypingPhase {
 
 		// A shared helper is held by its subject's module, not by the code that uses it: one that code typed again used counts only
 		// where something that stays still uses it, so its module's entries are filtered one by one as the typed modules' are.
-		var usedAgain = ModuleFunctionEdges.usedByTypedAgain(session.modules, selectedModules(selected, owners).keys(),
+		var usedAgain = ModuleFunctionEdges.usedByTypedAgain(session.modules,
+			selectedModules(selected, owners, session.declarationFacts).keys(),
 			(holder, name) -> typedAgainIn(holder, selected, name), facts, scope.unitIrFacts);
 		for (holder in usedAgain)
 			excludedModules.set(holder, true);
@@ -2238,7 +2273,7 @@ class FrontendTypingPhase {
 			?excludedModules:Map<String, Bool>, anySelected:Bool = false,
 			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false,
 			?usedAgain:Map<String, String>):Map<String, Bool> {
-		var result:Map<String, Bool> = [], holders = selectedModules(selected, owners);
+		var result:Map<String, Bool> = [], holders = selectedModules(selected, owners, session.declarationFacts);
 		for (module in holders.keys()) {
 			var state = session.modules.get(module);
 			if (state == null)
@@ -2308,11 +2343,17 @@ class FrontendTypingPhase {
 		return result;
 	}
 
-	/** The modules holding the functions of `selected`. */
-	static function selectedModules(selected:Map<String, Bool>, owners:Map<String, String>):Map<String, Bool> {
+	/** The modules holding the functions of `selected`, also those of a module the program no longer has (by their records). */
+	static function selectedModules(selected:Map<String, Bool>, owners:Map<String, String>,
+			facts:compiler.semantic.DeclarationFacts):Map<String, Bool> {
 		var modules:Map<String, Bool> = [];
 		for (name in selected.keys()) {
 			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
+			if (module == null) {
+				var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
+				if (record != null)
+					module = record.module;
+			}
 			if (module != null)
 				modules.set(module, true);
 		}

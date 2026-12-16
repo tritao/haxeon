@@ -19,19 +19,20 @@ typedef ReplProgram = {
 class Repl {
 	final compiler:Compiler;
 
-	static inline final ENTRY = "main";
-
 	public function new(compiler:Compiler)
 		this.compiler = compiler;
 
 	public function compileInt(expression:String):ReplProgram {
-		var result = BackendArtifacts.hashLink(compiler.compileExpressionInt(expression).artifact);
-		if (!result.functionIndices.exists(ENTRY))
+		var compiled = compiler.compileExpressionInt(expression),
+			result = BackendArtifacts.hashLink(compiled.artifact),
+			main = compiled.ir.mainFunction;
+		if (main == null || !result.functionIndices.exists(main))
 			throw new InternalError("REPL compilation did not produce its entry function");
+		var entry:String = main;
 		return {
 			bytes: BackendArtifacts.hashLinkBytes(result).flatten(),
 			identity: result.runtimeIdentity,
-			entry: ENTRY
+			entry: entry
 		};
 	}
 }

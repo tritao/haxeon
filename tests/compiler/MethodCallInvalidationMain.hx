@@ -39,7 +39,7 @@ class MethodCallInvalidationMain {
 		for (extra in ["public var unused:Int;", "public function unused():Int return 0;"]) {
 			box(extra, "Int = 21", "Int return 21");
 			var edit = compiler.compile("Main", null, false);
-			for (name in ["main", "Reads.read", "Calls.call"])
+			for (name in ["Main.main", "Reads.read", "Calls.call"])
 				if (edit.retyped.contains(name))
 					throw 'unrelated member edit retyped $name: ${edit.retyped}';
 		}
@@ -65,10 +65,10 @@ class MethodCallInvalidationMain {
 		compiler.compile("Main", null, false);
 		holder("other:Int");
 		var rename = compiler.compile("Main", null, false);
-		if (rename.retyped.contains("main"))
+		if (rename.retyped.contains("Main.main"))
 			throw 'unrelated generic field rename retyped main: ${rename.retyped}';
 		holder("other:T");
-		if (!compiler.compile("Main", null, false).retyped.contains("main"))
+		if (!compiler.compile("Main", null, false).retyped.contains("Main.main"))
 			throw "generic parameter usage changed without rechecking main";
 	}
 

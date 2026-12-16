@@ -28,7 +28,7 @@ class GenericCallContractMain {
 			c.update("Lib.hx", "class Lib { public static function total<T>(values:Iterable<T>, weight:T->Int):Int {"
 				+ '$local var sum = 0; for (v in $source) sum += weight(v); return sum; } }');
 			var built = c.compile("Main");
-			if (!built.retyped.contains("main") || GeneratedProgramRunner.exitCode(built) != 3)
+			if (!built.retyped.contains("Main.main") || GeneratedProgramRunner.exitCode(built) != 3)
 				throw 'iteration representation changed without refreshing main: ${built.retyped}';
 		}
 		update(false);
@@ -46,7 +46,7 @@ class GenericCallContractMain {
 			c.update("Lib.hx", 'class Lib { public static function first<T>(a:T,b:T):T return $result;'
 				+ ' public static function second<T>(a:T,b:T$extra):T return $result; }');
 			var built = c.compile("Main");
-			if (built.retyped.contains("main") != retype || GeneratedProgramRunner.exitCode(built) != expected)
+			if (built.retyped.contains("Main.main") != retype || GeneratedProgramRunner.exitCode(built) != expected)
 				throw 'incorrect invalidation for two generic calls: ${built.retyped}';
 		}
 		update("a", "", 11, true);

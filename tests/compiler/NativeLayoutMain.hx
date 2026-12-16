@@ -137,7 +137,7 @@ class NativeLayoutMain {
 			compiledPair = requireClass(Needed.present(targetCompiler.lastTypedProgram,
 				"targetCompiler.lastTypedProgram").classes, "Pair");
 		expect(requireLayout(compiledPair.nativeLayouts, "portable-abi32").size == 24
-			&& hasIntConstant(compiled.ir, "main", 24),
+			&& hasIntConstant(compiled.ir, "NativeLayoutMain.main", 24),
 			"CLI target selection must reach typing and lower layout intrinsics as constants");
 		var hxiTargetCompiler = new Compiler("stdlib");
 		hxiTargetCompiler.addFfiInterface("native-layout-target.hxi",

@@ -433,6 +433,13 @@ class IrProgram {
 	 */
 	public var createdClasses:Null<Map<String, Bool>> = null;
 
+	/**
+	 * The program's own entry function, the one `__entry` calls after the runtime error handler and `__init`
+	 * (`IrRuntimeSurface.synthesizeEntry`): what a host that runs the initializers itself starts. Null in a program made without
+	 * `__entry`.
+	 */
+	public var mainFunction:Null<String> = null;
+
 	/** The generated helpers of this program, by what each serves (`IrProviders`); an index over `functions`, built when asked. */
 	public function providers():Map<String, String>
 		return IrProviders.rows(functions);
@@ -458,6 +465,7 @@ class IrProgram {
 		reachedNatives = from.reachedNatives;
 		createdClasses = from.createdClasses;
 		classIds = from.classIds;
+		mainFunction = from.mainFunction;
 		var known = from.index;
 		if (known != null)
 			IrProgramIndex.of(this).adopt(known);

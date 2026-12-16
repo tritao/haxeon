@@ -2,8 +2,8 @@ package compiler.service;
 
 import compiler.Compiler.CompileResult;
 import compiler.core.Source.SourceSpan;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrProgram;
+import compiler.ir.analysis.IrReachability;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.syntax.Ast.AstFunction;
 
@@ -33,11 +33,11 @@ typedef UnreachableFunction = {
 @:nullSafety(Strict)
 class UnreachableFunctions {
 	/**
-	 * The functions of `modules` (module names) that `result`, a compile of entry module `entryModule`, never reaches. A function
+	 * The functions of `modules` (module names) that the compile `result` never reaches. A function
 	 * a host calls by name (the live host's `start`, `tick`, ...) is reached when the compile exports it
 	 * (`Compiler.setExportedFunctions`), as a live build does.
 	 */
-	public static function find(compiler:Compiler, result:CompileResult, entryModule:String,
+	public static function find(compiler:Compiler, result:CompileResult,
 			modules:Array<String>):Array<UnreachableFunction> {
 		var reached = reachedSources(result.ir), found:Array<UnreachableFunction> = [];
 		for (moduleName in modules) {
@@ -48,7 +48,7 @@ class UnreachableFunctions {
 			function check(owner:Null<String>, fn:AstFunction):Void {
 				if (fn.isExtern == true)
 					return;
-				var name = ModuleCanonicalizer.canonicalName(moduleName, entryModule,
+				var name = ModuleCanonicalizer.canonicalName(moduleName,
 					owner == null ? fn.name : owner + "." + fn.name);
 				if (!reached.exists(name))
 					found.push({name: name, module: moduleName, span: fn.nameSpan ?? fn.span});

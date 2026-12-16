@@ -11,7 +11,7 @@ class IrProgramAssemblerMain {
 		expect(hasNative(simple, "__exit"), "every executable program should include the exit native");
 		// A build assembles every native it was configured with; what the program does not reach, it leaves out.
 		expect(!compiler.ir.analysis.IrReachability.walkWithGeneratedRuntimeRoots(simple,
-			"main").uses("__array_alloc_i32"),
+			"Main.main").uses("__array_alloc_i32"),
 			"an unused runtime family should not be reached");
 		var dynamicEquality =
 			Frontend.compile("function same(a:Dynamic, b:Dynamic):Bool return a == b; function main():Int return 0;");
@@ -127,7 +127,7 @@ class IrProgramAssemblerMain {
 			Frontend.compile('struct InterpretedWidth { public var text:String; public var value:UInt8; '
 			+ 'public function new() { text = "x"; value = 0; } } '
 			+ 'function main():Int { var item = new InterpretedWidth(); item.value = cast 257; return cast item.value; }');
-		expect(new compiler.ir.inspect.IrInterpreter(interpretedNarrow).run("main") == 1,
+		expect(new compiler.ir.inspect.IrInterpreter(interpretedNarrow).run("Main.main") == 1,
 			"IR interpretation must apply the same narrow field stores as the backends");
 		var nullableWidth =
 			Frontend.compile('struct NullableWidth { public var text:String; public var value:Null<UInt8>; '
@@ -138,7 +138,7 @@ class IrProgramAssemblerMain {
 		var nullableRoundTrip = CanonicalIrCodec.decode(CanonicalIrCodec.encode(nullableWidth));
 		var restoredNullable = findObjectField(findObject(nullableRoundTrip.objects, "NullableWidth"), "value");
 		expect(restoredNullable.type.match(Nullable(U8)), "canonical IR must preserve a nullable payload's width");
-		expect(new compiler.ir.inspect.IrInterpreter(nullableWidth).run("main") == 1,
+		expect(new compiler.ir.inspect.IrInterpreter(nullableWidth).run("Main.main") == 1,
 			"IR interpretation must normalize nullable narrow payloads");
 
 		var source = new SourceFile("Box.hx", "class Box { public var value:Int; } function main():Int return 0;"),

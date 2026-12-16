@@ -17,7 +17,7 @@ class DiffFingerprintDependencyMain {
 				+ 'return hash==17*31+42 && haxeon.Diff.fingerprint(b)!=hash ? 42 : 1; }');
 			compiler.configure("fingerprint-dependency", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
-			if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 42)
+			if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 42)
 				throw "fingerprint required a source Hashing dependency";
 		}
 		Sys.println("PASS: fingerprint-only callers need no Hashing module with inlining enabled or disabled");

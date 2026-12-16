@@ -31,7 +31,7 @@ class StableLambdaPatchMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 209)
 			throw "The program did not run correctly before the edits";
 		var edits = [

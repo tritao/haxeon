@@ -1,9 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.hl.HlSectionPatch;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.backend.hl.HlSectionPatch;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -45,7 +45,7 @@ class ModuleMain {
 			|| noOp.artifact.hashLink().patchBytes != null)
 			throw "Unchanged compilation did not reuse the last successful build";
 		var facts = compiler.state.declarationFacts,
-			mainReads = facts.unitRecord(facts.existing(FactAspect.Unit, "main"));
+			mainReads = facts.unitRecord(facts.existing(FactAspect.Unit, "Main.main"));
 		if (mainReads == null || mainReads.reads.indexOf(facts.existing(FactAspect.Signature, "Math.add")) < 0)
 			throw "Typing did not record that main read the signature of the function it calls";
 		// The program's modules: its two and the standard library modules they reach.
@@ -83,14 +83,14 @@ class ModuleMain {
 			throw "Dependent module was reparsed";
 		if (moduleOf(compiler, "Main").typeVersion != 1)
 			throw "Body edit retyped dependent module";
-		if (moduleOf(compiler, "Main").units.typedAt("main") != 1
+		if (moduleOf(compiler, "Main").units.typedAt("Main.main") != 1
 			|| moduleOf(compiler, "Math").units.typedAt("Math.add") != 2)
 			throw "Typed functions were not tied to their source revision";
 		if (moduleOf(compiler, "Math").units.ir("Math.add") == addIr)
 			throw "Edited function IR was not regenerated";
 		// Typing and IR regeneration touch only the edited function, and the caller that inlined it.
 		var expectedChanged = 2;
-		if (result.changedFunctions.join(",") != "Math.add,main")
+		if (result.changedFunctions.join(",") != "Main.main,Math.add")
 			throw 'Wrong changed functions: ${result.changedFunctions}';
 		var patch = result.artifact.hashLink().patchBytes;
 		if (patch == null)
@@ -100,8 +100,8 @@ class ModuleMain {
 		var replaced = [
 			for (section in HlSectionPatch.decode(result.artifact.hashLink().patchBytes).content.replaced) section.path
 		];
-		// `main` is named after no declaration, so it is in the shared section.
-		if (replaced.join(",") != "Math,$shared")
+		// `Main.main` is named after its module, so it is in that module's section.
+		if (replaced.join(",") != "Main,Math")
 			throw 'Compiler HLP did not replace exactly the sections of the changed function and its inlining caller: $replaced';
 		if (result.requiresReload)
 			throw "Body edit unexpectedly requires reload";
@@ -134,13 +134,13 @@ class ModuleMain {
 		var restored = compiler.compile("Main");
 		if (restored.requiresReload || restored.revision != result.revision + 1)
 			throw "Restoring an unpublished invalid signature required reload";
-		var mainIr = moduleOf(compiler, "Main").units.ir("main");
+		var mainIr = moduleOf(compiler, "Main").units.ir("Main.main");
 		var mathIr = moduleOf(compiler, "Math").units.ir("Math.add");
 		compiler.update("Unused.hx", "function identity(x:Int):Int { var copy = x; return copy; }");
 		var unrelated = compiler.compile("Main");
 		if (unrelated.regenerated.length != 0)
 			throw 'Unrelated edit regenerated ${unrelated.regenerated}';
-		if (moduleOf(compiler, "Main").units.ir("main") != mainIr
+		if (moduleOf(compiler, "Main").units.ir("Main.main") != mainIr
 			|| moduleOf(compiler, "Math").units.ir("Math.add") != mathIr)
 			throw "Unrelated edit replaced cached IR objects";
 		compiler.update("Temp.hx", "function oldValue():Int { return 3; }");
@@ -189,7 +189,7 @@ class ModuleMain {
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value * 2; } function main():Int { var f = twice; return f(21); }");
 		var functionValueFirst = functionValueCompiler.compile("Main"),
-			functionValueMain = moduleOf(functionValueCompiler, "Main").units.ir("main");
+			functionValueMain = moduleOf(functionValueCompiler, "Main").units.ir("Main.main");
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value + value; } function main():Int { var f = twice; return f(21); }");
 		var functionValueBody = functionValueCompiler.compile("Main");
@@ -199,7 +199,7 @@ class ModuleMain {
 			"function twice(value:Float):Int { return 42; } function main():Int { var f = twice; return f(21); }");
 		var functionValueSignature = functionValueCompiler.compile("Main");
 		if (functionValueSignature.retyped.indexOf("Main.twice") < 0
-			|| functionValueSignature.retyped.indexOf("main") < 0)
+			|| functionValueSignature.retyped.indexOf("Main.main") < 0)
 			throw 'Function-value signature edit did not retype callee and caller: ${functionValueSignature.retyped}';
 		if (functionValueFirst.ir.functions.length == 0 || functionValueMain == null)
 			throw "Function-value incremental setup did not compile";
@@ -212,14 +212,14 @@ class ModuleMain {
 		var semanticEdit = semanticInvalidation.compile("Main");
 		if (semanticEdit.retyped.indexOf("Main.idle") >= 0
 			|| semanticEdit.retyped.indexOf("Main.use") < 0
-			|| semanticEdit.retyped.indexOf("main") < 0)
+			|| semanticEdit.retyped.indexOf("Main.main") < 0)
 			throw 'Semantic alias edit invalidated ${semanticEdit.retyped}';
 		var lambdaCompiler = liveCompiler();
 		lambdaCompiler.update("Main.hx", "function main():Int { var f = () -> { return 42; }; return f(); }");
 		// A lambda is named by where it is written (LambdaName); the test only needs the one lambda in main.
 		function lambdaIn(indices:Map<String, Int>):Null<String> {
 			for (name in indices.keys())
-				if (StringTools.startsWith(name, "$lambda:main:main#"))
+				if (StringTools.startsWith(name, "$lambda:Main.main:main#"))
 					return name;
 			return null;
 		}
@@ -268,8 +268,8 @@ class ModuleMain {
 			"function sum(a:Int, b:Int, c:Int):Int { return a + b + c; } function main():Int { return sum(11, 20, 12); }");
 		var callManyBuild = callManyCompiler.compile("Main"),
 			callManyPatch = HlSectionPatch.decode(callManyBuild.artifact.hashLink().patchBytes).content;
-		// `main` is in the shared section; Main's carries the edited file's source snapshot and the spans that hash it.
-		if ([for (section in callManyPatch.replaced) section.path].join(",") != "Main,$shared"
+		// `Main.main` is in Main's section, which also carries the edited file's source snapshot and the spans that hash it.
+		if ([for (section in callManyPatch.replaced) section.path].join(",") != "Main"
 			|| callManyPatch.renames.length != 0)
 			throw 'A body edit of an OCallN caller replaced other sections than its own and its file\'s: ${[for (section in callManyPatch.replaced) section.path]}';
 		var validationCompiler = liveCompiler();
@@ -399,7 +399,7 @@ class ModuleMain {
 		specializationCompiler.update("Main.hx",
 			"function first<T>(values:Array<T>):T { return values[0]; } function main():Int { return first([1.5]) > 1.0 ? first([40]) : 0; }");
 		var specializationFacts = specializationCompiler.state.declarationFacts,
-			mainUnit = specializationFacts.existing(FactAspect.Unit, "main"),
+			mainUnit = specializationFacts.existing(FactAspect.Unit, "Main.main"),
 			acknowledgedMain = specializationFacts.unitRecord(mainUnit);
 		var specializedBuild = specializationCompiler.compile("Main");
 		if (acknowledgedMain == null || specializationFacts.unitRecord(mainUnit) == acknowledgedMain)

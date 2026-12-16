@@ -46,7 +46,7 @@ class ResumedCaptureChangePatchMain {
 		compiler.acknowledgePublication(build.revision);
 		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 			build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		var before = live.callInt(mainId);
 		if (before != 15)
 			throw 'The program returned $before instead of 15 before the edit';

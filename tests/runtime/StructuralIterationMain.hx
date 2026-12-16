@@ -54,7 +54,7 @@ class StructuralIterationMain {
 			}
 			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
-			var value = live.callInt(live.requireFunctionId("main"));
+			var value = live.callInt(live.requireFunctionId("Main.main"));
 			live.dispose();
 			var expected = incremental ? 43 : 42;
 			if (value != expected)

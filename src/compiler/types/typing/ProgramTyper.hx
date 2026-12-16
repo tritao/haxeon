@@ -1201,6 +1201,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			checkedBodies: checkedBodies,
 			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
 			openedStructures: session.programOutput.records.openedStructuresByUnit(),
+			enumSpecializations: session.programOutput.records.enumSpecializationsByUnit(),
 			lintUnits: session.recordsUnitLintFacts ? session.programOutput.records.lintFacts().byUnit() : [],
 			metrics: {
 				allocationPhases: [
@@ -3765,7 +3766,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var existingBody = method.body;
 		var existing = existingBody != null ? existingBody.decode() : EMPTY_STATEMENTS;
 		var combined = statements.concat(existing);
-		var compactBody:Null<compiler.types.TypedBody> = combined.length > 0 ? bodyTyper.bodyBuilder.encode(combined) : null;
+		var compactBody:Null<compiler.types.TypedBody> = combined.length > 0
+			? bodyTyper.bodyBuilder.encode(combined) : null;
 		if (existingBody != null)
 			existingBody.release();
 		return {

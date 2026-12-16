@@ -18,7 +18,7 @@ class TryExitPatchMain {
 		var first = compiler.compile("Main"),
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 102)
 			throw "The early-exit program did not run correctly before the edit";
 		compiler.update("Main.hx", program(3, 4));

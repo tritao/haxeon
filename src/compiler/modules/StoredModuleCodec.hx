@@ -31,6 +31,8 @@ typedef RestoredDeclarations = {
 	declarations:TypedDeclarations,
 	pure:Array<String>,
 	noReturn:Array<String>,
+	outsidePure:Array<String>,
+	outsideNoReturn:Array<String>,
 	annotatedPure:Array<String>, purityTables:Null<PurityTables>,
 	moduleOrder:Array<String>,
 	entryModule:String,
@@ -577,6 +579,8 @@ class StoredModuleCodec {
 		}
 		writer.texts(declarations.pure);
 		writer.texts(declarations.noReturn);
+		writer.texts(declarations.outsidePure);
+		writer.texts(declarations.outsideNoReturn);
 		writer.texts(declarations.annotatedPure);
 		var tables = declarations.purityTables;
 		output.flag(tables != null);
@@ -668,6 +672,8 @@ class StoredModuleCodec {
 		}
 		var pure = reader.texts(),
 			noReturn = reader.texts(),
+			outsidePure = reader.texts(),
+			outsideNoReturn = reader.texts(),
 			annotatedPure = reader.texts(),
 			purityTables:Null<PurityTables> = input.flag() ? {
 				overridden: [for (key in reader.texts()) key => true],
@@ -724,6 +730,8 @@ class StoredModuleCodec {
 			declarations: new TypedDeclarations(classes, enums, [], [], aliases),
 			pure: pure,
 			noReturn: noReturn,
+			outsidePure: outsidePure,
+			outsideNoReturn: outsideNoReturn,
 			annotatedPure: annotatedPure, purityTables: purityTables,
 			moduleOrder: moduleOrder,
 			entryModule: entryModule,
@@ -755,6 +763,11 @@ class StoredDeclarations {
 
 	public final pure:Array<String>;
 	public final noReturn:Array<String>;
+
+	/** The purity answers kept for what the program no longer declares (`ProgramPurity.sortedOutsideKeys`). */
+	public final outsidePure:Array<String>;
+
+	public final outsideNoReturn:Array<String>;
 	public final annotatedPure:Array<String>;
 	public final purityTables:Null<PurityTables>;
 	public final moduleOrder:Array<String>;
@@ -770,7 +783,8 @@ class StoredDeclarations {
 	public final lifetimeGroups:Array<String>;
 
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<TypedEnum>, aliases:Array<String>,
-			pure:Array<String>, noReturn:Array<String>, annotatedPure:Array<String>, purityTables:Null<PurityTables>,
+			pure:Array<String>, noReturn:Array<String>, outsidePure:Array<String>, outsideNoReturn:Array<String>,
+			annotatedPure:Array<String>, purityTables:Null<PurityTables>,
 			moduleOrder:Array<String>,
 			entryModule:String, aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>,
 			demandRoots:String, typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
@@ -781,6 +795,8 @@ class StoredDeclarations {
 		this.aliases = aliases;
 		this.pure = pure;
 		this.noReturn = noReturn;
+		this.outsidePure = outsidePure;
+		this.outsideNoReturn = outsideNoReturn;
 		this.annotatedPure = annotatedPure;
 		this.purityTables = purityTables;
 		this.moduleOrder = moduleOrder;
@@ -796,7 +812,8 @@ class StoredDeclarations {
 
 	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
 		if (declarations == null)
-			return new StoredDeclarations(false, [], [], [], [], [], [], null, [], "", "", "", [], "", [], [], []);
+			return new StoredDeclarations(false, [], [], [], [], [], [], [], [], null, [], "", "", "", [], "", [], [],
+				[]);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -813,6 +830,7 @@ class StoredDeclarations {
 		var tables = state == null ? null : state.purity.currentTables();
 		var pure = state == null ? [] : state.purity.sortedPureKeys(),
 			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
+			outside = state == null ? {pure: [], noReturn: []} : state.purity.sortedOutsideKeys(),
 			annotatedPure = state == null ? [] : state.purity.sortedAnnotatedPureKeys(),
 			moduleOrder = state == null ? [] : state.lastBuildModuleOrder,
 			entryModule = state == null ? "" : state.lastBuildEntryModule,
@@ -848,7 +866,8 @@ class StoredDeclarations {
 				lifetimeGroups.push(state.lifetimeGroups.get(key) ?? "");
 			}
 		}
-		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, annotatedPure,
+		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, outside.pure, outside.noReturn,
+			annotatedPure,
 			tables, moduleOrder,
 			entryModule, aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors,
 			anonymousTypes, lifetimeGroups);
@@ -870,7 +889,8 @@ class StoredDeclarations {
 			|| other.nativeAbiTarget != nativeAbiTarget || other.demandRoots != demandRoots
 			|| other.typeDescriptors.length != typeDescriptors.length
 			|| other.anonymousTypes.length != anonymousTypes.length || !sameArray(pure, other.pure)
-			|| !sameArray(noReturn, other.noReturn) || !sameArray(annotatedPure, other.annotatedPure)
+			|| !sameArray(noReturn, other.noReturn) || !sameArray(outsidePure, other.outsidePure)
+			|| !sameArray(outsideNoReturn, other.outsideNoReturn) || !sameArray(annotatedPure, other.annotatedPure)
 			|| PurityInference.differentIndexes(purityTables, other.purityTables) != null
 			|| !sameArray(moduleOrder, other.moduleOrder)
 			|| !sameArray(nativeOrder, other.nativeOrder) || !sameArray(lifetimeGroups, other.lifetimeGroups))

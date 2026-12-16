@@ -40,7 +40,7 @@ class DeclaredEqualityInliningMain {
 				[]);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			var result = compiler.compile("Main");
-			if (new IrInterpreter(result.ir).run("main") != 42)
+			if (new IrInterpreter(result.ir).run("Main.main") != 42)
 				throw 'declared value equality failed with inlining ${inlineEnabled ? "enabled" : "disabled"}';
 		}
 		Sys.println("PASS: declared conformance equality is stable with inlining enabled and disabled");

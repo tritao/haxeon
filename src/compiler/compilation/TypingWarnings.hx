@@ -20,7 +20,7 @@ class TypingWarnings {
 	 * `defaultCopies` and `defaultUnits` are the program's interface default copies and defaults (`SemanticAssemblyResult`): a copy
 	 * is written in its interface's file, so its warnings are that module's for as long as the class has the copy.
 	 */
-	public static function publish(context:CompilationContext, entryModule:String, names:Array<String>,
+	public static function publish(context:CompilationContext, names:Array<String>,
 			typed:TypedProgram,
 			rollbackModules:Map<String, ModuleState>, defaultCopies:Map<String, String>,
 			defaultUnits:Map<String, String>):Void {
@@ -131,7 +131,7 @@ class TypingWarnings {
 					continue;
 				}
 				if (declared == null)
-					declared = declarations(state, entryModule);
+					declared = declarations(state);
 				var copied = defaultCopies.get(key);
 				if (declared.exists(declarationOf(key)) || copied != null && defaultUnits.get(copied) == name
 					|| heldHelper(state, key))
@@ -217,10 +217,10 @@ class TypingWarnings {
 	}
 
 	/** The canonical names of the functions, methods and classes the module declares now. */
-	static function declarations(state:ModuleState, entryModule:String):Map<String, Bool> {
+	static function declarations(state:ModuleState):Map<String, Bool> {
 		var declared:Map<String, Bool> = [], ast = state.parsedAst();
 		function add(local:String):Void
-			declared.set(ModuleCanonicalizer.canonicalName(state.name, entryModule, local), true);
+			declared.set(ModuleCanonicalizer.canonicalName(state.name, local), true);
 		for (fn in ast.functions)
 			add(fn.name);
 		for (decl in ast.classes) {

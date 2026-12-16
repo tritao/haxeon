@@ -1,8 +1,8 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrOpcode;
+import compiler.ir.codec.IrBodyCodec;
 import sys.io.File;
 
 class NativeMemoryMain {
@@ -16,7 +16,7 @@ class NativeMemoryMain {
 			sawF32Load = false,
 			mainFunction:Null<compiler.ir.IrFunction> = null;
 		for (fn in result.ir.functions)
-			if (fn.name == "main")
+			if (fn.name == result.ir.mainFunction)
 				mainFunction = fn;
 		var f32 = (body:compiler.ir.IrBody, row:Int) -> body.valueType(body.output(row)) == F32;
 		for (fn in result.ir.functions) {

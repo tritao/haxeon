@@ -21,7 +21,7 @@ class BuiltinStaticsMain {
 			+ " function main():Int { var limit = Limits.MAX; return (limit >> 32).toInt(); }"),
 			constants = 0;
 		for (fn in program.functions)
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				for (row in fn.body.rows())
 					switch fn.body.opcode(row) {
 						case compiler.ir.IrOpcode.ConstInt64:

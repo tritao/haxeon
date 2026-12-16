@@ -7,7 +7,7 @@ class EnumConformanceMain {
 		var program = Frontend.compile(''
 			+ 'enum Value implements Hashable { Item(value:Int); Empty; } '
 			+ 'function main():Int return Item(1) == Item(1) && Item(1) != Item(2) ? 42 : 1;');
-		if (new IrInterpreter(program).run("main") != 42) throw "enum equality must compare payload values";
+		if (new IrInterpreter(program).run("Main.main") != 42) throw "enum equality must compare payload values";
 		expectError('enum Value { Item(value:Int); } function main():Int return Item(1) == Item(1) ? 42 : 0;',
 			'does not conform to Equatable');
 		expectError('class Ref {} enum Value implements Equatable { Item(value:Ref); } function main():Int return 0;',
@@ -24,7 +24,7 @@ class EnumConformanceMain {
 			Frontend.compile('class Ref {} enum Value implements Equatable { Item(value:Ref); '
 			+ 'public function equals(other:Value):Bool return true; } '
 			+ 'function main():Int { var a:Value = Item(new Ref()), b:Value = Item(new Ref()); return a == b ? 42 : 0; }');
-		if (new IrInterpreter(custom).run("main") != 42)
+		if (new IrInterpreter(custom).run("Main.main") != 42)
 			throw "handwritten enum equality must handle non-Equatable payloads";
 		var declarations = 'enum Inner implements Equatable { Item(value:Int); } '
 			+ 'enum Outer implements Equatable { Wrap(value:Inner); } '
@@ -36,7 +36,7 @@ class EnumConformanceMain {
 				throw "unused enum reflection helper was retained";
 		var nestedReflection = Frontend.compile(declarations + 'function main():Int return '
 			+ 'Type.enumEq(Outer.Wrap(Inner.Item(1)), Outer.Wrap(Inner.Item(1))) ? 42 : 1;');
-		if (new IrInterpreter(nestedReflection).run("main") != 42)
+		if (new IrInterpreter(nestedReflection).run("Main.main") != 42)
 			throw "nested reflective enum helpers were not retained";
 		Sys.println("PASS: enum conformances declare value equality and reject unsupported payloads");
 	}

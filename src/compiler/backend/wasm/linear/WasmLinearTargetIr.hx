@@ -68,7 +68,7 @@ class WasmLinearTargetIr {
 		var roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(logical, "__init"))
 			roots.push("__init");
-		var entry = entryOf(logical);
+		var entry = WasmModuleSupport.mainOf(logical);
 		var originalCount = logical.functions.length,
 			adapters = WasmLinearClosureAdapters.generate(logical, boundaryPlan.scalarClosures, entry, roots),
 			existing = logical.functions.slice(0, originalCount),
@@ -128,7 +128,7 @@ class WasmLinearTargetIr {
 			logical = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(logical);
 		}
 		runtimeTypeIds = WasmTypeIdPlan.forProgram(flattened);
-		preferredEntry = entryOf(flattened);
+		preferredEntry = WasmModuleSupport.mainOf(flattened);
 		roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(flattened, "__init"))
 			roots.push("__init");
@@ -146,10 +146,6 @@ class WasmLinearTargetIr {
 		fieldLowering = fields;
 	}
 
-	static function entryOf(program:IrProgram):String
-		return WasmModuleSupport.hasFunction(program, "main") ? "main" : WasmModuleSupport.hasFunction(program,
-			"Main.main") ? "Main.main" : program.entryPoint;
-
 	static function exportRoots(exports:Array<String>, adapters:Map<String, String>):Array<String>
 		return [for (name in exports) adapters.get(name) ?? name];
 
@@ -164,7 +160,7 @@ class WasmLinearTargetIr {
 	 */
 	static function retainedReachable(program:IrProgram, roots:Array<String>, abi:WasmScalarAbi,
 			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):compiler.core.Symbol.SymbolMap<Bool> {
-		var preferredEntry = entryOf(program),
+		var preferredEntry = WasmModuleSupport.mainOf(program),
 			reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
 		var plannedFunctions:Map<String, Bool> = [],
 			rootSet:Map<String, Bool> = [];

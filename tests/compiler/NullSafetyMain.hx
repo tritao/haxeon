@@ -100,7 +100,7 @@ class NullSafetyMain {
 			[new NullSafetyRule("Main", Strict)]);
 		expectFindings("metadata on a module-level function", "@:nullSafety(Strict) " + moduleLevel,
 			["1:45 Cannot assign nullable value here."]);
-		// Any module-level function, not only the entry's `main`: it is named after its module (`pack.Mod.f`), as a member of a
+		// Any module-level function, the entry's `main` too: it is named after its module (`pack.Mod.f`), as a member of a
 		// type of that name would be, whether the module declares one or not.
 		var helper = "function helper():Void { var s:String = null; }\n";
 		expectFindings("a rule on a module-level function besides main", helper + "function main():Void helper();",

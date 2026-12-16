@@ -58,7 +58,7 @@ class NativeEnumProjectionMain {
 		program.natives.push({name: "callbackExit", library: "std", symbol: "sys_exit", arguments: [I32],
 			result: Void});
 		if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
-		entry.call("callbackExit", [entry.call("main", [], I32)], Void);
+		entry.call("callbackExit", [entry.call("Main.main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
 		program.functions.push(entry.finish("callbackEntry", Void, Ordinary));
 		program.entryPoint = "callbackEntry";
@@ -126,7 +126,7 @@ class NativeEnumProjectionMain {
 			]);
 			var entry = new IrBuilder(), bad = entry.createBlock();
 			if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
-			var semantics = entry.call("main", [], I32), ready = entry.createBlock();
+			var semantics = entry.call("Main.main", [], I32), ready = entry.createBlock();
 			entry.branch(entry.equal(semantics, entry.constInt(42)), ready, bad);
 			entry.select(ready);
 			entry.call("CaseProbe.prepare", [], Void);

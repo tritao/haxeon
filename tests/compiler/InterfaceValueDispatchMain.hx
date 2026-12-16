@@ -227,7 +227,7 @@ class InterfaceValueDispatchMain {
 			+ [for (index in 0...6) 'new Wide$index()'].join(", ")
 			+ "]);");
 		var program = session.compile("Main", null, false).ir;
-		var result = new compiler.ir.inspect.IrInterpreter(program).run("main");
+		var result = new compiler.ir.inspect.IrInterpreter(program).run("Main.main");
 		if (result != 2 + 15)
 			throw 'spliced interface calls returned $result';
 		function calls(target:String):Int {

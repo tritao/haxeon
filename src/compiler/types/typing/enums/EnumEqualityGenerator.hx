@@ -10,7 +10,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -136,6 +135,10 @@ class EnumEqualityGenerator {
 					reflective = StringTools.startsWith(name, REFLECTIVE_PREFIX);
 				if (kept != null && (parameters || creator || reflective
 					|| EnumConformanceMethods.method(session, request.type, "equals") == null)) {
+					// A creator makes values of its enum at `Dynamic` arguments (`creatorType`), which code asking for it by the
+					// enum's declaration does not name: kept, it names that specialization as typing it does.
+					if (creator)
+						session.enumRepresentations.discover(request.type);
 					generated.set(name, kept);
 					continue;
 				}
@@ -155,7 +158,8 @@ class EnumEqualityGenerator {
 		builder.release();
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum helper "$name"')];
+		return [for (name in names) generated.get(name)
+			?? throw new InternalError('Missing generated enum helper "$name"')];
 	}
 
 	/** Whether a case of the enum `type` has an argument. */
@@ -229,7 +233,7 @@ class EnumEqualityGenerator {
 		b.begin();
 		var valueId = typer.withBuilder(b,
 			() -> typer.coerceId(typer.typeExpressionId(EnumCreation.creator(session, declaration, index, given, span),
-				scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING));
+			scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING));
 		var rootMark = b.markStmts();
 		b.pushStmt(b.emitReturnId(valueId, span));
 		var rootCount = b.stmtStack.length - rootMark,

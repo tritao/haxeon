@@ -16,15 +16,15 @@ class InlineEnumAbstractConstantMain {
 		compiler.update("Api.hx",
 			'import Mode; import Constants; function read(value:Mode = Constants.ALIAS):Int return value;');
 		compiler.update("Main.hx", 'import Api; function main():Int return Api.read();');
-		if (new IrInterpreter(compiler.compile("Main", null, indexed).ir).run("main") != 41)
+		if (new IrInterpreter(compiler.compile("Main", null, indexed).ir).run("Main.main") != 41)
 			throw "The folded enum abstract constant lost its initial value";
 		compiler.update("Mode.hx", mode(42));
 		var changed = compiler.compile("Main", null, indexed);
-		if (changed.retyped.indexOf("main") < 0 || new IrInterpreter(changed.ir).run("main") != 42)
+		if (changed.retyped.indexOf("Main.main") < 0 || new IrInterpreter(changed.ir).run("Main.main") != 42)
 			throw "An enum abstract edit left a stale inline alias or default argument";
 		compiler.update("Constants.hx", constants.split("Mode.Active").join("Mode.Inactive"));
 		var aliased = compiler.compile("Main", null, indexed);
-		if (aliased.retyped.indexOf("main") < 0 || new IrInterpreter(aliased.ir).run("main") != 7)
+		if (aliased.retyped.indexOf("Main.main") < 0 || new IrInterpreter(aliased.ir).run("Main.main") != 7)
 			throw "An inline initializer edit left a stale cached alias or default argument";
 		if (compiler.compile("Main", null, indexed).retyped.length != 0)
 			throw "An unchanged enum abstract constant caused retyping";

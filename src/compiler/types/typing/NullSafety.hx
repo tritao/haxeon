@@ -132,18 +132,17 @@ class NullSafety {
 
 	/**
 	 * A module-level function `name`: a static of its module's class, as Haxe makes it, so the rules on the module reach it, and its
-	 * own metadata. Its name is its module's path and its own (`pack.Mod.f`), but the entry module's `main`, named alone, whose
-	 * module is its file's. A method's signature has its member name alone, so a name that is not the function's is no module-level
-	 * function.
+	 * own metadata. Its name is its module's path and its own (`pack.Mod.f`). A method's signature has its member name alone, so a
+	 * name that is not the function's is no module-level function.
 	 */
 	function enterModuleFunction(context:TypingContext, name:String):Void {
-		if (name.indexOf("$") >= 0)
+		var dot = name.lastIndexOf(".");
+		if (dot < 0 || name.indexOf("$") >= 0)
 			return;
 		var fn = session.signatureOf(name);
 		if (fn == null || fn.name != name || fn.isExtern == true)
 			return;
-		var dot = name.lastIndexOf("."),
-			module = dot < 0 ? fileModule(fn.span) : name.substr(0, dot),
+		var module = name.substr(0, dot),
 			resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 				fn.metadata == null ? [] : fn.metadata);
 		context.nullSafetyMode = resolved.mode;
@@ -659,9 +658,9 @@ class NullSafety {
 			}
 		}
 		var fn = session.signatureOf(callee);
-		if (fn == null || fn.name != callee || fn.isExtern == true)
+		if (fn == null || lastDot < 0 || fn.name != callee || fn.isExtern == true)
 			return false;
-		var module = lastDot < 0 ? fileModule(fn.span) : callee.substr(0, lastDot);
+		var module = callee.substr(0, lastDot);
 		var resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 			fn.metadata == null ? [] : fn.metadata);
 		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);

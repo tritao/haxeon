@@ -17,7 +17,7 @@ class StaticInitOrderMain {
 		var result = compiler.compile("Consumer"),
 			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
-		var value = live.callInt(live.requireFunctionId("main"));
+		var value = live.callInt(live.requireFunctionId("Consumer.main"));
 		if (value != 42)
 			throw "Static initializers did not run a provider before its consumer";
 		live.dispose();
@@ -40,7 +40,7 @@ class StaticInitOrderMain {
 			throw "Static initialization was not split into bounded functions";
 		live = LoadedModule.load(chunked.artifact.hashLink().hashLinkBytes().flatten(),
 			chunked.artifact.hashLink().runtimeIdentity).unwrap();
-		if (live.callInt(live.requireFunctionId("main")) != 82)
+		if (live.callInt(live.requireFunctionId("Main.main")) != 82)
 			throw "Static initializer order changed across chunks";
 		live.dispose();
 		// A class runs after the classes its static initialization reaches, as in Haxe (StaticInitializationOrder); within a
@@ -73,7 +73,7 @@ class StaticInitOrderMain {
 			var ordered = compiler.compile("Main");
 			live = LoadedModule.load(ordered.artifact.hashLink().hashLinkBytes().flatten(),
 				ordered.artifact.hashLink().runtimeIdentity).unwrap();
-			var value = live.callInt(live.requireFunctionId("main"));
+			var value = live.callInt(live.requireFunctionId("Main.main"));
 			if (value != test.expected)
 				throw 'Static initialization order differs from Haxe ($description): $value, expected ${test.expected}';
 			live.dispose();
@@ -111,7 +111,7 @@ class StaticInitOrderMain {
 				throw 'Cross-module comprehension initialized before its provider (incremental=$incremental): $writes';
 			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
-			if (live.callInt(live.requireFunctionId("main")) != (incremental ? 3 : 2))
+			if (live.callInt(live.requireFunctionId("Main.main")) != (incremental ? 3 : 2))
 				throw "Cross-module comprehension produced the wrong categories";
 			live.dispose();
 			for (target in [Wasm32, WasmGc]) {

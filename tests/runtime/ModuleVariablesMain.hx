@@ -48,7 +48,7 @@ class ModuleVariablesMain {
 			throw '$label failed to compile: ${error.diagnostic.format()}',
 			build = result.artifact.hashLink(),
 			live = LoadedModule.load(BackendArtifacts.hashLinkBytes(build).flatten(), build.runtimeIdentity).unwrap(),
-			value = live.callInt(live.requireFunctionId("main"));
+			value = live.callInt(live.requireFunctionId("Main.main"));
 		live.dispose();
 		if (value != expected)
 			throw '$label: main returned $value instead of $expected';

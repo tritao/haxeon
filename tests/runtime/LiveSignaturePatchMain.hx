@@ -69,7 +69,7 @@ class LiveSignaturePatchMain {
 		var build:Dynamic = first,
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		// The kept point sums 3, a new one 5, the stored scaler doubles 4, and scale(1) is 2.
 		expect(live.callInt(mainId), 305082, "before the edits");
 
@@ -134,7 +134,7 @@ class LiveSignaturePatchMain {
 		var fresh =
 			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
 			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
-		var value = fresh.callInt(fresh.requireFunctionId("main"));
+		var value = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();
 		return value;
 	}

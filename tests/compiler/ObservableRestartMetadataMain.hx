@@ -25,11 +25,11 @@ class ObservableRestartMetadataMain {
 				'function main():Int { var b = new Base(); Reader.read(b); return std.reactive.ObservableSource.mask; }');
 			c.configure("observable-restart", "test", []);
 			c.options = new CompileOptions({inlining: inlineEnabled});
-			if (new IrInterpreter(c.compile("Main").ir).run("main") != 1) throw "initial field was not tracked";
+			if (new IrInterpreter(c.compile("Main").ir).run("Main.main") != 1) throw "initial field was not tracked";
 			c.update("Base.hx",
 				'class Base implements Observable { @:unobservable public var a:Int; public function new() a = 1; }');
 			var edited = c.compile("Main");
-			var result = new IrInterpreter(edited.ir).run("main");
+			var result = new IrInterpreter(edited.ir).run("Main.main");
 			if (result != 0) throw 'metadata edit kept stale field tracking: $result';
 		}
 		Sys.println("PASS: the reactive runtime comes with Observable and metadata edits are kept");

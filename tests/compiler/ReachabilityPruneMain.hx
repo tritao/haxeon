@@ -48,7 +48,7 @@ class ReachabilityPruneMain {
 		expect(!irNames.exists("Main.unusedFree") && !irNames.exists("Dead.never"),
 			"the program of a plain build is pruned");
 		var names = result.artifact.hashLink().functionIndices;
-		expect(names.exists("main"), "main stays");
+		expect(names.exists("Main.main"), "main stays");
 		expect(!names.exists("Main.unusedFree") && !names.exists("unusedFree"),
 			"a function nothing calls is not in the module");
 		expect(!names.exists("Dead.never") && !names.exists("Dead.new"),

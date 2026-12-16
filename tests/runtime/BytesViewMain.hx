@@ -7,7 +7,8 @@ import sys.io.File;
 class BytesViewMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx", '
+		compiler.update("Main.hx",
+			'
 			import haxe.io.Bytes;
 			function main():Int {
 				var source = Bytes.alloc(4);
@@ -28,7 +29,7 @@ class BytesViewMain {
 					&& source.get(2) == 43 && source.get(3) == 20 ? 42 : 1;
 			}');
 		var artifact = compiler.compile("Main").artifact.hashLink();
-		var module = artifact.module, body = module.functions[module.functionNames.indexOf("main")].body;
+		var module = artifact.module, body = module.functions[module.functionNames.indexOf("Main.main")].body;
 		var stores = 0;
 		for (i in 0...body.length)
 			if (body.opcode(i) == HlOp.SetI8)

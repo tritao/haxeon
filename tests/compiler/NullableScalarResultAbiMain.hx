@@ -36,7 +36,7 @@ class NullableScalarResultAbiMain {
 			p = built.program,
 			interpreter = new compiler.ir.inspect.IrInterpreter(p);
 		if (managed) interpreter.run("Census.prepare");
-		if (interpreter.run("main") != 42) throw "Nullable source result";
+		if (interpreter.run("Main.main") != 42) throw "Nullable source result";
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);
@@ -56,7 +56,7 @@ class NullableScalarResultAbiMain {
 		var stem = root + "/nullable-scalar-result-" + Std.random(0x7fffffff);
 		var b = new IrBuilder(), captures:Array<String> = [];
 		if (managed) b.call("Census.prepare", [], Void);
-		var result = b.call("main", [], I32);
+		var result = b.call("Main.main", [], I32);
 		if (target == HashLink) {
 			p.natives.push({name: "start", library: "std", symbol: "gc_census_start", arguments: [I32], result: Void});
 			p.natives.push({name: "stop", library: "std", symbol: "gc_census_stop", arguments: [], result: Void});
@@ -73,7 +73,7 @@ class NullableScalarResultAbiMain {
 				captures.push(path);
 				b.call("reset", [], Void);
 				b.call("start", [b.constInt(0)], Void);
-				for (_ in 0...n) b.call("main", [], I32);
+				for (_ in 0...n) b.call("Main.main", [], I32);
 				b.call("stop", [], Void);
 				b.call("dump", [b.constString(path)], Void);
 			}
@@ -81,7 +81,7 @@ class NullableScalarResultAbiMain {
 		b.call("__exit", [result], Void);
 		b.returnValue(b.constVoid());
 		p.functions.push(b.finish("entry", Void, Ordinary));
-		p.entryPoint = target == HashLink ? "entry" : "main";
+		p.entryPoint = target == HashLink ? "entry" : "Main.main";
 		var bytes = target == HashLink
 			? new compiler.backend.hl.HlBackend().compile(p,
 			{target: target, debugNames: true, sources: built.sources}).bytes

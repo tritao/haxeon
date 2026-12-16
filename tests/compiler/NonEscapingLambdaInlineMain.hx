@@ -5,8 +5,8 @@ import compiler.backend.hl.lower.HlLower;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 
 /**
  * Verifies that non-escaping lambdas passed to `inline` higher-order functions (including `try/catch` helpers such as
@@ -302,7 +302,7 @@ class NonEscapingLambdaInlineMain {
 			}
 
 			// 30 + 15 + 37 + 14 + 14 + 1 + 12 + 1 + 30 + 0 + 42 + 11 + 7 + 1 + 2 + 23 + 3 + 29 + 5 + 17 = 294
-			var got = new IrInterpreter(program).run("main");
+			var got = new IrInterpreter(program).run("Main.main");
 			if (got != 294)
 				throw 'Expected 294 from IrInterpreter (inlining=$inlining), got $got';
 
@@ -312,7 +312,7 @@ class NonEscapingLambdaInlineMain {
 			session.update("Main.hx", StringTools.replace(source, "sumWithCapture(5, 3)", "sumWithCapture(5, 4)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
-			if (new IrInterpreter(warmed).run("main") != 304)
+			if (new IrInterpreter(warmed).run("Main.main") != 304)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
 		Sys.println("PASS: non-escaping lambda inlining and closure/environment elision");

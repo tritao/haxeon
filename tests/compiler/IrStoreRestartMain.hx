@@ -79,7 +79,8 @@ class IrStoreRestartMain {
 		for (name => fn in before)
 			if (edited.state.irGeneration.kept(IrSymbol.of(name).id) != fn)
 				remade.push(name);
-		expect(remade.length > 0 && remade.indexOf("main") >= 0, 'the edited main was made again, remade: $remade');
+		expect(remade.length > 0 && remade.indexOf("Main.main") >= 0,
+			'the edited main was made again, remade: $remade');
 		expect(remade.length < Lambda.count(before), 'only what the edit changed was made again, remade: $remade');
 
 		// A segment after the whole store: the session builds the edit and writes what changed, which refers to the functions the
@@ -187,7 +188,7 @@ class IrStoreRestartMain {
 	}
 
 	static function run(result:compiler.Compiler.CompileResult):Int
-		return new IrInterpreter(result.ir).run("main");
+		return new IrInterpreter(result.ir).run("Main.main");
 
 	static function expect(value:Bool, message:String):Void
 		if (!value)

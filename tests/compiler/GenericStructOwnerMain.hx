@@ -13,14 +13,14 @@ class GenericStructOwnerMain {
 	static function main():Void {
 		var referenceRuntime = new compiler.Compiler("stdlib");
 		referenceRuntime.update("Main.hx", File.getContent("tests/programs/generic-erased-reference-checks.hx"));
-		if (new compiler.ir.inspect.IrInterpreter(referenceRuntime.compile("Main").ir).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(referenceRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "erased reference writes did not preserve checked value semantics in the interpreter";
 		var arraySource = File.getContent("tests/programs/generic-erased-array-function-checks.hx");
 		arraySource =
 			StringTools.replace(StringTools.replace(StringTools.replace(arraySource, "#if !wasm",
 			""), "#end", ""), "std.memory.Collector.allocatedBytes()", "0");
 		var checkedArrays = Frontend.compile(arraySource);
-		if (new compiler.ir.inspect.IrInterpreter(checkedArrays).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(checkedArrays).run("Main.main") != 42)
 			throw "erased array and function writes did not preserve checked value semantics in the interpreter";
 		var pointerSource = File.getContent("tests/programs/generic-erased-raw-pointer.hx"),
 			pointerNative = pointerSource.indexOf("#if !wasm"),
@@ -31,14 +31,14 @@ class GenericStructOwnerMain {
 			+ "function main():Int return PointerBoundaryCensus.prepare(null);";
 		var pointerRuntime = new compiler.Compiler("stdlib");
 		pointerRuntime.update("Main.hx", pointerSource);
-		if (new compiler.ir.inspect.IrInterpreter(pointerRuntime.compile("Main").ir).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(pointerRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "erased pointer writes and checked casts failed in the interpreter";
 		var callbackSource = File.getContent("tests/programs/generic-erased-native-callback.hx");
 		callbackSource = callbackSource.substring(0, callbackSource.indexOf("function main():Int"))
 			+ "function main():Int return checkCallback(null);";
 		var callbackRuntime = new compiler.Compiler("stdlib");
 		callbackRuntime.update("Main.hx", callbackSource);
-		if (new compiler.ir.inspect.IrInterpreter(callbackRuntime.compile("Main").ir).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(callbackRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "erased callback writes and null handling failed in the interpreter";
 		checkTypeHandleDynamic();
 		checkCallbackAllocations();
@@ -47,7 +47,7 @@ class GenericStructOwnerMain {
 			"#if !wasm", ""), "#end", ""), "std.memory.Collector.allocatedBytes()", "0");
 		var interfaceRuntime = new compiler.Compiler("stdlib");
 		interfaceRuntime.update("Main.hx", interfaceSource);
-		if (new compiler.ir.inspect.IrInterpreter(interfaceRuntime.compile("Main").ir).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(interfaceRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "typed generic interface calls lost their value carriers in the interpreter";
 		var checkedSignatures =
 			Frontend.compile(File.getContent("tests/programs/generic-erased-function-reference-shapes.hx"));
@@ -55,7 +55,7 @@ class GenericStructOwnerMain {
 			collisionSecond:IrType = Function([Obj("Cefe1ade6cf91fbfe")], Bytes);
 		if (compiler.ir.IrTypeIdentity.id(collisionFirst) != compiler.ir.IrTypeIdentity.id(collisionSecond))
 			throw "closure signature collision fixture no longer collides";
-		if (new compiler.ir.inspect.IrInterpreter(checkedSignatures).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(checkedSignatures).run("Main.main") != 42)
 			throw "the interpreter did not distinguish reference-shaped closure signatures";
 		var program = Frontend.compile(File.getContent("tests/programs/generic-struct-class.hx"));
 		var payloadOwner:Null<String> = null, otherOwner:Null<String> = null;
@@ -80,7 +80,7 @@ class GenericStructOwnerMain {
 		}
 		if (!derived || !get
 			|| !replace) throw 'specialized inheritance or method ABI is missing: $derived, $get, $replace';
-		var interpreted = new compiler.ir.inspect.IrInterpreter(program).run("main");
+		var interpreted = new compiler.ir.inspect.IrInterpreter(program).run("Main.main");
 		if (interpreted != 42)
 			throw 'generic value owner or Dynamic view lost value semantics: $interpreted';
 		var source = File.getContent("tests/programs/generic-struct-class.hx"),
@@ -96,7 +96,7 @@ class GenericStructOwnerMain {
 		var runtime = new compiler.Compiler("stdlib");
 		runtime.update("Main.hx", source);
 		var compiled = runtime.compile("Main"),
-			optimized = new compiler.ir.inspect.IrInterpreter(compiled.ir).run("main");
+			optimized = new compiler.ir.inspect.IrInterpreter(compiled.ir).run("Main.main");
 		if (optimized != 42) throw 'optimized generic value owner interpreter returned $optimized';
 		var runtimeResult = GeneratedProgramRunner.exitCode(compiled);
 		if (runtimeResult != 42) throw 'HashLink generic value owner returned $runtimeResult';

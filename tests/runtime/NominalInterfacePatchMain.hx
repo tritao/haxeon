@@ -58,7 +58,7 @@ class NominalInterfacePatchMain {
 		live.apply(new Patch(changed.revision, appended.revision, appended.artifact.hashLink().patchBytes,
 			appended.changedFunctions)).unwrap();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42
-			|| live.callInt(live.requireFunctionId("main")) != 42)
+			|| live.callInt(live.requireFunctionId("Main.main")) != 42)
 			throw "Appending an implementation changed interface identity";
 		live.dispose();
 		var freshCompiler = configuredCompiler();

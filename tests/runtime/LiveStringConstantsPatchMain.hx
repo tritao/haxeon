@@ -36,7 +36,7 @@ class LiveStringConstantsPatchMain {
 			throw 'A live module should hold its literals as constants, got ${build.artifact.hashLink().module.constants.length}';
 		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 			build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		expect(live.callInt(mainId) == 2000,
 			"The live module allocated while evaluating its literals, or computed the wrong total");
 		var edits = [
@@ -84,7 +84,7 @@ class LiveStringConstantsPatchMain {
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
 			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
 				changed.artifact.hashLink().runtimeIdentity).unwrap(),
-				reloaded = fresh.callInt(fresh.requireFunctionId("main"));
+				reloaded = fresh.callInt(fresh.requireFunctionId("Main.main"));
 			fresh.dispose();
 			expect(reloaded == edit.expected,
 				'After ${edit.label} the full module returned $reloaded instead of ${edit.expected}');

@@ -43,7 +43,7 @@ class UnreachableFunctionsMain {
 		].join("\n"));
 		compiler.setExportedFunctions(["Main.tick"]);
 		var result = compiler.compile("Main"),
-			found = UnreachableFunctions.find(compiler, result, "Main", result.moduleNames),
+			found = UnreachableFunctions.find(compiler, result, result.moduleNames),
 			names = [for (unreached in found) unreached.name].join(", "),
 			expected =
 				"Main.neverCalled, Main.unusedGeneric, Box.new, Box.unusedMethod, Meters.unusedAbs, Main.unusedModFn, "
@@ -58,7 +58,7 @@ class UnreachableFunctionsMain {
 		// Without `tick` exported, what only it runs is unreachable too.
 		compiler.setExportedFunctions([]);
 		var withoutExports = compiler.compile("Main"),
-			withoutHost = [for (unreached in UnreachableFunctions.find(compiler, withoutExports, "Main",
+			withoutHost = [for (unreached in UnreachableFunctions.find(compiler, withoutExports,
 				withoutExports.moduleNames)) unreached.name];
 		if (withoutHost.indexOf("Main.tick") < 0 || withoutHost.indexOf("Main.later") < 0)
 			throw 'without its export, tick and later are unreachable: $withoutHost';

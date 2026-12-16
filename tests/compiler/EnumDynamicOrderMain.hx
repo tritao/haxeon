@@ -11,7 +11,7 @@ class EnumDynamicOrderMain {
 			Frontend.compile('@:hlNative("haxeon_runtime", "__reflect_is_enum") extern function kind(value:Dynamic):Bool; '
 			+ 'enum Event { Item(value:Int); } class Holder { public function new() {} } '
 			+ 'function main():Int { var item:Dynamic = Event.Item(7); return kind(item) && !kind(null) && !kind(new Holder()) && !kind("enum") && !kind(7) ? 42 : 1; }');
-		if (new compiler.ir.inspect.IrInterpreter(semantic).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(semantic).run("Main.main") != 42)
 			throw "Incorrect interpreter enum kind";
 
 		var temp = Sys.getEnv("TMPDIR");

@@ -176,6 +176,7 @@ class FrontendBuild {
 	}> = [];
 	public var keyPathUses:Map<String, Map<String, Bool>> = [];
 	public var openedStructures:Map<String, Map<String, Bool>> = [];
+	public var enumSpecializations:Map<String, Map<String, Bool>> = [];
 
 	/**
 	 * Whether a fact lowering reads changed since this state's last build (`LoweringFacts`): the typing and lowering phases then
@@ -703,7 +704,7 @@ class FrontendCompilation {
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
 		PhaseCollections.end("typing", context.options.phaseCollections);
 		if (!SemanticAssembly.isSettledLazy(build.semanticAssembly))
-			TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
+			TypingWarnings.publish(context, build.names, build.typed(), rollbackModules,
 				build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		FrontendTypingPhase.rebuildSemanticIndex(build,
 			build.indexSemantics ? FrontendTypingPhase.typedFieldTypes(build) : null);
@@ -796,6 +797,7 @@ class FrontendCompilation {
 			build.touchedModules = [];
 			build.keyPathUses = [];
 			build.openedStructures = [];
+			build.enumSpecializations = [];
 			build.loweringFactsChanged = false;
 			build.runtimeDependencies = [];
 			build.releasedBodies.truncate(0);

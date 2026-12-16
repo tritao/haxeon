@@ -157,6 +157,7 @@ class FrontendLoweringPhase {
 			invalidated = build.semanticAssembly.invalidated,
 			keyPathUses = build.keyPathUses,
 			openedStructures = build.openedStructures,
+			enumSpecializations = build.enumSpecializations,
 			retyped = build.retyped,
 			regenerated = build.regenerated,
 			indexSemantics = build.indexSemantics,
@@ -263,6 +264,9 @@ class FrontendLoweringPhase {
 				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
 				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
+				// Kept only while the function waits for its IR: lowered, its IR names them.
+				enumRecord = lowerToIr ? null : wasTyped ? enumSpecializations.get(fn.name)
+					: (unit == null ? null : unit.enumSpecializations),
 				// IR made over a lowering fact that changed since (a shape's openness, a type's owner) is made again, though its
 				// function is the same.
 				heldIr = unit == null || unit.irPending ? null : unit.ir,
@@ -279,14 +283,15 @@ class FrontendLoweringPhase {
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
 			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
-				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord && !factsChanged
+				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord
+				&& unit.enumSpecializations == enumRecord && !factsChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.units.typed(fn.name);
-			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord, openedRecord);
+			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord, openedRecord, enumRecord);
 			// A function the database holds without its body (`releasedReaches`) keeps the facts it was typed with.
 			if (keepsLintFacts && wasTyped && fn.releasedReaches == null)
 				state.units.setLintFacts(fn.name, lintFactsOf(fn, lintUnits.get(fn.name)));

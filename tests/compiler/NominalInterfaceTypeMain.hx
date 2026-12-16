@@ -13,7 +13,7 @@ class NominalInterfaceTypeMain {
 		var declarations = source.substr(0, source.indexOf("interface IdentityView"));
 		var start = source.indexOf("function main():Int {");
 		var body = source.substring(start, source.indexOf(" var a = new IdentityObject", start));
-		if (new IrInterpreter(Frontend.compile(declarations + body + " return 42; }")).run("main") != 42)
+		if (new IrInterpreter(Frontend.compile(declarations + body + " return 42; }")).run("Main.main") != 42)
 			throw "Interpreter interface conformance differs from declared inheritance";
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {

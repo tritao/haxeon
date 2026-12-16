@@ -19,7 +19,7 @@ class ObservableTrackingMain {
 				[]);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			var result = compiler.compile("Main");
-			var value = new IrInterpreter(result.ir).run("main");
+			var value = new IrInterpreter(result.ir).run("Main.main");
 			if (value != 42)
 				throw 'observable field instrumentation returned $value with inlining ${inlineEnabled ? "enabled" : "disabled"}';
 		}

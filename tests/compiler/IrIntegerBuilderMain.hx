@@ -5,8 +5,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 
 class IrIntegerBuilderMain {
 	static function main():Void {
@@ -46,7 +46,7 @@ class IrIntegerBuilderMain {
 			+ '&& haxe.Int64.toInt(wide) == -1 && haxe.Int64.toInt(negative) == -7 '
 			+ '&& haxe.Int64.toInt(haxe.Int64.ushr(negative, 32)) == -1 ? 42 : 1; }');
 		var compiled = compiler.compile("WideConstructors");
-		if (new IrInterpreter(compiled.ir).run("main") != 42)
+		if (new IrInterpreter(compiled.ir).run("WideConstructors.main") != 42)
 			throw "IR interpreter lost a source Int64 constructor word or sign extension";
 		if (GeneratedProgramRunner.exitCode(compiled) != 42)
 			throw "Source Int64 constructors disagree with HashLink";

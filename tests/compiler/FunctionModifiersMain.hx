@@ -91,7 +91,7 @@ class FunctionModifiersMain {
 			"function main():Int { inline function unusedTyped(x:Int):Int return x + 1; "
 			+ "inline function unusedUntyped(a, b) return a + b; "
 			+ "inline function add(x:Int, y:Int):Int return x + y; return add(40, 2); }");
-		expect(new IrInterpreter(ok.compile("Main").ir).run("main") == 42,
+		expect(new IrInterpreter(ok.compile("Main").ir).run("Main.main") == 42,
 			"valid uncalled and called local inline functions must compile and run");
 	}
 
@@ -110,7 +110,7 @@ class FunctionModifiersMain {
 			+ "  var d = applyParen((x:Int) -> x + 2);\n"
 			+ "  return a == 15 && b == 27 && c == 42 && d == 42 ? 42 : 0;\n"
 			+ "}");
-		expect(new IrInterpreter(session.compile("Main").ir).run("main") == 42,
+		expect(new IrInterpreter(session.compile("Main").ir).run("Main.main") == 42,
 			"function type syntax (?T->U and T->(U->V)) must parse, type, and run");
 	}
 
@@ -122,14 +122,14 @@ class FunctionModifiersMain {
 		session.update("Derived.hx",
 			"class Derived extends Base { public static function own():Int return 42; public static function use():Int return Derived.own(); }");
 		session.update("Main.hx", "function main():Int return Derived.use();");
-		expect(new IrInterpreter(session.compile("Main").ir).run("main") == 42, "initial base-static build");
+		expect(new IrInterpreter(session.compile("Main").ir).run("Main.main") == 42, "initial base-static build");
 		session.update("Base.hx",
 			"class Base { public function new() {} public static function helper():Int return 2; public static function own():Int return 99; }");
 		var warm = session.compile("Main");
 		for (entry in warm.invalidations)
 			expect(entry.artifact != "Derived.use",
 				"editing Base statics must not retype Derived.use, got: " + warm.invalidations);
-		expect(new IrInterpreter(warm.ir).run("main") == 42, "warm base-static build");
+		expect(new IrInterpreter(warm.ir).run("Main.main") == 42, "warm base-static build");
 	}
 
 	static function edited(revision:Int):String

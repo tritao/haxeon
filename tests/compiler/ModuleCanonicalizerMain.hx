@@ -15,7 +15,7 @@ class ModuleCanonicalizerMain {
 			program = new Parser(new Lexer(new SourceFile("demo/Main.hx", source)).tokenize()).parseProgram(),
 			locals = LocalScope.ofNames(["helper" => true, "run" => true]),
 			aliases = AliasTable.of(["Alias" => "demo.Value"]),
-			canonical = ModuleCanonicalizer.canonicalFunction(program.functions[1], "demo.Main", "demo.Main", locals,
+			canonical = ModuleCanonicalizer.canonicalFunction(program.functions[1], "demo.Main", locals,
 				null, aliases);
 		expect(canonical.name == "demo.Main.run", "function name should be module-qualified");
 		expect(switch canonical.arguments[0].type {
@@ -28,7 +28,7 @@ class ModuleCanonicalizerMain {
 		}, "local calls should resolve to canonical function names");
 
 		var imported = ModuleCanonicalizer.canonicalExpression(Call("Util.work", [], canonical.span), "demo.Main",
-			"demo.Main", locals,
+			locals,
 			AliasTable.of(["Util" => "lib.Util"]));
 		expect(switch imported {
 			case Call("lib.Util.work", _, _): true;
@@ -38,8 +38,7 @@ class ModuleCanonicalizerMain {
 		// An assignment target is a dotted name, and an imported class in it is qualified like any other reference.
 		function assigned(name:String, locals:LocalScope, aliases:Null<AliasTable>):String
 			return switch ModuleCanonicalizer.canonicalStatement(Assignment(name, IntegerLiteral(1, canonical.span),
-				canonical.span), "demo.Main",
-				"demo.Main", locals, aliases) {
+				canonical.span), "demo.Main", locals, aliases) {
 					case Assignment(target, _, _): target;
 					default: "?";
 				};

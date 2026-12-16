@@ -119,7 +119,10 @@ typed again exactly when something it read changed. The typer records what each 
 and no edge between declarations is kept by hand.
 
 - **Facts.** What a unit can read is a fact: an aspect of a declaration or of the program, by name
-  (`DeclarationFacts`). The aspects are a function's signature and its body, a type's shape (what a reference to it means:
+  (`DeclarationFacts`). Every module-level function is named after its module (`Mod.f`, `pack.Mod.main`), the entry's `main`
+  too, so two modules never share a function's name: entries that each declare a `main` share no fact, print or unit
+  record, and a program's entry is whichever function its module gives (`ModuleOutline.entryPointOf`). The aspects are a
+  function's signature and its body, a type's shape (what a reference to it means:
   kind, type parameters and constraints, base and interfaces, metadata, and for a value type its fields), a class's members
   (its fields, and its methods by name and kind; an enum's constructors), one enum constructor (its index and parameters), a field's initializer, a callee's purity and
   never-returns answers, a source file's snapshot (a default argument copied from it), every declaration of a kind (for code
@@ -167,8 +170,10 @@ and no edge between declarations is kept by hand.
   walked function's dependencies, and brought up to date in proportion to the edit: the functions of the modules made again
   and those that read a changed fact are walked again, and when what one depends on comes out otherwise the fixpoint is
   settled again over the functions that can reach it. Only the answers that moved move their facts (`FactAspect.Purity`,
-  `FactAspect.NoReturn`). `--check-reuse` compares them, and what each function was found to depend on, with
-  `PurityInference.infer` run anew.
+  `FactAspect.NoReturn`). The answers of a function that left the program with its module (another entry built) are kept
+  aside rather than forgotten, so its facts do not move on the way out and do not move back when it returns
+  (`ProgramPurity.outsidePure`, stored with the session). `--check-reuse` compares them, and what each function was found to
+  depend on, with `PurityInference.infer` run anew.
 - **Where reads are recorded.** At the typer's lookups: the declaration tables (`DeclarationIndex`, the signature tables),
   name resolution, the declaration types (`DeclarationTypes`), purity and never-returns answers, inline constants and
   default arguments. A cached answer is recorded on every use, not only when it is computed. A read outside a unit (program
@@ -206,6 +211,11 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   read from a root whose file is gone (`CompilerSession.prepare`). Its prints leave the facts as removed declarations do
   (`SemanticAssembly.moduleSetFacts`), what read them is typed again, and its source text is released once the build that
   drops it commits. A file left on disk under a root is found there by name, as a new session finds it.
+- **Another entry built:** a module the session still holds but this program does not reach (the other entry of an editor
+  switching between two) is not removed. Its prints stay and are parked with the revision it left at
+  (`ModulePrintTables.parked`, stored with the prints); only the kind facts its declarations count in move, for the code
+  that searches every declaration of a kind. When it comes back, only the facts whose prints changed while it was away
+  move, with those kind facts again, so a session switching between entries types nothing again once both are built.
 - **Renamed:** a removal and an addition in one build.
 - **A failed build** after such a change runs on a candidate state, so the session keeps the change pending and the next
   build takes it again.
@@ -253,6 +263,16 @@ and its unit table version match. A build can publish a generated helper into a 
 after that module was first indexed.
 
 Both paths feed `RetentionDemand`. It marks each specialization before following its requests.
+A unit names what its IR names. One typed by a build that did not lower it (an analysis, `ModuleUnit.irPending`) has no IR
+for it yet, so until it is lowered it names the enum specializations its typing made (`ModuleUnit.enumSpecializations`):
+otherwise the first compile after an analysis would drop a specialization only such a unit makes, and nothing would make
+it again while the unit is kept.
+A function typed again names nothing before typing: what it asks for, typing asks for again, and a shared helper it used
+counts only where something that stays still uses it (`ModuleFunctionEdges.stillCalled`). A function leaving the program
+counts the same way (`FrontendTypingPhase.withFunctionsLeaving`): one of a module the last build had and this one does not,
+and a library body the demand walk no longer reaches (`wholeReach`). An enum's creator, which code asks for by the enum's
+declaration, makes the enum's specialization at `Dynamic` arguments that often nothing else names: kept, it names that
+specialization when asked for, as typing it does (`EnumEqualityGenerator.generate`).
 A retained class brings in its methods and their calls. A retained enum brings in its helpers.
 A cycle with no remaining root contributes nothing. The worklist uses fact IDs within the current
 build and does not recurse through the compiler’s call stack.

@@ -48,9 +48,9 @@ class Frontend {
 			?nativeAbi:String):TypedProgram
 		return analyze(file, target, library, nativeAbi).typed;
 
-	/** The name a function the source declares at its top has in the program: `Main.name`, and `main` for `main`. */
+	/** The name a function the source declares at its top has in the program: `Main.name`. */
 	public static function functionName(name:String):String
-		return ModuleCanonicalizer.canonicalName(ENTRY, ENTRY, name);
+		return ModuleCanonicalizer.canonicalName(ENTRY, name);
 
 	/** The module the source is. */
 	public static inline final ENTRY = "Main";

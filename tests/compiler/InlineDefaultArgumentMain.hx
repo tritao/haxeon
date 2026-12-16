@@ -28,17 +28,17 @@ class InlineDefaultArgumentMain {
 	static function constants(value:Int):String
 		return 'class Constants { public static inline var VALUE:Int = $value; }';
 
-	static function check(indexed:Bool, label:String, api:String, call:String, filler:String = "main"):Void {
+	static function check(indexed:Bool, label:String, api:String, call:String, filler:String = "Main.main"):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Constants.hx", constants(1));
 		compiler.update("Api.hx", "import Constants; " + api);
 		compiler.update("Main.hx", 'function main():Int return $call;');
 		var first = compiler.compile("Main", null, indexed);
-		if (new IrInterpreter(first.ir).run("main") != 1)
+		if (new IrInterpreter(first.ir).run("Main.main") != 1)
 			throw '$label (indexed=$indexed): wrong initial default';
 		compiler.update("Constants.hx", constants(2));
 		var changed = compiler.compile("Main", null, indexed);
-		if (changed.retyped.indexOf(filler) < 0 || new IrInterpreter(changed.ir).run("main") != 2)
+		if (changed.retyped.indexOf(filler) < 0 || new IrInterpreter(changed.ir).run("Main.main") != 2)
 			throw '$label (indexed=$indexed): retained stale default; retyped=${changed.retyped}';
 		if (compiler.compile("Main", null, indexed).retyped.length != 0)
 			throw '$label (indexed=$indexed): no-op compilation retyped functions';
@@ -54,7 +54,7 @@ class InlineDefaultArgumentMain {
 		compiler.compile("Main", null, false);
 		compiler.update("Constants.hx", constants(2));
 		var changed = compiler.compile("Main", null, false);
-		if (changed.retyped.indexOf("main") >= 0 || new IrInterpreter(changed.ir).run("main") != 7)
+		if (changed.retyped.indexOf("Main.main") >= 0 || new IrInterpreter(changed.ir).run("Main.main") != 7)
 			throw "an explicit argument retained the removed inline constant dependency";
 	}
 }

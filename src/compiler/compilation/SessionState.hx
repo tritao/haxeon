@@ -14,7 +14,6 @@ import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.GenericSpecializationRegistry;
-import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticWorkspace;
 import compiler.syntax.AstFunctions;
@@ -598,18 +597,10 @@ class SessionState {
 		var state = modules.get(entryModule);
 		if (state == null)
 			throw new InternalError('missing entry module "$entryModule"');
-		if (state.ast == null && state.outline != null)
-			return state.outline.entryPoint;
-		var ast = state.parsedAst();
-		for (fn in ast.functions)
-			if (fn.name == "main")
-				return "main";
-		for (classDecl in ast.classes)
-			for (method in classDecl.methods)
-				if (method.name == "main" && method.isStatic)
-					return ModuleCanonicalizer.typePath(entryModule, ast.packageName, classDecl.name,
-						classDecl.visibility) + ".main";
-		return "main";
+		var outline = state.outline;
+		if (state.ast == null && outline != null)
+			return outline.entryPoint;
+		return compiler.modules.ModuleOutline.entryPointOf(entryModule, state.parsedAst());
 	}
 
 	/**

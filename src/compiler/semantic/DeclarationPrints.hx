@@ -149,6 +149,12 @@ class ModulePrints {
 class ModulePrintTables {
 	final kind:WrittenQueryKind<ModulePrints>;
 
+	/**
+	 * By module, the revision of the build it left the program at while the session keeps it (`park`), with its prints: a written
+	 * kind beside them, in the same transactions and stores.
+	 */
+	final parked:WrittenQueryKind<Int>;
+
 	final moduleIds:Map<String, Int> = [];
 	final moduleNames:Array<String> = [];
 
@@ -167,10 +173,15 @@ class ModulePrintTables {
 		kind = new WrittenQueryKind<ModulePrints>("prints").persistAs(database,
 			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
 			ModulePrints.write, (input, load) -> ModulePrints.read(input, load));
+		parked = new WrittenQueryKind<Int>("parked-prints").persistAs(database,
+			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
+			(revision, output) -> output.int(revision), (input, _) -> input.int());
 	}
 
-	public function register():Void
+	public function register():Void {
 		database.register(kind);
+		database.register(parked);
+	}
 
 	public function snapshotSection():compiler.query.QueryDatabase.QuerySnapshotSection
 		return {kind: kind};
@@ -203,11 +214,30 @@ class ModulePrintTables {
 		apply(id, kind.value(id) ?? prints);
 	}
 
-	/** Removes the prints of a module that left the program, in the build's transaction: when it comes back, its declarations are new. */
+	/** Removes the prints of a module that left the session, in the build's transaction: when it comes back, its declarations are new. */
 	public function remove(module:String):Void {
 		var id = idOf(module);
 		kind.write(id, null);
+		parked.write(id, null);
 		apply(id, ModulePrints.EMPTY);
+	}
+
+	/**
+	 * Keeps the prints of module `module`, which left the program at the build that started at `revision` while the session keeps it,
+	 * for when it comes back (`returned`).
+	 */
+	public function park(module:String, revision:Int):Void
+		parked.write(idOf(module), revision);
+
+	/**
+	 * For module `module` back in the program, the revision of the build it left at (`park`), no longer kept; null for a module that
+	 * did not leave so.
+	 */
+	public function returned(module:String):Null<Int> {
+		var id = idOf(module), revision = parked.value(id);
+		if (revision != null)
+			parked.write(id, null);
+		return revision;
 	}
 
 	function apply(id:Int, prints:ModulePrints):Void {
@@ -231,6 +261,7 @@ class ModulePrintTables {
 	/** Drops every module's prints, for a compile that keeps no session. */
 	public function clear():Void {
 		kind.clear();
+		parked.clear();
 		applied = [];
 	}
 }
@@ -377,6 +408,27 @@ class DeclarationPrints {
 		if ((prints.changedKinds & ENUM_SHAPES) != 0)
 			prints.changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
 		return {prints: current, changed: prints.declarationsChanged};
+	}
+
+	/**
+	 * Moves the kinds of the declarations `prints` holds (`FactAspect.Kind`), and each of their facts that changed at `since` or later,
+	 * for a module whose declarations enter or leave the program while the session keeps them: the program's sets of every
+	 * declaration of a kind change, not the declarations; a fact another module moved while this one was out (a declaration of the
+	 * same name) is this module's again. `since` is -1 for a module leaving.
+	 */
+	public static function moveMembership(facts:DeclarationFacts, prints:ModulePrints, since:Int):Void {
+		var kinds = 0;
+		for (index in 0...prints.keys.length) {
+			kinds |= prints.tags[index] & KIND_MASK;
+			var key = prints.keys[index];
+			if (since >= 0 && (key & 3) == FACT && facts.changedRevision(key >> 2) >= since)
+				facts.changed(key >> 2);
+		}
+		for (bit in 0...KINDS.length)
+			if ((kinds & (1 << bit)) != 0)
+				facts.changed(facts.id(FactAspect.Kind, KINDS[bit]));
+		if ((kinds & ENUM_SHAPES) != 0)
+			facts.changed(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
 	}
 
 	function changedDeclaration(id:Int):Void {

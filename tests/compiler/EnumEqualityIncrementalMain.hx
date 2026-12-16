@@ -9,25 +9,25 @@ class EnumEqualityIncrementalMain {
 		compiler.update("Value.hx", source("true"));
 		compiler.update("Main.hx",
 			"function main():Int { var a:Value = Value.Item(1), b:Value = Value.Item(2); return a == b ? 1 : 2; }");
-		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 1)
+		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 1)
 			throw "initial handwritten enum equality was not used";
 		compiler.update("Value.hx", source("false"));
-		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 2)
+		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 2)
 			throw "incremental enum equality retained a stale method body";
 		var dynamicCompiler = new Compiler("stdlib");
 		dynamicCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		dynamicCompiler.update("Value.hx", source("true"));
 		dynamicCompiler.update("Main.hx",
 			"function main():Int { var a:Dynamic = Value.Item(1), b:Dynamic = Value.Item(2); return a == b ? 1 : 2; }");
-		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("main") != 1)
+		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("Main.main") != 1)
 			throw "initial Dynamic enum equality was not used";
 		dynamicCompiler.update("Value.hx", source("false"));
-		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("main") != 2)
+		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("Main.main") != 2)
 			throw "incremental Dynamic enum equality retained a stale method body";
 		dynamicCompiler.update("Alpha.hx", "enum Alpha { One; }");
 		dynamicCompiler.update("Main.hx",
 			"function main():Int { var extra:Dynamic = Alpha.One, a:Dynamic = Value.Item(1), b:Dynamic = Value.Item(2); return extra == null ? 0 : a == b ? 1 : 2; }");
-		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("main") != 2)
+		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("Main.main") != 2)
 			throw "adding an enum changed a cached Dynamic equality helper";
 		var arrayCompiler = new Compiler("stdlib");
 		arrayCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");

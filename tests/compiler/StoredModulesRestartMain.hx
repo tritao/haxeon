@@ -210,7 +210,7 @@ class StoredModulesRestartMain {
 	}
 
 	static function checkGeneratedTarget(sources:Map<String, String>, path:String, editedSource:String,
-			?maxRetyped:Int, editedFunction:String = "main", ?maxParsed:Int):Void {
+			?maxRetyped:Int, editedFunction:String = "Main.main", ?maxParsed:Int):Void {
 		var first = compiler(sources);
 		first.livePatching = false;
 		first.compile("Main", null, false);
@@ -232,7 +232,8 @@ class StoredModulesRestartMain {
 					'editing $editedFunction retyped unrelated functions: ${edited.retyped.join(",")}');
 				for (name in edited.retyped)
 					expect(name == editedFunction
-						|| (editedFunction == "main" && StringTools.startsWith(name, EnumConformanceMethods.PREFIX)),
+						|| (editedFunction == "Main.main"
+						&& StringTools.startsWith(name, EnumConformanceMethods.PREFIX)),
 						'editing $editedFunction unexpectedly retyped $name');
 			}
 			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
@@ -317,8 +318,8 @@ class StoredModulesRestartMain {
 		expect(rebuilt.metrics.retypedFunctions == 0, "checked restart typed nothing again");
 		var parsedMain = checked.state.modules.get("Main");
 		expect(parsedMain != null && parsedMain.ast != null, "Main parsed for assembly");
-		var fromAst = new ModuleNames("Main", parsedMain.parsedAst(), "Main"),
-			fromOutline = ModuleNames.fromOutline("Main", outline, "Main");
+		var fromAst = new ModuleNames("Main", parsedMain.parsedAst()),
+			fromOutline = ModuleNames.fromOutline("Main", outline);
 		expect(ModuleNames.same(fromAst, fromOutline), "ModuleNames.fromOutline matches AST");
 		expect(ModuleNames.sameOffered(fromAst, fromOutline), "ModuleNames.fromOutline offeredKey matches AST");
 
@@ -858,7 +859,7 @@ class StoredModulesRestartMain {
 		return [for (warning in target.warnings(result.moduleNames)) warning.format()].join("\n");
 
 	static function run(result:compiler.Compiler.CompileResult):Int
-		return new IrInterpreter(result.ir).run("main");
+		return new IrInterpreter(result.ir).run("Main.main");
 
 	static function expect(value:Bool, message:String):Void
 		if (!value)

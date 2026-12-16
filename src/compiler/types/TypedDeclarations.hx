@@ -93,8 +93,7 @@ class ModuleTypedDeclarations {
 		var natives:Array<TypedNative> = [];
 		for (entry in declarations.natives) {
 			var owner = compiler.core.QualifiedName.parentOrEmpty(entry.name);
-			if (owner == moduleName || declared.exists(owner)
-				|| (owner == "" && entry.name == "main" && outline.entryPoint == "main"))
+			if (owner == moduleName || declared.exists(owner))
 				natives.push(entry);
 		}
 		return new ModuleTypedDeclarations(classes, enums, interfaces, natives);

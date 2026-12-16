@@ -1,5 +1,4 @@
 import compiler.Frontend;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -7,9 +6,10 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.scalars.IrEscapeSroa;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.scalars.IrEscapeSroa;
 
 class IrEscapeSroaMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -769,7 +769,7 @@ class IrEscapeSroaMain {
 			+ "var it = [15, 17, 19].iterator(); "
 			+ "return first + it.next() + it.next(); }");
 		for (fn in program.functions)
-			if (fn.name == "main") {
+			if (fn.name == "Main.main") {
 				var out = runPass(fn, false);
 				expect(IrRows.count(out, IrOpcode.IteratorNew) == 0, "temporary iterators should not allocate");
 				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0,
@@ -778,7 +778,7 @@ class IrEscapeSroaMain {
 					"__array_alloc_")) == 0, "temporary arrays should not allocate");
 				program.functions = [for (f in program.functions) f == fn ? out : f];
 				IrVerifier.verify(program);
-				expect(new IrInterpreter(program).run("main") == 42, "iterator positions should advance");
+				expect(new IrInterpreter(program).run("Main.main") == 42, "iterator positions should advance");
 				return;
 			}
 		throw "missing iterator test entry";
@@ -1468,7 +1468,8 @@ class IrEscapeSroaMain {
 			if (earlyUse)
 				expect(out == fn, "do not move an allocation past a guard that publishes it");
 			else {
-				expect(IrRows.count(out, IrOpcode.NewObject) == 1 && body.opcode(body.firstRow(3)) == IrOpcode.NewObject,
+				expect(IrRows.count(out, IrOpcode.NewObject) == 1
+					&& body.opcode(body.firstRow(3)) == IrOpcode.NewObject,
 					"allocate only after all guards pass");
 				expect(IrRows.count(out, IrOpcode.Phi) == 2, "merge both fields across all incoming edges");
 			}

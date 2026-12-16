@@ -230,10 +230,11 @@ class SharedHelperOwnershipMain {
 	}
 
 	/**
-	 * An editor switches between two entries asking for the same helpers, analysing and compiling each in turn. No build joins the
-	 * other entry's module to its own for the helpers, changes what that module holds or types its functions again, or types again a
-	 * helper the first build made, and each compile is byte for byte a fresh compiler's build of its entry. A session restarted from the store this one saves restores the
-	 * shared helper module and builds both entries as fresh compilers do, the last one built without typing anything again.
+	 * An editor switches between two entries, each with a module-level `main`, asking for the same helpers, analysing and compiling
+	 * each in turn. No build joins the other entry's module to its own for the helpers, changes what that module holds or types its
+	 * functions again, or types again a helper the first build made; once both entries are built, no build types anything again.
+	 * Each compile is byte for byte a fresh compiler's build of its entry. A session restarted from the store this one saves
+	 * restores the shared helper module and builds both entries as fresh compilers do, without typing anything again.
 	 */
 	static function switchingEntries(check:Bool, path:String):Void {
 		var files = program(asking, asking);
@@ -262,6 +263,10 @@ class SharedHelperOwnershipMain {
 				run(module, path, where);
 				result.retyped;
 			} else compiler.analyze(entry).retyped;
+			// Once both entries are built, switching between them types nothing again: no function of either collides with the
+			// other's, and what one program leaves out the session keeps for when it comes back.
+			if (index >= 2 && retyped.length > 0)
+				throw 'building $entry typed ${retyped.join(", ")} again: $where';
 			noJoins(compiler, where);
 			heldOnce(compiler, where);
 			if (heldFunctions(compiler, other) != held)
@@ -277,8 +282,8 @@ class SharedHelperOwnershipMain {
 		var restarted = newCompiler(files, check, save(compiler));
 		for (entry in ["Main", "Other"]) {
 			var where = 'compiling $entry after a restart (check: $check)', result = restarted.compile(entry);
-			if (entry == "Main" && result.metrics.retypedFunctions != 0)
-				throw 'the restarted build typed ${result.metrics.retypedFunctions} functions again: $where';
+			if (result.metrics.retypedFunctions != 0)
+				throw 'the restarted build typed ${result.retyped.join(", ")} again: $where';
 			noJoins(restarted, where);
 			heldOnce(restarted, where);
 			var module = bytes(result);
@@ -339,9 +344,9 @@ class SharedHelperOwnershipMain {
 	/** Whether `main` of `result` still calls `Alpha.check` or its scalar-argument entry. */
 	static function callsAlpha(result:compiler.Compiler.CompileResult):Bool {
 		for (fn in result.ir.functions)
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				return compiler.ir.IrText.printBody(fn.encodedBody()).indexOf("Alpha.check") >= 0;
-		throw "no main in the program";
+		throw "no Main.main in the program";
 	}
 
 	/**

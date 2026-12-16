@@ -8,13 +8,13 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlOpcode;
+import compiler.backend.hl.HlSectionPatch;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.incremental.HlFunctionCache;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.backend.hl.lower.HlLower;
-import compiler.backend.hl.HlSectionPatch;
 import compiler.backend.hl.persistence.HlAssemblerStateCodec;
 import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
@@ -24,25 +24,25 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.doc.Documentation.DocumentationTools;
+import compiler.driver.CompilerArguments;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.ir.IrBodyGraph;
-import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.SourceProvenance;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.codec.IrTypeCodec;
+import compiler.ir.gen.IrGenerator;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.modules.ModuleReachability;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.driver.CompilerArguments;
 import compiler.types.TypeRegistry;
 import compiler.types.TypeRegistry.TypeCompatibility;
 import compiler.types.TypedAst.TypedExpression;
@@ -156,12 +156,12 @@ class TestMain {
 		Sys.println("PASS: a type at a standard library type's path is a redefinition on every target");
 		Frontend.compile('function main():Int { return 0x2A; }');
 		var separatedInteger =
-			new IrInterpreter(Frontend.compile('function main():Int return 1_000 + 0x10_FF;')).run("main");
+			new IrInterpreter(Frontend.compile('function main():Int return 1_000 + 0x10_FF;')).run("Main.main");
 		if (separatedInteger != 5351)
 			throw "Numeric separators did not preserve integer literal values";
 		var separatedFloat =
 			new IrInterpreter(Frontend.compile('function value():Float return 1_5.2_5e-1_0; function main():Int return value() == 1.525e-9 ? 42 : 0;'))
-			.run("main");
+			.run("Main.main");
 		if (separatedFloat != 42)
 			throw "Numeric separators did not preserve float literal values";
 		// The interpreter boxes a sized number at its width and reads it as the targets do (ADR 0024 decision 5).
@@ -173,15 +173,15 @@ class TestMain {
 			+ 'if (!(boxedSingle is Float32) || !(boxedSingle is Float) || (minusFive is Float32)) return 3; '
 			+ 'var back:UInt64 = boxedHuge, number:Float = boxedHuge, backSmall:Int8 = boxedSmall; '
 			+ 'if (back != huge || number != 18446744073709551615.0 || backSmall != small) return 4; '
-			+ 'return Std.string(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("main");
+			+ 'return Std.string(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("Main.main");
 		if (sizedBoxes != 42)
 			throw 'The interpreter did not box a sized number at its width (check $sizedBoxes)';
 		Sys.println("PASS: the interpreter boxes a sized number at its width and reads it as the targets do");
 		var signedMinimumProgram = Frontend.compile('function main():Int return -2147483648;');
-		if (new IrInterpreter(signedMinimumProgram).run("main") != -2147483648)
+		if (new IrInterpreter(signedMinimumProgram).run("Main.main") != -2147483648)
 			throw "The signed 32-bit minimum integer literal did not preserve its value";
 		var hexSignBitProgram = Frontend.compile('function main():Int return 0x80000000;');
-		if (new IrInterpreter(hexSignBitProgram).run("main") != -2147483648)
+		if (new IrInterpreter(hexSignBitProgram).run("Main.main") != -2147483648)
 			throw "Hexadecimal sign-bit integer literals did not use two's-complement Int semantics";
 		var outOfRangeInteger = false;
 		try {
@@ -199,42 +199,42 @@ class TestMain {
 		if (!oversizedInteger)
 			throw "Oversized integer literals did not produce a parser diagnostic";
 		var scientificLiteralProgram = Frontend.compile('function main():Int return 1.0e3 == 1000 ? 42 : 0;');
-		if (new IrInterpreter(scientificLiteralProgram).run("main") != 42)
+		if (new IrInterpreter(scientificLiteralProgram).run("Main.main") != 42)
 			throw "Scientific-notation literals did not parse or type as Float values";
 		Frontend.compile('class NullableIntegerField { public var value:Null<Int>; public function new(value:Null<Int>) this.value = value; } function main():Int { var box = new NullableIntegerField(42); if (box.value != null) { var required:Int = box.value; return required; } return 0; }');
 		var nullableComprehension =
 			Frontend.compile('function twice(values:Null<Array<Int>>):Int { var doubled = [for (value in values) value * 2]; return doubled[0]; } function main():Int return twice([21]);');
-		if (new IrInterpreter(nullableComprehension).run("main") != 42)
+		if (new IrInterpreter(nullableComprehension).run("Main.main") != 42)
 			throw "Nullable array comprehensions did not follow ordinary for-loop iteration";
 		var nullableIteratorComprehension =
 			Frontend.compile('class NullableItems { public function new() {} public function iterator():Null<Iterator<Int>> return [21].iterator(); } function main():Int { var doubled = [for (value in new NullableItems()) value * 2]; return doubled[0]; }');
-		if (new IrInterpreter(nullableIteratorComprehension).run("main") != 42)
+		if (new IrInterpreter(nullableIteratorComprehension).run("Main.main") != 42)
 			throw "Comprehensions did not unwrap nullable iterator results";
 		var grownArray =
 			Frontend.compile('function main():Int { var values:Array<Int> = []; values[2] = 42; return values[0] + values[2]; }');
-		if (new IrInterpreter(grownArray).run("main") != 42)
+		if (new IrInterpreter(grownArray).run("Main.main") != 42)
 			throw "IR array writes did not grow with zero-filled integer gaps";
 		var grownBoolArray =
 			Frontend.compile('function main():Int { var values:Array<Bool> = []; values[2] = true; return values[0] ? 0 : 42; }');
-		if (new IrInterpreter(grownBoolArray).run("main") != 42)
+		if (new IrInterpreter(grownBoolArray).run("Main.main") != 42)
 			throw "IR array writes did not grow with false-filled boolean gaps";
 		var nullableFieldAssignmentProgram =
 			Frontend.compile('class NullableFieldCache { public var value:Null<Int>; public function new() {} public function get():Int { if (value == null) value = 42; return value; } } function main():Int return new NullableFieldCache().get();');
-		if (new IrInterpreter(nullableFieldAssignmentProgram).run("main") != 42)
+		if (new IrInterpreter(nullableFieldAssignmentProgram).run("Main.main") != 42)
 			throw "Nullable field assignment did not preserve its non-null flow refinement";
 		Frontend.compile('typedef NullableTagState = { tag:Int }; class NullableTagContext { public final exceptionTag:Null<Int>; public var state:Null<NullableTagState>; public function new(tag:Null<Int>) this.exceptionTag = tag; public function touch():Int return 1; } function main():Int { var context = new NullableTagContext(42); if (context.exceptionTag != null) { context.touch(); context.state = { tag: context.exceptionTag }; } return context.state == null ? 0 : context.state.tag; }');
 		Frontend.compile('typedef NestedTagState = { tag:Int }; class NestedTagContext { public final exceptionTag:Null<Int>; public var state:Null<NestedTagState>; public function new(tag:Null<Int>) this.exceptionTag = tag; public function touch():Int return 1; } class NestedTagOwner { public final context:NestedTagContext; public function new(tag:Null<Int>) this.context = new NestedTagContext(tag); public function populate():Void { if (context.exceptionTag != null) { context.touch(); context.state = { tag: context.exceptionTag }; } } } function main():Int { var owner = new NestedTagOwner(42); owner.populate(); return owner.context.state == null ? 0 : owner.context.state.tag; }');
 		var optionalMetadataProgram =
 			Frontend.compile('typedef OptionalMetadata = { @:optional value:Int; } function read(item:OptionalMetadata):Int return item.value == null ? 42 : 0; function main():Int return read({});');
-		if (new IrInterpreter(optionalMetadataProgram).run("main") != 42)
+		if (new IrInterpreter(optionalMetadataProgram).run("Main.main") != 42)
 			throw "@:optional metadata did not make an omitted anonymous field nullable";
 		var nullableOptionalDefaultProgram =
 			Frontend.compile('function read(?value:Int = null):Int return value == null ? 42 : value; function main():Int return read();');
-		if (new IrInterpreter(nullableOptionalDefaultProgram).run("main") != 42)
+		if (new IrInterpreter(nullableOptionalDefaultProgram).run("Main.main") != 42)
 			throw "Optional parameters with an explicit null default were not nullable";
 		var nullableArrayFieldProgram =
 			Frontend.compile('typedef AssemblyPhysicalPart = { var id:String; @:optional var collisionHull:Array<Float>; } function hullLength(source:Array<AssemblyPhysicalPart>, definitionId:String):Int { var parts = [for (part in source) if (part.id == definitionId) part]; if (parts.length != 1 || parts[0].collisionHull == null || parts[0].collisionHull.length < 3 || parts[0].collisionHull.length % 3 != 0) throw "bad hull"; var vertices = parts[0].collisionHull; return vertices.length; } function main():Int return hullLength([{id: "part", collisionHull: [1.0, 2.0, 3.0]}], "part");');
-		if (new IrInterpreter(nullableArrayFieldProgram).run("main") != 3)
+		if (new IrInterpreter(nullableArrayFieldProgram).run("Main.main") != 3)
 			throw "A null-checked optional field on a constant-indexed array element was not narrowed";
 		var nullableImportedArrayFieldCompiler = new Compiler("stdlib");
 		nullableImportedArrayFieldCompiler.update("cadbridge/AssemblySimulationBridge.hx",
@@ -254,7 +254,7 @@ class TestMain {
 			"package app; enum Item implements Equatable { Value(value:Int); }");
 		enumDependencyCompiler.update("app/Main.hx",
 			"package app; import app.Item; function main():Int return Value(1) == Value(1) ? 42 : 0;");
-		if (new IrInterpreter(enumDependencyCompiler.compile("app.Main").ir).run("main") != 42)
+		if (new IrInterpreter(enumDependencyCompiler.compile("app.Main").ir).run("app.Main.main") != 42)
 			throw "the prelude's Equatable did not load for a packaged declaration";
 		Sys.println("PASS: package-scoped roots assign their package to package-less source modules");
 		expectCompileError('typedef OptionalHull = { @:optional hull:Array<Float>; } function hullLength(parts:Array<OptionalHull>, alias:Array<OptionalHull>):Int { if (parts[0].hull == null) return 0; alias[0] = {}; return parts[0].hull.length; } function main():Int return 0;',
@@ -262,48 +262,48 @@ class TestMain {
 		Sys.println("PASS: array-element field refinements work and expire after indexed stores");
 		var switchExpressionBlockProgram =
 			Frontend.compile('function main():Int return switch (1) { case 1: { var prefix = 1; { var value = 1; prefix + value + 40; }; } default: 0; };');
-		if (new IrInterpreter(switchExpressionBlockProgram).run("main") != 42)
+		if (new IrInterpreter(switchExpressionBlockProgram).run("Main.main") != 42)
 			throw "A switch expression block after preceding statements lost its result";
 		var expressionBodyLambdaProgram =
 			Frontend.compile('function apply(callback:Int->Int):Int return callback(42); function main():Int return apply(function(value) value);');
-		if (new IrInterpreter(expressionBodyLambdaProgram).run("main") != 42)
+		if (new IrInterpreter(expressionBodyLambdaProgram).run("Main.main") != 42)
 			throw "An expression-bodied anonymous function did not return its expression";
 		var voidSwitchLambdaProgram =
 			Frontend.compile('function consume(callback:Int->Void):Void callback(1); function main():Int { var ready = false; consume(function(value) switch value { case 1: ready = true; case _: }); return ready ? 42 : 0; }');
-		if (new IrInterpreter(voidSwitchLambdaProgram).run("main") != 42)
+		if (new IrInterpreter(voidSwitchLambdaProgram).run("Main.main") != 42)
 			throw "A void switch expression did not discard non-void arms while preserving side effects";
 		var nullCoalesceProgram =
 			Frontend.compile('function fallback(value:Null<Int>):Int return value ?? 42; function main():Int return fallback(null) + fallback(17);');
-		if (new IrInterpreter(nullCoalesceProgram).run("main") != 59)
+		if (new IrInterpreter(nullCoalesceProgram).run("Main.main") != 59)
 			throw "Null-coalescing did not preserve its left value or evaluate the fallback for null";
 		var nullableSwitchProgram =
 			Frontend.compile('function choose(value:Null<String>):Int return switch (value) { case null: 1; case "hl": 2; case target: 3; } function statement(value:Null<String>):Int { var result = 0; switch value { case null: result = 1; case "hl": result = 2; case target: result = 3; } return result; } function main():Int return choose(null) == 1 && choose("hl") == 2 && choose("other") == 3 && statement(null) == 1 && statement("hl") == 2 && statement("other") == 3 ? 42 : 0;');
-		if (new IrInterpreter(nullableSwitchProgram).run("main") != 42)
+		if (new IrInterpreter(nullableSwitchProgram).run("Main.main") != 42)
 			throw "Nullable string switches did not match null, literal, and binding cases";
 		Frontend.compile('function main():Int return true ? 42 : { var fallback = 0; fallback; };');
 		var ternaryObjectProgram =
 			Frontend.compile('function project(flag:Bool):Int return (flag ? { answer: 42 } : { answer: 0 }).answer; function main():Int return project(true);');
-		if (new IrInterpreter(ternaryObjectProgram).run("main") != 42)
+		if (new IrInterpreter(ternaryObjectProgram).run("Main.main") != 42)
 			throw "Ternary object literals were parsed as blocks or evaluated incorrectly";
 		var arrayPatternProgram =
 			Frontend.compile('function classify(values:Array<Int>):Int return switch values { case [1, 2]: 42; case [left, right]: left + right; default: 0; } function classifyStatement(values:Array<Int>):Int { var result = 0; switch values { case [1, 2]: result = 42; case [left, right]: result = left + right; default: result = 0; } return result; } function main():Int return classify([1, 2]) == 42 && classify([20, 22]) == 42 && classifyStatement([1, 2]) == 42 && classifyStatement([20, 22]) == 42 ? 42 : 0;');
-		if (new IrInterpreter(arrayPatternProgram).run("main") != 42)
+		if (new IrInterpreter(arrayPatternProgram).run("Main.main") != 42)
 			throw "Fixed-length array patterns did not match constants or bind elements";
 		var arrayPatternAlternativesProgram =
 			Frontend.compile('enum PatternKind { I32; Bool; I64; F64; TypeRef; Dyn; } function classify(left:PatternKind, right:PatternKind):Int return switch [left, right] { case [I32 | Bool | I64 | F64 | TypeRef, Dyn]: 42; default: 0; } function main():Int return classify(I32, Dyn);');
-		if (new IrInterpreter(arrayPatternAlternativesProgram).run("main") != 42)
+		if (new IrInterpreter(arrayPatternAlternativesProgram).run("Main.main") != 42)
 			throw "Array pattern alternatives were not expanded before typing";
 		var enumArrayPatternProgram =
 			Frontend.compile('enum Kind { Single; Pair(value:Int); } function classify(values:Array<Kind>):Int return switch values { case [Kind.Pair(left), Kind.Pair(right)]: left + right; case [Kind.Single, Kind.Single]: 42; default: 0; } function main():Int return classify([Kind.Pair(20), Kind.Pair(22)]) == 42 && classify([Kind.Single, Kind.Single]) == 42 ? 42 : 0;');
-		if (new IrInterpreter(enumArrayPatternProgram).run("main") != 42)
+		if (new IrInterpreter(enumArrayPatternProgram).run("Main.main") != 42)
 			throw "Array patterns did not match enum constructors or bind constructor payloads";
 		var repeatedArrayPatternSwitches =
 			Frontend.compile('enum FirstTag { First; } enum SecondTag { Second; } function classify(first:Array<FirstTag>, second:Array<SecondTag>):Int { var firstResult = switch first { case [First]: 1; default: 0; }; var secondResult = switch second { case [Second]: 2; default: 0; }; return firstResult + secondResult; } function main():Int return classify([First], [Second]);');
-		if (new IrInterpreter(repeatedArrayPatternSwitches).run("main") != 3)
+		if (new IrInterpreter(repeatedArrayPatternSwitches).run("Main.main") != 3)
 			throw "Array-pattern temporaries from separate switches aliased each other";
 		var nullableBlockSwitchProgram =
 			Frontend.compile('function choose(flag:Int):Null<String> return switch flag { case 1: { null; } default: "value"; } function main():Int return choose(1) == null && choose(0) == "value" ? 42 : 0;');
-		if (new IrInterpreter(nullableBlockSwitchProgram).run("main") != 42)
+		if (new IrInterpreter(nullableBlockSwitchProgram).run("Main.main") != 42)
 			throw "A nullable block-expression result was not coerced through its contextual type";
 		Frontend.compile('function zero():haxe.Int64 return 0; function negative():haxe.Int64 return -1; function main():Int return 0;');
 		var int64Widening =
@@ -321,32 +321,32 @@ class TestMain {
 		Frontend.compile('enum InferredLiteral { Zero; One; } function choose(flag:Int):InferredLiteral return switch flag { case 1: Zero; default: One; } function main():Int return choose(1) == Zero ? 42 : 0;');
 		var inferredEnumSwitchProgram =
 			Frontend.compile('enum IrType { Iterator(element:Int); Abstract(name:String); } function main():Int { var type:IrType = Iterator(1); var identity = switch type { case Iterator(_): Abstract("realtime_iterator"); default: type; }; return switch identity { case Abstract(name): name.length; case Iterator(_): 0; }; }');
-		if (new IrInterpreter(inferredEnumSwitchProgram).run("main") != 17)
+		if (new IrInterpreter(inferredEnumSwitchProgram).run("Main.main") != 17)
 			throw "An inferred switch result did not contextualize enum constructors in its earlier branches";
 		var abstractEnumSwitchProgram =
 			Frontend.compile('enum LoweringKind { Handled(values:Array<Int>); UseDefault; } abstract LoweringResult(LoweringKind) from LoweringKind {} function handled(value:LoweringResult):Int return switch value { case Handled(items): items.length; case UseDefault: 42; } function main():Int return handled(UseDefault);');
-		if (new IrInterpreter(abstractEnumSwitchProgram).run("main") != 42)
+		if (new IrInterpreter(abstractEnumSwitchProgram).run("Main.main") != 42)
 			throw "Switching on an enum-backed abstract did not match and bind its underlying constructors";
 		Frontend.compile('enum LoweringKind { Handled(values:Array<Int>); } abstract LoweringResult(LoweringKind) from LoweringKind { @:from static function fromInstructions(instructions:Array<Int>):LoweringResult return Handled(instructions); } function build():LoweringResult return [1, 2]; function main():Int return 42;');
 		var enumPayloadConstantProgram =
 			Frontend.compile('enum NumberKind { I32; I64; F32; F64; } enum Storage { Value(kind:NumberKind); } function size(value:Storage):Int return switch value { case Value(I32): 4; case Value(I64): 8; case Value(F32): 4; case Value(F64): 8; default: 0; } function main():Int return size(Value(I32)) + size(Value(F64));');
-		if (new IrInterpreter(enumPayloadConstantProgram).run("main") != 12)
+		if (new IrInterpreter(enumPayloadConstantProgram).run("Main.main") != 12)
 			throw "Bare enum constructors inside enum payload patterns were treated as bindings instead of constants";
 		var nestedEnumPayloadProgram =
 			Frontend.compile('enum ReferenceKind { NullRef; TypeRef(index:Int); } enum Storage { Value(reference:ReferenceKind); } function index(value:Storage):Int return switch value { case Value(TypeRef(number)): number; default: 0; } function main():Int return index(Value(TypeRef(42)));');
-		if (new IrInterpreter(nestedEnumPayloadProgram).run("main") != 42)
+		if (new IrInterpreter(nestedEnumPayloadProgram).run("Main.main") != 42)
 			throw "Nested enum constructor patterns did not check the tag and bind the nested payload";
 		var partialAnonymousEnumPatternProgram =
 			Frontend.compile('enum HeapKind { Any; Type(index:Int); } enum Reference { Ref(value:{nullable:Bool, heap:HeapKind}); } function classify(value:Reference):Int return switch value { case Ref({heap:Any}): 42; default: 0; } function main():Int return classify(Ref({nullable: false, heap: Any}));');
-		if (new IrInterpreter(partialAnonymousEnumPatternProgram).run("main") != 42)
+		if (new IrInterpreter(partialAnonymousEnumPatternProgram).run("Main.main") != 42)
 			throw "Partial anonymous-object enum payload patterns did not type and lower their field path";
 		var exhaustiveNestedEnumSwitchProgram =
 			Frontend.compile('enum NumberKind { I32; I64; F32; F64; Ref(index:Int); } enum Storage { Value(kind:NumberKind); I8; I16; } function classify(value:Storage):Int return switch value { case I8: 8; case I16: 16; case Value(I32): 1; case Value(I64): 2; case Value(F32): 3; case Value(F64): 4; case Value(Ref(_)): 5; } function main():Int return classify(Value(Ref(42)));');
-		if (new IrInterpreter(exhaustiveNestedEnumSwitchProgram).run("main") != 5)
+		if (new IrInterpreter(exhaustiveNestedEnumSwitchProgram).run("Main.main") != 5)
 			throw "Exhaustive nested enum patterns were rejected or lowered incorrectly";
 		var guardedEnumSwitchProgram =
 			Frontend.compile('enum Storage { Value(value:Int); I8; I16; } function unpack(value:Storage, mode:Int):Int return switch value { case Value(number) if (mode == 0): number; case I8 if (mode == 1): 1; case I16 if (mode == 2): 2; case I8: 3; case I16: 4; case Value(_): 42; } function main():Int return unpack(Value(0), 3);');
-		if (new IrInterpreter(guardedEnumSwitchProgram).run("main") != 42)
+		if (new IrInterpreter(guardedEnumSwitchProgram).run("Main.main") != 42)
 			throw "Guarded enum cases incorrectly hid an unguarded fallback constructor pattern";
 		Frontend.compile('enum Reply { Value(value:Int, ?message:String); } function main():Int { var result:Reply = Reply.Value(42); switch result { case Reply.Value(value): return value; } }');
 		Frontend.compile('enum Reply { Values(values:Array<Int>); } function main():Int { var result:Reply = Values([40, 2]); return switch result { case Values([first, second]): first + second; default: 0; }; }');
@@ -369,7 +369,7 @@ class TestMain {
 		Frontend.compile('function consume(values:Iterator<Int>):Int { var total = 0; while (values.hasNext()) total += values.next(); return total; } function main():Int { var values:Map<String, Int> = ["answer" => 42]; return consume(values.iterator()); }');
 		var enumEqProgram =
 			Frontend.compile('enum Marker { One(value:Int); } function same(left:Marker, right:Marker):Bool return Type.enumEq(left, right); function main():Int return same(One(1), One(1)) ? 42 : 0;');
-		if (new IrInterpreter(enumEqProgram).run("main") != 42)
+		if (new IrInterpreter(enumEqProgram).run("Main.main") != 42)
 			throw "Type.enumEq did not lower through the dynamic equality intrinsic";
 		Frontend.compile('class GenericMap { public static function has<T>(values:Map<String, T>):Bool return values.keys().hasNext(); } function main():Int { var values:Map<String, Int> = ["answer" => 42]; return GenericMap.has(values) ? 42 : 0; }');
 		Frontend.compile('enum InferredConstructor implements Equatable { Value(value:Int); } function make():InferredConstructor { var result = Value(42); return result; } function main():Int return make() == Value(42) ? 42 : 0;');
@@ -384,7 +384,7 @@ class TestMain {
 			'function main():Int { var values:Map<String, Int> = ["answer" => 42]; if (values.exists("answer")) { values.remove("answer"); return values.get("answer"); } return 1; }',
 			'function main():Int { var values:Map<String, Int> = ["answer" => 42]; for (key in values.keys()) { values.remove(key); return values.get(key); } return 1; }'
 		])
-			if (new IrInterpreter(Frontend.compile(source)).run("main") != 0)
+			if (new IrInterpreter(Frontend.compile(source)).run("Main.main") != 0)
 				throw "a missing Map<String, Int> value did not read as 0";
 		Frontend.compile('function value(flag:Bool):Int { var result:Null<Int> = flag ? 1 : null; if (result == null) result = 2; return result; } function main():Int return value(false);');
 		Frontend.compile('function main():Int { return "A".charCodeAt(0); }');
@@ -555,7 +555,7 @@ class TestMain {
 		expectCompileError('function add(a:Int, b:Int):Int { return a+b; } function main():Int { return add(1); }',
 			'Function "Main.add" expects 2 arguments, got 1');
 		expectCompileError('function main():Int { if (1 < 2) return 1; }',
-			'Function main does not return on every path');
+			'Function Main.main does not return on every path');
 		expectCompileError('function main():Int { if (1) return 1; else return 2; }', 'If condition must be Bool');
 		expectCompileError('function main():Int { return 1 ? 2 : 3; }',
 			'Conditional expression requires a Bool condition');
@@ -564,11 +564,11 @@ class TestMain {
 		Frontend.compile('function nullablePrimitive(value:Int):Null<Int> return value; function main():Int return nullablePrimitive(42) == null ? 0 : 42;');
 		var nullablePrimitiveCaptureProgram =
 			Frontend.compile('function capture(value:Null<Int>):Int { var callback = function() { return value == null ? 0 : value; }; return callback(); } function main():Int return capture(42);');
-		if (new IrInterpreter(nullablePrimitiveCaptureProgram).run("main") != 42)
+		if (new IrInterpreter(nullablePrimitiveCaptureProgram).run("Main.main") != 42)
 			throw "A flow-narrowed nullable primitive capture used the wrong closure storage type";
 		var nullableMutableCaptureProgram =
 			Frontend.compile('function main():Int { var value:Null<Int> = null; var set = function() { value = 42; }; set(); if (value == null) return 0; return value; }');
-		if (new IrInterpreter(nullableMutableCaptureProgram).run("main") != 42)
+		if (new IrInterpreter(nullableMutableCaptureProgram).run("Main.main") != 42)
 			throw "A flow-narrowed nullable mutable capture used the wrong cell storage type";
 		Frontend.compile('function invoke(?done:Void->Void):Void { var outer = function() { var inner = function() { if (done != null) done(); }; inner(); }; outer(); } function main():Int { invoke(); return 0; }');
 		Frontend.compile('function main():Int { var value = 0; var update = function() { value = 42; }; update(); return value; }');
@@ -1163,7 +1163,7 @@ class TestMain {
 			"function main():Int {\n  var value = 41;\n  return value + 1;\n}")),
 			provenanceLines:Map<Int, Bool> = [];
 		for (fn in provenanceProgram.functions)
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				for (row in fn.body.rows()) {
 					var location = fn.body.provenance(row).location;
 					if (location == null)
@@ -2012,7 +2012,7 @@ class TestMain {
 			throw "Generic type aliases were not substituted by the typer";
 		Sys.println("PASS: generic type aliases substitute their arguments");
 		var underlyingThisProgram = Frontend.compile(File.getContent("tests/programs/abstract-underlying-this.hx"));
-		if (new IrInterpreter(underlyingThisProgram).run("main") != 42)
+		if (new IrInterpreter(underlyingThisProgram).run("Main.main") != 42)
 			throw "Abstract receivers did not expose their underlying values inside their implementation";
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; } function read(value:Voltage):Float return value; function main():Int return 42;',
 			"Type mismatch for return: expected Float, got Voltage");
@@ -2130,11 +2130,11 @@ class TestMain {
 		callEffectCompiler.compile("Main");
 		Sys.println("PASS: calls invalidate stale nullable field refinements before IR lowering");
 		var knownNullFields = Frontend.compile(File.getContent("tests/programs/known-null-field.hx"));
-		if (new IrInterpreter(knownNullFields).run("main") != 42)
+		if (new IrInterpreter(knownNullFields).run("Main.main") != 42)
 			throw "Known-null instance, static and record fields must retain their nullable ABI and invalidate on mutation";
 		Sys.println("PASS: known-null field reads preserve nullable storage without casts to Void");
 		var finalFieldFlow = Frontend.compile(File.getContent("tests/programs/final-field-branch-flow.hx"));
-		if (new IrInterpreter(finalFieldFlow).run("main") != 42)
+		if (new IrInterpreter(finalFieldFlow).run("Main.main") != 42)
 			throw "Final-field facts must survive continuing branch joins and later calls";
 		Sys.println("PASS: final-field facts preserve stability across guards, if, switch and loop joins");
 		expectCompileError('class Part { public var value:Int = 7; public function new() {} } class Machine { public var part:Null<Part>; var count:Int = 0; public function new() part = new Part(); function change():Void part = null; public function check(flag:Bool):Int { if (part == null) return 0; if (flag) count++ else count += 2; change(); return part.value; } } function main():Int return new Machine().check(true);',
@@ -2486,7 +2486,7 @@ class TestMain {
 			'function identity<T>(value:T):T return value; function main():Int { var text:String = identity("text"); return identity(42); }',
 			genericAbiProgramFile = new SourceFile("generic-abi.hx", genericAbiSource),
 			genericAbiTyped = typeSource(genericAbiProgramFile),
-			genericAbiMains = [for (fn in genericAbiTyped.functions) if (fn.name == "main") fn];
+			genericAbiMains = [for (fn in genericAbiTyped.functions) if (fn.name == "Main.main") fn];
 		if (genericAbiMains.length != 1)
 			throw "Generic ABI fixture did not produce one main function";
 		var genericAbiExpressions:Array<TypedExpression> = [];
@@ -2531,7 +2531,7 @@ class TestMain {
 			intIdentity:Null<IrFunction> = null,
 			genericAbiMain:Null<IrFunction> = null;
 		for (fn in genericAbiBuild.ir.functions) {
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				genericAbiMain = fn;
 			if (fn.name.indexOf("$generic:Main.identity") == 0)
 				if (fn.arguments.length == 1 && fn.arguments[0].type == IrType.Dyn && fn.result == IrType.Dyn)
@@ -2777,7 +2777,7 @@ class TestMain {
 			"class Arith { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Arith.add(20, 22); }");
 		var incrementalResult = incrementalClass.compile("Main");
 		if (!BackendArtifacts.hashLink(incrementalResult.artifact).functionIndices.exists("Arith.add")
-			|| incrementalResult.retyped.indexOf("Arith.add") < 0 || incrementalResult.retyped.indexOf("main") < 0)
+			|| incrementalResult.retyped.indexOf("Arith.add") < 0 || incrementalResult.retyped.indexOf("Main.main") < 0)
 			throw "Incremental compiler did not retain the static class method as a function";
 		Sys.println("PASS: class fields, methods, and constructors parse as nominal declarations");
 		Sys.println("PASS: typer rejects invalid names, calls, conditions, and return paths");

@@ -79,7 +79,7 @@ class ValueArrayAccessMain {
 		if (calling(physical, IrArrayFactory.EMPTY)
 			|| !calling(physical, IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32"))
 			throw "The array factory must make each empty array request its element's singleton";
-		if (new compiler.ir.inspect.IrInterpreter(physical).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(physical).run("Main.main") != 42)
 			throw "An empty read-only array must be one array per element";
 		function rejects(name:String, check:IrFunction->Void):Void {
 			var builder = new IrBuilder();
@@ -110,7 +110,7 @@ class ValueArrayAccessMain {
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
 			+ 'var copied=source.copy(); var sliced=source.slice(0,1); var joined=source.concat(source); source[0].x=9; '
 			+ 'return copied[0].x==1 && sliced[0].x==1 && joined[0].x==1 ? 42 : 0; }';
-		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(boxedRangeSource)).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(boxedRangeSource)).run("Main.main") != 42)
 			throw "Portable boxed array copies must retain value semantics";
 		var nestedRangeSource = 'class RangeReference { public function new() {} } '
 			+ 'struct RangeLeaf { public var x:Int; public function new(x:Int) this.x=x; } '
@@ -119,7 +119,7 @@ class ValueArrayAccessMain {
 			+ 'function main():Int { var o=new RangeReference(); var a=[new RangeRecord(1,o)]; var b=a.copy(); '
 			+ 'var c=a.slice(0,1); var d=a.concat(a); a[0].leaf.x=9; '
 			+ 'return b[0].leaf.x==1 && c[0].leaf.x==1 && d[0].leaf.x==1 && b[0].owner==o ? 42 : 1; }';
-		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(nestedRangeSource)).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(nestedRangeSource)).run("Main.main") != 42)
 			throw "Portable array ranges must copy nested values and retain reference identity";
 		var frontendSource =
 			'struct PlaceLeaf { public var x:Int; public function new(x:Int) this.x = x; public function bump(n:Int):Void x += n; } '
@@ -179,12 +179,12 @@ class ValueArrayAccessMain {
 			compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 		var hasTypedAllocation = false;
 		for (fn in typedFrontend.functions)
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				if (IrRows.calls(fn, compiler.ir.passes.arrays.IrArrayFactory.NAME))
 					hasTypedAllocation = true;
 		if (!hasTypedAllocation)
 			throw "Checked frontend did not generate a typed array allocation";
-		var frontendMain = [for (fn in frontend.functions) if (fn.name == "main") fn][0],
+		var frontendMain = [for (fn in frontend.functions) if (fn.name == "Main.main") fn][0],
 			frontendRoots = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.roots(frontendMain, Obj("PlaceRoot")),
 			markedRoots = 0,
 			ordinaryReads = 0;
@@ -2568,7 +2568,7 @@ class ValueArrayAccessMain {
 				];
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(hlCensus);
 				for (fn in hlCensus.functions)
-					if (fn.name == "main") {
+					if (fn.name == "Main.main") {
 						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("NestedCensus"))
 							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit,
 							Obj("$optional-components:NestedCensus")))
@@ -2697,7 +2697,7 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, frontendTable, scalarScratch, false, true)
 				];
 				for (fn in frontendProgram.functions)
-					if (fn.name == "main" || fn.name == "missingValue") {
+					if (fn.name == "Main.main" || fn.name == "missingValue") {
 						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("PlaceRoot"))
 							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("PlaceLeaf")))
 							throw "Frontend array operations must not allocate a struct box";
@@ -2723,7 +2723,7 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, nullableTable, scalarScratch, false, true)
 				];
 				for (fn in nullableProgram.functions)
-					if (fn.name == "main"
+					if (fn.name == "Main.main"
 						&& (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalParent"))
 						|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalChild"))))
 						throw "Nullable nested array values must stay scalar";
@@ -2756,7 +2756,7 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, nullableElementTable, scalarScratch, false, true)
 				];
 				for (fn in nullableElementProgram.functions)
-					if (fn.name == "main") {
+					if (fn.name == "Main.main") {
 						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalElement"))
 							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit,
 							Obj("$optional-components:OptionalElement")))

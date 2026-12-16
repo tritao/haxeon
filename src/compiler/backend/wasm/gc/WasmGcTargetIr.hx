@@ -75,8 +75,7 @@ class WasmGcTargetIr {
 		enumDeclarations = program.enums;
 		if (options.developmentMetadata == false)
 			program = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(program);
-		var preferredEntry = WasmModuleSupport.hasFunction(program,
-			"main") ? "main" : WasmModuleSupport.hasFunction(program, "Main.main") ? "Main.main" : program.entryPoint,
+		var preferredEntry = WasmModuleSupport.mainOf(program),
 			roots = exportRoots.copy();
 		if (WasmModuleSupport.hasFunction(program, "__init"))
 			roots.push("__init");

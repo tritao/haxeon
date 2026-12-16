@@ -17,7 +17,7 @@ class ArrayWritePatchMain {
 		var first = compiler.compile("Main"),
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 12)
 			throw "The array-write program did not run correctly before the edit";
 		compiler.update("Main.hx", program(20));
@@ -38,7 +38,7 @@ class ArrayWritePatchMain {
 		var initialFast = fastCompiler.compile("Main");
 		var fastLive = LoadedModule.load(initialFast.artifact.hashLink().hashLinkBytes().flatten(),
 			initialFast.artifact.hashLink().runtimeIdentity).unwrap();
-		var fastMain = fastLive.requireFunctionId("main");
+		var fastMain = fastLive.requireFunctionId("Main.main");
 		if (fastLive.callInt(fastMain) != 9)
 			throw "Initial inline runtime operations failed";
 		fastCompiler.update("Main.hx", fastProgram(42));

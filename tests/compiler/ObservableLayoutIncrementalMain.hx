@@ -31,14 +31,14 @@ class ObservableLayoutIncrementalMain {
 				+ 'return result + std.reactive.ObservableSource.mask * 100 + std.reactive.ObservableSource.lastCount * 10000; }');
 			c.configure("observable-layout", "test", []);
 			c.options = new CompileOptions({inlining: inlineEnabled});
-			if (new IrInterpreter(c.compile("Main").ir).run("main") != 20342) throw "initial layout failed";
+			if (new IrInterpreter(c.compile("Main").ir).run("Main.main") != 20342) throw "initial layout failed";
 			c.update("Child.hx", 'class Child extends Base { public var x:Int; public var y:Int; public var b:Int; '
 				+ 'public function new() { super(); x = 0; y = 0; b = 41; } }');
-			if (new IrInterpreter(c.compile("Main").ir).run("main") != 40942) throw "edited layout failed";
+			if (new IrInterpreter(c.compile("Main").ir).run("Main.main") != 40942) throw "edited layout failed";
 			c.update("Base.hx", 'class Base implements Observable { public var added:Int; public var a:Int; '
 				+ 'public function new() { a = 1; } }');
 			var edited = c.compile("Main");
-			var afterBaseEdit = new IrInterpreter(edited.ir).run("main");
+			var afterBaseEdit = new IrInterpreter(edited.ir).run("Main.main");
 			if (afterBaseEdit != 51842) throw 'base edit retained stale field bits: $afterBaseEdit';
 		}
 		Sys.println("PASS: incremental Observable layouts use the dynamic class");

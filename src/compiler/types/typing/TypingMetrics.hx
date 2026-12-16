@@ -42,6 +42,9 @@ typedef MeasuredTypedProgram = {
 	/** The structure shapes each freshly typed function opens (ADR 0040), by function name. */
 	final openedStructures:Map<String, Map<String, Bool>>;
 
+	/** The enum specializations each freshly typed function's typing made, by function name. */
+	final enumSpecializations:Map<String, Map<String, Bool>>;
+
 	/** The units this typing typed: function bodies, and field initializers (`Class.__init.x`). */
 	final typedUnits:Map<String, Bool>;
 

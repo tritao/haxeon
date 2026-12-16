@@ -316,11 +316,10 @@ private final class ColumnarPatcher {
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
 @:nullSafety(Strict)
 class ModuleCanonicalizer {
-	public static function canonicalFunction(fn:AstFunction, module:String, entry:String, moduleLocals:LocalScope,
+	public static function canonicalFunction(fn:AstFunction, module:String, moduleLocals:LocalScope,
 			?explicitName:String, ?moduleAliases:AliasTable, ?bodyBuilder:AstBodyBuilder):AstFunction {
 		var locals = moduleLocals, aliases = moduleAliases, changes = new CanonicalChanges();
-		var name = explicitName != null ? explicitName : module == entry
-			&& fn.name == "main" ? "main" : module + "." + fn.name,
+		var name = explicitName != null ? explicitName : module + "." + fn.name,
 			typeParameters = fn.typeParameters,
 			hasTypeParameters = typeParameters != null && typeParameters.length > 0,
 			functionAliases = aliases == null || !hasTypeParameters ? aliases : copyAliases(aliases);
@@ -329,11 +328,11 @@ class ModuleCanonicalizer {
 				functionAliases.set(parameter, parameter);
 		var typeConstraints = functionAliases == null ? fn.typeConstraints : rewriteConstraints(fn.typeConstraints,
 			functionAliases, fn.typeParameters, changes),
-			arguments = rewriteArguments(fn.arguments, module, entry, locals, functionAliases, fn.typeParameters,
+			arguments = rewriteArguments(fn.arguments, module, locals, functionAliases, fn.typeParameters,
 				changes),
 			result = rewriteType(fn.result, functionAliases, fn.typeParameters, changes),
 			bodyScope = bindArguments(locals, fn.arguments),
-			body = canonicalizeBody(fn.body, module, entry, bodyScope, bodyScope != locals, functionAliases,
+			body = canonicalizeBody(fn.body, module, bodyScope, bodyScope != locals, functionAliases,
 				bodyBuilder);
 		return AstFunctions.withSignatureBody(fn, name, typeConstraints, arguments, result, body);
 	}
@@ -345,24 +344,24 @@ class ModuleCanonicalizer {
 		any module declaration or import of the same name, so it is left for the
 		typer to resolve by scope.
 	**/
-	public static function canonicalBlock(statements:Array<AstStatement>, module:String, entry:String,
+	public static function canonicalBlock(statements:Array<AstStatement>, module:String,
 			locals:LocalScope, ?aliases:AliasTable,
 			?bound:Array<Null<String>>):Array<AstStatement> {
 		if (statements.length == 0)
 			return statements;
 		var scope = bound == null ? locals : bindNames(locals, bound);
-		return rewriteBlockWithScope(statements, module, entry, scope, scope != locals, aliases,
+		return rewriteBlockWithScope(statements, module, scope, scope != locals, aliases,
 			new CanonicalChanges());
 	}
 
-	static function rewriteBlock(statements:Array<AstStatement>, module:String, entry:String, locals:LocalScope,
+	static function rewriteBlock(statements:Array<AstStatement>, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):Array<AstStatement> {
 		if (statements.length == 0)
 			return statements;
-		return rewriteBlockWithScope(statements, module, entry, locals, false, aliases, changes);
+		return rewriteBlockWithScope(statements, module, locals, false, aliases, changes);
 	}
 
-	static function rewriteBlockWithScope(statements:Array<AstStatement>, module:String, entry:String,
+	static function rewriteBlockWithScope(statements:Array<AstStatement>, module:String,
 			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>, changes:CanonicalChanges):Array<AstStatement> {
 		var length = statements.length;
 		if (length == 0)
@@ -389,7 +388,7 @@ class ModuleCanonicalizer {
 				scope.set(declared, false);
 			}
 			var mark = changes.count,
-				next = rewriteStatement(statement, module, entry, scope, aliases, changes);
+				next = rewriteStatement(statement, module, scope, aliases, changes);
 			if (result != null)
 				result.push(next);
 			else if (changes.count != mark) {
@@ -409,7 +408,7 @@ class ModuleCanonicalizer {
 
 	/** A block expression and its value expression, which sees the block's locals. */
 	static function rewriteBlockExpression(original:AstExpression, statements:Array<AstStatement>,
-			value:AstExpression, span:SourceSpan, module:String, entry:String, locals:LocalScope,
+			value:AstExpression, span:SourceSpan, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):AstExpression {
 		var scope = locals,
 			owned = false,
@@ -436,7 +435,7 @@ class ModuleCanonicalizer {
 				scope.set(declared, false);
 			}
 			var mark = changes.count,
-				next = rewriteStatement(statement, module, entry, scope, aliases, changes);
+				next = rewriteStatement(statement, module, scope, aliases, changes);
 			if (result != null)
 				result.push(next);
 			else if (changes.count != mark) {
@@ -452,7 +451,7 @@ class ModuleCanonicalizer {
 			}
 		}
 		var nextStatements = result == null ? statements : result,
-			nextValue = rewriteExpression(value, module, entry, scope, aliases, changes);
+			nextValue = rewriteExpression(value, module, scope, aliases, changes);
 		return changes.count == blockMark ? original : BlockExpression(nextStatements, nextValue, span);
 	}
 
@@ -475,7 +474,7 @@ class ModuleCanonicalizer {
 		return scope;
 	}
 
-	static function rewriteArguments(arguments:Array<AstArgument>, module:String, entry:String, locals:LocalScope,
+	static function rewriteArguments(arguments:Array<AstArgument>, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, typeParameters:Null<Array<String>>,
 			changes:CanonicalChanges):Array<AstArgument> {
 		var length = arguments.length;
@@ -486,7 +485,7 @@ class ModuleCanonicalizer {
 			var argument = arguments[i],
 				mark = changes.count,
 				nextType = rewriteType(argument.type, aliases, typeParameters, changes),
-				nextDefault = rewriteOptionalExpression(argument.defaultValue, module, entry, locals, aliases, changes);
+				nextDefault = rewriteOptionalExpression(argument.defaultValue, module, locals, aliases, changes);
 			if (changes.count == mark) {
 				if (result != null)
 					result.push(argument);
@@ -510,7 +509,7 @@ class ModuleCanonicalizer {
 		return result == null ? arguments : result;
 	}
 
-	static function rewriteExpressions(items:Array<AstExpression>, module:String, entry:String, locals:LocalScope,
+	static function rewriteExpressions(items:Array<AstExpression>, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):Array<AstExpression> {
 		var length = items.length;
 		if (length == 0)
@@ -519,7 +518,7 @@ class ModuleCanonicalizer {
 		for (i in 0...length) {
 			var item = items[i],
 				mark = changes.count,
-				next = rewriteExpression(item, module, entry, locals, aliases, changes);
+				next = rewriteExpression(item, module, locals, aliases, changes);
 			if (result != null)
 				result.push(next);
 			else if (changes.count != mark) {
@@ -565,8 +564,8 @@ class ModuleCanonicalizer {
 		return result;
 	}
 
-	public static function canonicalName(module:String, entry:String, local:String):String
-		return module == entry && local == "main" ? "main" : local.indexOf(".") >= 0 ? local : module + "." + local;
+	public static function canonicalName(module:String, local:String):String
+		return local.indexOf(".") >= 0 ? local : module + "." + local;
 
 	public static function qualifiedTypeName(packageName:Null<String>, name:String):String
 		return packageName == null || packageName.length == 0 ? name : packageName + "." + name;
@@ -672,7 +671,7 @@ class ModuleCanonicalizer {
 
 	public static function canonicalEnum(enumDecl:compiler.syntax.Ast.AstEnum, aliases:AliasTable,
 			packageName:Null<String>, module:String,
-			entry:String, locals:LocalScope):compiler.syntax.Ast.AstEnum {
+			locals:LocalScope):compiler.syntax.Ast.AstEnum {
 		var enumAliases = aliases.child();
 		for (parameter in enumDecl.typeParameters) enumAliases.set(parameter, parameter);
 		return {
@@ -683,7 +682,7 @@ class ModuleCanonicalizer {
 			conformances: enumDecl.conformances == null
 				? [] : [for (type in enumDecl.conformances) canonicalType(type, aliases, enumDecl.typeParameters)],
 			methods: enumDecl.methods == null ? [] : [for (method in enumDecl.methods) canonicalFunction(method, module,
-				entry, locals, method.name, enumAliases)],
+				locals, method.name, enumAliases)],
 			fields: enumDecl.fields,
 			constants: enumDecl.constants == null ? null : [for (constant in enumDecl.constants)
 				{
@@ -691,7 +690,7 @@ class ModuleCanonicalizer {
 					visibility: constant.visibility,
 					metadata: constant.metadata,
 					type: canonicalType(constant.type, aliases, enumDecl.typeParameters),
-					defaultValue: canonicalOptionalExpression(constant.defaultValue, module, entry, locals,
+					defaultValue: canonicalOptionalExpression(constant.defaultValue, module, locals,
 						enumAliases),
 					span: constant.span
 				}],
@@ -711,7 +710,7 @@ class ModuleCanonicalizer {
 					constants: caseDecl.constants == null ? null : [for (value in caseDecl.constants)
 						{
 							name: value.name,
-							value: canonicalExpression(value.value, module, entry, locals, enumAliases),
+							value: canonicalExpression(value.value, module, locals, enumAliases),
 							span: value.span
 						}],
 					span: caseDecl.span
@@ -721,7 +720,7 @@ class ModuleCanonicalizer {
 	}
 
 	public static function canonicalMetadata(metadata:Array<compiler.syntax.Ast.AstMetadata>, module:String,
-			entry:String, locals:LocalScope,
+			locals:LocalScope,
 			aliases:AliasTable):Array<compiler.syntax.Ast.AstMetadata> {
 		var length = metadata.length;
 		if (length == 0)
@@ -735,7 +734,7 @@ class ModuleCanonicalizer {
 				// Access grants name a source path and `@:forward` names fields, not imported expression aliases.
 				nextArgs = annotation.name == "access" || annotation.name == "allow"
 					|| annotation.name == "forward" ? annotation.arguments : rewriteExpressions(annotation.arguments,
-					module, entry, locals, aliases, changes);
+					module, locals, aliases, changes);
 			if (nextName == annotation.name && changes.count == mark) {
 				if (result != null)
 					result.push(annotation);
@@ -753,14 +752,14 @@ class ModuleCanonicalizer {
 	}
 
 	public static function canonicalAbstract(decl:compiler.syntax.Ast.AstAbstract, aliases:AliasTable,
-			packageName:Null<String>, module:String, entry:String, locals:LocalScope,
+			packageName:Null<String>, module:String, locals:LocalScope,
 			?bodyBuilder:AstBodyBuilder):compiler.syntax.Ast.AstAbstract
 		return {
 			name: typePath(module, packageName, decl.name, decl.visibility),
 			nameSpan: decl.nameSpan,
 			isExtern: decl.isExtern,
 			visibility: decl.visibility,
-			metadata: decl.metadata == null ? null : canonicalMetadata(decl.metadata, module, entry, locals, aliases),
+			metadata: decl.metadata == null ? null : canonicalMetadata(decl.metadata, module, locals, aliases),
 			typeParameters: decl.typeParameters,
 			typeConstraints: canonicalConstraints(decl.typeConstraints, aliases, decl.typeParameters),
 			conformances: decl.conformances == null
@@ -770,19 +769,19 @@ class ModuleCanonicalizer {
 			toTypes: [for (type in decl.toTypes) canonicalType(type, aliases, decl.typeParameters)],
 			fields: [
 				for (field in decl.fields)
-					canonicalField(field, decl.typeParameters, module, entry, locals, aliases)
+					canonicalField(field, decl.typeParameters, module, locals, aliases)
 			],
 			methods: [
 				for (method in decl.methods)
-					canonicalAbstractMethod(method, decl.typeParameters, module, entry, locals, method.name, aliases,
+					canonicalAbstractMethod(method, decl.typeParameters, module, locals, method.name, aliases,
 					bodyBuilder)
 			],
 			values: decl.values == null ? null : [for (value in decl.values)
 				{
 					name: value.name,
 					visibility: value.visibility,
-					metadata: canonicalMetadata(value.metadata, module, entry, locals, aliases),
-					value: canonicalExpression(value.value, module, entry, locals, aliases),
+					metadata: canonicalMetadata(value.metadata, module, locals, aliases),
+					value: canonicalExpression(value.value, module, locals, aliases),
 					span: value.span
 				}],
 			isRawEnum: decl.isRawEnum,
@@ -794,14 +793,14 @@ class ModuleCanonicalizer {
 	 * (`AbstractProperties`, `InterfaceProperties` check what it may be).
 	 */
 	static function canonicalField(field:compiler.syntax.Ast.AstField, ownerTypeParameters:Array<String>,
-			module:String, entry:String, locals:LocalScope, aliases:AliasTable):compiler.syntax.Ast.AstField
+			module:String, locals:LocalScope, aliases:AliasTable):compiler.syntax.Ast.AstField
 		return {
 			name: field.name,
 			nameSpan: field.nameSpan,
 			visibility: field.visibility,
-			metadata: canonicalMetadata(field.metadata, module, entry, locals, aliases),
+			metadata: canonicalMetadata(field.metadata, module, locals, aliases),
 			type: field.type == null ? null : canonicalType(field.type, aliases, ownerTypeParameters),
-			initializer: canonicalOptionalExpression(field.initializer, module, entry, locals, aliases),
+			initializer: canonicalOptionalExpression(field.initializer, module, locals, aliases),
 			readAccess: field.readAccess,
 			writeAccess: field.writeAccess,
 			isStatic: field.isStatic,
@@ -812,7 +811,7 @@ class ModuleCanonicalizer {
 		};
 
 	static function canonicalAbstractMethod(method:AstFunction, ownerTypeParameters:Array<String>, module:String,
-			entry:String, moduleLocals:LocalScope, name:String, moduleAliases:AliasTable,
+			moduleLocals:LocalScope, name:String, moduleAliases:AliasTable,
 			?bodyBuilder:AstBodyBuilder):AstFunction {
 		var locals = moduleLocals, aliases = moduleAliases;
 		var parameters = combinedTypeParameters(ownerTypeParameters, method.typeParameters),
@@ -822,17 +821,17 @@ class ModuleCanonicalizer {
 				methodAliases.set(parameter, parameter);
 		var changes = new CanonicalChanges(),
 			typeConstraints = rewriteConstraints(method.typeConstraints, methodAliases, parameters, changes),
-			arguments = rewriteArguments(method.arguments, module, entry, locals, methodAliases, parameters, changes),
+			arguments = rewriteArguments(method.arguments, module, locals, methodAliases, parameters, changes),
 			result = rewriteType(method.result, methodAliases, parameters, changes),
 			bodyScope = bindArguments(locals, method.arguments),
-			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases,
+			body = canonicalizeBody(method.body, module, bodyScope, bodyScope != locals, methodAliases,
 				bodyBuilder);
 		return AstFunctions.withSignatureBody(method, name, typeConstraints, arguments, result, body);
 	}
 
 	/** `interfaceDecl` with canonical names, and with the accessors its variables and properties imply (`InterfaceFieldAccessors`). */
 	public static function canonicalInterface(interfaceDecl:compiler.syntax.Ast.AstInterface, aliases:AliasTable,
-			packageName:Null<String>, module:String, entry:String, locals:LocalScope,
+			packageName:Null<String>, module:String, locals:LocalScope,
 			?bodyBuilder:AstBodyBuilder):compiler.syntax.Ast.AstInterface {
 		var canonical:compiler.syntax.Ast.AstInterface = {
 			name: typePath(module, packageName, interfaceDecl.name, interfaceDecl.visibility),
@@ -847,11 +846,11 @@ class ModuleCanonicalizer {
 			],
 			fields: [
 				for (field in interfaceDecl.fields)
-					canonicalField(field, interfaceDecl.typeParameters, module, entry, locals, aliases)
+					canonicalField(field, interfaceDecl.typeParameters, module, locals, aliases)
 			],
 			methods: [
 				for (method in interfaceDecl.methods)
-					canonicalInterfaceMethod(method, interfaceDecl.typeParameters, aliases, module, entry, locals,
+					canonicalInterfaceMethod(method, interfaceDecl.typeParameters, aliases, module, locals,
 					bodyBuilder)
 			],
 			span: interfaceDecl.span
@@ -872,12 +871,12 @@ class ModuleCanonicalizer {
 	}
 
 	static function canonicalInterfaceMethod(method:AstFunction, ownerTypeParameters:Array<String>,
-			aliases:AliasTable, module:String, entry:String, locals:LocalScope,
+			aliases:AliasTable, module:String, locals:LocalScope,
 			?bodyBuilder:AstBodyBuilder):AstFunction {
 		var parameters = combinedTypeParameters(ownerTypeParameters, method.typeParameters);
 		var changes = new CanonicalChanges(),
 			typeConstraints = rewriteConstraints(method.typeConstraints, aliases, parameters, changes),
-			arguments = rewriteArguments(method.arguments, module, entry, locals, aliases, parameters, changes);
+			arguments = rewriteArguments(method.arguments, module, locals, aliases, parameters, changes);
 		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
 		var body:AstBody = AstBody.empty();
 		if (method.isDefault == true) {
@@ -885,7 +884,7 @@ class ModuleCanonicalizer {
 			for (parameter in parameters)
 				methodAliases.set(parameter, parameter);
 			var bodyScope = bindArguments(locals, method.arguments);
-			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases,
+			body = canonicalizeBody(method.body, module, bodyScope, bodyScope != locals, methodAliases,
 				bodyBuilder);
 		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
@@ -963,23 +962,23 @@ class ModuleCanonicalizer {
 	 * a local, a field of `this`, a static of the enclosing class, or a module-level variable of this module (qualified as
 	 * reads are), and is never an import.
 	 */
-	static function canonicalAssignmentTarget(name:String, module:String, entry:String, locals:LocalScope,
+	static function canonicalAssignmentTarget(name:String, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, span:SourceSpan):String {
 		if (name.indexOf(".") < 0)
 			return locals.get(name) == true ? stored(module + "." + name, aliases) : name;
 		var imported = importedReference(name, locals, aliases);
-		return imported == null ? stored(moduleMemberPath(name, module, entry, locals),
+		return imported == null ? stored(moduleMemberPath(name, module, locals),
 			aliases) : storedImport(name, imported, aliases, span);
 	}
 
 	/**
 	 * `name` qualified by `module` when it starts with a module-level name of it (`seen`, `seen.length`, `seen.push`), else
-	 * `name`. The entry module's `main` stays bare, as the entry point is named.
+	 * `name`.
 	 */
-	static function moduleMemberPath(name:String, module:String, entry:String, locals:LocalScope):String {
+	static function moduleMemberPath(name:String, module:String, locals:LocalScope):String {
 		if (locals.get(compiler.core.QualifiedName.first(name)) != true)
 			return name;
-		return module == entry && name == "main" ? "main" : module + "." + name;
+		return module + "." + name;
 	}
 
 	/** `path` with a module-level variable it names given where that variable is stored (AliasTable.moduleFieldPath). */
@@ -1028,16 +1027,16 @@ class ModuleCanonicalizer {
 		return name.indexOf(".") >= 0
 			|| locals.get(name) != true ? reference : new compiler.syntax.Ast.AstReference(true, name);
 
-	public static function canonicalStatement(s:AstStatement, module:String, entry:String, locals:LocalScope,
+	public static function canonicalStatement(s:AstStatement, module:String, locals:LocalScope,
 			?aliases:AliasTable):AstStatement
-		return rewriteStatement(s, module, entry, locals, aliases, new CanonicalChanges());
+		return rewriteStatement(s, module, locals, aliases, new CanonicalChanges());
 
-	static function rewriteStatement(s:AstStatement, module:String, entry:String, locals:LocalScope,
+	static function rewriteStatement(s:AstStatement, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):AstStatement
 		return switch s {
 			case AnnotatedStatement(metadata, inner, span):
 				var mark = changes.count,
-					nextInner = rewriteStatement(inner, module, entry, locals, aliases, changes);
+					nextInner = rewriteStatement(inner, module, locals, aliases, changes);
 				changes.count == mark ? s : AnnotatedStatement(metadata, nextInner, span);
 			case ErrorStatement(_), ReturnVoid(_), Break(_), Continue(_): s;
 			case UninitializedDeclaration(n, t, span, nameSpan):
@@ -1051,30 +1050,30 @@ class ModuleCanonicalizer {
 						default: null;
 					};
 				var nextType = t == null ? null : rewriteType(t, aliases, parameters, changes),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : VarDeclaration(n, nextType, nextExpr, span, nameSpan);
 			case ScopedDeclaration(n, t, e, span, nameSpan):
 				var mark = changes.count,
 					nextType = t == null ? null : rewriteType(t, aliases, null, changes),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : ScopedDeclaration(n, nextType, nextExpr, span, nameSpan);
 			case TemporaryDeclaration(local, t, e, span):
 				var mark = changes.count,
 					nextType = t == null ? null : rewriteType(t, aliases, null, changes),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : TemporaryDeclaration(local, nextType, nextExpr, span);
 			case TemporaryAssignment(local, e, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : TemporaryAssignment(local, nextExpr, span);
 			case DeclaredAssignment(name, declaration, e, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : DeclaredAssignment(name, declaration, nextExpr, span);
 			case Assignment(n, e, span, assignmentType, reference):
 				var mark = changes.count,
-					nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes),
+					nextTarget = canonicalAssignmentTarget(n, module, locals, aliases, span),
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes),
 					nextRef = targetReference(n, locals, reference);
 				if (assignmentType == null && nextTarget == n && nextRef == reference && changes.count == mark)
 					s;
@@ -1085,37 +1084,37 @@ class ModuleCanonicalizer {
 				}
 			case IndexAssignment(array, offset, e, span):
 				var mark = changes.count,
-					nextArray = rewriteExpression(array, module, entry, locals, aliases, changes),
-					nextOffset = rewriteExpression(offset, module, entry, locals, aliases, changes),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextArray = rewriteExpression(array, module, locals, aliases, changes),
+					nextOffset = rewriteExpression(offset, module, locals, aliases, changes),
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : IndexAssignment(nextArray, nextOffset, nextExpr, span);
 			case FieldAssignment(object, field, e, span):
 				var mark = changes.count,
-					nextObject = rewriteExpression(object, module, entry, locals, aliases, changes),
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextObject = rewriteExpression(object, module, locals, aliases, changes),
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : FieldAssignment(nextObject, field, nextExpr, span);
 			case Return(e, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : Return(nextExpr, span);
 			case Throw(e, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : Throw(nextExpr, span);
 			case Defer(body, span):
 				var mark = changes.count,
-					nextBody = rewriteBlock(body, module, entry, locals, aliases, changes);
+					nextBody = rewriteBlock(body, module, locals, aliases, changes);
 				changes.count == mark ? s : Defer(nextBody, span);
 			case Try(tryBranch, catches, span):
 				var mark = changes.count,
-					nextTry = rewriteBlock(tryBranch, module, entry, locals, aliases, changes),
+					nextTry = rewriteBlock(tryBranch, module, locals, aliases, changes),
 					nextCatches:Null<Array<compiler.syntax.Ast.AstCatch>> = null;
 				for (i in 0...catches.length) {
 					var catchClause = catches[i],
 						catchMark = changes.count,
 						nextType = rewriteType(catchClause.type, aliases, null, changes),
 						catchScope = locals.bindOne(catchClause.name),
-						nextStatements = rewriteBlockWithScope(catchClause.statements, module, entry, catchScope,
+						nextStatements = rewriteBlockWithScope(catchClause.statements, module, catchScope,
 							catchScope != locals, aliases, changes);
 					if (changes.count == catchMark) {
 						if (nextCatches != null)
@@ -1134,7 +1133,7 @@ class ModuleCanonicalizer {
 				}
 				changes.count == mark ? s : Try(nextTry, nextCatches == null ? catches : nextCatches, span);
 			case Increment(name, delta, span, reference):
-				var nextTarget = canonicalAssignmentTarget(name, module, entry, locals, aliases, span),
+				var nextTarget = canonicalAssignmentTarget(name, module, locals, aliases, span),
 					nextRef = targetReference(name, locals, reference);
 				if (nextTarget == name && nextRef == reference)
 					s;
@@ -1144,38 +1143,38 @@ class ModuleCanonicalizer {
 				}
 			case If(c, y, n, span):
 				var mark = changes.count,
-					nextCond = rewriteExpression(c, module, entry, locals, aliases, changes),
-					nextYes = rewriteBlock(y, module, entry, locals, aliases, changes),
-					nextNo = rewriteBlock(n, module, entry, locals, aliases, changes);
+					nextCond = rewriteExpression(c, module, locals, aliases, changes),
+					nextYes = rewriteBlock(y, module, locals, aliases, changes),
+					nextNo = rewriteBlock(n, module, locals, aliases, changes);
 				changes.count == mark ? s : If(nextCond, nextYes, nextNo, span);
 			case While(c, b, span):
 				var mark = changes.count,
-					nextCond = rewriteExpression(c, module, entry, locals, aliases, changes),
-					nextBody = rewriteBlock(b, module, entry, locals, aliases, changes);
+					nextCond = rewriteExpression(c, module, locals, aliases, changes),
+					nextBody = rewriteBlock(b, module, locals, aliases, changes);
 				changes.count == mark ? s : While(nextCond, nextBody, span);
 			case DoWhile(b, c, span):
 				var mark = changes.count,
-					nextBody = rewriteBlock(b, module, entry, locals, aliases, changes),
-					nextCond = rewriteExpression(c, module, entry, locals, aliases, changes);
+					nextBody = rewriteBlock(b, module, locals, aliases, changes),
+					nextCond = rewriteExpression(c, module, locals, aliases, changes);
 				changes.count == mark ? s : DoWhile(nextBody, nextCond, span);
 			case ForIn(name, valueName, iterable, body, span, keySpan, valueSpan):
 				var mark = changes.count,
-					nextIterable = rewriteExpression(iterable, module, entry, locals, aliases, changes),
+					nextIterable = rewriteExpression(iterable, module, locals, aliases, changes),
 					loopScope = locals.bindTwo(name, valueName),
-					nextBody = rewriteBlockWithScope(body, module, entry, loopScope, loopScope != locals, aliases,
+					nextBody = rewriteBlockWithScope(body, module, loopScope, loopScope != locals, aliases,
 						changes);
 				changes.count == mark ? s : ForIn(name, valueName, nextIterable, nextBody, span, keySpan, valueSpan);
 			case Switch(expression, cases, defaultBranch, hasDefault, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(expression, module, entry, locals, aliases, changes),
+					nextExpr = rewriteExpression(expression, module, locals, aliases, changes),
 					nextCases:Null<Array<compiler.syntax.Ast.AstSwitchCase>> = null;
 				for (i in 0...cases.length) {
 					var switchCase = cases[i],
 						caseMark = changes.count,
-						nextPatterns = rewriteExpressions(switchCase.patterns, module, entry, locals, aliases, changes),
+						nextPatterns = rewriteExpressions(switchCase.patterns, module, locals, aliases, changes),
 						inner = caseLocals(nextPatterns[0], locals, aliases),
-						nextGuard = rewriteOptionalExpression(switchCase.guard, module, entry, inner, aliases, changes),
-						nextStatements = rewriteBlockWithScope(switchCase.statements, module, entry, inner,
+						nextGuard = rewriteOptionalExpression(switchCase.guard, module, inner, aliases, changes),
+						nextStatements = rewriteBlockWithScope(switchCase.statements, module, inner,
 							inner != locals, aliases, changes);
 					if (changes.count == caseMark) {
 						if (nextCases != null)
@@ -1191,12 +1190,12 @@ class ModuleCanonicalizer {
 						span: switchCase.span
 					});
 				}
-				var nextDefault = rewriteBlock(defaultBranch, module, entry, locals, aliases, changes);
+				var nextDefault = rewriteBlock(defaultBranch, module, locals, aliases, changes);
 				changes.count == mark ? s : Switch(nextExpr, nextCases == null ? cases : nextCases, nextDefault,
 					hasDefault, span);
 			case Expression(e, span):
 				var mark = changes.count,
-					nextExpr = rewriteExpression(e, module, entry, locals, aliases, changes);
+					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
 				changes.count == mark ? s : Expression(nextExpr, span);
 		}
 
@@ -1239,16 +1238,16 @@ class ModuleCanonicalizer {
 		return names == null ? locals : bindNames(locals, names);
 	}
 
-	public static function canonicalExpression(e:AstExpression, module:String, entry:String, locals:LocalScope,
+	public static function canonicalExpression(e:AstExpression, module:String, locals:LocalScope,
 			?aliases:AliasTable):AstExpression
-		return rewriteExpression(e, module, entry, locals, aliases, new CanonicalChanges());
+		return rewriteExpression(e, module, locals, aliases, new CanonicalChanges());
 
-	static function rewriteExpression(e:AstExpression, module:String, entry:String, locals:LocalScope,
+	static function rewriteExpression(e:AstExpression, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):AstExpression
 		return switch e {
 			case AnnotatedExpression(metadata, inner, span):
 				var mark = changes.count,
-					nextInner = rewriteExpression(inner, module, entry, locals, aliases, changes);
+					nextInner = rewriteExpression(inner, module, locals, aliases, changes);
 				changes.count == mark ? e : AnnotatedExpression(metadata, nextInner, span);
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
 				StringLiteral(_, _), BoolLiteral(_, _),
@@ -1261,7 +1260,7 @@ class ModuleCanonicalizer {
 						? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name), name,
 						locals, aliases),
 					resolved = imported != null ? storedImport(name, imported, aliases,
-						span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals),
+						span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, locals),
 						aliases);
 				if (resolved == name)
 					e;
@@ -1288,184 +1287,184 @@ class ModuleCanonicalizer {
 					Variable(storedPath, s);
 				} else {
 					var mark = changes.count,
-						nextObject = rewriteExpression(object, module, entry, locals, aliases, changes);
+						nextObject = rewriteExpression(object, module, locals, aliases, changes);
 					changes.count == mark ? e : Member(nextObject, name, s);
 				}
 			case Add(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Add(na, nb, s);
 			case Sub(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Sub(na, nb, s);
 			case Mul(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Mul(na, nb, s);
 			case Div(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Div(na, nb, s);
 			case Mod(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Mod(na, nb, s);
 			case BitAnd(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : BitAnd(na, nb, s);
 			case BitXor(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : BitXor(na, nb, s);
 			case BitOr(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : BitOr(na, nb, s);
 			case ShiftLeft(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : ShiftLeft(na, nb, s);
 			case ShiftRight(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : ShiftRight(na, nb, s);
 			case UnsignedShiftRight(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : UnsignedShiftRight(na, nb, s);
 			case Negate(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : Negate(next, s);
 			case Less(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Less(na, nb, s);
 			case LessEqual(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : LessEqual(na, nb, s);
 			case Greater(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Greater(na, nb, s);
 			case GreaterEqual(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : GreaterEqual(na, nb, s);
 			case Equal(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Equal(na, nb, s);
 			case NotEqual(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : NotEqual(na, nb, s);
 			case Not(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : Not(next, s);
 			case Propagate(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : Propagate(next, s);
 			case And(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : And(na, nb, s);
 			case Or(a, b, s):
 				var mark = changes.count,
-					na = rewriteExpression(a, module, entry, locals, aliases, changes),
-					nb = rewriteExpression(b, module, entry, locals, aliases, changes);
+					na = rewriteExpression(a, module, locals, aliases, changes),
+					nb = rewriteExpression(b, module, locals, aliases, changes);
 				changes.count == mark ? e : Or(na, nb, s);
 			case Conditional(predicate, whenTrue, whenFalse, s):
 				var mark = changes.count,
-					np = rewriteExpression(predicate, module, entry, locals, aliases, changes),
-					nt = rewriteExpression(whenTrue, module, entry, locals, aliases, changes),
-					nf = rewriteExpression(whenFalse, module, entry, locals, aliases, changes);
+					np = rewriteExpression(predicate, module, locals, aliases, changes),
+					nt = rewriteExpression(whenTrue, module, locals, aliases, changes),
+					nf = rewriteExpression(whenFalse, module, locals, aliases, changes);
 				changes.count == mark ? e : Conditional(np, nt, nf, s);
 			case BlockExpression(statements, value, s):
-				rewriteBlockExpression(e, statements, value, s, module, entry, locals, aliases, changes);
+				rewriteBlockExpression(e, statements, value, s, module, locals, aliases, changes);
 			case AssignmentValue(store, s):
 				var mark = changes.count,
-					next = rewriteStatement(store, module, entry, locals, aliases, changes);
+					next = rewriteStatement(store, module, locals, aliases, changes);
 				changes.count == mark ? e : AssignmentValue(next, s);
 			case ThrowExpression(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : ThrowExpression(next, s);
 			case Capture(name, pattern, s):
 				var mark = changes.count,
-					next = rewriteExpression(pattern, module, entry, locals, aliases, changes);
+					next = rewriteExpression(pattern, module, locals, aliases, changes);
 				changes.count == mark ? e : Capture(name, next, s);
 			case Spread(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : Spread(next, s);
 			case NamedArgument(name, value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : NamedArgument(name, next, s);
 			case Extractor(expression, pattern, s):
 				var mark = changes.count,
-					ne = rewriteExpression(expression, module, entry, locals, aliases, changes),
-					np = rewriteExpression(pattern, module, entry, locals, aliases, changes);
+					ne = rewriteExpression(expression, module, locals, aliases, changes),
+					np = rewriteExpression(pattern, module, locals, aliases, changes);
 				changes.count == mark ? e : Extractor(ne, np, s);
 			case Cast(value, target, s):
 				var mark = changes.count,
-					nv = rewriteExpression(value, module, entry, locals, aliases, changes),
+					nv = rewriteExpression(value, module, locals, aliases, changes),
 					nt = rewriteOptionalType(target, aliases, changes);
 				changes.count == mark ? e : Cast(nv, nt, s);
 			case CheckType(value, type, s):
 				var mark = changes.count,
-					nv = rewriteExpression(value, module, entry, locals, aliases, changes),
+					nv = rewriteExpression(value, module, locals, aliases, changes),
 					nt = rewriteType(type, aliases, null, changes);
 				changes.count == mark ? e : CheckType(nv, nt, s);
 			case TextOf(value, s):
 				var mark = changes.count,
-					next = rewriteExpression(value, module, entry, locals, aliases, changes);
+					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : TextOf(next, s);
 			case IsType(value, type, s):
 				var mark = changes.count,
-					nv = rewriteExpression(value, module, entry, locals, aliases, changes),
+					nv = rewriteExpression(value, module, locals, aliases, changes),
 					nt = rewriteType(type, aliases, null, changes);
 				changes.count == mark ? e : IsType(nv, nt, s);
 			case GenericCall(written, typeArguments, s):
 				var mark = changes.count,
-					nw = rewriteExpression(written, module, entry, locals, aliases, changes),
+					nw = rewriteExpression(written, module, locals, aliases, changes),
 					nt = rewriteTypes(typeArguments, aliases, null, changes);
 				changes.count == mark ? e : GenericCall(nw, nt, s);
 			case SwitchExpression(subject, cases, fallback, s):
 				var mark = changes.count,
-					nextSubject = rewriteExpression(subject, module, entry, locals, aliases, changes),
+					nextSubject = rewriteExpression(subject, module, locals, aliases, changes),
 					nextCases:Null<Array<compiler.syntax.Ast.AstSwitchExpressionCase>> = null;
 				for (i in 0...cases.length) {
 					var switchCase = cases[i],
 						caseMark = changes.count,
-						nextPatterns = rewriteExpressions(switchCase.patterns, module, entry, locals, aliases, changes),
+						nextPatterns = rewriteExpressions(switchCase.patterns, module, locals, aliases, changes),
 						inner = caseLocals(nextPatterns[0], locals, aliases),
-						nextGuard = rewriteOptionalExpression(switchCase.guard, module, entry, inner, aliases, changes),
-						nextResult = rewriteExpression(switchCase.result, module, entry, inner, aliases, changes);
+						nextGuard = rewriteOptionalExpression(switchCase.guard, module, inner, aliases, changes),
+						nextResult = rewriteExpression(switchCase.result, module, inner, aliases, changes);
 					if (changes.count == caseMark) {
 						if (nextCases != null)
 							nextCases.push(switchCase);
@@ -1480,7 +1479,7 @@ class ModuleCanonicalizer {
 						span: switchCase.span
 					});
 				}
-				var nextFallback = rewriteOptionalExpression(fallback, module, entry, locals, aliases, changes);
+				var nextFallback = rewriteOptionalExpression(fallback, module, locals, aliases, changes);
 				changes.count == mark ? e : SwitchExpression(nextSubject, nextCases == null ? cases : nextCases,
 					nextFallback, s);
 			case ObjectLiteral(fields, s):
@@ -1488,7 +1487,7 @@ class ModuleCanonicalizer {
 				for (i in 0...fields.length) {
 					var field = fields[i],
 						fieldMark = changes.count,
-						nextValue = rewriteExpression(field.value, module, entry, locals, aliases, changes);
+						nextValue = rewriteExpression(field.value, module, locals, aliases, changes);
 					if (changes.count == fieldMark) {
 						if (nextFields != null)
 							nextFields.push(field);
@@ -1505,12 +1504,12 @@ class ModuleCanonicalizer {
 				nextFields == null ? e : ObjectLiteral(nextFields, s);
 			case ObjectInitializer(target, fields, s):
 				var mark = changes.count,
-					nextTarget = rewriteExpression(target, module, entry, locals, aliases, changes);
+					nextTarget = rewriteExpression(target, module, locals, aliases, changes);
 				var nextFields:Null<Array<compiler.syntax.Ast.AstObjectField>> = null;
 				for (i in 0...fields.length) {
 					var field = fields[i],
 						fieldMark = changes.count,
-						nextValue = rewriteExpression(field.value, module, entry, locals, aliases, changes);
+						nextValue = rewriteExpression(field.value, module, locals, aliases, changes);
 					if (changes.count == fieldMark) {
 						if (nextFields != null)
 							nextFields.push(field);
@@ -1527,15 +1526,15 @@ class ModuleCanonicalizer {
 				changes.count == mark ? e : ObjectInitializer(nextTarget, nextFields == null ? fields : nextFields, s);
 			case ArrayLiteral(values, s):
 				var mark = changes.count,
-					nextValues = rewriteExpressions(values, module, entry, locals, aliases, changes);
+					nextValues = rewriteExpressions(values, module, locals, aliases, changes);
 				changes.count == mark ? e : ArrayLiteral(nextValues, s);
 			case MapLiteral(entries, s):
 				var nextEntries:Null<Array<compiler.syntax.Ast.AstMapEntry>> = null;
 				for (i in 0...entries.length) {
 					var mapEntry = entries[i],
 						entryMark = changes.count,
-						nextKey = rewriteExpression(mapEntry.key, module, entry, locals, aliases, changes),
-						nextValue = rewriteExpression(mapEntry.value, module, entry, locals, aliases, changes);
+						nextKey = rewriteExpression(mapEntry.key, module, locals, aliases, changes),
+						nextValue = rewriteExpression(mapEntry.value, module, locals, aliases, changes);
 					if (changes.count == entryMark) {
 						if (nextEntries != null)
 							nextEntries.push(mapEntry);
@@ -1553,27 +1552,27 @@ class ModuleCanonicalizer {
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, s, keySpan, valueSpan):
 				var mark = changes.count,
 					inner = locals.bindTwo(keyName, valueName),
-					ni = rewriteExpression(iterable, module, entry, locals, aliases, changes),
-					np = rewriteOptionalExpression(predicate, module, entry, inner, aliases, changes),
-					nv = rewriteExpression(value, module, entry, inner, aliases, changes);
+					ni = rewriteExpression(iterable, module, locals, aliases, changes),
+					np = rewriteOptionalExpression(predicate, module, inner, aliases, changes),
+					nv = rewriteExpression(value, module, inner, aliases, changes);
 				changes.count == mark ? e : ArrayComprehension(keyName, valueName, ni, np, nv, flattened, s, keySpan,
 					valueSpan);
 			case MapComprehension(keyName, valueName, iterable, predicate, key, value, s, keySpan, valueSpan):
 				var mark = changes.count,
 					inner = locals.bindTwo(keyName, valueName),
-					ni = rewriteExpression(iterable, module, entry, locals, aliases, changes),
-					np = rewriteOptionalExpression(predicate, module, entry, inner, aliases, changes),
-					nk = rewriteExpression(key, module, entry, inner, aliases, changes),
-					nv = rewriteExpression(value, module, entry, inner, aliases, changes);
+					ni = rewriteExpression(iterable, module, locals, aliases, changes),
+					np = rewriteOptionalExpression(predicate, module, inner, aliases, changes),
+					nk = rewriteExpression(key, module, inner, aliases, changes),
+					nv = rewriteExpression(value, module, inner, aliases, changes);
 				changes.count == mark ? e : MapComprehension(keyName, valueName, ni, np, nk, nv, s, keySpan, valueSpan);
 			case Range(start, rangeEnd, s):
 				var mark = changes.count,
-					ns = rewriteExpression(start, module, entry, locals, aliases, changes),
-					ne = rewriteExpression(rangeEnd, module, entry, locals, aliases, changes);
+					ns = rewriteExpression(start, module, locals, aliases, changes),
+					ne = rewriteExpression(rangeEnd, module, locals, aliases, changes);
 				changes.count == mark ? e : Range(ns, ne, s);
 			case Call(name, args, s, reference):
 				var mark = changes.count,
-					arguments = rewriteExpressions(args, module, entry, locals, aliases, changes),
+					arguments = rewriteExpressions(args, module, locals, aliases, changes),
 					// A method of a built-in type's static (`Int.MIN.abs()`) is called on the value.
 					receiver = builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), name, locals,
 						aliases);
@@ -1587,7 +1586,7 @@ class ModuleCanonicalizer {
 						? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name), name,
 						locals, aliases),
 					resolved = imported != null ? storedImport(name, imported, aliases,
-						s) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals), aliases);
+						s) : builtin != null ? builtin : stored(moduleMemberPath(name, module, locals), aliases);
 				if (resolved == name && changes.count == mark)
 					e;
 				else {
@@ -1624,18 +1623,18 @@ class ModuleCanonicalizer {
 				changes.count == mark ? e : KeyPathLiteral(pathRoot, pathFields, s);
 			case ClosureCall(callee, args, s):
 				var mark = changes.count,
-					nc = rewriteExpression(callee, module, entry, locals, aliases, changes),
-					na = rewriteExpressions(args, module, entry, locals, aliases, changes);
+					nc = rewriteExpression(callee, module, locals, aliases, changes),
+					na = rewriteExpressions(args, module, locals, aliases, changes);
 				changes.count == mark ? e : ClosureCall(nc, na, s);
 			case MethodCall(object, name, args, s):
 				var mark = changes.count,
-					no = rewriteExpression(object, module, entry, locals, aliases, changes),
-					na = rewriteExpressions(args, module, entry, locals, aliases, changes);
+					no = rewriteExpression(object, module, locals, aliases, changes),
+					na = rewriteExpressions(args, module, locals, aliases, changes);
 				changes.count == mark ? e : MethodCall(no, name, na, s);
 			case New(typeName, args, s):
 				var mark = changes.count,
 					nt = resolveTypeName(typeName, aliases),
-					na = rewriteExpressions(args, module, entry, locals, aliases, changes);
+					na = rewriteExpressions(args, module, locals, aliases, changes);
 				if (nt == typeName && changes.count == mark)
 					e;
 				else {
@@ -1647,7 +1646,7 @@ class ModuleCanonicalizer {
 				var mark = changes.count,
 					nt = resolveTypeName(typeName, aliases),
 					nta = rewriteTypes(typeArguments, aliases, null, changes),
-					na = rewriteExpressions(args, module, entry, locals, aliases, changes);
+					na = rewriteExpressions(args, module, locals, aliases, changes);
 				if (nt == typeName && changes.count == mark)
 					e;
 				else {
@@ -1658,7 +1657,7 @@ class ModuleCanonicalizer {
 			case NewArray(element, length, s):
 				var mark = changes.count,
 					ne = rewriteType(element, aliases, null, changes),
-					nl = rewriteExpression(length, module, entry, locals, aliases, changes);
+					nl = rewriteExpression(length, module, locals, aliases, changes);
 				changes.count == mark ? e : NewArray(ne, nl, s);
 			case NewMap(key, value, s):
 				var mark = changes.count,
@@ -1667,12 +1666,12 @@ class ModuleCanonicalizer {
 				changes.count == mark ? e : NewMap(nk, nv, s);
 			case Index(array, offset, s):
 				var mark = changes.count,
-					na = rewriteExpression(array, module, entry, locals, aliases, changes),
-					no = rewriteExpression(offset, module, entry, locals, aliases, changes);
+					na = rewriteExpression(array, module, locals, aliases, changes),
+					no = rewriteExpression(offset, module, locals, aliases, changes);
 				changes.count == mark ? e : Index(na, no, s);
 			case PostfixIncrement(target, delta, s):
 				var mark = changes.count,
-					next = rewriteExpression(target, module, entry, locals, aliases, changes);
+					next = rewriteExpression(target, module, locals, aliases, changes);
 				changes.count == mark ? e : PostfixIncrement(next, delta, s);
 			case Lambda(arguments, body, identity, s, isInline, isNamed, generic):
 				var mark = changes.count;
@@ -1681,9 +1680,9 @@ class ModuleCanonicalizer {
 					for (parameter in generic.parameters)
 						aliases.set(parameter, parameter);
 				}
-				var nextArgs = rewriteArguments(arguments, module, entry, locals, aliases, null, changes),
+				var nextArgs = rewriteArguments(arguments, module, locals, aliases, null, changes),
 					bodyScope = bindArguments(locals, arguments),
-					nextBody = rewriteBlockWithScope(body, module, entry, bodyScope, bodyScope != locals, aliases,
+					nextBody = rewriteBlockWithScope(body, module, bodyScope, bodyScope != locals, aliases,
 						changes),
 					nextGeneric:Null<compiler.syntax.Ast.AstLocalGenerics> = generic;
 				if (generic != null) {
@@ -1698,19 +1697,19 @@ class ModuleCanonicalizer {
 				changes.count == mark ? e : Lambda(nextArgs, nextBody, identity, s, isInline, isNamed, nextGeneric);
 		}
 
-	public static function canonicalOptionalExpression(e:Null<AstExpression>, module:String, entry:String,
+	public static function canonicalOptionalExpression(e:Null<AstExpression>, module:String,
 			locals:LocalScope,
 			aliases:Null<AliasTable>):Null<AstExpression> {
 		if (e == null)
 			return null;
-		return rewriteExpression(e, module, entry, locals, aliases, new CanonicalChanges());
+		return rewriteExpression(e, module, locals, aliases, new CanonicalChanges());
 	}
 
-	static function rewriteOptionalExpression(e:Null<AstExpression>, module:String, entry:String, locals:LocalScope,
+	static function rewriteOptionalExpression(e:Null<AstExpression>, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):Null<AstExpression> {
 		if (e == null)
 			return null;
-		return rewriteExpression(e, module, entry, locals, aliases, changes);
+		return rewriteExpression(e, module, locals, aliases, changes);
 	}
 
 	public static function canonicalOptionalType(type:Null<compiler.syntax.Ast.AstType>,
@@ -1894,20 +1893,20 @@ class ModuleCanonicalizer {
 	 * unchanged when nothing needs rewriting; only rebuilds a fresh columnar `AstBody` when at least one reference or
 	 * type changes.
 	 */
-	public static function canonicalizeBody(body:AstBody, module:String, entry:String, scope:LocalScope, owned:Bool,
+	public static function canonicalizeBody(body:AstBody, module:String, scope:LocalScope, owned:Bool,
 			aliases:Null<AliasTable>, ?builder:AstBodyBuilder):AstBody {
 		if (body.isEmpty())
 			return body;
 		var patcher = new ColumnarPatcher(body);
 		var changes = new CanonicalChanges();
-		patchColumnarBlockWithScope(patcher, body.rootStart, body.rootCount, module, entry, scope, false, aliases,
+		patchColumnarBlockWithScope(patcher, body.rootStart, body.rootCount, module, scope, false, aliases,
 			changes);
 		if (!patcher.needsRebuild)
 			return patcher.finish();
 		patcher.release();
 		var statements = body.decode();
 		changes.count = 0;
-		var next = rewriteBlockWithScope(statements, module, entry, scope, owned, aliases, changes);
+		var next = rewriteBlockWithScope(statements, module, scope, owned, aliases, changes);
 		return next == statements ? body : AstBody.encode(next, builder);
 	}
 
@@ -1958,7 +1957,7 @@ class ModuleCanonicalizer {
 		return names == null ? locals : bindNames(locals, names);
 	}
 
-	static function patchColumnarBlockWithScope(p:ColumnarPatcher, start:Int, count:Int, module:String, entry:String,
+	static function patchColumnarBlockWithScope(p:ColumnarPatcher, start:Int, count:Int, module:String,
 			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>, changes:CanonicalChanges):Void {
 		var body = p.body;
 		for (i in 0...count) {
@@ -1979,7 +1978,7 @@ class ModuleCanonicalizer {
 				}
 				scope.set(declared, false);
 			}
-			patchColumnarStmt(p, id, module, entry, scope, aliases, changes);
+			patchColumnarStmt(p, id, module, scope, aliases, changes);
 			if (declared != null && scope.get(declared) != false) {
 				if (!owned) {
 					scope = scope.child();
@@ -1998,14 +1997,14 @@ class ModuleCanonicalizer {
 			p.patchType(typeId, nextType);
 	}
 
-	static function patchColumnarStmt(p:ColumnarPatcher, id:AstStmtId, module:String, entry:String, locals:LocalScope,
+	static function patchColumnarStmt(p:ColumnarPatcher, id:AstStmtId, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):Void {
 		if (p.needsRebuild)
 			return;
 		var body = p.body;
 		switch body.stmtKindAt(id) {
 			case SAnnotatedStatement:
-				patchColumnarStmt(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarStmt(p, body.stmtArg1At(id), module, locals, aliases, changes);
 			case SErrorStatement | SReturnVoid | SBreak | SContinue:
 			case SUninitializedDeclaration:
 				patchColumnarType(p, body.stmtArg1At(id), aliases, null, changes);
@@ -2025,27 +2024,27 @@ class ModuleCanonicalizer {
 					}
 					patchColumnarType(p, body.poolAt(~arg2), aliases, parameters, changes);
 				}
-				patchColumnarExpr(p, initId, module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, initId, module, locals, aliases, changes);
 			case SScopedDeclaration:
 				var arg2 = body.stmtArg2At(id);
 				if (arg2 < 0)
 					patchColumnarType(p, body.poolAt(~arg2), aliases, null, changes);
-				patchColumnarExpr(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg1At(id), module, locals, aliases, changes);
 			case STemporaryDeclaration:
 				var typeId = body.stmtArg2At(id);
 				if (typeId >= 0)
 					patchColumnarType(p, typeId, aliases, null, changes);
-				patchColumnarExpr(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg1At(id), module, locals, aliases, changes);
 			case STemporaryAssignment:
-				patchColumnarExpr(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg1At(id), module, locals, aliases, changes);
 			case SDeclaredAssignment:
-				patchColumnarExpr(p, body.stmtArg2At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg2At(id), module, locals, aliases, changes);
 			case SAssignment:
 				var n = body.strings[body.stmtArg0At(id)];
 				var arg2 = body.stmtArg2At(id);
 				var span = body.stmtSpanAt(id);
-				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
-				patchColumnarExpr(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
+				var nextTarget = canonicalAssignmentTarget(n, module, locals, aliases, span);
+				patchColumnarExpr(p, body.stmtArg1At(id), module, locals, aliases, changes);
 				if (p.needsRebuild)
 					return;
 				var origRef = body.decodeReference(arg2 >>> 2);
@@ -2060,7 +2059,7 @@ class ModuleCanonicalizer {
 			case SIncrement:
 				var n = body.strings[body.stmtArg0At(id)];
 				var span = body.stmtSpanAt(id);
-				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
+				var nextTarget = canonicalAssignmentTarget(n, module, locals, aliases, span);
 				var origRef = body.decodeReference(body.stmtArg2At(id));
 				var nextRef = targetReference(n, locals, origRef);
 				if (nextTarget != n || nextRef != origRef) {
@@ -2071,19 +2070,19 @@ class ModuleCanonicalizer {
 					p.setStmtInt(base + 2, p.encodeReference(nextRef));
 				}
 			case SIndexAssignment:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.stmtArg1At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.stmtArg2At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg1At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg2At(id), module, locals, aliases, changes);
 			case SFieldAssignment:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.stmtArg2At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg2At(id), module, locals, aliases, changes);
 			case SReturn | SThrow | SExpression:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
 			case SDefer:
-				patchColumnarBlockWithScope(p, body.stmtArg0At(id), body.stmtArg1At(id), module, entry, locals, false,
+				patchColumnarBlockWithScope(p, body.stmtArg0At(id), body.stmtArg1At(id), module, locals, false,
 					aliases, changes);
 			case STry:
-				patchColumnarBlockWithScope(p, body.stmtArg0At(id), body.stmtArg1At(id), module, entry, locals, false,
+				patchColumnarBlockWithScope(p, body.stmtArg0At(id), body.stmtArg1At(id), module, locals, false,
 					aliases, changes);
 				var meta = body.stmtArg2At(id);
 				if (meta >= 0) {
@@ -2095,42 +2094,42 @@ class ModuleCanonicalizer {
 							var c = catchTable[cStart + i];
 							patchColumnarType(p, c.type, aliases, null, changes);
 							var catchScope = locals.bindOne(body.strings[c.name]);
-							patchColumnarBlockWithScope(p, c.stmtsStart, c.stmtsCount, module, entry, catchScope,
+							patchColumnarBlockWithScope(p, c.stmtsStart, c.stmtsCount, module, catchScope,
 								catchScope != locals, aliases, changes);
 						}
 				}
 			case SIf:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
 				var arg2 = body.stmtArg2At(id);
 				if (arg2 >= 0) {
-					patchColumnarBlockWithScope(p, body.stmtArg1At(id), arg2, module, entry, locals, false, aliases,
+					patchColumnarBlockWithScope(p, body.stmtArg1At(id), arg2, module, locals, false, aliases,
 						changes);
 				} else {
 					var meta = body.stmtArg1At(id);
-					patchColumnarBlockWithScope(p, body.poolAt(meta), body.poolAt(meta + 1), module, entry, locals,
+					patchColumnarBlockWithScope(p, body.poolAt(meta), body.poolAt(meta + 1), module, locals,
 						false, aliases, changes);
-					patchColumnarBlockWithScope(p, body.poolAt(meta + 2), body.poolAt(meta + 3), module, entry, locals,
+					patchColumnarBlockWithScope(p, body.poolAt(meta + 2), body.poolAt(meta + 3), module, locals,
 						false, aliases, changes);
 				}
 			case SWhile:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
-				patchColumnarBlockWithScope(p, body.stmtArg1At(id), body.stmtArg2At(id), module, entry, locals, false,
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
+				patchColumnarBlockWithScope(p, body.stmtArg1At(id), body.stmtArg2At(id), module, locals, false,
 					aliases, changes);
 			case SDoWhile:
-				patchColumnarBlockWithScope(p, body.stmtArg1At(id), body.stmtArg2At(id), module, entry, locals, false,
+				patchColumnarBlockWithScope(p, body.stmtArg1At(id), body.stmtArg2At(id), module, locals, false,
 					aliases, changes);
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
 			case SForIn:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
 				var meta = body.stmtArg1At(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
 				var valName = valId < 0 ? null : body.strings[valId];
 				var loopScope = locals.bindTwo(keyName, valName);
-				patchColumnarBlockWithScope(p, body.poolAt(meta + 4), body.poolAt(meta + 5), module, entry, loopScope,
+				patchColumnarBlockWithScope(p, body.poolAt(meta + 4), body.poolAt(meta + 5), module, loopScope,
 					loopScope != locals, aliases, changes);
 			case SSwitch:
-				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.stmtArg0At(id), module, locals, aliases, changes);
 				var meta = body.stmtArg1At(id);
 				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
 				var coldData = body.cold;
@@ -2139,31 +2138,31 @@ class ModuleCanonicalizer {
 					for (i in 0...cCount) {
 						var sc = caseTable[cStart + i];
 						for (j in 0...sc.patternsCount)
-							patchColumnarExpr(p, body.poolAt(sc.patternsStart + j), module, entry, locals, aliases,
+							patchColumnarExpr(p, body.poolAt(sc.patternsStart + j), module, locals, aliases,
 								changes);
 						if (p.needsRebuild)
 							return;
 						var inner = patcherCaseLocals(p, body.poolAt(sc.patternsStart), locals, aliases);
 						if (sc.guardExpr != AstExprId.NONE)
-							patchColumnarExpr(p, sc.guardExpr, module, entry, inner, aliases, changes);
-						patchColumnarBlockWithScope(p, sc.stmtsStart, sc.stmtsCount, module, entry, inner,
+							patchColumnarExpr(p, sc.guardExpr, module, inner, aliases, changes);
+						patchColumnarBlockWithScope(p, sc.stmtsStart, sc.stmtsCount, module, inner,
 							inner != locals, aliases, changes);
 					}
-				patchColumnarBlockWithScope(p, body.poolAt(meta + 2), body.poolAt(meta + 3), module, entry, locals,
+				patchColumnarBlockWithScope(p, body.poolAt(meta + 2), body.poolAt(meta + 3), module, locals,
 					false, aliases, changes);
 			default:
 				p.needsRebuild = true;
 		}
 	}
 
-	static function patchColumnarExpr(p:ColumnarPatcher, id:AstExprId, module:String, entry:String, locals:LocalScope,
+	static function patchColumnarExpr(p:ColumnarPatcher, id:AstExprId, module:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):Void {
 		if (p.needsRebuild)
 			return;
 		var body = p.body;
 		switch body.exprKindAt(id) {
 			case KAnnotatedExpression:
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
 			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
 				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KTemporaryVariable
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression:
@@ -2178,7 +2177,7 @@ class ModuleCanonicalizer {
 				var builtin = imported != null || hasLocal ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
 				var resolved = imported != null ? storedImport(name, imported, aliases,
 					body.exprSpanAt(id)) : builtin != null ? builtin : stored(localState == true
-					? (module == entry && name == "main" ? "main" : module + "." + name) : name,
+					? module + "." + name : name,
 					aliases);
 				if (resolved != name) {
 					p.ensureColumns();
@@ -2212,20 +2211,20 @@ class ModuleCanonicalizer {
 						return;
 					}
 				}
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
 				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
 				| KOr | KRange | KIndex | KExtractor:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
 			case KNegate | KNot | KPropagate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KCapture | KNamedArgument:
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
 			case KConditional:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, locals, aliases, changes);
-				patchColumnarExpr(p, body.exprAuxAt(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprAuxAt(id), module, locals, aliases, changes);
 			case KBlockExpression:
 				var scope = locals, owned = false;
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
@@ -2247,7 +2246,7 @@ class ModuleCanonicalizer {
 						}
 						scope.set(declared, false);
 					}
-					patchColumnarStmt(p, stmtId, module, entry, scope, aliases, changes);
+					patchColumnarStmt(p, stmtId, module, scope, aliases, changes);
 					if (declared != null && scope.get(declared) != false) {
 						if (!owned) {
 							scope = scope.child();
@@ -2256,24 +2255,24 @@ class ModuleCanonicalizer {
 						scope.set(declared, false);
 					}
 				}
-				patchColumnarExpr(p, body.exprAuxAt(id), module, entry, scope, aliases, changes);
+				patchColumnarExpr(p, body.exprAuxAt(id), module, scope, aliases, changes);
 			case KAssignmentValue:
-				patchColumnarStmt(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarStmt(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KCast:
 				var targetId = body.exprArg1At(id);
 				if (targetId >= 0)
 					patchColumnarType(p, targetId, aliases, null, changes);
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KCheckType | KIsType:
 				patchColumnarType(p, body.exprArg1At(id), aliases, null, changes);
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KGenericCall:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var tStart = body.exprArg1At(id), tCount = body.exprAuxAt(id);
 				for (i in 0...tCount)
 					patchColumnarType(p, body.poolAt(tStart + i), aliases, null, changes);
 			case KSwitchExpression:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var meta = body.exprAuxAt(id);
 				if (meta >= 0) {
 					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
@@ -2283,66 +2282,66 @@ class ModuleCanonicalizer {
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
 							for (j in 0...sc.patternsCount)
-								patchColumnarExpr(p, body.poolAt(sc.patternsStart + j), module, entry, locals, aliases,
+								patchColumnarExpr(p, body.poolAt(sc.patternsStart + j), module, locals, aliases,
 									changes);
 							if (p.needsRebuild)
 								return;
 							var inner = patcherCaseLocals(p, body.poolAt(sc.patternsStart), locals, aliases);
 							if (sc.guardExpr != AstExprId.NONE)
-								patchColumnarExpr(p, sc.guardExpr, module, entry, inner, aliases, changes);
-							patchColumnarExpr(p, sc.resultExpr, module, entry, inner, aliases, changes);
+								patchColumnarExpr(p, sc.guardExpr, module, inner, aliases, changes);
+							patchColumnarExpr(p, sc.resultExpr, module, inner, aliases, changes);
 						}
 				}
 				var def:AstExprId = body.exprArg1At(id);
 				if (def != AstExprId.NONE)
-					patchColumnarExpr(p, def, module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, def, module, locals, aliases, changes);
 			case KObjectLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, locals, aliases, changes);
 			case KObjectInitializer:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, locals, aliases, changes);
 			case KArrayLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i), module, locals, aliases, changes);
 			case KMapLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count) {
-					patchColumnarExpr(p, body.poolAt(start + i * 3), module, entry, locals, aliases, changes);
-					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i * 3), module, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, locals, aliases, changes);
 				}
 			case KArrayComprehension:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var meta = body.exprAuxAt(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
 				var inner = locals.bindTwo(keyName, valId < 0 ? null : body.strings[valId]);
 				var cond:AstExprId = body.poolAt(meta + 2);
 				if (cond != AstExprId.NONE)
-					patchColumnarExpr(p, cond, module, entry, inner, aliases, changes);
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, inner, aliases, changes);
+					patchColumnarExpr(p, cond, module, inner, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, inner, aliases, changes);
 			case KMapComprehension:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var meta = body.exprAuxAt(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
 				var inner = locals.bindTwo(keyName, valId < 0 ? null : body.strings[valId]);
 				var cond:AstExprId = body.poolAt(meta + 2);
 				if (cond != AstExprId.NONE)
-					patchColumnarExpr(p, cond, module, entry, inner, aliases, changes);
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, inner, aliases, changes);
-				patchColumnarExpr(p, body.poolAt(meta + 3), module, entry, inner, aliases, changes);
+					patchColumnarExpr(p, cond, module, inner, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, inner, aliases, changes);
+				patchColumnarExpr(p, body.poolAt(meta + 3), module, inner, aliases, changes);
 			case KCall:
 				var name = body.strings[body.exprArg0At(id)];
 				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
 				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
 				var refCode = aux >= 0 ? (aux & 1) : body.poolAt(~aux + 1);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i), module, locals, aliases, changes);
 				if (p.needsRebuild)
 					return;
 				var first = compiler.core.QualifiedName.first(name);
@@ -2362,7 +2361,7 @@ class ModuleCanonicalizer {
 						|| hasLocal ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
 					resolved = imported != null ? storedImport(name, imported, aliases,
 						body.exprSpanAt(id)) : builtin != null ? builtin : stored(localState == true
-						? (module == entry && name == "main" ? "main" : module + "." + name) : name,
+						? module + "." + name : name,
 						aliases);
 				}
 				if (resolved != name) {
@@ -2399,17 +2398,17 @@ class ModuleCanonicalizer {
 						patchColumnarType(p, body.exprArg0At(id), aliases, null, changes);
 				}
 			case KClosureCall:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i), module, locals, aliases, changes);
 			case KMethodCall:
-				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var meta = body.exprAuxAt(id);
 				if (meta >= 0) {
 					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
 					for (i in 0...count)
-						patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
+						patchColumnarExpr(p, body.poolAt(start + i), module, locals, aliases, changes);
 				}
 			case KNew:
 				var origTypeName = body.strings[body.exprArg0At(id)];
@@ -2420,7 +2419,7 @@ class ModuleCanonicalizer {
 				}
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)
-					patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(start + i), module, locals, aliases, changes);
 			case KNewGeneric:
 				var origTypeName = body.strings[body.exprArg0At(id)];
 				var typeName = resolveTypeName(origTypeName, aliases);
@@ -2434,10 +2433,10 @@ class ModuleCanonicalizer {
 					patchColumnarType(p, body.poolAt(tStart + i), aliases, null, changes);
 				var aStart = body.poolAt(meta + 2), aCount = body.poolAt(meta + 3);
 				for (i in 0...aCount)
-					patchColumnarExpr(p, body.poolAt(aStart + i), module, entry, locals, aliases, changes);
+					patchColumnarExpr(p, body.poolAt(aStart + i), module, locals, aliases, changes);
 			case KNewArray:
 				patchColumnarType(p, body.exprArg0At(id), aliases, null, changes);
-				patchColumnarExpr(p, body.exprArg1At(id), module, entry, locals, aliases, changes);
+				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
 			case KNewMap:
 				patchColumnarType(p, body.exprArg0At(id), aliases, null, changes);
 				patchColumnarType(p, body.exprArg1At(id), aliases, null, changes);
@@ -2459,11 +2458,11 @@ class ModuleCanonicalizer {
 				}
 				for (arg in lam.arguments) {
 					if (arg.defaultValue != AstExprId.NONE)
-						patchColumnarExpr(p, arg.defaultValue, module, entry, locals, lamAliases, changes);
+						patchColumnarExpr(p, arg.defaultValue, module, locals, lamAliases, changes);
 					patchColumnarType(p, arg.type, lamAliases, null, changes);
 				}
 				var bodyScope = bindColumnarArguments(locals, body, lam.arguments);
-				patchColumnarBlockWithScope(p, body.exprArg1At(id), body.exprAuxAt(id), module, entry, bodyScope,
+				patchColumnarBlockWithScope(p, body.exprArg1At(id), body.exprAuxAt(id), module, bodyScope,
 					bodyScope != locals, lamAliases, changes);
 				if (lamGeneric != null) {
 					var markC = changes.count;

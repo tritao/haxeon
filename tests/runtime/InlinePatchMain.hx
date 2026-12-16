@@ -19,7 +19,7 @@ class InlinePatchMain {
 		var first = compiler.compile("Main"),
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 46)
 			throw "Inlined program did not run correctly before the edit";
 		compiler.update("Main.hx", program("value++; value++;", ""));
@@ -30,7 +30,7 @@ class InlinePatchMain {
 		var patched = changed.changedFunctions;
 		if (patched.indexOf("Counter.bump") < 0)
 			throw "The edited callee was not patched";
-		if (patched.indexOf("main") < 0)
+		if (patched.indexOf("Main.main") < 0)
 			throw "The caller that inlined the edited callee was not patched";
 		var compiled = live.stats().patchJits;
 		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,

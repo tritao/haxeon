@@ -35,8 +35,8 @@ class InvalidationMain {
 		compiler.update("Inferred.hx", "function value(?offset:Int = 0):Int return 1 + offset;");
 		var inferred = compiler.compile("Main");
 		expectReason(inferred.invalidations, "Inferring.value", DependencySignature, "Inferred.value");
-		expectReason(inferred.invalidations, "main", DependencySignature, "Inferring.value");
-		expectInvalidated(inferred.invalidations, ["Inferred.value", "Inferring.value", "main"]);
+		expectReason(inferred.invalidations, "Main.main", DependencySignature, "Inferring.value");
+		expectInvalidated(inferred.invalidations, ["Inferred.value", "Inferring.value", "Main.main"]);
 
 		var structural = new Compiler("stdlib");
 		structural.update("model/Value.hx",
@@ -90,7 +90,7 @@ class InvalidationMain {
 		methods.update("demo/Box.hx",
 			"package demo; class Box { public var value:Int = 1; public function new() {} public function read(?unused:Int = 0):Int return value; }");
 		var methodEdit = methods.compile("Main");
-		expect(methodEdit.retyped.indexOf("main") >= 0, "a method's signature change did not retype its caller: "
+		expect(methodEdit.retyped.indexOf("Main.main") >= 0, "a method's signature change did not retype its caller: "
 			+ methodEdit.retyped);
 
 		// A class's members name its methods; each method's signature is a fact of its own. A signature edit retypes the callers of
@@ -118,7 +118,7 @@ class InvalidationMain {
 		collision.compile("Main");
 		collision.update("right/Box.hx", "package right; class Box { public var added:Int; }");
 		var unrelated = collision.compile("Main");
-		expect(unrelated.retyped.indexOf("LeftUse.consume") < 0 && unrelated.retyped.indexOf("main") < 0,
+		expect(unrelated.retyped.indexOf("LeftUse.consume") < 0 && unrelated.retyped.indexOf("Main.main") < 0,
 			"a change to one Box retyped the readers of another: " + unrelated.retyped);
 
 		// An argument renamed with its uses is a signature change: a build that kept the validated signature would type the new

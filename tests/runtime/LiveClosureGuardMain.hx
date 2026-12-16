@@ -436,7 +436,7 @@ class LiveClosureGuardMain {
 			compiler: compiler,
 			build: build,
 			live: live,
-			mainId: live.requireFunctionId("main")
+			mainId: live.requireFunctionId("Main.main")
 		};
 	}
 

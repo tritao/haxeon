@@ -65,8 +65,9 @@ class ModuleNameParts {
 	/** The module's `using`s and its types' `@:using` paths (`StaticExtensionTable.usingsKey`). */
 	final usings:String;
 
-	public function new(moduleName:String, ast:Null<AstProgram>, entryModule:String, ?precomputedUsings:String) {
-		usings = ast == null ? (precomputedUsings == null ? "" : precomputedUsings) : StaticExtensionTable.usingsKey(ast);
+	public function new(moduleName:String, ast:Null<AstProgram>, ?precomputedUsings:String) {
+		usings = ast == null
+			? (precomputedUsings == null ? "" : precomputedUsings) : StaticExtensionTable.usingsKey(ast);
 		if (ast == null)
 			return;
 		var packageName = ast.packageName;
@@ -106,7 +107,7 @@ class ModuleNameParts {
 			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 		for (fn in ast.functions)
 			if (AstFunctions.leavesSignatureToInference(fn))
-				inferred.push(moduleName == entryModule && fn.name == "main" ? "main" : moduleName + "." + fn.name);
+				inferred.push(moduleName + "." + fn.name);
 		for (classDecl in ast.classes) {
 			var className = ModuleCanonicalizer.typePath(moduleName, packageName, classDecl.name, classDecl.visibility);
 			for (field in classDecl.fields) {
@@ -188,7 +189,7 @@ class ModuleNameParts {
 	/** Reads parts written by `write` (`ModuleOutline.read`). */
 	public static function read(input:compiler.query.QueryStore.QueryStoreReader):ModuleNameParts {
 		var usings = input.text();
-		var result = new ModuleNameParts("", null, "", usings);
+		var result = new ModuleNameParts("", null, usings);
 		for (list in [result.inferred, result.inlineStatics, result.members, result.privateTypes])
 			for (_ in 0...input.count())
 				list.push(input.text());
@@ -211,35 +212,6 @@ class ModuleNameParts {
 				isInline: input.flag(),
 				typeStatic: input.flag()
 			});
-		return result;
-	}
-
-	/** These parts adapted for a program whose entry is `entryModule`, when the module has an inferred top-level `main`. */
-	public function forEntry(moduleName:String, entryModule:String, hasInferredMain:Bool):ModuleNameParts {
-		if (!hasInferredMain || moduleName != entryModule)
-			return this;
-		var result = new ModuleNameParts(moduleName, null, entryModule, usings);
-		for (alias in aliases)
-			result.aliases.push(alias);
-		for (entry in otherNames)
-			result.otherNames.push(entry);
-		for (entry in enumCases)
-			result.enumCases.push(entry);
-		var target = moduleName + ".main", replaced = false;
-		for (name in inferred)
-			if (!replaced && name == target) {
-				result.inferred.push("main");
-				replaced = true;
-			} else
-				result.inferred.push(name);
-		for (name in inlineStatics)
-			result.inlineStatics.push(name);
-		for (name in members)
-			result.members.push(name);
-		for (name in privateTypes)
-			result.privateTypes.push(name);
-		for (field in fields)
-			result.fields.push(field);
 		return result;
 	}
 
@@ -381,7 +353,6 @@ class ModuleNames {
 	final moduleName:String;
 	final ast:Null<AstProgram>;
 	final outline:Null<compiler.modules.ModuleOutline>;
-	final entryModule:String;
 
 	final first:Int;
 	final second:Int;
@@ -390,37 +361,31 @@ class ModuleNames {
 	var offeredSecond = 0;
 	var offeredKnown = false;
 
-	public function new(moduleName:String, ast:Null<AstProgram>, entryModule:String,
-			?outline:compiler.modules.ModuleOutline) {
+	public function new(moduleName:String, ast:Null<AstProgram>, ?outline:compiler.modules.ModuleOutline) {
 		this.moduleName = moduleName;
 		this.ast = ast;
 		this.outline = outline;
-		this.entryModule = entryModule;
 		var digest = new compiler.query.Digest();
-		var builtParts = outline != null ? outline.namePartsForEntry(moduleName, entryModule) : new ModuleNameParts(moduleName,
-			ast, entryModule);
-		builtParts.feed(digest);
+		(outline != null ? outline.nameParts : new ModuleNameParts(moduleName, ast)).feed(digest);
 		first = digest.first;
 		second = digest.second;
 	}
 
 	/** The module's names from its persisted outline, without a parse. */
-	public static function fromOutline(moduleName:String, outline:compiler.modules.ModuleOutline,
-			entryModule:String):ModuleNames
-		return new ModuleNames(moduleName, null, entryModule, outline);
+	public static function fromOutline(moduleName:String, outline:compiler.modules.ModuleOutline):ModuleNames
+		return new ModuleNames(moduleName, null, outline);
 
 	/** The names, made from the parse or the outline. */
 	public function parts():ModuleNameParts
-		return outline != null ? outline.namePartsForEntry(moduleName, entryModule) : new ModuleNameParts(moduleName,
-			ast, entryModule);
+		return outline != null ? outline.nameParts : new ModuleNameParts(moduleName, ast);
 
-	/** Whether this was made from the parse `ast` for a program whose entry is `entryModule`. */
-	public function madeFrom(ast:AstProgram, entryModule:String):Bool
-		return this.ast == ast && this.entryModule == entryModule;
+	/** Whether this was made from the parse `ast`. */
+	public function madeFrom(ast:AstProgram):Bool
+		return this.ast == ast;
 
-	/** Whether this was made from the outline `outline` for a program whose entry is `entryModule`. */
-	public function madeFromOutline(outline:compiler.modules.ModuleOutline, entryModule:String):Bool
-		return this.outline == outline && this.entryModule == entryModule;
+	/** Whether this was made from the outline `outline`. */
+	public function madeFromOutline(outline:compiler.modules.ModuleOutline):Bool
+		return this.outline == outline;
 
 	/** Whether two modules give the same names, whatever parses they come from. */
 	public static function same(left:ModuleNames, right:ModuleNames):Bool

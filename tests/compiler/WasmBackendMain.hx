@@ -285,7 +285,7 @@ class WasmBackendMain {
 			throw "Wasm object fields must use the centralized layout";
 		// What the program reaches from its entry, as a build keeps it: the standard library it loaded beside it is not the program.
 		var scalarProgram = Frontend.compile("function main():Int { var value = 40; return value + 2; }"),
-			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "main");
+			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "Main.main");
 		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
 		if (runtimeOps.length != 0)
@@ -295,6 +295,7 @@ class WasmBackendMain {
 			[rawPointerBuilder.argument("address", RawPtr)], RawPtr));
 		var rawPointerProgram = Frontend.compile("function main():Int return 42;", "wasm-gc");
 		rawPointerProgram.entryPoint = "main";
+		rawPointerProgram.mainFunction = "main";
 		rawPointerProgram.functions = [
 			rawPointerBuilder.finish("main", RawPtr, Ordinary)
 		];
@@ -375,7 +376,7 @@ class WasmBackendMain {
 			Frontend.compile("class Marker { public function new() {} } function main():Int { var marker = new Marker(); var boxed:Dynamic = 1; return boxed == 1 && marker != null ? 42 : 0; }");
 		var boxingFunction:Null<IrFunction> = null;
 		for (fn in boxingProgram.functions)
-			if (fn.name == "main")
+			if (fn.name == "Main.main")
 				boxingFunction = fn;
 		if (boxingFunction == null)
 			throw "Primitive boxing fixture is missing its entry function";
@@ -463,7 +464,7 @@ class WasmBackendMain {
 		if (streamedRoots.compare(WasmGcRoots.encode(referenceProgram)) != 0
 			|| visitedRootFunctions.length != referenceProgram.functions.length)
 			throw "Streaming Wasm GC-root analysis changed canonical metadata or skipped a function";
-		if (new IrInterpreter(referenceProgram).run("main") != 6)
+		if (new IrInterpreter(referenceProgram).run("Main.main") != 6)
 			throw "The SSA reference interpreter disagrees with canonical IR semantics";
 		var entryLoopBuilder = new IrBuilder(),
 			entryLoopCondition = entryLoopBuilder.argument("continue", Bool),
@@ -518,7 +519,7 @@ class WasmBackendMain {
 		if (!crossRejected)
 			throw "Wasm must refuse to structure an irreducible cycle, which the verifier rejects too";
 		var canonical = CanonicalIrCodec.decode(CanonicalIrCodec.encode(referenceProgram));
-		if (new IrInterpreter(canonical).run("main") != 6)
+		if (new IrInterpreter(canonical).run("Main.main") != 6)
 			throw "Canonical Haxeon IR did not round-trip through its versioned codec";
 		if (WasmPatch.manifest(referenceProgram).length == 0 || WasmPatch.plan(referenceProgram, canonical) != Patch)
 			throw "Wasm patch metadata must preserve a compatible semantic ABI";
@@ -526,7 +527,7 @@ class WasmBackendMain {
 			patchBase = patchBackend.compilePatchBase(referenceProgram, {target: Wasm32, debugNames: true});
 		if (!containsBytes(patchBase.bytes, "haxeon.patch.slots") || !containsBytes(patchBase.bytes, "haxeon.gc.roots"))
 			throw "Wasm patch bases must retain development metadata";
-		var patchArtifact = patchBackend.compilePatch(patchBase.state, canonical, ["main"], {
+		var patchArtifact = patchBackend.compilePatch(patchBase.state, canonical, ["Main.main"], {
 			target: Wasm32,
 			debugNames: true
 		});
@@ -534,31 +535,31 @@ class WasmBackendMain {
 			|| !containsBytes(patchArtifact.bytes, "haxeon.gc.roots"))
 			throw "Wasm patch replacements must retain development metadata";
 		var patchEntries = WasmPatch.readManifest(patchArtifact.manifest);
-		if (patchArtifact.bytes.length < 8 || patchEntries.length != 1 || patchEntries[0].name != "main"
+		if (patchArtifact.bytes.length < 8 || patchEntries.length != 1 || patchEntries[0].name != "Main.main"
 			|| patchArtifact.changed.length != 1)
 			throw "Wasm patch compilation must produce a validated replacement artifact";
 		var stringEquality = Frontend.compile(sys.io.File.getContent("tests/programs/string-null-equality.hx"));
-		if (new IrInterpreter(stringEquality).run("main") != 42)
+		if (new IrInterpreter(stringEquality).run("Main.main") != 42)
 			throw "The SSA interpreter must distinguish null from empty and literal null strings";
 		var objectBytes = objectProgram();
 		if (new IrInterpreter(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int { var box = new Box(); box.value = 42; return box.value; }"))
-			.run("main") != 42)
+			.run("Main.main") != 42)
 			throw "The SSA interpreter must execute object field semantics";
 		if (new IrInterpreter(Frontend.compile("function main():Int { var values = new Array<Int>(1); values[0] = 42; return values[0]; }"))
-			.run("main") != 42)
+			.run("Main.main") != 42)
 			throw "The SSA interpreter must execute array semantics";
 		var iteratorProgram =
 			Frontend.compile("function main():Int { var values = [20, 22]; var first = values.iterator(); var second = values.iterator(); if (first.next() != 20 || second.next() != 20 || first.next() != 22 || second.next() != 22 || first.hasNext() || second.hasNext()) return 0; return 42; }");
-		if (new IrInterpreter(iteratorProgram).run("main") != 42)
+		if (new IrInterpreter(iteratorProgram).run("Main.main") != 42)
 			throw "The SSA interpreter must preserve typed iterator cursors and array iteration semantics";
 		var canonicalIteratorProgram = CanonicalIrCodec.decode(CanonicalIrCodec.encode(iteratorProgram));
-		if (new IrInterpreter(canonicalIteratorProgram).run("main") != 42)
+		if (new IrInterpreter(canonicalIteratorProgram).run("Main.main") != 42)
 			throw "Canonical IR persistence must preserve generic iterator types and cursor semantics";
 		if (new IrInterpreter(Frontend.compile("function fail():Void { throw \"boom\"; } function main():Int { var value = 0; try { fail(); } catch (error:Dynamic) { value = 42; } return value; }"))
-			.run("main") != 42)
+			.run("Main.main") != 42)
 			throw "The SSA interpreter must execute exception edges";
 		if (new IrInterpreter(Frontend.compile("class Base { public var value:Int; public function new() { value = 42; } } class Child extends Base { public function new() { super(); } } function main():Int { var child = new Child(); return child.value; }"))
-			.run("main") != 42)
+			.run("Main.main") != 42)
 			throw "The SSA interpreter must preserve inherited object fields";
 		var first = compile("function main():Int return 40 + 2;");
 		var neutralProgram = Frontend.compile(File.getContent("tests/programs/wasm-runtime-neutral.hx"), "wasm32"),

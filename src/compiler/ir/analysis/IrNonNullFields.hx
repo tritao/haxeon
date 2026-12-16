@@ -1607,7 +1607,8 @@ class IrNonNullFields {
 		}
 		var checkReturns = isReference(fn.result),
 			isBoot = isBootFunction(fn.symbol),
-			trackBoot = isBoot || fn.name == "main",
+			// A function that can be a program's entry (`main`, `Module.main`, `Class.main`): which one is, is the program's.
+			trackBoot = isBoot || fn.name == "main" || StringTools.endsWith(fn.name, ".main"),
 			bootActive = trackBoot,
 			bootReadGlobals:Null<Map<Int, Bool>> = null,
 			flowFreshFieldSets:Null<Map<Int, Bool>> = null;

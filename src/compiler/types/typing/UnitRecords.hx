@@ -111,6 +111,9 @@ class UnitRecords {
 	/** The structure shapes each body opens (ADR 0040): converted from Dynamic or another type. */
 	var openedStructures:Null<Map<String, UnitAnswers>> = null;
 
+	/** The enum specializations each body's typing made (`EnumRuntimeType.SEPARATOR`). */
+	var enumSpecializations:Null<Map<String, UnitAnswers>> = null;
+
 	var lint:Null<UnitLintFacts> = null;
 
 	public function new() {}
@@ -138,6 +141,9 @@ class UnitRecords {
 
 	public function openedStructuresByUnit():Map<String, Map<String, Bool>>
 		return answersByUnit(openedStructures);
+
+	public function enumSpecializationsByUnit():Map<String, Map<String, Bool>>
+		return answersByUnit(enumSpecializations);
 
 	/** All structure shapes opened by any unit recorded here. */
 	public function allOpenedStructures():Map<String, Bool> {
@@ -239,6 +245,13 @@ class UnitRecords {
 		mark(records, unit, shape);
 	}
 
+	public function recordEnumSpecialization(unit:String, name:String):Void {
+		var records = enumSpecializations;
+		if (records == null)
+			enumSpecializations = records = [];
+		mark(records, unit, name);
+	}
+
 	/** Adds these records to `target`. */
 	public function mergeInto(target:UnitRecords):Void {
 		var units = anonymousUnits;
@@ -259,10 +272,15 @@ class UnitRecords {
 			for (unit => record in opened)
 				for (shape in record.answers.keys())
 					target.recordOpenedStructure(unit, shape);
+		var made = enumSpecializations;
+		if (made != null)
+			for (unit => record in made)
+				for (name in record.answers.keys())
+					target.recordEnumSpecialization(unit, name);
 	}
 
 	/**
-	 * Adds to `target` the key path uses and opened structures of a body typed once (`GenericBody`), each unit's renamed by
+	 * Adds to `target` the key path uses, opened structures and enum specializations of a body typed once (`GenericBody`), each unit's renamed by
 	 * `rename` for the function made from it, and its lint facts. Its anonymous types are recorded where they are used again
 	 * (`TypingOutput.replayInto`).
 	 */
@@ -278,6 +296,11 @@ class UnitRecords {
 			for (unit => record in opened)
 				for (shape in record.answers.keys())
 					target.recordOpenedStructure(rename(unit), shape);
+		var made = enumSpecializations;
+		if (made != null)
+			for (unit => record in made)
+				for (name in record.answers.keys())
+					target.recordEnumSpecialization(rename(unit), name);
 	}
 
 	/** The anonymous types recorded for any unit, by name (`replayInto`). */

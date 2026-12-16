@@ -25,7 +25,7 @@ class AddedStaticCallerMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 14)
 			throw "The program did not run correctly before the edit";
 		compiler.update("Main.hx", program("  static function closeLabel(keys:Array<String>):String {\n"
@@ -55,7 +55,7 @@ class AddedStaticCallerMain {
 			throw 'After removing the function the patched module returned $result instead of 14';
 		var fresh = LoadedModule.load(undone.artifact.hashLink().hashLinkBytes().flatten(),
 			undone.artifact.hashLink().runtimeIdentity).unwrap();
-		result = fresh.callInt(fresh.requireFunctionId("main"));
+		result = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();
 		if (result != 14)
 			throw 'After removing the function the full module returned $result instead of 14';

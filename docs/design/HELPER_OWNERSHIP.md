@@ -131,8 +131,9 @@ of the output is by name, so neither move changes what a build writes.
   was. An editor's analysis of another entry asking for the same helpers, between an analysis and a compile of the entry, leaves the
   hash of `Int` in the shared helper module alone: the compile joins no module, is byte for byte a fresh build, and leaves the other
   entry's module as it was. A session switching between the two entries, analysing and compiling each in turn, joins no module,
-  never changes what the other entry's module holds, never types again a helper the first build made, and compiles each entry byte
-  for byte as a fresh compiler does; restarted from its query store, it builds both entries so, the last one without typing anything.
+  never changes what the other entry's module holds, never types again a helper the first build made, types nothing again once both
+  entries are built (each declares a module-level `main`, named after its module), and compiles each entry byte for byte as a fresh
+  compiler does; restarted from its query store, it builds both entries so without typing anything.
   An analysis without an entry gives the hash of `Int` to the shared helper module, whichever root comes first. All of it with and
   without `--check-reuse`.
 - The warm-edit sweep's `helper-ownership-struct-hash`, `-struct-equality`, `-enum-equality`, `-wire-codec` and

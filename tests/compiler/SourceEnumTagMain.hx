@@ -94,7 +94,7 @@ class SourceEnumTagMain {
 			var entry = new IrBuilder(), bad = entry.createBlock();
 			if (Lambda.exists(program.functions, fn -> fn.name == "__init"))
 				entry.call("__init", [], Void);
-			var checkedMain = entry.call("main", [], I32),
+			var checkedMain = entry.call("Main.main", [], I32),
 				goodMain = entry.createBlock();
 			entry.branch(entry.equal(checkedMain, entry.constInt(42)), goodMain, bad);
 			entry.select(goodMain);

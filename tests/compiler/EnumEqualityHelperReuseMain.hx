@@ -28,14 +28,14 @@ class EnumEqualityHelperReuseMain {
 		compiler.update("Main.hx",
 			"function main():Int return A.same(new Box(Value.Item(1)), new Box(Value.Item(1))) ? 42 : 1;");
 		var initial = compiler.compile("Main");
-		if (new IrInterpreter(initial.ir).run("main") != 42)
+		if (new IrInterpreter(initial.ir).run("Main.main") != 42)
 			throw 'initial enum equality call failed for $target inline=$inlineEnabled';
 
 		compiler.update("B.hx", comparisonModule("B"));
 		compiler.update("Main.hx",
 			"function main():Int return A.same(new Box(Value.Item(1)), new Box(Value.Item(1))) && B.same(Value.Item(2), Value.Item(2)) ? 42 : 1;");
 		var updated = compiler.compile("Main");
-		if (new IrInterpreter(updated.ir).run("main") != 42)
+		if (new IrInterpreter(updated.ir).run("Main.main") != 42)
 			throw 'enum equality helper was not reused for $target inline=$inlineEnabled';
 		var helpers = 0;
 		for (fn in updated.ir.functions)
@@ -46,7 +46,7 @@ class EnumEqualityHelperReuseMain {
 		compiler.update("Main.hx",
 			"function main():Int { var extra:Dynamic=Alpha.One; return extra != null && A.same(new Box(Value.Item(1)), new Box(Value.Item(1))) && B.same(Value.Item(2), Value.Item(2)) ? 42 : 1; }");
 		updated = compiler.compile("Main");
-		if (new IrInterpreter(updated.ir).run("main") != 42)
+		if (new IrInterpreter(updated.ir).run("Main.main") != 42)
 			throw 'adding an enum changed cached Dynamic equality for $target inline=$inlineEnabled';
 		switch target {
 			case "hl": new HlBackend().compile(updated.ir, {

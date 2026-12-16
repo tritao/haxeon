@@ -139,7 +139,8 @@ class FreshArgumentClonesMain {
 			var fn = programFunction(program, Frontend.functionName(name));
 			expect(clonesCalled(fn) == 0 && allocations(fn) == 1, 'keep the original array in $name');
 		}
-		expect(new IrInterpreter(program).run("main") == 117, "a skipped out-of-bounds read must stay conditional");
+		expect(new IrInterpreter(program).run("Main.main") == 117,
+			"a skipped out-of-bounds read must stay conditional");
 	}
 
 	static function conditionalPublication(profile:TargetProfile):Void {
@@ -153,7 +154,7 @@ class FreshArgumentClonesMain {
 			+ "var first = score(p, k); if (save) Store.kept = p; return first; } "
 			+ "function main():Int return nested(1, false, true) + nested(2, true, false) + nested(3, true, true) "
 			+ "+ later(2, true) + earlier(1, true);";
-		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var expected = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, profile);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
@@ -181,7 +182,7 @@ class FreshArgumentClonesMain {
 			}
 			expect(!allocated || published, "allocate only inside the inner publishing branch");
 		}
-		expect(new IrInterpreter(program).run("main") == expected, "field values across calls and joins");
+		expect(new IrInterpreter(program).run("Main.main") == expected, "field values across calls and joins");
 	}
 
 	static final callers = "function freshPoint(k:Int):Int { var p = new Point(k, k + 1); p.y = p.y * 2; "
@@ -195,7 +196,7 @@ class FreshArgumentClonesMain {
 		var source = declarations + readers + callers
 			+ "function main():Int return freshPoint(3) + freshSubclass(4) + freshOrNull(5) + freshCircle(6) + freshRect(7) "
 			+ "+ scoreOrNull(null, 2);";
-		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var expected = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
@@ -222,7 +223,7 @@ class FreshArgumentClonesMain {
 		// One clone of `weigh` serves both constructors, one of `score` the class and its subclass.
 		expect(clonesOf(program, Frontend.functionName("weigh")) == 1, "one clone of weigh");
 		expect(clonesOf(program, Frontend.functionName("score")) == 1, "one clone of score");
-		expect(new IrInterpreter(program).run("main") == expected, 'the clones keep the result ($profile)');
+		expect(new IrInterpreter(program).run("Main.main") == expected, 'the clones keep the result ($profile)');
 	}
 
 	static function keepsWhatEscapes():Void {
@@ -244,7 +245,7 @@ class FreshArgumentClonesMain {
 			+ "function comparedThrough(k:Int):Int return relaySame(new Point(k, 4), k); "
 			+ "function main():Int return stored(1) + returned(2).x + written(3) + compared(5) "
 			+ "+ existing(new Point(1, 2), 6) + writtenThrough(7) + storedThrough(8) + closureThrough(9) + comparedThrough(10);";
-		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var expected = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, TargetProfile.hashLink);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
@@ -268,7 +269,7 @@ class FreshArgumentClonesMain {
 			var fn = programFunction(program, Frontend.functionName(caller[0]));
 			expect(clonesCalled(fn) == 0, '${caller[0]} calls no clone of ${caller[1]}: ${caller[2]}');
 		}
-		expect(new IrInterpreter(program).run("main") == expected, "the calls kept keep the result");
+		expect(new IrInterpreter(program).run("Main.main") == expected, "the calls kept keep the result");
 	}
 
 	/** Helpers that read their first parameter and pass it on to helpers that only read it, one or two calls deep. */
@@ -299,7 +300,7 @@ class FreshArgumentClonesMain {
 			+ "function freshGuarded(k:Int):Int return guarded(new Point(k, 3), k); "
 			+ "function main():Int return freshRelay(3) + freshRelayTwice(4) + freshPasses(5) + freshRelayShape(6) "
 			+ "+ freshRelayOnly(7) + freshTwice(8) + freshGuarded(9) + guarded(null, 2) + relay(new Point(1, 2), 3);";
-		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var expected = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
@@ -349,7 +350,7 @@ class FreshArgumentClonesMain {
 		expect(bothClone == 3, 'the clone of both takes x, y and k, took $bothClone');
 		expect(clonesOf(program, Frontend.functionName("relayShape")) == 1,
 			"one clone of relayShape serves both constructors");
-		expect(new IrInterpreter(program).run("main") == expected, 'the clones keep the result ($profile)');
+		expect(new IrInterpreter(program).run("Main.main") == expected, 'the clones keep the result ($profile)');
 	}
 
 	/**
@@ -382,7 +383,7 @@ class FreshArgumentClonesMain {
 			+ "function freshChain2(k:Int):Int return chain2(new Point(k, 5), k); "
 			+ "function main():Int return freshDuplicate(2) + freshSwap(1) + freshWalk(2) + freshPing(3) "
 			+ "+ freshPong(3) + freshChain1(2) + freshChain2(2);";
-		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var expected = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, TargetProfile.hashLink);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
@@ -406,7 +407,7 @@ class FreshArgumentClonesMain {
 			"freshChain2 calls a clone: a chain of four calls");
 		for (link in 2...6)
 			expect(clonesOf(program, Frontend.functionName('chain$link')) == 1, 'a clone of chain$link');
-		expect(new IrInterpreter(program).run("main") == expected, "cycles and chains keep the result");
+		expect(new IrInterpreter(program).run("Main.main") == expected, "cycles and chains keep the result");
 	}
 
 	static final database = new QueryDatabase();
@@ -455,8 +456,8 @@ class FreshArgumentClonesMain {
 		}
 		function rebuild(program:IrProgram, field:String, write:String):Void {
 			FreshArgumentClonesMain.build(program, checks);
-			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("main");
-			expect(new IrInterpreter(program).run("main") == expected,
+			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("Main.main");
+			expect(new IrInterpreter(program).run("Main.main") == expected,
 				'the build keeps the result (reads $field, writes "$write")');
 		}
 		var caller = Frontend.functionName("fresh"), callee = Frontend.functionName("measure");
@@ -510,8 +511,8 @@ class FreshArgumentClonesMain {
 			var program = Frontend.compile(source(field, write));
 			IrInliner.run(program, TargetProfile.hashLink);
 			FreshArgumentClonesMain.build(program, checks);
-			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("main");
-			expect(new IrInterpreter(program).run("main") == expected,
+			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("Main.main");
+			expect(new IrInterpreter(program).run("Main.main") == expected,
 				'the build keeps the result (the inner function reads $field, writes "$write")');
 			return program;
 		}

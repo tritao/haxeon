@@ -128,7 +128,7 @@ class ImplicitConstructorMain {
 	}
 
 	static function expectValue(compiler:Compiler, label:String):Void {
-		var value = new IrInterpreter(compiler.compile("Main").ir).run("main");
+		var value = new IrInterpreter(compiler.compile("Main").ir).run("Main.main");
 		expect(value == 42, label + " returned " + value + " instead of 42");
 	}
 

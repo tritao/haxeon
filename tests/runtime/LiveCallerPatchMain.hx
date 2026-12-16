@@ -26,7 +26,7 @@ class LiveCallerPatchMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		// twice(5) = 10 + 10, scale(1) = 2.
 		expect(live.callInt(mainId), 20 * 1000 + 2, "before the edits");
 		for (version in 1...callee.length) {
@@ -93,7 +93,7 @@ class LiveCallerPatchMain {
 		var module =
 			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
 			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
-		var value = module.callInt(module.requireFunctionId("main"));
+		var value = module.callInt(module.requireFunctionId("Main.main"));
 		module.dispose();
 		return value;
 	}

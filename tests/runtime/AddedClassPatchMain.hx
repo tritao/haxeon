@@ -38,7 +38,7 @@ class AddedClassPatchMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		// 3 * 1000 + 15 * 10 + 6
 		var before = live.callInt(mainId);
 		if (before != 3156)
@@ -117,7 +117,7 @@ class AddedClassPatchMain {
 			throw 'After editing an added class the patched module returned $after instead of $expected';
 		var fresh = LoadedModule.load(edited.artifact.hashLink().hashLinkBytes().flatten(),
 			edited.artifact.hashLink().runtimeIdentity).unwrap();
-		var clean = fresh.callInt(fresh.requireFunctionId("main"));
+		var clean = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();
 		// A fresh module runs the same code: the stored lambda did not change.
 		if (clean != expected)

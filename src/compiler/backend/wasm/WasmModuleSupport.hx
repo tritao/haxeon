@@ -66,7 +66,8 @@ class WasmModuleSupport {
 	/** Enum values that can escape from already-reached code or enter through a host boundary.
 	 * Dynamic stringification is an any-subject operation, so any such value may reach it.
 	 */
-	public static function stringifiableEnums(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+	public static function stringifiableEnums(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var roots:Array<Int> = [],
 			result:Map<String, Bool> = [],
 			arbitraryDynamic = false;
@@ -128,7 +129,8 @@ class WasmModuleSupport {
 	}
 
 	/** Linear GC needs every cached enum root before its collector is generated. */
-	public static function nullaryEnumKeys(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Array<String> {
+	public static function nullaryEnumKeys(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Array<String> {
 		var used:Map<String, Bool> = [];
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
@@ -240,7 +242,8 @@ class WasmModuleSupport {
 	 * Assign each distinct static data blob an 8-byte-aligned address from `start`, then the classes' stable hashes of `module`'s
 	 * type ids, whose address becomes its `classHashTable`, and their subtree ends (`classSubtreeEnds`) when the ids number the tree.
 	 */
-	public static function layoutStaticData(program:IrProgram, start:Int, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+	public static function layoutStaticData(program:IrProgram, start:Int,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>,
 			module:WasmModule):{
 				addresses:Map<String, Int>,
 				segments:Array<WasmDataSegment>,
@@ -480,6 +483,19 @@ class WasmModuleSupport {
 
 	public static function align(value:Int, boundary:Int):Int
 		return (value + boundary - 1) & ~(boundary - 1);
+
+	/**
+	 * The function a Wasm module exports as `main`: the program's own (`IrProgram.mainFunction`), as the module runs `__init` as its
+	 * start function. A program made without `__entry` names none; its `main`, else `Main.main`, else its entry point.
+	 */
+	public static function mainOf(program:IrProgram):String {
+		var main = program.mainFunction;
+		if (main != null)
+			return main;
+		if (hasFunction(program, "main"))
+			return "main";
+		return hasFunction(program, "Main.main") ? "Main.main" : program.entryPoint;
+	}
 
 	public static function hasFunction(program:IrProgram, name:String):Bool {
 		for (fn in program.functions)

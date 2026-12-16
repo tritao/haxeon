@@ -104,13 +104,17 @@ class ModuleFunctionEdges {
 			|| name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0
 			|| name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
 
-	/** Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. */
+	/**
+	 * Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. A
+	 * function typed by a build that did not lower it names, until it is lowered, the enum specializations its typing made
+	 * (`ModuleUnit.enumSpecializations`) and the classes of the IR it had, if any.
+	 */
 	public static function retention(state:ModuleState,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
 		var made:Null<Map<String, RetentionEntry>> = null;
 		for (name => unit in state.units.all) {
-			var ir = unit.ir;
-			if (ir == null)
+			var ir = unit.ir, pendingEnums = unit.irPending ? unit.enumSpecializations : null;
+			if (ir == null && pendingEnums == null)
 				continue;
 			// A function written in a method belongs to it: one in a generated class's method names that class as the method does.
 			var fn = unit.typed, root = fn;
@@ -131,7 +135,8 @@ class ModuleFunctionEdges {
 					? null : fn.originKind == FunctionOriginKind.Specialization
 					? name : fn.origin == null
 					? null : FrontendCompilation.functionSpecializationOf(state, fn.origin),
-				mentions = UnitIrFacts.within(irFacts, ir).mentions;
+				mentions = pendingMentions(ir == null ? null : UnitIrFacts.within(irFacts, ir).mentions, unit.irPending,
+					pendingEnums);
 			if (owner == null && enumHash == null && specialization == null && mentions == null)
 				continue;
 			if (made == null)
@@ -145,6 +150,16 @@ class ModuleFunctionEdges {
 			});
 		}
 		return made == null ? noRetention : made;
+	}
+
+	/** What a function names (`retention`): `held`, its IR's; for one waiting for its IR, its typing's enum specializations instead. */
+	static function pendingMentions(held:Null<FrontendCompilation.TypeMentions>, pending:Bool,
+			enums:Null<Map<String, Bool>>):Null<FrontendCompilation.TypeMentions> {
+		if (!pending)
+			return held;
+		var named = enums == null ? [] : [for (name in enums.keys()) name];
+		named.sort(Reflect.compare);
+		return held == null && named.length == 0 ? null : {classes: held == null ? [] : held.classes, enums: named};
 	}
 
 	/**

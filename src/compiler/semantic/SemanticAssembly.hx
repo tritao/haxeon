@@ -306,7 +306,7 @@ class SemanticAssembly {
 			generatedByModule:Map<String, Map<String, Bool>> = [];
 		// The names every module sees, kept while the modules give the same (`ProgramNames`).
 		var previousNames = context.state.programNames.kept(0),
-			programNames = programNames(context, names, entryModule),
+			programNames = programNames(context, names),
 			staticExtensions = programNames.staticExtensions,
 			session = context.state,
 			scope = context.session,
@@ -377,7 +377,6 @@ class SemanticAssembly {
 				if (state == null || state.ast != null)
 					continue;
 				if (state.canonicalRevision == state.revision
-					&& state.canonicalEntry == entryModule
 					&& state.canonicalAliasRevision == aliasRevision)
 					continue;
 				if (state.lastGoodRevision == state.revision && state.outline != null
@@ -396,7 +395,6 @@ class SemanticAssembly {
 				if (state == null || state.ast != null)
 					continue;
 				if (state.canonicalRevision == state.revision
-					&& state.canonicalEntry == entryModule
 					&& state.canonicalAliasRevision == aliasRevision)
 					continue;
 				unparsed.push(state);
@@ -409,7 +407,7 @@ class SemanticAssembly {
 							var modState = modules.get(name);
 							if (modState == null)
 								throw new InternalError('Missing module "$name" while checking outline ProgramNames');
-							new ModuleNames(name, modState.parsedAst(), entryModule);
+							new ModuleNames(name, modState.parsedAst());
 						}], modules);
 					var difference = programNames.difference(freshNames);
 					if (difference != null)
@@ -464,7 +462,7 @@ class SemanticAssembly {
 					builder;
 				}, (slot, bodyBuilder) -> {
 					var index = order[slot];
-					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex,
+					batchResults[index] = canonicalizeModule(batch[index], programNames, resolvedIndex,
 						bodyBuilder);
 				}, 1);
 				for (builder in builders)
@@ -472,7 +470,7 @@ class SemanticAssembly {
 			} else {
 				var bodyBuilder = new compiler.syntax.AstBody.AstBodyBuilder();
 				for (index in 0...batch.length)
-					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex,
+					batchResults[index] = canonicalizeModule(batch[index], programNames, resolvedIndex,
 						bodyBuilder);
 				bodyBuilder.release();
 			}
@@ -483,7 +481,7 @@ class SemanticAssembly {
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult,
 				?resolutions:compiler.types.typing.SyntaxResolutions):Void {
 			var arrivingMap = arriving;
-			var before = arrivingMap == null || !arrivingMap.exists(name) ? facts.prints.of(name) : null,
+			var before = arrivingMap == null || arrivingMap.get(name) != true ? facts.prints.of(name) : null,
 				previousScope = state.canonicalScope(),
 				sameScope = previousScope == built.scope
 					&& (state.canonicalAliasRevision == aliasRevision
@@ -493,7 +491,6 @@ class SemanticAssembly {
 			var generated = built.generated;
 			state = context.state.writableState(name, rollbackModules);
 			state.canonicalRevision = state.revision;
-			state.canonicalEntry = entryModule;
 			state.canonicalAliasRevision = aliasRevision;
 			state.canonicalAliases = built.aliases;
 			state.canonicalEnums = built.enums;
@@ -538,7 +535,6 @@ class SemanticAssembly {
 				continue;
 			}
 			if (state.canonicalRevision == state.revision
-				&& state.canonicalEntry == entryModule
 				&& state.canonicalAliasRevision == aliasRevision) {
 				jobIndexForName[i] = -1;
 				continue;
@@ -678,7 +674,7 @@ class SemanticAssembly {
 					if (depState == null)
 						continue;
 				}
-				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), entryModule, programNames,
+				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), programNames,
 					requireNameIndex());
 				commitCanonicalModule(depMod, depState, depBuilt, syntaxResolutions);
 				for (cls in depBuilt.classes) {
@@ -813,7 +809,7 @@ class SemanticAssembly {
 				});
 				if (jobIndexForName[i] < 0) {
 					var arrivingMap = arriving;
-					if (arrivingMap != null && arrivingMap.exists(name))
+					if (arrivingMap != null && arrivingMap.get(name) == true)
 						facts.prints.set(name,
 							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
 							state.source, syntaxResolutions).prints);
@@ -1643,7 +1639,7 @@ class SemanticAssembly {
 				}
 				if (state == null)
 					return;
-				var built = canonicalizeModule(makeCanonicalJob(moduleName, state), entryModule, programNames,
+				var built = canonicalizeModule(makeCanonicalJob(moduleName, state), programNames,
 					requireNameIndex());
 				commitCanonicalModule(moduleName, state, built);
 				for (iface in built.interfaces)
@@ -1889,7 +1885,7 @@ class SemanticAssembly {
 	}
 
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */
-	static function canonicalizeModule(job:CanonicalModuleJob, entryModule:String, programNames:ProgramNames,
+	static function canonicalizeModule(job:CanonicalModuleJob, programNames:ProgramNames,
 			nameIndex:ProgramNameIndex,
 			?sharedBuilder:compiler.syntax.AstBody.AstBodyBuilder):CanonicalModuleResult {
 		var name = job.name,
@@ -2027,12 +2023,12 @@ class SemanticAssembly {
 		}
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
-				entryModule, locals, bodyBuilder));
+				locals, bodyBuilder));
 		for (alias in ast.aliases)
 			localAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
 		for (enumDecl in ast.enums) {
 			var canonicalEnum = ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name,
-				entryModule, locals);
+				locals);
 			localEnums.push(canonicalEnum);
 			// Its methods are typed, tracked and invalidated as an abstract's are: each is typed once, which checks it
 			// (`ProgramTyper.checkEnumMethods`), and its code is made from that per enum instance a call asks for.
@@ -2045,7 +2041,7 @@ class SemanticAssembly {
 		}
 		for (abstractDecl in ast.abstracts) {
 			var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
-				name, entryModule, locals, bodyBuilder);
+				name, locals, bodyBuilder);
 			localAbstracts.push(canonicalAbstract);
 			for (method in canonicalAbstract.methods) {
 				var qualified = canonicalAbstract.name + "." + method.name;
@@ -2054,7 +2050,7 @@ class SemanticAssembly {
 			}
 		}
 		for (fn in ast.functions) {
-			var canonical = ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases,
+			var canonical = ModuleCanonicalizer.canonicalFunction(fn, name, locals, null, aliases,
 				bodyBuilder);
 			localFunctions.push(canonical);
 			localProgramFunctions.push(canonical);
@@ -2077,7 +2073,7 @@ class SemanticAssembly {
 					classDecl.typeParameters);
 			var classMethods:Array<AstFunction> = [];
 			for (method in classDecl.methods) {
-				var canonical = ModuleCanonicalizer.canonicalFunction(method, name, entryModule, locals,
+				var canonical = ModuleCanonicalizer.canonicalFunction(method, name, locals,
 					className + "." + method.name, classAliases, bodyBuilder);
 				localFunctions.push(canonical);
 				classMethods.push(AstFunctions.withName(canonical, method.name));
@@ -2086,7 +2082,7 @@ class SemanticAssembly {
 			var canonicalFields:Array<compiler.syntax.Ast.AstField> = [];
 			for (field in classDecl.fields) {
 				var initializer = ModuleCanonicalizer.canonicalOptionalExpression(field.initializer, name,
-					entryModule, locals, classAliases);
+					locals, classAliases);
 				if (initializer != null)
 					LambdaCollector.collectExpression(initializer, InitializerUnit.of(className, field.name), name,
 						localGenerated);
@@ -2094,7 +2090,7 @@ class SemanticAssembly {
 					name: field.name,
 					nameSpan: field.nameSpan,
 					visibility: field.visibility,
-					metadata: ModuleCanonicalizer.canonicalMetadata(field.metadata, name, entryModule, locals,
+					metadata: ModuleCanonicalizer.canonicalMetadata(field.metadata, name, locals,
 						classAliases),
 					// An unannotated field's type is its initializer's, typed on demand (`DeclarationTypeTable`).
 					type: field.type == null ? null : ModuleCanonicalizer.canonicalType(field.type, classAliases,
@@ -2120,7 +2116,7 @@ class SemanticAssembly {
 				typeConstraints: ModuleCanonicalizer.canonicalConstraints(classDecl.typeConstraints, classAliases,
 					classDecl.typeParameters),
 				visibility: classDecl.visibility,
-				metadata: ModuleCanonicalizer.canonicalMetadata(classDecl.metadata, name, entryModule, locals,
+				metadata: ModuleCanonicalizer.canonicalMetadata(classDecl.metadata, name, locals,
 					classAliases),
 				base: canonicalBase,
 				interfaces: [
@@ -2164,7 +2160,7 @@ class SemanticAssembly {
 	 * parsed again, and the whole only when a module's part changed; both are put in the session's database, which keeps them
 	 * across builds. With `--check-reuse` the names are made afresh from every module and compared.
 	 */
-	static function programNames(context:CompilationContext, names:Array<String>, entryModule:String):ProgramNames {
+	static function programNames(context:CompilationContext, names:Array<String>):ProgramNames {
 		var state = context.state,
 			database = state.queries,
 			perModule = state.moduleNames,
@@ -2185,7 +2181,7 @@ class SemanticAssembly {
 			ids.push(id);
 			if (module.ast == null && module.outline != null) {
 				var outline = module.outline;
-				if (kept != null && kept.madeFromOutline(outline, entryModule)) {
+				if (kept != null && kept.madeFromOutline(outline)) {
 					resolved.push(kept);
 				} else {
 					resolved.push(null);
@@ -2195,7 +2191,7 @@ class SemanticAssembly {
 				}
 			} else {
 				var ast = module.parsedAst();
-				if (kept != null && kept.madeFrom(ast, entryModule)) {
+				if (kept != null && kept.madeFrom(ast)) {
 					resolved.push(kept);
 				} else {
 					resolved.push(null);
@@ -2213,15 +2209,15 @@ class SemanticAssembly {
 				compiler.core.Parallel.forEachWith(pendingIndices.length, threads, () -> 0, (index, _) -> {
 					var mod = pendingStates[index], modName = pendingNames[index];
 					built[index] = mod.ast == null && mod.outline != null
-						? ModuleNames.fromOutline(modName, mod.outline, entryModule)
-						: new ModuleNames(modName, mod.parsedAst(), entryModule);
+						? ModuleNames.fromOutline(modName, mod.outline)
+						: new ModuleNames(modName, mod.parsedAst());
 				}, 8);
 			else
 				for (index in 0...pendingIndices.length) {
 					var mod = pendingStates[index], modName = pendingNames[index];
 					built[index] = mod.ast == null && mod.outline != null
-						? ModuleNames.fromOutline(modName, mod.outline, entryModule)
-						: new ModuleNames(modName, mod.parsedAst(), entryModule);
+						? ModuleNames.fromOutline(modName, mod.outline)
+						: new ModuleNames(modName, mod.parsedAst());
 				}
 			for (index in 0...pendingIndices.length)
 				resolved[pendingIndices[index]] = built[index];
@@ -2241,8 +2237,8 @@ class SemanticAssembly {
 				if (module == null)
 					throw new InternalError('Missing module "$name" while checking program names');
 				module.ast == null && module.outline != null
-					? ModuleNames.fromOutline(name, module.outline, entryModule)
-					: new ModuleNames(name, module.parsedAst(), entryModule);
+					? ModuleNames.fromOutline(name, module.outline)
+					: new ModuleNames(name, module.parsedAst());
 			}], state.modules);
 			var difference = kept.difference(fresh);
 			if (difference != null)
@@ -2288,16 +2284,40 @@ class SemanticAssembly {
 	}
 
 	/**
-	 * Moves the facts of what each module that left the program since `previous` (the last build's names) declares, as for
-	 * declarations removed (`DeclarationPrints`), and returns the modules that entered it, whose declarations the facts take as
-	 * new; null when the program has the modules it had. A module leaves when its file is removed (`SessionState.removedModules`)
-	 * or the entry no longer reaches it, and enters when it is added or reached again, with or without the declarations it kept.
+	 * Moves the facts of the program's module set since `previous` (the last build's names), and returns the modules that entered
+	 * it, each true when its declarations are new to the facts; null when the program has the modules it had.
+	 *
+	 * A module whose file is removed (`SessionState.removedModules`) leaves the facts as removed declarations do (`DeclarationPrints`).
+	 * One the entry no longer reaches stays in the session, and so do its prints: only the kinds it declares move, since the program's
+	 * sets of every declaration of a kind lose it (`DeclarationPrints.moveMembership`), and its prints are kept for when it is reached
+	 * again (`ModulePrintTables.park`). Coming back, it moves those kinds again and any fact of its prints another module moved
+	 * meanwhile, and its declarations are compared with its prints as an unchanged module's are. So a session switching between
+	 * entries types nothing again for the switch alone: the facts of a module are its declarations', not the program's.
 	 */
 	static function moduleSetFacts(session:compiler.compilation.SessionState, facts:DeclarationFacts,
 			previous:Null<ProgramNames>, current:ProgramNames):Null<Map<String, Bool>> {
 		var removed = session.removedModules;
 		if (removed.iterator().hasNext())
 			session.removedModules = [];
+		var none:DeclarationPrints.CanonicalContribution = {
+			aliases: [],
+			enums: [],
+			abstracts: [],
+			interfaces: [],
+			classes: [],
+			functions: []
+		};
+		function leaveFacts(name:String):Void {
+			var prints = facts.prints.of(name);
+			if (prints != null) {
+				DeclarationPrints.update(facts, prints, none, false, null);
+				facts.prints.remove(name);
+			}
+		}
+		// A removed module kept out of the program leaves no build's module order, so its prints are dropped here.
+		for (name in removed.keys())
+			if (!session.modules.exists(name))
+				leaveFacts(name);
 		var previousOrder = previous != null ? previous.moduleOrder
 			: (session.lastBuildModuleOrder.length > 0 ? session.lastBuildModuleOrder : null);
 		if (previousOrder == null)
@@ -2308,26 +2328,28 @@ class SemanticAssembly {
 			&& compiler.compilation.SessionState.sameDependencies(previousOrder, current.moduleOrder))
 			return null;
 		var now:Map<String, Bool> = [for (name in current.moduleOrder) name => true],
-			before:Map<String, Bool> = [],
-			none:DeclarationPrints.CanonicalContribution = {
-				aliases: [],
-				enums: [],
-				abstracts: [],
-				interfaces: [],
-				classes: [],
-				functions: []
-			};
+			before:Map<String, Bool> = [];
 		for (name in previousOrder) {
 			before.set(name, true);
 			if (now.exists(name))
 				continue;
 			var prints = facts.prints.of(name);
-			if (prints != null) {
-				DeclarationPrints.update(facts, prints, none, false, null);
-				facts.prints.remove(name);
+			if (!session.modules.exists(name))
+				leaveFacts(name);
+			else if (prints != null) {
+				DeclarationPrints.moveMembership(facts, prints, -1);
+				facts.prints.park(name, facts.buildRevision);
 			}
 		}
-		var arrived = [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
+		var arrived:Map<String, Bool> = [];
+		for (name in current.moduleOrder) {
+			if (before.exists(name))
+				continue;
+			var leftAt = facts.prints.returned(name), prints = facts.prints.of(name);
+			if (leftAt != null && prints != null)
+				DeclarationPrints.moveMembership(facts, prints, leftAt);
+			arrived.set(name, leftAt == null || prints == null);
+		}
 		return Maps.isEmpty(arrived) ? null : arrived;
 	}
 

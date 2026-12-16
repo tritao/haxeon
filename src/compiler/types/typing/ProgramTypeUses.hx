@@ -282,12 +282,19 @@ class ProgramTypeUses {
 			session.noteAddedAnonymousType(name, fields);
 		}
 
-	/** Asks for each of the enum specializations. */
+	/**
+	 * Asks for each of the enum specializations, recording those of a body for its unit: a unit typed by a build that does not
+	 * lower it names them before it has IR to name them in (`ModuleUnit.enumSpecializations`).
+	 */
 	public function registerEnums(session:TypingSession):Void {
 		var names = enumNames, types = enumTypes, waiting = waitingEnums;
 		if (names != null && types != null)
-			for (index in 0...names.length)
-				session.output.discoverEnum(names[index], types[index]);
+			for (index in 0...names.length) {
+				var name = names[index];
+				session.output.discoverEnum(name, types[index]);
+				if (session.inBody() && name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0)
+					session.output.records.recordEnumSpecialization(session.currentContext.name, name);
+			}
 		if (waiting != null) {
 			var expectedOutput = session.output;
 			for (type in waiting)

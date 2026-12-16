@@ -152,7 +152,7 @@ class LiveObjectLayoutMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			main = live.requireFunctionId("main"),
+			main = live.requireFunctionId("Main.main"),
 			fresh = live.requireFunctionId("Main.fresh"),
 			reflected = live.requireFunctionId("Main.reflected");
 		expect("the first tick", live.callInt(main), 106);
@@ -219,7 +219,7 @@ class LiveObjectLayoutMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			main = live.requireFunctionId("main"),
+			main = live.requireFunctionId("Main.main"),
 			later = live.requireFunctionId("Main.later");
 		expect("the first push", live.callInt(main), 2);
 		expect("the second push", live.callInt(main), 3);

@@ -59,6 +59,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** The functions declared never to return. */
 	public var noReturn(default, null):Map<String, Bool> = [];
 
+	/**
+	 * The answers of what the program does not declare now but did (a function of a module the entry no longer reaches): its pure
+	 * functions and constructions, and its functions declared never to return. An answer a typed body read is the one it last had,
+	 * so a module that leaves the program moves none, and one that comes back moves only those that come out otherwise.
+	 */
+	var outsidePure:Map<String, Bool> = [];
+
+	var outsideNoReturn:Map<String, Bool> = [];
+
 	/** Nodes walked vs reused from persisted `StoredPurity` during the last `update` call. */
 	public var walkedNodes(default, null):Int = 0;
 
@@ -133,6 +142,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	public function clear():Void {
 		pure = [];
 		noReturn = [];
+		outsidePure = [];
+		outsideNoReturn = [];
 		restoredAnswers = false;
 		restoredTables = null;
 		restoredAnnotatedPure = [];
@@ -145,11 +156,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * Leaves `solvedAt = -1` so any subsequent edit that changes declarations or modules re-solves incrementally from
 	 * persisted `StoredPurity` nodes.
 	 */
-	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>,
-			?annotatedPureKeys:Array<String>, ?tables:PurityTables):Void {
+	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>, outsidePureKeys:Array<String>,
+			outsideNoReturnKeys:Array<String>, ?annotatedPureKeys:Array<String>, ?tables:PurityTables):Void {
 		reset();
 		pure = [for (key in pureKeys) key => true];
 		noReturn = [for (key in noReturnKeys) key => true];
+		outsidePure = [for (key in outsidePureKeys) key => true];
+		outsideNoReturn = [for (key in outsideNoReturnKeys) key => true];
 		restoredAnnotatedPure = annotatedPureKeys == null ? [] : [for (key in annotatedPureKeys) key => true];
 		restoredAnswers = true;
 		restoredTables = tables;
@@ -178,6 +191,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var keys = [for (key in noReturn.keys()) key];
 		keys.sort(Reflect.compare);
 		return keys;
+	}
+
+	/** Sorted names of the answers kept for what the program no longer declares, pure ones then never-returning ones. */
+	public function sortedOutsideKeys():{pure:Array<String>, noReturn:Array<String>} {
+		var pureKeys = [for (key in outsidePure.keys()) key], noReturnKeys = [for (key in outsideNoReturn.keys()) key];
+		pureKeys.sort(Reflect.compare);
+		noReturnKeys.sort(Reflect.compare);
+		return {pure: pureKeys, noReturn: noReturnKeys};
 	}
 
 	function reset():Void {
@@ -339,7 +360,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (key in touched.keys()) {
 			remember(before, key);
 			remember(before, ReceiverMutationInference.PREFIX + key);
-			noReturnBefore.set(key, noReturn.exists(key));
+			noReturnBefore.set(key, noReturn.exists(key) || outsideNoReturn.exists(key));
 			annotatedBefore.set(key, isAnnotatedPure(key));
 		}
 		for (name in touchedClasses.keys())
@@ -370,6 +391,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (key in touched.keys()) {
 			walkFunction(key, owners, nodesChanged, false);
 			var answer = noReturnOf(key);
+			if (!declares(key)) {
+				// Out of the program, it keeps the answer it had.
+				if (noReturnBefore.get(key) == true)
+					outsideNoReturn.set(key, true);
+				noReturn.remove(key);
+				continue;
+			}
+			outsideNoReturn.remove(key);
 			if (answer != noReturnBefore.get(key)) {
 				if (answer)
 					noReturn.set(key, true);
@@ -408,12 +437,22 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		updateSets(nodesChanged);
 		receivers(scalars ? null : touched, before);
 		publish(settle(nodesChanged), before);
-		for (name => answer in before)
-			if (answerOf(name) != answer) {
-				var id = facts.existing(FactAspect.Purity, name);
-				if (id >= 0)
-					facts.changed(id);
+		for (name => answer in before) {
+			var declared = declares(name);
+			if (declared)
+				outsidePure.remove(name);
+			if (answerOf(name) == answer)
+				continue;
+			if (!declared) {
+				// Out of the program, it keeps the answer it had.
+				if (answer)
+					outsidePure.set(name, true);
+				continue;
 			}
+			var id = facts.existing(FactAspect.Purity, name);
+			if (id >= 0)
+				facts.changed(id);
+		}
 		syncStored(stored);
 	}
 
@@ -422,6 +461,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
 		var previousPure = pure,
 			previousNoReturn = noReturn,
+			previousOutsidePure = outsidePure,
+			previousOutsideNoReturn = outsideNoReturn,
 			hadLive = contributed.iterator().hasNext(),
 			previousAnnotated = restoredAnnotatedPure,
 			wasAnnotated = hadLive ? annotatedIn(signatures, classes)
@@ -436,6 +477,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		restoredAnnotatedPure = [];
 		pure = [];
 		noReturn = [];
+		outsidePure = [];
+		outsideNoReturn = [];
 		reset();
 		unique = true;
 		// In the signature table's order (`SemanticProgram.fillSignatures`), so that a name declared twice is held as it holds it.
@@ -591,14 +634,38 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		syncStored(stored);
 		if (!moves)
 			return;
+		// What the program no longer declares keeps the answer it had, as `update` keeps it.
 		facts.forEach(FactAspect.Purity, (id, name) -> {
-			if ((previousPure.exists(name) || wasAnnotated(name)) != answerOf(name))
+			var was = previousPure.exists(name) || previousOutsidePure.exists(name) || wasAnnotated(name);
+			if (was == answerOf(name))
+				return;
+			if (!declares(name))
+				outsidePure.set(name, true);
+			else
 				facts.changed(id);
 		});
 		facts.forEach(FactAspect.NoReturn, (id, name) -> {
-			if (previousNoReturn.exists(name) != noReturn.exists(name))
+			var was = previousNoReturn.exists(name) || previousOutsideNoReturn.exists(name);
+			if (was == noReturn.exists(name))
+				return;
+			if (!declares(name))
+				outsideNoReturn.set(name, true);
+			else
 				facts.changed(id);
 		});
+	}
+
+	/**
+	 * Whether the program declares what answer `name` is of: a function, the receiver of a value method
+	 * (`ReceiverMutationInference.PREFIX`), or a class's construction (`PurityInference.constructorFact`).
+	 */
+	function declares(name:String):Bool {
+		if (StringTools.startsWith(name, ReceiverMutationInference.PREFIX))
+			return signatures.exists(name.substr(ReceiverMutationInference.PREFIX.length));
+		var construction = PurityInference.constructorFact("");
+		if (StringTools.startsWith(name, construction))
+			return classes.exists(name.substr(construction.length));
+		return signatures.exists(name);
 	}
 
 	/** Holds `fn` under `key`, noting a name held twice. */
@@ -783,7 +850,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** Keeps `name`'s answer as it is now, the first time it is asked to. */
 	function remember(before:Null<Map<String, Bool>>, name:String):Void
 		if (before != null && !before.exists(name))
-			before.set(name, answerOf(name));
+			before.set(name, answerOf(name) || outsidePure.exists(name));
 
 	function nodeOf(name:String):Int {
 		var id = ids.get(name);

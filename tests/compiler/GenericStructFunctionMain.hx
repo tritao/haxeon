@@ -36,7 +36,7 @@ class GenericStructFunctionMain {
 		}
 		if (!point || !other || !reference || !constrained)
 			throw 'missing specialization: point=$point other=$other reference=$reference constrained=$constrained';
-		if (new compiler.ir.inspect.IrInterpreter(program).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(program).run("Main.main") != 42)
 			throw "generic struct value semantics failed";
 		var incremental = new compiler.Compiler("stdlib");
 		for (expected in [42, 41, 42]) {

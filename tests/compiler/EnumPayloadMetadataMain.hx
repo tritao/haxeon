@@ -1,11 +1,11 @@
 import compiler.Compiler;
 import compiler.Frontend;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir;
+import compiler.ir.IrVerifier;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -22,13 +22,13 @@ class EnumPayloadMetadataMain {
 	static function main():Void {
 		var program = Frontend.compile(declaration + body);
 		check(program);
-		if (new IrInterpreter(program).run("main") != 42) throw "Concrete enum construction/projection failed";
+		if (new IrInterpreter(program).run("Main.main") != 42) throw "Concrete enum construction/projection failed";
 		check(CanonicalIrCodec.decode(CanonicalIrCodec.encode(program)));
 		var inferred = Frontend.compile('enum Word { Code(value:Int); } '
 			+ 'function collect(value:Word):Array<Int> { var values = []; '
 			+ 'switch value { case Code(code): values.push(code); } return values; } '
 			+ 'function main():Int return collect(Code(42))[0];');
-		if (new IrInterpreter(inferred).run("main") != 42)
+		if (new IrInterpreter(inferred).run("Main.main") != 42)
 			throw "Enum pattern payload inference required a physical layout";
 		for (source in [
 			'function make<T>(value:T):Dynamic { var item:Value<T> = Item(value); return item; } '
@@ -63,7 +63,7 @@ class EnumPayloadMetadataMain {
 			+ 'function sum(t:Tree<Int>):Int return switch t { case Leaf(v): v; case Node(l, r): sum(l) + sum(r); }; '
 			+ 'function main():Int { var a:Growing<Int> = End; var b:Indirect<String> = Stop; '
 			+ 'var t:Tree<Int> = Node(Leaf(20), Node(Leaf(12), Leaf(10))); return sum(t); }');
-		if (new IrInterpreter(recursive).run("main") != 42)
+		if (new IrInterpreter(recursive).run("Main.main") != 42)
 			throw "Regular recursive generic enum execution failed";
 		var treeIntName = EnumRuntimeType.name(TInstance(NominalKind.Enum, DeclarationId.of("Tree"), [TInt]));
 		var treeChecked = false, growingChecked = false;

@@ -8,7 +8,7 @@ class NullableStructIncrementalMain {
 		var nested = new Compiler("stdlib");
 		nested.update("Main.hx",
 			"function main():Int { var value:Null<Null<Int>> = 42; var result:Null<Int> = value; return result == null ? 1 : result; }");
-		if (new IrInterpreter(nested.compile("Main").ir).run("main") != 42)
+		if (new IrInterpreter(nested.compile("Main").ir).run("Main.main") != 42)
 			throw "nested nullable types must normalize";
 		var compiler = new Compiler("stdlib");
 		compiler.update("Point.hx",
@@ -17,14 +17,15 @@ class NullableStructIncrementalMain {
 			"class Holder { public var value:Null<Point>; public function new() value = new Point(1); }");
 		compiler.update("Main.hx",
 			"function main():Int { var h = new Holder(); if (h.value != null) h.value.bump(); return h.value == null ? 0 : h.value.x; }");
-		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 2) throw "initial optional method failed";
+		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 2)
+			throw "initial optional method failed";
 		compiler.update("Point.hx",
 			"struct Point { public var x:Int; public function new(x:Int) this.x = x; public function bump():Void x += 2; }");
-		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 3)
+		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 3)
 			throw "optional method retained a stale body";
 		compiler.update("Point.hx",
 			"struct Point { public var x:Int; public var y:Int; public function new(x:Int) { this.x = x; y = 4; } public function bump():Void x += y; }");
-		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 5)
+		if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 5)
 			throw "optional field retained a stale payload layout";
 		var effects = new Compiler("stdlib");
 		effects.update("Counter.hx",
@@ -33,7 +34,7 @@ class NullableStructIncrementalMain {
 			"struct Value { public var x:Int; public function new() x = 1; public function read():Int return Counter.observe(this.x + x - 1); }");
 		effects.update("Main.hx",
 			"function make():Value return new Value(); function main():Int return make().read();");
-		if (new IrInterpreter(effects.compile("Main").ir).run("main") != 1) throw "read-only impure method failed";
+		if (new IrInterpreter(effects.compile("Main").ir).run("Main.main") != 1) throw "read-only impure method failed";
 		effects.update("Value.hx",
 			"struct Value { public var x:Int; public function new() x = 1; public function read():Int { Counter.calls++; x++; return x; } }");
 		var rejected = false;
@@ -57,10 +58,11 @@ class NullableStructIncrementalMain {
 		scalar.update("Value.hx", "struct Value { public var x:Int; public function new(x:Int) this.x = x; }");
 		scalar.update("Main.hx", "function pass(v:Null<Value>):Null<Value> return v; "
 			+ "function main():Int { var v:Null<Value> = new Value(4); var result = pass(v); return result == null ? 0 : result.x; }");
-		if (new IrInterpreter(scalar.compile("Main").ir).run("main") != 4) throw "initial scalar optional call failed";
+		if (new IrInterpreter(scalar.compile("Main").ir).run("Main.main") != 4)
+			throw "initial scalar optional call failed";
 		scalar.update("Value.hx",
 			"struct Value { public var x:Int; public var y:Int; public function new(x:Int) { this.x = x + 3; y = 3; } }");
-		if (new IrInterpreter(scalar.compile("Main").ir).run("main") != 7)
+		if (new IrInterpreter(scalar.compile("Main").ir).run("Main.main") != 7)
 			throw "scalar optional call retained its previous layout";
 		var purity = new Compiler("stdlib");
 		purity.update("Value.hx",
@@ -71,7 +73,7 @@ class NullableStructIncrementalMain {
 			+ "public function new() value = new Value(4); function get_copy():Value return new Value(7); }");
 		purity.update("Main.hx",
 			"function main():Int { var h = new Holder(); return h.value != null && h.copy.inner.text == 'ok' ? h.value.x : 0; }");
-		if (new IrInterpreter(purity.compile("Main").ir).run("main") != 4)
+		if (new IrInterpreter(purity.compile("Main").ir).run("Main.main") != 4)
 			throw "pure nested value construction lost a field refinement";
 		purity.update("Value.hx",
 			"struct Inner { public final text:String; public function new(text:String) this.text = text; } "
@@ -84,7 +86,7 @@ class NullableStructIncrementalMain {
 			+ "class Holder { public var value:Null<Value>; public function new() value = new Value(4); } "
 			+ "function main():Int { var h = new Holder(); var make = function():Value return new Value(7); "
 			+ "if (h.value != null) { var result = make(); if (result.x == 7) return h.value.x; } return 0; }");
-		if (new IrInterpreter(closure.compile("Main").ir).run("main") != 4)
+		if (new IrInterpreter(closure.compile("Main").ir).run("Main.main") != 4)
 			throw "pure construction in a closure lost a field refinement";
 		var alias = new Compiler("stdlib");
 		alias.update("Main.hx", "class Cell { public var x:Int; public function new() x = 0; } "
@@ -108,7 +110,7 @@ class NullableStructIncrementalMain {
 			+ "class Holder { public var value:Null<Value>; public function new() value = new Value(4); } "
 			+ "class Pure { public final value:Int; public function new(value:Int) this.value = value; } "
 			+ "function main():Int { var h = new Holder(); if (h.value != null) { var p = new Pure(7); return h.value.x + p.value; } return 0; }");
-		if (new IrInterpreter(pureDirect.compile("Main").ir).run("main") != 11)
+		if (new IrInterpreter(pureDirect.compile("Main").ir).run("Main.main") != 11)
 			throw "pure direct class construction lost a field refinement";
 		var initializer = new Compiler("stdlib");
 		initializer.update("Main.hx",
@@ -137,14 +139,14 @@ class NullableStructIncrementalMain {
 			"function main():Int { var h = new Holder(); var p:Null<Point> = Generic.keep(h.value); "
 			+ "var d:Dynamic = Generic.box(p); var empty:Null<Point> = null; var absent:Null<Point> = Generic.keep(empty); "
 			+ "return (p == null ? 0 : p.x) + h.invoke() + (absent == null ? 1 : 0); }");
-		if (new IrInterpreter(transition.compile("Main").ir).run("main") != 15)
+		if (new IrInterpreter(transition.compile("Main").ir).run("Main.main") != 15)
 			throw "initial generic optional value failed";
 		transition.update("Point.hx", "class" + pointBody);
-		if (new IrInterpreter(transition.compile("Main").ir).run("main") != 15)
+		if (new IrInterpreter(transition.compile("Main").ir).run("Main.main") != 15)
 			throw "struct-to-class retained an obsolete specialization";
 		transition.update("Point.hx",
 			"struct" + StringTools.replace(pointBody, " Point {", " Point implements Equatable {"));
-		if (new IrInterpreter(transition.compile("Main").ir).run("main") != 15)
+		if (new IrInterpreter(transition.compile("Main").ir).run("Main.main") != 15)
 			throw "class-to-struct retained an obsolete specialization";
 		Sys.println("PASS: inline optional fields follow incremental method and layout edits");
 	}

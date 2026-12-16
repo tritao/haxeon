@@ -15,7 +15,6 @@ typedef ExportedOutlineSummary = {
 	final resolvableClasses:Array<String>;
 	final resolvableEnums:Array<String>;
 	final entryPoint:String;
-	final inferredMain:Bool;
 	final offeredKey:String;
 }
 
@@ -94,9 +93,9 @@ class CompilationUnitLoader {
 			var currentBest = best;
 			if (currentBest == null || score > bestScore
 				|| (score == bestScore
-					&& ((currentBest.header.unitName == "stdlib" && unit.header.unitName != "stdlib")
-						|| (currentBest.header.unitName != "stdlib" && unit.header.unitName != "stdlib"
-							&& Reflect.compare(unit.header.unitName, currentBest.header.unitName) < 0)))) {
+				&& ((currentBest.header.unitName == "stdlib" && unit.header.unitName != "stdlib")
+				|| (currentBest.header.unitName != "stdlib" && unit.header.unitName != "stdlib"
+				&& Reflect.compare(unit.header.unitName, currentBest.header.unitName) < 0)))) {
 				best = unit;
 				bestScore = score;
 			}
@@ -212,9 +211,6 @@ class CompilationUnitLoader {
 		var entryPoint = readText();
 		if (classes == null || resolvableClasses == null || resolvableEnums == null || entryPoint == null)
 			return null;
-		if (end - pos < 1)
-			return null;
-		var inferredMain = bytes.get(pos++) != 0;
 		var offeredKey = readText();
 		if (offeredKey == null || end - pos != 8)
 			return null;
@@ -225,7 +221,6 @@ class CompilationUnitLoader {
 			resolvableClasses: resolvableClasses,
 			resolvableEnums: resolvableEnums,
 			entryPoint: entryPoint,
-			inferredMain: inferredMain,
 			offeredKey: offeredKey
 		};
 	}

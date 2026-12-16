@@ -1,6 +1,6 @@
 import compiler.Compiler;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 
 /**
  * Without a semantic index to rebuild (command-line builds), editing one module must not retype or regenerate the
@@ -22,7 +22,7 @@ class IncrementalSnapshotMain {
 			"function one():Int { return 10; } function two(extra:Int = 0):Int { return one() + 1 + extra; } function unused():Int { return 9; }");
 		var changed = compiler.compile("Main", null, false);
 		var regenerated = changed.regenerated;
-		if (regenerated.indexOf("Util.two") < 0 || regenerated.indexOf("main") < 0)
+		if (regenerated.indexOf("Util.two") < 0 || regenerated.indexOf("Main.main") < 0)
 			throw 'The edited function or its caller was not regenerated: $regenerated';
 		for (untouched in ["Main.helper", "Main.other"])
 			if (regenerated.indexOf(untouched) >= 0)
@@ -40,7 +40,7 @@ class IncrementalSnapshotMain {
 		indexed.update("Util.hx",
 			"function one():Int { return 10; } function two(extra:Int = 0):Int { return one() + 1 + extra; } function unused():Int { return 9; }");
 		var indexedResult = indexed.compile("Main");
-		if (indexedResult.regenerated.indexOf("main") < 0 || indexedResult.regenerated.indexOf("Util.two") < 0)
+		if (indexedResult.regenerated.indexOf("Main.main") < 0 || indexedResult.regenerated.indexOf("Util.two") < 0)
 			throw 'An indexed compile should still report the edited function and its caller: ${indexedResult.regenerated}';
 		if (indexedResult.regenerated.indexOf("Main.helper") >= 0)
 			throw 'A function whose regenerated IR is unchanged should not be reported: ${indexedResult.regenerated}';

@@ -24,7 +24,7 @@ class LoadedArrayCastMain {
 			// Repeated loads exercise independent module descriptors in one host.
 			for (_ in 0...2) {
 				var live = LoadedModule.load(bytes, result.artifact.hashLink().runtimeIdentity).unwrap();
-				var code = live.callInt(live.requireFunctionId("main"));
+				var code = live.callInt(live.requireFunctionId("Main.main"));
 				live.dispose();
 				if (code != expected)
 					throw 'Loaded array cast returned $code (incremental=$incremental)';

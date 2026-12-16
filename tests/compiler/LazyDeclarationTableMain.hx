@@ -300,8 +300,8 @@ class LazyDeclarationTableMain {
 		for (path => text in sources)
 			first.update(path, text);
 		var built = first.compile("Main", null, false);
-		expect(new IrInterpreter(built.ir).run("main") == 157,
-			'initial build should return 157, got ${new IrInterpreter(built.ir).run("main")}');
+		expect(new IrInterpreter(built.ir).run("Main.main") == 157,
+			'initial build should return 157, got ${new IrInterpreter(built.ir).run("Main.main")}');
 		first.state.storedModules.capture(first.state);
 		var storeBytes = first.state.queries.save(identity, true).bytes();
 
@@ -316,8 +316,8 @@ class LazyDeclarationTableMain {
 		for (path => text in editedSources)
 			restarted.update(path, text);
 		var rebuilt = restarted.compile("Main", null, false);
-		expect(new IrInterpreter(rebuilt.ir).run("main") == 161,
-			'restarted 1-file body edit should return 161, got ${new IrInterpreter(rebuilt.ir).run("main")}');
+		expect(new IrInterpreter(rebuilt.ir).run("Main.main") == 161,
+			'restarted 1-file body edit should return 161, got ${new IrInterpreter(rebuilt.ir).run("Main.main")}');
 		expect(rebuilt.metrics.retypedFunctions == 1,
 			'restarted 1-file body edit should retype 1 function, got ${rebuilt.metrics.retypedFunctions}');
 		expect(rebuilt.metrics.modulesParsed == 1,
@@ -351,8 +351,8 @@ class LazyDeclarationTableMain {
 		for (path => text in sigSources)
 			sigRestart.update(path, text);
 		var sigRebuilt = sigRestart.compile("Main", null, false);
-		expect(new IrInterpreter(sigRebuilt.ir).run("main") == 158,
-			'signature edit after restart should return 158, got ${new IrInterpreter(sigRebuilt.ir).run("main")}');
+		expect(new IrInterpreter(sigRebuilt.ir).run("Main.main") == 158,
+			'signature edit after restart should return 158, got ${new IrInterpreter(sigRebuilt.ir).run("Main.main")}');
 		expect(sigRestart.state.purity.reusedNodes > 0,
 			'restarted signature edit should reuse persisted purity nodes for unchanged modules, got ${sigRestart.state.purity.reusedNodes}');
 		expect(sigRestart.state.purity.walkedNodes < sigRestart.state.purity.reusedNodes,

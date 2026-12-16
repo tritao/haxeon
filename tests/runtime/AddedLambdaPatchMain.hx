@@ -39,7 +39,7 @@ class AddedLambdaPatchMain {
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = live.requireFunctionId("main");
+			mainId = live.requireFunctionId("Main.main");
 		var before = live.callInt(mainId);
 		if (before != 4141)
 			throw 'The program returned $before instead of 4141 before the edit';
@@ -57,7 +57,7 @@ class AddedLambdaPatchMain {
 			throw 'The patched module returned $after instead of 4248';
 		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
-		var clean = fresh.callInt(fresh.requireFunctionId("main"));
+		var clean = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();
 		if (clean != 4848)
 			throw 'The full module returned $clean instead of 4848';

@@ -46,7 +46,7 @@ class InlineEnumDynamicReachMain {
 		if (target == "hl") {
 			program.natives.push({name: "exit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void});
 			var entry = new IrBuilder();
-			entry.call("exit", [entry.call("main", [], I32)], Void);
+			entry.call("exit", [entry.call("Main.main", [], I32)], Void);
 			entry.returnValue(entry.constVoid());
 			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";

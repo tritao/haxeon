@@ -30,7 +30,7 @@ function main():Int {
  if (!predicate(1)) return 3;
  return 42;
 }';
-		var result = new IrInterpreter(Frontend.compile(source)).run("main");
+		var result = new IrInterpreter(Frontend.compile(source)).run("Main.main");
 		if (result != 42) throw 'interpreter closure cast returned $result';
 		Sys.println("PASS: interpreter preserves closure view signatures and conversions");
 	}

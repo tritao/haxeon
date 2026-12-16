@@ -36,7 +36,7 @@ class ScalarMapIncrementalMain {
 					hints++;
 		}
 		if (hints != expected) throw 'Expected $expected map capacity hints, got $hints';
-		if (new compiler.ir.inspect.IrInterpreter(result.ir).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(result.ir).run("Main.main") != 42)
 			throw "map capacity hint changed the interpreted result";
 		if (GeneratedProgramRunner.exitCode(result) != 42) throw "map capacity hint changed the result";
 	}

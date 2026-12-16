@@ -104,7 +104,7 @@ class ArgEscapeInliningMain {
 			+ "function freshShape(k:Int):Int return weigh(Rect(k, k + 2), k); "
 			+ "function freshArray(k:Int):Int return spread([k, k + 1, k + 2], k); "
 			+ "function main():Int return freshPoint(3) + freshShape(4) + freshArray(5);";
-		var reference = Frontend.compile(source), expected = new IrInterpreter(reference).run("main");
+		var reference = Frontend.compile(source), expected = new IrInterpreter(reference).run("Main.main");
 		var program = Frontend.compile(source);
 		for (name in ["score", "weigh", "spread"]) {
 			var form = programFunction(program, Frontend.functionName(name)).encodedBody();
@@ -122,7 +122,7 @@ class ArgEscapeInliningMain {
 			expect(allocations(fn) == 0, '${caller[0]} allocates nothing once escape SRoA ran, got ${allocations(fn)}');
 		}
 		expect(sroa >= 3, 'escape SRoA takes apart the three fresh allocations, took $sroa');
-		expect(new IrInterpreter(program).run("main") == expected, "splicing for an allocation keeps the result");
+		expect(new IrInterpreter(program).run("Main.main") == expected, "splicing for an allocation keeps the result");
 	}
 
 	static final factories = "function ordered(i:Int, j:Int):Point { "
@@ -151,7 +151,7 @@ class ArgEscapeInliningMain {
 		for (pair in [["publish", "ordered"], ["forward", "ordered"], ["readRetained", "retained"]])
 			expect(calls(programFunction(program, Frontend.functionName(pair[0])), Frontend.functionName(pair[1])) == 1,
 				'escaping result keeps the call in ${pair[0]} ($profile)');
-		expect(new IrInterpreter(program).run("main") == 42, "both branches preserve field order");
+		expect(new IrInterpreter(program).run("Main.main") == 42, "both branches preserve field order");
 	}
 
 	static function keepsEscapingCalls():Void {

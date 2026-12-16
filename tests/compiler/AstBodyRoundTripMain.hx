@@ -763,8 +763,8 @@ class AstBodyRoundTripMain {
 			builder:AstBodyBuilder):Void {
 		// 1. No-op canonicalization (empty locals, no aliases): verify COW zero-alloc identity when tree is unchanged.
 		var emptyLocals = LocalScope.ofNames([]);
-		var treeNoop = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", emptyLocals, null);
-		var colNoop = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", emptyLocals, false, null,
+		var treeNoop = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", emptyLocals, null);
+		var colNoop = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", emptyLocals, false, null,
 			builder);
 		assertStmtsEq(treeNoop, colNoop.decode(), '$label: canonicalizeBody(noop) parity');
 		if (treeNoop == original)
@@ -786,8 +786,8 @@ class AstBodyRoundTripMain {
 		aliases.set("AstStatement", "compiler.syntax.Ast.AstStatement");
 		aliases.set("AstExpression", "compiler.syntax.Ast.AstExpression");
 		ModuleCanonicalizer.addExpressionAlias(aliases, "SomeCtor", "pack.MyEnum.SomeCtor");
-		var treeCanon = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", locals, aliases);
-		var colCanon = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", locals, false, aliases,
+		var treeCanon = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", locals, aliases);
+		var colCanon = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", locals, false, aliases,
 			builder);
 		assertStmtsEq(treeCanon, colCanon.decode(), '$label: canonicalizeBody(aliases) parity');
 		if (treeCanon == original)

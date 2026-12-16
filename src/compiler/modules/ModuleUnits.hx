@@ -34,6 +34,13 @@ class ModuleUnit {
 	public var openedStructures(default, null):Null<Map<String, Bool>> = null;
 
 	/**
+	 * The enum specializations typing the unit made, while it waits for its IR (`irPending`), or null for none: what it names until
+	 * IR names them (`ModuleFunctionEdges.retention`). A stored unit waiting for its IR is restored without its typed function, and
+	 * typed again, so these are not stored.
+	 */
+	public var enumSpecializations(default, null):Null<Map<String, Bool>> = null;
+
+	/**
 	 * What the unit's typing told lint (`LintFact`), or null for nothing: a function's, or a body's checked alone or a field
 	 * initializer's, which no function holds. Kept while the unit is, for the analyses that do not type it again.
 	 */
@@ -79,7 +86,7 @@ class ModuleUnit {
 
 	function empty():Bool
 		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
-			&& keyPathUses == null && openedStructures == null && lintFacts == null;
+			&& keyPathUses == null && openedStructures == null && enumSpecializations == null && lintFacts == null;
 
 	function copy():ModuleUnit {
 		var result = new ModuleUnit();
@@ -87,6 +94,7 @@ class ModuleUnit {
 		result.bits = bits;
 		result.keyPathUses = keyPathUses == null ? null : keyPathUses.copy();
 		result.openedStructures = openedStructures == null ? null : openedStructures.copy();
+		result.enumSpecializations = enumSpecializations;
 		result.lintFacts = lintFacts;
 		result.ir = ir;
 		result.made = made;
@@ -296,9 +304,12 @@ class ModuleUnits {
 				each(name, unit);
 	}
 
-	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
+	/**
+	 * The typed function of `name`, typed at module revision `revision`, with the key path literals it uses, the structure shapes it
+	 * opens and, while it waits for its IR, the enum specializations its typing made.
+	 */
 	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>,
-			?openedStructures:Null<Map<String, Bool>>):Void {
+			?openedStructures:Null<Map<String, Bool>>, ?enumSpecializations:Null<Map<String, Bool>>):Void {
 		var unit = writable(name);
 		var previous = unit.typed;
 		if (previous != fn) {
@@ -314,6 +325,9 @@ class ModuleUnits {
 		unit.keyPathUses = keyPathUses;
 		openedStructuresCount += (openedStructures != null ? 1 : 0) - (unit.openedStructures != null ? 1 : 0);
 		unit.openedStructures = openedStructures;
+		if (unit.enumSpecializations != enumSpecializations)
+			version++;
+		unit.enumSpecializations = enumSpecializations;
 	}
 
 	/** Gives the unit its IR, or none when null. */
@@ -334,8 +348,12 @@ class ModuleUnits {
 			return;
 		unit.setIrPending(pending);
 		pendingCount += pending ? 1 : -1;
-		if (!pending)
+		if (!pending) {
+			if (unit.enumSpecializations != null)
+				version++;
+			unit.enumSpecializations = null;
 			release(name, unit);
+		}
 	}
 
 	public function setTypedBody(name:String, typed:Bool):Void {
@@ -381,6 +399,7 @@ class ModuleUnits {
 		if (unit.openedStructures != null)
 			openedStructuresCount--;
 		unit.openedStructures = null;
+		unit.enumSpecializations = null;
 		if (unit.lintFacts != null)
 			lintFactsCount--;
 		unit.lintFacts = null;
@@ -403,6 +422,7 @@ class ModuleUnits {
 		each(unit -> {
 			unit.typed = null;
 			unit.made = null;
+			unit.enumSpecializations = null;
 		});
 
 	/** Lets go of the objects every unit made. */
@@ -421,7 +441,10 @@ class ModuleUnits {
 		each(unit -> unit.ir = null);
 
 	public function clearPending():Void
-		each(unit -> unit.setIrPending(false));
+		each(unit -> {
+			unit.setIrPending(false);
+			unit.enumSpecializations = null;
+		});
 
 	/** Applies `change` to every unit, then drops the units it left empty and counts the parts again. */
 	function each(change:ModuleUnit->Void):Void {

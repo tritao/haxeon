@@ -29,7 +29,7 @@ class EnumFieldInferenceMain {
 		var result = compiler.compile("Main"),
 			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
-		var value = live.callInt(live.requireFunctionId("main"));
+		var value = live.callInt(live.requireFunctionId("Main.main"));
 		live.dispose();
 		if (value != 100 + 40 + 2 + 1000 + 5 + 70000 + 300000)
 			throw 'Enum constructor fields were typed or initialized wrongly: $value';

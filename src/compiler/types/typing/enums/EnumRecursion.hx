@@ -31,6 +31,13 @@ class EnumRecursion {
 	final edges:Map<String, Map<String, Bool>> = [];
 	final results:Map<String, Bool> = [];
 	final nonRegularResults:Map<String, Bool> = [];
+
+	/** By key, the keys its declaration's payloads mention, which solving it looked up (`solve`): none for a name with no node. */
+	final mentionsOf:Map<String, Array<String>> = [];
+
+	/** By root, the declarations its answer is made of (`reached`). */
+	final reachedBy:Map<String, Array<String>> = [];
+
 	var changed = false;
 
 	public function new(session:TypingSession, kind:EnumDependencyKind = ValueLayout) {
@@ -39,22 +46,48 @@ class EnumRecursion {
 	}
 
 	public function isRecursive(name:String):Bool {
-		// The answer is the program's enums and value classes, whichever unit asked first.
-		var recorder = session.declarations.reads;
-		if (recorder != null) {
-			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Kind,
-				compiler.semantic.DeclarationFacts.KIND_ENUM_SHAPES);
-			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Kind,
-				compiler.semantic.DeclarationFacts.KIND_CLASSES);
+		var root = "enum:" + name, known = results.get(name);
+		if (known == null) {
+			solve(root);
+			known = reaches(root, root, []);
+			results.set(name, known);
 		}
-		var known = results.get(name);
+		// The answer is made of the declarations the enum's payloads reach, whichever unit asked first: each asker reads them.
+		var recorder = session.declarations.reads;
+		if (recorder != null)
+			for (key in reached(root)) {
+				var declaration = key.substr(key.indexOf(":") + 1);
+				recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Shape, declaration);
+				if (nodes.exists(key))
+					recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Members, declaration);
+			}
+		return known;
+	}
+
+	/**
+	 * The keys `root`'s answer looked up, `root` among them: an enum or value class's node reads its declaration's shape and
+	 * members, and a name that is neither (a class held by reference) its shape, which says it is not.
+	 */
+	function reached(root:String):Array<String> {
+		var known = reachedBy.get(root);
 		if (known != null)
 			return known;
-		var root = "enum:" + name;
-		solve(root);
-		var recursive = reaches(root, root, []);
-		results.set(name, recursive);
-		return recursive;
+		var found:Array<String> = [], seen:Map<String, Bool> = [root => true], pending = [root];
+		while (pending.length > 0) {
+			var key = pending.pop();
+			if (key == null)
+				continue;
+			found.push(key);
+			var mentioned = mentionsOf.get(key);
+			if (mentioned != null)
+				for (next in mentioned)
+					if (!seen.exists(next)) {
+						seen.set(next, true);
+						pending.push(next);
+					}
+		}
+		reachedBy.set(root, found);
+		return found;
 	}
 
 	/**
@@ -229,12 +262,12 @@ class EnumRecursion {
 			var nextKey = pending.pop();
 			if (nextKey == null)
 				continue;
-			var node = makeNode(nextKey);
+			var node = makeNode(nextKey), mentioned:Array<String> = [];
+			mentionsOf.set(nextKey, mentioned);
 			if (node == null)
 				continue;
 			nodes.set(node.key, node);
 			added.push(node);
-			var mentioned:Array<String> = [];
 			for (payload in node.payloads)
 				mentions(payload, mentioned);
 			for (key in mentioned)

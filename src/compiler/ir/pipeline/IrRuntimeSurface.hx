@@ -138,6 +138,7 @@ class IrRuntimeSurface {
 				outProgram.staticFields = staticFields;
 				outProgram.enums = cache.enumsOut.copy();
 				outProgram.natives = cache.nativesOut.copy();
+				outProgram.mainFunction = mainOf(allFunctions, entryPoint).name;
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
 				// finds the new input unchanged takes its output from the cache.
 				stageMemos.runtimeSurfaceCache.changeInPlace(0);
@@ -336,7 +337,9 @@ class IrRuntimeSurface {
 			program.natives.push(native);
 		for (fn in allFunctions)
 			program.functions.push(fn);
-		var entryFn = synthesizeEntry(allFunctions, entryPoint, staticInitializers, stageMemos);
+		var mainFunction = mainOf(allFunctions, entryPoint);
+		program.mainFunction = mainFunction.name;
+		var entryFn = synthesizeEntry(allFunctions, mainFunction, staticInitializers, stageMemos);
 		program.functions.push(entryFn);
 		if (functionsInputCopy != null && stageMemos != null && !stageMemos.checks
 			&& context.unreachedBodies.length == 0) {
@@ -607,16 +610,20 @@ class IrRuntimeSurface {
 		});
 	}
 
-	static function synthesizeEntry(allFunctions:Array<IrFunction>, entryPoint:Null<String>,
-			staticInitializers:Array<IrFunction>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrFunction {
+	/** The function the program starts at: `entryPoint`, or without one `main` of a program typed as parsed, else `Main.main`. */
+	static function mainOf(allFunctions:Array<IrFunction>, entryPoint:Null<String>):IrFunction {
 		var found:Null<IrFunction> = null;
 		for (fn in allFunctions)
 			if (entryPoint == null ? (fn.name == "main" || fn.name == "Main.main") : fn.name == entryPoint)
 				found = fn;
 		if (found == null)
 			throw new InternalError('IR program has no executable entry point "${entryPoint == null ? "main" : entryPoint}"');
-		var mainFunction:IrFunction = found;
+		return found;
+	}
+
+	static function synthesizeEntry(allFunctions:Array<IrFunction>, mainFunction:IrFunction,
+			staticInitializers:Array<IrFunction>,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrFunction {
 		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
 		var hasRuntimeErrorInstall = Lambda.exists(allFunctions, fn -> fn.name == StdlibNames.RUNTIME_ERROR_INSTALL);
 		function makeEntry():IrFunction {

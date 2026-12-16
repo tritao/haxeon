@@ -35,7 +35,7 @@ class EnumTypedefConstructorMain {
 		wasm(c, "clean");
 		c.update("document/Edits.hx", "package document; typedef Edit = OtherEdit;");
 		var changed = c.compile("Main");
-		if (changed.retyped.indexOf("main") < 0)
+		if (changed.retyped.indexOf("Main.main") < 0)
 			throw "Retargeting a typedef must retype its constructor caller";
 		execute(changed, 42);
 		wasm(c, "incremental");

@@ -542,7 +542,7 @@ class TypedLint {
 					service().compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
 					var result = service().compile(entry);
 					compiled.push([for (name in result.moduleNames) name => true]);
-					var found = compiler.service.UnreachableFunctions.find(service().compiler, result, entry,
+					var found = compiler.service.UnreachableFunctions.find(service().compiler, result,
 						result.moduleNames);
 					for (unreachedFunction in found) {
 						functions.set(unreachedFunction.name, unreachedFunction);

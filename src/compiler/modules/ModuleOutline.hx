@@ -7,7 +7,6 @@ import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ProgramNames.ModuleNameParts;
 import compiler.semantic.StaticExtensionTable;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOutline;
-import compiler.syntax.AstFunctions;
 import compiler.types.TypeDescriptorContents;
 
 /**
@@ -25,13 +24,12 @@ class ModuleOutline {
 	public final resolvableClasses:Array<String>;
 	public final resolvableEnums:Array<String>;
 	public final entryPoint:String;
-	public final inferredMain:Bool;
 	public final nameParts:ModuleNameParts;
 	public final staticExtensions:StaticExtensionOutline;
 	public final offeredKey:String;
 
 	public function new(dependencies:Array<String>, resolutionReads:Array<Int>, classes:Array<String>,
-			entryPoint:String, inferredMain:Bool, nameParts:ModuleNameParts, staticExtensions:StaticExtensionOutline,
+			entryPoint:String, nameParts:ModuleNameParts, staticExtensions:StaticExtensionOutline,
 			offeredKey:String, resolvableClasses:Array<String>, resolvableEnums:Array<String>) {
 		this.dependencies = dependencies;
 		this.resolutionReads = resolutionReads;
@@ -39,7 +37,6 @@ class ModuleOutline {
 		this.resolvableClasses = resolvableClasses;
 		this.resolvableEnums = resolvableEnums;
 		this.entryPoint = entryPoint;
-		this.inferredMain = inferredMain;
 		this.nameParts = nameParts;
 		this.staticExtensions = staticExtensions;
 		this.offeredKey = offeredKey;
@@ -72,43 +69,35 @@ class ModuleOutline {
 			if (TypeDescriptorContents.resolvable(name, decl.span, decl.metadata))
 				resolvableEnums.push(name);
 		}
-		var entryPoint = "main", hasTopLevelMain = false, inferredMain = false;
-		for (fn in ast.functions)
-			if (fn.name == "main") {
-				hasTopLevelMain = true;
-				if (AstFunctions.leavesSignatureToInference(fn))
-					inferredMain = true;
-				break;
-			}
-		if (!hasTopLevelMain)
-			for (classDecl in ast.classes) {
-				var found = false;
-				for (method in classDecl.methods)
-					if (method.name == "main" && method.isStatic) {
-						entryPoint = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
-							classDecl.visibility) + ".main";
-						found = true;
-						break;
-					}
-				if (found)
-					break;
-			}
-		var nameParts = new ModuleNameParts(state.name, ast, "");
+		var entryPoint = entryPointOf(state.name, ast);
+		var nameParts = new ModuleNameParts(state.name, ast);
 		var staticExtensions = StaticExtensionTable.outlineOf(state.name, ast);
 		var offeredKey = staticExtensions.offeredKey();
-		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
+		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, nameParts,
 			staticExtensions, offeredKey, resolvableClasses, resolvableEnums);
 	}
 
-	/** The module's `ModuleNameParts` for a program whose entry is `entryModule`. */
-	public function namePartsForEntry(moduleName:String, entryModule:String):ModuleNameParts
-		return nameParts.forEntry(moduleName, entryModule, inferredMain);
+	/**
+	 * The function a program whose entry is module `moduleName` starts at: its module-level `main`, named as every module-level
+	 * function is (`Module.main`), else the first class's static `main`; `main`, which no function is named, when it has neither.
+	 */
+	public static function entryPointOf(moduleName:String, ast:compiler.syntax.Ast.AstProgram):String {
+		for (fn in ast.functions)
+			if (fn.name == "main")
+				return ModuleCanonicalizer.canonicalName(moduleName, fn.name);
+		for (classDecl in ast.classes)
+			for (method in classDecl.methods)
+				if (method.name == "main" && method.isStatic)
+					return ModuleCanonicalizer.typePath(moduleName, ast.packageName, classDecl.name,
+						classDecl.visibility) + ".main";
+		return "main";
+	}
 
 	/** `--check-reuse`: whether this outline matches `other` in every field it persists. */
 	public function same(other:ModuleOutline):Bool {
 		if (other == this)
 			return true;
-		if (entryPoint != other.entryPoint || inferredMain != other.inferredMain || offeredKey != other.offeredKey
+		if (entryPoint != other.entryPoint || offeredKey != other.offeredKey
 			|| !staticExtensions.same(other.staticExtensions))
 			return false;
 		if (!sameStrings(dependencies, other.dependencies) || !sameStrings(classes, other.classes)
@@ -137,7 +126,6 @@ class ModuleOutline {
 		writeTexts(output, outline.resolvableClasses);
 		writeTexts(output, outline.resolvableEnums);
 		output.text(outline.entryPoint);
-		output.flag(outline.inferredMain);
 		outline.nameParts.write(output);
 		outline.staticExtensions.write(output);
 	}
@@ -150,11 +138,10 @@ class ModuleOutline {
 		var classes = readTexts(input);
 		var resolvableClasses = readTexts(input), resolvableEnums = readTexts(input);
 		var entryPoint = input.text();
-		var inferredMain = input.flag();
 		var nameParts = ModuleNameParts.read(input);
 		var staticExtensions = StaticExtensionOutline.read(input);
 		var offeredKey = staticExtensions.offeredKey();
-		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
+		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, nameParts,
 			staticExtensions, offeredKey, resolvableClasses, resolvableEnums);
 	}
 
