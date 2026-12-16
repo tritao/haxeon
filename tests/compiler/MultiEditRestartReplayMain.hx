@@ -1,9 +1,9 @@
 import compiler.CompileOptions;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
+import compiler.ir.inspect.IrInterpreter;
 import haxe.io.Bytes;
 import sys.FileSystem;
 import sys.io.File;
@@ -69,7 +69,19 @@ class MultiEditRestartReplayMain {
 		+ "  }\n"
 		+ "}\n";
 
+	static function checkFunctionMap():Void {
+		var cache = new compiler.driver.IndexText();
+		var encode = @:privateAccess CompilerDriver.functionMap;
+		var initial = cache.of(["café" => 1, "alpha" => 2], encode);
+		expect(initial.toString() == "2\talpha\n1\tcafé\n", "sorted UTF-8 function map");
+		expect(cache.of(["alpha" => 2, "café" => 1], encode) == initial, "equal indices reuse encoded bytes");
+		var changed = cache.of(["alpha" => 1, "café" => 2], encode);
+		expect(changed.toString() == "1\talpha\n2\tcafé\n", "changed indices replace encoded bytes");
+		expect(cache.of(["alpha" => 1], encode).toString() == "1\talpha\n", "removed function leaves the map");
+	}
+
 	static function main():Void {
+		checkFunctionMap();
 		var baseRoot = FileSystem.fullPath(".") + "/out/multi-edit-restart-replay-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(baseRoot);
 		try {
@@ -319,6 +331,8 @@ class MultiEditRestartReplayMain {
 		var res0 = CompilerDriver.compile(req0, _ -> {}, server1);
 		expect(runIr(res0) == 167, 'handoff/initial: expected 167, got ${runIr(res0)}');
 
+		// An unchanged function map must still be written when the output is rebuilt.
+		FileSystem.deleteFile(warmOut + ".functions");
 		// Edit A: change Extra1.value() from 10 to 105 (different byte length so FileStamp always detects it).
 		File.saveContent(extra1Path, "class Extra1 {\n" + "  public static function value():Int return 105;\n" + "}\n");
 		var reqA = makeRequest(warmOut, true);
@@ -326,6 +340,8 @@ class MultiEditRestartReplayMain {
 		expect(runIr(resA) == 262, 'handoff/edit-A: expected 262, got ${runIr(resA)}');
 		expect(server1.saveQueryStore(reqA), "handoff/edit-A: saveQueryStore failed");
 		var coldA = buildCold("edit-A", 262);
+		expectSameBytes(File.getBytes(coldOut + ".functions"), File.getBytes(warmOut + ".functions"),
+			"handoff/edit-A function map");
 		expectSameBytes(coldA, File.getBytes(warmOut), "handoff/edit-A");
 
 		// Fresh session 2 loads store from disk -> settled compile (0 parsed, 0 retyped).

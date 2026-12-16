@@ -1,34 +1,34 @@
 package compiler.driver;
 
+import haxe.io.Bytes;
+
 /**
- * A text made from a map of names to numbers (a module's function indices or stable ids), kept while the map reads the same: a
- * session writes these side files after every build, and an edit seldom changes them. The maps it is given are not changed once
- * made, so it keeps the last one rather than a copy, and a build that gives that map again is found by identity.
+ * A session writes the function map on each module rebuild. Keep its encoded bytes while the entries stay the same.
+ * Published index maps are immutable, so the session can keep the last map and recognize it by identity.
  */
 @:nullSafety(Strict)
 class IndexText {
 	var last:Null<Map<String, Int>> = null;
 	var lastCount = 0;
-	var text = "";
+	var encoded = Bytes.alloc(0);
 
 	public function new() {}
 
-	/** `make(indices)`, or the text made last when `indices` has the same entries as the map it was made from. */
-	public function of(indices:Map<String, Int>, make:Map<String, Int>->String):String {
+	/** `make(indices)`, or the read-only bytes made last when `indices` has the same entries as the map it was made from. */
+	public function of(indices:Map<String, Int>, make:Map<String, Int>->Bytes):Bytes {
 		var previous = last;
 		if (indices == previous)
-			return text;
+			return encoded;
 		var count = 0, same = previous != null;
 		for (name => index in indices) {
 			count++;
 			if (same && previous != null && previous.get(name) != index)
 				same = false;
 		}
+		if (!same || count != lastCount)
+			encoded = make(indices);
 		last = indices;
-		if (same && count == lastCount)
-			return text;
 		lastCount = count;
-		text = make(indices);
-		return text;
+		return encoded;
 	}
 }

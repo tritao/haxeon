@@ -402,8 +402,12 @@ class HlSectionWriter {
 	}
 
 	static function setAt(values:Array<Int>, index:Int, value:Int):Void {
-		while (values.length <= index)
-			values.push(-1);
+		if (index >= values.length) {
+			var start = values.length;
+			values.resize(index + 1);
+			for (i in start...index)
+				values[i] = -1;
+		}
 		values[index] = value;
 	}
 
@@ -884,7 +888,7 @@ class HlSectionWriter {
 		// The encoders' scratch is dropped once every section is written: a parked worker's stack may still name its encoder.
 		var encoders:Array<SectionEncoder> = [], encodersLock = new sys.thread.Mutex();
 		function newEncoder():SectionEncoder {
-			var made = new SectionEncoder(this);
+			var made = new SectionEncoder(this, pending.length > 1);
 			encodersLock.acquire();
 			encoders.push(made);
 			encodersLock.release();
@@ -1322,15 +1326,16 @@ private class SectionEncoder {
 	final local = new HlSectionIndices();
 	final tables = new HlSectionTables();
 
-	/** By index in the dense string table, its bytes once this worker wrote it (`encodedString`). */
-	final encodedStrings:Array<Null<Bytes>> = [];
+	/** A section lists each string once. Only encoders serving multiple sections can reuse the bytes. */
+	final encodedStrings:Null<Array<Null<Bytes>>>;
 
 	/** Reusable 128-bit digester and zero-allocation reader for section fingerprints (`StoredHlSections`). */
 	final sectionDigest = new WideDigest();
 
 	final digestReads = new HlSectionReads();
 
-	public function new(writer:HlSectionWriter) {
+	public function new(writer:HlSectionWriter, cacheStrings:Bool) {
+		encodedStrings = cacheStrings ? [] : null;
 		this.writer = writer;
 		code = writer.code;
 		lastGlobalUse = [for (_ in 0...code.globals.length) -1];
@@ -2288,12 +2293,15 @@ private class SectionEncoder {
 
 	/** The bytes of string `index` of the dense table, encoded once per worker for every section that names it. */
 	function encodedString(index:Int):Bytes {
-		var known = index < encodedStrings.length ? encodedStrings[index] : null;
+		var cache = encodedStrings;
+		if (cache == null)
+			return HlWriter.encodeString(code.strings[index]);
+		if (index >= cache.length)
+			cache.resize(index + 1);
+		var known = cache[index];
 		if (known == null) {
 			known = HlWriter.encodeString(code.strings[index]);
-			while (encodedStrings.length <= index)
-				encodedStrings.push(null);
-			encodedStrings[index] = known;
+			cache[index] = known;
 		}
 		return known;
 	}

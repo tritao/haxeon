@@ -270,8 +270,8 @@ class CompilerDriver {
 			if (!isWasm && !intactOutput && !deferFullModule) {
 				if (outputIndices == null)
 					throw new InternalError("Missing HashLink function indices");
-				File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
-					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
+				File.saveBytes(request.output + ".functions", session == null
+					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap));
 			}
 			if (publishes) {
 				File.saveBytes(request.output + ".hli", BackendArtifacts.hashLink(result.artifact).runtimeIdentity);
@@ -302,8 +302,8 @@ class CompilerDriver {
 					var indices = outputIndices;
 					if (indices == null)
 						throw new InternalError("Missing HashLink function indices");
-					File.saveBytes(request.output + ".functions", Bytes.ofString(activeSession == null
-						? functionMap(indices) : activeSession.functionMap.of(indices, functionMap)));
+					File.saveBytes(request.output + ".functions", activeSession == null
+						? functionMap(indices) : activeSession.functionMap.of(indices, functionMap));
 				}
 				if (!intactOutput) {
 					var buildId = if (isWasm) {
@@ -681,10 +681,10 @@ class CompilerDriver {
 			}
 	}
 
-	static function functionMap(indices:Map<String, Int>):String {
+	static function functionMap(indices:Map<String, Int>):Bytes {
 		var names = [for (name in indices.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) Std.string(indices.get(name)) + "\t" + name].join("\n") + "\n";
+		return Bytes.ofString([for (name in names) Std.string(indices.get(name)) + "\t" + name].join("\n") + "\n");
 	}
 
 	static function wasmFunctionMap(program:IrProgram):String {
