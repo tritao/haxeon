@@ -329,12 +329,50 @@ class IrPipeline {
 				for (fn in functions)
 					present.set(fn.name, true);
 			}
-			return IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, className, symbol,
+			var result = IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, className, symbol,
 				name -> present.exists(name));
+			var object = objects.get(className);
+			if (object != null) {
+				if (symbol == "__std_string") {
+					var cur:Null<compiler.ir.Ir.IrObject> = object;
+					while (cur != null) {
+						var found:Null<String> = null;
+						for (method in cur.methods)
+							if (method.name == "toString") {
+								found = method.functionName.name;
+								break;
+							}
+						if (found != null) {
+							if (present.exists(found))
+								result = result.concat([found]);
+							break;
+						}
+						cur = cur.base == null ? null : objects.get(cur.base);
+					}
+				} else if (symbol == "__reflect_field" || symbol == "__reflect_object_field"
+					|| symbol == "__reflect_has_field" || symbol == "__reflect_field_name"
+					|| symbol == "__reflect_object_field_name" || symbol == "__reflect_field_count"
+					|| symbol == "__reflect_object_field_count" || symbol == "__type_class_create"
+					|| symbol == "__type_class_create_empty") {
+					var extra = [
+						for (method in object.methods)
+							if (present.exists(method.functionName.name))
+							method.functionName.name
+					];
+					if (extra.length > 0)
+						result = result.concat(extra);
+				}
+			}
+			return result;
 		}
+		var symbols = IrObjectReflection.helperSymbols().concat([
+			"__std_string",
+			"__type_class_create",
+			"__type_class_create_empty"
+		]);
 		return {
 			inputs: facts.observableBitsInput("observable-bits "),
-			symbols: IrObjectReflection.helperSymbols(),
+			symbols: symbols,
 			of: dependencies
 		};
 	}

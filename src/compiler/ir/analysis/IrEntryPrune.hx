@@ -112,8 +112,8 @@ class IrEntryPrune {
 				entries.push(fn.name);
 		var walkRoots:IrWalkRoots = {functions: entries, types: []};
 		if (stageMemos == null)
-			return IrTypeAwareWalk.run(program, walkRoots, null, false, true, classDependencies);
-		return IrTypeAwareWalk.runKept(key, program, walkRoots, true, classDependencies, stageMemos);
+			return IrTypeAwareWalk.run(program, walkRoots, null, false, false, classDependencies);
+		return IrTypeAwareWalk.runKept(key, program, walkRoots, false, classDependencies, stageMemos);
 	}
 
 	/**
@@ -159,8 +159,11 @@ class IrEntryPrune {
 			&& IrObjectTools.sameNames(cache.initializers, initializers)
 			&& cache.functionsIn.length == program.functions.length
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
-			var fns = program.functions, prevFns = cache.functionsIn, dirtyKept:Null<Array<Int>> = null,
-				dirtyRemoved:Null<Array<Int>> = null, ok = true;
+			var fns = program.functions,
+				prevFns = cache.functionsIn,
+				dirtyKept:Null<Array<Int>> = null,
+				dirtyRemoved:Null<Array<Int>> = null,
+				ok = true;
 			var fastCandidates = inPrevious != 0 && inPrevious == cache.receivedRun ? inCurrent : null;
 			var scanFrom = fastCandidates != null ? inPrefix : 0;
 			inline function checkPos(i:Int):Bool {
