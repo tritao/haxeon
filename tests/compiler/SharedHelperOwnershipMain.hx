@@ -126,8 +126,10 @@ class SharedHelperOwnershipMain {
 			omegaFirst = program(notAsking, asking),
 			alpha = newCompiler(alphaFirst, check),
 			omega = newCompiler(omegaFirst, check);
-		ownedBySubject(alpha, alpha.compile("Main"), 'Alpha asking alone (check: $check)');
-		ownedBySubject(omega, omega.compile("Main"), 'Omega asking alone (check: $check)');
+		alpha.compile("Main");
+		ownedBySubject(alpha, 'Alpha asking alone (check: $check)');
+		omega.compile("Main");
+		ownedBySubject(omega, 'Omega asking alone (check: $check)');
 		var both = program(asking, asking);
 		alpha.update("Omega.hx", both.get("Omega.hx"));
 		omega.update("Alpha.hx", both.get("Alpha.hx"));
@@ -136,9 +138,9 @@ class SharedHelperOwnershipMain {
 			fromOmega = omega.compile("Main"),
 			freshCompiler = newCompiler(both, false),
 			fresh = freshCompiler.compile("Main");
-		var owners = ownedBySubject(freshCompiler, fresh, '$where, fresh');
-		if (ownedBySubject(alpha, fromAlpha, '$where, Alpha first') != owners
-			|| ownedBySubject(omega, fromOmega, '$where, Omega first') != owners)
+		var owners = ownedBySubject(freshCompiler, '$where, fresh');
+		if (ownedBySubject(alpha, '$where, Alpha first') != owners
+			|| ownedBySubject(omega, '$where, Omega first') != owners)
 			throw 'the helpers have other owners when the requests come in another order: $where';
 		var freshBytes = bytes(fresh);
 		if (bytes(fromAlpha).compare(freshBytes) != 0 || bytes(fromOmega).compare(freshBytes) != 0)
@@ -149,7 +151,8 @@ class SharedHelperOwnershipMain {
 	/** The first requester (by module order) edited, stopping to ask, asking again and removed, while the other keeps asking. */
 	static function firstRequester(check:Bool, path:String):Void {
 		var files = program(asking, asking), compiler = newCompiler(files, check);
-		var owners = ownedBySubject(compiler, compiler.compile("Main"), 'cold (check: $check)');
+		compiler.compile("Main");
+		var owners = ownedBySubject(compiler, 'cold (check: $check)');
 		var steps:Array<{label:String, alpha:Null<String>}> = [
 			{label: "first requester edited", alpha: asking + " && x.a >= 0"},
 			{label: "first requester stops asking", alpha: notAsking},
@@ -171,8 +174,8 @@ class SharedHelperOwnershipMain {
 			var warm = compiler.compile("Main"),
 				freshCompiler = newCompiler(files, false),
 				fresh = freshCompiler.compile("Main");
-			var freshOwners = ownedBySubject(freshCompiler, fresh, '$where, fresh');
-			if (ownedBySubject(compiler, warm, where) != freshOwners)
+			var freshOwners = ownedBySubject(freshCompiler, '$where, fresh');
+			if (ownedBySubject(compiler, where) != freshOwners)
 				throw 'the warm build has other helpers or owners than a fresh one: $where';
 			if (freshOwners != owners)
 				throw 'a requester that still asks lost or moved a helper: $where';
@@ -367,16 +370,20 @@ class SharedHelperOwnershipMain {
 	}
 
 	/**
-	 * The shared helpers of the program as `helper@module`, sorted, after checking that each has its subject as origin and is held
-	 * by the module declaring the subject (the shared helper module for a type none declares); the Key and Shade helpers and the
-	 * hash of `Int` must be there.
+	 * The shared helpers of the program of `compiler`'s last build as `helper@module`, sorted, after checking that each has its
+	 * subject as origin and is held by the module declaring the subject (the shared helper module for a type none declares); the
+	 * Key and Shade helpers and the hash of `Int` must be there. The program's helpers are its units as the build marked them
+	 * (`ProgramUnitsMark`), not the functions left in its IR: the optimizer inlines the hash of `Int` into its callers and calls
+	 * the equalities through their scalar-argument entries, and the prune after inlining drops what nothing calls any more.
 	 */
-	static function ownedBySubject(compiler:Compiler, result:compiler.Compiler.CompileResult, where:String):String {
-		var inProgram = [for (fn in result.ir.functions) fn.name => true], owned:Array<String> = [];
+	static function ownedBySubject(compiler:Compiler, where:String):String {
+		var mark = @:privateAccess compiler.state.sessionScope.programUnits, owned:Array<String> = [];
+		if (mark == null)
+			throw 'the build marked no program units: $where';
 		for (module => state in compiler.modules)
 			for (name => unit in state.units.all) {
 				var fn = unit.typed;
-				if (fn == null || !ModuleFunctionEdges.shared(fn) || !inProgram.exists(name))
+				if (fn == null || !ModuleFunctionEdges.shared(fn) || !mark.has(name))
 					continue;
 				var subject = switch fn.role {
 					case ProviderFunction(type, _): HelperRequests.subjectOrigin(type);
