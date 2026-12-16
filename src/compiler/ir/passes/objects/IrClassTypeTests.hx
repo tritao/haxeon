@@ -406,7 +406,8 @@ class IrClassTypeTests extends IrFunctionPass {
 		b.returnValue(b.constBool(true));
 		b.select(above);
 		b.returnValue(b.constBool(false));
-		return b.finish(name, Bool, Ordinary);
+		return b.finish(name, Bool,
+			Provider(Dyn, ProviderOperations.detailed(ProviderOperation.ClassRangeTest, TESTS[kind])));
 	}
 
 	/**

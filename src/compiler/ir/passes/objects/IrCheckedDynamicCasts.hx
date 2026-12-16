@@ -260,7 +260,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			b.select(rejected);
 			b.call(IrRuntimeFailure.NAME, [b.constInt(IrRuntimeFailure.INVALID_CAST), message], Void);
 			b.unreachable();
-			return b.finish(CHECK_NULLABLE, Void, Ordinary);
+			return b.finish(CHECK_NULLABLE, Void, Provider(Dyn, ProviderOperation.NullableCastCheck));
 		}
 		generated.push(IrFunctionStages.derived(stage, CHECK_NULLABLE, this, IrFunctionStages.FROM_NAME, stageMemos,
 			builder, make));

@@ -31,6 +31,9 @@ enum abstract ProviderOperation(String) to String {
 	var InterfaceCast = "interface-cast";
 	var InterfaceTypeTest = "interface-type-test";
 	var ClassTypeTest = "class-type-test";
+	// Shared helpers take a Dynamic value and a runtime type, so their subject is Dyn.
+	var ClassRangeTest = "class-range-test";
+	var NullableCastCheck = "nullable-cast-check";
 	var OptionalCopy = "optional-copy";
 	var OptionalBox = "optional-box";
 	var OptionalUnbox = "optional-unbox";
