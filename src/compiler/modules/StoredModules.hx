@@ -521,8 +521,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
 			module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
 			module.units.setMade(unit.name, unit.made);
-		} else if (unit.openedStructures != null)
-			module.units.setOpenedStructures(unit.name, unit.openedStructures);
+		} else {
+			if (unit.openedStructures != null)
+				module.units.setOpenedStructures(unit.name, unit.openedStructures);
+			if (unit.keyPathUses != null)
+				module.units.setKeyPathUses(unit.name, unit.keyPathUses);
+		}
 		if (unit.lintFacts != null)
 			module.units.setLintFacts(unit.name, unit.lintFacts);
 		if (unit.typedBody)
@@ -579,7 +583,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			else if (unit.ir != null && typed != null && !unit.irPending && specialization(name))
 				specializations.push(name);
 			else if (unit.ir != null && typed != null || unit.typedBody || unit.openedStructures != null
-				|| unit.lintFacts != null)
+				|| unit.lintFacts != null || unit.keyPathUses != null)
 				names.push(name);
 		}
 		names.sort(Reflect.compare);
@@ -608,12 +612,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				writer.texts(keys);
 			}
 			writeLintFacts(output, writer, unit.lintFacts);
-			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
-			output.flag(typed != null);
-			if (typed == null)
-				continue;
-			output.flag(facts != null && facts.unitRecord(facts.existing(FactAspect.Unit, name)) != null);
-			writer.header(typed);
+			// Key path uses are kept without a typed function too: a field initializer's (`publishInitializerKeyPathUses`).
 			var uses = unit.keyPathUses;
 			output.flag(uses != null);
 			if (uses != null) {
@@ -621,6 +620,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				keys.sort(Reflect.compare);
 				writer.texts(keys);
 			}
+			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
+			output.flag(typed != null);
+			if (typed == null)
+				continue;
+			output.flag(facts != null && facts.unitRecord(facts.existing(FactAspect.Unit, name)) != null);
+			writer.header(typed);
 			var made = unit.made ?? [];
 			output.count(made.length);
 			for (object in made)
@@ -772,10 +777,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var typedBody = input.flag(), irPending = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var lintFacts = readLintFacts(input, reader, name);
+			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			if (!input.flag()) {
 				if (generatedOnly)
 					break;
-				var unit = new RestoredUnit(name, typedBody, null, null, opened, null);
+				var unit = new RestoredUnit(name, typedBody, null, uses, opened, null);
 				unit.irPending = irPending;
 				unit.lintFacts = lintFacts;
 				units.push(unit);
@@ -784,7 +790,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var recorded = input.flag(), typed = reader.header();
 			if (generatedOnly && !independentHelper(typed) && !specialization(name))
 				break;
-			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];

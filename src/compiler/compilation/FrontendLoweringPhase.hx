@@ -357,6 +357,7 @@ class FrontendLoweringPhase {
 		publishUnitReads(build);
 		publishStructures(build);
 		publishOpenedStructures(build);
+		publishInitializerKeyPathUses(build);
 		publishLintFacts(build);
 		// What a next build decides what to redo by: a compile that keeps no session has no next build.
 		var scope = context.session;
@@ -487,6 +488,30 @@ class FrontendLoweringPhase {
 			var existing = state.units.get(unit);
 			if (existing != null && existing.openedStructures != null)
 				context.state.writableState(module, build.rollbackModules).units.setOpenedStructures(unit, null);
+		}
+	}
+
+	/**
+	 * Records the key path literals of units `publishFunctions` does not visit (field initializers), so the prune keeps their
+	 * helpers (`FrontendPrunePhase.pruneUnusedKeyPathHelpers`). A unit typed again gives its own; one typed with none drops what
+	 * it had.
+	 */
+	static function publishInitializerKeyPathUses(build:FrontendBuild):Void {
+		var context = build.context,
+			owners = build.semanticAssembly.owners,
+			uses = build.keyPathUses;
+		for (unit in build.typedUnits.keys()) {
+			if (build.typedByName.exists(unit))
+				continue;
+			var literals = uses.get(unit),
+				module = unitModule(build, unit, owners),
+				state = module == null ? null : context.state.modules.get(module);
+			if (module == null || state == null)
+				continue;
+			var existing = state.units.get(unit);
+			if (literals == null && (existing == null || existing.keyPathUses == null))
+				continue;
+			context.state.writableState(module, build.rollbackModules).units.setKeyPathUses(unit, literals);
 		}
 	}
 

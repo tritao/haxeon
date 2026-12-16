@@ -82,7 +82,7 @@ class FrontendPrunePhase {
 		}
 		if (fresh != null)
 			checkPrune(build, fresh);
-		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules);
+		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules, build.semanticAssembly.owners);
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
@@ -648,11 +648,11 @@ class FrontendPrunePhase {
 
 	/**
 	 * A key path literal helper, and the read and write accessors made with it, stay only while a function that stays in the
-	 * program uses the literal. The helper is shared and recorded under one origin (the root's constructor), so the origin alone
+	 * program, or a field initializer its class still declares, uses the literal. The helper is shared and recorded under one origin (the root's constructor), so the origin alone
 	 * would keep it after its last user is edited away or removed.
 	 */
 	static function pruneUnusedKeyPathHelpers(context:CompilationContext, names:Array<String>,
-			rollbackModules:Map<String, ModuleState>):Void {
+			rollbackModules:Map<String, ModuleState>, owners:Map<String, String>):Void {
 		var anyHelpers = false;
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -667,9 +667,10 @@ class FrontendPrunePhase {
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null && state.units.anyKeyPathUses())
-				for (_ => unit in state.units.all) {
+				for (unitName => unit in state.units.all) {
 					var literals = unit.keyPathUses;
-					if (literals != null)
+					// A field initializer's uses count while its class still declares it.
+					if (literals != null && (unit.typed != null || ModuleStructures.declared(state, unitName, owners)))
 						for (literal in literals.keys())
 							used.set(literal, true);
 				}

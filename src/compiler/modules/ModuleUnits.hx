@@ -284,6 +284,20 @@ class ModuleUnits {
 		if (opened == null)
 			release(name, unit);
 	}
+	/**
+	 * Gives `name`, a unit no function holds (a field initializer), the key path literals it uses, or none when null: the
+	 * literals' helpers stay while it does.
+	 */
+	public function setKeyPathUses(name:String, uses:Null<Map<String, Bool>>):Void {
+		var unit = uses != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		keyPathCount += (uses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
+		unit.keyPathUses = uses;
+		if (uses == null)
+			release(name, unit);
+	}
+
 	/** Gives `name` the lint facts its typing recorded, or none when null (an array the unit owns from here on). */
 	public function setLintFacts(name:String, facts:Null<Array<LintFact>>):Void {
 		var unit = facts != null ? writable(name) : units.get(name);
