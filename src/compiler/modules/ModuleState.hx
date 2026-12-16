@@ -189,7 +189,7 @@ class ModuleState {
 	public var canonicalConstructors:Array<String> = [];
 	public var canonicalGeneratedFunctions:Array<String> = [];
 	public var canonicalRevision:Int = 0;
-	/** The revision of the alias universe the module was canonicalized against (`SessionState.aliasUniverseRevision`). */
+	/** The revision of the alias universe the module was canonicalized against (`LastBuild.aliasUniverseRevision`). */
 	public var canonicalAliasRevision:Int = -1;
 
 	/**

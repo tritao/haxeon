@@ -770,9 +770,7 @@ class FrontendCompilation {
 		if (retention.releaseTypedAfterTables) {
 			build.generator.releaseScratch();
 			build.typedNew = null;
-			context.state.lastTypedProgram = null;
-			context.state.lastProgramFacts = null;
-			context.state.typedDeclarations = null;
+			context.state.releaseTypedProgram();
 			context.state.releaseFrontendRecords();
 			context.state.staticReferences.clear();
 			context.state.initializerInputs.clear();

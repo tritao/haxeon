@@ -105,37 +105,8 @@ class SessionState {
 		sessionScope.purities.clear();
 	}
 
-	/**
-	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the
-	 * previous one (`FrontendPrunePhase.keepsPrune`), so a module the program left for a while, or one a build that was not taken
-	 * pruned, is pruned again.
-	 */
-	public var prunes:Int = 0;
-
-	/**
-	 * The names every module's canonicalization resolves against, as `SemanticAssembly` keys them (`ProgramNames.universe`), and the
-	 * build revision they took this value at: a module records the revision, so a build compares one number per module instead of
-	 * the whole key.
-	 */
-	public var aliasUniverse:Null<String> = null;
-
-	public var aliasUniverseRevision:Int = 0;
-
-	/**
-	 * The demand walk's roots besides the program's own bodies, as the last build had them (entry, exports, root modules): when
-	 * they change, the program can stop reaching a library body, so the build walks it whole (`DemandedBodies`).
-	 */
-	public var demandRoots:String = "";
-
-	/** Last committed build metadata persisted in `StoredModules` so a settled restart can verify an unchanged build without parsing. */
-	public var lastBuildModuleOrder:Array<String> = [];
-
-	public var lastBuildEntryModule:String = "";
-	public var lastBuildAliasUniverseDigest:String = "";
-	public var lastBuildNativeAbiTarget:String = "";
-	public var lastBuildNativeOrder:Array<String> = [];
-	public var lastBuildTypeDescriptors:Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor> = [];
-	public var lastBuildAnonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+	/** What the last build of this state recorded for the next to compare against (`LastBuild`). */
+	public var lastBuild(default, null) = new LastBuild();
 
 	/**
 	 * The session's query database (`docs/design/QUERY_ENGINE.md`): the build inputs, the facts typed units read and what each
@@ -288,11 +259,16 @@ class SessionState {
 			state.units.releaseTyped();
 			state.units.clearTypedBodies();
 		}
+		releaseTypedProgram();
+		semanticProgram = null;
+		releasePurity();
+	}
+
+	/** Lets the last typed program go, with its facts and the declarations the next build would type against. */
+	public function releaseTypedProgram():Void {
 		lastTypedProgram = null;
 		lastProgramFacts = null;
 		typedDeclarations = null;
-		semanticProgram = null;
-		releasePurity();
 	}
 
 	/**
@@ -524,17 +500,7 @@ class SessionState {
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
 		result.semanticProgramAt = semanticProgramAt;
-		result.prunes = prunes;
-		result.aliasUniverse = aliasUniverse;
-		result.aliasUniverseRevision = aliasUniverseRevision;
-		result.demandRoots = demandRoots;
-		result.lastBuildModuleOrder = lastBuildModuleOrder;
-		result.lastBuildEntryModule = lastBuildEntryModule;
-		result.lastBuildAliasUniverseDigest = lastBuildAliasUniverseDigest;
-		result.lastBuildNativeAbiTarget = lastBuildNativeAbiTarget;
-		result.lastBuildNativeOrder = lastBuildNativeOrder;
-		result.lastBuildTypeDescriptors = lastBuildTypeDescriptors;
-		result.lastBuildAnonymousTypes = lastBuildAnonymousTypes;
+		result.lastBuild = lastBuild.copy();
 		result.publishedAbi = publishedAbi;
 		result.compiledOnce = compiledOnce;
 		result.classIds = classIds;

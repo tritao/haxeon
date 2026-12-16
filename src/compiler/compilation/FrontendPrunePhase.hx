@@ -66,7 +66,7 @@ class FrontendPrunePhase {
 		// Which shared helpers, specializations, and library bodies stay: those of the program's units.
 		var reached = programUnits(build);
 		dropUnaskedMembers(build, reached);
-		var count = ++context.state.prunes;
+		var count = ++context.state.lastBuild.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
 		var changed = modulesChangedForPrune(build),
 			derived:Null<Map<String, Array<String>>> = null;

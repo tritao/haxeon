@@ -213,7 +213,7 @@ class FrontendTypingPhase {
 				var assembled = assembleRestoredKeptDeclarations(build, false, !lazyRestart);
 				keptTyped = assembled.declarations;
 				unkeptSources = assembled.unkeptSources;
-				nativeOrder = context.state.lastBuildNativeOrder;
+				nativeOrder = context.state.lastBuild.nativeOrder;
 				if (lazyRestart)
 					lazySlots = assembled.lazySlots;
 			}
@@ -286,10 +286,10 @@ class FrontendTypingPhase {
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
-			if (lazyRestart && !settledLazy && context.state.lastBuildAnonymousTypes.length > 0) {
+			if (lazyRestart && !settledLazy && context.state.lastBuild.anonymousTypes.length > 0) {
 				var existingAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
 				var addedAnon = false;
-				for (a in context.state.lastBuildAnonymousTypes)
+				for (a in context.state.lastBuild.anonymousTypes)
 					if (!existingAnon.exists(a.name)) {
 						typedNew.anonymousTypes.push(a);
 						existingAnon.set(a.name, true);
@@ -299,7 +299,7 @@ class FrontendTypingPhase {
 					typedNew.anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
 			}
 			build.typedNew = typedNew;
-			context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
+			context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
 				typedResult.typedUnits, semanticAssembly.invalidated, settledLazy);
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
@@ -426,7 +426,7 @@ class FrontendTypingPhase {
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				typedNew = typedResult.program;
 				build.typedNew = typedNew;
-				context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
+				context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 				context.frontendTypedFunctions = typedNew.functions.length;
 				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
@@ -738,7 +738,7 @@ class FrontendTypingPhase {
 			names)))) {
 			return assembleRestoredKeptDeclarations(build, true, true);
 		}
-		natives = orderNatives(natives, context.state.lastBuildNativeOrder);
+		natives = orderNatives(natives, context.state.lastBuild.nativeOrder);
 		return {
 			declarations: new compiler.types.TypedDeclarations(classes, enums, interfaces, natives,
 				stored == null ? [] : stored.genericOwnerAliases),
@@ -760,7 +760,7 @@ class FrontendTypingPhase {
 		var classes = kept.classes.concat(stored.classes),
 			enums = kept.enums.concat(stored.enums);
 		var anonymousByName:Map<String, compiler.types.TypedAst.TypedAnonymous> = [];
-		for (entry in context.state.lastBuildAnonymousTypes)
+		for (entry in context.state.lastBuild.anonymousTypes)
 			anonymousByName.set(entry.name, entry);
 		var owners = build.semanticAssembly.owners;
 		for (name in names) {

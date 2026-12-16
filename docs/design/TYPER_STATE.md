@@ -124,7 +124,7 @@ inherits are found then too.
 Changed from the plan: the tables are one summary made whole when a module's names change, not tables updated per
 contribution. A module's names change only with its declarations, and every such change already canonicalizes every module
 again (the alias universe moves); per-key updates would cost more code than the rebuild they save. The alias universe's
-revision stays the per-state one of 8bca2e7f0 (`SessionState.aliasUniverseRevision`), compared once per build against the kept
+revision stays the per-state one of 8bca2e7f0 (`LastBuild.aliasUniverseRevision`), compared once per build against the kept
 universe, so a build that reverts a declaration a rejected build added keeps the revision its modules were canonicalized at.
 
 These kinds and the declaration keys hold values a build puts from its own state, which the engine's rollback did not touch
@@ -384,7 +384,7 @@ unit fact's record (the specialization reach, 2 ms over 108k facts, of which 566
 build drops nothing.
 
 Now a module records its last prune with its edges (`ModuleFunctionEdges.keepPrune`): the session's prune count
-(`SessionState.prunes`), the parse it read, and the generated functions it kept (those with an origin; `--check-reuse` holds each
+(`LastBuild.prunes`), the parse it read, and the generated functions it kept (those with an origin; `--check-reuse` holds each
 recorded prune to having kept and given an owner to exactly those). A module the build did not change takes that prune as it is
 (`FrontendCompilation.keepsPrune`) when the prune was the previous one and what it read of the build holds for the kept functions:
 none of them, nor their origins, was typed again or invalidated, each specialization among them is still reached, each shared

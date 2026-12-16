@@ -311,11 +311,11 @@ class SemanticAssembly {
 			session = context.state,
 			scope = context.session,
 			lastUnitCheck = scope == null ? null : scope.unitCheck;
-		if (session.aliasUniverse != programNames.universe) {
-			session.aliasUniverse = programNames.universe;
-			session.aliasUniverseRevision = facts.revision;
+		if (session.lastBuild.aliasUniverse != programNames.universe) {
+			session.lastBuild.aliasUniverse = programNames.universe;
+			session.lastBuild.aliasUniverseRevision = facts.revision;
 		}
-		var aliasRevision = session.aliasUniverseRevision;
+		var aliasRevision = session.lastBuild.aliasUniverseRevision;
 		var universeDigest = aliasUniverseDigest(programNames.universe);
 		var sameRestoredUniverse = session.storedModules.sameRestoredUniverse(session, entryModule, universeDigest);
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
@@ -325,7 +325,7 @@ class SemanticAssembly {
 		// other than a body changed, a module's static extensions changed, or a changed body names less (below).
 		var reachMayDrop = false;
 		var previousOrder = previousNames != null ? previousNames.moduleOrder
-			: (session.lastBuildModuleOrder.length > 0 ? session.lastBuildModuleOrder : null);
+			: (session.lastBuild.moduleOrder.length > 0 ? session.lastBuild.moduleOrder : null);
 		if (previousOrder != null
 			&& !(previousNames != null ? previousNames.sameModules(programNames)
 			: compiler.compilation.SessionState.sameDependencies(previousOrder, programNames.moduleOrder))) {
@@ -368,7 +368,7 @@ class SemanticAssembly {
 			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved;
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
-			&& demandRoots == session.demandRoots && !reachMayDrop
+			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop
 			&& !facts.changedInBuild() && (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
 		var lazySet:Map<String, Bool> = [];
 		if (canTryLazy) {
@@ -1374,10 +1374,10 @@ class SemanticAssembly {
 							}
 				}
 		}
-		session.lastBuildModuleOrder = names.copy();
-		session.lastBuildEntryModule = entryModule;
-		session.lastBuildAliasUniverseDigest = universeDigest;
-		session.lastBuildNativeAbiTarget = context.nativeLayoutTarget();
+		session.lastBuild.moduleOrder = names.copy();
+		session.lastBuild.entryModule = entryModule;
+		session.lastBuild.aliasUniverseDigest = universeDigest;
+		session.lastBuild.nativeAbiTarget = context.nativeLayoutTarget();
 		var canonicalProgram:AstProgram = {
 			packageName: null,
 			imports: [],
@@ -1442,9 +1442,9 @@ class SemanticAssembly {
 			invalidModules,
 			false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
-		if (roots != session.demandRoots) {
-			reachMayDrop = reachMayDrop || session.demandRoots != "";
-			session.demandRoots = roots;
+		if (roots != session.lastBuild.demandRoots) {
+			reachMayDrop = reachMayDrop || session.lastBuild.demandRoots != "";
+			session.lastBuild.demandRoots = roots;
 		}
 		// A changed body that names less than its last scan found can have been the last to reach a library body.
 		if (!reachMayDrop)
@@ -1779,7 +1779,7 @@ class SemanticAssembly {
 					builtAt: facts.revision,
 					entryModule: entryModule,
 					aliasRevision: aliasRevision,
-					moduleOrder: session.lastBuildModuleOrder,
+					moduleOrder: session.lastBuild.moduleOrder,
 					demandRoots: roots,
 					staticExtensions: staticExtensions,
 					moduleSlices: moduleSlices,
@@ -2319,7 +2319,7 @@ class SemanticAssembly {
 			if (!session.modules.exists(name))
 				leaveFacts(name);
 		var previousOrder = previous != null ? previous.moduleOrder
-			: (session.lastBuildModuleOrder.length > 0 ? session.lastBuildModuleOrder : null);
+			: (session.lastBuild.moduleOrder.length > 0 ? session.lastBuild.moduleOrder : null);
 		if (previousOrder == null)
 			return null;
 		if (previous != null && previous.sameModules(current))

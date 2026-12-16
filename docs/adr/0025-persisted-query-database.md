@@ -1054,7 +1054,7 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   read-only loading (`QueryDatabase.load(..., prefixMatch = true)`), restoring unchanged stdlib/shared modules without ever
   modifying the base store and writing a self-contained project store at save time (`StoredBuildResultMain.testLayeredBaseStore`).
 - **F5.3 foundational slice as landed (store format v23 — fast restarted 1-file body edits):**
-  - Persists a 128-bit `WideDigest` of `ProgramNames.universe` (`lastBuildAliasUniverseDigest`) in `StoredDeclarations`.
+  - Persists a 128-bit `WideDigest` of `ProgramNames.universe` (`LastBuild.aliasUniverseDigest`) in `StoredDeclarations`.
   - When a restarted build has the same alias universe and entry module, `SemanticAssembly.run` skips `DeclarationPrints.update`
     for unchanged restored modules whose prints already live in `DeclarationFacts`, and `FrontendCompilation.parseReached`
     preserves restored outline dependencies/reads instead of re-running `addTypeDependencies` and `ModuleOutline.of`.
@@ -1118,7 +1118,7 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - **Persisted `DeclarationPrints` scope & restart retraction:**
   - Persists per-module `ModuleState.canonicalScope` in `StoredModules` so restarted edits in the same alias universe keep
     `sameScope = true` and skip re-walking unchanged function bodies and field initializers in `DeclarationPrints.update`.
-  - Uses persisted `SessionState.lastBuildModuleOrder` in `SemanticAssembly.moduleSetFacts` and `reachMayDrop` so modules
+  - Uses persisted `LastBuild.moduleOrder` in `SemanticAssembly.moduleSetFacts` and `reachMayDrop` so modules
     removed across a restart properly retract their persisted `ModulePrints` and move their facts.
 - With `QuerySummary`, `IrContributionMemo`, `IrWalkMemo`, `ModuleFunctionEdges`, `DeclarationPrints`, and `ProgramPurity`
   all persisted, **ADR 0025 §9 is complete**.

@@ -321,8 +321,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * modules already have current declaration prints (`DeclarationFacts.prints`, ADR 0025, F5.3).
 	 */
 	public function sameRestoredUniverse(state:SessionState, entryModule:String, universeDigest:String):Bool
-		return restoredSourcesMatch && restorable && state.lastBuildEntryModule == entryModule
-			&& state.lastBuildAliasUniverseDigest != "" && state.lastBuildAliasUniverseDigest == universeDigest;
+		return restoredSourcesMatch && restorable && state.lastBuild.entryModule == entryModule
+			&& state.lastBuild.aliasUniverseDigest != "" && state.lastBuild.aliasUniverseDigest == universeDigest;
 
 	/**
 	 * Whether a restarted build that did not settle whole can reuse restored `ModuleTypedDeclarations` for unchanged modules
@@ -337,9 +337,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (!semanticProgram.isLazy)
 				return false;
 		}
-		if (state.lastBuildNativeAbiTarget != nativeAbiTarget)
+		if (state.lastBuild.nativeAbiTarget != nativeAbiTarget)
 			return false;
-		if (!SessionState.sameDependencies(state.lastBuildModuleOrder, names))
+		if (!SessionState.sameDependencies(state.lastBuild.moduleOrder, names))
 			return false;
 		return restoredRecords > 0;
 	}
@@ -419,14 +419,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						state.updatingPurity().restoreFromStore(restored.pure, restored.noReturn,
 							restored.outsidePure, restored.outsideNoReturn, restored.annotatedPure,
 							restored.purityTables);
-						state.lastBuildModuleOrder = restored.moduleOrder;
-						state.lastBuildEntryModule = restored.entryModule;
-						state.lastBuildAliasUniverseDigest = restored.aliasUniverseDigest;
-						state.lastBuildNativeAbiTarget = restored.nativeAbiTarget;
-						state.lastBuildNativeOrder = restored.nativeOrder;
-						state.demandRoots = restored.demandRoots;
-						state.lastBuildTypeDescriptors = restored.typeDescriptors;
-						state.lastBuildAnonymousTypes = restored.anonymousTypes;
+						state.lastBuild.restore(restored);
 						state.lifetimeGroups = restored.lifetimeGroups;
 						// Keep history for retention, but check declarations again if any origin changed.
 						restoredSourcesMatch = reader.sourcesMatch;

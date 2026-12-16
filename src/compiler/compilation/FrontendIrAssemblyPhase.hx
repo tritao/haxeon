@@ -902,8 +902,8 @@ class FrontendIrAssemblyPhase {
 			lazySemantic = semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
-				lazySemantic && state.lastBuildTypeDescriptors.length > 0 ? [
-					for (entry in state.lastBuildTypeDescriptors) entry.name => entry
+				lazySemantic && state.lastBuild.typeDescriptors.length > 0 ? [
+					for (entry in state.lastBuild.typeDescriptors) entry.name => entry
 				] : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
 		var describedReused = false;
@@ -931,14 +931,14 @@ class FrontendIrAssemblyPhase {
 					alsoDescribed, descriptors);
 		}
 		if (describedReused && keptDescriptors != null && keptDescriptors.storedDescriptors != null) {
-			state.lastBuildTypeDescriptors = keptDescriptors.storedDescriptors;
+			state.lastBuild.typeDescriptors = keptDescriptors.storedDescriptors;
 		} else {
 			var builtStored = [for (desc in descriptors) {
 				var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
 				stored ?? compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
 					desc);
 			}];
-			state.lastBuildTypeDescriptors = builtStored;
+			state.lastBuild.typeDescriptors = builtStored;
 			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepStoredDescriptors(builtStored);
 		}

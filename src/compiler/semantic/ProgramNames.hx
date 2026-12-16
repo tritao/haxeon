@@ -420,7 +420,7 @@ class ModuleNames {
  * edit, a no-op) takes the kept one.
  *
  * The alias universe is every name a canonicalization can resolve differently; a module canonicalized against another one is
- * canonicalized again (`SessionState.aliasUniverseRevision`, `ModuleState.canonicalAliasRevision`).
+ * canonicalized again (`LastBuild.aliasUniverseRevision`, `ModuleState.canonicalAliasRevision`).
  */
 @:nullSafety(Strict)
 class ProgramNames {

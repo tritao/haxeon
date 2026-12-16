@@ -832,15 +832,15 @@ class StoredDeclarations {
 			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
 			outside = state == null ? {pure: [], noReturn: []} : state.purity.sortedOutsideKeys(),
 			annotatedPure = state == null ? [] : state.purity.sortedAnnotatedPureKeys(),
-			moduleOrder = state == null ? [] : state.lastBuildModuleOrder,
-			entryModule = state == null ? "" : state.lastBuildEntryModule,
-			aliasUniverseDigest = state == null ? "" : state.lastBuildAliasUniverseDigest,
-			nativeAbiTarget = state == null ? "" : state.lastBuildNativeAbiTarget,
+			moduleOrder = state == null ? [] : state.lastBuild.moduleOrder,
+			entryModule = state == null ? "" : state.lastBuild.entryModule,
+			aliasUniverseDigest = state == null ? "" : state.lastBuild.aliasUniverseDigest,
+			nativeAbiTarget = state == null ? "" : state.lastBuild.nativeAbiTarget,
 			nativeOrder = [for (entry in declarations.natives) entry.name],
-			demandRoots = state == null ? "" : state.demandRoots,
-			typeDescriptors = state == null ? [] : state.lastBuildTypeDescriptors;
+			demandRoots = state == null ? "" : state.lastBuild.demandRoots,
+			typeDescriptors = state == null ? [] : state.lastBuild.typeDescriptors;
 		var anonymousTypes:Array<TypedAnonymous> = [];
-		if (state != null && state.lastBuildAnonymousTypes.length > 0) {
+		if (state != null && state.lastBuild.anonymousTypes.length > 0) {
 			var inModules:Map<String, Bool> = [];
 			for (module in state.modules) {
 				var structures = module.structures();
@@ -852,7 +852,7 @@ class StoredDeclarations {
 								inModules.set(s.name, true);
 					}
 			}
-			for (s in state.lastBuildAnonymousTypes)
+			for (s in state.lastBuild.anonymousTypes)
 				if (!inModules.exists(s.name))
 					anonymousTypes.push(s);
 			anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
