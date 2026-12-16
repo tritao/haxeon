@@ -174,6 +174,7 @@ class CompilationUnitReuseMain {
 		]);
 		FileSystem.createDirectory(tmpRoot);
 		try {
+			testUnitExportBetweenProjectSaves(Path.join([tmpRoot, "both-stores"]));
 			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
@@ -454,6 +455,39 @@ class CompilationUnitReuseMain {
 			"driver --unit-cache output must be byte-identical to uncached build");
 		assert(File.getBytes(outUncached).compare(File.getBytes(outCold)) == 0,
 			"driver --unit-cache cold output must be byte-identical to uncached build");
+	}
+
+	static function testUnitExportBetweenProjectSaves(workDir:String):Void {
+		FileSystem.createDirectory(workDir);
+		var main = Path.join([workDir, "Main.hx"]),
+			store = Path.join([workDir, "store"]),
+			cache = Path.join([workDir, "units"]),
+			output = Path.join([workDir, "main.hl"]);
+		var request = CompilerArguments.parse([
+			"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=$output',
+			'--unit-cache=$cache', '--query-store=$store', main
+		]);
+		var session = new CompilerSession(COMPILER_VERSION);
+		File.saveContent(main, STDLIB_APP_V1);
+		CompilerDriver.compile(request, _ -> {}, session);
+		assert(session.saveQueryStore(request), "initial project save failed");
+		var directory = Path.join([store, FileSystem.readDirectory(store)[0]]);
+		var first = compiler.driver.QueryStoreFiles.read(directory);
+
+		// A cache miss exports a filtered snapshot and renumbers objects while the project store still has the old numbers.
+		FileTree.remove(cache);
+		File.saveContent(main, STDLIB_APP_V2);
+		CompilerDriver.compile(request, _ -> {}, session);
+		var edited = File.getBytes(output);
+		assert(FileSystem.exists(Path.join([cache, "stdlib"])), "edit must repopulate the unit cache");
+		assert(session.saveQueryStore(request), "edited project save failed");
+		var next = compiler.driver.QueryStoreFiles.read(directory);
+		assert(next.tip > first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
+
+		FileTree.remove(cache);
+		var restarted = CompilerDriver.compile(request, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(restarted) > 0, "project baseline must restore without a unit cache");
+		assert(edited.compare(File.getBytes(output)) == 0, "project restart after unit export changed the output");
 	}
 
 	static function testDriverMultiPackageUnitCache(workDir:String):Void {

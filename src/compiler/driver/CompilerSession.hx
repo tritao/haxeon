@@ -509,6 +509,10 @@ class CompilerSession {
 		}
 	}
 
+	/** A standalone export can reset the database's object numbers while the on-disk tip stays the same. */
+	function savedTip(store:String, queries:compiler.query.QueryDatabase):Int
+		return store == queryStore && queries.savedAt != 0 ? queryStoreTip : 0;
+
 	/**
 	 * Writes the session's query store (`request.queryStore`), after a build of `request` succeeded: a segment of what changed,
 	 * or the whole database when the directory holds no store the session is in step with, or too many segments to load quickly.
@@ -523,10 +527,11 @@ class CompilerSession {
 			return true;
 		var queries = current.state.queries;
 		current.state.storedModules.capture(current.state);
-		if (store == queryStore && !queries.changedSinceSave())
+		var previous = savedTip(store, queries);
+		if (previous != 0 && !queries.changedSinceSave())
 			return true;
 		var named = storeIdentity(identity);
-		var tip = QueryStoreFiles.save(store, store == queryStore ? queryStoreTip : 0, QUERY_STORE_SEGMENTS,
+		var tip = QueryStoreFiles.save(store, previous, QUERY_STORE_SEGMENTS,
 			(whole, output) -> queries.stream(named, whole, output));
 		// Another process held the store: the next save writes what this one would have.
 		if (tip < 0)
@@ -551,10 +556,11 @@ class CompilerSession {
 		if (store == null)
 			return true;
 		var queries = current.state.queries;
+		var tip = savedTip(store, queries);
 		{
 			var state = current.state;
 			state.storedModules.capture(state);
-			if (store == queryStore && !queries.changedSinceSave()) {
+			if (tip != 0 && !queries.changedSinceSave()) {
 				clearSessionState();
 				return true;
 			}
@@ -567,7 +573,6 @@ class CompilerSession {
 		}
 		current.sessionScope.ownerSpecializations.clear();
 		var named = storeIdentity(identity);
-		var tip = store == queryStore ? queryStoreTip : 0;
 		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only
 		// `queries` (and what `StoredModules.capture` kept of `modules`, `typedDeclarations` and `declarationFacts`) live.
 		current = null;

@@ -137,7 +137,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			capturedDeclarations = StoredDeclarations.of(declarations, state);
 			written = [];
 			writtenDeclarations = null;
-			var segment = state.queries.save(storeIdentity, true).bytes();
+			var segment = state.queries.snapshot(storeIdentity).bytes();
 			modules = prevModules;
 			declarations = prevDeclarations;
 			capturedDeclarations = prevCapturedDeclarations;

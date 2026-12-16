@@ -194,7 +194,7 @@ class QueryDatabase {
 		return dropped;
 	}
 
-	/** The revision of the last segment written or loaded (`save`, `load`): a segment holds what changed after it. */
+	/** The project store revision a delta can extend, or zero when a whole save is required. */
 	public var savedAt(default, null) = 0;
 
 	/**
@@ -217,6 +217,18 @@ class QueryDatabase {
 	public function save(identity:String, whole:Bool):compiler.query.QueryStore.QueryStoreSegment {
 		var output = new compiler.query.QueryStore.QueryStoreWriter();
 		write(output, identity, whole);
+		var segment = output.finish([revision, inputRevision]);
+		savedAt = revision;
+		return segment;
+	}
+
+	/**
+	 * Export a standalone snapshot. A whole write resets shared object numbering and consumes dirty
+	 * markers, so even a failed export invalidates the baseline for the project's next delta.
+	 */
+	public function snapshot(identity:String):compiler.query.QueryStore.QueryStoreSegment {
+		var output = new compiler.query.QueryStore.QueryStoreWriter();
+		write(output, identity, true);
 		return output.finish([revision, inputRevision]);
 	}
 
@@ -225,18 +237,22 @@ class QueryDatabase {
 		var writer = compiler.query.QueryStore.QueryStoreWriter.streaming(output);
 		write(writer, identity, whole);
 		writer.finishStream([revision, inputRevision]);
+		savedAt = revision;
 	}
 
-	/** The body of a segment (`save`), and its revision recorded as the last saved. */
+	/** Write the body. Only a completed project save establishes a new baseline. */
 	function write(output:compiler.query.QueryStore.QueryStoreWriter, identity:String, whole:Bool):Void {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
 		if (!readsComplete)
 			throw new compiler.core
 				.InternalError("a query store is not written from a database whose reads are partial");
+		if (!whole && savedAt == 0)
+			throw new compiler.core.InternalError("a query store delta requires a saved baseline");
 		flushLazyLoads();
 		var persisted = [for (kind in kinds) if (kind.persists()) kind],
 			since = whole ? 0 : savedAt;
+		savedAt = 0;
 		if (whole)
 			for (table in tables)
 				table.restart();
@@ -255,7 +271,6 @@ class QueryDatabase {
 			output.text(table.name);
 			table.save(output);
 		}
-		savedAt = revision;
 	}
 
 	/**
