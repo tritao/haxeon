@@ -42,8 +42,7 @@ class ReachabilityPruneMain {
 		compiler.livePatching = false;
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
-		// A plain build prunes at the prune point of the pipeline (`IrEntryPrune`), so its program in the result is already pruned; a live build
-		// keeps every function, and its program in the result is complete.
+		// Check the pruned IR as well as the emitted module.
 		var irNames:Map<String, Bool> = [for (fn in result.ir.functions) fn.name => true];
 		expect(!irNames.exists("Main.unusedFree") && !irNames.exists("Dead.never"),
 			"the program of a plain build is pruned");
@@ -77,6 +76,11 @@ class ReachabilityPruneMain {
 		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.livePatching = true;
 		liveCompiler.update("Main.hx", source);
+		expect(GeneratedProgramRunner.exitCode(liveCompiler.compile("Main", null, false)) == 42,
+			"live reflection runs");
+		// Isolate declaration stubs from the conservative roots required by reflection.
+		liveCompiler.update("Main.hx", "class Dead { public function new() {} public function never():Int return 1; } "
+			+ "function unusedFree():Int return 5; function main():Int return 42;");
 		var live = liveCompiler.compile("Main", null, false),
 			liveNames:Map<String, Bool> = [for (fn in live.ir.functions) fn.name => true];
 		// A live build prunes as a one-shot build does, but its layout keeps every declared method, one nothing reaches as a stub.
@@ -89,11 +93,13 @@ class ReachabilityPruneMain {
 		// A call on a class nothing constructs keeps the method's slot, as a stub that throws; what the body called is gone.
 		var stubCompiler = new Compiler("stdlib");
 		stubCompiler.livePatching = false;
+		// Read through an array so whole-program null folding cannot erase the dispatch.
+		stubCompiler.options = new compiler.CompileOptions({inlining: false, verifyIr: true, checkReuse: true});
 		stubCompiler.update("Main.hx",
 			"class Base { public function new() {} public function update():Int return fromBodyOnly(); } "
 			+ "function fromBodyOnly():Int return 9; "
 			+ "function viaReceiver(b:Null<Base>):Int return b == null ? 0 : b.update(); "
-			+ "function main():Int { var none:Null<Base> = null; return viaReceiver(none) == 0 ? 42 : 1; }");
+			+ "function main():Int { var items:Array<Null<Base>> = [null]; return viaReceiver(items[0]) == 0 ? 42 : 1; }");
 		var stubbed = stubCompiler.compile("Main", null, false);
 		expect(stubbed.artifact.hashLink().functionIndices.exists("Base.update"),
 			"the method named by a call on an uncreated class keeps its slot");

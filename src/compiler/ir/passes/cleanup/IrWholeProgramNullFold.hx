@@ -139,8 +139,11 @@ class IrWholeProgramNullFold {
 		var statsEnv = Sys.getEnv("HAXEON_NULL_FOLD_STATS");
 		var stats = statsEnv != null && statsEnv.length > 0 && statsEnv != "0";
 
+		// Pruning only removes functions. Reuse the initial capacity across fixed-point rounds.
+		var inputs:Array<IrNullFoldFacts> = [];
+		inputs.reserve(program.functions.length);
 		for (iter in 0...MAX_ITERATIONS) {
-			var inputs:Array<IrNullFoldFacts> = [];
+			inputs.truncate(0);
 			var writtenGlobals = new SymbolMap<Bool>();
 			var writtenFields = new SymbolMap<Bool>();
 			var hasOpaqueFieldWrite = false;

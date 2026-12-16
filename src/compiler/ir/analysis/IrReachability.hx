@@ -7,6 +7,7 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
+import compiler.ir.pipeline.IrFunctionIndex;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
@@ -72,6 +73,9 @@ class IrReachability {
 			for (native in program.natives) {
 				if (!walk.uses(native.name))
 					continue;
+				// A runtime field lookup can return a bound method without any method-call edge.
+				if (!keepLiveClasses && native.symbol == "__reflect_field")
+					walk.keepReflectedMethods(program);
 				// Dynamic stringification calls each class's toString, as HashLink's `__string` proto does.
 				if (native.symbol == "__std_string" && !stringRoots) {
 					stringRoots = true;
@@ -102,7 +106,12 @@ class IrReachability {
 			?alsoKept:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		inline function kept(sym:IrSymbol):Bool
 			return reachable.exists(sym.symbolId()) || (alsoKept != null && alsoKept.exists(sym.symbolId()));
-		program.functions = [for (fn in program.functions) if (kept(fn.symbol)) fn];
+		var functions:Array<IrFunction> = [];
+		functions.reserve(program.functions.length);
+		for (fn in program.functions)
+			if (kept(fn.symbol))
+				functions.push(fn);
+		program.functions = functions;
 		program.objects = [for (object in program.objects) {
 			var methods = [for (method in object.methods) if (kept(method.functionName)) method];
 			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
@@ -530,8 +539,8 @@ class IrReachabilityWalk {
 
 	final index:IrProgramIndex;
 
-	/** The program's functions not reached yet, the last of each name, by symbol id. */
-	final unreached:Map<Int, IrFunction> = [];
+	/** Snapshot of the input order. The reachable set also marks visited functions. */
+	final functions:IrFunctionIndex;
 
 	/** The functions and natives called or referenced as static closures by the functions reached so far, by symbol id (`uses`). */
 	final used:Map<Int, Bool> = [];
@@ -539,6 +548,7 @@ class IrReachabilityWalk {
 	final dispatched:Map<String, Bool> = [];
 	final keepLiveClasses:Bool;
 	final liveClasses:Map<String, Bool> = [];
+	var reflectsMethods = false;
 
 	/**
 	 * Classes that can have instances: those a reached function constructs (`NewObject`) or a reached native returns. Value classes,
@@ -573,8 +583,8 @@ class IrReachabilityWalk {
 		this.keepLiveClasses = keepLiveClasses;
 		this.edges = edges;
 		this.signature = signature;
-		for (fn in program.functions)
-			unreached.set(fn.symbol.id, fn);
+		functions = new IrFunctionIndex("reachability", program.functions, null, []);
+		functions.materialize();
 		nativeResults = IrConstructed.nativeResults(program);
 		arrayGetAny = IrSymbol.of("__array_get_any");
 	}
@@ -597,10 +607,11 @@ class IrReachabilityWalk {
 			var symbol = pending.pop();
 			if (symbol == null)
 				break;
-			var fn = unreached.get(symbol.id);
+			if (reachable.exists(symbol.symbolId()))
+				continue;
+			var fn = functions.findSymbol(symbol);
 			if (fn == null)
 				continue;
-			unreached.remove(symbol.id);
 			reachable.set(symbol.symbolId(), true);
 			count++;
 			if (keepLiveClasses) {
@@ -714,11 +725,25 @@ class IrReachabilityWalk {
 				enqueue(index.findMethodSymbol(candidate.name, method), pending);
 	}
 
+	/** A lookup may be reached before or after the constructor of a reflected class. */
+	public function keepReflectedMethods(program:IrProgram):Void {
+		if (reflectsMethods)
+			return;
+		reflectsMethods = true;
+		var pending:Array<IrSymbol> = [];
+		for (object in program.objects)
+			if (hasInstances(object.name))
+				mention(Obj(object.name), pending);
+		walk(pending);
+	}
+
 	/** Records that `typeName` has instances, and reaches the methods of it that the calls seen so far dispatch to. */
 	function construct(typeName:String, pending:Array<IrSymbol>):Void {
 		if (instantiated.exists(typeName))
 			return;
 		instantiated.set(typeName, true);
+		if (reflectsMethods)
+			mention(Obj(typeName), pending);
 		for (call in dispatches)
 			if (call.isInterface ? index.implementsInterface(typeName, call.type) : index.isObjectSubtype(typeName,
 				call.type))
