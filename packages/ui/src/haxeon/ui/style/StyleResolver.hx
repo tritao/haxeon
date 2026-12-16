@@ -936,6 +936,13 @@ internal class StyleResolver {
 	 */
 	function applyTransitions(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
+		var fn = StyleTransition.applier;
+		return fn == null ? null : fn(this, result, target, theme, application);
+	}
+
+	@:allow(haxeon.ui.style.StyleTransition)
+	function applyTransitionsImpl(result:StyleBuilder, target:StyleTarget,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
 		if (scheduler == null) return null;
 		if ((theme == null || theme.transitions.length == 0)
 			&& (application == null || application.transitions.length == 0)) return null;
@@ -1050,6 +1057,11 @@ internal class StyleResolverCacheEntry {
 
 /** One property transition requested by a stylesheet. */
 class StyleTransition {
+	/** Lazy applier installed when any `StyleTransition` is created, so apps without transitions prune animation code. */
+	@:allow(haxeon.ui.style.StyleResolver)
+	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleResolverTransitions>>
+		= null;
+
 	/** The property animated. */
 	public final property:StylePropertyBase;
 	/** How long a change takes, in seconds. */
@@ -1067,6 +1079,9 @@ class StyleTransition {
 		this.property = property;
 		this.duration = duration;
 		this.easing = easing;
+		if (applier == null)
+			applier = (resolver, result, target, theme, application) -> resolver.applyTransitionsImpl(result, target,
+				theme, application);
 	}
 }
 

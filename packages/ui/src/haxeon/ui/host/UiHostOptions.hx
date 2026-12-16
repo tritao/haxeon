@@ -125,7 +125,7 @@ class HostDiagnostics {
 	public var recordPath:Null<String> = null;
 
 	/** What the trace's start line says about the run, such as its arguments. */
-	public var recordMetadata:JsonValue = JsonValue.Null;
+	public var recordMetadata:Null<JsonValue> = null;
 
 	/** A file of timed input to play into the window (`ScriptedInput`), or null. */
 	public var inputScriptPath:Null<String> = null;

@@ -31,13 +31,14 @@ internal class DesktopWindowSetup {
 	/** The bounds a maximized window restores to: the last ones read while it was not maximized. */
 	var restoredPlacement:Null<WindowPlacement> = null;
 
-	public function new(host:UiHostOptions) {options = host.window;
-	openWidth = host.width;
-	openHeight = host.height;
-	customChrome = options.customTitlebar
-		&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
-	// Windows creates the taskbar button when the window shows, so the icons are set before that.
-	deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
+	public function new(host:UiHostOptions) {
+		options = host.window;
+		openWidth = host.width;
+		openHeight = host.height;
+		customChrome = options.customTitlebar
+			&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
+		// Windows creates the taskbar button when the window shows, so the icons are set before that.
+		deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
 	}
 
 	/** The window's opening width: at least the minimum. */
@@ -218,7 +219,7 @@ internal class EventRecording {
 		switch Files.write(path, Bytes.ofString(Json.print(record("start", [
 			new JsonField("width", Integer(width)),
 			new JsonField("height", Integer(height)),
-			new JsonField("metadata", diagnostics.recordMetadata)
+			new JsonField("metadata", diagnostics.recordMetadata ?? JsonValue.Null)
 		])) + "\n")) {
 			case Ok(_):
 			case Err(error): throw 'Event recording failed: $error';
