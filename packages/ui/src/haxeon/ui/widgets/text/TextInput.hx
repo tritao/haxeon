@@ -16,15 +16,16 @@ import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.State;
-import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 
@@ -251,9 +252,10 @@ class TextInput implements View {
 
 			var focused = (context.interactionStates.read(id, StyleState.Focused).rawValue
 				& StyleState.Focused.rawValue) != 0;
-			var resolved = context.resolveTextRole(TextRole.Body, TextStyleOverride.fromTextStyle(textStyle));
-			var paragraph = resolved.paragraphStyle.withWrap(TextWrap.None);
-			var fgColor = textColor != null ? textColor : resolved.textColor;
+			var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
+			var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
+			var paragraph = inherited.paragraphStyle().withWrap(TextWrap.None);
+			var fgColor = textColor != null ? textColor : inherited.getColor(StyleProperty.TextColor);
 			var placeholderColor = context.theme.tokens.textSecondary;
 			var accent = context.theme.tokens.accent;
 			var selectionColor = Color.rgba(accent.red, accent.green, accent.blue, 0.25);
@@ -264,7 +266,7 @@ class TextInput implements View {
 
 			var fonts = context.fonts;
 			var textLayout:Null<TextLayout> = fonts != null
-				? state.ensureLayout(fonts, shownText, resolved.textStyle, paragraph, paintColor, showPlaceholder)
+				? state.ensureLayout(fonts, shownText, resolvedTextStyle, paragraph, paintColor, showPlaceholder)
 				: null;
 
 			var viewportStyle = new LayoutStyle();
@@ -277,7 +279,7 @@ class TextInput implements View {
 			viewportNode.hitTestSelf = false;
 
 			var metrics = textLayout != null ? textLayout.measure() : null;
-			var textHeight = metrics != null && metrics.height > 0.0 ? metrics.height : resolved.textStyle.fontSize;
+			var textHeight = metrics != null && metrics.height > 0.0 ? metrics.height : resolvedTextStyle.fontSize;
 			var textY = state.contentHeight > textHeight ? (state.contentHeight - textHeight) * 0.5 : 0.0;
 
 			var caretRect:Null<Rect> = null;
@@ -329,7 +331,7 @@ class TextInput implements View {
 				var textNode = context.createNode(context.rootId("text"), LayoutVisualKind.Text, textBoxStyle);
 				textNode.text = shownText;
 				textNode.textColor = paintColor;
-				textNode.textStyle = resolved.textStyle;
+				textNode.textStyle = resolvedTextStyle;
 				textNode.paragraphStyle = paragraph;
 				textNode.hitTestSelf = false;
 				viewportNode.add(textNode);

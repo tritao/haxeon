@@ -58,8 +58,8 @@ interface View {
 - **`@:effect` on a parameter of a pure function.** Writes through that parameter, and calls to its methods, are allowed.
   The parameter's own methods are checked in their own right; `@:effect` does not make them pure.
 - **`@:cache` on a field.** A pure function may write it. The field promises that its contents depend only on values the
-  function could read anyway, so caching cannot change a result. Lazily built caches such as `TextRoleStyle.cachedColor`,
-  measured text widths and the CNC panel's displayed status strings use it. Misuse is a contract violation the compiler
+  function could read anyway, so caching cannot change a result. Lazily built caches such as measured text widths and the
+  CNC panel's displayed status strings use it. Misuse is a contract violation the compiler
   cannot see; review and verify mode catch it.
 - **Externs and natives** are impure unless annotated `@:pure`. A short allowlist of harmless effects (logging, profiler
   spans and counters, allocation probes) counts as pure.

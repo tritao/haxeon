@@ -3,15 +3,13 @@ package haxeon.ui.core;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.TextStyle;
-import haxeon.ui.theme.TextRole;
-import haxeon.ui.theme.Theme;
 
 /**
- * Sparse typography changes applied to the current inherited text style.
+ * Sparse typography changes over the text style a widget inherits: a text's own (`Text.textStyle`), or a subtree's
+ * (`DefaultTextStyle`).
  *
- * Null means inherit. A line height of zero is an explicit request for the
- * paragraph engine's automatic line height; it is therefore distinct from a
- * null lineHeight.
+ * Null means inherit. A line height of zero is an explicit request for the paragraph engine's automatic line height;
+ * it is therefore distinct from a null lineHeight.
  */
 class TextStyleOverride {
 	/** The font family; null inherits it. */
@@ -113,62 +111,34 @@ class TextStyleOverride {
 			style.lineHeight == null ? 0.0 : style.lineHeight, style.direction, null, style.tabWidth);
 	}
 
+	/** `base` with the font, size and letter spacing this sets. */
+	public function applyText(base:TextStyle):TextStyle
+		return font == null && fontSize == null && letterSpacing == null ? base
+			: new TextStyle(fontSize == null ? base.fontSize : fontSize, font == null ? base.font : font,
+			letterSpacing == null ? base.letterSpacing : letterSpacing);
+
+	/** `base` with the wrapping, alignment, line height, direction and tab width this sets. */
+	public function applyParagraph(base:ParagraphStyle):ParagraphStyle
+		return wrap == null && alignment == null && lineHeight == null && direction == null && tabWidth == null ? base
+			: new ParagraphStyle(wrap == null ? base.wrap : wrap, alignment == null ? base.alignment : alignment,
+			lineHeight == null ? base.lineHeight : (lineHeight > 0.0 ? lineHeight : null),
+			direction == null ? base.direction : direction, tabWidth == null ? base.tabWidth : tabWidth);
+
+	/** The style declarations this sets, for a style that passes them on to what it contains. */
+	public function declarations():Array<haxeon.ui.style.StyleValue> {
+		var result:Array<haxeon.ui.style.StyleValue> = [];
+		if (font != null) result.push(haxeon.ui.style.StyleValue.font(font));
+		if (fontSize != null) result.push(haxeon.ui.style.StyleValue.fontSize(fontSize));
+		if (letterSpacing != null) result.push(haxeon.ui.style.StyleValue.letterSpacing(letterSpacing));
+		if (wrap != null) result.push(haxeon.ui.style.StyleValue.textWrap(wrap));
+		if (alignment != null) result.push(haxeon.ui.style.StyleValue.textAlignment(alignment));
+		if (lineHeight != null) result.push(haxeon.ui.style.StyleValue.lineHeight(lineHeight));
+		if (direction != null) result.push(haxeon.ui.style.StyleValue.textDirection(direction));
+		if (color != null) result.push(haxeon.ui.style.StyleValue.textColor(color));
+		if (tabWidth != null) result.push(haxeon.ui.style.StyleValue.tabWidth(tabWidth));
+		return result;
+	}
+
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;
-}
-
-/** Concrete typography snapshot emitted onto a text-capable render node. */
-class ResolvedTextStyle {
-	/** The font, size and spacing. */
-	public final textStyle:TextStyle;
-
-	/** Wrapping, alignment, line height, direction and tab width. */
-	public final paragraphStyle:ParagraphStyle;
-
-	/** The color text is drawn in. */
-	public final textColor:Color;
-
-	/** A complete text style. */
-	public function new(textStyle:TextStyle, paragraphStyle:ParagraphStyle, textColor:Color,
-			?override:TextStyleOverride) {
-		if (textStyle == null || paragraphStyle == null)
-			throw "Resolved text styles require complete values";
-		this.textStyle = new TextStyle(override == null
-			|| override.fontSize == null ? textStyle.fontSize : override.fontSize,
-			override == null || override.font == null ? textStyle.font : override.font,
-			override == null || override.letterSpacing == null ? textStyle.letterSpacing : override.letterSpacing);
-		this.paragraphStyle = new ParagraphStyle(override == null
-			|| override.wrap == null ? paragraphStyle.wrap : override.wrap,
-			override == null || override.alignment == null ? paragraphStyle.alignment : override.alignment,
-			override == null || override.lineHeight == null ? paragraphStyle.lineHeight : override.lineHeight,
-			override == null || override.direction == null ? paragraphStyle.direction : override.direction,
-			override == null || override.tabWidth == null ? paragraphStyle.tabWidth : override.tabWidth);
-		this.textColor = override == null || override.color == null ? textColor : override.color;
-	}
-
-	/** The theme's body text style. */
-	public static function fromTheme(theme:Theme):ResolvedTextStyle {
-		if (theme == null)
-			throw "Resolved text styles require a theme";
-		return fromRoleStyle(theme.body);
-	}
-
-	/** The style of a theme text role, such as a heading or a caption. */
-	public static function fromRoleStyle(role:TextRoleStyle):ResolvedTextStyle {
-		if (role == null)
-			throw "Resolved text styles require a role";
-		return new ResolvedTextStyle(role.textStyle, role.paragraphStyle, role.color);
-	}
-
-	/** Applies sparse local changes without mutating either input style. */
-	public function merge(override:Null<TextStyleOverride>):ResolvedTextStyle {
-		if (override == null) return this;
-		return new ResolvedTextStyle(textStyle, paragraphStyle, textColor, override);
-	}
-
-	/** Returns this snapshot with a state-dependent foreground color. */
-	public function withTextColor(color:Color):ResolvedTextStyle {
-		return new ResolvedTextStyle(textStyle, paragraphStyle, color);
-	}
-
 }

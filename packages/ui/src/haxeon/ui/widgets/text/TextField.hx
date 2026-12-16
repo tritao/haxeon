@@ -3,6 +3,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.Text;
 
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
@@ -371,13 +372,14 @@ class TextField implements View {
 
 	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var latest = context.latestOf(this);
-		var resolved = context.resolveTextRole(TextRole.Body, TextStyleOverride.fromTextStyle(textStyle));
-		var resolvedTextColor = textColor == null ? resolved.textColor : textColor;
+		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
+		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
+		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
 		// Typography is immutable; replace the complete paragraph value for this field.
-		var paragraph = resolved.paragraphStyle;
+		var paragraph = inherited.paragraphStyle();
 		if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
 		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
-		var stored:State<TextEditorState> = acquireState(context, id, value, resolved.textStyle, paragraph, document);
+		var stored:State<TextEditorState> = acquireState(context, id, value, resolvedTextStyle, paragraph, document);
 		var editor:TextEditorState = stored.value;
 		// The editor is a mutable resource: the body depends on its version, which every change below bumps.
 		editor.version.value;
@@ -406,7 +408,7 @@ class TextField implements View {
 			if (selection.anchor > editor.documentLength()
 				|| selection.focus > editor.documentLength()) throw "Additional selection is outside the document";
 		}
-		editor.updateStyle(resolved.textStyle, paragraph);
+		editor.updateStyle(resolvedTextStyle, paragraph);
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;

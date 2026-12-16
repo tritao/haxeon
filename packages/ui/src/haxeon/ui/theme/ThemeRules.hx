@@ -20,6 +20,20 @@ class ThemeRules {
 	/** The sheet every theme layers under the application's rules. */
 	public static final sheet:StyleSheet = new StyleSheet("Theme");
 
+	/**
+	 * The style type of the root every widget inherits from when no container passes it a style: what running text
+	 * looks like before any role or rule changes it.
+	 */
+	public static final RootType = new StyleType("root");
+
+	/** The theme's rules for the root, over its tokens. */
+	public static final RootRules:Array<StyleRule> = [
+		sheet.rule(StyleSelector.widget(RootType), [
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.bodyFontSize)
+		])
+	];
+
 	/** Adds a rule setting `declarations` on the boxes `selector` matches. */
 	public static function rule(selector:StyleSelector, declarations:Array<StyleValue>):StyleRule
 		return sheet.rule(selector, declarations);
@@ -53,6 +67,18 @@ class ThemeRules {
 			StyleValue.colorToken(StyleProperty.BorderColor, color),
 			StyleValue.borderWidth(width)
 		]);
+
+	/**
+	 * The text style of a control whose label sits beside it, as a check box's does: the label inherits it, so a rule
+	 * on the control restyles its label.
+	 */
+	public static function labelText():Array<StyleValue>
+		return [
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
+			StyleValue.textWrap(haxeon.ui.TextStyle.TextWrap.None),
+			StyleValue.lineHeight(0.0)
+		];
 
 	/** No color: a background that shows what is behind. */
 	public static final Clear:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);

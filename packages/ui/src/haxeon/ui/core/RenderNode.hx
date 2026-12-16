@@ -27,7 +27,6 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.semantics.Semantics;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.UiEvent;
 
@@ -944,13 +943,7 @@ class RenderNode {
 		return requireResolved().hitTest(point.x, point.y);
 	}
 
-	/** Copies resolved typography onto this node's concrete layout payload. */
-	public function applyTextStyle(style:ResolvedTextStyle):RenderNode {
-		if (style == null) throw "Render text styles cannot be null";
-		return applyTextComponents(style.textStyle, style.paragraphStyle, style.textColor);
-	}
-
-	/** Copy complete typography without constructing a temporary ResolvedTextStyle. */
+	/** Sets the typography and color the node's text is laid out and drawn with. */
 	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets.text
 		.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,

@@ -282,16 +282,16 @@ class WindowChromeDemo implements Disposable {
 		};
 		var body = new Column("demo-body",
 			[
-				new KeyedView("heading", new Text("Haxe owns the window frame", null, theme.heading.color)),
+				new KeyedView("heading", new Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
 				new KeyedView("description",
 					new Text("Drag the blue header, click the client button, and resize from any edge or corner.",
 					null,
-					theme.caption.color)),
+					theme.tokens.textSecondary)),
 				new KeyedView("size", new Text('Client size: ${width} × ${height}', null, theme.tokens.accent)),
 				new KeyedView("regions",
 					new Text("Drag · Client · ResizeNorth · ResizeSouth · ResizeEast · ResizeWest · corners",
 					null,
-					theme.caption.color))
+					theme.tokens.textSecondary))
 			],
 			bodyStyle);
 		var base = new Column("demo-content",

@@ -23,6 +23,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
+import haxeon.ui.widgets.text.Text;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
@@ -267,41 +268,17 @@ class Button implements View {
 		return node;
 	}
 
+	// The label inherits the button's text style, size and spacing from its rules included, in the state's color.
 	function buildLabel(context:BuildContext, computed:ComputedStyle, foreground:Color):ViewRoot {
 		var previousScope = context.scope;
 		context.scope = previousScope.child(LabelKey);
 		defer context.scope = previousScope;
-		var fontSource = computed.source(StyleProperty.FontSize);
-		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		var labelStyle = context.resolveTextRole(TextRole.Button,
-			new TextStyleOverride(null,
-			fontSource != null
-			&& fontSource.layer != "framework" ? computed.getNumber(StyleProperty.FontSize) : null,
-			letterSource != null
-			&& letterSource.layer != "framework" ? computed.getNumber(StyleProperty.LetterSpacing) : null,
-			TextWrap.None,
-			null,
-			null,
-			null,
-			foreground));
-		if (ellipsizeLabel) {
-			var typography = labelStyle.textStyle, paragraph = labelStyle.paragraphStyle;
-			return new MiddleEllipsisText("fitted-label",
-				label,
-				false,
-				new TextStyleOverride(typography.font,
-				typography.fontSize,
-				typography.letterSpacing,
-				paragraph.wrap,
-				paragraph.alignment,
-				paragraph.lineHeight,
-				paragraph.direction,
-				foreground,
-				paragraph.tabWidth)).build(context);
-		}
+		if (ellipsizeLabel)
+			return context.withStyleParent(computed, () -> new MiddleEllipsisText("fitted-label", label, false,
+				TextStyleOverride.foreground(foreground)).build(context));
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
-		text.applyTextStyle(labelStyle);
+		Text.styleText(context, text, TextRole.Button, null, foreground, computed);
 		return text;
 	}
 

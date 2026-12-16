@@ -15,14 +15,113 @@ import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.StyleSheet.StyleRule;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
 class Text implements View {
 	/** The style type of Text's nodes, "text". */
 	public static final WidgetType = new StyleType("text");
 
-	static final identity = new StyleIdentity(WidgetType);
+	/** The class of text in `TextRole.Heading`. */
+	public static final HeadingClass = new StyleClass("heading");
+
+	/** The class of text in `TextRole.Label`. */
+	public static final LabelClass = new StyleClass("label");
+
+	/** The class of text in `TextRole.Caption`. */
+	public static final CaptionClass = new StyleClass("caption");
+
+	/** The class of text in `TextRole.Button`. */
+	public static final ButtonLabelClass = new StyleClass("button-label");
+
+	/**
+	 * The theme's rules for the text roles, over its tokens. A role sets only what makes it the role; the rest, the
+	 * color of headings and labels included, is inherited.
+	 */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(WidgetType, HeadingClass), [
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
+			StyleValue.lineHeight(0.0)
+		]),
+		ThemeRules.rule(ThemeRules.select(WidgetType, LabelClass), [
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
+			StyleValue.textWrap(TextWrap.None),
+			StyleValue.lineHeight(0.0)
+		]),
+		ThemeRules.rule(ThemeRules.select(WidgetType, CaptionClass), [
+			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.captionFontSize),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
+			StyleValue.lineHeight(0.0)
+		]),
+		ThemeRules.rule(ThemeRules.select(WidgetType, ButtonLabelClass), [
+			StyleValue.textWrap(TextWrap.None),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textOnAccent),
+			StyleValue.lineHeight(0.0)
+		])
+	];
+
+	static final BodyIdentity = new StyleIdentity(WidgetType);
+	static final HeadingIdentity = new StyleIdentity(WidgetType, null, null, [HeadingClass]);
+	static final LabelIdentity = new StyleIdentity(WidgetType, null, null, [LabelClass]);
+	static final CaptionIdentity = new StyleIdentity(WidgetType, null, null, [CaptionClass]);
+	static final ButtonLabelIdentity = new StyleIdentity(WidgetType, null, null, [ButtonLabelClass]);
+
+	static final RoleTargets:Array<StyleTarget> = [
+		new StyleTarget(WidgetType),
+		new StyleTarget(WidgetType, null, null, [HeadingClass]),
+		new StyleTarget(WidgetType, null, null, [LabelClass]),
+		new StyleTarget(WidgetType, null, null, [CaptionClass]),
+		new StyleTarget(WidgetType, null, null, [ButtonLabelClass])
+	];
+
+	/** The style target of text in `role`, for a widget that measures text before it builds it. */
+	public static function roleTarget(role:TextRole):StyleTarget
+		return RoleTargets[switch role {
+			case TextRole.Body: 0;
+			case TextRole.Heading: 1;
+			case TextRole.Label: 2;
+			case TextRole.Caption: 3;
+			case TextRole.Button: 4;
+		}];
+
+	/** The style identity of text in `role`, for a widget that makes a text node of its own. */
+	public static function roleIdentity(role:TextRole):StyleIdentity
+		return switch role {
+			case TextRole.Body: BodyIdentity;
+			case TextRole.Heading: HeadingIdentity;
+			case TextRole.Label: LabelIdentity;
+			case TextRole.Caption: CaptionIdentity;
+			case TextRole.Button: ButtonLabelIdentity;
+		};
+
+	/**
+	 * Gives `node`, made by `context` as text in `role`, the text style it inherits, from `parent` when given, with
+	 * `textStyle` over it, and its color: `color`, `textStyle`'s, or the cascade's, in that order.
+	 */
+	public static function styleText(context:BuildContext, node:RenderNode, role:TextRole,
+			?textStyle:TextStyleOverride, ?color:Color, ?parent:ComputedStyle):RenderNode {
+		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
+		var identity = roleIdentity(role);
+		var computed = parent != null ? context.resolveStyledUnder(parent, node.id, identity, null, null, local)
+			: context.resolveStyled(node.id, identity, null, null, local);
+		return applyText(node, computed, textStyle);
+	}
+
+	static function applyText(node:RenderNode, computed:ComputedStyle, textStyle:Null<TextStyleOverride>):RenderNode {
+		var text = computed.textStyle(), paragraph = computed.paragraphStyle();
+		if (textStyle != null) {
+			text = textStyle.applyText(text);
+			paragraph = textStyle.applyParagraph(paragraph);
+		}
+		return node.applyTextComponents(text, paragraph, computed.getColor(StyleProperty.TextColor));
+	}
 
 	/** The text shown. */
 	public final value:String;
@@ -30,7 +129,7 @@ class Text implements View {
 	/** The text's box. */
 	public final style:LayoutStyle;
 
-	/** The text color; the role's when null. */
+	/** The text color; the inherited or the role's when null. */
 	public final color:Null<Color>;
 
 	/** Changes to the inherited text style. */
@@ -53,69 +152,13 @@ class Text implements View {
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
 	public function makeNode(context:BuildContext):RenderNode {
 		var id = context.rootId("text");
-		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), color);
+		var identity = roleIdentity(role);
+		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
+		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
 		var node = createNode(context, id, computed.toNodeStyle());
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value;
-		var baseText:TextStyle;
-		var baseParagraph:ParagraphStyle;
-		var baseColor:Color;
-		var isRoleOverride = role != null && role != TextRole.Body;
-		if (isRoleOverride) {
-			var roleStyle = context.theme.textRole(role);
-			baseText = roleStyle.textStyle;
-			baseParagraph = roleStyle.paragraphStyle;
-			baseColor = roleStyle.color;
-		} else {
-			var inherited = context.currentTextStyle();
-			baseText = inherited.textStyle;
-			baseParagraph = inherited.paragraphStyle;
-			baseColor = inherited.textColor;
-		}
-		var styleOverride = textStyle;
-		var fontSource = styleOverride == null
-			|| styleOverride.fontSize == null ? computed.source(StyleProperty.FontSize) : null;
-		var letterSource = styleOverride == null
-			|| styleOverride.letterSpacing == null ? computed.source(StyleProperty.LetterSpacing) : null;
-		var colorSource = color == null ? computed.source(StyleProperty.TextColor) : null;
-		var computedFontSize:Null<Float> = fontSource != null
-			&& fontSource.layer != "framework" ? computed.getNumber(StyleProperty.FontSize) : null;
-		var computedLetterSpacing:Null<Float> = letterSource != null
-			&& letterSource.layer != "framework" ? computed.getNumber(StyleProperty.LetterSpacing) : null;
-		var computedColor:Null<Color> = colorSource != null
-			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : null;
-
-		var overrideFont = styleOverride != null ? styleOverride.font : null;
-		var overrideFontSize:Null<Float> = styleOverride != null
-			&& styleOverride.fontSize != null ? styleOverride.fontSize : computedFontSize;
-		var overrideLetterSpacing:Null<Float> = styleOverride != null
-			&& styleOverride.letterSpacing != null ? styleOverride.letterSpacing : computedLetterSpacing;
-		var finalText = overrideFont == null && overrideFontSize == null && overrideLetterSpacing == null ? baseText
-			: new TextStyle(overrideFontSize == null ? baseText.fontSize : overrideFontSize,
-			overrideFont == null ? baseText.font : overrideFont,
-			overrideLetterSpacing == null ? baseText.letterSpacing : overrideLetterSpacing);
-
-		var needsRoleLineHeight = isRoleOverride && baseParagraph.lineHeight == null;
-		var hasParagraphOverride = needsRoleLineHeight
-			|| (styleOverride != null && (styleOverride.wrap != null || styleOverride.alignment != null
-			|| styleOverride.lineHeight != null || styleOverride.direction != null || styleOverride.tabWidth != null));
-		var finalParagraph = !hasParagraphOverride ? baseParagraph
-			: new ParagraphStyle(styleOverride == null
-			|| styleOverride.wrap == null ? baseParagraph.wrap : styleOverride.wrap,
-			styleOverride == null
-			|| styleOverride.alignment == null ? baseParagraph.alignment : styleOverride.alignment,
-			styleOverride != null && styleOverride.lineHeight != null ? styleOverride.lineHeight
-			: (needsRoleLineHeight ? 0.0 : baseParagraph.lineHeight),
-			styleOverride == null
-			|| styleOverride.direction == null ? baseParagraph.direction : styleOverride.direction,
-			styleOverride == null || styleOverride.tabWidth == null ? baseParagraph.tabWidth : styleOverride.tabWidth);
-
-		var finalColor:Color = if (color != null) color
-			else if (computedColor != null) computedColor
-			else if (styleOverride != null && styleOverride.color != null) styleOverride.color
-			else baseColor;
-
-		node.applyTextComponents(finalText, finalParagraph, finalColor);
+		applyText(node, computed, textStyle);
 		node.semantics = new Semantics(AccessibilityRole.Text, value);
 		return node;
 	}

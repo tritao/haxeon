@@ -146,6 +146,7 @@ import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleBuilder;
@@ -769,26 +770,20 @@ class FrameworkSmoke {
 	}
 
 	public static function checkTextAndGeometry():Int {
-		var originalTypography = new haxeon.ui.core.TextStyleOverride.ResolvedTextStyle(new TextStyle(16.0),
-			new ParagraphStyle(TextWrap.WordCharacter),
-			Color.fromBytes(0, 0, 0));
-		var mergedTypography = originalTypography.merge(new TextStyleOverride(null, 20.0, null, TextWrap.None, null,
-			0.0));
-		var replacementText = originalTypography.textStyle.withFontSize(30.0);
-		var replacementParagraph = originalTypography.paragraphStyle.withWrap(TextWrap.Word);
+		var originalText = new TextStyle(16.0), originalParagraph = new ParagraphStyle(TextWrap.WordCharacter);
+		var typographyOverride = new TextStyleOverride(null, 20.0, null, TextWrap.None, null, 0.0);
+		var mergedText = typographyOverride.applyText(originalText);
+		var mergedParagraph = typographyOverride.applyParagraph(originalParagraph);
+		var replacementText = originalText.withFontSize(30.0);
+		var replacementParagraph = originalParagraph.withWrap(TextWrap.Word);
 		if (replacementText.fontSize != 30.0
 			|| replacementParagraph.wrap != TextWrap.Word)
 			throw "Immutable typography replacements were not constructed";
-		if (mergedTypography.textStyle.fontSize != 20.0
-			|| mergedTypography.paragraphStyle.wrap != TextWrap.None || mergedTypography.paragraphStyle.lineHeight
-			!= 0.0) throw "Merged typography must preserve overrides and own its style values";
-		var copiedTypography = mergedTypography.merge(null);
-		var copiedText = copiedTypography.textStyle.withFontSize(24.0);
-		var copiedParagraph = copiedTypography.paragraphStyle.withWrap(TextWrap.Word);
-		if (copiedText.fontSize != 24.0
-			|| copiedParagraph.wrap != TextWrap.Word) throw "Typography replacements were not constructed";
-		if (mergedTypography.textStyle.fontSize != 20.0
-			|| mergedTypography.paragraphStyle.wrap != TextWrap.None) throw "Typography copies must remain independent";
+		// A line height of 0 asks for the font's own, which a paragraph style says with null.
+		if (mergedText.fontSize != 20.0 || mergedParagraph.wrap != TextWrap.None || mergedParagraph.lineHeight != null)
+			throw "Merged typography must preserve overrides and own its style values";
+		if (originalText.fontSize != 16.0 || originalParagraph.wrap != TextWrap.WordCharacter)
+			throw "Typography overrides must leave what they apply to as it was";
 		var clickSequence = new haxeon.ui.widgets.collections.TreeView.PointerClickSequence();
 		if (clickSequence.register("a",
 			clickEvent(1.0)) != 1 || clickSequence.register("a", clickEvent(1.1)) != 2 || clickSequence.register("a",
@@ -3124,8 +3119,8 @@ class FrameworkSmoke {
 		var revisionAfter = tokenContext.styleRevision;
 		theme.tokens.danger = Color.rgba(0.9, 0.1, 0.1, 1.0);
 		if (tokenContext.styleRevision != revisionAfter) return 225;
-		theme.body.color = Color.rgba(0.10, 0.14, 0.21, 1.0);
-		theme.button.color = Color.rgba(1.0, 1.0, 1.0, 1.0);
+		theme.tokens.textPrimary = Color.rgba(0.10, 0.14, 0.21, 1.0);
+		theme.tokens.textOnAccent = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		var styleTheme = new StyleSheet("StyleTheme");
 		styleTheme.rule(StyleSelector.widget(Button.WidgetType),
 			[StyleValue.background(Color.rgba(0.1, 0.1, 0.1, 1.0))]);
@@ -3611,21 +3606,27 @@ class FrameworkSmoke {
 		if (Theme.contrastRatio(theme.buttonLabelColor(true, lightNeutral), lightNeutral) < 4.5
 			|| theme.buttonLabelColor(true,
 			lightNeutral,
-			theme.body.color) != theme.body.color || theme.buttonLabelColor(true,
-			accentButton) != theme.button.color || theme.buttonLabelColor(false,
+			theme.tokens.textPrimary) != theme.tokens.textPrimary || theme.buttonLabelColor(true,
+			accentButton) != theme.tokens.textOnAccent || theme.buttonLabelColor(false,
 			accentButton) != theme.tokens.textDisabled)
 			throw "Button labels must retain readable preferences, choose contrasting defaults and honor disabled colors";
 		theme.tokens.accentHover = Color.rgba(0.8, 0.1, 0.1, 1.0);
 		theme.tokens.accentPressed = Color.rgba(0.7, 0.05, 0.05, 1.0);
 		theme.tokens.focusRing = Color.rgba(0.4, 0.2, 0.8, 1.0);
 		theme.tokens.surfaceSunken = Color.rgba(0.2, 0.2, 0.2, 1.0);
-		theme.body.textStyle = new TextStyle(17.0, FontFamily.Default, -0.25);
-		theme.body.paragraphStyle = new ParagraphStyle(TextWrap.Word, TextAlignment.Start, 21.0, TextDirection.Ltr);
-		theme.heading.textStyle = new TextStyle(26.0);
-		theme.label.textStyle = new TextStyle(13.0);
-		theme.label.color = Color.rgba(0.32, 0.58, 0.76, 1.0);
-		theme.caption.textStyle = new TextStyle(11.0);
-		theme.button.textStyle = new TextStyle(15.0);
+		// Role sizes are tokens; the rest of running text's look is a rule on the root, which everything inherits.
+		theme.tokens.bodyFontSize = 17.0;
+		theme.tokens.headingFontSize = 26.0;
+		theme.tokens.labelFontSize = 13.0;
+		theme.tokens.captionFontSize = 11.0;
+		var rootText = new StyleSheet("RootText");
+		rootText.rule(StyleSelector.widget(ThemeRules.RootType), [
+			StyleValue.letterSpacing(-0.25),
+			StyleValue.textWrap(TextWrap.Word),
+			StyleValue.lineHeight(21.0),
+			StyleValue.textDirection(TextDirection.Ltr)
+		]);
+		context.setStyleSheet(rootText);
 		context.setTheme(theme);
 		if (!(context.dirtyFlags).contains(UiDirtyFlag.NeedsStyle)
 			|| !(context.dirtyFlags).contains(UiDirtyFlag.NeedsPaint)) return 222;
@@ -3633,7 +3634,7 @@ class FrameworkSmoke {
 		if (themedTextRoot.layout.textStyle.fontSize != 17.0 || themedTextRoot.layout.textStyle.letterSpacing != -0.25
 			|| themedTextRoot.layout.paragraphStyle.wrap != TextWrap.Word
 			|| themedTextRoot.layout.paragraphStyle.lineHeight != 21.0 || themedTextRoot.layout.paragraphStyle.direction
-			!= TextDirection.Ltr || themedTextRoot.layout.textColor != theme.body.color) return 214;
+			!= TextDirection.Ltr || themedTextRoot.layout.textColor != theme.tokens.textPrimary) return 214;
 		var roleRoot = context.submit(new Column("text-roles",
 			[
 				new KeyedView("body", new Text("Body")),
@@ -3645,12 +3646,14 @@ class FrameworkSmoke {
 			new LayoutFrame(320.0, 320.0));
 		if (roleRoot.children[0].layout.textStyle.fontSize != 17.0) return 218;
 		if (roleRoot.children[1].layout.textStyle.fontSize != 26.0) return 219;
+		// A label takes its size from its role and inherits its color.
 		if (roleRoot.children[2].layout.textStyle.fontSize != 13.0
-			|| roleRoot.children[2].layout.textColor != theme.label.color) return 220;
+			|| roleRoot.children[2].layout.textColor != theme.tokens.textPrimary) return 220;
 		if (roleRoot.children[2].layout.paragraphStyle.wrap != TextWrap.None) return 223;
 		if (roleRoot.children[3].layout.textStyle.fontSize != 11.0
-			|| roleRoot.children[3].layout.textColor != theme.caption.color) return 221;
-		if (roleRoot.children[4].layout.textStyle.fontSize != 15.0
+			|| roleRoot.children[3].layout.textColor != theme.tokens.textSecondary) return 221;
+		// A button label inherits the size of what it is in.
+		if (roleRoot.children[4].layout.textStyle.fontSize != 17.0
 			|| roleRoot.children[4].layout.paragraphStyle.wrap != TextWrap.None) return 222;
 		var appShell = new AppShell("app-shell-smoke",
 			new Text("Content"),

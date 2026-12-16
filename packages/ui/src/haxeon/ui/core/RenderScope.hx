@@ -11,7 +11,6 @@ import std.reactive.ReactiveDependencySet;
 
 import haxeon.ui.core.Key;
 import haxeon.ui.core.LiveTextBinding.LiveTextNode;
-import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
 /** A structural computation whose identity is its actual body root. */
 internal class RenderScope extends ReactiveDependencySet implements Disposable {
@@ -30,7 +29,6 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	public var capturedScope(default, null):KeyScope;
 	public var capturedParent(default, null):Null<ComputedStyle>;
-	public var capturedText(default, null):Array<ResolvedTextStyle>;
 
 	/** The style revision and viewport the body last ran with: a parent's equal description reuses it only under these. */
 	@:allow(haxeon.ui.core.BuildContext) var builtStyleRevision:Int = 0;
@@ -63,8 +61,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			context:BuildContext,
 			component:View,
 			scope:KeyScope,
-			parent:Null<ComputedStyle>,
-			text:Array<ResolvedTextStyle>) {
+			parent:Null<ComputedStyle>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
 			|| component == null) throw "A render scope requires an identity, lifetime, context and component";
@@ -75,7 +72,6 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		latest = component;
 		capturedScope = scope;
 		capturedParent = parent;
-		capturedText = text;
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
@@ -274,11 +270,10 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
 	@:allow(haxeon.ui.core.BuildContext) function keep(description:View, scope:KeyScope,
-			parent:Null<ComputedStyle>, text:Array<ResolvedTextStyle>):Void {
+			parent:Null<ComputedStyle>):Void {
 		latest = description;
 		capturedScope = scope;
 		capturedParent = parent;
-		capturedText = text;
 	}
 
 	public function dispose():Void {

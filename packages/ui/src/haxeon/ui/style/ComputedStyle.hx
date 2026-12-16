@@ -180,6 +180,19 @@ class ComputedStyle {
 		return result;
 	}
 
+	/** The font, size and letter spacing it gives text. */
+	public function textStyle():haxeon.ui.TextStyle
+		return new haxeon.ui.TextStyle(values.paint.fontSize, TextCodes.fontOf(values.paint.font),
+			values.paint.letterSpacing);
+
+	/** The wrapping, alignment, line height, direction and tab width it gives paragraphs. */
+	public function paragraphStyle():haxeon.ui.TextStyle.ParagraphStyle {
+		var lineHeight = values.paint.lineHeight;
+		return new haxeon.ui.TextStyle.ParagraphStyle(TextCodes.wrapOf(values.paint.textWrap),
+			TextCodes.alignmentOf(values.paint.textAlignment), lineHeight > 0.0 ? lineHeight : null,
+			TextCodes.directionOf(values.paint.textDirection), values.paint.tabWidth);
+	}
+
 	/** A hash of the inherited properties' values and sources: equal for styles whose children inherit alike. */
 	internal inline function inheritedHash():Int
 		return inheritedHashValue != 0 ? inheritedHashValue : computeInheritedHash();
@@ -191,7 +204,8 @@ class ComputedStyle {
 			result = Hashing.mix(result, switch property.kind {
 				case NumberValue: Hashing.hash((cast property:StyleNumberProperty).readPath.get(this));
 				case ColorValue: Hashing.hash((cast property:StyleColorProperty).readPath.get(this));
-				case _: throw 'Inherited property ${property.name} is not a number or a color';
+				case IntegerValue: (cast property:StyleIntegerProperty).readPath.get(this);
+				case _: throw 'Inherited property ${property.name} is not a number, a color or an integer';
 			});
 		}
 		// 0 marks the hash as not made yet.
@@ -213,7 +227,10 @@ class ComputedStyle {
 				var path = (cast property:StyleColorProperty).readPath, left = path.get(this), right = path.get(other);
 				sameExactly(left.red, right.red) && sameExactly(left.green, right.green)
 					&& sameExactly(left.blue, right.blue) && sameExactly(left.alpha, right.alpha);
-			case _: throw 'Inherited property ${property.name} is not a number or a color';
+			case IntegerValue:
+				var path = (cast property:StyleIntegerProperty).readPath;
+				path.get(this) == path.get(other);
+			case _: throw 'Inherited property ${property.name} is not a number, a color or an integer';
 		};
 	}
 

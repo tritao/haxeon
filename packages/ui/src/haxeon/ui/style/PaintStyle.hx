@@ -23,6 +23,12 @@ internal struct PaintStyle implements Diffable implements Equatable {
 	public var textColor:Color;
 	public var fontSize:Float;
 	public var letterSpacing:Float;
+	public var font:Int;
+	public var textWrap:Int;
+	public var textAlignment:Int;
+	public var lineHeight:Float;
+	public var textDirection:Int;
+	public var tabWidth:Int;
 
 	public function new() {
 		borderColor = StyleProperty.BorderColor.defaultValue;
@@ -41,5 +47,11 @@ internal struct PaintStyle implements Diffable implements Equatable {
 		textColor = StyleProperty.TextColor.defaultValue;
 		fontSize = StyleProperty.FontSize.defaultValue;
 		letterSpacing = StyleProperty.LetterSpacing.defaultValue;
+		font = StyleProperty.Font.defaultValue;
+		textWrap = StyleProperty.TextWrap.defaultValue;
+		textAlignment = StyleProperty.TextAlignment.defaultValue;
+		lineHeight = StyleProperty.LineHeight.defaultValue;
+		textDirection = StyleProperty.TextDirection.defaultValue;
+		tabWidth = StyleProperty.TabWidth.defaultValue;
 	}
 }

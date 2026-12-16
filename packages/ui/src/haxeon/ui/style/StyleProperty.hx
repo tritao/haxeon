@@ -50,7 +50,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 50;
+	static inline var Count:Int = 56;
 
 	static var nextSlot:Int = 0;
 
@@ -451,6 +451,40 @@ class StyleProperty {
 		\StyleBuilder.values.paint.letterSpacing, \ComputedStyle.values.paint.letterSpacing, StyleRecord.Paint,
 		haxeon.Diff.bit(\PaintStyle.letterSpacing), 0.0, true, StyleImpact.TextLayout | StyleImpact.Paint);
 
+	/** The font family, as `TextCodes.font` numbers it; inherited. `FontFamily.Default` by default. */
+	public static final Font:StyleIntegerProperty = new StyleIntegerProperty("font",
+		\StyleBuilder.values.paint.font, \ComputedStyle.values.paint.font, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.font), 0, true, StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** How lines break, as `TextCodes.wrap` numbers it; inherited. Wrapping at words, then characters, by default. */
+	public static final TextWrap:StyleIntegerProperty = new StyleIntegerProperty("textWrap",
+		\StyleBuilder.values.paint.textWrap, \ComputedStyle.values.paint.textWrap, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.textWrap), 2, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** How lines align, as `TextCodes.alignment` numbers it; inherited. Start by default. */
+	public static final TextAlignment:StyleIntegerProperty = new StyleIntegerProperty("textAlignment",
+		\StyleBuilder.values.paint.textAlignment, \ComputedStyle.values.paint.textAlignment, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.textAlignment), 0, true, StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** The distance between baselines, in logical pixels, or 0 for the font's own; inherited. 0 by default. */
+	public static final LineHeight:StyleNumberProperty = new StyleNumberProperty("lineHeight",
+		\StyleBuilder.values.paint.lineHeight, \ComputedStyle.values.paint.lineHeight, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.lineHeight), 0.0, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** The base direction of paragraphs, as `TextCodes.direction` numbers it; inherited. Auto by default. */
+	public static final TextDirection:StyleIntegerProperty = new StyleIntegerProperty("textDirection",
+		\StyleBuilder.values.paint.textDirection, \ComputedStyle.values.paint.textDirection, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.textDirection), 0, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** Tab stops, in space advances, or 0 for the shaper's; inherited. 0 by default. */
+	public static final TabWidth:StyleIntegerProperty = new StyleIntegerProperty("tabWidth",
+		\StyleBuilder.values.paint.tabWidth, \ComputedStyle.values.paint.tabWidth, StyleRecord.Paint,
+		haxeon.Diff.bit(\PaintStyle.tabWidth), 0, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
 	/** The border's color. */
 	public static final BorderColor:StyleColorProperty = new StyleColorProperty("borderColor",
 		\StyleBuilder.values.paint.borderColor, \ComputedStyle.values.paint.borderColor, StyleRecord.Paint,
@@ -561,7 +595,9 @@ class StyleProperty {
 			baseProperty(ClipHorizontal), baseProperty(ClipVertical), baseProperty(Visible),
 			baseProperty(Transform), baseProperty(TransformOriginX), baseProperty(TransformOriginY),
 			baseProperty(TextColor), baseProperty(FontSize),
-			baseProperty(LetterSpacing), baseProperty(BorderColor), baseProperty(BorderWidth),
+			baseProperty(LetterSpacing), baseProperty(Font), baseProperty(TextWrap), baseProperty(TextAlignment),
+			baseProperty(LineHeight), baseProperty(TextDirection), baseProperty(TabWidth), baseProperty(BorderColor),
+			baseProperty(BorderWidth),
 			baseProperty(ShadowColor),
 			baseProperty(ShadowOffsetX), baseProperty(ShadowOffsetY), baseProperty(ShadowBlur),
 			baseProperty(ShadowSpread),

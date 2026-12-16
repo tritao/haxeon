@@ -3,6 +3,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.Text;
 
 import haxeon.ui.LayoutNode;
 
@@ -47,9 +48,9 @@ class BinaryControl implements View implements Observable {
 
 	/** The theme's rules for check boxes and toggles, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.textColor(CheckboxType, \ThemeTokens.textPrimary),
+		ThemeRules.rule(ThemeRules.select(CheckboxType), ThemeRules.labelText()),
 		ThemeRules.textColor(CheckboxType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
-		ThemeRules.textColor(ToggleType, \ThemeTokens.textPrimary),
+		ThemeRules.rule(ThemeRules.select(ToggleType), ThemeRules.labelText()),
 		ThemeRules.textColor(ToggleType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
 		ThemeRules.background(CheckboxIndicatorType, \ThemeTokens.borderStrong),
 		ThemeRules.background(CheckboxIndicatorType, \ThemeTokens.accent, null, StyleState.Checked),
@@ -220,15 +221,8 @@ class BinaryControl implements View implements Observable {
 		node.add(indicator);
 		var labelNode = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		labelNode.text = label;
-		labelNode.applyTextStyle(context.resolveTextRole(TextRole.Label)
-			.withTextColor(context.theme.textRoleColor(TextRole.Label,
-			enabled)));
-		var fontSource = computed.source(StyleProperty.FontSize);
-		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		if (fontSource != null && fontSource.layer != "framework") labelNode.textStyle =
-			labelNode.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (letterSource != null && letterSource.layer != "framework") labelNode.textStyle =
-			labelNode.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		// The control's rules give its text style; the label inherits it, states and application rules included.
+		Text.styleText(context, labelNode, TextRole.Body, null, null, computed);
 		node.add(labelNode);
 
 		var latest = context.latestOf(this);

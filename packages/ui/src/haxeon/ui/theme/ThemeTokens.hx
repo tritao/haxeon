@@ -81,6 +81,18 @@ class ThemeTokens implements Observable {
 	/** The shadow under a select's popup. */
 	public var selectionPopupShadow:Color;
 
+	/** The size of running text, which everything inherits unless a role or a rule says otherwise. */
+	public var bodyFontSize:Float = 16.0;
+
+	/** The size of headings (`TextRole.Heading`). */
+	public var headingFontSize:Float = 24.0;
+
+	/** The size of control labels (`TextRole.Label`). */
+	public var labelFontSize:Float = 14.0;
+
+	/** The size of captions, hints and metadata (`TextRole.Caption`). */
+	public var captionFontSize:Float = 12.0;
+
 	/** Logical font size shared by ordinary tooltip content. */
 	public var tooltipFontSize:Float = 13.0;
 

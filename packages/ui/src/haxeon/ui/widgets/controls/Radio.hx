@@ -3,6 +3,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.Text;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -36,7 +37,7 @@ class Radio implements View {
 
 	/** The theme's rules for radio buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.textColor(WidgetType, \ThemeTokens.textPrimary),
+		ThemeRules.rule(ThemeRules.select(WidgetType), ThemeRules.labelText()),
 		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
 		ThemeRules.background(IndicatorType, \ThemeTokens.borderStrong),
 		ThemeRules.background(IndicatorType, \ThemeTokens.accent, null, StyleState.Selected),
@@ -156,15 +157,8 @@ class Radio implements View {
 
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
-		text.applyTextStyle(context.resolveTextRole(TextRole.Label)
-			.withTextColor(context.theme.textRoleColor(TextRole.Label,
-			enabled)));
-		var fontSource = computed.source(StyleProperty.FontSize);
-		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		if (fontSource != null && fontSource.layer != "framework") text.textStyle =
-			text.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (letterSource != null && letterSource.layer != "framework") text.textStyle =
-			text.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		// The control's rules give its text style; the label inherits it, states and application rules included.
+		Text.styleText(context, text, TextRole.Body, null, null, computed);
 		node.add(text);
 		if (enabled && hasSelectHandler) {
 			var latest = context.latestOf(this);

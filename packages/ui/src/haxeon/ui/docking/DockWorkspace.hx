@@ -23,7 +23,6 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.core.State;
-import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
@@ -329,9 +328,9 @@ class DockWorkspace implements View {
 	function tabLabelWidth(label:String, context:BuildContext, labelWidths:DockTextWidthCache):Float {
 		var fonts = context.fonts;
 		if (fonts == null) return label.codePointCount() * 8.0;
-		var style = context.resolveTextRole(TextRole.Button,
-			new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None));
-		return labelWidths.measure(fonts, label, style.textStyle, style.paragraphStyle);
+		var style = context.resolveStyle(Text.roleTarget(TextRole.Button), null);
+		return labelWidths.measure(fonts, label, style.textStyle().withFontSize(context.theme.tokens.tabHeaderFontSize),
+			style.paragraphStyle());
 	}
 
 	function hasPresentedPanel(node:DockNode):Bool {

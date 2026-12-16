@@ -96,6 +96,9 @@ class StyleBuilder {
 			case ColorValue:
 				var color:StyleColorProperty = cast property;
 				setColor(color, color.readPath.get(parent), null);
+			case IntegerValue:
+				var integer:StyleIntegerProperty = cast property;
+				setInteger(integer, integer.readPath.get(parent), null);
 			case _: setDeclaration(property.declarationIn(parent), null);
 		}
 		mark(property, ComputedStyle.codeAt(parent.codes, property));

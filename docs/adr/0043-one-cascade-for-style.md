@@ -62,9 +62,14 @@ properties. Five things in its shape cost more than they should.
    initialisers run in dependency order, so the rules of a class on `Button` follow `Button`'s own, as the cascade's
    ties need. A rule colour derived from another token is a token of its own (`separator`), set by the palette.
 3. **Text is part of the cascade.** The font, size, letter spacing, colour, wrapping, alignment, line height, direction
-   and tab width are inherited style properties. A text role is a typed style class the theme gives rules to;
-   `withTextStyle(override)` becomes a container whose local style sets inherited text properties, and the text style
-   stack and its per-scope capture go.
+   and tab width are inherited style properties. What text inherits at the top is the style of a root type
+   (`ThemeRules.RootType`), whose rules give the body colour and size from tokens. A text role is a style class of
+   `Text` (`Text.HeadingClass` and its kin) whose rules set only what makes the role, its size from a token, wrapping or
+   colour, and leave the rest inherited. `DefaultTextStyle` is a container that sets inherited text properties for its
+   subtree; the text style stack, its per-scope capture and the theme's per-role text styles go. A control's label
+   resolves under the control's own style (`BuildContext.resolveStyledUnder`), so a rule on the control, in any state,
+   restyles its label; the special case that let only non-framework font sizes reach a label goes with it. Colour
+   precedence is the text's own colour, then its override's, then the cascade's.
 4. **Style identities are declared values.** A widget type (`StyleType`) and a class (`StyleClass`) are declared once, as
    statics of the widget or component that gives them (`Button.WidgetType`, `Button.SecondaryClass`,
    `Dialog.BackdropType`), and selectors, targets and identities take only those values: there is no conversion from

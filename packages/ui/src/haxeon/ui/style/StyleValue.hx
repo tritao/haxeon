@@ -258,6 +258,30 @@ class StyleValue {
 	public static function letterSpacing(value:Float):StyleValue
 		return new StyleFloatValue(StyleProperty.LetterSpacing, value);
 
+	/** Sets `StyleProperty.Font`. */
+	public static function font(value:haxeon.ui.FontCollection.FontFamily):StyleValue
+		return new StyleScalarValue(StyleProperty.Font, TextCodes.font(value));
+
+	/** Sets `StyleProperty.TextWrap`. */
+	public static function textWrap(value:haxeon.ui.TextStyle.TextWrap):StyleValue
+		return new StyleScalarValue(StyleProperty.TextWrap, TextCodes.wrap(value));
+
+	/** Sets `StyleProperty.TextAlignment`. */
+	public static function textAlignment(value:haxeon.ui.TextStyle.TextAlignment):StyleValue
+		return new StyleScalarValue(StyleProperty.TextAlignment, TextCodes.alignment(value));
+
+	/** Sets `StyleProperty.LineHeight`: the distance between baselines, or 0 for the font's own. */
+	public static function lineHeight(value:Float):StyleValue
+		return new StyleFloatValue(StyleProperty.LineHeight, value);
+
+	/** Sets `StyleProperty.TextDirection`. */
+	public static function textDirection(value:haxeon.ui.TextStyle.TextDirection):StyleValue
+		return new StyleScalarValue(StyleProperty.TextDirection, TextCodes.direction(value));
+
+	/** Sets `StyleProperty.TabWidth`. */
+	public static function tabWidth(value:Int):StyleValue
+		return new StyleScalarValue(StyleProperty.TabWidth, value);
+
 	/** Sets `StyleProperty.BorderColor`. */
 	public static function borderColor(value:Color):StyleValue
 		return new StyleColorValue(StyleProperty.BorderColor, value);

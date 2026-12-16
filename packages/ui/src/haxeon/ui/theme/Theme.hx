@@ -3,9 +3,8 @@ package haxeon.ui.theme;
 import haxeon.ui.Color;
 import haxeon.ui.TextStyle;
 import haxeon.ui.style.StyleSheet;
-import haxeon.ui.theme.TextRole;
 
-/** The look of a UI: its tokens, text roles and the standard widgets' rules over the tokens. */
+/** The look of a UI: its tokens and the standard widgets' rules over them. */
 class Theme {
 	/** The colors and metrics the theme is built from. */
 	public final tokens:ThemeTokens;
@@ -25,21 +24,6 @@ class Theme {
 	/** The text caret's color. */
 	public var textCaret:Color;
 
-	/** The `Body` text role. */
-	public var body:TextRoleStyle;
-
-	/** The `Heading` text role. */
-	public var heading:TextRoleStyle;
-
-	/** The `Label` text role. */
-	public var label:TextRoleStyle;
-
-	/** The `Caption` text role. */
-	public var caption:TextRoleStyle;
-
-	/** The `Button` text role. */
-	public var button:TextRoleStyle;
-
 	/** A theme over `tokens`, or the default dark tokens when null. */
 	public function new(?tokens:ThemeTokens) {
 		this.tokens = tokens == null ? new ThemeTokens() : tokens;
@@ -47,13 +31,6 @@ class Theme {
 		textSelection = Color.rgba(0.2, 0.43, 0.82, 0.55);
 		textSelectionInactive = Color.rgba(0.2, 0.43, 0.82, 0.30);
 		textCaret = Color.rgba(0.96, 0.97, 0.99, 1.0);
-		body = new TextRoleStyle(new TextStyle(), new ParagraphStyle(), this.tokens.textPrimary);
-		heading = new TextRoleStyle(new TextStyle(24.0), new ParagraphStyle(), this.tokens.textPrimary);
-		label = new TextRoleStyle(new TextStyle(14.0),
-			new ParagraphStyle(TextWrap.None), this.tokens.textPrimary);
-		caption = new TextRoleStyle(new TextStyle(12.0), new ParagraphStyle(), this.tokens.textSecondary);
-		button = new TextRoleStyle(new TextStyle(),
-			new ParagraphStyle(TextWrap.None), this.tokens.textOnAccent);
 	}
 
 	/** The built-in light theme. */
@@ -98,11 +75,7 @@ class Theme {
 
 	/** The body text color, or the disabled one. */
 	public function textColor(enabled:Bool):Color
-		return textRoleColor(TextRole.Body, enabled);
-
-	/** Resolves a role's normal color while applying the shared disabled state. */
-	public function textRoleColor(role:TextRole, enabled:Bool):Color
-		return enabled ? textRole(role).color : tokens.textDisabled;
+		return enabled ? tokens.textPrimary : tokens.textDisabled;
 
 	static final White:Color = Color.rgba(1, 1, 1, 1);
 	static final Black:Color = Color.rgba(0, 0, 0, 1);
@@ -114,7 +87,7 @@ class Theme {
 			: Color.rgba(background.red * background.alpha + tokens.surface.red * (1 - background.alpha),
 			background.green * background.alpha + tokens.surface.green * (1 - background.alpha),
 			background.blue * background.alpha + tokens.surface.blue * (1 - background.alpha), 1);
-		var foreground = preferred == null ? button.color : preferred;
+		var foreground = preferred == null ? tokens.textOnAccent : preferred;
 		if (contrastRatio(foreground, fill) >= 4.5) return foreground;
 		return contrastRatio(White, fill) >= contrastRatio(Black, fill) ? White : Black;
 	}
@@ -153,17 +126,6 @@ class Theme {
 	static function luminance(color:Color):Float
 		return channelLuminance(color.red) * 0.2126 + channelLuminance(color.green) * 0.7152
 			+ channelLuminance(color.blue) * 0.0722;
-
-	/** Returns the complete concrete style associated with a semantic role. */
-	public function textRole(role:TextRole):TextRoleStyle {
-		return switch role {
-			case Body: body;
-			case Heading: heading;
-			case Label: label;
-			case Caption: caption;
-			case Button: button;
-		};
-	}
 
 	static inline function channelLuminance(channel:Float):Float
 		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055).pow(2.4);

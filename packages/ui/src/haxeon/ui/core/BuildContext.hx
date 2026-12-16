@@ -17,6 +17,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
+import haxeon.ui.theme.ThemeRules;
 import std.reactive.Derived;
 import std.reactive.ReactiveRuntime;
 import haxeon.ui.core.Command;
@@ -27,7 +28,6 @@ import haxeon.ui.core.NodeBinding.BoundStyle;
 import haxeon.ui.core.NodeBinding.SemanticsLabelBinding;
 import haxeon.ui.core.NodeBinding.StyleBinding;
 import haxeon.ui.core.RenderScope;
-import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.core.UiFrameMetrics.RenderCost;
 
@@ -152,8 +152,6 @@ class BuildContext implements Disposable {
 	var rootScope:KeyScope;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
 		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) var scope:KeyScope;
-	var textStyleStack:Array<ResolvedTextStyle>;
-	var baseTextStyleStack:Array<ResolvedTextStyle>;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -224,8 +222,6 @@ class BuildContext implements Disposable {
 		keyCachePrunes = 0;
 		rootScope = KeyScope.root();
 		scope = rootScope;
-		baseTextStyleStack = [ResolvedTextStyle.fromTheme(this.theme)];
-		textStyleStack = [baseTextStyleStack[0]];
 	}
 
 	/** Updates the context passed to command-bound widgets. */
@@ -264,9 +260,6 @@ class BuildContext implements Disposable {
 		if (theme == null) throw "Build context requires a theme";
 		this.theme = theme;
 		styleEpoch++;
-		baseTextStyleStack = [ResolvedTextStyle.fromTheme(theme)];
-		if (textStyleStack.length == 0) textStyleStack.push(baseTextStyleStack[0]);
-		else textStyleStack[0] = baseTextStyleStack[0];
 	}
 
 	/** Replaces the application stylesheet layered above the active theme. */
@@ -300,11 +293,12 @@ class BuildContext implements Disposable {
 		return build();
 	}
 
-	/** Resolves one node against the active inherited style and current layers. */
-	public function resolveStyle(target:StyleTarget, local:Null<LayoutStyle>,
-			?localTextColor:haxeon.ui.Color):ComputedStyle {
+	/** Resolves one node against the current layers, under `parent` or else the inherited style. */
+	public function resolveStyle(target:StyleTarget, local:Null<LayoutStyle>, ?localTextColor:haxeon.ui.Color,
+			?parent:ComputedStyle):ComputedStyle {
 		tokensRevision();
-		return styleResolver.resolve(target, styleParent, theme.styles, styleSheet, local, environment, localTextColor);
+		return styleResolver.resolve(target, parent != null ? parent : inheritedOrRoot(), theme.styles, styleSheet,
+			local, environment, localTextColor);
 	}
 
 	/*
@@ -348,9 +342,9 @@ class BuildContext implements Disposable {
 	internal function styledLocal(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
 			local:LayoutStyle, authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):RenderNode {
-		// A box no rule styles takes its parent's computed style as is; one with no parent's to take (the root, or not
-		// inheriting) is resolved, so its children still have a style parent.
-		var parent = inherit ? styleParent : null;
+		// A box no rule styles takes its parent's computed style as is, or the root's; one not inheriting is resolved, so
+		// its children still have a style parent.
+		var parent = inherit ? inheritedOrRoot() : null;
 		if (parent != null && kind == haxeon.ui.LayoutNode.LayoutVisualKind.Box && localTextColor == null
 			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)) {
 			var node = createResolvedNode(id, kind, haxeon.ui.NodeStyle.of(local));
@@ -374,7 +368,18 @@ class BuildContext implements Disposable {
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
-			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
+			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor);
+	}
+
+	/**
+	 * `resolveStyled` under `parent` in place of the inherited style: for a part a widget styles from its own box, as a
+	 * control's label inherits the control's text style.
+	 */
+	public function resolveStyledUnder(parent:ComputedStyle, id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle,
+			?authored:StyleState, ?localTextColor:haxeon.ui.Color):ComputedStyle {
+		tokensRevision();
+		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local), parent, theme.styles,
+			styleSheet, local, environment, localTextColor);
 	}
 
 	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
@@ -383,7 +388,7 @@ class BuildContext implements Disposable {
 			inherit:Bool = true):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentityLocal(identity, styleStatesLocal(id, identity, authored, local),
-			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
+			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor);
 	}
 
 	/**
@@ -507,9 +512,6 @@ class BuildContext implements Disposable {
 		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
 		scope = rootScope;
 		stateStore.beginFrame();
-		textStyleStack.truncate(1);
-		if (textStyleStack.length == 0) textStyleStack.push(baseTextStyleStack[0]);
-		else textStyleStack[0] = baseTextStyleStack[0];
 	}
 
 	var buildFeedbackRequested = false;
@@ -572,26 +574,28 @@ class BuildContext implements Disposable {
 		probe(name, preparationSeconds, buildSeconds, nodes);
 	}
 
-	/** Returns the concrete typography currently inherited by the build. */
-	public function currentTextStyle():ResolvedTextStyle return textStyleStack[textStyleStack.length - 1];
+	static final RootTarget = new StyleTarget(ThemeRules.RootType);
+	var rootStyleCache:Null<ComputedStyle> = null;
+	var rootStyleRevision:Int = 0;
 
-	/** Resolves a local sparse override against the current inherited style. */
-	public function resolveTextStyle(?override:TextStyleOverride):ResolvedTextStyle return currentTextStyle()
-		.merge(override);
-
-	/** Resolves a semantic theme role, then applies an optional local override. */
-	public function resolveTextRole(role:TextRole, ?override:TextStyleOverride):ResolvedTextStyle {
-		var resolved = role == null
-			|| role == TextRole.Body ? currentTextStyle() : currentTextStyle().merge(theme.textRole(role).toOverride());
-		return resolved.merge(override);
+	/**
+	 * The style widgets inherit from where no container passes them one: the theme's rules for the root, which give
+	 * running text its look.
+	 */
+	public function rootStyle():ComputedStyle {
+		var revision = styleRevision;
+		var cached = rootStyleCache;
+		if (cached != null && rootStyleRevision == revision) return cached;
+		var made = styleResolver.resolve(RootTarget, null, theme.styles, styleSheet, null, environment, null);
+		rootStyleCache = made;
+		rootStyleRevision = revision;
+		return made;
 	}
 
-	/** Builds a subtree under a nested typography scope and restores the parent scope. */
-	public function withTextStyle<T>(override:TextStyleOverride, build:Void->T):T {
-		if (override == null || build == null) throw "A text style scope requires a style and callback";
-		textStyleStack.push(resolveTextStyle(override));
-		defer textStyleStack.pop();
-		return build();
+	/** The style the widget being built inherits: its container's, or the root's. */
+	public function inheritedOrRoot():ComputedStyle {
+		var parent = styleParent;
+		return parent != null ? parent : rootStyle();
 	}
 
 	/** Reserve the body's identity before any child builds or interaction/style reads. */
@@ -1131,14 +1135,13 @@ class BuildContext implements Disposable {
 		var identity = resolveId("scope");
 		var rootId = pendingScopeRootId == null ? identity : pendingScopeRootId;
 		pendingScopeRootId = null;
-		var text = textStyleStack.length == 1 ? baseTextStyleStack : textStyleStack.copy();
 		var previous = mountedScopes.get(identity.value);
-		if (previous != null && canReuseScope(previous, component, rootId, text)) {
+		if (previous != null && canReuseScope(previous, component, rootId)) {
 			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
 			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
-			previous.keep(component, scope, styleParent, text);
+			previous.keep(component, scope, styleParent);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
 			if (root == null) throw "Reused render scope has no root";
@@ -1157,7 +1160,7 @@ class BuildContext implements Disposable {
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
 		}
 		var resourceId = stateStore.beginScope();
-		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, text);
+		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent);
 		owner.parentScope = activeRenderScope;
 		addRenderScope(owner);
 		try {
@@ -1212,8 +1215,7 @@ class BuildContext implements Disposable {
 	/** `nodesCreated` by the scope key of the component whose body built them, with the components it mounted. */
 	public final nodesByComponent:Map<String, Int> = [];
 
-	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId,
-			text:Array<ResolvedTextStyle>):Bool {
+	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId):Bool {
 		var root = previous.root;
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
 		return !bypassRetention && !previous.disposed && !previous.pending && root != null && root.id.equals(rootId)
@@ -1221,18 +1223,7 @@ class BuildContext implements Disposable {
 			&& previous.builtStyleRevision == styleRevision && previous.builtWidth == viewportWidth
 			&& previous.builtHeight == viewportHeight
 			&& !StyleDiff.compare(previous.capturedParent, styleParent).changed
-			&& sameTextStack(previous.capturedText, text) && component.inputsEqual(previous.latest);
-	}
-
-	static function sameTextStack(left:Array<ResolvedTextStyle>, right:Array<ResolvedTextStyle>):Bool {
-		if (left == right) return true;
-		if (left.length != right.length) return false;
-		for (index in 0...left.length) {
-			var a = left[index], b = right[index];
-			if (a != b && (a.textStyle != b.textStyle || a.paragraphStyle != b.paragraphStyle
-				|| a.textColor != b.textColor)) return false;
-		}
-		return true;
+			&& component.inputsEqual(previous.latest);
 	}
 
 	function addRenderScope(owner:RenderScope):Void {
@@ -1321,7 +1312,7 @@ class BuildContext implements Disposable {
 		var marker = stateStore.beginUsage();
 		var previous = activeRenderScope;
 		var previousObserved = activeObserved;
-		var previousScope = scope, previousParent = styleParent, previousText = textStyleStack;
+		var previousScope = scope, previousParent = styleParent;
 		var previousRoot = pendingScopeRootId;
 		var previousBuildId = activeBuildRootId, previousBuildingRoot = buildingRoot;
 		pendingScopeRootId = rootId;
@@ -1331,7 +1322,6 @@ class BuildContext implements Disposable {
 		var dependencyMark = capture.dependencyMarker();
 		scope = owner.capturedScope;
 		styleParent = owner.capturedParent;
-		textStyleStack = owner.capturedText;
 		activeObserved = capture;
 		activeRenderScope = owner;
 		var completed = false;
@@ -1347,7 +1337,6 @@ class BuildContext implements Disposable {
 			activeRenderScope = previous;
 			scope = previousScope;
 			styleParent = previousParent;
-			textStyleStack = previousText;
 			pendingScopeRootId = previousRoot;
 			activeBuildRootId = previousBuildId;
 			buildingRoot = previousBuildingRoot;

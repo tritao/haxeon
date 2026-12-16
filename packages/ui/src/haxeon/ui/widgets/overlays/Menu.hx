@@ -12,7 +12,6 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.style.StyleTarget;
-import haxeon.ui.style.StyleProperty;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -134,31 +133,24 @@ class Menu implements View {
 			var computed = context.resolveStyle(new StyleTarget(Button.WidgetType, item.key, item.key, ItemClasses),
 				null);
 			var itemStyle = computed.toNodeStyle();
-			var typography = context.resolveTextRole(TextRole.Button,
-				TextStyleOverride.paragraph(TextWrap.None));
-			var fontSource = computed.source(StyleProperty.FontSize);
-			var letterSource = computed.source(StyleProperty.LetterSpacing);
-			typography = typography.merge(new TextStyleOverride(null,
-				fontSource != null
-				&& fontSource.layer != "framework" ? computed.getNumber(StyleProperty.FontSize) : null,
-				letterSource != null
-				&& letterSource.layer != "framework" ? computed.getNumber(StyleProperty.LetterSpacing) : null));
-			var labelStyle = TextStyleOverride.combine(TextStyleOverride.fromTextStyle(typography.textStyle),
-				TextStyleOverride.foreground(item.enabled
-				? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled));
+			// The label inherits the item button's text style; measuring it takes the same style the label gets.
+			var labelText = context.resolveStyle(Text.roleTarget(TextRole.Button), null, null, computed);
+			var labelFont = labelText.textStyle(), labelParagraph = labelText.paragraphStyle();
+			var labelStyle = TextStyleOverride.foreground(item.enabled
+				? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled);
 			if (measureWidths && fonts != null) {
 				var measurement = TextLayout.create(fonts,
 					item.label,
 					100000.0,
-					typography.textStyle,
-					typography.paragraphStyle);
+					labelFont,
+					labelParagraph);
 				var shortcutWidth = 0.0;
 				if (item.shortcut != null && !item.shortcut.isEmpty()) {
 					var shortcutLayout = TextLayout.create(fonts,
 						item.shortcut,
 						100000.0,
-						typography.textStyle,
-						typography.paragraphStyle);
+						labelFont,
+						labelParagraph);
 					shortcutWidth = shortcutLayout.measure().width + 32;
 					shortcutLayout.dispose();
 				}
@@ -176,8 +168,7 @@ class Menu implements View {
 			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
-				context.theme.tokens.textSecondary,
-				TextStyleOverride.fromTextStyle(typography.textStyle)) : null, labelView: label,
+				context.theme.tokens.textSecondary) : null, labelView: label,
 				semantics: itemSemantics);
 			var anchor:View = button;
 			if (item.enabled) {

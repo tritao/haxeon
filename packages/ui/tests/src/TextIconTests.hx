@@ -18,11 +18,11 @@ import std.test.Expect;
 	var store = new StateStore();
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	context.beginFrame();
-	var inherited = context.currentTextStyle();
+	var inherited = context.rootStyle().textStyle();
 	var plain = context.withScope(new Key("plain"), () -> new Text("plain").build(context).node());
 	if (plain.layout.text != "plain" || plain.semantics == null || plain.semantics.label != "plain"
-		|| plain.layout.textStyle.fontSize != inherited.textStyle.fontSize
-		|| plain.layout.textStyle.letterSpacing != inherited.textStyle.letterSpacing) return Expect.fail("check 1");
+		|| plain.layout.textStyle.fontSize != inherited.fontSize
+		|| plain.layout.textStyle.letterSpacing != inherited.letterSpacing) return Expect.fail("check 1");
 
 	var sheet = new StyleSheet("leaf-typography");
 	sheet.rule(StyleSelector.widget(Text.WidgetType), [
