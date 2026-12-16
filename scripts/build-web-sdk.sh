@@ -17,46 +17,57 @@ if [[ -f "$build/CMakeCache.txt" ]] \
     rm -rf "$build"
 fi
 
-generated="$build/generated"
-mkdir -p "$generated"
-packages=(nativekit ui audio)
-{
-    echo "# Written by scripts/build-web-sdk.sh: the SDK's web host, as haxeon build writes an app's fragment."
-    echo "set(Haxeon_DIR \"$root/cmake/sdk\")"
-    echo "set(HAXEON_WEB_EXPORTS \"$generated/host-exports.json\")"
-    echo "set(HAXEON_PACKAGES ${packages[*]})"
-    for package in "${packages[@]}"; do
-        source=$(cd "$root/packages/$package" && pwd)
-        case $package in
-            nativekit) target=haxeon_nativekit libraries="nativekit nativekit_gpu" ;;
-            ui) source="$source/native" target=nativekit_ui libraries=nativekit_ui ;;
-            audio) source="$source/native" target=nativekit_audio libraries=nativekit_audio ;;
-        esac
-        echo "set(HAXEON_PACKAGE_${package}_SOURCE \"$source\")"
-        echo "set(HAXEON_PACKAGE_${package}_TARGET $target)"
-        echo "set(HAXEON_PACKAGE_${package}_LIBRARIES $libraries)"
-    done
-} >"$generated/haxeon.cmake.new"
-cmp -s "$generated/haxeon.cmake.new" "$generated/haxeon.cmake" 2>/dev/null \
-    || mv "$generated/haxeon.cmake.new" "$generated/haxeon.cmake"
-rm -f "$generated/haxeon.cmake.new"
+write_fragment() {
+    local out_dir=$1
+    shift
+    local pkgs=("$@")
+    mkdir -p "$out_dir"
+    {
+        echo "# Written by scripts/build-web-sdk.sh: the SDK's web host, as haxeon build writes an app's fragment."
+        echo "set(Haxeon_DIR \"$root/cmake/sdk\")"
+        echo "set(HAXEON_WEB_EXPORTS \"$out_dir/host-exports.json\")"
+        echo "set(HAXEON_PACKAGES ${pkgs[*]})"
+        for package in "${pkgs[@]}"; do
+            source=$(cd "$root/packages/$package" && pwd)
+            case $package in
+                nativekit) target=haxeon_nativekit libraries="nativekit nativekit_gpu" ;;
+                ui) source="$source/native" target=nativekit_ui libraries=nativekit_ui ;;
+                audio) source="$source/native" target=nativekit_audio libraries=nativekit_audio ;;
+            esac
+            echo "set(HAXEON_PACKAGE_${package}_SOURCE \"$source\")"
+            echo "set(HAXEON_PACKAGE_${package}_TARGET $target)"
+            echo "set(HAXEON_PACKAGE_${package}_LIBRARIES $libraries)"
+        done
+    } >"$out_dir/haxeon.cmake.new"
+    cmp -s "$out_dir/haxeon.cmake.new" "$out_dir/haxeon.cmake" 2>/dev/null \
+        || mv "$out_dir/haxeon.cmake.new" "$out_dir/haxeon.cmake"
+    rm -f "$out_dir/haxeon.cmake.new"
 
-# The functions the bindings of those packages declare, which a program may import, and the allocator haxeon-host.js uses.
-interfaces=(
-    "$root/packages/platform/bindings/nativekit.hxi"
-    "$root/packages/platform/bindings/nativekit-net.hxi"
-    "$root/packages/gpu/bindings/nativekit-gpu.hxi"
-    "$root/packages/audio/bindings/nativekit-audio.hxi"
-    "$root/packages/ui/bindings/nativekit-ui.hxi"
-    "$root/packages/ui/bindings/nativekit-ui-browser.hxi"
-)
-{
-    printf '%s\n' _malloc _free
-    sed -nE 's/^[[:space:]]*extern fn ([A-Za-z0-9_]+)\(.*/_\1/p' "${interfaces[@]}"
-} | sort -u | sed 's/.*/"&"/' | paste -sd, - | sed 's/.*/[&]/' >"$generated/host-exports.json.new"
-cmp -s "$generated/host-exports.json.new" "$generated/host-exports.json" 2>/dev/null \
-    || mv "$generated/host-exports.json.new" "$generated/host-exports.json"
-rm -f "$generated/host-exports.json.new"
+    local interfaces=(
+        "$root/packages/platform/bindings/nativekit.hxi"
+        "$root/packages/platform/bindings/nativekit-net.hxi"
+        "$root/packages/gpu/bindings/nativekit-gpu.hxi"
+        "$root/packages/ui/bindings/nativekit-ui.hxi"
+        "$root/packages/ui/bindings/nativekit-ui-browser.hxi"
+    )
+    for package in "${pkgs[@]}"; do
+        if [[ "$package" == "audio" ]]; then
+            interfaces+=("$root/packages/audio/bindings/nativekit-audio.hxi")
+        fi
+    done
+    {
+        printf '%s\n' _malloc _free
+        sed -nE 's/^[[:space:]]*extern fn ([A-Za-z0-9_]+)\(.*/_\1/p' "${interfaces[@]}"
+    } | sort -u | sed 's/.*/"&"/' | paste -sd, - | sed 's/.*/[&]/' >"$out_dir/host-exports.json.new"
+    cmp -s "$out_dir/host-exports.json.new" "$out_dir/host-exports.json" 2>/dev/null \
+        || mv "$out_dir/host-exports.json.new" "$out_dir/host-exports.json"
+    rm -f "$out_dir/host-exports.json.new"
+}
+
+generated="$build/generated"
+generated_ui="$build/generated-ui"
+write_fragment "$generated" nativekit ui audio
+write_fragment "$generated_ui" nativekit ui
 
 EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
 mkdir -p "$destination/.."
@@ -65,18 +76,22 @@ cp "$root/stdlib/haxeon/wasm/haxeon-host.js" "$destination/../"
 build_profile() {
     local profile=$1
     local dest=$2
-    shift 2
+    local gen=$3
+    shift 3
     local pbuild="$build/$profile"
     if [[ -f "$pbuild/CMakeCache.txt" ]] \
         && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$runner" "$pbuild/CMakeCache.txt"; then
         rm -rf "$pbuild"
     fi
     emcmake cmake -S "$runner" -B "$pbuild" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DHAXEON_GENERATED_DIR="$generated" "$@"
+        -DCMAKE_C_FLAGS_RELEASE="-Oz -DNDEBUG" \
+        -DCMAKE_CXX_FLAGS_RELEASE="-Oz -DNDEBUG" \
+        -DHAXEON_GENERATED_DIR="$gen" "$@"
     cmake --build "$pbuild" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
     mkdir -p "$dest"
     cp "$pbuild"/host/{host.js,host.wasm,haxeon_memory_contract.json} "$dest/"
 }
 
-build_profile canvas "$destination" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
-build_profile skribidi "$destination-skribidi" -DNKUI_WEB_CANVAS_TEXT=OFF -DNKUI_EMBED_DEFAULT_FONT=ON
+build_profile canvas "$destination" "$generated" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
+build_profile ui "$destination-ui" "$generated_ui" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
+build_profile skribidi "$destination-skribidi" "$generated" -DNKUI_WEB_CANVAS_TEXT=OFF -DNKUI_EMBED_DEFAULT_FONT=ON

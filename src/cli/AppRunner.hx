@@ -158,7 +158,7 @@ class AppRunner {
 	 * and otherwise the host the app's web runner builds from the generated fragment with Emscripten (`prepareWebHost`).
 	 */
 	public static function webHost(project:ResolvedProject, home:String):Null<String> {
-		var needsHost = false, prebuilt = true;
+		var needsHost = false, prebuilt = true, usesAudio = false;
 		for (resolved in project.packages.packages) {
 			var native = resolved.manifest.native;
 			if (native == null)
@@ -166,12 +166,23 @@ class AppRunner {
 			needsHost = true;
 			if (native.cmake == null || PREBUILT_HOST_TARGETS.indexOf(native.cmake.target) < 0)
 				prebuilt = false;
+			else if (native.cmake.target == "nativekit_audio")
+				usesAudio = true;
 		}
 		if (!needsHost)
 			return null;
-		var app = project.manifest.app,
-			hostDir = app != null && app.webText == "skribidi" ? "host-skribidi" : "host",
-			sdkHost = Path.join([home, "platforms", "web", hostDir]);
+		var app = project.manifest.app;
+		var sdkHost = if (app != null && app.webText == "skribidi")
+			Path.join([home, "platforms", "web", "host-skribidi"]);
+		else {
+			var uiHost = Path.join([home, "platforms", "web", "host-ui"]);
+			!usesAudio && FileSystem.exists(Path.join([uiHost, CONTRACT])) ? uiHost : Path.join([
+				home,
+				"platforms",
+				"web",
+				"host"
+			]);
+		};
 		return prebuilt && FileSystem.exists(Path.join([sdkHost, CONTRACT])) ? sdkHost : Path.join([
 			webNativeDirectory(project),
 			"host"
