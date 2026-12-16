@@ -31,6 +31,7 @@ class IrIdentityWriter {
 	final anchorIndices:IdIndices;
 	final anchors = new IrColumn();
 	final positionIndices:IdIndices;
+	// Process positions are immutable. Keep only their ids until the final table has storage.
 	final positions = new IrColumn();
 	final reasonStringIndices:IdIndices;
 
@@ -67,7 +68,7 @@ class IrIdentityWriter {
 		lengths[IrBodyCodec.TYPE_BYTES] = typeBytes.length;
 		lengths[IrBodyCodec.SYMBOLS] = symbols.length;
 		lengths[IrBodyCodec.ANCHORS] = anchors.length;
-		lengths[IrBodyCodec.POSITION_TABLE] = positions.length;
+		lengths[IrBodyCodec.POSITION_TABLE] = positions.length * IrBodyCodec.POSITION_STRIDE;
 	}
 
 	/** Writes the tables into `bytes` from `base`, each at its section's offset (`measure`, `IrBodyCodec.place`). Ends the table. */
@@ -76,7 +77,7 @@ class IrIdentityWriter {
 		typeEnds.writeTo(bytes, base + offsets[IrBodyCodec.TYPE_ENDS]);
 		symbols.writeTo(bytes, base + offsets[IrBodyCodec.SYMBOLS]);
 		anchors.writeTo(bytes, base + offsets[IrBodyCodec.ANCHORS]);
-		positions.writeTo(bytes, base + offsets[IrBodyCodec.POSITION_TABLE]);
+		writePositions(bytes, base + offsets[IrBodyCodec.POSITION_TABLE]);
 		var texts = stringBytes.getBytes(), types = typeBytes.getBytes();
 		bytes.blit(base + offsets[IrBodyCodec.STRING_BYTES], texts, 0, texts.length);
 		bytes.blit(base + offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
@@ -143,29 +144,38 @@ class IrIdentityWriter {
 		var known = positionIndices.get(posId);
 		if (known >= 0)
 			return known;
-		var reasonSym = position.generatedReasonSymbol(), located = position.located();
-		var flags = (located ? IrBodyCodec.LOCATED : 0)
-			| (located && position.generatedText() ? IrBodyCodec.GENERATED_TEXT : 0)
-			| (reasonSym >= 0 ? IrBodyCodec.GENERATED : 0);
-		var reasonIndex = -1;
-		if (reasonSym >= 0) {
-			reasonIndex = reasonStringIndices.get(reasonSym);
-			if (reasonIndex < 0) {
-				reasonIndex = string(IrSymbol.at(reasonSym).name);
-				reasonStringIndices.set(reasonSym, reasonIndex);
-			}
-		}
-		var anchorIndex = located ? anchor(position.anchor()) : -1;
-		var index = Std.int(positions.length / IrBodyCodec.POSITION_STRIDE);
-		if (located) {
-			positions.push5(flags, reasonIndex, anchorIndex, position.start(), position.end());
-			positions.push4(position.line(), position.column(), position.endLine(), position.endColumn());
-		} else {
-			positions.push5(flags, reasonIndex, -1, 0, 0);
-			positions.push4(0, 0, 0, 0);
-		}
+		// Intern in encounter order, exactly as for an immediately written position.
+		var reason = position.generatedReasonSymbol();
+		if (reason >= 0 && reasonStringIndices.get(reason) < 0)
+			reasonStringIndices.set(reason, string(IrSymbol.at(reason).name));
+		if (position.located())
+			anchor(position.anchor());
+		var index = positions.length;
+		positions.push(posId);
 		positionIndices.set(posId, index);
 		return index;
+	}
+
+	/** Expand each id once into its final nine words. Only file-local indexes go on disk. */
+	function writePositions(bytes:Bytes, at:Int):Void {
+		for (index in 0...positions.length) {
+			var position = IrPosition.ofInt(positions[index]),
+				reason = position.generatedReasonSymbol(),
+				located = position.located();
+			var flags = (located ? IrBodyCodec.LOCATED : 0)
+				| (located && position.generatedText() ? IrBodyCodec.GENERATED_TEXT : 0)
+				| (reason >= 0 ? IrBodyCodec.GENERATED : 0);
+			bytes.setInt32(at, flags);
+			bytes.setInt32(at + 4, reason >= 0 ? reasonStringIndices.get(reason) : -1);
+			bytes.setInt32(at + 8, located ? anchorIndices.get(position.anchor()) : -1);
+			bytes.setInt32(at + 12, located ? position.start() : 0);
+			bytes.setInt32(at + 16, located ? position.end() : 0);
+			bytes.setInt32(at + 20, located ? position.line() : 0);
+			bytes.setInt32(at + 24, located ? position.column() : 0);
+			bytes.setInt32(at + 28, located ? position.endLine() : 0);
+			bytes.setInt32(at + 32, located ? position.endColumn() : 0);
+			at += IrBodyCodec.POSITION_STRIDE * 4;
+		}
 	}
 
 	/** Interns `posId` if not yet present, avoiding `IrPosition` work on cache hits. */

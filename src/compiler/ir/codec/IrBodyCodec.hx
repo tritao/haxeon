@@ -197,23 +197,24 @@ class IrBodyCodec {
 	static function writeSharedCompressedParallel(bodies:Array<IrBody>, identities:IrIdentityWriter,
 			output:compiler.query.QueryStore.QueryStoreWriter, threads:Int):Void {
 		var preCodec = new IrBodyCodec(identities, true);
+		var capacity = bodies.length < PARALLEL_BATCH_SIZE ? bodies.length : PARALLEL_BATCH_SIZE;
 		var batchMeta:Array<Int> = [];
-		batchMeta.resize(PARALLEL_BATCH_SIZE * 5);
+		batchMeta.resize(capacity * 5);
 		var batchKindStarts:Array<Int> = [];
-		batchKindStarts.resize(PARALLEL_BATCH_SIZE);
+		batchKindStarts.resize(capacity);
 		var batchKindLens:Array<Int> = [];
-		batchKindLens.resize(PARALLEL_BATCH_SIZE);
+		batchKindLens.resize(capacity);
 		var batchKindData:Array<Int> = [];
 		var batchUncompressed:Array<Int> = [];
-		batchUncompressed.resize(PARALLEL_BATCH_SIZE);
+		batchUncompressed.resize(capacity);
 		var batchSlabs:Array<Null<Bytes>> = [];
-		batchSlabs.resize(PARALLEL_BATCH_SIZE);
+		batchSlabs.resize(capacity);
 		var batchOffsets:Array<Int> = [];
-		batchOffsets.resize(PARALLEL_BATCH_SIZE);
+		batchOffsets.resize(capacity);
 		var batchLengths:Array<Int> = [];
-		batchLengths.resize(PARALLEL_BATCH_SIZE);
+		batchLengths.resize(capacity);
 		var batchMissing:Array<Null<MissingIdentities>> = [];
-		batchMissing.resize(PARALLEL_BATCH_SIZE);
+		batchMissing.resize(capacity);
 		var headers:Array<Int> = [];
 		var total = bodies.length;
 		var batchStart = 0;
@@ -303,32 +304,18 @@ class IrBodyCodec {
 			// Step 4 (parallel workers): encode + LZ4-compress only the bodies that had unseen identities in Step 2.
 			var retryCount = retryIndices.length;
 			if (retryCount > 0) {
-				var retrySlabs:Array<Null<Bytes>> = [];
-				retrySlabs.resize(retryCount);
-				var retryOffsets:Array<Int> = [];
-				retryOffsets.resize(retryCount);
-				var retryLengths:Array<Int> = [];
-				retryLengths.resize(retryCount);
-				var retryUncompressed:Array<Int> = [];
-				retryUncompressed.resize(retryCount);
+				// Retry indices are unique and the first pass has joined. Fill its missing slots directly.
 				var retryThreads = retryCount >= PARALLEL_MIN_BODIES ? threads : 1;
 				compiler.core.Parallel.forEachWith(retryCount, retryThreads,
 					() -> new SharedCompressWorker(identities), (rIdx, worker) -> {
 						var localIdx = retryIndices[rIdx];
 						worker.encodeAndCompressExact(bodies[start + localIdx], metaData, localIdx * 5, kindData,
 							kindStarts[localIdx], kindLens[localIdx]);
-						retryUncompressed[rIdx] = worker.lastUncompressedSize;
-						retrySlabs[rIdx] = worker.lastSlab;
-						retryOffsets[rIdx] = worker.lastOffset;
-						retryLengths[rIdx] = worker.lastLength;
+						uncompressedOut[localIdx] = worker.lastUncompressedSize;
+						slabsOut[localIdx] = worker.lastSlab;
+						offsetsOut[localIdx] = worker.lastOffset;
+						lengthsOut[localIdx] = worker.lastLength;
 					}, 64);
-				for (rIdx in 0...retryCount) {
-					var localIdx = retryIndices[rIdx];
-					batchUncompressed[localIdx] = retryUncompressed[rIdx];
-					batchSlabs[localIdx] = retrySlabs[rIdx];
-					batchOffsets[localIdx] = retryOffsets[rIdx];
-					batchLengths[localIdx] = retryLengths[rIdx];
-				}
 			}
 			// Step 5 (main thread): emit compressed payloads sequentially in exact deterministic order.
 			for (localIdx in 0...batchCount) {
@@ -2151,12 +2138,14 @@ private class MissingIdentities {
 @:nullSafety(Strict)
 @:allow(compiler.ir.codec.IrBodyCodec)
 private class SharedCompressWorker {
-	static inline final SLAB_SIZE = 262144;
+	// Slabs only hold completed payloads until the batch is emitted. A worker that only
+	// discovers missing identities needs none. Oversized payloads get their own slab.
+	static inline final SLAB_SIZE = 64 * 1024;
 
 	final codec:IrBodyCodec;
 	var rawScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
 	var packedScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
-	var slab:haxe.io.Bytes = haxe.io.Bytes.alloc(SLAB_SIZE);
+	var slab:haxe.io.Bytes = haxe.io.Bytes.alloc(0);
 	var slabPos:Int = 0;
 	public var lastUncompressedSize:Int = 0;
 	public var lastSlab:Null<haxe.io.Bytes> = null;

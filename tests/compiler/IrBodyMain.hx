@@ -1,7 +1,3 @@
-import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.codec.IrIdentities.IrIdentityReader;
-import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBody.IrBodyTrial;
@@ -14,6 +10,10 @@ import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.codec.IrIdentities.IrIdentityReader;
+import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
 
@@ -366,6 +366,9 @@ class IrBodyMain {
 		var empty = IrFunction.ofOwnedBody(new IrBodyBuilder().finish("Main.empty", Ordinary, Void, false, Reachable));
 		check(empty);
 		sharedTable([fn, empty, fn]);
+		#if hl
+		compressedBatches(fn, empty);
+		#end
 		// One value column cannot hold two types: a builder given a value id with a second type refuses it.
 		var clash = new IrBodyBuilder(), refused = false;
 		clash.value(new IrValue(0, "x", I32));
@@ -799,6 +802,35 @@ class IrBodyMain {
 		if (difference != null)
 			throw 'The codec changed ${fn.name}: $difference';
 	}
+
+	#if hl
+	/** Mix already known bodies with ones requiring a retry, then cross the batch boundary.
+	 * Payloads must stay in input order even when workers roll over their output slabs. */
+	static function compressedBatches(fn:IrFunction, empty:IrFunction):Void {
+		var table = IrIdentityWriter.shared(),
+			output = @:privateAccess new compiler.query.QueryStore.QueryStoreWriter();
+		var count = @:privateAccess IrBodyCodec.PARALLEL_BATCH_SIZE + 1;
+		var bodies = [for (i in 0...count)(i % 3 == 0 ? empty : fn).encodedBody()];
+		@:privateAccess IrBodyCodec.writeSharedCompressedParallel(bodies, table, output, 3);
+		var input =
+			@:privateAccess compiler.query.QueryStore.QueryStoreReader.open(@:privateAccess output.finish([]).bytes());
+		if (input == null)
+			throw "invalid compressed IR store";
+		var identities = IrIdentityReader.of(table.toBytes());
+		var first:Array<haxe.io.Bytes> = [];
+		for (i in 0...count) {
+			var size = input.int(), payload = input.bytes(), kind = i % 3 == 0 ? 0 : 1;
+			if (i < 2) {
+				first.push(payload);
+				var raw = size == 0 ? payload : portable.Lz4.decompress(payload, 0, payload.length, size);
+				var decoded = IrFunction.ofBody(IrBodyCodec.decodeShared(raw, identities));
+				expect(IrFunctionStateEquality.difference(kind == 0 ? empty : fn, decoded) == null,
+					"compressed IR round trip");
+			} else
+				expect(payload.compare(first[kind]) == 0, "compressed IR payload order");
+		}
+	}
+	#end
 
 	/**
 	 * Bodies written against one identity table, which is written once beside them, read back as they were through one reader of
