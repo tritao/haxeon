@@ -19,10 +19,13 @@ import haxe.io.BytesOutput;
 @:allow(compiler.ir.codec.IrBodyCodec)
 class IrIdentityWriter {
 	final fingerprint:Bool;
-	final stringIndices:Map<String, Int> = [];
+	final stringIndices = new compiler.core.StringInterner();
 	var emptyStringIndex = -1;
 	#if haxeon
-	final strings:Array<String> = [];
+	var strings(get, never):Array<String>;
+
+	inline function get_strings():Array<String>
+		return stringIndices.names;
 	#else
 	final strings:Array<Bytes> = [];
 	#end
@@ -101,22 +104,17 @@ class IrIdentityWriter {
 	public function string(text:String):Int {
 		if (text.length == 0 && emptyStringIndex >= 0)
 			return emptyStringIndex;
-		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text, known = stringIndices.get(written);
-		if (known != null) {
-			if (text.length == 0)
-				emptyStringIndex = known;
-			return known;
+		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text;
+		var before = strings.length, index = stringIndices.intern(written);
+		if (index == before) {
+			#if haxeon
+			stringSize += written.byteLength();
+			#else
+			var bytes = Bytes.ofString(written);
+			strings.push(bytes);
+			stringSize += bytes.length;
+			#end
 		}
-		var index = strings.length;
-		#if haxeon
-		strings.push(written);
-		stringSize += written.byteLength();
-		#else
-		var bytes = Bytes.ofString(written);
-		strings.push(bytes);
-		stringSize += bytes.length;
-		#end
-		stringIndices.set(written, index);
 		if (text.length == 0)
 			emptyStringIndex = index;
 		return index;
@@ -208,8 +206,7 @@ class IrIdentityWriter {
 	inline function knownString(text:String):Int {
 		if (text.length == 0)
 			return emptyStringIndex;
-		var known = stringIndices.get(text);
-		return known != null ? known : -1;
+		return stringIndices.find(text);
 	}
 
 	/** Read-only lookup of a type id already interned by `type`. */

@@ -327,7 +327,25 @@ class QueryStoreMain {
 		}
 	}
 
+	static function checkStringIds():Void {
+		var table = new compiler.core.StringInterner();
+		var names = ["", "café", "🐝", "終", "cafe\u0301"];
+		for (i in 0...4096)
+			names.push('common.prefix.$i');
+		for (i in 0...names.length) {
+			expect(table.find(names[i]) == -1, "lookup must not insert a new name");
+			expect(table.intern(names[i]) == i, "ids follow first occurrence");
+		}
+		for (i in 0...names.length) {
+			var index = names.length - 1 - i;
+			expect(table.find(names[index]) == index && table.intern(names[index]) == index
+				&& table.names[index] == names[index], "name ids survive collisions and table growth");
+		}
+		expect(table.names.length == names.length, "duplicate names do not extend the table");
+	}
+
 	static function main():Void {
+		checkStringIds();
 		checkOwnedBytes();
 		var names = ["", "café", "🐝", "ascii", "café", "終"];
 		var writer = @:privateAccess new QueryStoreWriter();

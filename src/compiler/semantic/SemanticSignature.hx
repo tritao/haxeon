@@ -68,9 +68,15 @@ class SemanticSignature {
 	public static function provisionalType(semanticType:CompilerType):String
 		return spell(semanticType, true);
 
+	static function spellArguments(types:Array<CompilerType>, provisional:Bool):String {
+		if (types.length == 0)
+			return "";
+		if (types.length == 1)
+			return spell(types[0], provisional);
+		return [for (part in types) spell(part, provisional)].join(",");
+	}
+
 	static function spell(semanticType:CompilerType, provisional:Bool):String {
-		function each(types:Array<CompilerType>):String
-			return [for (part in types) spell(part, provisional)].join(",");
 		return switch semanticType {
 			case TInt: "Int";
 			case TInt64: StdlibNames.INT64;
@@ -86,7 +92,7 @@ class SemanticSignature {
 			case TRange: "Range";
 			case TVoid: "Void";
 			case TTypeParameter(owner, name): 'type-parameter:${owner.name}:$name';
-			case TAbstract(name, arguments, _): 'abstract:${name.name}<${each(arguments)}>';
+			case TAbstract(name, arguments, _): 'abstract:${name.name}<${spellArguments(arguments, provisional)}>';
 			case TInstance(kind, name, arguments):
 				var prefix = switch kind {
 					case NominalKind.Class: "class";
@@ -95,14 +101,15 @@ class SemanticSignature {
 					case NominalKind.NativeValue: "native-value";
 					default: throw new InternalError('Unknown nominal kind $kind');
 				};
-				'$prefix:${name.name}<${each(arguments)}>';
+				'$prefix:${name.name}<${spellArguments(arguments, provisional)}>';
 			case TNull: "null";
 			case TNullable(element): 'Null<${spell(element, provisional)}>';
 			case TArray(element): 'Array<${spell(element, provisional)}>';
 			case TIterator(element): 'Iterator<${spell(element, provisional)}>';
-			case TMap(key, value): 'Map<${each([key, value])}>';
+			case TMap(key, value): 'Map<${spell(key, provisional)},${spell(value, provisional)}>';
 			case TKeyPath(root, value,
-				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + each([root, value]) + ">";
+				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + spell(root, provisional) + "," + spell(value,
+				provisional) + ">";
 			case TFunction(arguments, result,
 				flags): '(${[for (index in 0...arguments.length) flagMark(flags, index) + spell(arguments[index], provisional)].join(",")})->${spell(result, provisional)}';
 			// An open literal structure has no name yet: nothing spelled from one may outlive its unit (MonomorphFrames).

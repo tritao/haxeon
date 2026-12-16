@@ -495,9 +495,8 @@ class CompilationUnitBuilder {
 				signatures.push({name: key, signature: signature});
 			}
 		}
-		fieldDescs.sort(Reflect.compare);
 		buf.add(" {");
-		buf.add(fieldDescs.join(";"));
+		appendMembers(buf, fieldDescs);
 		var methodDescs:Array<String> = [];
 		for (method in entry.methods) {
 			var signature = describeFunctionSignature(method);
@@ -507,28 +506,53 @@ class CompilationUnitBuilder {
 				signatures.push({name: method.name, signature: signature});
 			}
 		}
-		methodDescs.sort(Reflect.compare);
 		buf.add("|");
-		buf.add(methodDescs.join(";"));
+		appendMembers(buf, methodDescs);
 		buf.add("}");
 		return buf.toString();
 	}
 
+	// Append in canonical order without materializing another copy of the whole member list.
+	static function appendMembers(buf:StringBuf, members:Array<String>):Void {
+		members.sort(Reflect.compare);
+		for (i in 0...members.length) {
+			if (i != 0)
+				buf.add(";");
+			buf.add(members[i]);
+		}
+	}
+
 	static function describeField(field:TypedField):String {
-		var flags = (field.isStatic ? "S" : "") + (field.isInline ? "I" : "") + (field.isFinal ? "F" : "")
-			+ (field.isDynamicMethod == true ? "D" : "");
-		return flags + "(" + Std.string(field.readAccess) + "," + Std.string(field.writeAccess) + "):"
-			+ SemanticSignature.type(field.type);
+		var buf = new StringBuf();
+		if (field.isStatic) buf.add("S");
+		if (field.isInline) buf.add("I");
+		if (field.isFinal) buf.add("F");
+		if (field.isDynamicMethod == true) buf.add("D");
+		buf.add("(");
+		buf.add(field.readAccess);
+		buf.add(",");
+		buf.add(field.writeAccess);
+		buf.add("):");
+		buf.add(SemanticSignature.type(field.type));
+		return buf.toString();
 	}
 
 	static function describeFunctionSignature(fn:TypedFunction):String {
-		var args = [
-			for (arg in fn.arguments)
-				(arg.filledByCallee == true ? "?" : "") + SemanticSignature.type(arg.type)
-		];
-		var flags = (fn.isStatic ? "S" : "") + (fn.isConstructor ? "C" : "") + (fn.isInline == true ? "I" : "")
-			+ (fn.isNullSafe == true ? "N" : "");
-		return flags + "(" + args.join(",") + ")->" + SemanticSignature.type(fn.result);
+		var buf = new StringBuf();
+		if (fn.isStatic) buf.add("S");
+		if (fn.isConstructor) buf.add("C");
+		if (fn.isInline == true) buf.add("I");
+		if (fn.isNullSafe == true) buf.add("N");
+		buf.add("(");
+		for (i in 0...fn.arguments.length) {
+			var arg = fn.arguments[i];
+			if (i != 0) buf.add(",");
+			if (arg.filledByCallee == true) buf.add("?");
+			buf.add(SemanticSignature.type(arg.type));
+		}
+		buf.add(")->");
+		buf.add(SemanticSignature.type(fn.result));
+		return buf.toString();
 	}
 
 	static function describeEnum(entry:TypedEnum):String {

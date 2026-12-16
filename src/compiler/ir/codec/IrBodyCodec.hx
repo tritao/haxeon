@@ -109,6 +109,17 @@ class IrBodyCodec {
 	/** Three opcode words follow each compact header, after its arguments. */
 	public static inline final OPCODE_SET_BYTES = 12;
 
+	/** Five metadata words, a kind length and at least one tag, an argument count,
+	 * three words per argument and three opcode words. Variable kind payloads may add more. */
+	static function headerBuffer(bodies:Array<IrBody>):Array<Int> {
+		var words = 11 * bodies.length;
+		for (body in bodies)
+			words += 3 * body.argumentCount();
+		var headers:Array<Int> = [];
+		headers.reserve(words);
+		return headers;
+	}
+
 	static function appendOpcodeSet(headers:Array<Int>, body:IrBody):Void {
 		headers.push(body.opcodeSet0);
 		headers.push(body.opcodeSet1);
@@ -140,7 +151,7 @@ class IrBodyCodec {
 		#if hl
 		var rawScratch = haxe.io.Bytes.alloc(0), packedScratch = haxe.io.Bytes.alloc(0);
 		#end
-		var headers:Array<Int> = [];
+		var headers = headerBuffer(bodies);
 		for (body in bodies) {
 			var size = codec.measure(body);
 			#if hl
@@ -215,7 +226,7 @@ class IrBodyCodec {
 		batchLengths.resize(capacity);
 		var batchMissing:Array<Null<MissingIdentities>> = [];
 		batchMissing.resize(capacity);
-		var headers:Array<Int> = [];
+		var headers = headerBuffer(bodies);
 		var total = bodies.length;
 		var batchStart = 0;
 		while (batchStart < total) {

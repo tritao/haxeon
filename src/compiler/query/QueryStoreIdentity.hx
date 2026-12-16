@@ -39,10 +39,13 @@ class QueryStoreIdentity {
  */
 @:nullSafety(Strict)
 class NameTableWriter {
-	final nameIds:Map<String, Int> = [];
+	final strings = new compiler.core.StringInterner();
 
 	@:allow(compiler.query)
-	final names:Array<String> = [];
+	var names(get, never):Array<String>;
+
+	inline function get_names():Array<String>
+		return strings.names;
 
 	/** By `QueryNames`, the name-table index + 1 of each key already written (`writeNamed`); 0 until written. */
 	final written = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
@@ -52,15 +55,8 @@ class NameTableWriter {
 
 	/** Returns the dense name-table index for `value`, interning it on first sight. */
 	@:allow(compiler.query)
-	function idOf(value:String):Int {
-		var id = nameIds.get(value);
-		if (id == null) {
-			id = names.length;
-			nameIds.set(value, id);
-			names.push(value);
-		}
-		return id;
-	}
+	inline function idOf(value:String):Int
+		return strings.intern(value);
 
 	/** Returns the dense name-table index for `key` in `names`, resolving `nameOf` and interning once per key per segment. */
 	@:allow(compiler.query)
