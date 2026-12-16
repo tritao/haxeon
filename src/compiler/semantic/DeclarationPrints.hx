@@ -102,11 +102,24 @@ class ModulePrints {
 	 * first kind, so a fact's id is its read), sorted again when the facts have other ids here; null when a fact is not in this
 	 * process, as the module's declarations are then taken as new.
 	 */
-	public static function read(input:QueryStoreReader, load:QueryStoreLoad):Null<ModulePrints> {
-		var count = input.count(), keys:Array<Int> = [], known = true, sorted = true, previous = -1;
+	public static function read(input:QueryStoreReader, load:QueryStoreLoad,
+			?facts:DeclarationFacts):Null<ModulePrints> {
+		var header = input.int(), named = header < 0, count = named ? ~header : header;
+		if (named && facts == null || count > (compiler.query.QueryKind.QueryRead.KEY_MASK + 1) * 4)
+			throw new compiler.core.InternalError("invalid declaration print count");
+		var keys:Array<Int> = [], tags:Array<Int> = [], known = true, sorted = true, previous = -1;
+		tags.resize(count);
 		keys.resize(count);
 		for (entry in 0...count) {
-			var saved = input.int(), fact = load.read(saved >> 2);
+			var saved = input.int(), fact:Int;
+			if (named && facts != null) {
+				var aspect = (saved >>> 2) & 255;
+				if (aspect >= DeclarationFacts.ASPECT_COUNT)
+					throw new compiler.core.InternalError("invalid declaration print aspect");
+				fact = facts.id(cast aspect, input.text());
+				tags[entry] = saved >>> 10;
+			} else
+				fact = load.read(saved >> 2);
 			if (fact < 0)
 				known = false;
 			var key = fact * 4 + (saved & 3);
@@ -115,10 +128,10 @@ class ModulePrints {
 			previous = key;
 			keys[entry] = key;
 		}
-		var tags:Array<Int> = [], lanes:Array<Int> = [];
-		tags.resize(count);
-		for (entry in 0...count)
-			tags[entry] = input.int();
+		var lanes:Array<Int> = [];
+		if (!named)
+			for (entry in 0...count)
+				tags[entry] = input.int();
 		lanes.resize(count * 4);
 		for (lane in 0...count * 4)
 			lanes[lane] = input.int();
@@ -170,17 +183,19 @@ class ModulePrintTables {
 	var applied:Array<Null<ModulePrints>> = [];
 
 	final database:QueryDatabase;
+	final facts:DeclarationFacts;
 
 	/** The table of `database`, which registers it after the facts (`register`): the facts are the database's first kind. */
-	public function new(database:QueryDatabase) {
+	public function new(database:QueryDatabase, facts:DeclarationFacts) {
+		this.facts = facts;
 		this.database = database;
 		var moduleIds = this.moduleIds, moduleNames = this.moduleNames;
-		function table(name:String):WrittenQueryKind<ModulePrints>
+		function table(name:String, ?external:DeclarationFacts):WrittenQueryKind<ModulePrints>
 			return new WrittenQueryKind<ModulePrints>(name).persistAs(database,
 				QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
-				ModulePrints.write, (input, load) -> ModulePrints.read(input, load));
+				ModulePrints.write, (input, load) -> ModulePrints.read(input, load, external));
 		kind = table("prints");
-		validation = table("validation-prints");
+		validation = table("validation-prints", facts);
 		parked = new WrittenQueryKind<Int>("parked-prints").persistAs(database,
 			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
 			(revision, output) -> output.int(revision), (input, _) -> input.int());
@@ -197,7 +212,36 @@ class ModulePrintTables {
 		return {kind: kind, write: output -> kind.writeSnapshot(output, id -> include(moduleNames[id]))};
 
 	public function snapshotValidation(@:escaping include:String->Bool):QuerySnapshotSection
-		return {kind: validation, write: output -> kind.writeSnapshot(output, id -> !include(moduleNames[id]))};
+		return {
+			kind: validation,
+			write: output -> kind.writeSnapshot(output, id -> !include(moduleNames[id]), writeValidation)
+		};
+
+	/** Negative count distinguishes named validation entries from older indexed prints.
+	 * A string table reference and one word (tag, eight-bit aspect, two-bit slot) replace
+	 * the key, tag and separate fact identity. Keep all four digest lanes. */
+	function writeValidation(prints:ModulePrints, output:QueryStoreWriter):Void {
+		output.int(~prints.keys.length);
+		for (i in 0...prints.keys.length) {
+			var key = prints.keys[i], id = key >> 2, tag = prints.tags[i];
+			if (tag >>> 22 != 0)
+				throw new compiler.core.InternalError("declaration print tag out of range");
+			output.int((tag << 10) | ((facts.aspect(id):Int) << 2) | (key & 3));
+			output.text(facts.name(id));
+		}
+		output.ints(prints.lanes, 0, prints.lanes.length);
+	}
+
+	/** Owned prints use the segment's numbered keys. External comparisons have their own names. */
+	public function visitKeys(include:String->Bool, visit:Int->Void):Void {
+		for (id in 0...moduleNames.length)
+			if (include(moduleNames[id])) {
+				var held = kind.value(id);
+				if (held != null)
+					for (key in held.keys)
+						visit(key >> 2);
+			}
+	}
 
 	/** Compare eager source against its previous declarations without treating it as restored. */
 	public function validationOf(module:String):Null<ModulePrints>

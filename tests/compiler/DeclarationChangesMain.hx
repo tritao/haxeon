@@ -50,17 +50,28 @@ class DeclarationChangesMain {
 	static function validationRollback():Void {
 		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
 		facts.beginBuild(false);
-		facts.prints.set("App", ModulePrints.EMPTY);
+		var external = facts.id(Body, "App.run"), owned = facts.id(Body, "Lib.run");
+		facts.prints.set("App", new ModulePrints([external * 4 + 3, owned * 4], [2048, 512], [1, 2, 3, 4, 5, 6, 7, 8]));
+		facts.prints.set("Lib", new ModulePrints([owned * 4], [512], [5, 6, 7, 8]));
 		database.commit();
 		var bytes = database.snapshot("validation", [
-			facts.snapshotModules(_ -> false),
-			facts.prints.snapshotModules(_ -> false),
-			facts.prints.snapshotValidation(_ -> false)
+			facts.snapshotModules(name -> name == "Lib"),
+			facts.prints.snapshotModules(name -> name == "Lib"),
+			facts.prints.snapshotValidation(name -> name == "Lib")
 		]).bytes();
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("validation", [bytes]))
 			throw new InternalError("failed to restore validation prints");
 		var prints = restored.prints;
+		if (prints.of("Lib") == null || restored.existing(Body, "App.run") != -1)
+			throw new InternalError("reading owned prints must not intern external validation keys");
+		var comparison = prints.validationOf("App");
+		if (comparison == null || !comparison.same(new ModulePrints([
+			restored.existing(Body, "Lib.run") * 4,
+			restored.existing(Body, "App.run") * 4 + 3
+		],
+			[512, 2048], [5, 6, 7, 8, 1, 2, 3, 4])))
+			throw new InternalError("named validation must remap and sort keys with their tags and digest lanes");
 		restored.beginBuild(false);
 		prints.set("App", ModulePrints.EMPTY);
 		if (prints.of("App") == null || prints.validationOf("App") != null)
@@ -82,6 +93,8 @@ class DeclarationChangesMain {
 			unrelated = facts.id(Body, "Shared.unused");
 		facts.changed(body);
 		facts.changed(unrelated);
+		// Implicit constructors can have dependency edges without a print or a current reader.
+		facts.setDependencies(facts.id(Signature, "Lib.new"), [facts.id(Members, "Lib")]);
 		facts.recordUnit(root, new UnitReads(at, [first], "Lib"));
 		facts.recordUnit(first, new UnitReads(at, [second], "Shared"));
 		facts.recordUnit(second, new UnitReads(at, [first, body], "Shared"));
@@ -91,13 +104,17 @@ class DeclarationChangesMain {
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("selected", [bytes]))
 			throw new InternalError("failed to restore selected unit reads");
+		var signature = restored.existing(Signature, "Lib.new"),
+			through = signature < 0 ? null : restored.dependenciesOf(signature);
+		if (through == null || through.length != 1 || through[0] != restored.existing(Members, "Lib"))
+			throw new InternalError("unit snapshot lost a derived signature dependency");
 		if (restored.changedRevision(restored.existing(Body, "Shared.second")) != at
-			|| restored.changedRevision(restored.existing(Body, "Shared.unused")) != 0)
+			|| restored.existing(Body, "Shared.unused") != -1)
 			throw new InternalError("unit snapshot must keep change stamps only for reachable leaves");
 		for (name in ["Lib.run", "Shared.first", "Shared.second"])
 			if (restored.unitRecord(restored.existing(Unit, name)) == null)
 				throw new InternalError('missing reachable unit record $name');
-		if (restored.unitRecord(restored.existing(Unit, "Shared.unused")) != null || facts.unitRecord(unused) == null)
+		if (restored.existing(Unit, "Shared.unused") != -1 || facts.unitRecord(unused) == null)
 			throw new InternalError("projection must exclude unrelated records and preserve the live database");
 	}
 

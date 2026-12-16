@@ -210,16 +210,18 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	 * by key, whether it has a value, then the value.
 	 */
 	override function save(output:QueryStoreWriter, since:Int):Void
-		writeValues(output, since, null);
+		writeValues(output, since, null, writeValue);
 
-	/** Write a subset of the live values using this table's key and value codecs. */
-	public function writeSnapshot(output:QueryStoreWriter, @:escaping include:Int->Bool):Void {
+	/** Write a subset of the live values using the target section’s value codec when supplied. */
+	public function writeSnapshot(output:QueryStoreWriter, @:escaping include:Int->Bool,
+			?encode:(V, QueryStoreWriter) -> Void):Void {
 		ensureLoaded();
-		writeValues(output, 0, include);
+		writeValues(output, 0, include, encode ?? writeValue);
 	}
 
-	function writeValues(output:QueryStoreWriter, since:Int, include:Null<Int->Bool>):Void {
-		var identity = keyIdentity, write = writeValue;
+	function writeValues(output:QueryStoreWriter, since:Int, include:Null<Int->Bool>,
+			write:Null<(V, QueryStoreWriter) -> Void>):Void {
+		var identity = keyIdentity;
 		if (identity == null || write == null)
 			return;
 		var keys = since == 0

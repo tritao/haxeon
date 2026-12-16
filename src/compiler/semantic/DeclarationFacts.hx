@@ -216,7 +216,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Registers the table as `database`'s first kind, so that a fact's id is its read, and the modules' prints after it. */
 	public function new(database:compiler.query.QueryDatabase) {
 		super("fact", database);
-		prints = new compiler.semantic.DeclarationPrints.ModulePrintTables(database);
+		prints = new compiler.semantic.DeclarationPrints.ModulePrintTables(database, this);
 		database.register(this);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
@@ -863,7 +863,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Keep the unit records of the selected modules and the records their reads reach, including
-	 * shared specializations. The declaration prints still reference the complete fact key table. */
+	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges. */
 	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
 		return {kind: this, write: output -> writeSelected(output, include)};
 
@@ -888,7 +888,39 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					if (compiler.query.QueryKind.QueryRead.kind(read) == index)
 						visit(compiler.query.QueryKind.QueryRead.key(read));
 		}
-		writeFacts(output, 0, [for (id in records) if (seen.get(id) != 0) id], seen);
+		var kept = [for (id in records) if (seen.get(id) != 0) id];
+		// 1 is a reachable read with its historical stamp. 2 needs only its identity.
+		var keyCount = pending.length;
+		function retain(id:Int):Void {
+			if (seen.get(id) == 0) {
+				seen.set(id, 2);
+				keyCount++;
+			}
+		}
+		prints.visitKeys(include, retain);
+		for (id in kept) {
+			var record = unitRecord(id);
+			if (record != null && record.specializations != null)
+				for (specialization in record.specializations)
+					retain(specialization);
+		}
+		for (id in 0...dependencies.length) {
+			var through = dependencies[id];
+			if (through != null) {
+				retain(id);
+				for (target in through)
+					retain(target);
+			}
+		}
+		// Complement the retained count to distinguish sparse units from dense project stores.
+		// Each key packs the original 24-bit query slot and the eight-bit aspect.
+		output.int(~keyCount);
+		for (id in 0...names.length)
+			if (seen.get(id) != 0) {
+				output.int((id << 8) | aspects[id]);
+				output.text(names[id]);
+			}
+		writeMemos(output, 0, kept, seen);
 	}
 
 	/**
@@ -897,23 +929,24 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from
 	 * would have. The modules' prints are a kind of their own (`prints`).
 	 */
-	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void
-		writeFacts(output, since, storedSince(since), null);
-
-	function writeFacts(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>,
-			selected:Null<haxe.io.Bytes>):Void {
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
 		output.int(names.length);
 		for (id in 0...names.length)
 			identity.write(id, output);
+		writeMemos(output, since, storedSince(since), null);
+	}
+
+	function writeMemos(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>,
+			selected:Null<haxe.io.Bytes>):Void {
 		// Only retained readers can observe historical change stamps. Keep every dependency edge
 		// alongside the restored prints, even for declarations first read after the restart.
 		var written = [
 			for (id in 0...names.length)
 				if (stateChangedAt[id] > since
-				&& (selected == null || selected.get(id) != 0 || dependencies[id] != null))
+				&& (selected == null || selected.get(id) == 1 || dependencies[id] != null))
 				id
 		];
 		output.int(written.length);
@@ -961,8 +994,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("the declaration facts are not persisted");
-		var count = input.int();
-		if (count < 0 || count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
+		var header = input.int(), sparse = header < 0, count = sparse ? ~header : header;
+		if (count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
 		// The first segment establishes the fact IDs. Later segments reuse most of them.
 		if (names.length == 0) {
@@ -973,9 +1006,21 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			stateChangedAt.reserve(count);
 		}
 		var result:Array<Int> = [];
-		result.resize(count);
-		for (i in 0...count)
-			result[i] = readFact(input);
+		if (sparse) {
+			result.reserve(count);
+			for (_ in 0...count) {
+				var packed = input.int(), slot = packed >>> 8, aspect = packed & 255;
+				if (slot < result.length || aspect >= ASPECT_COUNT)
+					throw new compiler.core.InternalError("invalid sparse fact key");
+				while (result.length < slot)
+					result.push(-1);
+				result.push(rawId(cast aspect, input.text()));
+			}
+		} else {
+			result.resize(count);
+			for (i in 0...count)
+				result[i] = readFact(input);
+		}
 		loadedIds = result;
 		loadedMemosAt = input.tell();
 	}
