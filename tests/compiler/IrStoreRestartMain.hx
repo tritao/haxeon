@@ -19,8 +19,10 @@ class IrStoreRestartMain {
 		"Point.hx"
 			=> "class Point { public var x:Int; public var y:Int; public function new(x:Int, y:Int) { this.x = x; this.y = y; } "
 			+ "public function sum():Int return x + y; }",
-		"Shapes.hx" => "class Shapes { public static function total(points:Array<Point>):Int { var result = 0; "
-			+ "for (point in points) result += point.sum(); return result; } "
+		// Reading an unwritten reference forces post-inline null folding to recreate a body on a checked restart.
+		"Shapes.hx" => "class Shapes { public static var hook:Point; public static var saved:Point; "
+			+ "public static function total(points:Array<Point>):Int { var result = 0; "
+			+ "for (point in points) result += point.sum(); saved = hook; return result; } "
 			+ "public static function scaled(points:Array<Point>, by:Int):Array<Point> return points.map(p -> new Point(p.x * by, p.y)); }",
 		"Pair.hx"
 			=> "struct Pair { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } "

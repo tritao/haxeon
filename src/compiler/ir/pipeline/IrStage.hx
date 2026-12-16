@@ -70,6 +70,20 @@ class IrStage extends IrStageHooks {
 		memoizes = true;
 		return this;
 	}
+
+	/**
+	 * A whole-program step can recreate an unchanged function (e.g. a declaration stub or a folded body).
+	 * Restore the previous identity before downstream stages key their queries on it, just as assembly
+	 * stages do. Per-function passes and change-aware runners manage their own outputs.
+	 */
+	public function runSettled(program:IrProgram, context:IrPipelineContext):IrProgram {
+		var memos = context.stageMemos;
+		if (memos == null || memoizes || runWithChanges != null || placesKept)
+			return run(program, context);
+		var since = IrFunction.versionsGiven(), result = run(program, context);
+		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder);
+		return result;
+	}
 }
 
 /** What every stage declares besides its pass: its name and the early prune's check hooks. */
@@ -320,7 +334,7 @@ class IrStageList {
 					var input = IrStageHooks.censusStart(program.functions),
 						before = meter.start();
 					changes.clear();
-					program = stage.run(program, context);
+					program = stage.runSettled(program, context);
 					meter.stop(stage.name, before);
 					IrStageHooks.census(stage.name, input, program.functions, meter);
 				} else {
@@ -349,14 +363,14 @@ class IrStageList {
 						if (memos != null)
 							program.functions = memos.detachBorrowed(program.functions);
 						var given = context.options.checkReuse ? program.functions.copy() : null;
-						program = stage.run(program, context);
+						program = stage.runSettled(program, context);
 						if (given != null)
 							IrStageHooks.checkPlaces(stage.name, given, program.functions);
 					} else {
 						if (memos != null)
 							program.functions = memos.detachBorrowed(program.functions);
 						changes.clear();
-						program = stage.run(program, context);
+						program = stage.runSettled(program, context);
 					}
 				}
 				IrStageHooks.reading(context, reader);
