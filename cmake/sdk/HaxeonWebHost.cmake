@@ -91,6 +91,7 @@ function(haxeon_add_web_host target)
   target_link_options(${target} PRIVATE
     "$<$<CONFIG:Release>:-Oz>"
     "$<$<CONFIG:Release>:--closure=1>"
+    "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$getFullscreenElement"
     "-sENVIRONMENT=web"
     "-sINITIAL_MEMORY=${HAXEON_WEB_MEMORY_SIZE}"
     "-sALLOW_MEMORY_GROWTH=0"
