@@ -426,9 +426,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: true;
 		}))
 			resultLocals.push(outputLocal);
+		var liveTargets = [for (target in virtual.targets) if (plan.hasObjectType(target.typeName)) target];
+		if (liveTargets.length == 0)
+			return [Unreachable];
 		var body:Array<WasmInstruction> = [];
-		for (index in 0...virtual.targets.length) {
-			var target = virtual.targets[index],
+		for (index in 0...liveTargets.length) {
+			var target = liveTargets[index],
 				type = plan.objectType(target.typeName),
 				functionIndex = gc.functions.get(target.clone);
 			if (functionIndex == null)
@@ -457,9 +460,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				body.push(LocalSet(resultLocals[resultIndex]));
 				resultIndex--;
 			}
-			body = body.concat(index < virtual.targets.length - 1 ? [Else] : [Else, Unreachable]);
+			body = body.concat(index < liveTargets.length - 1 ? [Else] : [Else, Unreachable]);
 		}
-		for (_ in virtual.targets)
+		for (_ in liveTargets)
 			body.push(End);
 		return body;
 	}
@@ -840,6 +843,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function nullaryEnumEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {
 		var instructions:Array<WasmInstruction> = [];
 		for (enumDecl in plan.program.enums) {
+			if (!plan.hasEnumType(enumDecl.name))
+				continue;
 			var nullary = [
 				for (index in 0...enumDecl.cases.length)
 					if (enumDecl.cases[index].params.length == 0) index
@@ -1026,12 +1031,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			return result;
 		}
 		for (object in plan.program.objects) {
+			if (!plan.hasObjectType(object.name))
+				continue;
 			// An object with a class id was answered by its id.
 			if (byClassId && plan.program.classIds.ids.exists(object.name))
 				continue;
 			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(object.name), plan.objectType(object.name));
 			if (exact)
 				for (descendant in descendants(object.name)) {
+					if (!plan.hasObjectType(descendant))
+						continue;
 					body.push(LocalGet(typeLocal));
 					body.push(I32Const(plan.runtimeTypeIds.id(Obj(object.name))));
 					body.push(I32Eq);
@@ -1046,7 +1055,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				}
 		}
 		for (enumDecl in plan.program.enums)
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(enumDecl.name), plan.enumType(enumDecl.name));
+			if (plan.hasEnumType(enumDecl.name))
+				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(enumDecl.name),
+					plan.enumType(enumDecl.name));
 		appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
 		for (interfaceDecl in plan.program.interfaces)
 			appendInterfaceTypeTest(body, valueLocal, typeLocal, outputLocal, interfaceDecl.name);
@@ -1252,12 +1263,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		resultType:IrType
 	}>, receiverLocal:Int, destination:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
-		// No class in the program implements the interface, so no receiver can reach this call; trap like Wasm32.
-		if (targets.length == 0)
+		var liveTargets = [for (target in targets) if (plan.hasObjectType(target.typeName)) target];
+		// No live class in the program implements the interface, so no receiver can reach this call; trap like Wasm32.
+		if (liveTargets.length == 0)
 			return [Unreachable];
 		var instructions:Array<WasmInstruction> = [];
-		for (index in 0...targets.length) {
-			var target = targets[index],
+		for (index in 0...liveTargets.length) {
+			var target = liveTargets[index],
 				objectType = plan.objectType(target.typeName);
 			if (target.argumentTypes.length != argumentLocals.length + 1)
 				throw new InternalError('Wasm GC interface target "${target.typeName}" has an incompatible argument count');
@@ -1278,9 +1290,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				default: true;
 			}))
 				instructions = instructions.concat(virtualResult(output, target.resultType, destination));
-			instructions = instructions.concat(index < targets.length - 1 ? [Else] : [Else, Unreachable]);
+			instructions = instructions.concat(index < liveTargets.length - 1 ? [Else] : [Else, Unreachable]);
 		}
-		for (_ in targets)
+		for (_ in liveTargets)
 			instructions.push(End);
 		return instructions;
 	}

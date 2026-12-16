@@ -8,6 +8,7 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrFunction.IrValueLaneRole;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -507,7 +508,8 @@ class WasmGcDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(name), Enum(name), EnumTag(name), Virtual(name), Abstract(name): name;
+			case Obj(name): compiler.backend.wasm.linear.WasmLinearRuntime.runtimeClassName(name);
+			case Enum(name), EnumTag(name), Virtual(name), Abstract(name): name;
 			default: "Object";
 		};
 
@@ -560,11 +562,13 @@ class WasmGcDynamicArrays {
 		}
 		push(handled(representation.constantString("Object", result, [])));
 		// Later matches win, so derived classes are tested after their bases.
-		for (object in objectsBaseFirst())
+		var live = collectLiveRuntimeTypes();
+		for (object in objectsBaseFirst(live.objects, live.reflects))
 			if (plan.hasObjectType(object))
-				when([RefTest({nullable: false, heap: Type(plan.objectType(object))})], object);
+				when([RefTest({nullable: false, heap: Type(plan.objectType(object))})],
+					compiler.backend.wasm.linear.WasmLinearRuntime.runtimeClassName(object));
 		for (enumDecl in program.enums)
-			if (plan.hasEnumType(enumDecl.name))
+			if (plan.hasEnumType(enumDecl.name) && (live.reflects || live.enums.exists(enumDecl.name)))
 				when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
 		if (elements.length != 0)
 			when([RefTest({nullable: false, heap: Type(wrapper())})], "Array");
@@ -575,7 +579,33 @@ class WasmGcDynamicArrays {
 		return result;
 	}
 
-	function objectsBaseFirst():Array<String> {
+	function collectLiveRuntimeTypes():{objects:Map<String, Bool>, enums:Map<String, Bool>, reflects:Bool} {
+		var objects:Map<String, Bool> = [], enums:Map<String, Bool> = [], reflects = false;
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.NewObject, IrOpcode.ValueInit:
+						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
+							case Obj(name): objects.set(name, true);
+							default:
+						}
+					case IrOpcode.MakeEnum:
+						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
+							case Enum(name): enums.set(name, true);
+							default:
+						}
+					case IrOpcode.Call, IrOpcode.CNativeCall:
+						var sym = body.symbol(row).name;
+						if (sym == "__type_class_create" || sym == "__type_class_create_empty")
+							reflects = true;
+					default:
+				}
+		}
+		return {objects: objects, enums: enums, reflects: reflects};
+	}
+
+	function objectsBaseFirst(constructed:Map<String, Bool>, reflects:Bool):Array<String> {
 		var bases:Map<String, Null<String>> = [];
 		for (object in program.objects)
 			bases.set(object.name, object.base);
@@ -583,7 +613,11 @@ class WasmGcDynamicArrays {
 			var base = bases.get(name);
 			return base == null || !bases.exists(base) ? 0 : depthOf(base) + 1;
 		}
-		var names = [for (object in program.objects) object.name];
+		var names = [
+			for (object in program.objects)
+				if (!object.isValue && !compiler.backend.wasm.linear.WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				&& (reflects || constructed.exists(object.name))) object.name
+		];
 		names.sort((left, right) -> depthOf(left) - depthOf(right));
 		return names;
 	}

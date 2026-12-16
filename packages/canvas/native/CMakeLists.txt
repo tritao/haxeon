@@ -9,7 +9,9 @@ endif()
 
 # Export NativeKit::canvas internal C++ symbols so downstream Haxeon packages (such as haxeon-ui's retained
 # layout-session bridge) can link NativeKit::canvas directly without duplicating its object library or handle tables.
-set(NKCANVAS_EXPORT_INTERNALS ON CACHE BOOL "Export NativeKit::canvas internals for downstream modules" FORCE)
+if(NOT EMSCRIPTEN)
+    set(NKCANVAS_EXPORT_INTERNALS ON CACHE BOOL "Export NativeKit::canvas internals for downstream modules" FORCE)
+endif()
 nativekit_add_module(canvas)
 
 # In the shared native cache, export NativeKitCanvasPackageConfig.cmake so dependent packages (packages/ui/native)

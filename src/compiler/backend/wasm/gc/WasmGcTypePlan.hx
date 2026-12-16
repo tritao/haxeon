@@ -143,6 +143,16 @@ class WasmGcTypePlan {
 	/** Records still used as views into a containing byte payload. */
 	final bytePayloadObjects:SymbolMap<Bool> = new SymbolMap();
 	final enumDeclarations:SymbolMap<IrEnum> = new SymbolMap();
+	final activeEnums:Array<IrEnum> = [];
+	final liveObjects:SymbolMap<Bool> = new SymbolMap();
+	final liveEnums:SymbolMap<Bool> = new SymbolMap();
+	final pendingObjects:Array<String> = [];
+	final pendingEnums:Array<String> = [];
+	final reachableFunctions:Null<SymbolMap<Bool>>;
+	final usedNatives:Null<Map<String, Bool>>;
+	final usedCNatives:Null<SymbolMap<Bool>>;
+	final usedGlobals:Null<SymbolMap<Bool>>;
+	final filterNamedTypes:Bool;
 	final orderedObjects:Array<IrObject> = [];
 	final flattenedObjectFields:SymbolMap<Array<IrObjectField>> = new SymbolMap();
 	final physicalObjectFields:SymbolMap<Array<IrObjectField>> = new SymbolMap();
@@ -160,19 +170,30 @@ class WasmGcTypePlan {
 
 	public function new(program:IrProgram, inlineValueFields = false,
 			?scalarSignatures:SymbolMap<WasmScalarSignature>,
-			?scalarClosures:SymbolMap<Bool>, ?scalarVirtuals:SymbolMap<WasmScalarVirtual>) {
+			?scalarClosures:SymbolMap<Bool>, ?scalarVirtuals:SymbolMap<WasmScalarVirtual>,
+			?reachable:SymbolMap<Bool>, ?usedNatives:Map<String, Bool>, ?usedCNatives:SymbolMap<Bool>,
+			?usedGlobals:SymbolMap<Bool>) {
 		this.program = program;
 		this.runtimeTypeIds = compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
 		this.scalarSignatures = scalarSignatures == null ? new SymbolMap() : scalarSignatures;
 		this.scalarClosures = scalarClosures == null ? new SymbolMap() : scalarClosures;
 		this.scalarVirtuals = scalarVirtuals == null ? new SymbolMap() : scalarVirtuals;
 		this.inlineValueFields = inlineValueFields;
+		this.reachableFunctions = reachable;
+		this.usedNatives = usedNatives;
+		this.usedCNatives = usedCNatives;
+		this.usedGlobals = usedGlobals;
+		var reflectsClasses = usedNatives != null
+			&& (usedNatives.exists("__type_class_create") || usedNatives.exists("__type_class_create_empty"));
+		this.filterNamedTypes = reachable != null && !reflectsClasses;
 		for (object in program.objects) if (object.isValue) leafValueObjects.set(SymbolTable.intern(object.name), true);
-		for (object in program.objects) if (object.base != null) leafValueObjects.remove(SymbolTable.intern(object.base));
+		for (object in program.objects) if (object.base != null)
+			leafValueObjects.remove(SymbolTable.intern(object.base));
 		values = new WasmValueLayout(program);
 		indexDeclarations();
 		planBytePayloads();
 		collectProgramTypes();
+		orderActiveDeclarations();
 		reserveNamedTypes();
 		reserveRuntimeTypes();
 		reserveGenericTypes();
@@ -354,7 +375,8 @@ class WasmGcTypePlan {
 	public function functionTypeIndex(arguments:Array<IrType>, result:IrType):Int {
 		var type = wasmFunctionType(arguments, result),
 			key = SymbolTable.known(wasmFunctionTypeKey(type));
-		return requireSymbolIndex(functionTypeIndices, key, "Wasm GC function signature was not reserved by the type plan");
+		return requireSymbolIndex(functionTypeIndices, key,
+			"Wasm GC function signature was not reserved by the type plan");
 	}
 
 	public function wasmFunctionType(arguments:Array<IrType>, result:IrType):WasmFunctionType {
@@ -552,9 +574,23 @@ class WasmGcTypePlan {
 			}
 			enumDeclarations.set(id, enumDecl);
 		}
+	}
+
+	function orderActiveDeclarations():Void {
 		var states = new SymbolMap<Int>();
-		for (object in program.objects)
-			visitObject(object, states);
+		if (filterNamedTypes) {
+			for (object in program.objects)
+				if (liveObjects.exists(SymbolTable.intern(object.name)))
+					visitObject(object, states);
+			for (enumDecl in program.enums)
+				if (liveEnums.exists(SymbolTable.intern(enumDecl.name)))
+					activeEnums.push(enumDecl);
+		} else {
+			for (object in program.objects)
+				visitObject(object, states);
+			for (enumDecl in program.enums)
+				activeEnums.push(enumDecl);
+		}
 	}
 
 	function objectImplementsInterface(objectName:String, interfaceName:String):Bool {
@@ -590,37 +626,85 @@ class WasmGcTypePlan {
 		orderedObjects.push(object);
 	}
 
-	function collectProgramTypes():Void {
-		for (object in program.objects)
-			for (field in object.fields)
-				collectType(IrTypeTools.valueType(field.type));
-		for (enumDecl in program.enums)
-			for (constructor in enumDecl.cases)
-				for (parameter in constructor.params)
-					collectType(parameter);
-		for (interfaceDecl in program.interfaces)
-			for (method in interfaceDecl.methods) {
-				addFunctionSignature(method.arguments, method.result);
-				for (argument in method.arguments)
-					collectType(argument);
-				collectType(method.result);
+	function markLiveObject(name:String):Void {
+		var id = SymbolTable.intern(name);
+		if (liveObjects.exists(id) || !objectDeclarations.exists(id))
+			return;
+		liveObjects.set(id, true);
+		pendingObjects.push(name);
+	}
+
+	function markLiveEnum(name:String):Void {
+		var id = SymbolTable.intern(name);
+		if (liveEnums.exists(id) || !enumDeclarations.exists(id))
+			return;
+		liveEnums.set(id, true);
+		pendingEnums.push(name);
+	}
+
+	function drainLiveDeclarations():Void {
+		while (pendingObjects.length > 0 || pendingEnums.length > 0) {
+			while (pendingObjects.length > 0) {
+				var name = pendingObjects.pop();
+				if (name == null) continue;
+				var object = objectDeclarations.get(SymbolTable.intern(name));
+				if (object == null) continue;
+				if (object.base != null)
+					markLiveObject(object.base);
+				for (field in object.fields)
+					collectType(IrTypeTools.valueType(field.type));
 			}
+			while (pendingEnums.length > 0) {
+				var name = pendingEnums.pop();
+				if (name == null) continue;
+				var enumDecl = enumDeclarations.get(SymbolTable.intern(name));
+				if (enumDecl == null) continue;
+				for (constructor in enumDecl.cases)
+					for (parameter in constructor.params)
+						collectType(parameter);
+			}
+		}
+	}
+
+	function collectProgramTypes():Void {
+		if (!filterNamedTypes) {
+			for (object in program.objects)
+				for (field in object.fields)
+					collectType(IrTypeTools.valueType(field.type));
+			for (enumDecl in program.enums)
+				for (constructor in enumDecl.cases)
+					for (parameter in constructor.params)
+						collectType(parameter);
+			for (interfaceDecl in program.interfaces)
+				for (method in interfaceDecl.methods) {
+					addFunctionSignature(method.arguments, method.result);
+					for (argument in method.arguments)
+						collectType(argument);
+					collectType(method.result);
+				}
+		}
 		for (field in program.staticFields)
-			collectType(IrTypeTools.valueType(field.type));
-		for (native in program.natives) {
-			addFunctionSignature(native.arguments, native.result);
-			for (argument in native.arguments)
-				collectType(argument);
-			collectType(native.result);
-		}
-		for (native in program.cNatives) {
-			addFunctionSignature(native.arguments, native.result);
-			for (argument in native.arguments)
-				collectType(argument);
-			collectType(native.result);
-		}
+			if (!filterNamedTypes || usedGlobals == null || usedGlobals.exists(SymbolTable.intern(field.name)))
+				collectType(IrTypeTools.valueType(field.type));
+		for (native in program.natives)
+			if (!filterNamedTypes || usedNatives == null || usedNatives.exists(native.name)) {
+				addFunctionSignature(native.arguments, native.result);
+				for (argument in native.arguments)
+					collectType(argument);
+				collectType(native.result);
+			}
+		for (native in program.cNatives)
+			if (!filterNamedTypes || usedCNatives == null || usedCNatives.exists(SymbolTable.intern(native.name))) {
+				addFunctionSignature(native.arguments, native.result);
+				for (argument in native.arguments)
+					collectType(argument);
+				collectType(native.result);
+			}
 		for (fn in program.functions)
-			collectFunction(fn);
+			if (!filterNamedTypes || reachableFunctions == null || reachableFunctions.exists(fn.symbol.symbolId()))
+				collectFunction(fn);
+		if (filterNamedTypes)
+			drainLiveDeclarations();
 	}
 
 	/** Collects the types `fn` mentions, in the order the type plan numbers them: signature, bindings, then rows. */
@@ -642,6 +726,9 @@ class WasmGcTypePlan {
 				collectType(body.valueType(body.operand(row, index)));
 			if (body.opcode(row) == IrOpcode.TypeValue)
 				collectType(body.typeOperand(row));
+			if (filterNamedTypes
+				&& (body.opcode(row) == IrOpcode.TypeDescriptor || body.opcode(row) == IrOpcode.NewObject))
+				markLiveObject(body.symbol(row).name);
 		}
 	}
 
@@ -657,6 +744,12 @@ class WasmGcTypePlan {
 			}
 		}
 		switch type {
+			case Obj(name), Structure(name):
+				if (filterNamedTypes) markLiveObject(name);
+			case Enum(name), EnumTag(name):
+				if (filterNamedTypes) markLiveEnum(name);
+			case Nullable(inner):
+				collectType(inner);
 			case Array(element):
 				recordArrayElement(element);
 				collectType(element);
@@ -707,8 +800,8 @@ class WasmGcTypePlan {
 			objectRootTypeIndex = reserveType();
 		for (object in orderedObjects)
 			objectTypeIndices.set(SymbolTable.intern(object.name), reserveType());
-		if (program.enums.length > 0) enumRootTypeIndex = reserveType();
-		for (enumDecl in program.enums) {
+		if (activeEnums.length > 0) enumRootTypeIndex = reserveType();
+		for (enumDecl in activeEnums) {
 			var enumId = SymbolTable.intern(enumDecl.name);
 			enumTypeIndices.set(enumId, reserveType());
 			var constructorTypes:Array<Int> = [];
@@ -834,7 +927,7 @@ class WasmGcTypePlan {
 			setType(objectRootTypeIndex, false, [], Struct(objectHeaderFields()));
 		if (enumRootTypeIndex >= 0)
 			setType(enumRootTypeIndex, false, [], Struct([{type: Value(I32), mutable: false}]));
-		for (enumDecl in program.enums) {
+		for (enumDecl in activeEnums) {
 			var base = enumType(enumDecl.name),
 				baseFields:Array<WasmFieldType> = [{type: Value(I32), mutable: false}];
 			setType(base, false, [enumRootTypeIndex], Struct(baseFields));

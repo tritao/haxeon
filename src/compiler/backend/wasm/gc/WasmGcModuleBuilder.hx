@@ -108,6 +108,7 @@ class WasmGcModuleBuilder {
 		for (native in program.natives)
 			if (usedNatives.exists(native.name) && native.symbol == "structGetUtf8")
 				requiresLinearMemory = true;
+		var usedGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
@@ -115,6 +116,8 @@ class WasmGcModuleBuilder {
 					switch body.opcode(row) {
 						case IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.SpanGet:
 							requiresLinearMemory = true;
+						case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
+							usedGlobals.set(body.symbol(row).symbolId(), true);
 						default:
 					}
 			}
@@ -122,14 +125,19 @@ class WasmGcModuleBuilder {
 		var stringifiableEnums:Map<String, Bool> = usedNatives.exists("__std_string")
 			? WasmModuleSupport.stringifiableEnums(program, reachable) : [];
 		var plan = new WasmGcTypePlan(program, true, scalarAbi.signatures, scalarAbi.scalarClosures,
-			scalarAbi.scalarVirtuals),
+			scalarAbi.scalarVirtuals, reachable, usedNatives, usedCNatives, usedGlobals),
 			module = new WasmModule(options.debugNames ? "haxeon" : null),
 			globals:Map<String, Int> = [],
 			functions:Map<String, Int> = [],
 			methods:Map<String, String> = [],
 			gcContext = new WasmGcContext(module, plan, functions, globals, methods),
 			gcRepresentation = new WasmGcRepresentation(gcContext);
-		gcContext.enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
+		var filteredStringifiableEnums:Map<String, Bool> = [
+			for (name => value in stringifiableEnums)
+				if (value && plan.hasEnumType(name)) name => true
+		];
+		gcContext.enumStringDescriptors = new EnumStringDescriptors(program, filteredStringifiableEnums,
+			enumDeclarations);
 		module.runtimeTypeIds = plan.runtimeTypeIds;
 		plan.addTo(module);
 		module.importMemory = importMemory;
@@ -233,6 +241,8 @@ class WasmGcModuleBuilder {
 			exceptionTag:Null<Int> = exceptionTagType == null ? null : 0;
 		module.exceptionTagType = exceptionTagType;
 		for (field in program.staticFields) {
+			if (!usedGlobals.exists(compiler.core.Symbol.SymbolTable.intern(field.name)))
+				continue;
 			globals.set(field.name, module.globals.length);
 			module.globals.push({
 				type: representation.values.valueType(field.type),
@@ -335,7 +345,7 @@ class WasmGcModuleBuilder {
 						beforeData = module.data.length,
 						beforeStrings = gcContext.stringLiteralTouches;
 					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null : WasmLayout),
+						WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
 						-1, 0, 0, 0, globalsById, [],
 						closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
@@ -346,7 +356,7 @@ class WasmGcModuleBuilder {
 				} else {
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, functionsById, module.functionType(functionIndex),
-						(cast null : WasmLayout), -1, 0, 0, 0, globalsById, [],
+						(cast null:WasmLayout), -1, 0, 0, 0, globalsById, [],
 						closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -1317,7 +1327,8 @@ class WasmGcModuleBuilder {
 				}) && native.pointerLength != null) {
 					result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerLength).name), true);
 					if (native.pointerOwnership == "owned" && native.pointerRelease != null)
-						result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerRelease).name), true);
+						result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerRelease).name),
+							true);
 				} else if (WasmModuleSupport.isGcNativePointerType(native.result)
 					&& native.pointerOwnership == "owned"
 					&& native.pointerRelease != null)
