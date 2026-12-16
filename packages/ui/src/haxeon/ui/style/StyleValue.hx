@@ -11,8 +11,11 @@ import haxeon.ui.Transform2D;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
+import haxeon.ui.style.StyleProperty.StyleBooleanProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
+import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
+import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
@@ -98,97 +101,19 @@ class StyleValue {
 
 	static var defaultValues:Null<Array<StyleValue>>;
 
-	/** Immutable built-in defaults, constructed once and reused by every resolution. */
+	/** Immutable built-in defaults, constructed once and reused by every resolution: each property's, by slot. */
 	public static function defaults():Array<StyleValue> {
-		if (defaultValues != null) return defaultValues;
-		// By slot; a slot is null until its property's default is set, and none is left so.
-		var bySlot:Array<Null<StyleValue>> = [];
-		bySlot.resize(StylePropertyBase.slotCount());
-		bySlot[StyleProperty.Width.slot] = axis(StyleProperty.Width, StyleProperty.Width.defaultValue);
-		bySlot[StyleProperty.Height.slot] = axis(StyleProperty.Height, StyleProperty.Height.defaultValue);
-		bySlot[StyleProperty.Direction.slot] = direction(StyleProperty.Direction.defaultValue);
-		bySlot[StyleProperty.ChildAlignX.slot] = alignX(StyleProperty.ChildAlignX.defaultValue);
-		bySlot[StyleProperty.ChildAlignY.slot] = alignY(StyleProperty.ChildAlignY.defaultValue);
-		bySlot[StyleProperty.ChildDistribution.slot] = distribution(StyleProperty.ChildDistribution.defaultValue);
-		bySlot[StyleProperty.Positioning.slot] = positioning(StyleProperty.Positioning.defaultValue);
-		bySlot[StyleProperty.AspectRatio.slot] = number(StyleProperty.AspectRatio,
-			StyleProperty.AspectRatio.defaultValue);
-		bySlot[StyleProperty.WrapMode.slot] = wrapMode(StyleProperty.WrapMode.defaultValue);
-		bySlot[StyleProperty.RowGap.slot] = number(StyleProperty.RowGap, StyleProperty.RowGap.defaultValue);
-		bySlot[StyleProperty.ColumnGap.slot] = number(StyleProperty.ColumnGap, StyleProperty.ColumnGap.defaultValue);
-		bySlot[StyleProperty.AlignSelf.slot] = alignSelf(StyleProperty.AlignSelf.defaultValue);
-		bySlot[StyleProperty.PositionX.slot] = number(StyleProperty.PositionX, StyleProperty.PositionX.defaultValue);
-		bySlot[StyleProperty.PositionY.slot] = number(StyleProperty.PositionY, StyleProperty.PositionY.defaultValue);
-		bySlot[StyleProperty.ZIndex.slot] = integer(StyleProperty.ZIndex, StyleProperty.ZIndex.defaultValue);
-		bySlot[StyleProperty.Overlay.slot] = boolean(StyleProperty.Overlay, StyleProperty.Overlay.defaultValue);
-		bySlot[StyleProperty.ClipToParent.slot] = boolean(StyleProperty.ClipToParent,
-			StyleProperty.ClipToParent.defaultValue);
-		bySlot[StyleProperty.Padding.slot] = insets(StyleProperty.Padding, StyleProperty.Padding.defaultValue);
-		bySlot[StyleProperty.ChildGap.slot] = number(StyleProperty.ChildGap, StyleProperty.ChildGap.defaultValue);
-		bySlot[StyleProperty.Background.slot] = color(StyleProperty.Background, StyleProperty.Background.defaultValue);
-		bySlot[StyleProperty.RadiusTopLeft.slot] = number(StyleProperty.RadiusTopLeft,
-			StyleProperty.RadiusTopLeft.defaultValue);
-		bySlot[StyleProperty.RadiusTopRight.slot] = number(StyleProperty.RadiusTopRight,
-			StyleProperty.RadiusTopRight.defaultValue);
-		bySlot[StyleProperty.RadiusBottomRight.slot] = number(StyleProperty.RadiusBottomRight,
-			StyleProperty.RadiusBottomRight.defaultValue);
-		bySlot[StyleProperty.RadiusBottomLeft.slot] = number(StyleProperty.RadiusBottomLeft,
-			StyleProperty.RadiusBottomLeft.defaultValue);
-		bySlot[StyleProperty.ClipHorizontal.slot] = boolean(StyleProperty.ClipHorizontal,
-			StyleProperty.ClipHorizontal.defaultValue);
-		bySlot[StyleProperty.ClipVertical.slot] = boolean(StyleProperty.ClipVertical,
-			StyleProperty.ClipVertical.defaultValue);
-		bySlot[StyleProperty.Visible.slot] = boolean(StyleProperty.Visible, StyleProperty.Visible.defaultValue);
-		bySlot[StyleProperty.Transform.slot] = matrix(StyleProperty.Transform, StyleProperty.Transform.defaultValue);
-		bySlot[StyleProperty.TransformOriginX.slot] = number(StyleProperty.TransformOriginX,
-			StyleProperty.TransformOriginX.defaultValue);
-		bySlot[StyleProperty.TransformOriginY.slot] = number(StyleProperty.TransformOriginY,
-			StyleProperty.TransformOriginY.defaultValue);
-		bySlot[StyleProperty.BorderColor.slot] = color(StyleProperty.BorderColor,
-			StyleProperty.BorderColor.defaultValue);
-		bySlot[StyleProperty.BorderWidth.slot] = number(StyleProperty.BorderWidth,
-			StyleProperty.BorderWidth.defaultValue);
-		bySlot[StyleProperty.ShadowColor.slot] = color(StyleProperty.ShadowColor,
-			StyleProperty.ShadowColor.defaultValue);
-		bySlot[StyleProperty.ShadowOffsetX.slot] = number(StyleProperty.ShadowOffsetX,
-			StyleProperty.ShadowOffsetX.defaultValue);
-		bySlot[StyleProperty.ShadowOffsetY.slot] = number(StyleProperty.ShadowOffsetY,
-			StyleProperty.ShadowOffsetY.defaultValue);
-		bySlot[StyleProperty.ShadowBlur.slot] = number(StyleProperty.ShadowBlur, StyleProperty.ShadowBlur.defaultValue);
-		bySlot[StyleProperty.ShadowSpread.slot] = number(StyleProperty.ShadowSpread,
-			StyleProperty.ShadowSpread.defaultValue);
-		bySlot[StyleProperty.Decorations.slot] = decorations(StyleProperty.Decorations.defaultValue);
-		bySlot[StyleProperty.Opacity.slot] = number(StyleProperty.Opacity, StyleProperty.Opacity.defaultValue);
-		bySlot[StyleProperty.Effects.slot] = effects(StyleProperty.Effects.defaultValue);
-		bySlot[StyleProperty.BackdropEffects.slot] = backdropEffects(StyleProperty.BackdropEffects.defaultValue);
-		bySlot[StyleProperty.Mask.slot] = mask(StyleProperty.Mask.defaultValue);
-		bySlot[StyleProperty.ProgressTrackColor.slot] = color(StyleProperty.ProgressTrackColor,
-			StyleProperty.ProgressTrackColor.defaultValue);
-		bySlot[StyleProperty.ProgressFillColor.slot] = color(StyleProperty.ProgressFillColor,
-			StyleProperty.ProgressFillColor.defaultValue);
-		bySlot[StyleProperty.SliderTrackColor.slot] = color(StyleProperty.SliderTrackColor,
-			StyleProperty.SliderTrackColor.defaultValue);
-		bySlot[StyleProperty.SliderFillColor.slot] = color(StyleProperty.SliderFillColor,
-			StyleProperty.SliderFillColor.defaultValue);
-		bySlot[StyleProperty.SliderThumbColor.slot] = color(StyleProperty.SliderThumbColor,
-			StyleProperty.SliderThumbColor.defaultValue);
-		bySlot[StyleProperty.TextColor.slot] = color(StyleProperty.TextColor, StyleProperty.TextColor.defaultValue);
-		bySlot[StyleProperty.FontSize.slot] = number(StyleProperty.FontSize, StyleProperty.FontSize.defaultValue);
-		bySlot[StyleProperty.LetterSpacing.slot] = number(StyleProperty.LetterSpacing,
-			StyleProperty.LetterSpacing.defaultValue);
-		for (property in StyleProperty.all())
-			if (bySlot[property.slot] == null) throw 'Missing typed default for ${property.name}';
-		var result = [for (slot in 0...bySlot.length) {
-			var value = bySlot[slot];
-			if (value == null) throw 'No property has style slot $slot';
-			value;
-		}];
+		var existing = defaultValues;
+		if (existing != null) return existing;
+		// A computed style starts with every property at its default.
+		var start = new StyleBuilder();
+		var result = [for (property in StyleProperty.all()) start.valueOf(property)];
 		defaultValues = result;
 		return result;
 	}
 
 	/** Creates a typed declaration for an arbitrary property of the corresponding kind. */
-	public static function number(property:StyleTypedProperty<Float>, value:Float):StyleValue
+	public static function number(property:StyleNumberProperty, value:Float):StyleValue
 		return new StyleFloatValue(property, value);
 
 	/** Sets the color property `property`. */
@@ -196,11 +121,11 @@ class StyleValue {
 		return new StyleColorValue(property, value);
 
 	/** Sets the true-or-false property `property`. */
-	public static function boolean(property:StyleTypedProperty<Bool>, value:Bool):StyleValue
+	public static function boolean(property:StyleBooleanProperty, value:Bool):StyleValue
 		return new StyleScalarValue(property, value ? 1 : 0);
 
 	/** Sets the integer property `property`. */
-	public static function integer(property:StyleTypedProperty<Int>, value:Int):StyleValue
+	public static function integer(property:StyleIntegerProperty, value:Int):StyleValue
 		return new StyleScalarValue(property, value);
 
 	/** Sets the sizing property `property`. */
@@ -280,7 +205,7 @@ class StyleValue {
 		return padding(new Insets(horizontal, vertical, horizontal, vertical));
 
 	/** Sets one corner's radius, `property` being one of the `Radius` properties. */
-	public static function radius(property:StyleTypedProperty<Float>, value:Float):StyleValue
+	public static function radius(property:StyleNumberProperty, value:Float):StyleValue
 		return new StyleFloatValue(property, value);
 
 	/** Sets all four corner radii to `value`. */
@@ -441,7 +366,7 @@ private class StyleTransformValue extends StyleValue {
 
 private class StyleFloatValue extends StyleValue {
 	public final value:Float;
-	public function new(property:StyleTypedProperty<Float>, value:Float) {
+	public function new(property:StyleNumberProperty, value:Float) {
 		super(property);
 		this.value = value;
 	}

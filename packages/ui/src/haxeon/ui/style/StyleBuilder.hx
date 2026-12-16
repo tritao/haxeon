@@ -10,10 +10,12 @@ import haxeon.ui.style.ComputedStyle.StyleSource;
 import haxeon.ui.style.ComputedStyle.StyleValues;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
+import haxeon.ui.style.StyleProperty.StyleBooleanProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
+import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
+import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
-import haxeon.ui.style.StyleProperty.StyleSlot;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 
@@ -23,6 +25,7 @@ import haxeon.ui.style.StyleProperty.StyleTypedProperty;
  */
 @:access(haxeon.ui.style.ComputedStyle)
 class StyleBuilder {
+	@:allow(haxeon.ui.style.StyleProperty)
 	var values:StyleValues;
 	var codes:Bytes;
 	var matchingRules:Array<StyleSource>;
@@ -60,9 +63,13 @@ class StyleBuilder {
 	public function source(property:StylePropertyBase):Null<StyleSource>
 		return StyleSource.ofCode(ComputedStyle.codeAt(codes, property));
 
+	/** `property`'s value so far as a declaration, set or not. */
+	internal function valueOf(property:StylePropertyBase):StyleValue
+		return property.declarationInBuilder(this);
+
 	/** `property`'s value so far as a declaration, for transitions; null when it is unset. */
 	internal function declaration(property:StylePropertyBase):Null<StyleValue>
-		return has(property) ? values.declaration(property) : null;
+		return has(property) ? property.declarationInBuilder(this) : null;
 
 	/** Sets a declaration's value. */
 	internal function setDeclaration(value:StyleValue, source:Null<StyleSource>):Void {
@@ -74,9 +81,13 @@ class StyleBuilder {
 	internal function inherit(parent:ComputedStyle, property:StylePropertyBase):Void {
 		// Read through `parent`: a copy of its values in a local would box them.
 		switch property.kind {
-			case NumberValue: setNumber(cast property, parent.values.number(cast property), null);
-			case ColorValue: setColor(cast property, parent.values.color(cast property), null);
-			case _: setDeclaration(parent.values.declaration(property), null);
+			case NumberValue:
+				var number:StyleNumberProperty = cast property;
+				setNumber(number, number.readPath.get(parent), null);
+			case ColorValue:
+				var color:StyleColorProperty = cast property;
+				setColor(color, color.readPath.get(parent), null);
+			case _: setDeclaration(property.declarationIn(parent), null);
 		}
 		mark(property, ComputedStyle.codeAt(parent.codes, property));
 	}
@@ -92,78 +103,37 @@ class StyleBuilder {
 	}
 
 	internal function setColor(property:StyleColorProperty, value:Color, source:Null<StyleSource>):Void {
-		switch (cast property.slot:StyleSlot) {
-			case Background: values.node.background = value;
-			case TextColor: values.paint.textColor = value;
-			case BorderColor: values.paint.borderColor = value;
-			case ShadowColor: values.paint.shadowColor = value;
-			case ProgressTrackColor: values.paint.progressTrackColor = value;
-			case ProgressFillColor: values.paint.progressFillColor = value;
-			case SliderTrackColor: values.paint.sliderTrackColor = value;
-			case SliderFillColor: values.paint.sliderFillColor = value;
-			case SliderThumbColor: values.paint.sliderThumbColor = value;
-			case _: throw 'Not a color property: ${property.name}';
-		}
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
-	internal function setNumber(property:StyleTypedProperty<Float>, value:Float, source:Null<StyleSource>):Void {
-		switch (cast property.slot:StyleSlot) {
-			case AspectRatio: values.node.aspectRatio = value;
-			case RowGap: values.node.rowGap = value;
-			case ColumnGap: values.node.columnGap = value;
-			case PositionX: values.node.positionX = value;
-			case PositionY: values.node.positionY = value;
-			case ChildGap: values.node.childGap = value;
-			case RadiusTopLeft: values.node.radiusTopLeft = value;
-			case RadiusTopRight: values.node.radiusTopRight = value;
-			case RadiusBottomRight: values.node.radiusBottomRight = value;
-			case RadiusBottomLeft: values.node.radiusBottomLeft = value;
-			case TransformOriginX: values.node.transformOriginX = value;
-			case TransformOriginY: values.node.transformOriginY = value;
-			case FontSize: values.paint.fontSize = value;
-			case LetterSpacing: values.paint.letterSpacing = value;
-			case BorderWidth: values.paint.borderWidth = value;
-			case ShadowOffsetX: values.paint.shadowOffsetX = value;
-			case ShadowOffsetY: values.paint.shadowOffsetY = value;
-			case ShadowBlur: values.paint.shadowBlur = value;
-			case ShadowSpread: values.paint.shadowSpread = value;
-			case Opacity: values.paint.opacity = value;
-			case _: throw 'Not a number property: ${property.name}';
-		}
+	internal function setNumber(property:StyleNumberProperty, value:Float, source:Null<StyleSource>):Void {
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
-	internal function setBoolean(property:StyleTypedProperty<Bool>, value:Bool, source:Null<StyleSource>):Void {
-		switch (cast property.slot:StyleSlot) {
-			case Overlay: values.node.overlay = value;
-			case ClipToParent: values.node.clipToParent = value;
-			case ClipHorizontal: values.node.clipHorizontal = value;
-			case ClipVertical: values.node.clipVertical = value;
-			case Visible: values.node.visible = value;
-			case _: throw 'Not a boolean property: ${property.name}';
-		}
+	internal function setBoolean(property:StyleBooleanProperty, value:Bool, source:Null<StyleSource>):Void {
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
 	internal function setInsets(property:StyleInsetsProperty, value:Insets, source:Null<StyleSource>):Void {
-		values.node.padding = value;
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
 	internal function setAxis(property:StyleAxisProperty, value:LayoutAxis, source:Null<StyleSource>):Void {
-		if (property == StyleProperty.Height) values.node.height = value;
-		else values.node.width = value;
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
 	internal function setMatrix(property:StyleTransformProperty, value:Transform2D, source:Null<StyleSource>):Void {
-		values.node.transform = value;
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 
-	internal function setInteger(property:StyleTypedProperty<Int>, value:Int, source:Null<StyleSource>):Void {
-		values.node.zIndex = value;
+	internal function setInteger(property:StyleIntegerProperty, value:Int, source:Null<StyleSource>):Void {
+		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}
 

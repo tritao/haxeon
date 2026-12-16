@@ -11,8 +11,8 @@ import haxeon.ui.LayoutStyle.LayoutPositioning;
 /**
  * The style a node is laid out and painted with: every field resolved, as the solver, the encoder and the frame's
  * comparisons read it. `LayoutStyle` is what a widget and its caller write, recording which fields they set so the theme
- * keeps the rest; `NodeStyle.of` resolves one into this. Its fields are `LayoutStyle`'s, in the same order, so a `Diff`
- * bit names the same field in both (restyle-in-place checks).
+ * keeps the rest; `NodeStyle.of` resolves one into this. Its fields are `LayoutStyle`'s; code that relates the two names
+ * each field by its key path (`Diff.bit(\LayoutStyle.width)`), never by its position.
  */
 struct NodeStyle implements Diffable implements Equatable {
 	/** The box's width. */
