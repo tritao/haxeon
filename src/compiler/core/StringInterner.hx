@@ -35,14 +35,14 @@ class StringInterner {
 
 	public function intern(name:String):Int {
 		if (slots.length == 0)
-			slots.resize(8, 0);
+			slots.resize(8);
 		var at = slot(name);
 		if (slots[at] != 0)
 			return slots[at] - 1;
 		if (names.length * 2 == slots.length) {
 			var capacity = slots.length * 2;
 			slots = [];
-			slots.resize(capacity, 0);
+			slots.resize(capacity);
 			for (i in 0...names.length)
 				slots[slot(names[i])] = i + 1;
 			at = slot(name);

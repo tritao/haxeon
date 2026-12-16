@@ -144,12 +144,13 @@ class WasmLinearModuleBuilder {
 		declareFunctions();
 		buildRuntime();
 		finishDeclarations();
-		if (unitStore != null) {
+		var store = unitStore;
+		if (store != null) {
 			var cacheStrings:Map<String, Int> = [for (k => v in strings) k => v];
 			if (stringPool != null)
 				for (k => id in stringPool.entriesMap())
 					cacheStrings.set(k, -(id + 1));
-			unitCache = new WasmUnitCache(unitStore,
+			unitCache = new WasmUnitCache(store,
 				WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
 				cacheStrings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
@@ -819,14 +820,8 @@ class WasmLinearModuleBuilder {
 			]))
 				body.push(instruction);
 		}
-		for (instruction in [
-			LocalGet(1),
-			LocalGet(2),
-			I32Store(0),
-			End,
-			LocalGet(2),
-			Return
-		])
+		var tail:Array<WasmInstruction> = [LocalGet(1), LocalGet(2), I32Store(0), End, LocalGet(2), Return];
+		for (instruction in tail)
 			body.push(instruction);
 		return module.addFunction(new WasmFunction("__haxeon_string_literal", {parameters: [I32], results: [I32]},
 			locals, body));

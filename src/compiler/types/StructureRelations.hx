@@ -203,12 +203,13 @@ class StructureRelations {
 		var visited = 0;
 		var current:Null<CompilerType> = type;
 		while (current != null && visited++ < 64) {
-			switch current {
+			var type:CompilerType = current;
+			switch type {
 				case TInstance(NominalKind.Class, id, _):
 					var declaration = declarations.classes.getById(id.symbol);
 					if (declaration == null)
 						break;
-					var substitutions = declarations.inheritance.substitutions(current);
+					var substitutions = declarations.inheritance.substitutions(type);
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
 							return classField(declaration, field, substitutions);
@@ -221,7 +222,7 @@ class StructureRelations {
 					var declaration = declarations.interfaces.getById(id.symbol);
 					if (declaration == null)
 						break;
-					var substitutions = declarations.inheritance.substitutions(current);
+					var substitutions = declarations.inheritance.substitutions(type);
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
 							return interfaceField(declaration, field, substitutions);
