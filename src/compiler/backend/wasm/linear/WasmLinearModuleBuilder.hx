@@ -194,7 +194,9 @@ class WasmLinearModuleBuilder {
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
 		strings = [];
-		var constructedObjects:Map<String, Bool> = [];
+		var constructedObjects:Map<String, Bool> = [],
+			constructedEnums:Map<String, Bool> = [],
+			usedGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
@@ -211,11 +213,22 @@ class WasmLinearModuleBuilder {
 							strings.set(value, offset);
 							nextData = WasmModuleSupport.align(offset + bytes.length, 8);
 						}
-					case IrOpcode.NewObject, IrOpcode.ValueInit:
-						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Obj(name): constructedObjects.set(name, true);
-							default:
-						}
+					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.CNativeCall:
+						var out = body.output(row);
+						if (out.exists())
+							switch IrTypeTools.valueType(body.valueType(out)) {
+								case Obj(name): constructedObjects.set(name, true);
+								default:
+							}
+					case IrOpcode.MakeEnum:
+						var out = body.output(row);
+						if (out.exists())
+							switch IrTypeTools.valueType(body.valueType(out)) {
+								case Enum(name): constructedEnums.set(name, true);
+								default:
+							}
+					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+						usedGlobals.set(body.symbol(row).symbolId(), true);
 					default:
 				}
 		}
@@ -254,7 +267,9 @@ class WasmLinearModuleBuilder {
 		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData,
 			liveNamedObjects);
 		nextData = arrayTypeNameSparse.end;
-		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData);
+		var liveTraceObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects,
+			liveTraceEnums:Null<Map<String, Bool>> = reflectsClasses ? null : constructedEnums;
+		var gcTrace = WasmLinearGc.placeTraceTable(module, program, layout, nextData, liveTraceObjects, liveTraceEnums);
 		nextData = gcTrace.end;
 		var staticData = WasmModuleSupport.placeStaticData(program, module, nextData, reachable);
 		nextData = staticData.end;
@@ -329,6 +344,8 @@ class WasmLinearModuleBuilder {
 		globals = [];
 		rootGlobals = [];
 		for (field in program.staticFields) {
+			if (!usedGlobals.exists(compiler.core.Symbol.SymbolTable.intern(field.name)))
+				continue;
 			globals.set(field.name, module.globals.length);
 			module.globals.push({
 				type: WasmModuleSupport.requireValueType(IrTypeTools.valueType(field.type)),

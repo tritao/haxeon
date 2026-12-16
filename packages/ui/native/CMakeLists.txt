@@ -88,7 +88,9 @@ endif()
 add_library(NativeKit::ui ALIAS nativekit_ui)
 target_compile_features(nativekit_ui PRIVATE cxx_std_20)
 if(EMSCRIPTEN AND NKUI_ENABLE_WEB_SIZE_OPTIMIZATION)
-    target_compile_options(nativekit_ui PRIVATE $<$<CONFIG:Release>:-Os>)
+    target_compile_options(nativekit_ui PRIVATE
+        $<$<CONFIG:Release>:-Oz>
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
 endif()
 if(NOT NK_BUILD_TESTS AND NOT NKUI_ENABLE_RELEASE_RENDER_VERIFICATION)
     target_compile_definitions(nativekit_ui PRIVATE $<$<CONFIG:Release>:NKCANVAS_DISABLE_RENDER_VERIFICATION=1>)

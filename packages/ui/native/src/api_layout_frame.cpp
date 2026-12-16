@@ -148,10 +148,17 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
                 cached->second.compile_target.value == compile_target.value;
             if (!cache_hit) {
                 nkcanvas::RenderPlan custom_plan;
-                nkcanvas::Compositor custom_compositor;
                 nkcanvas::CompositorError compositor_error{};
-                if (!custom_compositor.compile(*list_slot->list, compile_target, custom_plan,
-                                               &compositor_error))
+#ifdef __EMSCRIPTEN__
+                const bool compiled = nkcanvas::compile_display_list_hook &&
+                                      nkcanvas::compile_display_list_hook(
+                                          *list_slot->list, compile_target, custom_plan, &compositor_error);
+#else
+                nkcanvas::Compositor custom_compositor;
+                const bool compiled = custom_compositor.compile(*list_slot->list, compile_target,
+                                                                custom_plan, &compositor_error);
+#endif
+                if (!compiled)
                     return NKCANVAS_ERROR_INVALID_TRANSACTION;
                 auto &entry = session_state->custom_plan_cache[node_id];
                 entry.list_handle = list_handle.id;

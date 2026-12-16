@@ -21,13 +21,14 @@ class WasmLinearGc {
 	static inline final TRACE_NATIVE_LAYOUT = 2;
 
 	/** Places the static GC trace tables (dense class table + sorted sparse table + deduplicated offset lists). */
-	public static function placeTraceTable(module:WasmModule, program:IrProgram, layout:WasmLayout, start:Int):{
-		denseAddress:Int,
-		denseCount:Int,
-		sparseAddress:Int,
-		sparseCount:Int,
-		end:Int
-	} {
+	public static function placeTraceTable(module:WasmModule, program:IrProgram, layout:WasmLayout, start:Int,
+			?liveObjects:Map<String, Bool>, ?liveEnums:Map<String, Bool>):{
+				denseAddress:Int,
+				denseCount:Int,
+				sparseAddress:Int,
+				sparseCount:Int,
+				end:Int
+			} {
 		var plan = module.runtimeTypeIds,
 			denseCount = plan == null ? 0 : plan.classHashes.length;
 		var offsetLists:Array<Array<Int>> = [],
@@ -68,6 +69,8 @@ class WasmLinearGc {
 			record(module.runtimeTypeId(leaf), 0, 0);
 
 		for (object in program.objects) {
+			if (liveObjects != null && !liveObjects.exists(object.name))
+				continue;
 			var id = module.runtimeTypeId(Obj(object.name));
 			if (object.nativeLayout != null) {
 				record(id, 1, 0);
@@ -84,6 +87,8 @@ class WasmLinearGc {
 		}
 
 		for (enumDecl in program.enums) {
+			if (liveEnums != null && !liveEnums.exists(enumDecl.name))
+				continue;
 			var id = module.runtimeTypeId(Enum(enumDecl.name)),
 				enumLayout = layout.enumType(enumDecl.name),
 				caseLists:Array<Int> = [],

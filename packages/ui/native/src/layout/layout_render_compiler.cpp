@@ -849,9 +849,16 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         }
         composite_plan_storage.emplace_back();
         auto &wrapped_plan = composite_plan_storage.back();
-        Compositor compositor;
         CompositorError compositor_error{};
-        if (!compositor.compile(wrapped_list, main_target, wrapped_plan, &compositor_error)) {
+#ifdef __EMSCRIPTEN__
+        const bool compiled =
+            compile_display_list_hook &&
+            compile_display_list_hook(wrapped_list, main_target, wrapped_plan, &compositor_error);
+#else
+        Compositor compositor;
+        const bool compiled = compositor.compile(wrapped_list, main_target, wrapped_plan, &compositor_error);
+#endif
+        if (!compiled) {
             fail(error, node_id,
                  compositor_error.message ? compositor_error.message : "invalid custom-paint composite metadata");
             composite_plan_storage.pop_back();
