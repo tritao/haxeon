@@ -15,14 +15,11 @@ import haxe.ds.ReadOnlyArray;
 @:allow(compiler.ir.IrBody)
 @:nullSafety(Strict)
 class IrBodyBuilder {
-	static inline final ROW_STRIDE = 7;
-	static inline final ROW_OUTPUT = 0;
-	static inline final ROW_AUX = 1;
-	static inline final ROW_POS = 2;
-	static inline final ROW_OP_START = 3;
-	static inline final ROW_OP_END = 4;
-	static inline final ROW_PREV = 5;
-	static inline final ROW_NEXT = 6;
+	static inline final ROW_STRIDE = IrBody.ROW_STRIDE;
+	static inline final ROW_AUX = IrBody.ROW_AUX;
+	static inline final ROW_POS = IrBody.ROW_POS;
+	static inline final ROW_OPERANDS = IrBody.ROW_OPERANDS;
+	static inline final ROW_NEXT = IrBody.ROW_NEXT;
 
 	static inline final BLOCK_STRIDE = 3;
 	static inline final BLOCK_FIRST = 1;
@@ -38,8 +35,14 @@ class IrBodyBuilder {
 	var opcodeSet1 = 0;
 	var opcodeSet2 = 0;
 
-	/** Interleaved row fields (stride 7): output, aux, position, operandStart, operandEnd, previousRow, nextRow. */
+	/** Interleaved row fields (stride 6): output, aux, position, operandRange, previousRow, nextRow. */
 	final rowData = new IrColumn();
+	final wideRanges:Array<Int> = [];
+
+	inline function rangeWord(start:Int, end:Int):Int {
+		var packed = IrBody.packRange(start, end);
+		return packed >= 0 ? packed : IrBody.appendRange(wideRanges, start, end);
+	}
 
 	/** Where the operands of the row being built start. */
 	var operandsFrom = 0;
@@ -135,6 +138,7 @@ class IrBodyBuilder {
 		opcodes.truncate(0);
 		opcodeSet0 = opcodeSet1 = opcodeSet2 = 0;
 		rowData.truncate(0);
+		wideRanges.truncate(0);
 		operandsFrom = 0;
 		selected = -1;
 		numBlocks = 0;
@@ -178,8 +182,8 @@ class IrBodyBuilder {
 	 */
 	public function copyRow(source:IrBody, row:Int, ?substitution:Array<Int>):Void {
 		var srcBase = row * ROW_STRIDE;
-		var start = source.rowDataCell(srcBase + ROW_OP_START),
-			end = source.rowDataCell(srcBase + ROW_OP_END);
+		var range = source.rowDataCell(srcBase + ROW_OPERANDS), start = source.rangeStart(range),
+			end = start + source.rangeCount(range);
 		for (index in start...end) {
 			var id = source.operandPoolCell(index);
 			if (substitution != null && id < substitution.length && substitution[id] >= 0)
@@ -403,6 +407,8 @@ class IrBodyBuilder {
 		builder.opcodeSet1 = source.opcodeSet1;
 		builder.opcodeSet2 = source.opcodeSet2;
 		source.readColumn(IrBody.ROW_DATA, builder.rowData);
+		for (entry in source.wideRanges)
+			builder.wideRanges.push(entry);
 		source.readColumn(IrBody.OPERAND_POOL, builder.operands);
 		source.readColumn(IrBody.INTS, builder.ints);
 		for (value in source.floats)
@@ -522,7 +528,7 @@ class IrBodyBuilder {
 			default: throw new compiler.core.InternalError('Opcode ${opcode.name()} is past the opcode set');
 		}
 		opcodes.push(opcode);
-		rowData.push7(output, aux, position.toInt(), operandsFrom, operands.length, previous, -1);
+		rowData.push6(output, aux, position.toInt(), rangeWord(operandsFrom, operands.length), previous, -1);
 		operandsFrom = operands.length;
 	}
 
@@ -543,8 +549,7 @@ class IrBodyBuilder {
 			operands.push(value(input.value));
 			ints.push(input.block);
 		}
-		rowData[rBase + ROW_OP_START] = start;
-		rowData[rBase + ROW_OP_END] = operands.length;
+		rowData[rBase + ROW_OPERANDS] = rangeWord(start, operands.length);
 		operandsFrom = operands.length;
 	}
 

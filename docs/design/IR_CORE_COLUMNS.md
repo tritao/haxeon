@@ -373,9 +373,11 @@ Inventory: 60 instruction kinds and 7 terminator kinds. Payloads besides values 
 globals, C natives, call targets), `IrType`s (`TypeValue`, intrinsics), `Int`, `Float`, `String` and `Bool` constants,
 block ids (phi inputs, try blocks, branch targets) and two int arrays (`StaticDataAddress` bytes, `Switch` targets).
 
-- **Rows.** Columns `opcode`, `output` (value id or none), `operandStart` and `operandEnd` (a range in the operand pool),
+- **Rows.** Columns `opcode`, `output` (value id or none), an operand range,
   `aux`, `provenance`, and `previous` and `next` (the row's neighbours in its block, -1 at the ends). No result type
-  column: every result is a value, and a value's type is a value column.
+  column is needed because every result is a value and its type is a value column. The in-memory range packs a
+  23-bit start and an 8-bit count into a nonnegative word. A negative word indexes a pair of full-width integers
+  in the body’s overflow pool. The store still writes cumulative operand ends.
 - **Rows never move.** An edit that removes a row unlinks it (its output loses its defining row); one that inserts rows
   appends them to the columns and links them where they go, so a block's rows are a linked list in the columns, in order
   when the body was just built or compacted. Every walk follows the links (`firstRow`, `nextRow`), never a range of row

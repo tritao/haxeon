@@ -20,13 +20,13 @@ typedef IrBodyBlock = haxe.io.Bytes;
 
 /**
  * A function body as a table (docs/design/IR_CORE_COLUMNS.md): one row per instruction or terminator with its 1-byte opcode
- * (`OPCODES`) and 7 interleaved 32-bit fields (`ROW_DATA`: output value or none, auxiliary field, position (`IrPosition`), operand
- * start/end in `OPERAND_POOL`, and previous/next row of its block), blocks as 3 interleaved fields (`BLOCKS`: id, first row, last
+ * (`OPCODES`) and 6 interleaved 32-bit fields (`ROW_DATA`: output value or none, auxiliary field, position (`IrPosition`), operand
+ * range in `OPERAND_POOL`, and previous/next row of its block), blocks as 3 interleaved fields (`BLOCKS`: id, first row, last
  * row), values as 2 interleaved fields (`VALUES`: type id, defining row), debug bindings as 4 interleaved fields (`BINDINGS`:
  * anchor, scope start, scope end, value), plus `OPERAND_POOL`, `INTS`, and `ARGUMENT_IDS`.
  *
  * All the columns lie in one block the collector owns, which holds no pointers, so a body is one object and one block beside its
- * pools of floats and strings. The integer columns lie in a fixed order from word 0, `ROW_DATA` first, then the opcodes, a byte
+ * pools of floats, strings and overflow operand ranges. The integer columns lie in a fixed order from word 0, `ROW_DATA` first, then the opcodes, a byte
  * each; the body holds where each column starts and how many entries it has, as fields, so that a read is one span read: on
  * Haxeon the body is a span over its block (`base`, `length` its size in words). A read is checked against the block, a write
  * against its column too (see the column accessors). A column's room runs to where the next one starts. A body a builder or a
@@ -71,14 +71,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** The `nextRow` of a row no block holds any more. */
 	static inline final UNLINKED = -2;
 
-	static inline final ROW_STRIDE = 7;
+	static inline final ROW_STRIDE = 6;
 	static inline final ROW_OUTPUT = 0;
 	static inline final ROW_AUX = 1;
 	static inline final ROW_POS = 2;
-	static inline final ROW_OP_START = 3;
-	static inline final ROW_OP_END = 4;
-	static inline final ROW_PREV = 5;
-	static inline final ROW_NEXT = 6;
+	static inline final ROW_OPERANDS = 3;
+	static inline final ROW_PREV = 4;
+	static inline final ROW_NEXT = 5;
 
 	static inline final BLOCK_STRIDE = 3;
 	static inline final BLOCK_ID = 0;
@@ -211,6 +210,47 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** Where the operands of the row being made (`beginRow`) start in the operand pool. */
 	var rowOperandsFrom = 0;
 
+	// Common ranges fit one word: 23 bits of start and 8 bits of count. A negative word
+	// indexes an append-only pair of full-width integers. Copies own their overflow entries.
+	static inline final COUNT_BITS = 8;
+	static inline final COUNT_MASK = (1 << COUNT_BITS) - 1;
+	static final NO_RANGES:Array<Int> = [];
+	var wideRanges:Array<Int> = NO_RANGES;
+
+	static inline function packRange(start:Int, end:Int):Int {
+		var count = end - start;
+		return (start >>> (31 - COUNT_BITS)) == 0 && (count >>> COUNT_BITS) == 0 ? (start << COUNT_BITS) | count : -1;
+	}
+
+	static function appendRange(ranges:Array<Int>, start:Int, end:Int):Int {
+		var index = ranges.length;
+		ranges.push(start);
+		ranges.push(end - start);
+		return ~index;
+	}
+
+	inline function rangeWord(start:Int, end:Int):Int {
+		var packed = packRange(start, end);
+		return packed >= 0 ? packed : wideRange(start, end);
+	}
+
+	function wideRange(start:Int, end:Int):Int {
+		if (wideRanges == NO_RANGES)
+			wideRanges = [];
+		return appendRange(wideRanges, start, end);
+	}
+
+	inline function rangeStart(word:Int):Int
+		return word >= 0 ? word >>> COUNT_BITS : wideRanges[~word];
+
+	inline function rangeCount(word:Int):Int
+		return word >= 0 ? word & COUNT_MASK : wideRanges[(~word) + 1];
+
+	inline function operandEnd(row:Int):Int {
+		var word = rowDataCell(row * ROW_STRIDE + ROW_OPERANDS);
+		return rangeStart(word) + rangeCount(word);
+	}
+
 	/** By value id, the value that replaces it (`alias`), or -1; null when the body has no alias. */
 	var aliases:Null<Array<Int>> = null;
 
@@ -248,6 +288,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			bindingIdentities = shared.bindingIdentities;
 			bindingNames = shared.bindingNames;
 			sharedPools = ALL_POOLS;
+			if (shared.wideRanges.length > 0)
+				wideRanges = shared.wideRanges.copy();
 			useLayoutOf(shared);
 		} else if (stored != null) {
 			var rowCount = stored.opcodes.length,
@@ -287,8 +329,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 					store(block, rAt, output);
 					store(block, rAt + ROW_AUX, stored.auxes[row]);
 					store(block, rAt + ROW_POS, stored.positions[row]);
-					store(block, rAt + ROW_OP_START, row == 0 ? 0 : stored.operandEnds[row - 1]);
-					store(block, rAt + ROW_OP_END, stored.operandEnds[row]);
+					store(block, rAt + ROW_OPERANDS,
+						rangeWord(row == 0 ? 0 : stored.operandEnds[row - 1], stored.operandEnds[row]));
 					store(block, rAt + ROW_PREV, row > first ? row - 1 : -1);
 					store(block, rAt + ROW_NEXT, row + 1 < end ? row + 1 : -1);
 					if (output >= 0 && load(block, valuesAt + ((output << 1) | 1)) < 0)
@@ -326,6 +368,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 				builder = draft;
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
+			if (builder.wideRanges.length > 0)
+				wideRanges = builder.wideRanges.copy();
 			opcodeSet0 = builder.opcodeSet0;
 			opcodeSet1 = builder.opcodeSet1;
 			opcodeSet2 = builder.opcodeSet2;
@@ -831,7 +875,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		valuesLength = count + 2;
 	}
 
-	/** Appends a row's 7 fields to `ROW_DATA` and its opcode to `OPCODES`. */
+	/** Appends a row's 6 fields to `ROW_DATA` and its opcode to `OPCODES`. */
 	inline function pushRow(opcode:Int, output:Int, aux:Int, position:Int, operandStart:Int, operandEnd:Int,
 			previous:Int,
 			next:Int):Void {
@@ -842,8 +886,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		store(block, at, output);
 		store(block, at + ROW_AUX, aux);
 		store(block, at + ROW_POS, position);
-		store(block, at + ROW_OP_START, operandStart);
-		store(block, at + ROW_OP_END, operandEnd);
+		store(block, at + ROW_OPERANDS, rangeWord(operandStart, operandEnd));
 		store(block, at + ROW_PREV, previous);
 		store(block, at + ROW_NEXT, next);
 		rowDataLength = at + ROW_STRIDE;
@@ -1002,13 +1045,12 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return IrValueId.of(rowDataCell(row * ROW_STRIDE));
 
 	public inline function operandCount(row:Int):Int {
-		var base = row * ROW_STRIDE;
-		return rowDataCell(base + ROW_OP_END) - rowDataCell(base + ROW_OP_START);
+		return rangeCount(rowDataCell(row * ROW_STRIDE + ROW_OPERANDS));
 	}
 
 	/** The row's operand `index`. */
 	public inline function operand(row:Int, index:Int):IrValueId
-		return IrValueId.of(operandPoolCell(rowDataCell(row * ROW_STRIDE + ROW_OP_START) + index));
+		return IrValueId.of(operandPoolCell(rangeStart(rowDataCell(row * ROW_STRIDE + ROW_OPERANDS)) + index));
 
 	public inline function aux(row:Int):Int
 		return rowDataCell(row * ROW_STRIDE + ROW_AUX);
@@ -1328,9 +1370,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 					return false;
 				var rBase = row * ROW_STRIDE;
 				if (rowDataCell(rBase + ROW_PREV) != (row == first ? -1 : row - 1)
-					|| rowDataCell(rBase + ROW_OP_START) != operandAt)
+					|| rangeStart(rowDataCell(rBase + ROW_OPERANDS)) != operandAt)
 					return false;
-				var end = rowDataCell(rBase + ROW_OP_END);
+				var end = operandEnd(row);
 				if (end < operandAt)
 					return false;
 				operandAt = end;
@@ -1595,8 +1637,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	inline function shiftPhiInput(row:Int, index:Int, predecessor:Int):Void {
 		overwriting();
 		var rBase = row * ROW_STRIDE;
-		var start = rowDataCell(rBase + ROW_OP_START),
-			end = rowDataCell(rBase + ROW_OP_END),
+		var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range),
 			aux = rowDataCell(rBase + ROW_AUX),
 			value = predecessor < 0 ? 0 : operandPoolCell(start + index);
 		for (from in index + 1...end - start) {
@@ -1604,7 +1645,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			setIntsCell(aux + from - 1, intsCell(aux + from));
 		}
 		if (predecessor < 0)
-			setRowDataCell(rBase + ROW_OP_END, end - 1);
+			setRowDataCell(rBase + ROW_OPERANDS, rangeWord(start, end - 1));
 		else {
 			setOperandPoolCell(end - 1, value);
 			setIntsCell(aux + end - start - 1, predecessor);
@@ -1616,8 +1657,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		appending();
 		noTrial();
 		var rBase = row * ROW_STRIDE;
-		var start = rowDataCell(rBase + ROW_OP_START),
-			end = rowDataCell(rBase + ROW_OP_END),
+		var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range),
 			aux = rowDataCell(rBase + ROW_AUX),
 			count = end - start;
 		// The runs grow where they are when both end their pools; otherwise they move to the ends.
@@ -1627,18 +1667,18 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 				appendOperand(operandPoolCell(start + index));
 				appendInt(intsCell(aux + index));
 			}
-			setRowDataCell(rBase + ROW_OP_START, newStart);
+			start = newStart;
 			setRowDataCell(rBase + ROW_AUX, newAux);
 		}
 		appendOperand(value);
 		appendInt(block);
-		setRowDataCell(rBase + ROW_OP_END, operandPoolLength);
+		setRowDataCell(rBase + ROW_OPERANDS, rangeWord(start, operandPoolLength));
 	}
 
 	/** Sets operand `index` of `row`. */
 	public function setOperand(row:Int, index:Int, value:IrValueId):Void {
 		overwriting();
-		setOperandPoolCell(rowDataCell(row * ROW_STRIDE + ROW_OP_START) + index, value);
+		setOperandPoolCell(rangeStart(rowDataCell(row * ROW_STRIDE + ROW_OPERANDS)) + index, value);
 	}
 
 	/** Makes `ids` the function's arguments, in order: for a pass that changes how the function is called. */
@@ -1747,7 +1787,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public function copyRow(source:IrBody, row:Int, values:Array<Int>, ?blocks:Array<Int>):Int {
 		beginRow();
 		var srcBase = row * ROW_STRIDE;
-		var start = source.rowDataCell(srcBase + ROW_OP_START), end = source.rowDataCell(srcBase + ROW_OP_END);
+		var range = source.rowDataCell(srcBase + ROW_OPERANDS), start = source.rangeStart(range),
+			end = start + source.rangeCount(range);
 		if (start < end) {
 			for (index in start...end)
 				appendOperand(renamed(source.operandPoolCell(index), values));
@@ -1918,6 +1959,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		trial = into;
 		into.rows = opcodesLength;
 		into.operands = operandPoolLength;
+		into.wide = wideRanges.length;
 		into.ints = intsLength;
 		into.floats = floats.length;
 		into.strings = strings.length;
@@ -1947,6 +1989,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		trial = null;
 		truncateColumn(OPCODES, saved.rows);
 		truncateColumn(OPERAND_POOL, saved.operands);
+		if (wideRanges.length > saved.wide)
+			wideRanges.truncate(saved.wide);
 		truncateColumn(INTS, saved.ints);
 		floats.truncate(saved.floats);
 		strings.truncate(saved.strings);
@@ -2007,7 +2051,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 					return 'row $row of block $id has previous ${rowDataCell(rBase + ROW_PREV)}, not $previous';
 				if (opcode(row).isTerminator() && rowDataCell(rBase + ROW_NEXT) != -1)
 					return 'terminator row $row of block $id is not last';
-				var start = rowDataCell(rBase + ROW_OP_START), end = rowDataCell(rBase + ROW_OP_END);
+				var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range);
 				if (start < 0 || end < start || end > operandPoolLength)
 					return 'row $row has operands $start...$end outside the pool';
 				for (index in start...end)
@@ -2090,6 +2134,7 @@ class IrBodyTrial {
 	var edits = 0;
 	var rows = 0;
 	var operands = 0;
+	var wide = 0;
 	var ints = 0;
 	var floats = 0;
 	var strings = 0;

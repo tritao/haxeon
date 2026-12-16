@@ -388,6 +388,7 @@ class IrBodyMain {
 			row = body.nextRow(row);
 		}
 		expect(body.symbol(methodRow).name == "get" && body.operand(methodRow, 0) == IrValueId.of(o.id), "method call");
+		wideOperands(body);
 		edits(body);
 		// A function with no blocks and no arguments survives the codec too.
 		var empty = IrFunction.ofOwnedBody(new IrBodyBuilder().finish("Main.empty", Ordinary, Void, false, Reachable));
@@ -595,6 +596,39 @@ class IrBodyMain {
 		}
 		expect(kept == 3 && body.terminatorRow(0) == -1 && body.blockId(count) == 99 && body.terminatorRow(count) >= 0,
 			"the rows are where they were linked");
+	}
+
+	/** Grow past the inline count, then cross back on a copy while the frozen source keeps its range. */
+	static function wideOperands(source:IrBody):Void {
+		var body = source.thaw(), row = body.firstRow(0);
+		// Exercise the offset boundary without allocating a multi-million-operand body.
+		@:privateAccess {
+			var limit = 1 << 23;
+			expect(IrBody.packRange(limit - 1, limit - 1 + 255) == 0x7FFFFFFF, "last inline range");
+			var wide = body.rangeWord(limit, limit + 1);
+			expect(wide < 0 && body.rangeStart(wide) == limit && body.rangeCount(wide) == 1, "wide offset");
+		}
+		for (i in 2...257)
+			body.addPhiInput(row, 1 + i % 2, body.argument(i % 2));
+		expect(body.operandCount(row) == 257 && body.operand(row, 255) == body.argument(1), "wide phi");
+		var frozen = body.freeze(true);
+		check(IrFunction.ofOwnedBody(frozen));
+		for (copy in [frozen.thaw(), IrBodyBuilder.copy(frozen)]) {
+			var first = copy.firstRow(0);
+			copy.beginTrial(new IrBodyTrial());
+			copy.beginRow();
+			for (_ in 0...256)
+				copy.pushOperand(copy.argument(0));
+			var trial = copy.endRow(IrOpcode.Call, IrValueId.of(-1), symbol("trial"), copy.position(first));
+			expect(copy.operandCount(trial) == 256, "wide trial");
+			copy.rollback();
+			expect(copy.operandCount(first) == 257 && copy.rowLimit() == trial, "wide rollback");
+			copy.removePhiInput(first, 0);
+			expect(copy.operandCount(first) == 256 && copy.operand(first, 0) == copy.argument(1), "wide copy");
+			copy.removePhiInput(first, 0);
+			expect(copy.operandCount(first) == 255 && copy.layoutDifference() == null, "inline again");
+		}
+		expect(frozen.operandCount(frozen.firstRow(0)) == 257, "wide original unchanged");
 	}
 
 	/** Edits keep the layout sound and say what changed; a frozen body refuses them; a thawed copy takes them. */

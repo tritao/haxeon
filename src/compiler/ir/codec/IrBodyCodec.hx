@@ -491,7 +491,7 @@ class IrBodyCodec {
 			rows = body.rowLimit();
 			operands = body.operandPoolLength;
 			for (row in 0...rows) {
-				var output = body.rowDataCell(row * 7);
+				var output = body.output(row);
 				if (output >= 0)
 					named[output] = true;
 			}
@@ -616,18 +616,18 @@ class IrBodyCodec {
 			var rowCount = body.rowLimit();
 			if (!fingerprint) {
 				for (row in 0...rowCount) {
-					var rBase = row * 7, rowAt = row * 4;
-					bytes.setInt32(outputs + rowAt, body.rowDataCell(rBase));
-					bytes.setInt32(operandEnds + rowAt, body.rowDataCell(rBase + 4));
+					var rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, body.output(row));
+					bytes.setInt32(operandEnds + rowAt, body.operandEnd(row));
 					bytes.setInt32(auxes + rowAt, aux(body, row));
 					bytes.setInt32(positions + rowAt,
-						identities.position(compiler.ir.IrPosition.ofInt(body.rowDataCell(rBase + 2))));
+						identities.position(body.position(row)));
 				}
 			} else {
 				for (row in 0...rowCount) {
-					var rBase = row * 7, rowAt = row * 4;
-					bytes.setInt32(outputs + rowAt, body.rowDataCell(rBase));
-					bytes.setInt32(operandEnds + rowAt, body.rowDataCell(rBase + 4));
+					var rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, body.output(row));
+					bytes.setInt32(operandEnds + rowAt, body.operandEnd(row));
 					bytes.setInt32(auxes + rowAt, aux(body, row));
 				}
 			}
@@ -933,7 +933,7 @@ class IrBodyCodec {
 
 	#if hl
 	inline function firstPositionMissing(body:IrBody):Bool
-		return !body.edited && body.rowLimit() > 0 && identities.knownPosition(body.rowDataCell(2)) < 0;
+		return !body.edited && body.rowLimit() > 0 && identities.knownPosition(body.position(0).toInt()) < 0;
 
 	/**
 	 * Fast-path missing-identity collector used when a body's first position is already known to be unseen: skips
@@ -951,7 +951,7 @@ class IrBodyCodec {
 			named[body.argument(index)] = true;
 		var rowCount = body.rowLimit();
 		for (row in 0...rowCount) {
-			var output = body.rowDataCell(row * 7);
+			var output = body.output(row);
 			if (output >= 0)
 				named[output] = true;
 		}
@@ -1004,7 +1004,7 @@ class IrBodyCodec {
 					if (identities.knownSymbol(sym1) < 0)
 						missing.addSymbol(sym1);
 			}
-			var posId = body.rowDataCell(row * 7 + 2);
+			var posId = body.position(row).toInt();
 			if (posId != lastPosId) {
 				lastPosId = posId;
 				if (identities.knownPosition(posId) < 0)
@@ -1110,9 +1110,9 @@ class IrBodyCodec {
 				body.writeOpcodesTo(bytes, opcodes);
 				var rowCount = body.rowLimit();
 				for (row in 0...rowCount) {
-					var rBase = row * 7, rowAt = row * 4;
-					bytes.setInt32(outputs + rowAt, body.rowDataCell(rBase));
-					bytes.setInt32(operandEnds + rowAt, body.rowDataCell(rBase + 4));
+					var rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, body.output(row));
+					bytes.setInt32(operandEnds + rowAt, body.operandEnd(row));
 				}
 				body.writeColumnTo(IrBody.OPERAND_POOL, bytes, operands);
 			}
@@ -1122,7 +1122,7 @@ class IrBodyCodec {
 				var auxVal = tryAuxReadOnly(body, row);
 				if (tryMissing == null)
 					bytes.setInt32(auxes + rowAt, auxVal);
-				var posId = body.rowDataCell(row * 7 + 2);
+				var posId = body.position(row).toInt();
 				var pIdx:Int;
 				if (posId == lastPosId) {
 					pIdx = lastPosIdx;
@@ -1325,7 +1325,7 @@ class IrBodyCodec {
 			rows = body.rowLimit();
 			operands = body.operandPoolLength;
 			for (row in 0...rows) {
-				var output = body.rowDataCell(row * 7);
+				var output = body.output(row);
 				if (output >= 0)
 					named[output] = true;
 			}
@@ -1437,16 +1437,16 @@ class IrBodyCodec {
 			body.writeOpcodesTo(bytes, opcodes);
 			var rowCount = body.rowLimit();
 			for (row in 0...rowCount) {
-				var rBase = row * 7, rowAt = row * 4;
-				bytes.setInt32(outputs + rowAt, body.rowDataCell(rBase));
-				bytes.setInt32(operandEnds + rowAt, body.rowDataCell(rBase + 4));
+				var rowAt = row * 4;
+				bytes.setInt32(outputs + rowAt, body.output(row));
+				bytes.setInt32(operandEnds + rowAt, body.operandEnd(row));
 			}
 			body.writeColumnTo(IrBody.OPERAND_POOL, bytes, operands);
 			var lastPosId = -1, lastPosIdx = -1;
 			for (row in 0...rowCount) {
 				var rowAt = row * 4;
 				bytes.setInt32(auxes + rowAt, auxReadOnly(body, row));
-				var posId = body.rowDataCell(row * 7 + 2);
+				var posId = body.position(row).toInt();
 				if (posId != lastPosId) {
 					lastPosId = posId;
 					lastPosIdx = identities.knownPosition(posId);

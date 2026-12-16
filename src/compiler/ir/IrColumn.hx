@@ -56,9 +56,9 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void
 		this.push5(a, b, c, d, e);
 
-	/** Appends 7 entries in one capacity check. */
-	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void
-		this.push7(a, b, c, d, e, f, g);
+	/** Appends 6 entries in one capacity check. */
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void
+		this.push6(a, b, c, d, e, f);
 
 	/** Appends all entries of `from` in one block copy. */
 	public inline function appendFrom(from:IrColumn):Void
@@ -229,8 +229,8 @@ private class IrColumnStorage extends Span<Int> {
 		length = end;
 	}
 
-	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void {
-		var end = length + 7;
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		var end = length + 6;
 		if (end > capacity)
 			grow(end);
 		var p = base.offset(length);
@@ -240,7 +240,6 @@ private class IrColumnStorage extends Span<Int> {
 		p.offset(3).store(d);
 		p.offset(4).store(e);
 		p.offset(5).store(f);
-		p.offset(6).store(g);
 		length = end;
 	}
 
@@ -484,14 +483,13 @@ private class IrColumnStorage {
 		values.push(e);
 	}
 
-	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void {
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
 		values.push(a);
 		values.push(b);
 		values.push(c);
 		values.push(d);
 		values.push(e);
 		values.push(f);
-		values.push(g);
 	}
 
 	public function appendFrom(from:IrColumnStorage):Void {
