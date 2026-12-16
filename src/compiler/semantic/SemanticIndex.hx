@@ -9,7 +9,6 @@ import compiler.syntax.Token.TokenKind;
 import compiler.types.DeclarationIndex;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.TypedAst.TypedAstTools;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyCapture;
@@ -72,6 +71,77 @@ private typedef CaptureSource = {
 	final capture:Null<String>;
 }
 
+/**
+ * What a workspace resolved each name an index read to (`SemanticIndex.keepResolutions`): what its bindings and call edges are
+ * of besides its own module's tokens and typing, so a model kept across input revisions (`EditorModels`) is still what indexing
+ * it again would make while each name resolves as it did.
+ */
+@:nullSafety(Strict)
+class SemanticResolutions {
+	/** By name, the symbol a use, a call or a typed signature resolved to (`SemanticWorkspace.resolveSymbolId`), or null for none. */
+	final symbols:Map<String, Null<SemanticSymbolId>> = [];
+
+	/** By name, the type a type reference of the tokens resolved to (`SemanticWorkspace.resolveTypeSymbolId`). */
+	final types:Map<String, Null<SemanticSymbolId>> = [];
+
+	/** By enum name and case index (`enumKey`), the case a use resolved to (`SemanticWorkspace.resolveEnumCaseId`). */
+	final enumCases:Map<String, {name:String, index:Int, id:Null<SemanticSymbolId>}> = [];
+
+	/**
+	 * Whether a name resolved to another symbol at a later read (the workspace's resolution moved between two bodies' indexing):
+	 * the index binds both, and no one resolution checks it.
+	 */
+	var moved = false;
+
+	public function new() {}
+
+	public function symbol(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+		var id = resolve(name);
+		note(symbols, name, id);
+		return id;
+	}
+
+	public function type(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+		var id = resolve(name);
+		note(types, name, id);
+		return id;
+	}
+
+	public function enumCase(resolve:(String, Int) -> Null<SemanticSymbolId>, name:String,
+			index:Int):Null<SemanticSymbolId> {
+		var id = resolve(name, index), key = name + "\n" + index, known = enumCases.get(key);
+		if (known == null)
+			enumCases.set(key, {name: name, index: index, id: id});
+		else if (known.id != id)
+			moved = true;
+		return id;
+	}
+
+	/** Whether each name read resolves as it did with these resolvers: the workspace's, the ones the index was given. */
+	public function hold(resolveSymbol:String->Null<SemanticSymbolId>, resolveType:String->Null<SemanticSymbolId>,
+			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Bool {
+		if (moved)
+			return false;
+		for (name => id in symbols)
+			if (resolveSymbol(name) != id)
+				return false;
+		for (name => id in types)
+			if (resolveType(name) != id)
+				return false;
+		for (read in enumCases)
+			if (resolveEnumCase(read.name, read.index) != read.id)
+				return false;
+		return true;
+	}
+
+	function note(reads:Map<String, Null<SemanticSymbolId>>, name:String, id:Null<SemanticSymbolId>):Void {
+		if (!reads.exists(name))
+			reads.set(name, id);
+		else if (reads.get(name) != id)
+			moved = true;
+	}
+}
+
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
 @:nullSafety(Strict)
 class SemanticIndex {
@@ -124,6 +194,9 @@ class SemanticIndex {
 	final module:String;
 	var cancellation:Null<CancellationToken>;
 	var currentCaller:Null<SemanticSymbolId>;
+
+	/** What the workspace resolved each name this index read to, once kept (`keepResolutions`); null for an index that keeps none. */
+	public var resolutions(default, null):Null<SemanticResolutions> = null;
 	var checkpointCount:Int = 0;
 
 	public function new(module:String, revision:Int, declarations:DeclarationIndex, tokens:TokenTable) {
@@ -174,6 +247,32 @@ class SemanticIndex {
 			indexDeclarationTypes(fn.name, [], fn.methods, declarations);
 		for (fn in declarations.abstracts.withoutReads())
 			indexDeclarationTypes(fn.name, [], fn.methods, declarations);
+	}
+
+	/**
+	 * Records from now on what each name this index reads resolves to (`resolutions`), for a model kept while they resolve as they
+	 * did (`EditorModels`). Before any typed body, initializer or type reference is indexed: the index reads no name before.
+	 */
+	public function keepResolutions():Void
+		resolutions = new SemanticResolutions();
+
+	/** The symbol `resolve` resolves `name` to, recorded in `resolutions` when the index keeps them. */
+	function symbolOf(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+		var kept = resolutions;
+		return kept == null ? resolve(name) : kept.symbol(resolve, name);
+	}
+
+	/** The type `resolve` resolves the type reference `name` to, recorded in `resolutions` when the index keeps them. */
+	function typeOf(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+		var kept = resolutions;
+		return kept == null ? resolve(name) : kept.type(resolve, name);
+	}
+
+	/** The case `index` of the enum `name` as `resolve` resolves it, recorded in `resolutions` when the index keeps them. */
+	function enumCaseOf(resolve:(String, Int) -> Null<SemanticSymbolId>, name:String,
+			index:Int):Null<SemanticSymbolId> {
+		var kept = resolutions;
+		return kept == null ? resolve(name, index) : kept.enumCase(resolve, name, index);
 	}
 
 	function indexDeclarationTypes(owner:String, fields:Array<compiler.syntax.Ast.AstField>,
@@ -290,10 +389,10 @@ class SemanticIndex {
 	**/
 	public function indexTypedSignature(fn:TypedFunction,
 			resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
-		var functionId = resolve(fn.name);
+		var functionId = symbolOf(resolve, fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
-			indexInheritedConstructor(fn, resolve(fn.owner));
+			indexInheritedConstructor(fn, symbolOf(resolve, fn.owner));
 		if (functionId != null) {
 			declarationTypes.set(functionId, fn.result);
 			var parameters = [
@@ -445,7 +544,7 @@ class SemanticIndex {
 	public function indexTypedInitializer(owner:String, type:CompilerType, initializer:TypedBody,
 			resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
-		currentCaller = resolve(owner);
+		currentCaller = symbolOf(resolve, owner);
 		var field = currentCaller;
 		if (field != null && inferredFields.exists(field)) {
 			declarationTypes.set(field, type);
@@ -477,9 +576,9 @@ class SemanticIndex {
 			var token = TokenId.ofRow(index);
 			if (tokens.kind(token) != TokenKind.Identifier || !isTypeReferenceToken(index))
 				continue;
-			var name = qualifiedTokenName(index), id = resolve(name);
+			var name = qualifiedTokenName(index), id = typeOf(resolve, name);
 			if (id == null)
-				id = resolve(tokens.text(token));
+				id = typeOf(resolve, tokens.text(token));
 			if (id != null)
 				bind(id, tokens.span(token));
 		}
@@ -1100,7 +1199,7 @@ class SemanticIndex {
 	}
 
 	function bindNamed(resolve:String->Null<SemanticSymbolId>, name:String, span:SourceSpan):Null<SemanticSymbolId> {
-		var id = resolve(name),
+		var id = symbolOf(resolve, name),
 			token = referenceToken(tokens, span, sourceName(name));
 		if (id != null) {
 			if (token != null)
@@ -1122,7 +1221,7 @@ class SemanticIndex {
 			span:SourceSpan):Void {
 		if (enumName == null || index < 0)
 			return;
-		var id = resolve(enumName, index);
+		var id = enumCaseOf(resolve, enumName, index);
 		if (id != null) {
 			var token = enumReferenceToken(tokens, span, sourceName(Std.string(id)));
 			if (token != null)

@@ -146,6 +146,9 @@ class LspCheckSessionMain {
 		''
 	];
 
+	/** `Shape` with its interface a line further down: what `Square` implements moves, and its name resolves as it did. */
+	static final MOVED_SHAPE = ['package app;', '', '/** What a square is. */', 'interface Shape {}', ''];
+
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
@@ -599,6 +602,9 @@ class LspCheckSessionMain {
 		]);
 		expect(served.lexes == 1 && served.full == 4,
 			'a request with a buffer lexes its module alone again, got ${served.lexes} of ${served.full} full models');
+		// `Shape` and `Square` neither read `Util` nor were typed again: their models are kept, with what they indexed of their bodies.
+		expect(served.indexings == 2,
+			'a request with a buffer indexes again the models of the modules it typed again (Util, Main), got ${served.indexings}');
 		served = overlaidQuery(session, request, queries, Rename, mainFile, call, buffer, "measure");
 		var renamed = served.answer.edits;
 		expectRanges("the edits of a rename with a buffer", renamed == null ? null : [for (edit in renamed) edit.range],
@@ -606,7 +612,9 @@ class LspCheckSessionMain {
 				{path: util, line: lineOf(CLASS_UTIL, "function size")},
 				{path: mainFile, line: lineOf(MAIN, "Util.size")}
 			]);
-		expect(served.lexes == 1, 'a rename with the buffer again lexes its module alone, got ${served.lexes}');
+		// The same buffer again: `Main` typed against the `Util` it was typed against before is kept, as nothing it read moved.
+		expect(served.lexes == 1 && served.indexings == 1,
+			'a rename with the buffer again lexes and indexes its module alone, got ${served.lexes} and ${served.indexings}');
 		var item = overlaidQuery(session, request, queries, PrepareCallHierarchy, util,
 			offsetAfter(CLASS_UTIL, "function si"), buffer).answer.item;
 		expect(item != null && item.name == "size",
@@ -617,7 +625,8 @@ class LspCheckSessionMain {
 		expect(incoming != null && incoming.length == 1 && incoming[0].item.name == "main"
 			&& incoming[0].ranges[0].startLine == lineOf(MAIN, "Util.size"),
 			'the incoming calls of the method are `Main`\'s, got ${Json.stringify(incoming)}');
-		expect(served.lexes == 1, 'incoming calls with the buffer lex its module alone again, got ${served.lexes}');
+		expect(served.lexes == 1 && served.indexings == 1,
+			'incoming calls with the buffer lex and index its module alone, got ${served.lexes} and ${served.indexings}');
 
 		// `Main`'s own buffer moves its call a line down: its tokens are of the buffer, and `Util`'s of the disk again.
 		var edited = MAIN.copy();
@@ -628,35 +637,50 @@ class LspCheckSessionMain {
 			{path: util, line: lineOf(UTIL, "function size")},
 			{path: mainFile, line: lineOf(edited, "Util.size")}
 		]);
-		expect(served.lexes == 2, 'a request lexes again the modules whose text changed, got ${served.lexes}');
+		expect(served.lexes == 2 && served.indexings == 2,
+			'a request lexes and indexes again the modules whose text changed, got ${served.lexes} and ${served.indexings}');
 
-		// Without buffers, the disk's text: `Main` is lexed from it again, and a request after it lexes nothing.
-		for (lexes in [1, 0]) {
+		// A buffer of the interface `Square` implements: `Square`'s use of it binds to it where the buffer declares it.
+		var shape = Path.join([Path.directory(mainFile), "Shape.hx"]),
+			square = Path.join([Path.directory(mainFile), "Square.hx"]);
+		served = overlaidQuery(session, request, queries, References, square, offsetAfter(SQUARE, "implements Sha"),
+			[overlay(shape, MOVED_SHAPE)]);
+		expectRanges("the references of an interface a buffer moves", served.answer.locations, [
+			{path: shape, line: lineOf(MOVED_SHAPE, "interface Shape")},
+			{path: square, line: lineOf(SQUARE, "implements Shape")}
+		]);
+		expect(served.lexes == 2 && served.indexings == 2,
+			'a buffer of a supertype lexes and indexes it and Main (from the disk again), got ${served.lexes} and ${served.indexings}');
+
+		// Without buffers, the disk's text: `Shape` is lexed from it again, and a request after it lexes and indexes nothing.
+		for (counts in [{lexes: 1, indexings: 1}, {lexes: 0, indexings: 0}]) {
 			served = overlaidQuery(session, request, queries, References, mainFile, call, []);
 			expectRanges("the references on the disk after buffers", served.answer.locations, [
 				{path: util, line: lineOf(UTIL, "function size")},
 				{path: mainFile, line: lineOf(MAIN, "Util.size")}
 			]);
-			expect(served.lexes == lexes, 'a request without buffers lexes $lexes modules, got ${served.lexes}');
+			expect(served.lexes == counts.lexes && served.indexings == counts.indexings,
+				'a request without buffers lexes ${counts.lexes} and indexes ${counts.indexings} modules, got ${served.lexes} and ${served.indexings}');
 		}
 		compiler.driver.CompilerDriver.check(request, null, session);
 	}
 
 	/**
 	 * `kind` answered in `session` with `overlays`, as the server answers it (`cli.CompilerServer.queryConnected`), with how many
-	 * modules' text its models lexed and how many full models they hold after it.
+	 * modules' text its models lexed, how many modules' typing they indexed, and how many full models they hold after it.
 	 */
 	static function overlaidQuery(session:compiler.driver.CompilerSession, request:compiler.driver.CompilerRequest,
 			queries:compiler.service.EditorQueries, kind:EditorQueryKind, file:String, position:Int,
 			overlays:Array<SourceOverlay>, ?text:String, ?identity:String):{
 				answer:EditorAnswer,
 				lexes:Int,
+				indexings:Int,
 				full:Int
 			} {
-		var answer:Null<EditorAnswer> = null, lexes = 0, full = 0;
+		var answer:Null<EditorAnswer> = null, lexes = 0, indexings = 0, full = 0;
 		session.prepare(request, _ -> {});
 		session.withOverlays(overlays, active -> {
-			var models = active.state.editorModels, before = models.counts().lexes;
+			var models = active.state.editorModels, before = models.counts();
 			var roots = compiler.service.EditorQueries.programModules(active);
 			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [];
 			try
@@ -681,13 +705,19 @@ class LspCheckSessionMain {
 				identity: identity
 			}, []);
 			var counts = models.counts();
-			lexes = counts.lexes - before;
+			lexes = counts.lexes - before.lexes;
+			indexings = counts.indexings - before.indexings;
 			full = counts.full;
 		});
 		var given = answer;
 		if (given == null)
 			throw 'no answer to $kind';
-		return {answer: given, lexes: lexes, full: full};
+		return {
+			answer: given,
+			lexes: lexes,
+			indexings: indexings,
+			full: full
+		};
 	}
 
 	/**

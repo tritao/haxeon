@@ -81,10 +81,11 @@ Open items from the architecture plan's typer and service steps
     (`compiler.semantic.EditorModels`); a package that requires its
     documentation gets its E1032 from the session too (ADR 0003 decision 9, fifth
     step). The queries of the program index every body of the
-    program's own modules in the session's models again after each overlaid
-    request (a model keeps its tokens while its module's text is unchanged, so
-    only the overlaid modules are lexed again): measure memory and latency with
-    an editor and a check open on `app`.
+    program's own modules in the session's models; after an overlaid request a
+    model is kept while its module's text, typing and every name it read are
+    unchanged, so only the modules a buffer changed or moved a read of are
+    indexed again (and only the overlaid ones lexed again): measure memory and
+    latency with an editor and a check open on `app`.
 
 ### Structure after the memory work
 
