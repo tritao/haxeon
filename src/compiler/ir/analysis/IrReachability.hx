@@ -312,37 +312,73 @@ class IrBodyEdges {
 	public static inline final CLASS_DISPATCH = 6;
 	public static inline final INTERFACE_DISPATCH = 7;
 
-	/** Each event's kind. */
-	public final kinds:Array<Int> = [];
-
 	/**
-	 * Each event's name, as its symbol, so the walk keys it by id: the function, class or receiver type; the empty name's for a mention or a
-	 * dynamic iteration.
+	 * IrSymbol ids occupy 24 bits. Keep the tag with the symbol and append a second
+	 * word only for a type mention or method dispatch. Persist names and types, never process ids.
 	 */
-	public final names:Array<IrSymbol> = [];
+	final events:Array<Int> = [];
+	public var count(default, null) = 0;
 
-	/** A mention's type, a dispatch's method name (as `IrType.Obj`); null otherwise. */
-	final details:Array<Null<IrType>> = [];
+	static inline function hasDetail(kind:Int):Bool
+		return kind == MENTION || kind == CLASS_DISPATCH || kind == INTERFACE_DISPATCH;
 
-	/** Keep row indexes aligned, but omit the trailing nulls (often the entire column). */
-	function addDetail(index:Int, detail:Null<IrType>):Void {
-		if (detail != null) {
-			while (details.length < index)
-				details.push(null);
-			details.push(detail);
+	/** Walk the event stream starting at word zero. */
+	public inline function next(at:Int):Int
+		return at + (hasDetail(kindAt(at)) ? 2 : 1);
+
+	public inline function kindAt(at:Int):Int
+		return events[at] & 7;
+
+	public inline function nameAt(at:Int):IrSymbol
+		return IrSymbol.at(events[at] >>> 3);
+
+	public inline function detailAt(at:Int):Null<IrType>
+		return switch kindAt(at) {
+			case MENTION: IrTypeIds.type(events[at + 1]);
+			case CLASS_DISPATCH | INTERFACE_DISPATCH: Obj(methodAt(at));
+			default: null;
 		}
-	}
 
-	public inline function detailAt(index:Int):Null<IrType>
-		return index < details.length ? details[index] : null;
+	public inline function methodAt(at:Int):String
+		return IrSymbol.at(events[at + 1]).name;
+
+	inline function add(kind:Int, name:IrSymbol, detail:Int = -1):Void {
+		events.push((name.id << 3) | kind);
+		if (hasDetail(kind))
+			events.push(detail);
+		count++;
+	}
 
 	/** Whether a block ends unreachable: that terminator lowers to a call of the fatal native, which no `Call` instruction names. */
 	public var fatal(default, null) = false;
 
 	/** The globals the function reads or writes, and the classes its types name, each once. */
-	public final globals:Array<String> = [];
+	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
+	var globalNames:Null<Array<String>>;
+	var classNames:Null<Array<String>>;
 
-	public final classes:Array<String> = [];
+	public var globals(get, never):haxe.ds.ReadOnlyArray<String>;
+	public var classes(get, never):haxe.ds.ReadOnlyArray<String>;
+
+	inline function get_globals():haxe.ds.ReadOnlyArray<String>
+		return globalNames == null ? EMPTY_NAMES : globalNames;
+
+	inline function get_classes():haxe.ds.ReadOnlyArray<String>
+		return classNames == null ? EMPTY_NAMES : classNames;
+
+	function addGlobal(name:String):Void {
+		var names = globalNames;
+		if (names == null)
+			globalNames = names = [];
+		names.push(name);
+	}
+
+	function addClass(name:String):Void {
+		var names = classNames;
+		if (names == null)
+			classNames = names = [];
+		names.push(name);
+	}
 
 	function new() {}
 
@@ -361,11 +397,13 @@ class IrBodyEdges {
 		return summary;
 	}
 
+	static final EMPTY_DISPATCH = new IrBodyEdges();
+
 	/** Only for walks with keepLiveClasses=false. They dispatch methods but ignore type mentions. */
 	public static function forDispatchWalk(body:IrBody):IrBodyEdges {
 		var summary = new IrBodyEdges();
 		summary.readEdges(body, false);
-		return summary;
+		return summary.count == 0 ? EMPTY_DISPATCH : summary;
 	}
 
 	function readEdges(body:IrBody, includeMentions:Bool):Void {
@@ -374,11 +412,6 @@ class IrBodyEdges {
 			constructed:Map<Int, Bool> = [],
 			seen:Map<String, Bool> = [],
 			mentioned:Null<Map<Int, Bool>> = includeMentions ? [] : null;
-		function add(kind:Int, name:IrSymbol, detail:Null<IrType>):Void {
-			summary.kinds.push(kind);
-			summary.names.push(name);
-			summary.addDetail(summary.kinds.length - 1, detail);
-		}
 		function once(key:String):Bool {
 			if (seen.exists(key))
 				return false;
@@ -393,7 +426,7 @@ class IrBodyEdges {
 					var type = body.valueTypeId(output);
 					if (!mentioned.exists(type)) {
 						mentioned.set(type, true);
-						add(MENTION, none, IrTypeIds.type(type));
+						summary.add(MENTION, none, type);
 					}
 				}
 				switch opcode {
@@ -401,28 +434,28 @@ class IrBodyEdges {
 						var symbol = body.symbol(row);
 						if (!constructed.exists(symbol.id)) {
 							constructed.set(symbol.id, true);
-							add(CONSTRUCT, symbol, null);
+							summary.add(CONSTRUCT, symbol);
 						}
 					case IrOpcode.Call:
-						add(CALL, body.symbol(row), null);
+						summary.add(CALL, body.symbol(row));
 					case IrOpcode.StaticClosure:
-						add(STATIC_CLOSURE, body.symbol(row), null);
+						summary.add(STATIC_CLOSURE, body.symbol(row));
 					case IrOpcode.InstanceClosure:
-						add(INSTANCE_CLOSURE, body.symbol(row), null);
+						summary.add(INSTANCE_CLOSURE, body.symbol(row));
 					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
-						add(DYNAMIC_ITERATION, none, null);
+						summary.add(DYNAMIC_ITERATION, none);
 					// A structure access reads any other object by name, and a split field through its helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						IrStructureAccess.eachRequiredHelper(body, row, name -> add(CALL, IrSymbol.of(name), null));
+						IrStructureAccess.eachRequiredHelper(body, row, name -> summary.add(CALL, IrSymbol.of(name)));
 					case IrOpcode.MethodCall:
-						var method = body.symbol(row).name;
+						var methodSymbol = body.symbol(row), method = methodSymbol.name;
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(typeName):
 								if (once(typeName + "\u0001" + method))
-									add(CLASS_DISPATCH, IrSymbol.of(typeName), Obj(method));
+									summary.add(CLASS_DISPATCH, IrSymbol.of(typeName), methodSymbol.id);
 							case Virtual(interfaceName):
 								if (once(interfaceName + "\u0002" + method))
-									add(INTERFACE_DISPATCH, IrSymbol.of(interfaceName), Obj(method));
+									summary.add(INTERFACE_DISPATCH, IrSymbol.of(interfaceName), methodSymbol.id);
 							default:
 						}
 					default:
@@ -437,12 +470,12 @@ class IrBodyEdges {
 		function global(name:String):Void
 			if (!seenGlobals.exists(name)) {
 				seenGlobals.set(name, true);
-				globals.push(name);
+				addGlobal(name);
 			}
 		function keep(name:String):Void
 			if (!seenClasses.exists(name)) {
 				seenClasses.set(name, true);
-				classes.push(name);
+				addClass(name);
 			}
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
@@ -468,12 +501,14 @@ class IrBodyEdges {
 	 */
 	public static function write(edges:IrBodyEdges, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		output.int(edges.kinds.length);
-		for (index in 0...edges.kinds.length) {
-			output.int(edges.kinds[index]);
-			output.text(edges.names[index].name);
+		output.int(edges.count);
+		var index = 0;
+		for (_ in 0...edges.count) {
+			output.int(edges.kindAt(index));
+			output.text(edges.nameAt(index).name);
 			var detail = edges.detailAt(index);
 			output.int(detail == null ? -1 : table.typeIndex(detail));
+			index = edges.next(index);
 		}
 		output.int(edges.fatal ? 1 : 0);
 		output.int(edges.globals.length);
@@ -491,16 +526,26 @@ class IrBodyEdges {
 			var kind = input.int();
 			if (kind < MENTION || kind > INTERFACE_DISPATCH)
 				throw new compiler.core.InternalError("invalid walk edge in query store");
-			edges.kinds.push(kind);
-			edges.names.push(IrSymbol.of(input.text()));
-			var detail = input.int();
-			edges.addDetail(edges.kinds.length - 1, detail < 0 ? null : table.typeAt(detail));
+			var name = IrSymbol.of(input.text()), detail = input.int();
+			switch kind {
+				case MENTION:
+					edges.add(kind, name, IrTypeIds.id(table.typeAt(detail)));
+				case CLASS_DISPATCH | INTERFACE_DISPATCH:
+					switch table.typeAt(detail) {
+						case Obj(method): edges.add(kind, name, IrSymbol.of(method).id);
+						default: throw new InternalError("invalid dispatch method in query store");
+					}
+				default:
+					if (detail != -1)
+						throw new InternalError("unexpected walk edge detail in query store");
+					edges.add(kind, name);
+			}
 		}
 		edges.fatal = input.int() != 0;
 		for (_ in 0...input.count())
-			edges.globals.push(input.text());
+			edges.addGlobal(input.text());
 		for (_ in 0...input.count())
-			edges.classes.push(input.text());
+			edges.addClass(input.text());
 		return edges;
 	}
 
@@ -508,22 +553,9 @@ class IrBodyEdges {
 	public static function same(left:IrBodyEdges, right:IrBodyEdges):Bool {
 		if (left == right)
 			return true;
-		var count = left.kinds.length;
-		if (count != right.kinds.length || left.fatal != right.fatal
-			|| !IrObjectTools.sameNames(left.globals, right.globals)
-			|| !IrObjectTools.sameNames(left.classes, right.classes))
-			return false;
-		for (index in 0...count) {
-			if (left.kinds[index] != right.kinds[index] || left.names[index] != right.names[index])
-				return false;
-			var a = left.detailAt(index), b = right.detailAt(index);
-			if (a == null || b == null) {
-				if (a != null || b != null)
-					return false;
-			} else if (!compiler.ir.IrTypeIdentity.same(a, b))
-				return false;
-		}
-		return true;
+		return left.fatal == right.fatal && IrObjectTools.sameNames(left.globals, right.globals)
+			&& IrObjectTools.sameNames(left.classes, right.classes)
+			&& IrTypeIds.sameList(left.events, right.events);
 	}
 }
 
@@ -682,10 +714,10 @@ class IrReachabilityWalk {
 
 	/** `visitBody` from a body's summary: the same steps in the same order. */
 	function replay(summary:IrBodyEdges, pending:Array<IrSymbol>):Void {
-		var kinds = summary.kinds, names = summary.names;
-		for (index in 0...kinds.length) {
-			var name = names[index];
-			switch kinds[index] {
+		var index = 0;
+		for (_ in 0...summary.count) {
+			var name = summary.nameAt(index), kind = summary.kindAt(index);
+			switch kind {
 				case IrBodyEdges.MENTION:
 					var type = summary.detailAt(index);
 					if (keepLiveClasses && type != null)
@@ -703,13 +735,10 @@ class IrReachabilityWalk {
 					used.set(arrayGetAny.id, true);
 				case IrBodyEdges.CLASS_DISPATCH | IrBodyEdges.INTERFACE_DISPATCH:
 					if (!keepLiveClasses)
-						switch summary.detailAt(index) {
-							case Obj(method):
-								dispatch(name.name, kinds[index] == IrBodyEdges.INTERFACE_DISPATCH, method, pending);
-							default:
-						}
+						dispatch(name.name, kind == IrBodyEdges.INTERFACE_DISPATCH, summary.methodAt(index), pending);
 				default:
 			}
+			index = summary.next(index);
 		}
 	}
 

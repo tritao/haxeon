@@ -30,13 +30,21 @@ class WholeProgramNullFoldMain {
 		var fn = b.finish("caller", I32, Ordinary);
 		var full = IrBodyEdges.of(fn);
 		var dispatch = IrBodyEdges.forDispatchWalk(fn.encodedBody());
-		if (full.kinds.indexOf(IrBodyEdges.MENTION) < 0 || dispatch.kinds.length != 3
-			|| dispatch.kinds[0] != IrBodyEdges.CALL || dispatch.kinds[1] != IrBodyEdges.CLASS_DISPATCH
-			|| dispatch.kinds[2] != IrBodyEdges.CALL)
+		var at = 0, mentioned = false;
+		for (_ in 0...full.count) {
+			if (full.kindAt(at) == IrBodyEdges.MENTION)
+				mentioned = true;
+			at = full.next(at);
+		}
+		if (!mentioned || dispatch.count != 3)
+			throw "invalid dispatch edge count or missing mention";
+		var first = 0, second = dispatch.next(first), third = dispatch.next(second);
+		if (dispatch.kindAt(first) != IrBodyEdges.CALL || dispatch.kindAt(second) != IrBodyEdges.CLASS_DISPATCH
+			|| dispatch.kindAt(third) != IrBodyEdges.CALL)
 			throw "invalid dispatch edge sequence";
-		if (dispatch.detailAt(0) != null || dispatch.detailAt(2) != null)
+		if (dispatch.detailAt(first) != null || dispatch.detailAt(third) != null)
 			throw "call unexpectedly has a detail";
-		switch dispatch.detailAt(1) {
+		switch dispatch.detailAt(second) {
 			case Obj("handle"):
 			default: throw "missing dispatch method between ordinary calls";
 		}
