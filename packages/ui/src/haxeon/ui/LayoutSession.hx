@@ -111,6 +111,7 @@ class LayoutSession implements Disposable {
 		measureRequests += solver.measureRequests;
 		measureHits += solver.measureHits;
 		measureCalls += solver.measureCalls;
+		#if !wasm
 		if (verifyLayout && retain) {
 			var reference = referenceSolver;
 			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
@@ -119,9 +120,11 @@ class LayoutSession implements Disposable {
 			var difference = solver.differenceFrom(reference);
 			if (difference != null) throw "The retained layout differs from a full solve: " + difference;
 		}
+		#end
 		lastNodesLaidOut = solver.nodesLaidOut;
 		lastPlacementChanges = solver.placementChanges;
 		solver.resolve();
+		#if !wasm
 		if (verifyLayout && retain) {
 			var difference = solver.hitTestingDifference();
 			if (difference != null) throw "The kept hit-test bounds differ from rebuilt ones: " + difference;
@@ -131,6 +134,7 @@ class LayoutSession implements Disposable {
 				+ " solve=" + solver.solveSeconds
 				+ " text="
 				+ solver.textSeconds + " total=" + (PlatformClock.now() - started) + "\n");
+		#end
 	}
 
 	/** Every node's resolved geometry from the last solve, in tree order: for tests and tools. */
@@ -147,9 +151,12 @@ class LayoutSession implements Disposable {
 		collectRenderableContents();
 		var encodeFinished = measureCost ? PlatformClock.now() : 0.0;
 		UiResult.check(NativeKitUI.nkui_layout_session_commit(value, frame.nativeValue()), "layoutSession.submit");
+		#if !wasm
 		if (verifyTransactions) verifyTree(root);
+		#end
 		transaction.commit();
 		root.clearMarks();
+		#if !wasm
 		if (measureCost) {
 			_ = Stdio.stderr().writeText("layout-cost haxe nodes=" + solver.nodes + " started=" + encodeStarted
 				+ " encode="
@@ -157,6 +164,7 @@ class LayoutSession implements Disposable {
 			_ = Stdio.stderr().writeText("layout-delta updated=" + transaction.updatedCount() + " removed="
 				+ transaction.removedCount() + " parents=" + transaction.parentCount() + "\n");
 		}
+		#end
 	}
 
 	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order: for tests and tools. */
