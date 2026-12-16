@@ -1,6 +1,6 @@
 // A write stays inside the array, as a read does (ADR 0031): at a negative index, at the length or past it, it throws and the
-// array keeps its length and elements, for every element type and through an alias or a Dynamic view. `push` and `resize`
-// lengthen an array.
+// array keeps its length and elements, for every element type and through an alias, a Dynamic view or a Dynamic value.
+// `push` and `resize` lengthen an array.
 struct Point {
 	public final x:Int;
 
@@ -41,6 +41,10 @@ function main():Int {
 	var view:Array<Dynamic> = cast ints;
 	if (!throws(() -> view[2] = 3) || ints.length != 2)
 		return 6;
+	// A Dynamic value holding the array writes through the runtime's index store, which checks the index as well.
+	var held:Dynamic = ints;
+	if (!throws(() -> held[2] = 3) || !throws(() -> held[-1] = 3) || ints.length != 2)
+		return 9;
 	// A compound write tests again after the call in it: one that removed the element makes the write throw.
 	var small = [1, 2, 3];
 	if (!throws(() -> small[2] += Shrinking.empty(small)) || small.length != 0)

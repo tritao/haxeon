@@ -89,7 +89,10 @@ class DynamicOps {
 		return index >= array.length ? null : array[index];
 	}
 
-	/** `value[index] = element` on a Dynamic value: stored in the array `value` holds, which grows to reach `index`. */
+	/**
+		`value[index] = element` on a Dynamic value: stored in the array `value` holds, at an index inside it, as a typed write
+		needs; any other index fails and leaves the array as it was.
+	**/
 	public static function setIndex(value:Dynamic, index:Int, element:Dynamic):Void {
 		if (value == null)
 			throw "Null access";

@@ -1,5 +1,6 @@
 // Indexing a Dynamic value, as Haxe does on HashLink: the array it holds is read and written, null past its end on a read;
-// a null value, a negative index, or a value that holds no array fails.
+// a null value, a negative index, or a value that holds no array fails. The writes stay inside the array: Haxe grows it on a
+// write past the end, where Haxeon throws (ADR 0031, tests/programs/array-write-out-of-range.hx).
 class Main {
 	static function show(read:Void->Dynamic):Void {
 		try Sys.println(read()) catch (error:Dynamic) Sys.println("error");
@@ -13,10 +14,6 @@ class Main {
 		show(() -> {
 			a[0] = 7;
 			a[0];
-		});
-		show(() -> {
-			a[3] = 9;
-			a.length;
 		});
 		show(() -> a);
 		show(() -> (a[1] = 4));
