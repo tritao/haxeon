@@ -214,7 +214,9 @@ class ListView implements View {
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var window = requiredExtentIndex();
-		measureWindowPreservingAnchor(context, window, viewportHeight);
+		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
+			virtualization.trailingOverscan, cachedUniform,
+			(first, last) -> measureWindow(context, first, last));
 		materializedFirst = window.first;
 		materializedLast = window.last;
 		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
@@ -247,7 +249,15 @@ class ListView implements View {
 		return new Column("list-content", rowViews, contentStyle).build(context);
 	}
 
-	internal function rowBuilt(index:Int, id:WidgetId):Void itemIds.set(index, id);
+	var pendingFocusIndex:Int = -1;
+
+	internal function rowBuilt(context:BuildContext, index:Int, id:WidgetId):Void {
+		itemIds.set(index, id);
+		if (pendingFocusIndex == index) {
+			pendingFocusIndex = -1;
+			context.requestFocusAfterLayout(id);
+		}
+	}
 
 	internal function activateItem(index:Int):Void {
 		var activated = onItemActivated;
@@ -282,7 +292,12 @@ class ListView implements View {
 		select(next);
 		scrollTo(next);
 		var target = itemIds.get(next);
-		if (target != null) context.requestFocus(target);
+		if (target != null) {
+			pendingFocusIndex = -1;
+			context.requestFocus(target);
+		} else {
+			pendingFocusIndex = next;
+		}
 	}
 
 	function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.enabledAt(index);
@@ -325,8 +340,10 @@ class ListView implements View {
 		return total;
 	}
 
-	function measureWindow(context:BuildContext, first:Int, last:Int):Void {
-		if (extentIndex == null || cachedUniform) return;
+	function measureWindow(context:BuildContext, first:Int, last:Int):Bool {
+		if (extentIndex == null || cachedUniform) return false;
+		var indexMetrics = requiredExtentIndex();
+		var changed = false;
 		for (index in first...last) {
 			var itemKey = itemKeyAt(index);
 			var dependencies = extentDependencies.get(itemKey);
@@ -348,31 +365,9 @@ class ListView implements View {
 			}
 			if (extent <= 0.0 || !finite(extent)) throw 'ListView extent for index $index must be finite and positive';
 			extentCache.set(itemKey, extent);
-			var indexMetrics = requiredExtentIndex();
-			indexMetrics.setExtent(index, extent);
+			if (indexMetrics.setExtent(index, extent)) changed = true;
 		}
-	}
-
-	function measureWindowPreservingAnchor(context:BuildContext, window:VirtualExtentIndex, viewportHeight:Float):Void {
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-		if (window.itemCount == 0) return;
-
-		var anchorOffset = window.offset;
-		var anchorIndex = window.indexAtOffset(anchorOffset);
-		var anchorLocalOffset = anchorOffset - window.startOffset(anchorIndex);
-		measureWindow(context, window.first, window.last);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-		measureWindow(context, window.first, window.last);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-
-		var correctedOffset = window.startOffset(anchorIndex) + anchorLocalOffset;
-		if ((correctedOffset - controller.offsetY).abs() > 0.00001) controller.jumpTo(controller.offsetX,
-			correctedOffset);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
+		return changed;
 	}
 
 	function itemKeyAt(index:Int):String {
@@ -498,7 +493,7 @@ private class ListViewRow implements View {
 			node.on(UiEventKind.KeyRepeat, onKey);
 		}
 		node.add(new KeyedView('item:$itemKey', child).build(context));
-		list.rowBuilt(index, node.id);
+		list.rowBuilt(context, index, node.id);
 		return node;
 	}
 }

@@ -10,8 +10,10 @@ import std.reactive.ReactiveRuntime;
  */
 internal class NodeBinding extends ReactiveDependencySet implements Disposable implements BuildCallbacks {
 	final context:BuildContext;
-	var disposed = false;
-	var pending = false;
+	@:allow(haxeon.ui.core.BuildContext) var disposed = false;
+	@:allow(haxeon.ui.core.BuildContext) var pending = false;
+	@:allow(haxeon.ui.core.BuildContext) var bindingSlot:Int = -1;
+	@:allow(haxeon.ui.core.BuildContext) var pendingQueued:Bool = false;
 
 	function new(context:BuildContext) {
 		super();
@@ -25,7 +27,7 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 	function apply(edit:Bool):Void throw "A node binding applies its value";
 
 	/** The node it keeps up to date, if it has one. */
-	function boundNode():Null<RenderNode> throw "A node binding has a node";
+	@:allow(haxeon.ui.core.BuildContext) function boundNode():Null<RenderNode> throw "A node binding has a node";
 
 	/** Lets go of its node and the build's functions on a release; the next build binds it again. */
 	public function releaseBuild():Void throw "A node binding lets go of its build";
@@ -45,8 +47,11 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 		pending = false;
 	}
 
+	/** Whether this binding type can drift without a dependency change and needs reapply checks. */
+	@:allow(haxeon.ui.core.BuildContext) function canReapply():Bool return false;
+
 	/** Whether the bound node's current state drifted from the last applied value (e.g. after a child scope refresh). */
-	function needsReapply():Bool return false;
+	@:allow(haxeon.ui.core.BuildContext) function needsReapply():Bool return false;
 
 	/** Brings its node up to date if what it read changed and the node is in the tree under `root`. */
 	public function flush(root:RenderNode):Void {
@@ -71,7 +76,7 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 	override public function onMaybeStale():Void {
 		if (!disposed) {
 			pending = true;
-			context.requestBindingFrame();
+			context.scheduleBinding(this);
 		}
 	}
 
@@ -201,6 +206,8 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		bound.semantics = next;
 		if (edit) context.touch(bound);
 	}
+
+	override function canReapply():Bool return true;
 
 	override function needsReapply():Bool {
 		var bound = liveNode();

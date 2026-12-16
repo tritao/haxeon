@@ -299,7 +299,12 @@ internal class TreeDiffFrame {
 		trapNodes.clear();
 		contentIds.clear();
 		topologyGeneration++;
+		geometryOrderDirty = true;
+		paintOrderDirty = true;
 	}
+
+	internal var geometryOrderDirty:Bool = true;
+	internal var paintOrderDirty:Bool = true;
 
 	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
 	internal function mountedInTreeOrder(kept:IntNodeMap<RenderNode>, index:IntNodeMap<RenderNode>,
@@ -390,8 +395,12 @@ internal class TreeDiffFrame {
 	internal function mark(node:RenderNode, root:RenderNode):Void {
 		if (marked(node)) return;
 		var top = node;
-		while (top.parent != null) top = top.parent;
-		if (top != root) return;
+		while (!marked(top)) {
+			var parent = top.parent;
+			if (parent == null) break;
+			top = parent;
+		}
+		if (top != root && !marked(top)) return;
 		var at:Null<RenderNode> = node;
 		while (at != null && !marked(at)) {
 			at.diffMarkedStamp = markStamp;
@@ -455,20 +464,26 @@ internal class TreeDiffFrame {
 			if (geometryNodes.size() > 0) geometryNodes.clear();
 			if (paintNodes.size() > 0) paintNodes.clear();
 			if (trapNodes.size() > 0) trapNodes.clear();
+			geometryOrderDirty = true;
+			paintOrderDirty = true;
 		}
-		if (removed.length > 0) {
-			var hasContent = !everything && contentIds.size() > 0;
-			var hasDeco = !everything && decorations.size() > 0;
-			var hasGeo = !everything && geometryNodes.size() > 0;
-			var hasPaint = !everything && paintNodes.size() > 0;
-			var hasTrap = !everything && trapNodes.size() > 0;
+		if (!everything && removed.length > 0) {
+			var hasContent = contentIds.size() > 0;
+			var hasDeco = decorations.size() > 0;
+			var hasGeo = geometryNodes.size() > 0;
+			var hasPaint = paintNodes.size() > 0;
+			var hasTrap = trapNodes.size() > 0;
 			for (id in removed) {
 				if (hasContent) contentIds.remove(id);
 				if (hasDeco) decorations.remove(id);
-				if (hasGeo) geometryNodes.remove(id);
-				if (hasPaint) paintNodes.remove(id);
+				if (hasGeo && geometryNodes.remove(id)) geometryOrderDirty = true;
+				if (hasPaint && paintNodes.remove(id)) paintOrderDirty = true;
 				if (hasTrap) trapNodes.remove(id);
 			}
+		}
+		if (visited.length > 0) {
+			geometryOrderDirty = true;
+			paintOrderDirty = true;
 		}
 		var hasContent = !everything && contentIds.size() > 0;
 		var hasDeco = !everything && decorations.size() > 0;

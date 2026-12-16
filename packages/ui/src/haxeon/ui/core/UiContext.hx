@@ -698,7 +698,7 @@ class UiContext implements Disposable {
 		if (reuse) {
 			if (accessibilityDeferred) {
 				var projection = submitted.accessibility;
-				if (projection != null && !projection.canDefer(root, focus.focusedId, focus.trap, submitted.nodesById))
+				if (projection != null && !projection.canDefer(root, focus.focusedId, focus.trap))
 					flushDeferredAccessibility(accessibilityFlushAt);
 			}
 			frameNumber++;
@@ -803,8 +803,15 @@ class UiContext implements Disposable {
 		var nodeCount = session.nodeCount();
 		var resolvedGeometryReusedNodes = nodeCount - resolvedGeometryChangedNodes;
 		diagnosticStage = 7;
-		comparisonFrame.mountedInTreeOrder(comparisonFrame.geometryNodes, submitted.nodesById, submitted.geometryNodes);
-		comparisonFrame.mountedInTreeOrder(comparisonFrame.paintNodes, submitted.nodesById, submitted.paintNodes);
+		if (comparisonFrame.geometryOrderDirty || !nativeLayoutReused) {
+			comparisonFrame.mountedInTreeOrder(comparisonFrame.geometryNodes, submitted.nodesById,
+				submitted.geometryNodes);
+			comparisonFrame.geometryOrderDirty = false;
+		}
+		if (comparisonFrame.paintOrderDirty || !nativeLayoutReused) {
+			comparisonFrame.mountedInTreeOrder(comparisonFrame.paintNodes, submitted.nodesById, submitted.paintNodes);
+			comparisonFrame.paintOrderDirty = false;
+		}
 		// Geometry callbacks read the settled layout and never edit the tree; verify mode checks they did not.
 		var checkCallbacks = verifyRetentionEvery > 0;
 		if (checkCallbacks) {
@@ -917,16 +924,15 @@ class UiContext implements Disposable {
 		var deferAx = false;
 		if (projection != null) {
 			var bridge = accessibilityBridge;
-			var nowAx = PlatformClock.now();
 			var bridgeReady = bridge == null
 				|| (@:privateAccess bridge.sentOnce && @:privateAccess bridge.sentScale == platformCoordinateScale);
 			deferAx = coalesceScrollAccessibility
 				&& patchOnly && verifyRetentionEvery == 0 && !focusChanged
 				&& bridgeReady
-				&& projection.canDefer(next, focus.focusedId, focus.trap, submitted.nodesById);
+				&& projection.canDefer(next, focus.focusedId, focus.trap);
 			if (deferAx) {
 				accessibilityDeferred = true;
-				accessibilityFlushAt = nowAx + 0.10;
+				accessibilityFlushAt = PlatformClock.now() + 0.10;
 			} else {
 				// It holds what the frame changed, and does nothing when nothing did.
 				projection.update(next, focus.focusedId, focus.trap, submitted.nodesById);
@@ -936,7 +942,6 @@ class UiContext implements Disposable {
 				}
 				accessibilityDeferred = false;
 				accessibilityFlushAt = -1.0;
-				accessibilityLastSentAt = nowAx;
 				if (verifyRetentionEvery > 0) {
 					var difference = projection.differenceFromFull();
 					if (difference == null)
@@ -1050,7 +1055,6 @@ class UiContext implements Disposable {
 	/** Connects this frame's semantic projection to a NativeKit platform surface. */
 	var accessibilityDeferred:Bool = false;
 	var accessibilityFlushAt:Float = -1.0;
-	var accessibilityLastSentAt:Float = -1.0;
 
 	/** Monotonic timestamp when a deferred off-focus scroll accessibility update should flush, or < 0 if none. */
 	public function nextAccessibilityFlushAt():Float
@@ -1069,7 +1073,6 @@ class UiContext implements Disposable {
 			bridge.coordinateScale = platformCoordinateScale;
 			bridge.send(projection);
 		}
-		accessibilityLastSentAt = now;
 	}
 
 	/** Publishes the submitted tree's accessibility projection to `surface`, deferring scroll churn when coalescing is enabled. */
@@ -1094,7 +1097,6 @@ class UiContext implements Disposable {
 		bridge.send(projection);
 		accessibilityDeferred = false;
 		accessibilityFlushAt = -1.0;
-		accessibilityLastSentAt = PlatformClock.now();
 		#end
 	}
 

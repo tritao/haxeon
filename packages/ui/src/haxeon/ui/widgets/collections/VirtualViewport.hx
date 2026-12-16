@@ -220,21 +220,22 @@ internal class VirtualExtentIndex {
 		update(viewportExtent, offset, leadingOverscan, trailingOverscan);
 	}
 
-	/** Applies a measured extent and updates all following prefix offsets. */
-	public function setExtent(index:Int, extent:Float):Void {
+	/** Applies a measured extent and updates all following prefix offsets. Returns whether the extent changed. */
+	public function setExtent(index:Int, extent:Float):Bool {
 		if (index < 0 || index >= itemCount || extent <= 0.0 || !finite(extent))
 			throw "Estimated virtual extent index received an invalid item extent";
 		var previous = measured.exists(index) ? measured.get(index) : estimatedExtent;
 		measured.set(index, extent);
 		var delta = extent - previous;
 		if (delta == 0.0)
-			return;
+			return false;
 		ensureDeltas();
 		var cursor = index + 1;
 		while (cursor <= itemCount) {
 			deltas[cursor] += delta;
 			cursor += (cursor & -cursor);
 		}
+		return true;
 	}
 
 	public function extentAt(index:Int):Float {
@@ -270,6 +271,30 @@ internal class VirtualExtentIndex {
 		if (index == itemCount && totalExtentOverride != null)
 			return cast totalExtentOverride;
 		return index * estimatedExtent + prefixDelta(index);
+	}
+
+	/**
+	 * Updates the visible window and, for variable-height models, measures visible extents while preserving the
+	 * scroll anchor. Uniform models and steady-state frames where no extents changed return after a single update.
+	 */
+	public function measurePreservingAnchor(viewportExtent:Float,
+			controller:haxeon.ui.widgets.scroll.ScrollController, leadingOverscan:Int, trailingOverscan:Int,
+			uniform:Bool, measure:(Int, Int) -> Bool):Void {
+		update(viewportExtent, controller.offsetY, leadingOverscan, trailingOverscan);
+		if (itemCount == 0 || uniform) return;
+		var anchorOffset = offset;
+		var anchorIndex = indexAtOffset(anchorOffset);
+		var anchorLocalOffset = anchorOffset - startOffset(anchorIndex);
+		var changed = measure(first, last);
+		if (!changed) return;
+		update(viewportExtent, controller.offsetY, leadingOverscan, trailingOverscan);
+		if (measure(first, last))
+			update(viewportExtent, controller.offsetY, leadingOverscan, trailingOverscan);
+		var correctedOffset = startOffset(anchorIndex) + anchorLocalOffset;
+		if ((correctedOffset - controller.offsetY).abs() > 0.00001) {
+			controller.jumpTo(controller.offsetX, correctedOffset);
+			update(viewportExtent, controller.offsetY, leadingOverscan, trailingOverscan);
+		}
 	}
 
 	/** Returns the item containing an offset, clamped to the last item. */

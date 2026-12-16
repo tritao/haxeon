@@ -148,6 +148,7 @@ class BuildContext implements Disposable {
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
 		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) var scope:KeyScope;
 	var textStyleStack:Array<ResolvedTextStyle>;
+	var baseTextStyleStack:Array<ResolvedTextStyle>;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -171,6 +172,8 @@ class BuildContext implements Disposable {
 	final detachedScopeScratch:Array<RenderScope> = [];
 	final pendingScopes:Array<RenderScope> = [];
 	var bindings:Null<Array<NodeBinding>>;
+	var pendingBindings:Null<Array<NodeBinding>>;
+	var reapplyBindings:Null<Array<NodeBinding>>;
 	var buildingRenderScope:Bool = false;
 	var activeRenderScope:Null<RenderScope>;
 	var pendingScopeRootId:Null<WidgetId>;
@@ -217,7 +220,8 @@ class BuildContext implements Disposable {
 		keyCachePrunes = 0;
 		rootScope = KeyScope.root();
 		scope = rootScope;
-		textStyleStack = [ResolvedTextStyle.fromTheme(this.theme)];
+		baseTextStyleStack = [ResolvedTextStyle.fromTheme(this.theme)];
+		textStyleStack = [baseTextStyleStack[0]];
 	}
 
 	/** Updates the context passed to command-bound widgets. */
@@ -257,7 +261,9 @@ class BuildContext implements Disposable {
 		this.theme = theme;
 		styleEpoch++;
 		this.theme.refreshStyles();
-		if (textStyleStack.length <= 1) textStyleStack = [ResolvedTextStyle.fromTheme(theme)];
+		baseTextStyleStack = [ResolvedTextStyle.fromTheme(theme)];
+		if (textStyleStack.length == 0) textStyleStack.push(baseTextStyleStack[0]);
+		else textStyleStack[0] = baseTextStyleStack[0];
 	}
 
 	/** Replaces the application stylesheet layered above the active theme. */
@@ -474,7 +480,9 @@ class BuildContext implements Disposable {
 		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
 		scope = rootScope;
 		stateStore.beginFrame();
-		textStyleStack = [ResolvedTextStyle.fromTheme(theme)];
+		textStyleStack.truncate(1);
+		if (textStyleStack.length == 0) textStyleStack.push(baseTextStyleStack[0]);
+		else textStyleStack[0] = baseTextStyleStack[0];
 	}
 
 	var buildFeedbackRequested = false;
@@ -715,13 +723,41 @@ class BuildContext implements Disposable {
 		.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
 		var list = bindings;
 		if (list == null) bindings = list = [];
+		binding.bindingSlot = list.length;
 		list.push(binding);
+		if (binding.canReapply()) {
+			var reapply = reapplyBindings;
+			if (reapply == null) reapplyBindings = reapply = [];
+			reapply.push(binding);
+		}
 	}
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
 		.StyleBinding) @:allow(haxeon.ui.core
 		.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
-		if (bindings != null) bindings.remove(binding);
+		var list = bindings;
+		var slot = binding.bindingSlot;
+		if (list != null && slot >= 0 && slot < list.length && list[slot] == binding) {
+			var lastIndex = list.length - 1;
+			if (slot != lastIndex) {
+				var moved = list[lastIndex];
+				list[slot] = moved;
+				moved.bindingSlot = slot;
+			}
+			list.pop();
+		}
+		binding.bindingSlot = -1;
+		if (binding.canReapply() && reapplyBindings != null) reapplyBindings.remove(binding);
+	}
+
+	@:allow(haxeon.ui.core.NodeBinding) function scheduleBinding(binding:NodeBinding):Void {
+		if (!binding.pendingQueued) {
+			var queue = pendingBindings;
+			if (queue == null) pendingBindings = queue = [];
+			binding.pendingQueued = true;
+			queue.push(binding);
+		}
+		requestBindingFrame();
 	}
 
 	/**
@@ -729,23 +765,45 @@ class BuildContext implements Disposable {
 	 * dependencies until their nodes are mounted again.
 	 */
 	public function flushBindings(root:RenderNode):Void {
-		var bindings = this.bindings;
-		if (bindings == null) return;
-		var index = 0, failed = false;
+		var queue = pendingBindings;
+		var reapply = reapplyBindings;
+		if ((queue == null || queue.length == 0) && (reapply == null || reapply.length == 0)) return;
+		var failed = false;
 		var firstError:Dynamic = null;
-		while (index < bindings.length) {
-			var binding = bindings[index];
-			try binding.flush(root) catch (error:Dynamic) {
-				if (!failed) firstError = error;
-				failed = true;
+		if (queue != null && queue.length > 0) {
+			var index = 0;
+			while (index < queue.length) {
+				var binding = queue[index++];
+				if (binding.disposed) continue;
+				try binding.flush(root) catch (error:Dynamic) {
+					if (!failed) firstError = error;
+					failed = true;
+				}
 			}
-			if (index < bindings.length && bindings[index] == binding) index++;
+			var kept = 0;
+			for (binding in queue) {
+				if (!binding.disposed && binding.pending) queue[kept++] = binding;
+				else binding.pendingQueued = false;
+			}
+			queue.truncate(kept);
+		}
+		if (reapply != null && reapply.length > 0) {
+			var index = 0;
+			while (index < reapply.length) {
+				var binding = reapply[index];
+				try binding.flush(root) catch (error:Dynamic) {
+					if (!failed) firstError = error;
+					failed = true;
+				}
+				if (index < reapply.length && reapply[index] == binding) index++;
+			}
 		}
 		if (failed) throw firstError;
 	}
 
 	@:allow(haxeon.ui.core.UiContext) function retryBindings():Void {
-		if (bindings != null) for (binding in bindings) binding.retryAfterFailedFrame();
+		var queue = pendingBindings;
+		if (queue != null) for (binding in queue) binding.retryAfterFailedFrame();
 	}
 
 	/** Keeps the nodes of `node`'s subtree as priors for the frame comparison, except `root` itself when `skipRoot`. */
@@ -766,6 +824,7 @@ class BuildContext implements Disposable {
 	final retainedEdits:Array<RenderNode> = [];
 
 	var retainedEditEpoch:Int = 0;
+	var editAnnounceEpoch:Int = 0;
 	final retainedEditCaches:IntNodeMap<RetainedEditCache> = new IntNodeMap(32);
 	final retainedEditCacheIds:Array<Int> = [];
 
@@ -804,7 +863,8 @@ class BuildContext implements Disposable {
 		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
 			throw "A geometry callback changed a render node; change it while building, or in afterBuild";
-		if (retainedEdits.indexOf(node) >= 0) return;
+		if (node.editRecordedEpoch == editAnnounceEpoch) return;
+		node.editRecordedEpoch = editAnnounceEpoch;
 		if (RenderCost.enabled) RenderCost.edits.push(node.styleType == null ? "node" : node.styleType);
 		retainedEdits.push(node);
 		retainedEditPriors.push(captureEditPrior(node, retainedEditEpoch));
@@ -825,8 +885,8 @@ class BuildContext implements Disposable {
 	}
 
 	/** Whether the framework recorded `node`'s prior since the last frame (recordPrior). */
-	@:allow(haxeon.ui.core.UiContext) function editAnnounced(node:RenderNode):Bool return retainedEdits.indexOf(node)
-		>= 0;
+	@:allow(haxeon.ui.core.UiContext) function editAnnounced(node:RenderNode):Bool return node.editRecordedEpoch
+		== editAnnounceEpoch;
 
 	internal var hasRetainedEdits(get, never):Bool;
 
@@ -841,6 +901,7 @@ class BuildContext implements Disposable {
 		}
 		retainedEdits.truncate(0);
 		retainedEditPriors.truncate(0);
+		editAnnounceEpoch++;
 	}
 
 	/** The nodes component reruns and announced edits replaced this frame, by ID, so the frame comparison can see what changed. */
@@ -928,6 +989,7 @@ class BuildContext implements Disposable {
 		retainedEditCacheIds.truncate(0);
 		retainedEdits.truncate(0);
 		retainedEditPriors.truncate(0);
+		editAnnounceEpoch++;
 		patchPriors.clear();
 		rootDependencies.clearDependencies();
 	}
@@ -1042,7 +1104,7 @@ class BuildContext implements Disposable {
 		var identity = resolveId("scope");
 		var rootId = pendingScopeRootId == null ? identity : pendingScopeRootId;
 		pendingScopeRootId = null;
-		var text = textStyleStack.length == 1 ? textStyleStack : textStyleStack.copy();
+		var text = textStyleStack.length == 1 ? baseTextStyleStack : textStyleStack.copy();
 		var previous = mountedScopes.get(identity.value);
 		if (previous != null && canReuseScope(previous, component, rootId, text)) {
 			scopeBodiesKept++;
@@ -1304,7 +1366,13 @@ class BuildContext implements Disposable {
 	 * publishing. A hidden node's binding waits for it to come back, so it does not count.
 	 */
 	internal function hasPendingBindings(root:RenderNode):Bool {
-		if (bindings != null) for (binding in bindings) if (binding.isPendingUnder(root)) return true;
+		var queue = pendingBindings;
+		if (queue != null) for (binding in queue) if (binding.isPendingUnder(root)) return true;
+		var reapply = reapplyBindings;
+		if (reapply != null) for (binding in reapply) if (!binding.disposed && binding.needsReapply()) {
+			var node = binding.boundNode();
+			if (node != null && attachedToRoot(node, root)) return true;
+		}
 		return false;
 	}
 
@@ -1359,40 +1427,15 @@ class BuildContext implements Disposable {
 		}
 		if (deferUnmount) return;
 		var resolvedRoot = submittedRoot == null ? null : currentRoot(submittedRoot);
-		// Pending ancestors can adopt cached children; sweep only after structure settles.
-		if (stateStore.frameActive || buildFeedbackRequested) {
-			for (owner in renderScopes) {
-				var ownerRoot = owner.root;
-				if (!owner.disposed && owner.mounted
-					&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
-					owner.mounted = false;
-			}
-			return;
-		}
-		// A detached scope a detached parent still owns goes once that parent is disposed, whatever their storage order.
-		var disposed = true;
-		while (disposed) {
-			disposed = false;
-			var detached = false;
-			for (owner in renderScopes) {
-				var ownerRoot = owner.root;
-				if (!owner.disposed && owner.mounted
-					&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot))) {
-					detached = true;
-					if (owner.retainedByParent()) continue;
-					owner.dispose();
-					disposed = true;
-				}
-			}
-			// Only detached scopes kept by a parent still need the unmount pass.
-			if (!detached) return;
-		}
+		var candidates = detachedScopeScratch;
+		candidates.truncate(0);
 		for (owner in renderScopes) {
 			var ownerRoot = owner.root;
 			if (!owner.disposed && owner.mounted
 				&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
-				owner.mounted = false;
+				candidates.push(owner);
 		}
+		settleDetachedCandidates(candidates);
 	}
 
 	/**
@@ -1432,6 +1475,10 @@ class BuildContext implements Disposable {
 			}
 			frameMountedScopes.truncate(0);
 		}
+		settleDetachedCandidates(candidates);
+	}
+
+	function settleDetachedCandidates(candidates:Array<RenderScope>):Void {
 		if (candidates.length == 0) return;
 		// Pending ancestors can adopt cached children; sweep only after structure settles.
 		if (stateStore.frameActive || buildFeedbackRequested) {

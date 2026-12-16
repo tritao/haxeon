@@ -703,7 +703,12 @@ class TreeView implements View {
 		else select(nextKey);
 		scrollTo(nextKey);
 		var target = itemIds.get(nextKey);
-		if (target != null) context.requestFocus(target);
+		if (target != null) {
+			pendingFocusKey = null;
+			context.requestFocus(target);
+		} else {
+			focusItem(nextKey);
+		}
 	}
 
 	function requestActivate(nodeKey:String, event:UiEvent):Bool {
@@ -734,21 +739,15 @@ class TreeView implements View {
 	function indexOfKey(nodeKey:String):Null<Int> {
 		var branch = branchByKey.get(nodeKey);
 		if (branch == null) return null;
-		var path:Array<TreeBranch> = [];
-		var root = branch;
-		while (root.parentBranch != null) {
-			path.unshift(root);
-			root = cast root.parentBranch;
+		var offset = 0;
+		var current = branch;
+		while (current.parentBranch != null) {
+			var parent:TreeBranch = cast current.parentBranch;
+			offset += 1 + parent.childOffsets[current.siblingIndex];
+			current = parent;
 		}
-		if (root.rootIndex < 0 || root.rootIndex >= rootKeys.length) return null;
-		var index = rootOffsets[root.rootIndex];
-		for (node in path) {
-			var parent = node.parentBranch;
-			if (parent == null) return null;
-			index++;
-			for (siblingIndex in 0...node.siblingIndex) index += parent.children[siblingIndex].visibleCount;
-		}
-		return index;
+		if (current.rootIndex < 0 || current.rootIndex >= rootKeys.length) return null;
+		return rootOffsets[current.rootIndex] + offset;
 	}
 
 	function visibleNodeCount():Int {
@@ -846,12 +845,16 @@ class TreeView implements View {
 		}
 		branch.expanded = true;
 		branch.children.truncate(0);
+		branch.childOffsets.truncate(0);
+		branch.childOffsets.push(0);
 		branch.visibleCount = 1;
+		var childGuides = childCount > 0
+			? branch.guideContinuation.concat([verticalGuidesOnly || branch.hasNextSibling])
+			: branch.guideContinuation;
 		for (childIndex in 0...childCount) {
 			var childKey = model.childKeyAt(branch.key, childIndex);
 			if (childKey == null
 				|| childKey.isEmpty()) throw 'TreeView child ${branch.key}:$childIndex has an empty key';
-			var childGuides = branch.guideContinuation.concat([verticalGuidesOnly || branch.hasNextSibling]);
 			var child = buildBranch(childKey,
 				branch.key,
 				branch.depth + 1,
@@ -862,6 +865,7 @@ class TreeView implements View {
 				branch);
 			branch.children.push(child);
 			branch.visibleCount += child.visibleCount;
+			branch.childOffsets.push(branch.visibleCount - 1);
 		}
 	}
 
@@ -873,6 +877,7 @@ class TreeView implements View {
 	function collapseBranch(branch:TreeBranch):Void {
 		for (child in branch.children) removeBranch(child);
 		branch.children.truncate(0);
+		branch.childOffsets.truncate(0);
 		branch.expanded = false;
 		branch.visibleCount = 1;
 		updateAncestorVisibleCounts(branch.parentBranch);
@@ -887,7 +892,15 @@ class TreeView implements View {
 		var current = branch;
 		while (current != null) {
 			var count = 1;
-			if (current.expanded) for (child in current.children) count += child.visibleCount;
+			if (current.expanded) {
+				var offsets = current.childOffsets;
+				offsets.truncate(0);
+				offsets.push(0);
+				for (child in current.children) {
+					count += child.visibleCount;
+					offsets.push(count - 1);
+				}
+			}
 			current.visibleCount = count;
 			current = current.parentBranch;
 		}
@@ -930,11 +943,17 @@ class TreeView implements View {
 	function branchEntryAt(branch:TreeBranch, index:Int):TreeEntry {
 		if (index == 0) return branch;
 		var remaining = index - 1;
-		for (child in branch.children) {
-			if (remaining < child.visibleCount) return branchEntryAt(child, remaining);
-			remaining -= child.visibleCount;
+		var children = branch.children;
+		var offsets = branch.childOffsets;
+		var low = 0;
+		var high = children.length;
+		while (low < high) {
+			var middle = (low + high) >> 1;
+			if (offsets[middle + 1] <= remaining) low = middle + 1;
+			else high = middle;
 		}
-		throw "TreeView branch index is out of range";
+		if (low >= children.length) throw "TreeView branch index is out of range";
+		return branchEntryAt(children[low], remaining - offsets[low]);
 	}
 
 	function ensureEntryDetails(entry:TreeEntry):Void {
@@ -950,39 +969,24 @@ class TreeView implements View {
 		entry.detailsKnown = true;
 	}
 
-	function measureWindow(first:Int, last:Int):Void {
-		if (extentIndex == null || cachedUniform) return;
+	function measureWindow(first:Int, last:Int):Bool {
+		if (extentIndex == null || cachedUniform) return false;
 		var indexMetrics = requiredExtentIndex();
+		var changed = false;
 		for (index in first...last) {
 			var entry = entryAt(index);
 			ensureEntryDetails(entry);
 			var extent = model.extentAt(entry.key);
 			if (extent <= 0.0 || !finite(extent)) throw 'TreeView extent for ${entry.key} must be finite and positive';
 			entry.extent = extent;
-			indexMetrics.setExtent(index, extent);
+			if (indexMetrics.setExtent(index, extent)) changed = true;
 		}
+		return changed;
 	}
 
 	function measureWindowPreservingAnchor(window:VirtualExtentIndex, viewportHeight:Float):Void {
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-		if (window.itemCount == 0) return;
-
-		var anchorOffset = window.offset;
-		var anchorIndex = window.indexAtOffset(anchorOffset);
-		var anchorLocalOffset = anchorOffset - window.startOffset(anchorIndex);
-		measureWindow(window.first, window.last);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-		measureWindow(window.first, window.last);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
-
-		var correctedOffset = window.startOffset(anchorIndex) + anchorLocalOffset;
-		if ((correctedOffset - controller.offsetY).abs() > 0.00001) controller.jumpTo(controller.offsetX,
-			correctedOffset);
-		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
-			virtualization.trailingOverscan);
+		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
+			virtualization.trailingOverscan, cachedUniform, measureWindow);
 	}
 
 	function expansionFor(nodeKey:String):Bool {
@@ -1066,6 +1070,7 @@ private class TreeEntry {
 
 private class TreeBranch extends TreeEntry {
 	public final children:Array<TreeBranch>;
+	public final childOffsets:Array<Int>;
 	public final rootIndex:Int;
 	public final siblingIndex:Int;
 	public var parentBranch:Null<TreeBranch>;
@@ -1085,6 +1090,7 @@ private class TreeBranch extends TreeEntry {
 		this.rootIndex = rootIndex;
 		this.siblingIndex = siblingIndex;
 		children = [];
+		childOffsets = [];
 		visibleCount = 1;
 	}
 }
@@ -1219,7 +1225,10 @@ private class TreeViewRow implements View {
 			semantics.states |= AccessibilityState.Focusable;
 			if (selected) semantics.states |= AccessibilityState.Selected;
 			if (entry.expanded) semantics.states |= AccessibilityState.Expanded;
-			semantics.positionInSet = entry.depth + 1;
+			var branchEntry:Null<TreeBranch> = Std.isOfType(entry, TreeBranch) ? cast entry : null;
+			semantics.positionInSet = branchEntry != null
+				? (branchEntry.parentBranch == null ? branchEntry.rootIndex + 1 : branchEntry.siblingIndex + 1)
+				: entry.depth + 1;
 			semantics.hierarchyLevel = entry.depth + 1;
 			node.semantics = semantics;
 			// The tree applies click and menu selection itself, so modifiers can extend it.

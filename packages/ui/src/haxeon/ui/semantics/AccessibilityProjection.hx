@@ -111,6 +111,9 @@ internal class AccessibilityProjection {
 	/** The nodes this update projected, with its stamp. */
 	final seenAt:IntIndex = new IntIndex(128);
 
+	/** The nodes whose records were freshly computed this update, with its stamp. */
+	final refreshedAt:IntIndex = new IntIndex(128);
+
 	/** The regions this update walked, with its stamp. */
 	final derivedAt:IntIndex = new IntIndex(128);
 
@@ -136,6 +139,9 @@ internal class AccessibilityProjection {
 
 	/** Nodes a walked region no longer holds, which go unless the update found them elsewhere. */
 	final dropped:Array<Int> = [];
+	final removeScratch:Array<Int> = [];
+	final uniqueScratch:Array<Int> = [];
+	final emptySynthesized:Array<Int> = [];
 
 	/** The records one walk made, parent first. */
 	final scratch:Array<AccessibilitySnapshotNode> = [];
@@ -150,16 +156,21 @@ internal class AccessibilityProjection {
 		byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
 	}
 
+	inline function noteFocusOrLive(id:Int, ?node:RenderNode):Void {
+		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+		if (!liveRegionDirty) {
+			if (node != null && node.semantics != null && isLiveRole(node.semantics.role)) liveRegionDirty = true;
+			else {
+				var kept = records.get(id);
+				if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
+			}
+		}
+	}
+
 	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */
 	public function noteChanged(node:RenderNode):Void {
 		var id = node.id.value;
-		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
-		var semantics = node.semantics;
-		if (semantics != null && isLiveRole(semantics.role)) liveRegionDirty = true;
-		else {
-			var kept = records.get(id);
-			if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
-		}
+		noteFocusOrLive(id, node);
 		if (deferredFullResync) return;
 		deepIds.add(id);
 	}
@@ -169,28 +180,29 @@ internal class AccessibilityProjection {
 	 * placements.
 	 */
 	public function noteMarks(node:RenderNode):Void {
-		if (deferredFullResync) return;
+		var deferred = deferredFullResync;
+		if (deferred && focusedTouched && liveRegionDirty) return;
 		var marks = node.marks;
 		var id = node.nodeId;
-		if (marks & RenderNode.ChildrenChanged != 0) childrenChangedIds.add(id);
+		if (!deferred && marks & RenderNode.ChildrenChanged != 0) childrenChangedIds.add(id);
 		// Its layout inputs hold whether it is shown, what it clips, how it is positioned and transformed, all of which
 		// the projection reads, for it and its subtree.
 		if (marks & RenderNode.InputsChanged != 0) {
-			if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
-			var kept = records.get(id);
-			if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
-			deepIds.add(id);
+			noteFocusOrLive(id, node);
+			if (!deferred) deepIds.add(id);
 		}
 		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
 		if (marks & RenderNode.PlacementChanged != 0) {
-			placementsNoted = true;
+			if (!deferred) placementsNoted = true;
 			if (focusedValue != Outside && id == focusedValue) {
 				var kept = records.get(id);
 				// A focused scrollbar thumb moves on every drag frame; let its placement coalesce with the scroll window.
 				if (kept == null || kept.role != AccessibilityRole.Slider) focusedTouched = true;
 			}
-			if (node.placer != null) deepIds.add(id);
-			else placedIds.add(id);
+			if (!deferred) {
+				if (node.placer != null) deepIds.add(id);
+				else placedIds.add(id);
+			}
 		}
 		if (marks & (RenderNode.ChangedBelow | RenderNode.PlacedBelow) != 0)
 			for (child in node.children) noteMarks(child);
@@ -199,14 +211,14 @@ internal class AccessibilityProjection {
 	/** Notes that the comparison visited `node`: its record, if it has one, is made again. */
 	public function noteVisited(node:RenderNode):Void {
 		var id = node.id.value;
-		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
-		if (deferredFullResync) return;
+		noteFocusOrLive(id, node);
+		if (deferredFullResync || !records.exists(id)) return;
 		visitedIds.add(id);
 	}
 
 	/** Notes that the node `id` left the tree: its record goes, with its subtree's. */
 	public function noteRemoved(id:Int):Void {
-		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+		noteFocusOrLive(id);
 		if (deferredFullResync) return;
 		removedIds.add(id);
 	}
@@ -215,15 +227,15 @@ internal class AccessibilityProjection {
 		return role == AccessibilityRole.Status || role == AccessibilityRole.Alert;
 
 	/** Whether this incremental update only affects off-focus, non-live-region nodes and can safely coalesce across scroll frames. */
-	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
-			nodesById:IntNodeMap<RenderNode>):Bool {
+	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>):Bool {
 		if (everything || liveRegionDirty || focusedTouched) return false;
 		var nextSemanticRoot = trap != null ? trap : root;
 		if (idOf(root) != idOf(this.root) || idOf(nextSemanticRoot) != idOf(this.semanticRoot)) return false;
 		var nextFocused = focused == null ? Outside : focused.value;
 		if (nextFocused != this.focusedValue) return false;
 		if (!deferredFullResync
-			&& deepIds.count() + placedIds.count() + removedIds.count() + visitedIds.count() > 256) {
+			&& deepIds.count() + childrenChangedIds.count() + placedIds.count() + removedIds.count()
+			+ visitedIds.count() > 256) {
 			deferredFullResync = true;
 			deepIds.clear();
 			childrenChangedIds.clear();
@@ -246,6 +258,7 @@ internal class AccessibilityProjection {
 		}
 		stamp++;
 		seenAt.clear();
+		refreshedAt.clear();
 		derivedAt.clear();
 		changedIds.clear();
 		removed.truncate(0);
@@ -285,32 +298,46 @@ internal class AccessibilityProjection {
 				var id = placedIds.at(index);
 				var node = nodesById.get(id);
 				if (node == null) continue;
-				if (records.exists(id)) refresh(node);
-				else refreshBelow(node);
+				if (records.exists(id)) {
+					if (refreshedAt.get(id) != stamp) refresh(node);
+				} else refreshBelow(node);
 			}
-			for (index in 0...visitedIds.count()) refreshKept(visitedIds.at(index));
+			for (index in 0...visitedIds.count()) {
+				var id = visitedIds.at(index);
+				if (refreshedAt.get(id) != stamp) refreshKept(id);
+			}
 			// A refresh can add a record to these sets or take it out, so they are walked as they were.
 			liveIds.copyTo(walked);
 			for (id in walked)
-				if (seenAt.get(id) != stamp) refreshKept(id);
+				if (refreshedAt.get(id) != stamp) refreshKept(id);
 			if (placementsNoted) {
 				surfaceLocalIds.copyTo(walked);
 				for (id in walked) {
+					if (refreshedAt.get(id) == stamp) continue;
 					var node = nodesById.get(id);
 					if (node != null) refresh(node);
 				}
 			}
 			if (previousFocus != focusedValue) {
-				var before = nodesById.get(previousFocus), after = nodesById.get(focusedValue);
-				if (before != null) refresh(before);
-				if (after != null) refresh(after);
+				if (refreshedAt.get(previousFocus) != stamp) {
+					var before = nodesById.get(previousFocus);
+					if (before != null) refresh(before);
+				}
+				if (refreshedAt.get(focusedValue) != stamp) {
+					var after = nodesById.get(focusedValue);
+					if (after != null) refresh(after);
+				}
 			}
 			for (index in 0...removedIds.count()) {
 				var id = removedIds.at(index);
 				if (records.exists(id) && seenAt.get(id) != stamp && !nodesById.exists(id)) dropped.push(id);
 			}
-			if (dropped.length > 0)
-				removeAll([for (id in dropped) if (seenAt.get(id) != stamp && records.exists(id)) id]);
+			if (dropped.length > 0) {
+				removeScratch.truncate(0);
+				for (id in dropped)
+					if (seenAt.get(id) != stamp && records.exists(id)) removeScratch.push(id);
+				removeAll(removeScratch);
+			}
 		}
 		deepIds.clear();
 		childrenChangedIds.clear();
@@ -487,26 +514,24 @@ internal class AccessibilityProjection {
 			projectNode(semanticRoot, Top, 0.0, 0.0, true, false, true);
 		closeParent(Top, 0);
 		commit();
-		removeAll([for (id in records.keys()) if (seenAt.get(id) != stamp) id]);
+		removeScratch.truncate(0);
+		for (id in records.keys()) if (seenAt.get(id) != stamp) removeScratch.push(id);
+		removeAll(removeScratch);
 	}
 
 	/**
 	 * Takes in a change of `node`'s children, as the layout encoder does: its children are visited, not their subtrees.
-	 * A child holding projected nodes kept under the owner stays where it is; a child holding none is projected and put
-	 * in place among its neighbours; the subtrees that went are removed apart (`removedIds`). Kept children found out of
-	 * order, as a reorder leaves them, have the owner's region walked whole.
+	 * A child holding projected nodes kept under the owner stays where it is; contiguous runs of children holding none
+	 * are projected together and placed in one range among their neighbours; the subtrees that went are removed apart
+	 * (`removedIds`). Kept children found out of order, as a reorder leaves them, have the owner's region walked whole.
 	 */
 	function childrenChanged(node:RenderNode):Void {
 		var id = node.id.value;
 		var ownerId = records.exists(id) ? id : ownerOf(node);
 		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
-		// When none of `node`'s current children are kept under `ownerId` (e.g. a full child
-		// replacement or zero-overlap virtual scroll jump), rederive `node` as one slice instead of
-		// per-child: visiting a leading unprojected child (like a spacer) alone would see no kept
-		// neighbours, empty `childrenOf[ownerId]`, and prematurely drop a synthesized `ownerId`
-		// before its new siblings are projected.
+		var children = node.children;
 		var hasKept = false;
-		for (child in node.children) {
+		for (child in children) {
 			if (edgeOf(child, ownerId, 1) != Outside) {
 				hasKept = true;
 				break;
@@ -518,17 +543,54 @@ internal class AccessibilityProjection {
 			return;
 		}
 		var last = UnorderedKey;
-		for (child in node.children) {
-			var first = edgeOf(child, ownerId, 1);
+		var i = 0;
+		while (i < children.length) {
+			var first = edgeOf(children[i], ownerId, 1);
 			if (first == Outside) {
-				rederiveWithin(child, false);
+				var j = i + 1;
+				var nextFirst = Outside;
+				while (j < children.length) {
+					nextFirst = edgeOf(children[j], ownerId, 1);
+					if (nextFirst != Outside) break;
+					j++;
+				}
+				var low = last;
+				if (low == UnorderedKey) {
+					var before = neighbour(children[i], ownerId, -1);
+					if (before != Outside) low = keyOf(before);
+				}
+				var high = KeyLimit;
+				if (nextFirst != Outside) {
+					var nextKey = keyOf(nextFirst);
+					if (nextKey <= low) {
+						rederive(ownerId);
+						return;
+					}
+					high = nextKey;
+				} else {
+					var after = neighbour(children[j - 1], ownerId, 1);
+					if (after != Outside) high = keyOf(after);
+				}
+				if (!rederiveSlice(children, i, j, node, ownerId, low, high, false)) return;
+				// Advance `last` to the last key inserted by this run so subsequent runs stay ordered.
+				var k = j - 1;
+				while (k >= i) {
+					var insertedLast = edgeOf(children[k], ownerId, -1);
+					if (insertedLast != Outside) {
+						last = keyOf(insertedLast);
+						break;
+					}
+					k--;
+				}
+				i = j;
 				continue;
 			}
 			if (keyOf(first) <= last) {
 				rederive(ownerId);
 				return;
 			}
-			last = keyOf(edgeOf(child, ownerId, -1));
+			last = keyOf(edgeOf(children[i], ownerId, -1));
+			i++;
 		}
 	}
 
@@ -549,19 +611,24 @@ internal class AccessibilityProjection {
 		var before = neighbour(node, ownerId, -1), after = neighbour(node, ownerId, 1);
 		var low = before == Outside ? UnorderedKey : keyOf(before);
 		var high = after == Outside ? KeyLimit : keyOf(after);
-		// What the owner and the nodes between pass on.
+		rederiveSlice(null, 0, 0, node, ownerId, low, high, deep);
+	}
+
+	/** Projects either a single `node` (`run == null`) or `run[start...end]` (children of `parentNode`) into `ownerId` between `low` and `high`. */
+	function rederiveSlice(run:Null<Array<RenderNode>>, start:Int, end:Int, anchor:RenderNode, ownerId:Int,
+			low:Int, high:Int, deep:Bool):Bool {
 		var originX = 0.0, originY = 0.0, enabled = true, surfaceLocal = false;
 		var ownerNode = ownerId == Top ? null : nodesById.get(ownerId);
 		if (ownerId != Top) {
 			var record = records.get(ownerId);
-			if (ownerNode == null || record == null) return;
+			if (ownerNode == null || record == null) return false;
 			var origin = ownerNode.viewportBounds();
 			originX = origin.x;
 			originY = origin.y;
 			enabled = !record.states.contains(AccessibilityState.Disabled);
 			surfaceLocal = record.flags & RelativeBounds == 0;
 		}
-		var at = node.parent;
+		var at = run == null ? anchor.parent : anchor;
 		while (at != null && at != ownerNode) {
 			enabled = enabled && ownEnabled(at);
 			surfaceLocal = surfaceLocal || escapes(at);
@@ -570,7 +637,8 @@ internal class AccessibilityProjection {
 		}
 		scratch.truncate(0);
 		siblings.truncate(0);
-		projectNode(node, ownerId, originX, originY, enabled, surfaceLocal, deep);
+		if (run == null) projectNode(anchor, ownerId, originX, originY, enabled, surfaceLocal, deep);
+		else for (index in start...end) projectNode(run[index], ownerId, originX, originY, enabled, surfaceLocal, deep);
 		var list = childrenOf.get(ownerId);
 		if (list == null) list = [];
 		// A node found here that the owner holds elsewhere moved within the region: its old place goes first.
@@ -586,7 +654,7 @@ internal class AccessibilityProjection {
 			siblings.truncate(0);
 			scratch.truncate(0);
 			rederive(ownerId);
-			return;
+			return false;
 		}
 		var from = firstAbove(list, low), to = firstAbove(list, high - 1);
 		found.clear();
@@ -598,11 +666,19 @@ internal class AccessibilityProjection {
 		else childrenOf.set(ownerId, list);
 		siblings.truncate(0);
 		commit();
-		if (ownerNode != null && ownerNode.semantics == null && !childrenOf.exists(ownerId)) {
+		dropEmptySynthesized(ownerId);
+		return true;
+	}
+
+	function dropEmptySynthesized(ownerId:Int):Void {
+		if (ownerId == Top || childrenOf.exists(ownerId)) return;
+		var ownerNode = nodesById.get(ownerId);
+		if (ownerNode != null && ownerNode.semantics == null) {
 			dropped.push(ownerId);
 			seenAt.set(ownerId, 0);
-			derivedAt.set(ownerOf(ownerNode), 0);
-			rederive(ownerOf(ownerNode));
+			var grandOwner = ownerOf(ownerNode);
+			derivedAt.set(grandOwner, 0);
+			rederive(grandOwner);
 		}
 	}
 
@@ -699,15 +775,7 @@ internal class AccessibilityProjection {
 		closeParent(ownerId, 0);
 		commit();
 		// A scroll or clip projected for its content goes when its content does.
-		if (ownerId != Top) {
-			var owner = nodesById.get(ownerId);
-			if (owner != null && owner.semantics == null && !childrenOf.exists(ownerId)) {
-				dropped.push(ownerId);
-				seenAt.set(ownerId, 0);
-				derivedAt.set(ownerOf(owner), 0);
-				rederive(ownerOf(owner));
-			}
-		}
+		dropEmptySynthesized(ownerId);
 	}
 
 	/**
@@ -750,6 +818,7 @@ internal class AccessibilityProjection {
 		scratch.push(makeRecord(node, parent, key, world, originX, originY, enabled, surfaceLocal, semantics, kept));
 		siblings.push(at);
 		seenAt.set(id, stamp);
+		refreshedAt.set(id, stamp);
 		var start = siblings.length;
 		for (child in node.children) projectNode(child, id, world.x, world.y, enabled, surfaceLocal, true);
 		closeParent(id, start);
@@ -757,6 +826,7 @@ internal class AccessibilityProjection {
 			scratch.pop();
 			siblings.pop();
 			seenAt.set(id, 0);
+			refreshedAt.set(id, 0);
 		}
 	}
 
@@ -793,6 +863,7 @@ internal class AccessibilityProjection {
 		var record = makeRecord(node, parentId, kept.childIndex, node.viewportBounds(), originX, originY, enabled,
 			surfaceLocal, semantics, kept);
 		seenAt.set(id, stamp);
+		refreshedAt.set(id, stamp);
 		keep(record);
 	}
 
@@ -808,9 +879,14 @@ internal class AccessibilityProjection {
 
 	/** Makes again the records of the first projected nodes below `node`, which a placement of `node` moved. */
 	function refreshBelow(node:RenderNode):Void {
+		var id = node.id.value;
+		if (refreshedAt.get(id) == stamp) return;
+		refreshedAt.set(id, stamp);
 		for (child in node.children) {
-			if (records.exists(child.id.value)) refresh(child);
-			else refreshBelow(child);
+			var childId = child.id.value;
+			if (records.exists(childId)) {
+				if (refreshedAt.get(childId) != stamp) refresh(child);
+			} else refreshBelow(child);
 		}
 	}
 
@@ -916,13 +992,15 @@ internal class AccessibilityProjection {
 			break;
 		}
 		if (!same) {
-			var current = [for (index in start...siblings.length) scratch[siblings[index]].id];
 			if (previous != null) {
 				scratchIds.clear();
-				for (id in current) scratchIds.add(id);
+				for (index in start...siblings.length) scratchIds.add(scratch[siblings[index]].id);
 				for (id in previous) if (!scratchIds.has(id)) dropped.push(id);
+				previous.resize(count);
+				for (offset in 0...count) previous[offset] = scratch[siblings[start + offset]].id;
+			} else {
+				childrenOf.set(parentId, [for (index in start...siblings.length) scratch[siblings[index]].id]);
 			}
-			childrenOf.set(parentId, current);
 		}
 		siblings.truncate(start);
 	}
@@ -931,6 +1009,24 @@ internal class AccessibilityProjection {
 	function commit():Void {
 		for (record in scratch) keep(record);
 		scratch.truncate(0);
+		while (emptySynthesized.length > 0) {
+			var ownerId = emptySynthesized.pop();
+			if (ownerId != null) dropEmptySynthesized(ownerId);
+		}
+	}
+
+	function removeChildFromParent(parentId:Int, childId:Int, childIndex:Int):Bool {
+		var list = childrenOf.get(parentId);
+		if (list == null) return false;
+		var index = indexOfKey(list, childIndex);
+		if (index >= 0 && list[index] == childId) {
+			resizeRange(list, index, index + 1, 0);
+			if (list.length == 0) {
+				childrenOf.remove(parentId);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	function keep(record:AccessibilitySnapshotNode):Void {
@@ -938,14 +1034,8 @@ internal class AccessibilityProjection {
 		if (before == record) return;
 		// A node under another parent leaves its old parent's children.
 		if (before != null && before.parentId != record.parentId) {
-			var list = childrenOf.get(before.parentId);
-			if (list != null) {
-				var index = indexOfKey(list, before.childIndex);
-				if (index >= 0 && list[index] == record.id) {
-					resizeRange(list, index, index + 1, 0);
-					if (list.length == 0) childrenOf.remove(before.parentId);
-				}
-			}
+			if (removeChildFromParent(before.parentId, record.id, before.childIndex) && before.parentId != Top)
+				emptySynthesized.push(before.parentId);
 		}
 		if (before == null || !before.sameAs(record)) changedIds.add(record.id);
 		records.set(record.id, record);
@@ -964,25 +1054,32 @@ internal class AccessibilityProjection {
 		if (gone.length == 0) return;
 		// An id can be found going twice, by a walk and by the comparison: it is removed once.
 		scratchIds.clear();
-		var unique:Array<Int> = [];
+		var unique = uniqueScratch;
+		unique.truncate(0);
 		for (id in gone)
 			if (!scratchIds.has(id)) {
 				scratchIds.add(id);
 				unique.push(id);
 			}
+		// Detach roots from their parents first; if that empties a synthesized scroll/clip parent, cascade it into
+		// `unique` before emitting `removed` so NativeKit receives only the top-most removed root.
+		var index = 0;
+		while (index < unique.length) {
+			var id = unique[index++];
+			var record = records.get(id);
+			if (record == null || scratchIds.has(record.parentId)) continue;
+			if (removeChildFromParent(record.parentId, id, record.childIndex) && record.parentId != Top) {
+				var parentNode = nodesById.get(record.parentId);
+				if (parentNode != null && parentNode.semantics == null && !scratchIds.has(record.parentId)) {
+					scratchIds.add(record.parentId);
+					unique.push(record.parentId);
+				}
+			}
+		}
 		for (id in unique) {
 			var record = records.get(id);
 			if (record == null || scratchIds.has(record.parentId)) continue;
 			removed.push(id);
-			// A root leaves its parent's children; the rest go with their parents.
-			var list = childrenOf.get(record.parentId);
-			if (list != null) {
-				var index = indexOfKey(list, record.childIndex);
-				if (index >= 0 && list[index] == id) {
-					resizeRange(list, index, index + 1, 0);
-					if (list.length == 0) childrenOf.remove(record.parentId);
-				}
-			}
 		}
 		for (id in unique) if (records.exists(id)) forget(id);
 	}

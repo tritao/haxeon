@@ -694,6 +694,7 @@ class RenderNode {
 	 */
 	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core.TreeDiff) var builtBy:Null<BuildContext> = null;
 	@:allow(haxeon.ui.core.BuildContext) var touchedEpoch:Int = -1;
+	@:allow(haxeon.ui.core.BuildContext) var editRecordedEpoch:Int = -1;
 
 	inline function childrenChanged():Void {
 		var context = builtBy;

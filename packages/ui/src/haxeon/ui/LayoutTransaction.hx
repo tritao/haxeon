@@ -179,6 +179,7 @@ internal class LayoutTransaction {
 	static var encodeCounter:Int = 0;
 	var encodeStamp:Int = 0;
 	var nodeCount:Int = 0;
+	var lastParentCount:Int = 0;
 	final removedIds:Array<Int> = [];
 	/**
 	 * The submitted nodes whose records NativeKit no longer holds once the patch is committed: those whose IDs it removes,
@@ -221,7 +222,7 @@ internal class LayoutTransaction {
 
 	public function updatedCount():Int return nodeCount;
 	public function removedCount():Int return removedIds.length;
-	public function parentCount():Int return changedParents.length;
+	public function parentCount():Int return changedParents.length > 0 ? changedParents.length : lastParentCount;
 
 	/** Acknowledge only a successful native submit; encoding or a failed submit does not advance the base. */
 	public function commit():Void {
@@ -238,9 +239,14 @@ internal class LayoutTransaction {
 			node.submittedGeneration = generation;
 			node.replaced = null;
 		}
+		lastParentCount = changedParents.length;
 		unsubmitted.truncate(0);
 		replacements.truncate(0);
+		nodes.truncate(0);
+		changedParents.truncate(0);
+		keptParents.truncate(0);
 		var root = encodedRoot;
+		encodedRoot = null;
 		submittedRootNode = root;
 		submittedRoot = root == null ? 0 : root.nodeId;
 		submittedCount = treeCount;
@@ -666,7 +672,7 @@ internal class LayoutTransaction {
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
 		var length = value.byteLength();
 		into.reserve(nodeCount, 0, textUsed + length);
-		if (value.writeUtf8(into.text, textUsed) != length)
+		if (length > 0 && value.writeUtf8(into.text, textUsed) != length)
 			throw "Layout text does not match its UTF-8 length";
 		writeRecord(into.nodes.at(index), node, parent, textUsed, length, layout);
 		textUsed += length;

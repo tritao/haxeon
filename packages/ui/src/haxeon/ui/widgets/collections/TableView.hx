@@ -148,6 +148,10 @@ class TableView implements View {
 		return context.withScope(new Key(key), () -> {
 			columnRevisionState = context.state(context.id("column-revision"), columnRevision);
 			columnRevision = columnRevisionState.value;
+			var sortColumnState:State<Int> = context.state(context.id("sort-column"), sortColumn);
+			var sortAscendingState:State<Bool> = context.state(context.id("sort-ascending"), sortAscending);
+			sortColumn = sortColumnState.value;
+			sortAscending = sortAscendingState.value;
 			var selectionRow:State<Int> = context.state(context.id("selected-row"), selectedRow);
 			var selectionColumn:State<Int> = context.state(context.id("selected-column"), selectedColumn);
 			selectedRow = selectionRow.value;
@@ -165,6 +169,7 @@ class TableView implements View {
 				if (onCellSelected != null) onCellSelected(row, column);
 			};
 			cellIds = new Map();
+			var pendingFocus = context.lazyState(context.id("pending-focus-cell"), () -> new TablePendingFocus()).value;
 			var handleCellKeyDown = (row:Int, column:Int, id:WidgetId, event:UiEvent) -> {
 				var nextRow = row;
 				var nextColumn = column;
@@ -193,9 +198,15 @@ class TableView implements View {
 				if (nextRow == row && nextColumn == column) return;
 				event.preventDefault();
 				selectCell(nextRow, nextColumn);
-				var target = cellIds.get(cellKey(nextRow, nextColumn));
-				if (target != null) context.requestFocus(target);
-				else controller.jumpTo(columnOffset(nextColumn), nextRow * rowHeight);
+				var nextKey = cellKey(nextRow, nextColumn);
+				var target = cellIds.get(nextKey);
+				if (target != null) {
+					pendingFocus.cellKey = null;
+					context.requestFocus(target);
+				} else {
+					pendingFocus.cellKey = nextKey;
+					controller.jumpTo(columnOffset(nextColumn), nextRow * rowHeight);
+				}
 			};
 			var totalWidth = columnWidthTotal();
 			var tableHeight = viewportStyle.height.sizing
@@ -220,13 +231,18 @@ class TableView implements View {
 			}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
 				return selectionRow.value == row && selectionColumn.value == column;
 			}, handleCellKeyDown, (row:Int, column:Int, id:WidgetId) -> {
-				cellIds.set(cellKey(row, column), id);
+				var key = cellKey(row, column);
+				cellIds.set(key, id);
+				if (pendingFocus.cellKey == key) {
+					pendingFocus.cellKey = null;
+					context.requestFocusAfterLayout(id);
+				}
 			}, columnWidths(), virtualization);
 			var header = new TableHeader("header", columns, headerHeight, totalWidth, controller, (index:Int,
 				delta:Float) -> {
 					resizeColumn(index, columns[index].width + delta);
 				}, (index:Int) -> {
-				toggleSort(index);
+				toggleSort(index, sortColumnState, sortAscendingState);
 			}, sortColumn, sortAscending);
 			var children:Array<KeyedView> = [new KeyedView("header", header), new KeyedView("body", body)];
 			// The table root owns the grid semantics; the nested body remains a scroll region.
@@ -253,16 +269,22 @@ class TableView implements View {
 		return true;
 	}
 
-	function toggleSort(index:Int):Void {
+	function toggleSort(index:Int, sortColumnState:State<Int>, sortAscendingState:State<Bool>):Void {
 		if (sortColumn == index) sortAscending = !sortAscending;
 		else {
 			sortColumn = index;
 			sortAscending = true;
 		}
+		sortColumnState.update(sortColumn);
+		sortAscendingState.update(sortAscending);
 		if (onSort != null) onSort(sortColumn, sortAscending);
 	}
 
-	function visibleRowCount():Int return ((fallbackViewportHeight - headerHeight) / rowHeight).ceil().toInt().max(1);
+	function visibleRowCount():Int {
+		var viewportHeight = controller.hasMetrics && controller.viewportHeight > 0.0
+			? controller.viewportHeight : (fallbackViewportHeight - headerHeight);
+		return (viewportHeight / rowHeight).ceil().toInt().max(1);
+	}
 
 	function cellKey(row:Int, column:Int):String return '$row:$column';
 
@@ -400,39 +422,37 @@ private class TableHeaderCell implements View {
 				actions = AccessibilityAction.Activate
 			};
 			node.semantics = semantics;
-			var resizing = false;
-			var didResize = false;
-			var lastX = 0.0;
+			var drag = context.lazyState(context.id("resize-drag"), () -> new TableColumnResizeState()).value;
 			node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
-				didResize = false;
+				drag.didResize = false;
 				if (event.button != 0 || event.localX < column.width - 8.0) return;
-				resizing = true;
-				didResize = false;
-				lastX = event.globalX;
+				drag.resizing = true;
+				drag.didResize = false;
+				drag.lastX = event.globalX;
 				event.capturePointer();
 				event.preventDefault();
 			});
 			node.on(UiEventKind.PointerMove, (event:UiEvent) -> {
-				if (!resizing) return;
-				var delta = event.globalX - lastX;
-				lastX = event.globalX;
+				if (!drag.resizing) return;
+				var delta = event.globalX - drag.lastX;
+				drag.lastX = event.globalX;
 				if (delta != 0.0) {
 					onResize(delta);
-					didResize = true;
+					drag.didResize = true;
 				}
 				event.preventDefault();
 			});
 			var finishResize = (event:UiEvent) -> {
-				if (!resizing) return;
-				resizing = false;
+				if (!drag.resizing) return;
+				drag.resizing = false;
 				event.releasePointer();
 				event.preventDefault();
 			};
 			node.on(UiEventKind.PointerUp, finishResize);
 			node.on(UiEventKind.PointerCancel, finishResize);
 			node.onActivate((event:UiEvent) -> {
-				if (event.kind == UiEventKind.Click && didResize) {
-					didResize = false;
+				if (event.kind == UiEventKind.Click && drag.didResize) {
+					drag.didResize = false;
 					return;
 				}
 				onSort();
@@ -443,6 +463,20 @@ private class TableHeaderCell implements View {
 			return node;
 		});
 	}
+}
+
+private class TablePendingFocus {
+	public var cellKey:Null<String> = null;
+
+	public function new() {}
+}
+
+private class TableColumnResizeState {
+	public var resizing:Bool = false;
+	public var didResize:Bool = false;
+	public var lastX:Float = 0.0;
+
+	public function new() {}
 }
 
 private class TableSelectionCell implements View {
