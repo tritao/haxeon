@@ -172,7 +172,7 @@ class AppliedModifier {
 	final enabled:Bool;
 	final focusable:Bool;
 	final focusTrap:Bool;
-	final hitTestSelf:Bool;
+	final hitTestBehavior:HitTestBehavior;
 	final tabIndex:Int;
 	final commandScope:Null<String>;
 	final cursor:Null<CursorShape>;
@@ -197,7 +197,7 @@ class AppliedModifier {
 		enabled = root.enabled;
 		focusable = root.focusable;
 		focusTrap = root.focusTrap;
-		hitTestSelf = root.hitTestSelf;
+		hitTestBehavior = root.hitTestBehavior;
 		tabIndex = root.tabIndex;
 		commandScope = root.commandScope;
 		cursor = root.cursor;
@@ -221,7 +221,7 @@ class AppliedModifier {
 		if (modifier.enabled != null) root.enabled = enabled;
 		if (modifier.focusable != null) root.focusable = focusable;
 		if (modifier.focusTrap != null) root.focusTrap = focusTrap;
-		if (modifier.hitTestSelf != null) root.hitTestSelf = hitTestSelf;
+		if (modifier.hitTestSelf != null) root.hitTestBehavior = hitTestBehavior;
 		if (modifier.tabIndex != null) root.tabIndex = tabIndex;
 		if (modifier.commandScope != null) root.commandScope = commandScope;
 		// A window decoration region also sets the cursor.

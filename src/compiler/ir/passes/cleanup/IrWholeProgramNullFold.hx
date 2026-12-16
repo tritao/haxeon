@@ -105,6 +105,10 @@ class IrNullFoldCache {
 @:nullSafety(Strict)
 class IrWholeProgramNullFold {
 	static inline final MAX_ITERATIONS = 3;
+	static inline final FOLD_NONE = 0;
+	static inline final FOLD_NULL = 1;
+	static inline final FOLD_BOOL = 2;
+	static inline final FOLD_INT = 3;
 
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
 			freezeEdited:Bool, ?cache:IrNullFoldCache):Bool {
@@ -118,6 +122,16 @@ class IrWholeProgramNullFold {
 			if (object.isValue || object.nativeLayout != null || object.boxedValue != null
 				|| object.inlineEnum != null || object.optionalComponents != null || object.nullableResult != null)
 				excludedObjects.set(object.name, true);
+		for (native in program.natives)
+			switch IrTypeTools.valueType(native.result) {
+				case Obj(name): excludedObjects.set(name, true);
+				default:
+			}
+		for (native in program.cNatives)
+			switch IrTypeTools.valueType(native.result) {
+				case Obj(name): excludedObjects.set(name, true);
+				default:
+			}
 
 		var changedAny = false;
 		var sccp = IrSccp.worker();
@@ -270,8 +284,8 @@ class IrWholeProgramNullFold {
 	public static function collect(body:IrBody):IrNullFoldFacts {
 		var methods:Array<SymbolId> = [], globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
 		var reads:Array<Int> = [], opaque = false;
-		var constNulls = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
-			? collectConstNullValues(body) : [];
+		var constZeros = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
+			? collectConstZeroValues(body) : [];
 		for (b in 0...body.blockCount()) {
 			var row = body.firstRow(b);
 			while (row >= 0) {
@@ -282,11 +296,11 @@ class IrWholeProgramNullFold {
 						methods.push(body.symbol(row).symbolId());
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
-						if (val < 0 || val >= constNulls.length || !constNulls[val])
+						if (val < 0 || val >= constZeros.length || !constZeros[val])
 							globals.push(body.symbol(row).symbolId());
 					case IrOpcode.FieldSet:
 						var val:Int = body.operand(row, 1);
-						if (val < 0 || val >= constNulls.length || !constNulls[val])
+						if (val < 0 || val >= constZeros.length || !constZeros[val])
 							fields.push(body.symbol(row).symbolId());
 					case IrOpcode.StructureSet:
 						fields.push(body.symbol(row).symbolId());
@@ -301,30 +315,49 @@ class IrWholeProgramNullFold {
 		return new IrNullFoldFacts(body, methods, globals, fields, reads, opaque);
 	}
 
-	static function collectConstNullValues(body:IrBody):Array<Bool> {
+	static function collectConstZeroValues(body:IrBody):Array<Bool> {
 		var count = body.valueLimit();
 		var result = [for (_ in 0...count) false];
-		if (!body.mayContain(IrOpcode.ConstNull))
+		var hasNull = body.mayContain(IrOpcode.ConstNull),
+			hasBool = body.mayContain(IrOpcode.ConstBool),
+			hasInt = body.mayContain(IrOpcode.ConstInt);
+		if (!hasNull && !hasBool && !hasInt)
 			return result;
+		var constNulls:Null<Array<Bool>> = hasNull && body.mayContain(IrOpcode.ToDyn)
+			? [for (_ in 0...count) false] : null;
 		for (b in 0...body.blockCount()) {
 			var row = body.firstRow(b);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.ConstNull) {
-					var out:Int = body.output(row);
-					if (out >= 0 && out < count)
-						result[out] = true;
+				switch body.opcode(row) {
+					case IrOpcode.ConstNull:
+						var out:Int = body.output(row);
+						if (out >= 0 && out < count) {
+							result[out] = true;
+							if (constNulls != null)
+								constNulls[out] = true;
+						}
+					case IrOpcode.ConstBool if (body.aux(row) == 0):
+						var out:Int = body.output(row);
+						if (out >= 0 && out < count)
+							result[out] = true;
+					case IrOpcode.ConstInt if (body.aux(row) == 0):
+						var out = body.output(row);
+						var outId:Int = out;
+						if (outId >= 0 && outId < count && body.valueType(out) == I32)
+							result[outId] = true;
+					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (body.mayContain(IrOpcode.ToDyn)) {
+		if (constNulls != null) {
 			for (b in 0...body.blockCount()) {
 				var row = body.firstRow(b);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.ToDyn) {
 						var src:Int = body.operand(row, 0);
 						var out:Int = body.output(row);
-						if (src >= 0 && src < count && result[src] && out >= 0 && out < count)
+						if (src >= 0 && src < count && constNulls[src] && out >= 0 && out < count)
 							result[out] = true;
 					}
 					row = body.nextRow(row);
@@ -343,29 +376,40 @@ class IrWholeProgramNullFold {
 		};
 	}
 
-	static inline function isFoldableFieldGet(body:IrBody, row:Int, writtenFields:SymbolMap<Bool>,
-			excludedObjects:Map<String, Bool>):Bool {
-		if (writtenFields.exists(body.symbol(row).symbolId()))
-			return false;
-		var out = body.output(row);
-		if (!out.exists() || !isNullableReferenceType(body.valueType(out), excludedObjects))
-			return false;
-		var receiver = body.operand(row, 0);
-		if (!receiver.exists())
-			return false;
-		return switch IrTypeTools.valueType(body.valueType(receiver)) {
-			case Obj(owner): !excludedObjects.exists(owner);
-			default: false;
+	static function foldableKind(type:IrType, excludedObjects:Map<String, Bool>):Int {
+		return switch IrTypeTools.valueType(type) {
+			case Bool: FOLD_BOOL;
+			case I32: FOLD_INT;
+			default: isNullableReferenceType(type, excludedObjects) ? FOLD_NULL : FOLD_NONE;
 		};
 	}
 
-	static inline function isFoldableGlobalGet(body:IrBody, row:Int, knownGlobals:SymbolMap<Bool>,
-			writtenGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>):Bool {
+	static inline function foldableFieldGetKind(body:IrBody, row:Int, writtenFields:SymbolMap<Bool>,
+			excludedObjects:Map<String, Bool>):Int {
+		if (writtenFields.exists(body.symbol(row).symbolId()))
+			return FOLD_NONE;
+		var out = body.output(row);
+		if (!out.exists())
+			return FOLD_NONE;
+		var kind = foldableKind(body.valueType(out), excludedObjects);
+		if (kind == FOLD_NONE)
+			return FOLD_NONE;
+		var receiver = body.operand(row, 0);
+		if (!receiver.exists())
+			return FOLD_NONE;
+		return switch IrTypeTools.valueType(body.valueType(receiver)) {
+			case Obj(owner) if (!excludedObjects.exists(owner)): kind;
+			default: FOLD_NONE;
+		};
+	}
+
+	static inline function foldableGlobalGetKind(body:IrBody, row:Int, knownGlobals:SymbolMap<Bool>,
+			writtenGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>):Int {
 		var symId = body.symbol(row).symbolId();
 		if (!knownGlobals.exists(symId) || writtenGlobals.exists(symId))
-			return false;
+			return FOLD_NONE;
 		var out = body.output(row);
-		return out.exists() && isNullableReferenceType(body.valueType(out), excludedObjects);
+		return out.exists() ? foldableKind(body.valueType(out), excludedObjects) : FOLD_NONE;
 	}
 
 	static function hasFoldableRead(facts:IrNullFoldFacts, checkGlobals:Bool, checkFields:Bool,
@@ -375,10 +419,10 @@ class IrWholeProgramNullFold {
 		for (row in facts.reads) {
 			var op = body.opcode(row);
 			if (checkGlobals && op == IrOpcode.GlobalGet
-				&& isFoldableGlobalGet(body, row, knownGlobals, writtenGlobals, excludedObjects))
+				&& foldableGlobalGetKind(body, row, knownGlobals, writtenGlobals, excludedObjects) != FOLD_NONE)
 				return true;
 			if (checkFields && op == IrOpcode.FieldGet
-				&& isFoldableFieldGet(body, row, writtenFields, excludedObjects))
+				&& foldableFieldGetKind(body, row, writtenFields, excludedObjects) != FOLD_NONE)
 				return true;
 		}
 		return false;
@@ -392,15 +436,21 @@ class IrWholeProgramNullFold {
 			while (row >= 0) {
 				var next = body.nextRow(row);
 				var op = body.opcode(row);
-				var shouldFold = (checkGlobals && op == IrOpcode.GlobalGet
-					&& isFoldableGlobalGet(body, row, knownGlobals, writtenGlobals, excludedObjects))
-					|| (checkFields && op == IrOpcode.FieldGet
-					&& isFoldableFieldGet(body, row, writtenFields, excludedObjects));
-				if (shouldFold) {
+				var kind = FOLD_NONE;
+				if (checkGlobals && op == IrOpcode.GlobalGet)
+					kind = foldableGlobalGetKind(body, row, knownGlobals, writtenGlobals, excludedObjects);
+				else if (checkFields && op == IrOpcode.FieldGet)
+					kind = foldableFieldGetKind(body, row, writtenFields, excludedObjects);
+				if (kind != FOLD_NONE) {
 					var out = body.output(row);
 					var where = body.position(row);
 					body.beginRow();
-					var replacement = body.endRow(IrOpcode.ConstNull, out, 0, where);
+					var opcode = switch kind {
+						case FOLD_BOOL: IrOpcode.ConstBool;
+						case FOLD_INT: IrOpcode.ConstInt;
+						default: IrOpcode.ConstNull;
+					};
+					var replacement = body.endRow(opcode, out, 0, where);
 					body.removeRow(b, row);
 					body.linkBefore(b, next, replacement);
 					folded++;

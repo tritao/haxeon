@@ -16,6 +16,25 @@ constexpr std::size_t kKeptTextLayouts = 512;
 // A submit that removes more than this many entries from paint order compacts once in O(N) instead of erasing one by one.
 constexpr std::size_t kLinearCompactLeaving = 2;
 
+void sort_paint_entries(std::vector<PaintEntry> &values, bool (*less)(const PaintEntry &, const PaintEntry &)) {
+    const std::size_t n = values.size();
+    if (n < 2) return;
+    auto sift = [&](std::size_t root, std::size_t end) {
+        while (root * 2 + 1 < end) {
+            std::size_t child = root * 2 + 1;
+            if (child + 1 < end && less(values[child], values[child + 1])) ++child;
+            if (!less(values[root], values[child])) return;
+            std::swap(values[root], values[child]);
+            root = child;
+        }
+    };
+    for (std::size_t i = n / 2; i > 0; --i) sift(i - 1, n);
+    for (std::size_t end = n - 1; end > 0; --end) {
+        std::swap(values[0], values[end]);
+        sift(0, end);
+    }
+}
+
 TextLayoutOptions text_options(const LayoutNode &node) {
     TextLayoutOptions options;
     options.font_size = node.text_style.font_size;
@@ -251,7 +270,7 @@ bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
             for (const auto &entry : nodes_) append(entry.second);
         }
         if (!std::is_sorted(order_.begin(), order_.end(), before))
-            std::sort(order_.begin(), order_.end(), before);
+            sort_paint_entries(order_, before);
         for (std::size_t index = 1; index < order_.size(); ++index)
             if (!before(order_[index - 1], order_[index])) return false;
         return true;
@@ -267,7 +286,7 @@ bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
             incoming_.push_back({node->rank, node->key, node});
         }
         if (!std::is_sorted(incoming_.begin(), incoming_.end(), before))
-            std::sort(incoming_.begin(), incoming_.end(), before);
+            sort_paint_entries(incoming_, before);
         merged_.clear();
         merged_.reserve(order_.size() + incoming_.size());
         std::merge(order_.begin(), order_.end(), incoming_.begin(), incoming_.end(), std::back_inserter(merged_), before);
@@ -611,7 +630,7 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
     if (naming_anchor != listed_anchored || naming_source != listed_clipped)
         return "the lists of who names a node hold others";
     if (unretained != unretained_) return "the count of records without revisions is off";
-    std::sort(expected.begin(), expected.end(), before);
+    sort_paint_entries(expected, before);
     for (std::size_t index = 0; index < expected.size(); ++index)
         if (expected[index].node != order_[index].node) return describe("paint order", expected[index].node->record->id);
     return nullptr;

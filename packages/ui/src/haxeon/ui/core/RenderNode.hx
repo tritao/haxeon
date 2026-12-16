@@ -385,8 +385,8 @@ class RenderNode {
 	/** Whether focus stays within the node's subtree, as in a modal dialog: Tab cycles inside it. */
 	public var focusTrap:Bool;
 
-	/** Whether the node's own bounds take pointer input, when `hitTestBehavior` is `Auto`; true by default. */
-	public var hitTestSelf(default, set):Bool = true;
+	/** Whether the node's own bounds take pointer input; computed view over `hitTestBehavior`. */
+	public var hitTestSelf(get, set):Bool;
 
 	/** Whether the node, its children, both or neither take pointer input. */
 	public var hitTestBehavior(default, set):HitTestBehavior = HitTestBehavior.Auto;
@@ -857,7 +857,6 @@ class RenderNode {
 		prior.paintRevision = paintRevision;
 		prior.geometryRevision = geometryRevision;
 		prior.compositeRevision = compositeRevision;
-		prior.hitTestSelf = hitTestSelf;
 		prior.hitTestBehavior = hitTestBehavior;
 		prior.semantics = semantics;
 		prior.enabled = enabled;
@@ -1086,9 +1085,16 @@ class RenderNode {
 		visualKind = LayoutVisualKind.Custom;
 	}
 
+	inline function get_hitTestSelf():Bool
+		return hitTestBehavior == HitTestBehavior.Auto || hitTestBehavior == HitTestBehavior.SelfOnly;
+
 	function set_hitTestSelf(value:Bool):Bool {
-		hitTestSelf = value;
-		applyHitTestPolicy();
+		hitTestBehavior = switch hitTestBehavior {
+			case HitTestBehavior.Auto | HitTestBehavior.ChildrenOnly:
+				value ? HitTestBehavior.Auto : HitTestBehavior.ChildrenOnly;
+			case HitTestBehavior.SelfOnly | HitTestBehavior.None:
+				value ? HitTestBehavior.SelfOnly : HitTestBehavior.None;
+		};
 		return value;
 	}
 
@@ -1227,13 +1233,13 @@ class RenderNode {
 				hitSelf = false;
 				hitChildren = false;
 			case HitTestBehavior.SelfOnly:
-				hitSelf = hitTestSelf;
+				hitSelf = true;
 				hitChildren = false;
 			case HitTestBehavior.ChildrenOnly:
 				hitSelf = false;
 				hitChildren = true;
 			case HitTestBehavior.Auto:
-				hitSelf = hitTestSelf;
+				hitSelf = true;
 				hitChildren = true;
 		}
 	}
@@ -1471,7 +1477,7 @@ class RenderNode {
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsLayout;
 		}
-		if (hitTestSelf != previous.hitTestSelf || hitTestBehavior != previous.hitTestBehavior) {
+		if (hitTestBehavior != previous.hitTestBehavior) {
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsHitGeometry;
 		}
@@ -1666,7 +1672,7 @@ typedef CursorShape = nativekit.ffi.NativeKitTypes.NativeCursorShape;
 
 /** Controls whether a render node contributes itself, its descendants, or neither to hit testing. */
 enum HitTestBehavior {
-	/** Use the node's legacy hitTestSelf flag and traverse children. */
+	/** Hit-test this node and traverse its children. */
 	Auto;
 	/** Exclude this node and its entire subtree from hit testing. */
 	None;

@@ -685,9 +685,26 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     const auto merge = [&] {
         auto &items = out.plan_.passes[0].items;
         auto &keys = out.listed_keys_;
-        std::sort(leaving.begin(), leaving.end());
-        std::sort(arriving.begin(), arriving.end(),
-                  [](const auto &left, const auto &right) { return left.first < right.first; });
+        auto compact_sort = [](auto &values, auto less) {
+            const std::size_t n = values.size();
+            if (n < 2) return;
+            auto sift = [&](std::size_t root, std::size_t end) {
+                while (root * 2 + 1 < end) {
+                    std::size_t child = root * 2 + 1;
+                    if (child + 1 < end && less(values[child], values[child + 1])) ++child;
+                    if (!less(values[root], values[child])) return;
+                    std::swap(values[root], values[child]);
+                    root = child;
+                }
+            };
+            for (std::size_t i = n / 2; i > 0; --i) sift(i - 1, n);
+            for (std::size_t end = n - 1; end > 0; --end) {
+                std::swap(values[0], values[end]);
+                sift(0, end);
+            }
+        };
+        compact_sort(leaving, [](std::size_t a, std::size_t b) { return a < b; });
+        compact_sort(arriving, [](const auto &left, const auto &right) { return left.first < right.first; });
         // Items that arrive in the places others leave (a node's run made again) replace them in place: the others
         // stay where they are, and the edits are those the merge below would make. An arrival takes a place when it
         // sorts between the items beside it.

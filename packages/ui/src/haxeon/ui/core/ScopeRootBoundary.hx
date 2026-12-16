@@ -22,7 +22,6 @@ import haxeon.ui.style.ComputedStyle;
 	var windowDecorationCursor:Null<CursorShape> = null;
 	var hitTestBehavior:HitTestBehavior;
 	var focusTrap:Bool = false;
-	var hitTestSelf:Bool = true;
 	var commandShortcutFilter:Null<String->Bool> = null;
 	var computedStyle:Null<ComputedStyle> = null;
 	var focusable:Bool = false;
@@ -53,7 +52,6 @@ import haxeon.ui.style.ComputedStyle;
 		windowDecorationCursor = root.windowDecorationCursor;
 		hitTestBehavior = root.hitTestBehavior;
 		focusTrap = root.focusTrap;
-		hitTestSelf = root.hitTestSelf;
 		commandShortcutFilter = root.commandShortcutFilter;
 		computedStyle = root.computedStyle;
 		focusable = root.focusable;
@@ -81,7 +79,7 @@ import haxeon.ui.style.ComputedStyle;
 		if (styleBits != 0) return "layout style (fields " + styleBits + ")";
 		if (root.cursor != cursor || root.tabIndex != tabIndex || root.commandScope != commandScope
 			|| root.windowDecoration != windowDecoration || root.windowDecorationCursor != windowDecorationCursor
-			|| root.hitTestBehavior != hitTestBehavior || root.focusTrap != focusTrap || root.hitTestSelf != hitTestSelf
+			|| root.hitTestBehavior != hitTestBehavior || root.focusTrap != focusTrap
 			|| root.commandShortcutFilter != commandShortcutFilter || root.focusable != focusable
 			|| root.enabled != enabled) return "node fields";
 		if (root.computedStyle != computedStyle) return "computed style";
