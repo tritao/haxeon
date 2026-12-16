@@ -48,7 +48,7 @@ class IrProgramIndex {
 	var interfacesCount = -1;
 
 	/** `subtypesOf`'s answers over the objects as this index holds them. */
-	var subtypes:Map<String, Array<IrObject>> = [];
+	var subtypes = new SymbolMap<Array<IrObject>>();
 
 	/** The enum tables over the enums as `syncEnums` last read them, and the array and length it read. */
 	var enumTables:Null<IrEnumTables> = null;
@@ -241,7 +241,7 @@ class IrProgramIndex {
 
 	function bindClasses(tables:IrClassTables, objs:Array<IrObject>, ifaces:Array<IrInterface>):Void {
 		if (tables != classes)
-			subtypes = [];
+			subtypes = new SymbolMap<Array<IrObject>>();
 		classes = tables;
 		objectsSource = objs;
 		objectsCount = objs.length;
@@ -456,30 +456,44 @@ class IrProgramIndex {
 		return false;
 	}
 
-	public function implementsInterface(objectName:String, interfaceName:String):Bool {
-		var objectMap = objectsByName();
-		var current:Null<String> = objectName;
-		while (current != null) {
+	/** `SymbolId` variant of `implementsInterface` walking `objectsById()` and `interfacesById()`. */
+	public function implementsInterfaceById(objectId:SymbolId, interfaceId:SymbolId):Bool {
+		var objectMap = objectsById(), bases = objectBaseIds();
+		var current = objectId;
+		while (!current.isNone()) {
 			var object = objectMap.get(current);
 			if (object == null)
 				return false;
 			for (implemented in object.interfaces)
-				if (interfaceExtends(implemented, interfaceName))
+				if (interfaceExtendsById(SymbolTable.intern(implemented), interfaceId))
 					return true;
-			current = object.base;
+			var next = bases.get(current);
+			if (next == null)
+				break;
+			current = next;
 		}
 		return false;
 	}
 
+	/** `SymbolId` variant of `interfaceExtends` walking `interfacesById()`. */
+	public function interfaceExtendsById(actual:SymbolId, expected:SymbolId):Bool {
+		if (actual == expected)
+			return true;
+		var interfaceDecl = interfacesById().get(actual);
+		if (interfaceDecl != null)
+			for (base in interfaceDecl.bases)
+				if (interfaceExtendsById(SymbolTable.intern(base), expected))
+					return true;
+		return false;
+	}
+
+	public function implementsInterface(objectName:String, interfaceName:String):Bool
+		return implementsInterfaceById(SymbolTable.intern(objectName), SymbolTable.intern(interfaceName));
+
 	public function interfaceExtends(actual:String, expected:String):Bool {
 		if (actual == expected)
 			return true;
-		var interfaceDecl = interfacesByName().get(actual);
-		if (interfaceDecl != null)
-			for (base in interfaceDecl.bases)
-				if (interfaceExtends(base, expected))
-					return true;
-		return false;
+		return interfaceExtendsById(SymbolTable.intern(actual), SymbolTable.intern(expected));
 	}
 
 	public function inheritanceDepth(typeName:String):Int {
@@ -518,18 +532,27 @@ class IrProgramIndex {
 	public function subclasses():Map<String, Array<String>>
 		return syncClasses().subclasses();
 
+	/** For each class `SymbolId`, the `SymbolId`s whose class extends it directly, in declaration order; nothing may write it. */
+	public function subclassesById():SymbolMap<Array<SymbolId>>
+		return syncClasses().subclassesById();
+
 	/** Classes that are `typeName` or extend it, in declaration order. */
-	public function subtypesOf(typeName:String):Array<IrObject> {
-		var tables = syncClasses(), result = subtypes.get(typeName);
+	public function subtypesOf(typeName:String):Array<IrObject>
+		return subtypesOfById(SymbolTable.intern(typeName));
+
+	/** `SymbolId` variant of `subtypesOf`: classes that are `typeId` or extend it, in declaration order. */
+	public function subtypesOfById(typeId:SymbolId):Array<IrObject> {
+		var tables = syncClasses(), result = subtypes.get(typeId);
 		if (result == null) {
-			var children = tables.subclasses(), posMap = tables.positions();
-			// The names below `typeName` in the class tree, then their classes in declaration order.
-			var found:Array<Int> = [], seen:Map<String, Bool> = [typeName => true], pending = [typeName];
+			var children = tables.subclassesById(), posMap = tables.positionsById();
+			// The ids below `typeId` in the class tree, then their classes in declaration order.
+			var found:Array<Int> = [], seen = new SymbolMap<Bool>(), pending:Array<SymbolId> = [typeId];
+			seen.set(typeId, true);
 			while (pending.length > 0) {
-				var name = pending.pop();
-				if (name == null)
+				var id = pending.pop();
+				if (id == null)
 					break;
-				var positions = posMap.get(name), below = children.get(name);
+				var positions = posMap.get(id), below = children.get(id);
 				if (positions != null)
 					for (position in positions)
 						found.push(position);
@@ -543,7 +566,7 @@ class IrProgramIndex {
 			found.sort((a, b) -> a - b);
 			var list = objects();
 			result = [for (position in found) list[position]];
-			subtypes.set(typeName, result);
+			subtypes.set(typeId, result);
 		}
 		return result;
 	}
@@ -551,6 +574,10 @@ class IrProgramIndex {
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
 	public function implementorsOf(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject>
 		return implementors().get(interfaceName);
+
+	/** `SymbolId` variant of `implementorsOf`: classes implementing `interfaceId` directly or through a base, in declaration order. */
+	public function implementorsOfById(interfaceId:SymbolId):haxe.ds.ReadOnlyArray<IrObject>
+		return implementors().getById(interfaceId);
 
 	/** Prepare the complete lookup before handing it to parallel workers. */
 	public function implementors():IrImplementors
@@ -561,14 +588,21 @@ class IrProgramIndex {
 @:nullSafety(Strict)
 class IrImplementors {
 	static final EMPTY:haxe.ds.ReadOnlyArray<IrObject> = [];
-	final byInterface:Map<String, Array<IrObject>>;
+	final byInterface:SymbolMap<Array<IrObject>>;
 
 	@:allow(compiler.ir.IrClassTables)
-	function new(byInterface:Map<String, Array<IrObject>>)
+	function new(byInterface:SymbolMap<Array<IrObject>>)
 		this.byInterface = byInterface;
 
 	public function get(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject> {
-		var found = byInterface.get(interfaceName);
+		var id = SymbolTable.known(interfaceName);
+		if (id.isNone() && interfaceName.length > 0)
+			return EMPTY;
+		return getById(id);
+	}
+
+	public inline function getById(interfaceId:SymbolId):haxe.ds.ReadOnlyArray<IrObject> {
+		var found = byInterface.get(interfaceId);
 		return found == null ? EMPTY : found;
 	}
 }
@@ -590,8 +624,11 @@ class IrClassTables {
 	/** For each class name, the names whose class extends it directly. A name's base is its first class's, as `isObjectSubtype` follows it. */
 	var subclassNames:Null<Map<String, Array<String>>> = null;
 
-	/** Where each name's classes are in the objects. */
-	var positionsByName:Null<Map<String, Array<Int>>> = null;
+	/** For each class `SymbolId`, the `SymbolId`s whose class extends it directly. */
+	var subclassIds:Null<SymbolMap<Array<SymbolId>>> = null;
+
+	/** Where each class `SymbolId`'s entries are in the objects. */
+	var positionsByIdMap:Null<SymbolMap<Array<Int>>> = null;
 
 	/**
 	 * For each interface, the classes implementing it, in declaration order; filled for every interface in one pass on the
@@ -637,7 +674,7 @@ class IrClassTables {
 
 	/** Whether no two objects have the same name. */
 	function uniqueObjects():Bool {
-		objectsByName();
+		objectsById();
 		return objectTable.unique;
 	}
 
@@ -677,12 +714,12 @@ class IrClassTables {
 					}
 				}
 			} else {
-				var seen:Map<String, Bool> = [];
+				var seen = new SymbolMap<Bool>();
 				for (object in objects) {
-					var name = object.name;
-					if (seen.exists(name))
+					var name = object.name, nameId = SymbolTable.intern(name);
+					if (seen.exists(nameId))
 						continue;
-					seen.set(name, true);
+					seen.set(nameId, true);
 					var base = object.base;
 					if (base != null) {
 						var names = children.get(base);
@@ -699,19 +736,58 @@ class IrClassTables {
 		return children;
 	}
 
-	public function positions():Map<String, Array<Int>> {
-		var map = positionsByName;
+	public function subclassesById():SymbolMap<Array<SymbolId>> {
+		var children = subclassIds;
+		if (children == null) {
+			children = new SymbolMap<Array<SymbolId>>();
+			if (uniqueObjects()) {
+				for (object in objects) {
+					var base = object.base;
+					if (base != null) {
+						var baseId = SymbolTable.intern(base), ids = children.get(baseId);
+						if (ids == null) {
+							ids = [];
+							children.set(baseId, ids);
+						}
+						ids.push(SymbolTable.intern(object.name));
+					}
+				}
+			} else {
+				var seen = new SymbolMap<Bool>();
+				for (object in objects) {
+					var nameId = SymbolTable.intern(object.name);
+					if (seen.exists(nameId))
+						continue;
+					seen.set(nameId, true);
+					var base = object.base;
+					if (base != null) {
+						var baseId = SymbolTable.intern(base), ids = children.get(baseId);
+						if (ids == null) {
+							ids = [];
+							children.set(baseId, ids);
+						}
+						ids.push(nameId);
+					}
+				}
+			}
+			subclassIds = children;
+		}
+		return children;
+	}
+
+	public function positionsById():SymbolMap<Array<Int>> {
+		var map = positionsByIdMap;
 		if (map == null) {
-			map = [];
+			map = new SymbolMap<Array<Int>>();
 			for (position in 0...objects.length) {
-				var name = objects[position].name, entries = map.get(name);
+				var id = SymbolTable.intern(objects[position].name), entries = map.get(id);
 				if (entries == null) {
 					entries = [];
-					map.set(name, entries);
+					map.set(id, entries);
 				}
 				entries.push(position);
 			}
-			positionsByName = map;
+			positionsByIdMap = map;
 		}
 		return map;
 	}
@@ -719,49 +795,56 @@ class IrClassTables {
 	public function implementors():IrImplementors {
 		var table = implementorTable;
 		if (table == null) {
-			var byInterface:Map<String, Array<IrObject>> = [];
+			var byInterface = new SymbolMap<Array<IrObject>>();
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
-			var objectMap = objectsByName(),
-				interfaceMap = interfacesByName(),
-				closures:Map<String, Array<String>> = [],
-				implementedByName:Null<Map<String, haxe.ds.ReadOnlyArray<String>>> = objectTable.unique ? null : [];
+			var objectMap = objectsById(),
+				interfaceMap = interfacesById(),
+				closures = new SymbolMap<Array<SymbolId>>(),
+				implementedById:Null<SymbolMap<haxe.ds.ReadOnlyArray<SymbolId>>> = objectTable.unique
+					? null : new SymbolMap<haxe.ds.ReadOnlyArray<SymbolId>>();
 			for (object in objects) {
-				var implemented:Null<haxe.ds.ReadOnlyArray<String>> = implementedByName == null
-					? null : implementedByName.get(object.name);
+				var objectId = SymbolTable.intern(object.name);
+				var implemented:Null<haxe.ds.ReadOnlyArray<SymbolId>> = implementedById == null
+					? null : implementedById.get(objectId);
 				if (implemented == null) {
-					var found:Null<Array<String>> = null,
-						seen:Null<Map<String, Bool>> = null,
-						current:Null<String> = object.name;
-					while (current != null) {
+					var found:Null<Array<SymbolId>> = null,
+						seen:Null<SymbolMap<Bool>> = null,
+						current = objectId,
+						hasCurrent = true;
+					while (hasCurrent) {
 						var declared = objectMap.get(current);
 						if (declared == null)
 							break;
 						if (declared.interfaces.length > 0) {
 							if (found == null) {
 								found = [];
-								seen = [];
+								seen = new SymbolMap<Bool>();
 							}
 							var seenMap = seen;
 							if (seenMap != null)
 								for (direct in declared.interfaces)
-									for (name in interfaceClosure(direct, closures, interfaceMap))
-										if (!seenMap.exists(name)) {
-											seenMap.set(name, true);
-											found.push(name);
+									for (id in interfaceClosure(SymbolTable.intern(direct), closures, interfaceMap))
+										if (!seenMap.exists(id)) {
+											seenMap.set(id, true);
+											found.push(id);
 										}
 						}
-						current = declared.base;
+						var base = declared.base;
+						if (base == null)
+							hasCurrent = false;
+						else
+							current = SymbolTable.intern(base);
 					}
 					implemented = found;
-					if (implementedByName != null)
-						implementedByName.set(object.name, found ?? EMPTY_NAMES);
+					if (implementedById != null)
+						implementedById.set(objectId, found ?? EMPTY_IDS);
 				}
 				if (implemented != null && implemented.length > 0)
-					for (name in implemented) {
-						var classes = byInterface.get(name);
+					for (id in implemented) {
+						var classes = byInterface.get(id);
 						if (classes == null) {
 							classes = [];
-							byInterface.set(name, classes);
+							byInterface.set(id, classes);
 						}
 						classes.push(object);
 					}
@@ -771,13 +854,14 @@ class IrClassTables {
 		return table;
 	}
 
-	/** `name` and every interface it extends, directly or not, as `IrProgramIndex.interfaceExtends` follows them. */
-	static function interfaceClosure(name:String, closures:Map<String, Array<String>>,
-			interfaceMap:Map<String, IrInterface>):Array<String> {
-		var result = closures.get(name);
+	/** `id` and every interface it extends, directly or not, as `IrProgramIndex.interfaceExtends` follows them. */
+	static function interfaceClosure(id:SymbolId, closures:SymbolMap<Array<SymbolId>>,
+			interfaceMap:SymbolMap<IrInterface>):Array<SymbolId> {
+		var result = closures.get(id);
 		if (result == null) {
 			result = [];
-			var seen:Map<String, Bool> = [name => true], pending = [name];
+			var seen = new SymbolMap<Bool>(), pending:Array<SymbolId> = [id];
+			seen.set(id, true);
 			while (pending.length > 0) {
 				var next = pending.pop();
 				if (next == null)
@@ -785,18 +869,20 @@ class IrClassTables {
 				var interfaceDecl = interfaceMap.get(next);
 				result.push(next);
 				if (interfaceDecl != null)
-					for (base in interfaceDecl.bases)
-						if (!seen.exists(base)) {
-							seen.set(base, true);
-							pending.push(base);
+					for (base in interfaceDecl.bases) {
+						var baseId = SymbolTable.intern(base);
+						if (!seen.exists(baseId)) {
+							seen.set(baseId, true);
+							pending.push(baseId);
 						}
+					}
 			}
-			closures.set(name, result);
+			closures.set(id, result);
 		}
 		return result;
 	}
 
-	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
+	static final EMPTY_IDS:haxe.ds.ReadOnlyArray<SymbolId> = [];
 }
 
 /** The enums by name and by `SymbolId` over a copy of one list of them, shared as `IrClassTables` are. */

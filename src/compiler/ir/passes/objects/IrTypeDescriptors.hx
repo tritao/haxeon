@@ -4,6 +4,9 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrNative;
@@ -171,10 +174,10 @@ class IrTypeDescriptors {
 		var native = nativeOf(natives, ENUM_CREATE);
 		if (native == null)
 			return null;
-		var made:Map<String, Bool> = [];
+		var made = new SymbolMap<Bool>();
 		for (fn in functions)
 			if (isCreator(fn))
-				made.set(fn.name, true);
+				made.set(SymbolTable.intern(fn.name), true);
 		var builder = new IrBuilder(),
 			type = builder.argument("type", native.arguments[0]),
 			index = builder.argument("index", native.arguments[1]),
@@ -184,7 +187,8 @@ class IrTypeDescriptors {
 			if (target == null || !target.match(TInstance(NominalKind.Enum, _, _)))
 				continue;
 			var creator = compiler.types.typing.enums.EnumEqualityGenerator.creatorName(target);
-			if (!made.exists(creator))
+			var creatorId = SymbolTable.known(creator);
+			if (creatorId.isNone() || !made.exists(creatorId))
 				continue;
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
@@ -218,12 +222,12 @@ class IrTypeDescriptors {
 		var create = nativeOf(natives, CLASS_CREATE), createEmpty = nativeOf(natives, CLASS_CREATE_EMPTY);
 		if (create == null && createEmpty == null)
 			return null;
-		var made:Map<String, Bool> = [];
+		var made = new SymbolMap<Bool>();
 		for (fn in functions)
 			switch fn.provides {
 				case Serves(_, operation) if (IrProviders.base(operation) == ReflectConstruct
 					|| IrProviders.base(operation) == ReflectConstructEmpty):
-					made.set(fn.name, true);
+					made.set(SymbolTable.intern(fn.name), true);
 				default:
 			}
 		function dispatch(native:IrNative, empty:Bool):IrFunction {
@@ -235,7 +239,8 @@ class IrTypeDescriptors {
 				if (target == null || !target.match(TInstance(NominalKind.Class, _, _)))
 					continue;
 				var creator = compiler.types.typing.TypeReflection.creatorName(target, empty);
-				if (!made.exists(creator))
+				var creatorId = SymbolTable.known(creator);
+				if (creatorId.isNone() || !made.exists(creatorId))
 					continue;
 				var matched = builder.createBlock(), next = builder.createBlock();
 				builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
@@ -342,33 +347,33 @@ class IrTypeDescriptors {
 			parametersNative = nativeOf(natives, ENUM_PARAMETERS);
 		if (classNative == null && enumNative == null && indexNative == null && parametersNative == null)
 			return null;
-		var functions:Array<IrFunction> = [], declared:Map<String, Bool> = [];
+		var functions:Array<IrFunction> = [], declared = new SymbolMap<Bool>();
 		if (classNative != null)
 			functions.push(classOf(classNative, objects, classes(), declared));
 		if (enumNative != null)
 			functions.push(enumOf(enumNative, enums(), declared));
 		if (indexNative != null) {
-			var arms:Map<String, (IrBuilder, IrValue) -> IrValue> = [];
+			var arms = new SymbolMap<(IrBuilder, IrValue) -> IrValue>();
 			for (name in enums().keys())
-				arms.set(name, (builder, value) -> builder.enumIndex(value));
+				arms.set(SymbolTable.intern(name), (builder, value) -> builder.enumIndex(value));
 			functions.push(byEnum(indexNative, enums(), arms));
 		}
 		if (parametersNative != null) {
 			// An enum with no argument has none to read: null, which `runtime.EnumOf` gives as `[]`.
-			var arms:Map<String, (IrBuilder, IrValue) -> IrValue> = [], result = parametersNative.result;
+			var arms = new SymbolMap<(IrBuilder, IrValue) -> IrValue>(), result = parametersNative.result;
 			for (layout in layouts())
 				if (!Lambda.exists(layout.cases, constructor -> constructor.params.length != 0))
-					arms.set(layout.name, (builder, value) -> builder.constNull(result));
+					arms.set(SymbolTable.intern(layout.name), (builder, value) -> builder.constNull(result));
 			for (fn in programFunctions)
 				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
 					case [Serves(_, operation), Enum(name)] if (IrProviders.base(operation) == ReflectParameters):
 						var helper = fn.name, result = fn.result;
-						arms.set(name, (builder, value) -> builder.call(helper, [value], result));
+						arms.set(SymbolTable.intern(name), (builder, value) -> builder.call(helper, [value], result));
 					default:
 				}
 			functions.push(byEnum(parametersNative, enums(), arms));
 		}
-		var declarations = [for (declaration in declared.keys()) declaration];
+		var declarations = [for (id in declared.keys()) id.name()];
 		declarations.sort(Reflect.compare);
 		return {
 			natives: [
@@ -387,7 +392,7 @@ class IrTypeDescriptors {
 	 * included, throws; so does one of an enum without an arm, naming it, as the typer missed a reader it should have requested.
 	 */
 	static function byEnum(native:IrNative, enums:Map<String, String>,
-			arms:Map<String, (IrBuilder, IrValue) -> IrValue>):IrFunction {
+			arms:SymbolMap<(IrBuilder, IrValue) -> IrValue>):IrFunction {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			names = [for (name in enums.keys()) name];
@@ -400,7 +405,8 @@ class IrTypeDescriptors {
 			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(name))], Bool), matched,
 				next);
 			builder.select(matched);
-			var arm = arms.get(name);
+			var armId = SymbolTable.known(name);
+			var arm = armId.isNone() ? null : arms.get(armId);
 			if (arm == null)
 				builder.throwValue(builder.toDyn(builder.constString('No reader of the enum "${enums.get(name) ?? name}"')));
 			else
@@ -424,7 +430,7 @@ class IrTypeDescriptors {
 
 	public static function withoutUncalledWith(natives:Array<IrNative>, functions:Array<IrFunction>,
 			references:IrFunction->IrStaticReferences):Array<IrNative> {
-		var owners:Array<String> = [], called:Map<String, Bool> = [];
+		var owners:Array<String> = [], called = new SymbolMap<Bool>();
 		for (native in natives)
 			if (isGeneratedSymbol(native.symbol)) {
 				var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
@@ -439,20 +445,26 @@ class IrTypeDescriptors {
 					var made = references(fn);
 					for (index in 0...made.kinds.length)
 						if (made.kinds[index] == IrStaticReferences.CALLED)
-							called.set(made.names[index], true);
+							called.set(SymbolTable.intern(made.names[index]), true);
 					break;
 				}
 		var dropped = false;
 		for (native in natives)
-			if (isGeneratedSymbol(native.symbol) && !called.exists(native.name)) {
-				dropped = true;
-				break;
+			if (isGeneratedSymbol(native.symbol)) {
+				var id = SymbolTable.known(native.name);
+				if (id.isNone() || !called.exists(id)) {
+					dropped = true;
+					break;
+				}
 			}
 		if (!dropped)
 			return natives;
 		return [
 			for (native in natives)
-				if (!isGeneratedSymbol(native.symbol) || called.exists(native.name)) native
+				if (!isGeneratedSymbol(native.symbol) || {
+					var id = SymbolTable.known(native.name);
+					!id.isNone() && called.exists(id);
+				}) native
 		];
 	}
 
@@ -534,14 +546,14 @@ class IrTypeDescriptors {
 	 * enum in turn (the enum Dynamic dispatch lowers each test), null for any other value. Adds the enums' declarations to
 	 * `declarations`.
 	 */
-	static function enumOf(native:IrNative, enums:Map<String, String>, declarations:Map<String, Bool>):IrFunction {
+	static function enumOf(native:IrNative, enums:Map<String, String>, declarations:SymbolMap<Bool>):IrFunction {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			tested = [for (name => declaration in enums) {name: name, declaration: declaration}];
 		tested.sort((left, right) -> Reflect.compare(left.name, right.name));
 		for (entry in tested) {
 			var matched = builder.createBlock(), next = builder.createBlock();
-			declarations.set(entry.declaration, true);
+			declarations.set(SymbolTable.intern(entry.declaration), true);
 			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(entry.name))], Bool),
 				matched,
 				next);
@@ -562,7 +574,7 @@ class IrTypeDescriptors {
 	 * classes' declarations to `declarations`.
 	 */
 	static function classOf(native:IrNative, objects:Array<IrObject>, classes:Map<String, String>,
-			declarations:Map<String, Bool>):IrFunction {
+			declarations:SymbolMap<Bool>):IrFunction {
 		var byHash:Map<Int, Array<{name:String, declaration:String}>> = [];
 		for (object in objects) {
 			var declaration = object.isValue ? null : classes.get(object.name);
@@ -573,7 +585,7 @@ class IrTypeDescriptors {
 					byHash.set(hash, group);
 				}
 				group.push({name: object.name, declaration: declaration});
-				declarations.set(declaration, true);
+				declarations.set(SymbolTable.intern(declaration), true);
 			}
 		}
 		var builder = new IrBuilder(),
@@ -687,12 +699,15 @@ class IrTypeDescriptors {
 	public static function described(functions:Array<IrFunction>, contentsOf:String->TypeDescriptorContents,
 			?references:IrFunction->IrStaticReferences, ?also:Array<String>):Array<TypeDescriptorContents> {
 		var referencesOf = references ?? IrStaticReferences.of,
-			seen:Map<String, Bool> = [],
+			seen = new SymbolMap<Bool>(),
 			result:Array<TypeDescriptorContents> = [];
 		function add(start:String):Void {
 			var declaration:Null<String> = start;
-			while (declaration != null && !seen.exists(declaration)) {
-				seen.set(declaration, true);
+			while (declaration != null) {
+				var id = SymbolTable.intern(declaration);
+				if (seen.exists(id))
+					break;
+				seen.set(id, true);
 				var contents = contentsOf(declaration);
 				result.push(contents);
 				declaration = contents.base;
@@ -769,10 +784,11 @@ typedef ClassOf = {
 @:nullSafety(Strict)
 class IrTypeDescriptorsKept {
 	// One lookup function per resolver native. A body edit usually leaves every path unchanged.
-	final resolvers:Map<String, {names:Array<String>, fn:IrFunction}> = [];
+	final resolvers = new SymbolMap<{names:Array<String>, fn:IrFunction}>();
 
 	public function resolver(native:IrNative, names:Array<String>, checkReuse:Bool):IrFunction {
-		var previous = resolvers.get(native.symbol);
+		var symId = SymbolTable.intern(native.symbol);
+		var previous = resolvers.get(symId);
 		if (previous != null && previous.fn.name == native.name
 			&& IrTypeIdentity.same(previous.fn.arguments[0].type, native.arguments[0])
 			&& IrTypeIdentity.same(previous.fn.result, native.result) && sameStrings(previous.names, names)) {
@@ -781,7 +797,7 @@ class IrTypeDescriptorsKept {
 			return previous.fn;
 		}
 		var fn = IrTypeDescriptors.resolver(native, names);
-		resolvers.set(native.symbol, {names: names.copy(), fn: fn});
+		resolvers.set(symId, {names: names.copy(), fn: fn});
 		return fn;
 	}
 
@@ -800,7 +816,7 @@ class IrTypeDescriptorsKept {
 	var parametersNativeName = "";
 	var parametersNativeResult = "";
 	var nonValueObjectNames:Array<String> = [];
-	var classOrigins:Map<String, String> = [];
+	var classOrigins = new SymbolMap<String>();
 	var enumNames:Array<String> = [];
 	var enumOrigins:Array<String> = [];
 	var enumLayoutNames:Array<String> = [];
@@ -816,7 +832,7 @@ class IrTypeDescriptorsKept {
 	var describedAlso:Array<String> = [];
 	var describedFunctions:Array<IrFunction> = [];
 	var describedPerFn:Array<Null<Array<String>>> = [];
-	var describedRoots:Map<String, Bool> = [];
+	var describedRoots = new SymbolMap<Bool>();
 	var describedRootCount = 0;
 
 	public var descriptors(default, null):Array<TypeDescriptorContents> = [];
@@ -863,7 +879,7 @@ class IrTypeDescriptorsKept {
 		resolvers.clear();
 		ofValuesKept = false;
 		nonValueObjectNames = [];
-		classOrigins = [];
+		classOrigins = new SymbolMap<String>();
 		enumNames = [];
 		enumOrigins = [];
 		enumLayoutNames = [];
@@ -877,7 +893,7 @@ class IrTypeDescriptorsKept {
 		describedAlso = [];
 		describedFunctions = [];
 		describedPerFn = [];
-		describedRoots = [];
+		describedRoots = new SymbolMap<Bool>();
 		describedRootCount = 0;
 		descriptors = [];
 		storedDescriptors = null;
@@ -1117,12 +1133,13 @@ class IrTypeDescriptorsKept {
 			for (classDecl in typed.classes) {
 				var origin = classDecl.specializationOrigin ?? classDecl.name;
 				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
-					if (classOrigins.get(classDecl.name) != origin)
+					var nameId = SymbolTable.known(classDecl.name);
+					if (nameId.isNone() || classOrigins.get(nameId) != origin)
 						return false;
 					classCount++;
 				}
 			}
-			if (classCount != Maps.size(classOrigins))
+			if (classCount != Maps.size((cast classOrigins : Map<Int, String>)))
 				return false;
 		}
 		if (enumNative != null || indexNative != null || parametersNative != null) {
@@ -1201,7 +1218,10 @@ class IrTypeDescriptorsKept {
 		parametersNativeName = parametersNative == null ? "" : parametersNative.name;
 		parametersNativeResult = parametersNative == null ? "" : IrTypeIdentity.text(parametersNative.result);
 		nonValueObjectNames = classNative == null ? [] : [for (object in objects) if (!object.isValue) object.name];
-		classOrigins = classNative == null ? [] : IrProgramDeclarations.classDeclarations(typed);
+		classOrigins = new SymbolMap<String>();
+		if (classNative != null)
+			for (name => origin in IrProgramDeclarations.classDeclarations(typed))
+				classOrigins.set(SymbolTable.intern(name), origin);
 		enumNames = [];
 		enumOrigins = [];
 		if (enumNative != null || indexNative != null || parametersNative != null)
@@ -1310,7 +1330,7 @@ class IrTypeDescriptorsKept {
 			}
 		}
 		// Slow path: compare the set of `DESCRIBED` references across `functions`.
-		var seen:Map<String, Bool> = [], count = 0;
+		var seen = new SymbolMap<Bool>(), count = 0;
 		var perFn:Array<Null<Array<String>>> = [];
 		perFn.resize(functions.length);
 		for (fnIndex in 0...functions.length) {
@@ -1318,15 +1338,15 @@ class IrTypeDescriptorsKept {
 			var fnList:Null<Array<String>> = null;
 			for (index in 0...made.kinds.length)
 				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
-					var name = made.names[index];
-					if (!describedRoots.exists(name))
+					var name = made.names[index], nameId = SymbolTable.known(name);
+					if (nameId.isNone() || !describedRoots.exists(nameId))
 						return false;
 					if (fnList == null)
 						fnList = [name];
 					else if (fnList.indexOf(name) < 0)
 						fnList.push(name);
-					if (!seen.exists(name)) {
-						seen.set(name, true);
+					if (!seen.exists(nameId)) {
+						seen.set(nameId, true);
 						count++;
 					}
 				}
@@ -1347,20 +1367,20 @@ class IrTypeDescriptorsKept {
 		describedFunctions = functions.copy();
 		describedPerFn = [];
 		describedPerFn.resize(functions.length);
-		describedRoots = [];
+		describedRoots = new SymbolMap<Bool>();
 		describedRootCount = 0;
 		for (fnIndex in 0...functions.length) {
 			var made = references(functions[fnIndex]);
 			var fnList:Null<Array<String>> = null;
 			for (index in 0...made.kinds.length)
 				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
-					var name = made.names[index];
+					var name = made.names[index], nameId = SymbolTable.intern(name);
 					if (fnList == null)
 						fnList = [name];
 					else if (fnList.indexOf(name) < 0)
 						fnList.push(name);
-					if (!describedRoots.exists(name)) {
-						describedRoots.set(name, true);
+					if (!describedRoots.exists(nameId)) {
+						describedRoots.set(nameId, true);
 						describedRootCount++;
 					}
 				}
