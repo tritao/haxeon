@@ -266,26 +266,11 @@ class CompilationUnitBuilder {
 
 			if (moduleDecls != null) {
 				for (cls in moduleDecls.classes) {
-					var clsDesc = describeClass(cls);
+					var clsDesc = describeClass(cls, signatures, seenSignatures);
 					declarationDigests.push({name: cls.name, digest: UnitDigest.ofString(clsDesc)});
 					var params = cls.genericParameters;
 					if (params != null && params.length > 0)
 						genericDefinitions.push({name: cls.name, bytes: Bytes.ofString(clsDesc)});
-					for (field in cls.fields) {
-						var fieldKey = cls.name + "." + field.name;
-						var fieldSig = describeField(field);
-						if (!seenSignatures.exists(fieldKey)) {
-							seenSignatures.set(fieldKey, true);
-							signatures.push({name: fieldKey, signature: fieldSig});
-						}
-					}
-					for (method in cls.methods) {
-						var methodSig = describeFunctionSignature(method);
-						if (!seenSignatures.exists(method.name)) {
-							seenSignatures.set(method.name, true);
-							signatures.push({name: method.name, signature: methodSig});
-						}
-					}
 				}
 				for (en in moduleDecls.enums) {
 					var enDesc = describeEnum(en);
@@ -475,7 +460,9 @@ class CompilationUnitBuilder {
 			writeLengthText(sink, value);
 	}
 
-	static function describeClass(entry:TypedClass):String {
+	/** Build the class digest text and exported signatures from the same member descriptions. */
+	static function describeClass(entry:TypedClass, signatures:Array<ExportedSignature>,
+			seen:Map<String, Bool>):String {
 		var buf = new StringBuf();
 		buf.add("class ");
 		buf.add(entry.name);
@@ -505,11 +492,27 @@ class CompilationUnitBuilder {
 			buf.add(" implements ");
 			buf.add(ifaces.join(","));
 		}
-		var fieldDescs = [for (f in entry.fields) f.name + ":" + describeField(f)];
+		var fieldDescs:Array<String> = [];
+		for (field in entry.fields) {
+			var key = entry.name + "." + field.name, signature = describeField(field);
+			fieldDescs.push(field.name + ":" + signature);
+			if (!seen.exists(key)) {
+				seen.set(key, true);
+				signatures.push({name: key, signature: signature});
+			}
+		}
 		fieldDescs.sort(Reflect.compare);
 		buf.add(" {");
 		buf.add(fieldDescs.join(";"));
-		var methodDescs = [for (m in entry.methods) m.name + ":" + describeFunctionSignature(m)];
+		var methodDescs:Array<String> = [];
+		for (method in entry.methods) {
+			var signature = describeFunctionSignature(method);
+			methodDescs.push(method.name + ":" + signature);
+			if (!seen.exists(method.name)) {
+				seen.set(method.name, true);
+				signatures.push({name: method.name, signature: signature});
+			}
+		}
 		methodDescs.sort(Reflect.compare);
 		buf.add("|");
 		buf.add(methodDescs.join(";"));

@@ -218,13 +218,13 @@ class CompilationUnitCodec {
 		for (mod in modules) {
 			writeText(sink, mod.moduleName);
 			writeDigest(sink, mod.outlineDigest);
-			var digests = CompilationUnitArtifact.sortNamedDigests(mod.declarationDigests);
+			var digests = mod.declarationDigests;
 			sink.writeInt32(digests.length);
 			for (entry in digests) {
 				writeText(sink, entry.name);
 				writeDigest(sink, entry.digest);
 			}
-			var signatures = CompilationUnitArtifact.sortSignatures(mod.signatures);
+			var signatures = mod.signatures;
 			sink.writeInt32(signatures.length);
 			for (sig in signatures) {
 				writeText(sink, sig.name);

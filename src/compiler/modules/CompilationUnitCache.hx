@@ -55,14 +55,14 @@ class CompilationUnitCache {
 			digest.string(mod.moduleName);
 			feedDigest(digest, mod.outlineDigest);
 
-			var decls = CompilationUnitArtifact.sortNamedDigests(mod.declarationDigests);
+			var decls = mod.declarationDigests;
 			digest.int(decls.length);
 			for (decl in decls) {
 				digest.string(decl.name);
 				feedDigest(digest, decl.digest);
 			}
 
-			var sigs = CompilationUnitArtifact.sortSignatures(mod.signatures);
+			var sigs = mod.signatures;
 			digest.int(sigs.length);
 			for (sig in sigs) {
 				digest.string(sig.name);
