@@ -12,7 +12,7 @@ internal class Unicode {
 	static final lock = new std.thread.Mutex();
 	static var categoryTable:Null<RunTable> = null;
 	static var scriptTable:Null<RunTable> = null;
-	static var scriptNameList:Null<Array<String>> = null;
+	static var scriptNameIndex:Null<Map<String, Int>> = null;
 	static var graphemeTable:Null<RunTable> = null;
 	static var casedSet:Null<RangeSet> = null;
 	static var caseIgnorableSet:Null<RangeSet> = null;
@@ -49,22 +49,48 @@ internal class Unicode {
 
 	/** The index of the script named `name` (long or short, matched loosely), or -1. */
 	public static function scriptIndex(name:String):Int {
-		var wanted = loose(name), names = scriptNameList ?? (scriptNameList = Tables.scriptNames());
-		for (index in 0...names.length)
-			for (alias in names[index].split("|"))
-				if (loose(alias) == wanted)
-					return index;
-		return -1;
+		var indexMap = scriptNameIndex;
+		if (indexMap == null) {
+			lock.acquire();
+			indexMap = scriptNameIndex;
+			if (indexMap == null) {
+				var built:Map<String, Int> = [];
+				var names = Tables.scriptNames();
+				for (index in 0...names.length)
+					for (alias in names[index].split("|"))
+						built.set(loose(alias), index);
+				scriptNameIndex = indexMap = built;
+			}
+			lock.release();
+		}
+		return indexMap.get(loose(name)) ?? -1;
 	}
 
 	/** The code points of the script with index `index`, as sorted inclusive ranges. */
-	public static function scriptRanges(index:Int):Array<Int>
-		return (scriptTable ?? (scriptTable = new RunTable(Tables.decode(Tables.scripts())))).ranges(value -> value
-			== index);
+	public static function scriptRanges(index:Int):Array<Int> {
+		var table = scriptTable;
+		if (table == null) {
+			lock.acquire();
+			table = scriptTable;
+			if (table == null)
+				scriptTable = table = new RunTable(Tables.decode(Tables.scripts()));
+			lock.release();
+		}
+		return table.ranges(value -> value == index);
+	}
 
 	/** `code`'s Grapheme_Cluster_Break, plus 16 when it is Extended_Pictographic, plus 32 times its Indic_Conjunct_Break. */
-	public static function graphemeBreak(code:Int):Int
-		return (graphemeTable ?? (graphemeTable = new RunTable(Tables.decode(Tables.graphemeBreaks())))).valueOf(code);
+	public static function graphemeBreak(code:Int):Int {
+		var table = graphemeTable;
+		if (table == null) {
+			lock.acquire();
+			table = graphemeTable;
+			if (table == null)
+				graphemeTable = table = new RunTable(Tables.decode(Tables.graphemeBreaks()));
+			lock.release();
+		}
+		return table.valueOf(code);
+	}
 
 	/** Whether `code` is Cased. */
 	public static function isCased(code:Int):Bool {
@@ -163,16 +189,23 @@ internal class Unicode {
 		var known = orbitTable;
 		if (known != null)
 			return known;
-		var built:Map<Int, Array<Int>> = [], table = folds();
-		for (source in table.sources()) {
-			var target = table.map(source), orbit = built.get(target);
-			if (orbit == null) {
-				orbit = [target];
-				built.set(target, orbit);
+		var table = folds();
+		lock.acquire();
+		known = orbitTable;
+		if (known == null) {
+			var built:Map<Int, Array<Int>> = [];
+			for (source in table.sources()) {
+				var target = table.map(source), orbit = built.get(target);
+				if (orbit == null) {
+					orbit = [target];
+					built.set(target, orbit);
+				}
+				orbit.push(source);
 			}
-			orbit.push(source);
+			orbitTable = known = built;
 		}
-		return orbitTable = built;
+		lock.release();
+		return known;
 	}
 
 	/**
@@ -211,11 +244,29 @@ internal class Unicode {
 		return false;
 	}
 
-	static function categories():RunTable
-		return categoryTable ?? (categoryTable = new RunTable(Tables.decode(Tables.generalCategories())));
+	static function categories():RunTable {
+		var table = categoryTable;
+		if (table == null) {
+			lock.acquire();
+			table = categoryTable;
+			if (table == null)
+				categoryTable = table = new RunTable(Tables.decode(Tables.generalCategories()));
+			lock.release();
+		}
+		return table;
+	}
 
-	static function folds():MappingTable
-		return foldTable ?? (foldTable = new MappingTable(Tables.decode(Tables.caseFolds())));
+	static function folds():MappingTable {
+		var table = foldTable;
+		if (table == null) {
+			lock.acquire();
+			table = foldTable;
+			if (table == null)
+				foldTable = table = new MappingTable(Tables.decode(Tables.caseFolds()));
+			lock.release();
+		}
+		return table;
+	}
 
 	/** `name` as UAX #44 matches property values loosely: case, spaces, hyphens and underscores ignored. */
 	public static function loose(name:String):String {

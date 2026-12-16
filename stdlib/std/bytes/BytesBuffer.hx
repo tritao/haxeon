@@ -35,14 +35,22 @@ class BytesBuffer {
 
 	/** The storage, writable, with room for `extra` more bytes. */
 	inline function room(extra:Int):Bytes
-		return pos + extra <= b.length && !shared ? b : grow(b, extra);
+		return extra <= b.length - pos && !shared ? b : grow(b, extra);
 
 	/** New storage with room for `extra` more bytes, holding what was added. */
 	function grow(bytes:Bytes, extra:Int):Bytes {
+		if (extra < 0 || extra > 0x7fffffff - pos)
+			throw new Exception("BytesBuffer capacity overflow");
 		shared = false;
+		var needed = pos + extra;
 		var capacity = bytes.length < 64 ? 64 : bytes.length;
-		while (capacity < pos + extra)
+		while (capacity < needed) {
+			if (capacity > 0x3fffffff) {
+				capacity = needed;
+				break;
+			}
 			capacity *= 2;
+		}
 		var grown = Bytes.alloc(capacity);
 		grown.blit(0, bytes, 0, pos);
 		b = grown;
@@ -76,8 +84,10 @@ class BytesBuffer {
 
 	/** Adds `v` as 8 bytes, little-endian. */
 	public function addInt64(v:Int64):Void {
-		addInt32(v.toInt());
-		addInt32((v >> 32).toInt());
+		var dst = room(8);
+		dst.setInt32(pos, v.toInt());
+		dst.setInt32(pos + 4, (v >> 32).toInt());
+		pos += 8;
 	}
 
 	/** Adds `v` as a 32-bit IEEE float, little-endian. */

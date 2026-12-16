@@ -127,24 +127,20 @@ class Canvas {
 	public function setAlpha(alpha:Float):Void {
 		if (alpha < 0.0 || alpha > 1.0)
 			throw "Canvas alpha must be in the range 0..1";
-		state.alpha = alpha;
 		commands.globalAlpha(alpha);
 	}
 
 	internal function setPaint(paint:Paint):Void {
-		state.paint = paint;
 		commands.paint(paint);
 	}
 
 	/** How later drawing combines with what is under it. */
 	public function setComposite(mode:CompositeMode):Void {
-		state.composite = mode;
 		commands.composite(mode);
 	}
 
 	/** Clips later drawing to `rect`, until the state is restored. */
 	public function clip(rect:Rect):Void {
-		state.clip = rect;
 		commands.clipRect(rect.x, rect.y, rect.width, rect.height);
 	}
 
@@ -352,21 +348,8 @@ class Canvas {
 	public function fillRoundedRect(rect:Rect, radius:Float, color:Color):Void {
 		if (rect.width <= 0.0 || rect.height <= 0.0 || !radius.isFinite() || radius < 0.0)
 			throw "Rounded rectangle requires positive bounds, a finite radius, and a color";
-		var path = new PathBuilder().roundRect(rect.x, rect.y, rect.width, rect.height, radius).build();
-		try {
-			var paint = SolidPaint.create(color);
-			try {
-				fill(path, paint);
-				transientResources.push(path);
-				transientResources.push(paint);
-			} catch (error:Dynamic) {
-				paint.dispose();
-				throw error;
-			}
-		} catch (error:Dynamic) {
-			path.dispose();
-			throw error;
-		}
+		var path = rectanglePathBuilder.clear().roundRect(rect.x, rect.y, rect.width, rect.height, radius).build();
+		fillTransient(path, color);
 	}
 
 	/**
@@ -491,10 +474,6 @@ private class CanvasState {
 	public var d:Float;
 	public var tx:Float;
 	public var ty:Float;
-	public var alpha:Float;
-	public var paint:Null<Paint>;
-	public var composite:CompositeMode;
-	public var clip:Null<Rect>;
 
 	public function new() {
 		a = 1.0;
@@ -503,10 +482,6 @@ private class CanvasState {
 		d = 1.0;
 		tx = 0.0;
 		ty = 0.0;
-		alpha = 1.0;
-		paint = null;
-		composite = CompositeMode.SourceOver;
-		clip = null;
 	}
 
 	public function reset():Void {
@@ -516,10 +491,6 @@ private class CanvasState {
 		d = 1.0;
 		tx = 0.0;
 		ty = 0.0;
-		alpha = 1.0;
-		paint = null;
-		composite = CompositeMode.SourceOver;
-		clip = null;
 	}
 
 	public function copyFrom(value:CanvasState):Void {
@@ -529,10 +500,6 @@ private class CanvasState {
 		d = value.d;
 		tx = value.tx;
 		ty = value.ty;
-		alpha = value.alpha;
-		paint = value.paint;
-		composite = value.composite;
-		clip = value.clip;
 	}
 }
 

@@ -3,7 +3,7 @@ package std.text;
 #if wasm
 /** Text built a part at a time: appending is cheap, and `toString` joins the parts once. */
 class StringBuilder {
-	final parts:Array<String> = [];
+	final buffer = new std.bytes.BytesBuffer();
 	var count = 0;
 
 	/** How many code units the text holds, as `String.length` counts them: UTF-16 units, on every target. */
@@ -17,34 +17,41 @@ class StringBuilder {
 
 	/** Appends `text`. */
 	public inline function append(text:String):Void {
-		parts.push(text);
+		buffer.addString(text);
 		count += text.length;
 	}
 
 	/** Appends the character whose code is `code`. */
-	public inline function appendChar(code:Int):Void
-		append(String.fromCharCode(code));
+	public function appendChar(code:Int):Void {
+		if (code < 0) return;
+		if (code < 0x80) {
+			buffer.addByte(code);
+			count++;
+		} else if (code < 0x800) {
+			buffer.addByte(0xc0 | (code >> 6));
+			buffer.addByte(0x80 | (code & 0x3f));
+			count++;
+		} else if (code < 0x10000) {
+			buffer.addByte(0xe0 | (code >> 12));
+			buffer.addByte(0x80 | ((code >> 6) & 0x3f));
+			buffer.addByte(0x80 | (code & 0x3f));
+			count++;
+		} else if (code <= 0x10ffff) {
+			buffer.addByte(0xf0 | (code >> 18));
+			buffer.addByte(0x80 | ((code >> 12) & 0x3f));
+			buffer.addByte(0x80 | ((code >> 6) & 0x3f));
+			buffer.addByte(0x80 | (code & 0x3f));
+			count += 2;
+		}
+	}
 
 	/** Appends `len` code units of `text` from `pos`, or the rest of `text` without `len`, as `substr` takes them. */
 	public inline function appendSub(text:String, pos:Int, ?len:Int):Void
 		append(len == null ? text.substr(pos) : text.substr(pos, len));
 
 	/** The text built so far. The builder is unchanged and can be appended to. */
-	public function toString():String {
-		// Wasm array joins concatenate the growing prefix: the UTF-8 parts are copied once instead.
-		var chunks:Array<std.bytes.Bytes> = [], size = 0;
-		for (part in parts) {
-			var bytes = std.bytes.Bytes.ofString(part);
-			chunks.push(bytes);
-			size += bytes.length;
-		}
-		var output = std.bytes.Bytes.alloc(size), offset = 0;
-		for (chunk in chunks) {
-			output.blit(offset, chunk, 0, chunk.length);
-			offset += chunk.length;
-		}
-		return output.toString();
-	}
+	public function toString():String
+		return buffer.getBytes().toString();
 }
 #else
 private typedef BufferHandle = hl.Abstract<"realtime_string_buffer">;

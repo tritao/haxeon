@@ -79,12 +79,16 @@ class EffectChain {
 		return result;
 	}
 
+	var cachedNormalized:Null<EffectChain> = null;
+
 	/**
 	 * Produces the native semantic program for this chain. Adjacent color
 	 * adjustments are folded into one matrix while every geometry-changing or
 	 * renderer-owned operation remains in its original position.
 	 */
 	public function normalized():EffectChain {
+		var cached = cachedNormalized;
+		if (cached != null) return cached;
 		var result:Array<VisualEffect> = [];
 		var matrix:Null<Array<Float>> = null;
 		for (effect in effects) {
@@ -97,11 +101,14 @@ class EffectChain {
 				result.push(new ColorMatrixEffect(matrix));
 				matrix = null;
 			}
-			result.push(effect.copy());
+			result.push(effect);
 		}
 		if (matrix != null)
 			result.push(new ColorMatrixEffect(matrix));
-		return new EffectChain(result);
+		var chain = new EffectChain(result);
+		chain.cachedNormalized = chain;
+		cachedNormalized = chain;
+		return chain;
 	}
 
 	/**

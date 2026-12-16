@@ -190,7 +190,15 @@ private class JsonWriter {
 
 	function quote(text:String):Void {
 		output.appendChar('"'.code);
-		for (code in text.codePoints())
+		var cursor = new std.text.TextCursor(text);
+		var runStart = cursor.index();
+		var escaped = false;
+		while (!cursor.atEnd()) {
+			var before = cursor.index();
+			var code = cursor.advance();
+			if (code >= 0x20 && code != '"'.code && code != "\\".code) continue;
+			escaped = true;
+			if (before != runStart) output.append(text.slice(runStart, before));
 			if (code == '"'.code)
 				output.append('\\"');
 			else if (code == "\\".code)
@@ -205,12 +213,15 @@ private class JsonWriter {
 				output.append("\\b");
 			else if (code == 12)
 				output.append("\\f");
-			else if (code < 0x20) {
+			else {
 				output.append("\\u00");
 				output.appendChar(hexDigit(code >> 4));
 				output.appendChar(hexDigit(code & 15));
-			} else
-				output.appendChar(code);
+			}
+			runStart = cursor.index();
+		}
+		if (!escaped) output.append(text);
+		else if (runStart != cursor.index()) output.append(cursor.sliceFrom(runStart));
 		output.appendChar('"'.code);
 	}
 

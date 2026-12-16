@@ -73,9 +73,16 @@ class TransportInterop {
 		return result.out_transport;
 	}
 
+	static var receiveScratch:Null<Bytes> = null;
+	static final EMPTY_BYTES:Bytes = Bytes.alloc(0);
+
 	/** Null means drained; an empty Bytes value is a complete empty message. */
 	public static function receiveMessage(transport:TransportHandle):Null<Bytes> {
-		var buffer = Bytes.alloc(65536);
+		var buffer = receiveScratch;
+		if (buffer == null) {
+			buffer = Bytes.alloc(65536);
+			receiveScratch = buffer;
+		}
 		var result = NativeKit.nk_transport_receive(transport, buffer);
 		if (result.status == Result.TransportWouldBlock)
 			return null;
@@ -84,12 +91,18 @@ class TransportInterop {
 			if (needed < 0 || needed > 4 * 1024 * 1024)
 				throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage",
 					"NativeKit message exceeds receive limit");
-			buffer = Bytes.alloc(needed);
-			result = NativeKit.nk_transport_receive(transport, buffer);
+			var large = Bytes.alloc(needed);
+			result = NativeKit.nk_transport_receive(transport, large);
+			if (result.status != Result.Ok)
+				throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage",
+					NativeKit.nk_last_error());
+			var count = result.out_received.toInt();
+			return count == 0 ? EMPTY_BYTES : Bytes.view(large, 0, count);
 		}
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage", NativeKit.nk_last_error());
-		return Bytes.view(buffer, 0, result.out_received.toInt());
+		var count = result.out_received.toInt();
+		return count == 0 ? EMPTY_BYTES : buffer.sub(0, count);
 	}
 
 	/** Queues `bytes` for sending. Throws when the transport refuses them. */
@@ -129,14 +142,26 @@ class TransportInterop {
 		if (capacity <= 0)
 			throw BindingError.invalidArgument("TransportInterop.receive",
 				"NativeKit transport receive capacity must be positive");
-		var buffer = Bytes.alloc(capacity);
+		var useScratch = capacity <= 65536;
+		var buffer:Bytes;
+		if (useScratch) {
+			var scratch = receiveScratch;
+			if (scratch == null) {
+				scratch = Bytes.alloc(65536);
+				receiveScratch = scratch;
+			}
+			buffer = capacity == 65536 ? scratch : Bytes.view(scratch, 0, capacity);
+		} else {
+			buffer = Bytes.alloc(capacity);
+		}
 		var result = NativeKit.nk_transport_receive(transport, buffer);
 		if (result.status == Result.TransportWouldBlock)
-			return Bytes.alloc(0);
+			return EMPTY_BYTES;
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.receive", NativeKit.nk_last_error());
 		var count = result.out_received.toInt();
-		return count == 0 ? Bytes.alloc(0) : Bytes.view(buffer, 0, count);
+		if (count == 0) return EMPTY_BYTES;
+		return useScratch ? buffer.sub(0, count) : Bytes.view(buffer, 0, count);
 	}
 
 	/** Closes the transport. */

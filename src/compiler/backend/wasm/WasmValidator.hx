@@ -74,48 +74,42 @@ class WasmValidator {
 
 	static function validateTypes(module:WasmModule):Void {
 		var typeCount = module.knownTypeCount();
-		for (index in 0...typeCount) {
-			var subtype = module.knownTypeAt(index),
-				typeLimit = typeGroupEnd(module, index);
-			if (subtype.supertypes.length > 1)
-				throw new InternalError('Wasm type $index declares more than one supertype');
-			for (supertype in subtype.supertypes)
-				if (supertype < 0 || supertype >= typeCount)
-					throw new InternalError('Wasm type $index references invalid supertype $supertype');
-				else if (supertype >= index)
-					throw new InternalError('Wasm type $index must reference an earlier supertype');
-				else if (module.knownTypeAt(supertype).finalType)
-					throw new InternalError('Wasm type $index extends final type $supertype');
-				else if (!isCompositeSubtype(subtype.composite, module.knownTypeAt(supertype).composite, module))
-					throw new InternalError('Wasm type $index is not a valid subtype of $supertype');
-			switch subtype.composite {
-				case Func(type):
-					validateFunctionType(type, module, typeLimit);
-				case Struct(fields):
-					for (field in fields)
+		var index = 0;
+		for (group in module.types) {
+			var size = switch group {
+				case WasmTypeGroup.Single(_): 1;
+				case RecGroup(types): types.length;
+			};
+			var typeLimit = index + size;
+			for (_ in 0...size) {
+				var subtype = module.knownTypeAt(index);
+				if (subtype.supertypes.length > 1)
+					throw new InternalError('Wasm type $index declares more than one supertype');
+				for (supertype in subtype.supertypes)
+					if (supertype < 0 || supertype >= typeCount)
+						throw new InternalError('Wasm type $index references invalid supertype $supertype');
+					else if (supertype >= index)
+						throw new InternalError('Wasm type $index must reference an earlier supertype');
+					else if (module.knownTypeAt(supertype).finalType)
+						throw new InternalError('Wasm type $index extends final type $supertype');
+					else if (!isCompositeSubtype(subtype.composite, module.knownTypeAt(supertype).composite, module))
+						throw new InternalError('Wasm type $index is not a valid subtype of $supertype');
+				switch subtype.composite {
+					case Func(type):
+						validateFunctionType(type, module, typeLimit);
+					case Struct(fields):
+						for (field in fields)
+							validateStorageType(field.type, module, typeLimit);
+					case Array(field):
 						validateStorageType(field.type, module, typeLimit);
-				case Array(field):
-					validateStorageType(field.type, module, typeLimit);
+				}
+				index++;
 			}
 		}
 		for (index in 0...module.functionCount())
 			validateFunctionType(module.functionType(index), module, typeCount);
 		for (global in module.globals)
 			validateValueType(global.type, module, typeCount);
-	}
-
-	static function typeGroupEnd(module:WasmModule, typeIndex:Int):Int {
-		var current = 0;
-		for (group in module.types) {
-			var size = switch group {
-				case WasmTypeGroup.Single(_): 1;
-				case RecGroup(types): types.length;
-			};
-			if (typeIndex < current + size)
-				return current + size;
-			current += size;
-		}
-		throw new InternalError('Unknown Wasm type index $typeIndex');
 	}
 
 	static function validateFunctionType(type:WasmFunctionType, module:WasmModule, typeLimit:Int):Void {

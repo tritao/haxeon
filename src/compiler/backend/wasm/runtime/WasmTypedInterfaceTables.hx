@@ -102,7 +102,8 @@ class WasmTypedInterfaceTables {
 	 */
 	public static function lower(module:WasmModule, program:IrProgram, functions:Map<String, Int>,
 			tableSlots:Map<String, Int>, ?gcRoot:Int):Void {
-		var dispatchers:Map<String, String> = [], entriesOf:Map<String, {dispatch:String, object:String}> = [];
+		var dispatchers:Map<String, String> = [];
+		var byDispatch:Map<String, Array<{name:String, object:String}>> = [];
 		for (fn in program.functions) {
 			var dispatch = IrTypedDispatch.dispatcherOf(fn.kind);
 			if (dispatch != null) {
@@ -111,30 +112,38 @@ class WasmTypedInterfaceTables {
 				continue;
 			}
 			var entry = IrTypedDispatch.entryOf(fn.kind);
-			if (entry != null)
-				entriesOf.set(fn.name, entry);
+			if (entry != null && tableSlots.exists(fn.name)) {
+				var bucket = byDispatch.get(entry.dispatch);
+				if (bucket == null) {
+					bucket = [];
+					byDispatch.set(entry.dispatch, bucket);
+				}
+				bucket.push({name: fn.name, object: entry.object});
+			}
 		}
 		var names = [for (name in dispatchers.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var index = functions.get(name);
 			if (index == null) throw new InternalError("Missing typed dispatcher");
+			var dispatchName = dispatchers.get(name);
+			var bucket = dispatchName == null ? null : byDispatch.get(dispatchName);
+			if (bucket == null || bucket.length == 0) continue;
+			bucket.sort((a, b) -> Reflect.compare(a.name, b.name));
 			var original = module.functionAt(index),
-				entries:Array<Entry>= [],
-				seen:Map<String, Bool>= [],
-				targetNames = [for (n in tableSlots.keys()) n];
-			targetNames.sort(Reflect.compare);
-			for (target in targetNames) {
-				var entry = entriesOf.get(target);
-				if (entry == null || entry.dispatch != dispatchers.get(name) || seen.exists(entry.object)) continue;
-				var targetIndex = functions.get(target);
+				originalTypeIndex = module.typeIndex(original.type),
+				entries:Array<Entry> = [],
+				seen:Map<String, Bool> = [];
+			for (candidate in bucket) {
+				if (seen.exists(candidate.object)) continue;
+				var targetIndex = functions.get(candidate.name);
 				if (targetIndex == null) throw new InternalError("Missing typed class entry");
-				if (module.typeIndex(original.type) != module.typeIndex(module.functionType(targetIndex))) continue;
-				var targetSlot = tableSlots.get(target);
+				if (originalTypeIndex != module.typeIndex(module.functionType(targetIndex))) continue;
+				var targetSlot = tableSlots.get(candidate.name);
 				if (targetSlot == null) throw new InternalError("Missing typed method table slot");
 				var slotIndex:Int = targetSlot;
-				seen.set(entry.object, true);
-				entries.push({id: module.runtimeTypeId(Obj(entry.object)), slot: slotIndex});
+				seen.set(candidate.object, true);
+				entries.push({id: module.runtimeTypeId(Obj(candidate.object)), slot: slotIndex});
 			}
 			if (entries.length == 0) continue;
 			var query = entries.length == 1
@@ -142,7 +151,7 @@ class WasmTypedInterfaceTables {
 				fallback = module.addFunction(new WasmFunction("$typed-interface-fallback:" + name, original.type,
 					original.locals, original.body)),
 				slot = original.type.parameters.length;
-			var body:Array<WasmInstruction>= [];
+			var body:Array<WasmInstruction> = [];
 			// Preserve the verified throwing path for a null or non-class receiver.
 			if (gcRoot == null) body = body.concat([LocalGet(0), I32Eqz, If(null)]);
 			else body = body.concat([LocalGet(0), RefTest({nullable: false, heap: Type(gcRoot)}), I32Eqz, If(null)]);
@@ -166,11 +175,12 @@ class WasmTypedInterfaceTables {
 					]);
 				body = body.concat(forward(original.type)).concat([
 					LocalGet(slot),
-					CallIndirect(module.typeIndex(original.type)),
+					CallIndirect(originalTypeIndex),
 					Return
 				]);
 			}
-			module.setFunction(index, new WasmFunction(name, original.type, [{type: I32}], body));
+			module.setFunction(index,
+				new WasmFunction(name, original.type, entries.length == 1 ? [] : [{type: I32}], body));
 		}
 	}
 	static function forward(type:WasmFunctionType):Array<WasmInstruction> return [for (i in 0...type.parameters.length)

@@ -9,7 +9,9 @@ import haxeon.platform.DisposalRegistration;
  * released resources are not kept alive.
  */
 class DisposalRegistry {
-	final entries:Array<DisposalRegistration> = [];
+	var head:Null<DisposalRegistration> = null;
+	var tail:Null<DisposalRegistration> = null;
+	var entryCount:Int = 0;
 
 	/** An empty registry. */
 	public function new() {}
@@ -22,31 +24,46 @@ class DisposalRegistry {
 		if (release == null) throw BindingError.invalidArgument("DisposalRegistry.register",
 			"Release callback cannot be null");
 		var entry = new DisposalRegistration(this, release);
-		entries.push(entry);
+		var previousTail = tail;
+		entry.prev = previousTail;
+		entry.next = null;
+		if (previousTail != null) previousTail.next = entry;
+		else head = entry;
+		tail = entry;
+		entryCount++;
 		return entry;
 	}
 
 	/** Runs every registered release, latest first; one that throws stays registered, and the first error is rethrown. */
 	public function releaseAll():Void {
-		var snapshot = entries.copy();
 		var failure:Dynamic = null, failed = false;
-		for (index in 0...snapshot.length) {
-			var entry = snapshot[snapshot.length - 1 - index];
-			try entry.release() catch (error:Dynamic) {
+		var current = tail;
+		while (current != null) {
+			var previous = current.prev;
+			try current.release() catch (error:Dynamic) {
 				if (!failed) {
 					failed = true;
 					failure = error;
 				}
 			}
+			current = previous;
 		}
 		if (failed) throw failure;
 	}
 
 	/** How many registrations are still held. */
-	public function count():Int return entries.length;
+	public function count():Int return entryCount;
 
 	@:allow(haxeon.platform.DisposalRegistration)
 	function remove(entry:DisposalRegistration):Void {
-		entries.remove(entry);
+		var prev = entry.prev;
+		var next = entry.next;
+		if (prev != null) prev.next = next;
+		else head = next;
+		if (next != null) next.prev = prev;
+		else tail = prev;
+		entry.prev = null;
+		entry.next = null;
+		entryCount--;
 	}
 }

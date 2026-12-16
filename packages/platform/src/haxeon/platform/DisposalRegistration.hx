@@ -5,6 +5,8 @@ package haxeon.platform;
 class DisposalRegistration {
 	var owner:Null<DisposalRegistry>;
 	var action:Null<Void->Void>;
+	@:allow(haxeon.platform.DisposalRegistry) var prev:Null<DisposalRegistration> = null;
+	@:allow(haxeon.platform.DisposalRegistry) var next:Null<DisposalRegistration> = null;
 
 	@:allow(haxeon.platform.DisposalRegistry)
 	private function new(owner:DisposalRegistry, @:escaping action:Void->Void) {

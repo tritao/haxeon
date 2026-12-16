@@ -852,7 +852,7 @@ class WasmGcModuleBuilder {
 			if (used.exists(native.name)
 				&& !functions.exists(native.name)
 				&& (hasSymbol(addressed, native.name)
-				|| isOutlinedStringNative(native.symbol)
+				|| isOutlinedGcNative(native.symbol)
 				|| native.name == "__math_ceil"
 				|| native.name == "__math_floor"
 				|| native.name == "__math_round"
@@ -900,15 +900,18 @@ class WasmGcModuleBuilder {
 			}
 	}
 
-	/** String runtime natives emitted as shared module functions instead of inlined at every call site. */
-	@:allow(compiler.backend.wasm.gc.WasmGcStrings)
-	static function isOutlinedStringNative(symbol:String):Bool {
+	/** Runtime natives emitted as shared module functions instead of inlined at every call site. */
+	@:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
+	static function isOutlinedGcNative(symbol:String):Bool {
 		return switch (symbol) {
 			case "__string_compare_full", "__string_concat", "__string_equal", "__string_hash", "__string_length",
 				"__string_char_at", "__string_char_code_at", "__string_from_char_code", "__string_byte_slice",
 				"__string_starts_with", "__string_ends_with", "__string_index_of", "__string_index_of_from",
 				"__string_last_index_of", "__string_last_index_of_from", "__string_to_lower_case",
-				"__string_to_upper_case", "__string_split", "__string_substring", "__int64_to_string":
+				"__string_to_upper_case", "__string_split", "__string_substring", "__int64_to_string",
+				"__bytes_of_string", "__bytes_to_string", "__bytes_get_string", "__bytes_compare",
+				"__bytes_try_blit", "__bytes_set_utf8", "__bytes_sub",
+				"__dynamic_equal", "__dynamic_object_type_id", "fun_compare", "__std_int_dynamic":
 				true;
 			default:
 				false;

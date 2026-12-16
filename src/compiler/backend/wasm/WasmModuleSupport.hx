@@ -604,23 +604,6 @@ class WasmModuleSupport {
 		return false;
 	}
 
-	static function isObjectSubtype(program:IrProgram, actual:String, expected:String):Bool
-		return IrProgramIndex.of(program).isObjectSubtype(actual, expected);
-
-	static function implementsInterface(program:IrProgram, objectName:String, interfaceName:String):Bool
-		return IrProgramIndex.of(program).implementsInterface(objectName, interfaceName);
-
-	static function interfaceExtends(program:IrProgram, actual:String, expected:String):Bool
-		return IrProgramIndex.of(program).interfaceExtends(actual, expected);
-
-	// Type tests emit a class's id once per class per test site, so named types remember theirs.
-	static function programFunction(program:IrProgram, name:String):IrFunction {
-		for (fn in program.functions)
-			if (fn.name == name)
-				return fn;
-		throw new InternalError('Unknown IR function "$name"');
-	}
-
 	public static function requiredGlobal(globals:Map<String, Int>, name:String):Int {
 		var index = globals.get(name);
 		if (index == null)

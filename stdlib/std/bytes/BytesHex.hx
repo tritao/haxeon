@@ -6,13 +6,16 @@ package std.bytes;
  * Bytes module every program loads stays free of what this one uses.
  */
 function toHex(bytes:Bytes):String {
-	var text = new std.text.StringBuilder();
-	for (index in 0...bytes.length) {
+	var len = bytes.length;
+	if (len == 0) return "";
+	var out = Bytes.alloc(len << 1);
+	for (index in 0...len) {
 		var value = bytes.get(index);
-		text.appendChar(hexDigit(value >> 4));
-		text.appendChar(hexDigit(value & 15));
+		var dst = index << 1;
+		out.set(dst, hexDigit(value >> 4));
+		out.set(dst + 1, hexDigit(value & 15));
 	}
-	return text.toString();
+	return out.toString();
 }
 
 /** The lowercase hexadecimal digit of the four-bit `value`. */

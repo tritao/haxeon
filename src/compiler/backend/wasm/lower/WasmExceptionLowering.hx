@@ -140,6 +140,12 @@ class WasmExceptionLowering {
 				case BrTable(targets, defaultDepth):
 					BrTable([for (depth in targets) depth >= threshold ? depth + amount : depth],
 						defaultDepth >= threshold ? defaultDepth + amount : defaultDepth);
+				case TryTable(result, catches):
+					TryTable(result, [for (clause in catches) switch clause {
+						case Tag(tag, label) if (label >= threshold): Tag(tag, label + amount);
+						case CatchAll(label) if (label >= threshold): CatchAll(label + amount);
+						case other: other;
+					}]);
 				case instruction: instruction;
 			};
 			switch instructions[index] {

@@ -122,9 +122,8 @@ class WasmOptimizer {
 					recycle(arena);
 					var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
 						idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
-					var finalBody = optimize(compacted.body);
 					module.setFunction(importCount + index,
-						new WasmFunction(fn.name, fn.type, compacted.locals, finalBody));
+						new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body));
 				} else {
 					var optimized = optimize(fn.body);
 					if (optimized != fn.body)
@@ -145,8 +144,7 @@ class WasmOptimizer {
 				recycle(arena);
 				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
 					idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
-				var finalBody = optimize(compacted.body);
-				results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, finalBody);
+				results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body);
 			} else {
 				var optimized = optimize(fn.body);
 				if (optimized != fn.body)

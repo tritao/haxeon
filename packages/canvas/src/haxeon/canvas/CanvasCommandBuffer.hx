@@ -6,8 +6,8 @@ import haxeon.canvas.Canvas.LineJoin;
 import haxeon.canvas.Mask.MaskKind;
 import haxeon.canvas.VisualEffect.*;
 
-import nativekit.ffi.NativeKitCanvas;
 import haxe.io.Bytes;
+import nativekit.ffi.NativeKitCanvas;
 
 internal class CanvasCommandBuffer {
 	var bytes:Bytes;
@@ -109,10 +109,12 @@ internal class CanvasCommandBuffer {
 		float(color.alpha);
 	}
 
+	static final EMPTY_EFFECTS:Array<VisualEffect> = [];
+
 	public function beginLayer(opacity:Float, mode:CompositeMode = CompositeMode.SourceOver,
 			?bounds:Rect, ?effects:EffectChain, ?mask:Mask, ?backdropEffects:EffectChain):Void {
-		var foreground = effects == null ? [] : effects.normalized().effects;
-		var backdrop = backdropEffects == null ? [] : backdropEffects.normalized().effects;
+		var foreground = effects == null ? EMPTY_EFFECTS : effects.normalized().effects;
+		var backdrop = backdropEffects == null ? EMPTY_EFFECTS : backdropEffects.normalized().effects;
 		if (foreground.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS
 			|| backdrop.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS)
 			throw "Effect chains exceed the native operation limit";
@@ -306,8 +308,7 @@ internal class CanvasCommandBuffer {
 		while (capacity < length + count)
 			capacity *= 2;
 		var grown = Bytes.alloc(capacity);
-		for (index in 0...length)
-			grown.set(index, bytes.get(index));
+		grown.blit(0, bytes, 0, length);
 		bytes = grown;
 	}
 }

@@ -95,16 +95,18 @@ class JsonReader {
 			case ListStart, ObjectStart: 1;
 			case _: 0;
 		}
-		while (depth > 0)
-			switch next() {
+		while (depth > 0) {
+			token = next();
+			switch token {
 				case ListStart, ObjectStart:
 					depth++;
 				case ListEnd, ObjectEnd:
 					depth--;
-				case Failed(error):
-					return Failed(error);
+				case Failed(_), End:
+					return token;
 				case _:
 			}
+		}
 		return token;
 	}
 

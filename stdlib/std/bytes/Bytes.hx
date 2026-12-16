@@ -9,10 +9,15 @@ internal extern function utf8Bytes(value:String):Bytes;
 function ofString(text:String, encoding:Encoding = Utf8):Bytes {
 	if (encoding == Utf8)
 		return utf8Bytes(text);
-	var units = [for (unit in text.utf16Units()) unit], bytes = Bytes.alloc(units.length << 1);
-	for (index in 0...units.length) {
-		bytes.set(index << 1, units[index]);
-		bytes.set((index << 1) + 1, units[index] >> 8);
+	var count = 0;
+	for (_ in text.utf16Units())
+		count++;
+	var bytes = Bytes.alloc(count << 1);
+	var index = 0;
+	for (unit in text.utf16Units()) {
+		bytes.set(index, unit);
+		bytes.set(index + 1, unit >> 8);
+		index += 2;
 	}
 	return bytes;
 }

@@ -64,7 +64,8 @@ class TextLayout extends CanvasResource {
 	/** Re-shapes this layout without replacing its native resource handle. */
 	public function setText(value:String):Void {
 		var actualText = value == null ? "" : value;
-		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_text(nativeHandle(), actualText), "textLayout.setText");
+		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_text(nativeHandle(), actualText),
+			"textLayout.setText");
 		clearGraphemeGeometry();
 		text = actualText;
 	}
@@ -269,7 +270,8 @@ class TextLayout extends CanvasResource {
 	/** Select identifier and punctuation runs; ordinary text defaults to prose words. */
 	public function setCodeWordBoundaries(enabled:Bool):Void {
 		if (codeWordBoundaries == enabled) return;
-		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_code_word_boundaries(nativeHandle(), enabled ? 1 : 0),
+		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_code_word_boundaries(nativeHandle(),
+			enabled ? 1 : 0),
 			"textLayout.setCodeWordBoundaries");
 		codeWordBoundaries = enabled;
 	}
@@ -490,18 +492,11 @@ class TextLayout extends CanvasResource {
 		return result.out_offset;
 	}
 
-	static inline function readFloat(bytes:haxe.io.Bytes, offset:Int):Float
-		return floatFromBits(bytes.getInt32(offset));
-
-	static function floatFromBits(bits:Int):Float {
-		var sign = (bits >>> 31) == 0 ? 1.0 : -1.0;
-		var exponent = (bits >>> 23) & 0xff;
-		var fraction = bits & 0x7fffff;
-		if (exponent == 255)
+	static inline function readFloat(bytes:haxe.io.Bytes, offset:Int):Float {
+		var value = bytes.getFloat(offset);
+		if (!value.isFinite())
 			throw "Text selection geometry contains a non-finite value";
-		if (exponent == 0)
-			return sign * fraction * (2.0).pow(-149.0);
-		return sign * (0x800000 | fraction) * (2.0).pow(exponent - 150.0);
+		return value;
 	}
 }
 

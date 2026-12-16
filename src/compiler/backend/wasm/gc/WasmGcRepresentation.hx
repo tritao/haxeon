@@ -1380,6 +1380,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
+		if (WasmGcModuleBuilder.isOutlinedGcNative(name)) {
+			var fnIndex = gc.functions.get(name);
+			if (fnIndex != null) {
+				var call:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
+				call.push(Call(fnIndex));
+				if ((switch (output.type) {
+					case Void: false;
+					default: true;
+				})) call.push(LocalSet(outputLocal));
+				return Handled(call);
+			}
+		}
 		if (name == "__runtime_ascii_string" || name == StdlibNames.RUNTIME_DATA_ASCII_STRING) {
 			if (!compiler.ir.IrVerifier.sameType(output.type, Bytes)
 				|| arguments.length != 1

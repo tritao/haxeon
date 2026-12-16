@@ -48,7 +48,7 @@ class TextCursor {
 		if (offset >= end)
 			return -1;
 		var code = Storage.codePointAt(text, offset);
-		offset += Storage.width(code);
+		offset = Storage.next(text, offset);
 		return code;
 	}
 
@@ -56,8 +56,7 @@ class TextCursor {
 	public function skip(code:Int):Bool {
 		if (offset >= end || Storage.codePointAt(text, offset) != code)
 			return false;
-		// The code point read is `code`, so its width is the one stored.
-		offset += Storage.width(code);
+		offset = Storage.next(text, offset);
 		return true;
 	}
 
@@ -76,7 +75,7 @@ class TextCursor {
 			var code = Storage.codePointAt(text, offset);
 			if (!accepts(code))
 				return;
-			offset += Storage.width(code);
+			offset = Storage.next(text, offset);
 		}
 	}
 

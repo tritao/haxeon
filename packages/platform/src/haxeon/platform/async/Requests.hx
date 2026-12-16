@@ -25,6 +25,7 @@ import nativekit.ffi.NativeKitTypes.ResourceStreamHandle;
 /** One registry owns completion, cancellation, and detachment for every request and task. */
 class Requests {
 	final entries:Map<String, NativeRequestEntry> = [];
+	var pendingCount:Int = 0;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.platform.event.EventPump)
@@ -194,8 +195,12 @@ class Requests {
 			promise.resolve(outcome);
 		}, () -> promise.cancel());
 		entries.set(key, entry);
+		pendingCount++;
 		promise.setControls(cancelNative, () -> {
-			if (entries.get(key) == entry) entries.remove(key);
+			if (entries.get(key) == entry) {
+				entries.remove(key);
+				pendingCount--;
+			}
 		});
 		return promise.future;
 	}
@@ -215,6 +220,7 @@ class Requests {
 			case _:
 		}
 		entries.remove(key);
+		pendingCount--;
 		entry.receive(Answered(completion));
 		return true;
 	}
@@ -222,11 +228,13 @@ class Requests {
 	/** Settles the request a native event answers that only `trackNative` follows. */
 	public function handle(value:PlatformEvent):Bool {
 		ensureLive();
+		if (pendingCount == 0) return false;
 		var key = eventKey(value);
 		if (key == null) return false;
 		var entry = entries.get(key);
 		if (entry == null) return false;
 		entries.remove(key);
+		pendingCount--;
 		entry.receive(Happened(value));
 		return true;
 	}
@@ -237,6 +245,7 @@ class Requests {
 		disposed = true;
 		var pending = [for (entry in entries) entry];
 		entries.clear();
+		pendingCount = 0;
 		var failure:Dynamic = null, failed = false;
 		for (entry in pending) try entry.shutdown() catch (error:Dynamic) {
 			if (!failed) {
@@ -248,11 +257,7 @@ class Requests {
 	}
 
 	/** How many requests have not completed. */
-	public function pending():Int {
-		var count = 0;
-		for (_ in entries) count++;
-		return count;
-	}
+	public function pending():Int return pendingCount;
 
 	function ensureLive():Void {
 		if (disposed) throw BindingError.disposed("Requests", "Requests have been disposed with their runtime");

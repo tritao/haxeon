@@ -30,7 +30,7 @@ internal class Graphemes {
 
 	/** The storage offset where the grapheme cluster that starts at `offset`, before the end of `text`, ends. */
 	public static function clusterEnd(text:String, offset:Int):Int {
-		var end = Storage.end(text), code = Storage.codePointAt(text, offset), at = offset + Storage.width(code);
+		var end = Storage.end(text), code = Storage.codePointAt(text, offset), at = Storage.next(text, offset);
 		if (at >= end)
 			return at;
 		var next = Storage.codePointAt(text, at);
@@ -53,7 +53,7 @@ internal class Graphemes {
 				&& incb == CONJUNCT_LINKER ? 2 : 0;
 			indicators = property == REGIONAL_INDICATOR ? indicators + 1 : 0;
 			previous = property;
-			at += Storage.width(next);
+			at = Storage.next(text, at);
 			if (at < end)
 				next = Storage.codePointAt(text, at);
 		}

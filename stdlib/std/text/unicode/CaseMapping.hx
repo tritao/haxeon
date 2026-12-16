@@ -25,8 +25,13 @@ internal class CaseMapping {
 	static function map(text:String, lowercase:Bool):String {
 		var out = new StringBuilder(), offset = 0, end = Storage.end(text);
 		while (offset < end) {
-			var code = Storage.codePointAt(text, offset), next = offset + Storage.width(code);
-			if (lowercase && code == CAPITAL_SIGMA)
+			var code = Storage.codePointAt(text, offset), next = Storage.next(text, offset);
+			if (code < 0x80) {
+				if (lowercase)
+					out.appendChar(code >= 65 && code <= 90 ? code + 32 : code);
+				else
+					out.appendChar(code >= 97 && code <= 122 ? code - 32 : code);
+			} else if (lowercase && code == CAPITAL_SIGMA)
 				out.appendChar(finalSigma(text, offset, next) ? FINAL_SIGMA : SMALL_SIGMA);
 			else {
 				var full = Unicode.special(code, lowercase);
@@ -63,7 +68,7 @@ internal class CaseMapping {
 			var code = Storage.codePointAt(text, at);
 			if (!Unicode.isCaseIgnorable(code))
 				return !Unicode.isCased(code);
-			at += Storage.width(code);
+			at = Storage.next(text, at);
 		}
 		return true;
 	}
