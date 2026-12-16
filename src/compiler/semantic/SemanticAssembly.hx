@@ -481,7 +481,9 @@ class SemanticAssembly {
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult,
 				?resolutions:compiler.types.typing.SyntaxResolutions):Void {
 			var arrivingMap = arriving;
-			var before = arrivingMap == null || arrivingMap.get(name) != true ? facts.prints.of(name) : null,
+			var arrivingNow = arrivingMap != null && arrivingMap.get(name) == true,
+				owned = arrivingNow ? null : facts.prints.of(name),
+				before = arrivingNow ? null : (owned ?? facts.prints.validationOf(name)),
 				previousScope = state.canonicalScope(),
 				sameScope = previousScope == built.scope
 					&& (state.canonicalAliasRevision == aliasRevision
@@ -505,7 +507,7 @@ class SemanticAssembly {
 				? [] : [for (functionName in generated.keys()) functionName];
 			var currentSession = context.session;
 			if (currentSession != null) {
-				if (context.options.checkReuse || !sameRestoredUniverse || before == null
+				if (context.options.checkReuse || !sameRestoredUniverse || owned == null
 					|| state.lastGoodRevision != state.revision) {
 					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
 						state.source, resolutions);

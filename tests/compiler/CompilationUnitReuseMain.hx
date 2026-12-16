@@ -238,6 +238,9 @@ class CompilationUnitReuseMain {
 		warm.update("Main.hx", STDLIB_APP_V1);
 		var warmResult = warm.compile("Main", null, false);
 
+		assert(warm.state.declarationFacts.prints.validationOf("Main") == null,
+			"validated source must retire its hint");
+		assert(warm.state.declarationFacts.prints.of("Main") != null, "validated source must own its prints");
 		assert(restoredModules(warmResult) > 0, "warm build must restore cached stdlib modules");
 		assert(warmResult.metrics.modulesParsed < coldResult.metrics.modulesParsed
 			&& warmResult.metrics.modulesParsed <= 8,
@@ -378,6 +381,9 @@ class CompilationUnitReuseMain {
 		assert(warm.sessionScope.storedPipelineSnapshot.snapshot() == null,
 			"a reusable package must not seed the application pipeline");
 		var loadedFacts = warm.state.declarationFacts;
+		assert(loadedFacts.prints.of("mylib.MathUtil") != null, "package must restore its own declarations");
+		assert(loadedFacts.prints.of("Main") == null, "external prints must not restore application declarations");
+		assert(loadedFacts.prints.validationOf("Main") != null, "restart must retain application comparison data");
 		assert(cold.state.declarationFacts.unitCandidates("Main").length > 0, "source must have application reads");
 		assert(loadedFacts.unitCandidates("Main").length == 0, "application reads leaked into the package");
 		assert(loadedFacts.unitCandidates("mylib.MathUtil").length > 0, "package reads must survive export");

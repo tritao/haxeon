@@ -3,6 +3,7 @@ import compiler.core.InternalError;
 import compiler.query.QueryDatabase;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.UnitReads;
+import compiler.semantic.DeclarationPrints.ModulePrints;
 
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last
@@ -15,6 +16,7 @@ class DeclarationChangesMain {
 		sharedReadsAcrossRollback();
 		refreshedReadsAfterRestart();
 		projectedUnitReads();
+		validationRollback();
 		enumShapeChanges();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
@@ -42,6 +44,30 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** An abandoned source build must return the external fingerprint to its comparison-only role. */
+	static function validationRollback():Void {
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		facts.beginBuild(false);
+		facts.prints.set("App", ModulePrints.EMPTY);
+		database.commit();
+		var bytes = database.snapshot("validation", [
+			facts.snapshotModules(_ -> false),
+			facts.prints.snapshotModules(_ -> false),
+			facts.prints.snapshotValidation(_ -> false)
+		]).bytes();
+		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
+		if (!next.load("validation", [bytes]))
+			throw new InternalError("failed to restore validation prints");
+		var prints = restored.prints;
+		restored.beginBuild(false);
+		prints.set("App", ModulePrints.EMPTY);
+		if (prints.of("App") == null || prints.validationOf("App") != null)
+			throw new InternalError("source did not replace validation prints");
+		next.rollBack(0);
+		if (prints.of("App") != null || prints.validationOf("App") == null)
+			throw new InternalError("rollback did not restore validation prints");
 	}
 
 	/** A package may depend on a cycle of helpers owned by another module. */

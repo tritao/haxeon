@@ -209,13 +209,23 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	 * Writes the values set or removed after revision `since`, a removed one as none, or every value for a whole store (`since` 0):
 	 * by key, whether it has a value, then the value.
 	 */
-	override function save(output:QueryStoreWriter, since:Int):Void {
+	override function save(output:QueryStoreWriter, since:Int):Void
+		writeValues(output, since, null);
+
+	/** Write a subset of the live values using this table's key and value codecs. */
+	public function writeSnapshot(output:QueryStoreWriter, @:escaping include:Int->Bool):Void {
+		ensureLoaded();
+		writeValues(output, 0, include);
+	}
+
+	function writeValues(output:QueryStoreWriter, since:Int, include:Null<Int->Bool>):Void {
 		var identity = keyIdentity, write = writeValue;
 		if (identity == null || write == null)
 			return;
-		var keys = since == 0 ? [for (key in 0...values.length) if (values[key] != null) key] : [
-			for (key in 0...writtenAt.length) if (writtenAt[key] > since) key
-		];
+		var keys = since == 0
+			? [for (key in 0...values.length) if (values[key] != null && (include == null || include(key))) key] : [
+				for (key in 0...writtenAt.length) if (writtenAt[key] > since) key
+			];
 		output.count(keys.length);
 		for (key in keys) {
 			identity.write(key, output);

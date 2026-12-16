@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.query.QueryDatabase;
+import compiler.query.QueryDatabase.QuerySnapshotSection;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -149,6 +150,10 @@ class ModulePrints {
 class ModulePrintTables {
 	final kind:WrittenQueryKind<ModulePrints>;
 
+	/** External declarations observed when a unit was captured. Only canonicalization may compare
+	 * against these prints. They do not establish module membership or ownership. */
+	final validation:WrittenQueryKind<ModulePrints>;
+
 	/**
 	 * By module, the revision of the build it left the program at while the session keeps it (`park`), with its prints: a written
 	 * kind beside them, in the same transactions and stores.
@@ -170,9 +175,12 @@ class ModulePrintTables {
 	public function new(database:QueryDatabase) {
 		this.database = database;
 		var moduleIds = this.moduleIds, moduleNames = this.moduleNames;
-		kind = new WrittenQueryKind<ModulePrints>("prints").persistAs(database,
-			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
-			ModulePrints.write, (input, load) -> ModulePrints.read(input, load));
+		function table(name:String):WrittenQueryKind<ModulePrints>
+			return new WrittenQueryKind<ModulePrints>(name).persistAs(database,
+				QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
+				ModulePrints.write, (input, load) -> ModulePrints.read(input, load));
+		kind = table("prints");
+		validation = table("validation-prints");
 		parked = new WrittenQueryKind<Int>("parked-prints").persistAs(database,
 			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
 			(revision, output) -> output.int(revision), (input, _) -> input.int());
@@ -181,10 +189,19 @@ class ModulePrintTables {
 	public function register():Void {
 		database.register(kind);
 		database.register(parked);
+		database.register(validation);
 	}
 
-	public function snapshotSection():compiler.query.QueryDatabase.QuerySnapshotSection
-		return {kind: kind};
+	/** Both sections project the live table. Never propagate an unverified hint into a new unit. */
+	public function snapshotModules(@:escaping include:String->Bool):QuerySnapshotSection
+		return {kind: kind, write: output -> kind.writeSnapshot(output, id -> include(moduleNames[id]))};
+
+	public function snapshotValidation(@:escaping include:String->Bool):QuerySnapshotSection
+		return {kind: validation, write: output -> kind.writeSnapshot(output, id -> !include(moduleNames[id]))};
+
+	/** Compare eager source against its previous declarations without treating it as restored. */
+	public function validationOf(module:String):Null<ModulePrints>
+		return validation.value(idOf(module));
 
 	static function internModule(moduleIds:Map<String, Int>, moduleNames:Array<String>, name:String):Int {
 		var known = moduleIds.get(name);
@@ -209,6 +226,8 @@ class ModulePrintTables {
 	 */
 	public function set(module:String, prints:ModulePrints):Void {
 		var id = idOf(module), before = kind.value(id);
+		if (validation.value(id) != null)
+			validation.write(id, null);
 		if (before == null || !before.same(prints))
 			kind.write(id, prints);
 		apply(id, kind.value(id) ?? prints);
@@ -218,6 +237,7 @@ class ModulePrintTables {
 	public function remove(module:String):Void {
 		var id = idOf(module);
 		kind.write(id, null);
+		validation.write(id, null);
 		parked.write(id, null);
 		apply(id, ModulePrints.EMPTY);
 	}
@@ -261,6 +281,7 @@ class ModulePrintTables {
 	/** Drops every module's prints, for a compile that keeps no session. */
 	public function clear():Void {
 		kind.clear();
+		validation.clear();
 		parked.clear();
 		applied = [];
 	}
