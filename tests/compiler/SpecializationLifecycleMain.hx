@@ -63,11 +63,19 @@ class SpecializationLifecycleMain {
 
 	static var failures:Array<String> = [];
 
+	final inlining:Bool;
+
+	function new(inlining:Bool)
+		this.inlining = inlining;
+
 	static function main():Void {
-		for (live in [false, true])
-			editSequence(live);
-		restartSequence();
-		initializerRequests();
+		for (inlining in [false, true]) {
+			var suite = new SpecializationLifecycleMain(inlining);
+			for (live in [false, true])
+				suite.editSequence(live);
+			suite.restartSequence();
+			suite.initializerRequests();
+		}
 		if (failures.length > 0) {
 			for (failure in failures)
 				Sys.println("FAIL: " + failure);
@@ -77,7 +85,7 @@ class SpecializationLifecycleMain {
 	}
 
 	/** An existing initializer gains a request without gaining a function or a new fact id. */
-	static function initializerRequests():Void {
+	function initializerRequests():Void {
 		var holder = "class Holder { public final value:Int = 0; public function new() {} }";
 		var files = [
 			"Lib.hx" => LIB,
@@ -110,7 +118,7 @@ class SpecializationLifecycleMain {
 	 * One warm session through the lifecycle. `files` accumulates the sources, so each step's fresh build compiles exactly
 	 * what the warm one sees.
 	 */
-	static function editSequence(live:Bool):Void {
+	function editSequence(live:Bool):Void {
 		var mode = live ? "live" : "plain";
 		var files = baseFiles();
 		var warm = newCompiler(files, live, true);
@@ -164,7 +172,7 @@ class SpecializationLifecycleMain {
 	}
 
 	/** Restart from a store, then remove the first caller, then the last root, then restore; each build agrees with fresh. */
-	static function restartSequence():Void {
+	function restartSequence():Void {
 		var files = baseFiles();
 		var first = newCompiler(files, false, false);
 		step(first, files, false, "restart: before save", 124, [PICK, NESTED, DEPTH], [], 2);
@@ -208,23 +216,26 @@ class SpecializationLifecycleMain {
 	 * Builds `warm` and a fresh compiler of `files`, and checks the result, which specializations exist, that `pick` has
 	 * `pickKeys` keys, and that the warm build matches the fresh one.
 	 */
-	static function step(warm:Compiler, files:Map<String, String>, live:Bool, label:String, exit:Int,
+	function step(warm:Compiler, files:Map<String, String>, live:Bool, label:String, exit:Int,
 			present:Array<String>,
 			absent:Array<String>, pickKeys:Int):Void {
+		label = (inlining ? "inline " : "no-inline ") + label;
 		try {
 			var built = warm.compile("Main");
 			var names = functionNames(built);
 			var result = GeneratedProgramRunner.exitCode(built);
 			if (result != exit)
 				failures.push('$label: warm build returned $result, expected $exit');
-			for (prefix in present)
-				if (count(names, prefix) == 0)
-					failures.push('$label: no $prefix specialization');
+			// A fully inlined specialization can disappear from final IR. Check demand with inlining disabled.
+			if (!inlining)
+				for (prefix in present)
+					if (count(names, prefix) == 0)
+						failures.push('$label: no $prefix specialization');
 			if (!live)
 				for (prefix in absent)
 					if (count(names, prefix) > 0)
 						failures.push('$label: ${matching(names, prefix)} kept though no root reaches it');
-			if (!live && count(names, PICK) != pickKeys)
+			if (!live && !inlining && count(names, PICK) != pickKeys)
 				failures.push('$label: ${count(names, PICK)} pick specializations, expected $pickKeys: ${matching(names, PICK)}');
 			var fresh = newCompiler(files, live, false).compile("Main");
 			var expected = functionNames(fresh);
@@ -247,11 +258,10 @@ class SpecializationLifecycleMain {
 		}
 	}
 
-	static function newCompiler(files:Map<String, String>, live:Bool, check:Bool):Compiler {
+	function newCompiler(files:Map<String, String>, live:Bool, check:Bool):Compiler {
 		var result = new Compiler("stdlib");
 		result.livePatching = live;
-		if (check)
-			result.options = new CompileOptions({checkReuse: true});
+		result.options = new CompileOptions({checkReuse: check, inlining: inlining});
 		for (path => source in files)
 			result.update(path, source);
 		return result;
@@ -267,11 +277,10 @@ class SpecializationLifecycleMain {
 		return target.state.queries.save(IDENTITY, true).bytes();
 	}
 
-	static function loaded(segments:Array<haxe.io.Bytes>, files:Map<String, String>, check = false):Null<Compiler> {
+	function loaded(segments:Array<haxe.io.Bytes>, files:Map<String, String>, check = false):Null<Compiler> {
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
 		result.livePatching = false;
-		if (check)
-			result.options = new CompileOptions({checkReuse: true});
+		result.options = new CompileOptions({checkReuse: check, inlining: inlining});
 		if (!result.storeLoaded) {
 			failures.push("restart: the store does not load");
 			return null;
