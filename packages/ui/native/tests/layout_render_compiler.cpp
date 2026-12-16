@@ -4,7 +4,7 @@
 #include "render/render_plan_executor.h"
 #include "render/sealed_render_plan.h"
 #include "render/render_plan_bytes.h"
-#include "render/ui_renderer.h"
+#include "render/canvas_renderer.h"
 
 #include <algorithm>
 #include <array>
@@ -17,7 +17,7 @@
 #include <unordered_set>
 #include <vector>
 
-using namespace nkui;
+using namespace nkcanvas;
 
 namespace {
 

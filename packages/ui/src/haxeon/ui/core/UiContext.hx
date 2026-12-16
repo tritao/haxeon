@@ -9,6 +9,7 @@ import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
+import haxeon.ui.LayoutSession.RenderPlanReuse;
 import haxeon.ui.Canvas;
 import haxeon.ui.Renderer;
 import haxeon.ui.FrameInfo;
@@ -46,6 +47,10 @@ class UiContext implements Disposable {
 	/** Whether the tree laid out last differs from the one NativeKit has: passes lay out in Haxe, and a frame publishes once. */
 	var unpublished:Bool = false;
 	final comparisonFrame:TreeDiffFrame;
+
+	/** The layout session's cumulative render-plan compile and reuse counts. */
+	internal function planReuse():RenderPlanReuse
+		return session.planReuse();
 
 	/** The state widgets keep between builds (`BuildContext.state`), by widget and scope. */
 	public final stateStore:StateStore;

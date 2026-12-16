@@ -1,18 +1,30 @@
 #ifndef NATIVEKIT_UI_LAYOUT_H
 #define NATIVEKIT_UI_LAYOUT_H
 
-#include "nativekit_ui.h"
+#include "nativekit_canvas.h"
 
 #include <stdint.h>
 
 /*
  * This is the NativeKit/Haxe frontend bridge. It is deliberately separate
- * from nativekit_ui.h: this batched, versioned bridge carries render/layout
+ * from nativekit_canvas.h: this batched, versioned bridge carries render/layout
  * data only. Haxe owns widgets, identity, input, accessibility, and state.
  */
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+#if defined(_WIN32)
+#if defined(NK_STATIC)
+#define NKUI_API
+#elif defined(NKUI_BUILDING_LIBRARY)
+#define NKUI_API __declspec(dllexport)
+#else
+#define NKUI_API __declspec(dllimport)
+#endif
+#else
+#define NKUI_API __attribute__((visibility("default")))
 #endif
 
 #if defined(__clang__)
@@ -121,14 +133,14 @@ typedef struct nkui_layout_scene_node {
     float baseline;
     float scroll_x;
     float scroll_y;
-    nkui_color background;
+    nkcanvas_color background;
     float radius_top_left;
     float radius_top_right;
     float radius_bottom_left;
     float radius_bottom_right;
-    nkui_color border_color;
+    nkcanvas_color border_color;
     float border_width;
-    nkui_color shadow_color;
+    nkcanvas_color shadow_color;
     float shadow_offset_x;
     float shadow_offset_y;
     float shadow_blur_sigma;
@@ -136,13 +148,13 @@ typedef struct nkui_layout_scene_node {
     /** Its UTF-8 text: `text_length` bytes at `text_offset` in the store's text region. */
     uint32_t text_offset;
     uint32_t text_length;
-    nkui_color text_color;
-    /** An nkui_font_family. */
+    nkcanvas_color text_color;
+    /** An nkcanvas_font_family. */
     uint32_t font_family;
     float font_size;
     float letter_spacing;
     float line_height;
-    /** An nkui_text_wrap, nkui_text_alignment and nkui_text_direction. */
+    /** An nkcanvas_text_wrap, nkcanvas_text_alignment and nkcanvas_text_direction. */
     uint32_t text_wrap;
     uint32_t text_alignment;
     uint32_t text_direction;
@@ -241,34 +253,69 @@ typedef struct nkui_layout_frame_input {
     float delta_seconds;
 } nkui_layout_frame_input;
 
+/** Render-plan compilation and reuse counters for one layout session. */
+typedef struct nkui_layout_session_stats {
+    /** Set to sizeof(nkui_layout_session_stats) when returned by the API. */
+    uint32_t struct_size NK_STRUCT_SIZE;
+    /** Custom paint nodes compiled by this layout session. */
+    uint64_t custom_paint_nodes;
+    /** Display-list bytes used by custom paint nodes. */
+    uint64_t custom_paint_bytes;
+    /** Layout-session frames whose render plan was compiled. */
+    uint64_t render_plan_compiles;
+    /** Layout-session frames that submitted the previous render plan again. */
+    uint64_t render_plan_reuses;
+    /** Compiles because the session's layout changed since the previous plan. */
+    uint64_t render_plan_miss_epoch;
+    /** Compiles because the frame size, scale, target or load mode changed. */
+    uint64_t render_plan_miss_frame;
+    /** Compiles because a custom-paint display list, composite or cache policy changed. */
+    uint64_t render_plan_miss_lists;
+    /** Compiles because a text layout or render target the plan read changed. */
+    uint64_t render_plan_miss_dependencies;
+    /** Compiles because the session text engine's atlas, layout or fonts changed. */
+    uint64_t render_plan_miss_atlas;
+    /** Compiles of a first plan, or of a plan not yet confirmed by a second identical build. */
+    uint64_t render_plan_miss_unsettled;
+    /**
+     * Layout-session compiles that kept the main pass of the previous plan and changed only the items of the nodes
+     * that changed, rather than making every pass afresh.
+     */
+    uint64_t layout_passes_kept;
+} nkui_layout_session_stats;
+
 /** Creates a private layout session. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_create(nkui_layout_session *out_session NKUI_OUT);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_create(nkui_layout_session *out_session NKCANVAS_OUT);
 
 /** Destroys a layout session and releases its retained native frame state. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_destroy(nkui_layout_session session);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_destroy(nkui_layout_session session);
+
+/** Returns render-plan compilation and reuse counters for a layout session. */
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_get_stats(nkui_layout_session session,
+                                                           nkui_layout_session_stats *out_stats NKCANVAS_OUT);
 
 /** Copies the font collection configuration into the layout session. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_set_font_collection(nkui_layout_session session,
-                                                                     nkui_resource fonts);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_font_collection(nkui_layout_session session,
+                                                                     nkcanvas_resource fonts);
 
 /**
  * Measures `text` with the session's fonts: unwrapped when `width` is zero, else laid out at `width`. Laying it out at
  * the width its node is given also shapes it for that node's next submit.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_measure_text(
-    nkui_layout_session session, const char *text NKUI_NULLABLE_UTF8, float width,
-    const nkui_text_style *text_style, const nkui_paragraph_style *paragraph_style,
-    nkui_layout_text_measure *out_measure NKUI_OUT);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_measure_text(
+    nkui_layout_session session, const char *text NKCANVAS_NULLABLE_UTF8, float width,
+    const nkcanvas_text_style *text_style, const nkcanvas_paragraph_style *paragraph_style,
+    nkui_layout_text_measure *out_measure NKCANVAS_OUT);
 
 /** Clears all custom-paint display lists attached to the session. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_clear_custom_paints(nkui_layout_session session);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_clear_custom_paints(nkui_layout_session session);
 
 /** Clears the retained content display list for one custom-visual node. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_clear_custom_paint(
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_clear_custom_paint(
     nkui_layout_session session, uint32_t node_id);
 
 /** Clears the retained composite metadata display list for one custom-visual node. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_clear_custom_paint_composite(
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_clear_custom_paint_composite(
     nkui_layout_session session, uint32_t node_id);
 
 /**
@@ -278,9 +325,9 @@ NKUI_API nkui_result NK_CALL nkui_layout_session_clear_custom_paint_composite(
  * use node-local coordinates; layout applies the node's position, transform,
  * and ancestor clipping when the list is embedded.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_set_custom_paint(nkui_layout_session session,
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_custom_paint(nkui_layout_session session,
                                                                   uint32_t node_id,
-                                                                  nkui_display_list display_list);
+                                                                  nkcanvas_display_list display_list);
 
 /**
  * Associates the framework-owned composite metadata for a custom-paint node.
@@ -290,15 +337,15 @@ NKUI_API nkui_result NK_CALL nkui_layout_session_set_custom_paint(nkui_layout_se
  * pixels in node-local coordinates, so changes to opacity, effects, backdrop
  * effects, or masks do not require rebuilding the draw display list.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_set_custom_paint_composite(
-    nkui_layout_session session, uint32_t node_id, nkui_display_list display_list);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_custom_paint_composite(
+    nkui_layout_session session, uint32_t node_id, nkcanvas_display_list display_list);
 
 /** Selects whether a custom-paint plane is rendered as vector content or cached as a raster. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_set_custom_paint_cache_policy(
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_custom_paint_cache_policy(
     nkui_layout_session session, uint32_t node_id, nkui_layout_cache_policy policy);
 
 /** Selects whether a render-node subtree is rendered normally or cached as a raster. */
-NKUI_API nkui_result NK_CALL nkui_layout_session_set_cache_policy(nkui_layout_session session,
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_cache_policy(nkui_layout_session session,
                                                                   uint32_t node_id,
                                                                   nkui_layout_cache_policy policy);
 
@@ -306,7 +353,7 @@ NKUI_API nkui_result NK_CALL nkui_layout_session_set_cache_policy(nkui_layout_se
  * Makes the session's scene store hold at least `nodes` records, `words` words and `text_bytes` bytes of text, keeping
  * what it holds. It may move: every address taken from nkui_layout_session_scene before is invalid after.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes,
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes,
                                                                uint32_t words, uint32_t text_bytes);
 
 /** The size of the session's scene store in 32-bit words; zero for an invalid session. */
@@ -329,14 +376,14 @@ NKUI_API uint32_t *NK_CALL nkui_layout_session_scene(nkui_layout_session session
  * Each node transform is applied about its normalized resolved-box origin; clipped nodes must have an axis-aligned
  * cumulative transform.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_commit(nkui_layout_session session,
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_commit(nkui_layout_session session,
                                                         const nkui_layout_frame_input *frame);
 
 /**
  * Checks every retained native node and its order against the full scene in the session's store, without changing
  * the session.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_verify(nkui_layout_session session);
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_verify(nkui_layout_session session);
 
 /** Executes the submitted layout through the existing NativeKit renderer.
  *
@@ -345,17 +392,17 @@ NKUI_API nkui_result NK_CALL nkui_layout_session_verify(nkui_layout_session sess
  * When load_existing is non-zero, the layout is composited over the current
  * surface contents instead of clearing the frame first.
  */
-NKUI_API nkui_result NK_CALL nkui_layout_session_render_frame(nkui_renderer renderer,
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_render_frame(nkcanvas_renderer renderer,
                                                               nkui_layout_session session,
                                                               nk_surface surface,
-                                                              const nkui_frame_info *frame_info,
+                                                              const nkcanvas_frame_info *frame_info,
                                                               nk_bool load_existing);
 
 /** Seals the submitted layout as a step for this acquired frame on the platform executor. */
-NKUI_API nkui_result NK_CALL nkui_frame_step_layout(
-    nkui_renderer renderer, nkui_layout_session session, nk_surface_frame frame,
-    const nkui_frame_info *frame_info, nk_bool load_existing,
-    nk_surface_frame_step *out_step NKUI_OUT);
+NKUI_API nkcanvas_result NK_CALL nkui_frame_step_layout(
+    nkcanvas_renderer renderer, nkui_layout_session session, nk_surface_frame frame,
+    const nkcanvas_frame_info *frame_info, nk_bool load_existing,
+    nk_surface_frame_step *out_step NKCANVAS_OUT);
 
 #ifdef __cplusplus
 }

@@ -12,7 +12,7 @@ namespace {
 
 using fixture::Scene;
 
-void color(nkui_color &out, float red, float green, float blue, float alpha) { out = {red, green, blue, alpha}; }
+void color(nkcanvas_color &out, float red, float green, float blue, float alpha) { out = {red, green, blue, alpha}; }
 
 /* A visible box record with an identity transform, as the framework writes one. */
 nkui_layout_scene_node box(uint32_t id, int32_t parent) {
@@ -87,11 +87,11 @@ std::vector<uint32_t> changed_records(const Scene &before, const Scene &after) {
     return changed;
 }
 
-bool incremental(nkui_resource fonts) {
+bool incremental(nkcanvas_resource fonts) {
     nkui_layout_session session{}, reference{};
-    if (nkui_layout_session_create(&session) != NKUI_OK || nkui_layout_session_create(&reference) != NKUI_OK ||
-        nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK ||
-        nkui_layout_session_set_font_collection(reference, fonts) != NKUI_OK) return false;
+    if (nkui_layout_session_create(&session) != NKCANVAS_OK || nkui_layout_session_create(&reference) != NKCANVAS_OK ||
+        nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK ||
+        nkui_layout_session_set_font_collection(reference, fonts) != NKCANVAS_OK) return false;
     nkui_layout_frame_input frame{sizeof(frame), 256, 192, 0};
     auto full = transaction_with_nodes(1201);
     const auto submit = [&](nkui_layout_session target, const Scene &scene) {
@@ -99,11 +99,11 @@ bool incremental(nkui_resource fonts) {
     };
     // The session's retained records match the full scene, which a fresh session accepts.
     const auto matches = [&] {
-        return fixture::verify(session, full) == NKUI_OK && submit(reference, full) == NKUI_OK;
+        return fixture::verify(session, full) == NKCANVAS_OK && submit(reference, full) == NKCANVAS_OK;
     };
-    if (submit(session, full) != NKUI_OK || !matches()) return false;
+    if (submit(session, full) != NKCANVAS_OK || !matches()) return false;
     auto patch = patch_from(full, {});
-    if (submit(session, patch) != NKUI_OK || !matches()) return false;
+    if (submit(session, patch) != NKCANVAS_OK || !matches()) return false;
     // Paint-only, geometry, text/visual-kind and floating layer changes must all match a full submit.
     for (int action = 0; action < 4; ++action) {
         const auto before = full;
@@ -120,7 +120,7 @@ bool incremental(nkui_resource fonts) {
         }
         fixture::publish_paint(full);
         patch = patch_from(full, changed_records(before, full));
-        if (submit(session, patch) != NKUI_OK || !matches()) return false;
+        if (submit(session, patch) != NKCANVAS_OK || !matches()) return false;
     }
     // Replace an identity and reverse sibling order: the new node, the changed parent's list and the records whose paint
     // order moved are sent.
@@ -132,27 +132,27 @@ bool incremental(nkui_resource fonts) {
     std::reverse(full.nodes.begin() + 1, full.nodes.end());
     fixture::publish_paint(full);
     patch = patch_from(full, changed_records(before_reversal, full), {1001}, order);
-    if (submit(session, patch) != NKUI_OK || !matches()) return false;
+    if (submit(session, patch) != NKCANVAS_OK || !matches()) return false;
     // Failed patches leave the retained input tree intact.
     auto invalid = patch_from(full, {1, 1});
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     invalid = patch_from(full, {1}, {}, {1, 1, 1}); // changed input plus a cycle/disconnected tree
     invalid.nodes[0].width = 19;
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     invalid = patch_from(full, {1});
     invalid.nodes[0].width = -1;
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     // A child list cut short of its count, or a count of nodes and a record count beyond the store, is refused.
     invalid = patch_from(full, {}, {}, {1, 3, 2});
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     invalid = patch_from(full, {1});
     invalid.final_count = 0;
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     // A record whose text runs past the text written is refused.
     invalid = patch_from(full, {400});
     invalid.nodes[0].text_offset = static_cast<uint32_t>(invalid.text.size()) - 2;
     invalid.nodes[0].text_length = 5;
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     // This reads successfully, then the paint scene rejects a rotated clip. Roll back actual changed inputs.
     invalid = patch_from(full, {0});
     auto &rotated = invalid.nodes[0];
@@ -161,7 +161,7 @@ bool incremental(nkui_resource fonts) {
     rotated.placed.b = .6f;
     rotated.placed.c = -.6f;
     rotated.placed.d = .8f;
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    if (submit(session, invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches()) return false;
     // A patch is checked by what it lists. Each of these leaves a tree that is not one, and is refused whole.
     {
         uint32_t ids[3]{};
@@ -176,11 +176,11 @@ bool incremental(nkui_resource fonts) {
             {ids[0], 1, ids[1]},                          // moved, its old parent's list not sent
         };
         for (const auto &list : lists)
-            if (submit(session, patch_from(full, {}, {}, list)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+            if (submit(session, patch_from(full, {}, {}, list)) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches())
                 return false;
         auto twice = root_list;                           // a child placed in two lists
         twice.insert(twice.end(), {ids[0], 1, ids[1]});
-        if (submit(session, patch_from(full, {}, {}, twice)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+        if (submit(session, patch_from(full, {}, {}, twice)) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches())
             return false;
         // A new node in no list, as one leaves: the count of nodes adds up, the tree does not.
         auto fresh = full;
@@ -189,33 +189,33 @@ bool incremental(nkui_resource fonts) {
         auto without = root_list;
         without.erase(std::find(without.begin() + 2, without.end(), ids[2]));
         without[1] = 1199;
-        if (submit(session, patch_from(fresh, {1}, {ids[2]}, without)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+        if (submit(session, patch_from(fresh, {1}, {ids[2]}, without)) != NKCANVAS_ERROR_INVALID_TRANSACTION || !matches())
             return false;
     }
     {
         // On a chain 1 > 2 > 3: 2 placed below 3, its own child, and 2 removed while 3 is left in no list.
         nkui_layout_session chain{};
         auto tree = transaction();
-        if (nkui_layout_session_create(&chain) != NKUI_OK || nkui_layout_session_set_font_collection(chain, fonts) != NKUI_OK ||
-            submit(chain, tree) != NKUI_OK)
+        if (nkui_layout_session_create(&chain) != NKCANVAS_OK || nkui_layout_session_set_font_collection(chain, fonts) != NKCANVAS_OK ||
+            submit(chain, tree) != NKCANVAS_OK)
             return false;
         // The count of nodes a patch states is the one its removals leave, so only the tree's shape is wrong.
         const auto refused = [&](const std::vector<uint32_t> &removed, const std::vector<uint32_t> &children) {
             auto scene = patch_from(tree, {}, removed, children);
             scene.final_count = static_cast<uint32_t>(3 - removed.size());
-            return submit(chain, scene) == NKUI_ERROR_INVALID_TRANSACTION && fixture::verify(chain, tree) == NKUI_OK;
+            return submit(chain, scene) == NKCANVAS_ERROR_INVALID_TRANSACTION && fixture::verify(chain, tree) == NKCANVAS_OK;
         };
-        if (!refused({}, {3, 1, 2, 1, 0}) || !refused({2}, {1, 0}) || nkui_layout_session_destroy(chain) != NKUI_OK)
+        if (!refused({}, {3, 1, 2, 1, 0}) || !refused({2}, {1, 0}) || nkui_layout_session_destroy(chain) != NKCANVAS_OK)
             return false;
     }
     patch = patch_from(full, {});
-    if (submit(session, patch) != NKUI_OK || !matches()) return false;
+    if (submit(session, patch) != NKCANVAS_OK || !matches()) return false;
     auto wrong_reference = full;
     wrong_reference.nodes[1].width = 17;
-    if (fixture::verify(session, wrong_reference) != NKUI_ERROR_INVALID_TRANSACTION) return false;
+    if (fixture::verify(session, wrong_reference) != NKCANVAS_ERROR_INVALID_TRANSACTION) return false;
     // A patch is no reference.
-    if (fixture::verify(session, patch_from(full, {})) != NKUI_ERROR_INVALID_TRANSACTION) return false;
-    return nkui_layout_session_destroy(session) == NKUI_OK && nkui_layout_session_destroy(reference) == NKUI_OK;
+    if (fixture::verify(session, patch_from(full, {})) != NKCANVAS_ERROR_INVALID_TRANSACTION) return false;
+    return nkui_layout_session_destroy(session) == NKCANVAS_OK && nkui_layout_session_destroy(reference) == NKCANVAS_OK;
 }
 
 } // namespace
@@ -225,12 +225,12 @@ int main() {
     std::cerr << "NKUI_TEST_FONT_PATH is required\n";
     return 2;
 #else
-    nkui_resource fonts{};
+    nkcanvas_resource fonts{};
     nkui_layout_session session{};
-    if (nkui_font_collection_create(&fonts) != NKUI_OK ||
-        nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKUI_FONT_FAMILY_DEFAULT) != NKUI_OK ||
-        nkui_layout_session_create(&session) != NKUI_OK ||
-        nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
+    if (nkcanvas_font_collection_create(&fonts) != NKCANVAS_OK ||
+        nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKCANVAS_FONT_FAMILY_DEFAULT) != NKCANVAS_OK ||
+        nkui_layout_session_create(&session) != NKCANVAS_OK ||
+        nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK)
         return 3;
 
     if (!incremental(fonts)) { std::cerr << "incremental transaction regression\n"; return 90; }
@@ -239,13 +239,13 @@ int main() {
     nkui_layout_frame_input frame{sizeof(frame), 256.0f, 192.0f, 1.0f / 60.0f};
     const auto verify = [&](const Scene &full) { return fixture::verify(session, full); };
     const auto submit = [&](const Scene &scene) { return fixture::commit(session, scene, &frame); };
-    if (verify(bytes) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (verify(bytes) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 12;
     // A patch needs an earlier commit.
-    if (submit(patch_from(bytes, {})) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(patch_from(bytes, {})) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 11;
-    const nkui_result initial_status = submit(bytes);
-    if (initial_status != NKUI_OK) {
+    const nkcanvas_result initial_status = submit(bytes);
+    if (initial_status != NKCANVAS_OK) {
         std::cerr << "initial submit failed: " << initial_status << "\n";
         return 4;
     }
@@ -253,56 +253,56 @@ int main() {
     // Geometry must be finite, with no negative extent.
     auto invalid_geometry = transaction_with_nodes(2);
     invalid_geometry.nodes[1].width = -1.0f;
-    if (submit(invalid_geometry) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid_geometry) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 32;
     invalid_geometry.nodes[1].width = NAN;
-    if (submit(invalid_geometry) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid_geometry) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 33;
     invalid_geometry.nodes[1].width = 1.0f;
     invalid_geometry.nodes[1].scroll_y = INFINITY;
-    if (submit(invalid_geometry) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid_geometry) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 34;
 
     // Custom-paint lists are retained by their layout session, and only
     // custom-visual nodes in the latest submission may own one.
     auto custom_tree = bytes;
     custom_tree.nodes[1].visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
-    if (submit(custom_tree) != NKUI_OK)
+    if (submit(custom_tree) != NKCANVAS_OK)
         return 24;
-    nkui_display_list custom_list{};
-    if (nkui_display_list_create(&custom_list) != NKUI_OK ||
-        nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKUI_OK ||
-        nkui_layout_session_set_custom_paint_composite(session, 2, custom_list) != NKUI_OK ||
+    nkcanvas_display_list custom_list{};
+    if (nkcanvas_display_list_create(&custom_list) != NKCANVAS_OK ||
+        nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKCANVAS_OK ||
+        nkui_layout_session_set_custom_paint_composite(session, 2, custom_list) != NKCANVAS_OK ||
         nkui_layout_session_set_custom_paint(session, 3, custom_list) !=
-            NKUI_ERROR_INVALID_ARGUMENT ||
-        nkui_display_list_destroy(custom_list) != NKUI_ERROR_INVALID_ARGUMENT ||
-        nkui_layout_session_clear_custom_paint(session, 2) != NKUI_OK ||
-        nkui_display_list_destroy(custom_list) != NKUI_ERROR_INVALID_ARGUMENT ||
-        nkui_layout_session_clear_custom_paint_composite(session, 2) != NKUI_OK ||
-        nkui_display_list_destroy(custom_list) != NKUI_OK)
+            NKCANVAS_ERROR_INVALID_ARGUMENT ||
+        nkcanvas_display_list_destroy(custom_list) != NKCANVAS_ERROR_INVALID_ARGUMENT ||
+        nkui_layout_session_clear_custom_paint(session, 2) != NKCANVAS_OK ||
+        nkcanvas_display_list_destroy(custom_list) != NKCANVAS_ERROR_INVALID_ARGUMENT ||
+        nkui_layout_session_clear_custom_paint_composite(session, 2) != NKCANVAS_OK ||
+        nkcanvas_display_list_destroy(custom_list) != NKCANVAS_OK)
         return 25;
 
-    if (nkui_display_list_create(&custom_list) != NKUI_OK ||
-        nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKUI_OK ||
-        submit(bytes) != NKUI_OK ||
-        nkui_display_list_destroy(custom_list) != NKUI_OK)
+    if (nkcanvas_display_list_create(&custom_list) != NKCANVAS_OK ||
+        nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKCANVAS_OK ||
+        submit(bytes) != NKCANVAS_OK ||
+        nkcanvas_display_list_destroy(custom_list) != NKCANVAS_OK)
         return 26;
-    if (verify(bytes) != NKUI_OK)
+    if (verify(bytes) != NKCANVAS_OK)
         return 5;
 
     // The store grows with the scenes written into it, keeping what it holds, and up to its limit only.
     constexpr uint32_t large_node_count = 2000;
     const auto large = transaction_with_nodes(large_node_count);
-    if (submit(large) != NKUI_OK)
+    if (submit(large) != NKCANVAS_OK)
         return 20;
-    if (verify(large) != NKUI_OK)
+    if (verify(large) != NKCANVAS_OK)
         return 21;
     const auto words_before = nkui_layout_session_scene_words(session);
     if (nkui_layout_session_reserve_scene(session, NKUI_LAYOUT_SCENE_MAX_BYTES / sizeof(nkui_layout_scene_node), 0,
-                                          0) != NKUI_ERROR_OUT_OF_MEMORY ||
+                                          0) != NKCANVAS_ERROR_OUT_OF_MEMORY ||
         nkui_layout_session_scene_words(session) != words_before ||
-        nkui_layout_session_reserve_scene(session, large_node_count + 1, 4096, 65536) != NKUI_OK ||
-        nkui_layout_session_scene_words(session) <= words_before || nkui_layout_session_verify(session) != NKUI_OK)
+        nkui_layout_session_reserve_scene(session, large_node_count + 1, 4096, 65536) != NKCANVAS_OK ||
+        nkui_layout_session_scene_words(session) <= words_before || nkui_layout_session_verify(session) != NKCANVAS_OK)
         return 23;
     // Counts beyond what the store holds are refused, whatever the header says of its capacities.
     {
@@ -310,20 +310,20 @@ int main() {
         const uint32_t capacity = header->node_capacity;
         header->node_capacity = UINT32_MAX;
         header->node_count = capacity + 1;
-        if (nkui_layout_session_verify(session) != NKUI_ERROR_INVALID_TRANSACTION ||
-            nkui_layout_session_commit(session, &frame) != NKUI_ERROR_INVALID_TRANSACTION)
+        if (nkui_layout_session_verify(session) != NKCANVAS_ERROR_INVALID_TRANSACTION ||
+            nkui_layout_session_commit(session, &frame) != NKCANVAS_ERROR_INVALID_TRANSACTION)
             return 27;
         header->node_capacity = capacity;
         header->node_count = large_node_count;
         header->text_bytes = header->text_capacity + 1;
-        if (nkui_layout_session_verify(session) != NKUI_ERROR_INVALID_TRANSACTION)
+        if (nkui_layout_session_verify(session) != NKCANVAS_ERROR_INVALID_TRANSACTION)
             return 28;
         header->text_bytes = 0;
         header->reserved1 = 1;
-        if (nkui_layout_session_verify(session) != NKUI_ERROR_INVALID_TRANSACTION)
+        if (nkui_layout_session_verify(session) != NKCANVAS_ERROR_INVALID_TRANSACTION)
             return 29;
         header->reserved1 = 0;
-        if (nkui_layout_session_verify(session) != NKUI_OK)
+        if (nkui_layout_session_verify(session) != NKCANVAS_OK)
             return 30;
     }
 
@@ -333,23 +333,23 @@ int main() {
     fixture::place(floating_text, 20.0f, 10.0f, 54.0f, 22.0f, 54.0f, 27.0f);
     floating_text.z_index = 9;
     fixture::publish_paint(floating);
-    if (submit(floating) != NKUI_OK || verify(floating) != NKUI_OK)
+    if (submit(floating) != NKCANVAS_OK || verify(floating) != NKCANVAS_OK)
         return 18;
 
     auto overlay_transaction = floating;
     overlay_transaction.nodes[2].flags = NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_FLOATING | NKUI_LAYOUT_NODE_OVERLAY;
     fixture::publish_paint(overlay_transaction);
-    if (submit(overlay_transaction) != NKUI_OK)
+    if (submit(overlay_transaction) != NKCANVAS_OK)
         return 90;
     overlay_transaction.nodes[2].flags = NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_OVERLAY;
     fixture::publish_paint(overlay_transaction);
-    if (submit(overlay_transaction) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(overlay_transaction) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 91;
 
     auto hidden = bytes;
     hidden.nodes[1].flags = 0;
     fixture::publish_paint(hidden);
-    if (submit(hidden) != NKUI_OK || verify(hidden) != NKUI_OK)
+    if (submit(hidden) != NKCANVAS_OK || verify(hidden) != NKCANVAS_OK)
         return 14;
     // A hidden panel is published undrawn, its text with it.
     if ((hidden.nodes[1].flags | hidden.nodes[2].flags) & NKUI_LAYOUT_NODE_DRAWN)
@@ -357,20 +357,20 @@ int main() {
 
     auto invalid = bytes;
     invalid.version = NKUI_LAYOUT_SCENE_VERSION + 1;
-    if (submit(invalid) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 8;
     invalid = bytes;
     invalid.kind = 3;
-    if (submit(invalid) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 10;
     invalid = bytes;
     invalid.nodes[1].flags = NKUI_LAYOUT_NODE_VISIBLE | (1u << 8);
-    if (submit(invalid) != NKUI_ERROR_INVALID_TRANSACTION)
+    if (submit(invalid) != NKCANVAS_ERROR_INVALID_TRANSACTION)
         return 13;
-    if (nkui_layout_session_destroy(session) != NKUI_OK || verify(bytes) != NKUI_ERROR_INVALID_HANDLE ||
+    if (nkui_layout_session_destroy(session) != NKCANVAS_OK || verify(bytes) != NKCANVAS_ERROR_INVALID_HANDLE ||
         nkui_layout_session_scene(session) != nullptr || nkui_layout_session_scene_words(session) != 0 ||
-        nkui_layout_session_commit(session, &frame) != NKUI_ERROR_INVALID_HANDLE ||
-        nkui_resource_destroy(fonts) != NKUI_OK)
+        nkui_layout_session_commit(session, &frame) != NKCANVAS_ERROR_INVALID_HANDLE ||
+        nkcanvas_resource_destroy(fonts) != NKCANVAS_OK)
         return 9;
 
     std::cout << "PASS: layout scene store ABI\n";

@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace nkui {
+namespace nkcanvas {
 
 class FontCollection;
 
@@ -177,6 +177,6 @@ class PaintScene {
     std::vector<PaintEntry> merged_;
 };
 
-} // namespace nkui
+} // namespace nkcanvas
 
 #endif

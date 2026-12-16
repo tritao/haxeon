@@ -74,7 +74,7 @@ class GraphicsImageRef implements Disposable {
 	public function isDisposed():Bool
 		return disposed;
 
-	@:allow(haxeon.ui.GraphicsSurface)
+	@:allow(haxeon.canvas.GraphicsSurface, haxeon.ui.GraphicsSurface)
 	private function nativeHandle():GraphicsImage {
 		ensureLive();
 		return value;

@@ -1,7 +1,7 @@
 // nkui_layout_session_*: sessions, the scene store and its commits, retained-tree mutation, text measurement and
 // custom paints.
 
-#include "api_internal.h"
+#include "layout/api_layout_internal.h"
 
 #include "layout/layout_cost.h"
 
@@ -11,7 +11,12 @@
 #include <cstring>
 #include <limits>
 
-using namespace nkui_api;
+namespace nkcanvas_api {
+std::mutex layout_sessions_mutex;
+std::vector<LayoutSessionSlot> &layout_sessions = *new std::vector<LayoutSessionSlot>();
+} // namespace nkcanvas_api
+
+using namespace nkcanvas_api;
 
 namespace {
 
@@ -112,13 +117,13 @@ bool read_scene(const SceneStore &store, SceneView &view, bool allow_patch) {
 
 /* Reads one record into `node`, false when a value is out of range. The record is copied first, so what is checked is
    what is kept whatever writes the store meanwhile. */
-bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view, nkui::LayoutNode &node) {
+bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view, nkcanvas::LayoutNode &node) {
     const nkui_layout_scene_node record = stored;
     const bool floating = (record.flags & NKUI_LAYOUT_NODE_FLOATING) != 0;
     const bool clip_to_parent = (record.flags & NKUI_LAYOUT_NODE_CLIP_TO_PARENT) != 0;
     const bool overlay = (record.flags & NKUI_LAYOUT_NODE_OVERLAY) != 0;
     const auto all_finite = [](auto... values) { return (... && std::isfinite(values)); };
-    const auto valid_color = [](const nkui_color &color) {
+    const auto valid_color = [](const nkcanvas_color &color) {
         const auto valid = [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; };
         return valid(color.red) && valid(color.green) && valid(color.blue) && valid(color.alpha);
     };
@@ -153,19 +158,19 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
         record.radius_top_left < 0.0f || record.radius_top_right < 0.0f || record.radius_bottom_left < 0.0f ||
         record.radius_bottom_right < 0.0f)
         return false;
-    if ((record.font_family != NKUI_FONT_FAMILY_DEFAULT && record.font_family != NKUI_FONT_FAMILY_EMOJI &&
-         record.font_family != NKUI_FONT_FAMILY_MONOSPACE) ||
+    if ((record.font_family != NKCANVAS_FONT_FAMILY_DEFAULT && record.font_family != NKCANVAS_FONT_FAMILY_EMOJI &&
+         record.font_family != NKCANVAS_FONT_FAMILY_MONOSPACE) ||
         !std::isfinite(record.font_size) || record.font_size <= 0.0f || !std::isfinite(record.letter_spacing) ||
         !std::isfinite(record.line_height) || record.line_height < 0.0f ||
-        record.text_wrap > static_cast<uint32_t>(nkui::TextWrapMode::WordCharacter) ||
-        record.text_alignment > static_cast<uint32_t>(nkui::TextAlignment::End) ||
-        record.text_direction > static_cast<uint32_t>(nkui::TextDirection::Rtl))
+        record.text_wrap > static_cast<uint32_t>(nkcanvas::TextWrapMode::WordCharacter) ||
+        record.text_alignment > static_cast<uint32_t>(nkcanvas::TextAlignment::End) ||
+        record.text_direction > static_cast<uint32_t>(nkcanvas::TextDirection::Rtl))
         return false;
     if (record.text_offset > view.header.text_bytes || record.text_length > view.header.text_bytes - record.text_offset)
         return false;
     node.id = record.id;
     node.parent = record.parent;
-    node.visual_kind = static_cast<nkui::LayoutVisualKind>(record.visual_kind);
+    node.visual_kind = static_cast<nkcanvas::LayoutVisualKind>(record.visual_kind);
     auto &placement = node.placement;
     placement.bounds = {record.x, record.y, record.width, record.height};
     placement.text_x = record.text_x;
@@ -197,7 +202,7 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     style.transform = {transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty};
     style.transform_origin_x = record.transform_origin_x;
     style.transform_origin_y = record.transform_origin_y;
-    style.positioning = floating ? nkui::LayoutPositioning::Absolute : nkui::LayoutPositioning::Flow;
+    style.positioning = floating ? nkcanvas::LayoutPositioning::Absolute : nkcanvas::LayoutPositioning::Flow;
     style.z_index = record.z_index;
     style.clip_to_parent = clip_to_parent;
     style.overlay = overlay;
@@ -205,13 +210,13 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     style.clip_vertical = (record.clip_flags & NKUI_LAYOUT_CLIP_VERTICAL) != 0;
     node.text_color = {record.text_color.red, record.text_color.green, record.text_color.blue,
                        record.text_color.alpha};
-    node.text_style.family = static_cast<nkui::FontFamily>(record.font_family);
+    node.text_style.family = static_cast<nkcanvas::FontFamily>(record.font_family);
     node.text_style.font_size = record.font_size;
     node.text_style.letter_spacing = record.letter_spacing;
     node.paragraph_style.line_height = record.line_height;
-    node.paragraph_style.wrap = static_cast<nkui::TextWrapMode>(record.text_wrap);
-    node.paragraph_style.alignment = static_cast<nkui::TextAlignment>(record.text_alignment);
-    node.paragraph_style.direction = static_cast<nkui::TextDirection>(record.text_direction);
+    node.paragraph_style.wrap = static_cast<nkcanvas::TextWrapMode>(record.text_wrap);
+    node.paragraph_style.alignment = static_cast<nkcanvas::TextAlignment>(record.text_alignment);
+    node.paragraph_style.direction = static_cast<nkcanvas::TextDirection>(record.text_direction);
     node.paragraph_style.tab_width = record.tab_width;
     node.content_revision = record.content_revision;
     node.geometry_revision = record.geometry_revision;
@@ -233,7 +238,7 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
 }
 
 /* Reads every record of `view` into `nodes`. */
-bool read_scene_nodes(const SceneView &view, std::vector<nkui::LayoutNode> &nodes) {
+bool read_scene_nodes(const SceneView &view, std::vector<nkcanvas::LayoutNode> &nodes) {
     nodes.resize(view.header.node_count);
     for (uint32_t index = 0; index < view.header.node_count; ++index)
         if (!read_scene_node(view.nodes[index], view, nodes[index])) return false;
@@ -259,7 +264,7 @@ void release_custom_paints(LayoutSessionState &session) {
     session.custom_plan_cache.clear();
 }
 
-void release_custom_paint(std::unordered_map<uint32_t, nkui_display_list> &paints,
+void release_custom_paint(std::unordered_map<uint32_t, nkcanvas_display_list> &paints,
                           uint32_t node_id) {
     const auto found = paints.find(node_id);
     if (found == paints.end())
@@ -272,9 +277,9 @@ void release_custom_paint(std::unordered_map<uint32_t, nkui_display_list> &paint
 
 } // namespace
 
-extern "C" nkui_result nkui_layout_session_create(nkui_layout_session *out_session) {
+extern "C" nkcanvas_result nkui_layout_session_create(nkui_layout_session *out_session) {
     if (!out_session)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     out_session->id = 0;
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     {
@@ -283,95 +288,95 @@ extern "C" nkui_result nkui_layout_session_create(nkui_layout_session *out_sessi
             if (slot.session)
                 continue;
             slot.session = std::make_shared<LayoutSessionState>();
-            slot.session->scene = std::make_unique<nkui::PaintScene>();
+            slot.session->scene = std::make_unique<nkcanvas::PaintScene>();
             if (!slot.session->scene->valid()) {
                 slot.session.reset();
-                return NKUI_ERROR_RENDERING;
+                return NKCANVAS_ERROR_RENDERING;
             }
             if (!reserve_scene(slot.session->scene_store, 0, 0, 0)) {
                 slot.session.reset();
-                return NKUI_ERROR_OUT_OF_MEMORY;
+                return NKCANVAS_ERROR_OUT_OF_MEMORY;
             }
             out_session->id = make_handle(slot.generation, static_cast<uint16_t>(index + 1));
-            return NKUI_OK;
+            return NKCANVAS_OK;
         }
         if (layout_sessions.size() >= UINT16_MAX)
-            return NKUI_ERROR_OUT_OF_MEMORY;
+            return NKCANVAS_ERROR_OUT_OF_MEMORY;
         LayoutSessionSlot slot;
         slot.session = std::make_shared<LayoutSessionState>();
-        slot.session->scene = std::make_unique<nkui::PaintScene>();
+        slot.session->scene = std::make_unique<nkcanvas::PaintScene>();
         if (!slot.session->scene->valid())
-            return NKUI_ERROR_RENDERING;
+            return NKCANVAS_ERROR_RENDERING;
         if (!reserve_scene(slot.session->scene_store, 0, 0, 0))
-            return NKUI_ERROR_OUT_OF_MEMORY;
+            return NKCANVAS_ERROR_OUT_OF_MEMORY;
         layout_sessions.push_back(std::move(slot));
         out_session->id = make_handle(1, static_cast<uint16_t>(layout_sessions.size()));
-        return NKUI_OK;
+        return NKCANVAS_OK;
     }
 }
 
-extern "C" nkui_result nkui_layout_session_destroy(nkui_layout_session session) {
+extern "C" nkcanvas_result nkui_layout_session_destroy(nkui_layout_session session) {
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     const uint16_t slot_index = static_cast<uint16_t>(session.id);
     auto *state = resolve(session);
     if (!state || !slot_index)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     auto &slot = layout_sessions[slot_index - 1];
     release_custom_paints(*state);
     slot.session.reset();
     slot.generation = static_cast<uint16_t>(slot.generation + 1);
     if (!slot.generation)
         slot.generation = 1;
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_set_font_collection(nkui_layout_session session,
-                                                               nkui_resource fonts) {
+extern "C" nkcanvas_result nkui_layout_session_set_font_collection(nkui_layout_session session,
+                                                               nkcanvas_resource fonts) {
     std::scoped_lock lock(layout_sessions_mutex, resources_mutex);
     auto *state = resolve(session);
-    auto *font_slot = resolve(fonts, nkui::ResourceKind::FontCollection);
+    auto *font_slot = resolve(fonts, nkcanvas::ResourceKind::FontCollection);
     if (!state || !font_slot || state->fonts_configured)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     {
         if (!font_slot->font_collection || !font_slot->font_collection->valid())
-            return NKUI_ERROR_INVALID_HANDLE;
+            return NKCANVAS_ERROR_INVALID_HANDLE;
         const auto shared_fonts = font_slot->font_collection;
-        state->scene = std::make_unique<nkui::PaintScene>(shared_fonts);
+        state->scene = std::make_unique<nkcanvas::PaintScene>(shared_fonts);
         if (!state->scene->valid())
-            return NKUI_ERROR_OUT_OF_MEMORY;
+            return NKCANVAS_ERROR_OUT_OF_MEMORY;
         state->frame.clear_runs();
         ++state->render_epoch;
         state->reusable_plan = {};
         state->fonts_configured = true;
     }
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_measure_text(nkui_layout_session session, const char *text,
-                                                       float width, const nkui_text_style *text_style,
-                                                       const nkui_paragraph_style *paragraph_style,
+extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session session, const char *text,
+                                                       float width, const nkcanvas_text_style *text_style,
+                                                       const nkcanvas_paragraph_style *paragraph_style,
                                                        nkui_layout_text_measure *out_measure) {
-    nkui::TextLayoutOptions options;
+    nkcanvas::TextLayoutOptions options;
     if (!out_measure || !std::isfinite(width) || width < 0.0f ||
         !text_options_from_api(text_style, paragraph_style, options))
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     std::lock_guard<std::mutex> session_lock(state->mutex);
     auto *engine = state->scene->text_engine();
     if (!engine)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     const char *value = text ? text : "";
     nkui_layout_text_measure result{};
     result.struct_size = sizeof(result);
     const bool fixed_lines = options.line_height > 0.0f;
     if (width == 0.0f) {
-        options.wrap = nkui::TextWrapMode::None;
-        nkui::TextIntrinsicMetrics metrics;
+        options.wrap = nkcanvas::TextWrapMode::None;
+        nkcanvas::TextIntrinsicMetrics metrics;
         if (*value && !engine->measure_intrinsic_utf8(value, options, &metrics))
-            return NKUI_ERROR_INVALID_ARGUMENT;
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
         // A requirement for the box, not ink bounds: rounded outwards, so padding cannot leave the text a fraction short.
         result.width = *value ? std::ceil(metrics.bounds.width) : 0.0f;
         result.height = *value ? metrics.bounds.height : (fixed_lines ? options.line_height : 0.0f);
@@ -381,72 +386,72 @@ extern "C" nkui_result nkui_layout_session_measure_text(nkui_layout_session sess
         result.width = width;
         result.height = fixed_lines ? options.line_height : 0.0f;
         if (*value) {
-            nkui::TextLayoutResult shaped;
+            nkcanvas::TextLayoutResult shaped;
             if (!engine->layout_utf8(value, width, options, &shaped) || shaped.id == 0)
-                return NKUI_ERROR_INVALID_ARGUMENT;
+                return NKCANVAS_ERROR_INVALID_ARGUMENT;
             result.height = shaped.bounds.height;
             result.has_baseline = shaped.has_baseline && std::isfinite(shaped.baseline);
             result.baseline = result.has_baseline ? shaped.baseline : 0.0f;
         }
     }
     *out_measure = result;
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_clear_custom_paints(nkui_layout_session session) {
+extern "C" nkcanvas_result nkui_layout_session_clear_custom_paints(nkui_layout_session session) {
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     auto *state = resolve(session);
     if (!state)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     release_custom_paints(*state);
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result
+extern "C" nkcanvas_result
 nkui_layout_session_clear_custom_paint(nkui_layout_session session, uint32_t node_id) {
     if (!node_id)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     auto *state = resolve(session);
     if (!state)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     release_custom_paint(state->custom_paints, node_id);
     state->custom_plan_cache.erase(node_id);
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result
+extern "C" nkcanvas_result
 nkui_layout_session_clear_custom_paint_composite(nkui_layout_session session, uint32_t node_id) {
     if (!node_id)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     auto *state = resolve(session);
     if (!state)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     release_custom_paint(state->custom_paint_composites, node_id);
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_set_custom_paint(nkui_layout_session session,
+extern "C" nkcanvas_result nkui_layout_session_set_custom_paint(nkui_layout_session session,
                                                             uint32_t node_id,
-                                                            nkui_display_list display_list) {
+                                                            nkcanvas_display_list display_list) {
     if (!node_id || !display_list.id)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     auto *state = resolve(session);
     auto *list = resolve(display_list);
     if (!state || !list)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
-    if (!node || node->record->visual_kind != nkui::LayoutVisualKind::Custom)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+    if (!node || node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom)
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     const auto existing = state->custom_paints.find(node_id);
     if (existing != state->custom_paints.end() && existing->second.id == display_list.id)
-        return NKUI_OK;
+        return NKCANVAS_OK;
     const bool replacing = existing != state->custom_paints.end();
-    const nkui_display_list previous_handle = replacing ? existing->second : nkui_display_list{};
+    const nkcanvas_display_list previous_handle = replacing ? existing->second : nkcanvas_display_list{};
     if (list->custom_refs == std::numeric_limits<uint32_t>::max())
-        return NKUI_ERROR_OUT_OF_MEMORY;
+        return NKCANVAS_ERROR_OUT_OF_MEMORY;
     if (!replacing)
         state->custom_paints.emplace(node_id, display_list);
     else
@@ -457,29 +462,29 @@ extern "C" nkui_result nkui_layout_session_set_custom_paint(nkui_layout_session 
         if (previous && previous->custom_refs)
             --previous->custom_refs;
     }
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_set_custom_paint_composite(
-    nkui_layout_session session, uint32_t node_id, nkui_display_list display_list) {
+extern "C" nkcanvas_result nkui_layout_session_set_custom_paint_composite(
+    nkui_layout_session session, uint32_t node_id, nkcanvas_display_list display_list) {
     if (!node_id || !display_list.id)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
     auto *state = resolve(session);
     auto *list = resolve(display_list);
     if (!state || !list)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
-    if (!node || node->record->visual_kind != nkui::LayoutVisualKind::Custom)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+    if (!node || node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom)
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     const auto existing = state->custom_paint_composites.find(node_id);
     if (existing != state->custom_paint_composites.end() && existing->second.id == display_list.id)
-        return NKUI_OK;
+        return NKCANVAS_OK;
     const bool replacing = existing != state->custom_paint_composites.end();
-    const nkui_display_list previous_handle =
-        replacing ? existing->second : nkui_display_list{};
+    const nkcanvas_display_list previous_handle =
+        replacing ? existing->second : nkcanvas_display_list{};
     if (list->custom_refs == std::numeric_limits<uint32_t>::max())
-        return NKUI_ERROR_OUT_OF_MEMORY;
+        return NKCANVAS_ERROR_OUT_OF_MEMORY;
     if (!replacing)
         state->custom_paint_composites.emplace(node_id, display_list);
     else
@@ -490,37 +495,37 @@ extern "C" nkui_result nkui_layout_session_set_custom_paint_composite(
         if (previous && previous->custom_refs)
             --previous->custom_refs;
     }
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-nkui_result set_cache_policy(LayoutSessionState *state, uint32_t node_id,
+nkcanvas_result set_cache_policy(LayoutSessionState *state, uint32_t node_id,
                              nkui_layout_cache_policy policy, bool custom_only) {
     if (!state || !state->submitted)
-        return NKUI_ERROR_INVALID_HANDLE;
+        return NKCANVAS_ERROR_INVALID_HANDLE;
     const auto *node = state->scene->find(node_id);
-    if (!node || (custom_only && node->record->visual_kind != nkui::LayoutVisualKind::Custom))
-        return NKUI_ERROR_INVALID_ARGUMENT;
+    if (!node || (custom_only && node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom))
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     if (policy == NKUI_LAYOUT_CACHE_NONE)
         state->cache_policies.erase(node_id);
     else
         state->cache_policies[node_id] = policy;
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result
+extern "C" nkcanvas_result
 nkui_layout_session_set_custom_paint_cache_policy(nkui_layout_session session, uint32_t node_id,
                                                   nkui_layout_cache_policy policy) {
     if (!node_id || policy > NKUI_LAYOUT_CACHE_RASTER)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     return set_cache_policy(resolve(session), node_id, policy, true);
 }
 
-extern "C" nkui_result nkui_layout_session_set_cache_policy(nkui_layout_session session,
+extern "C" nkcanvas_result nkui_layout_session_set_cache_policy(nkui_layout_session session,
                                                             uint32_t node_id,
                                                             nkui_layout_cache_policy policy) {
     if (!node_id || policy > NKUI_LAYOUT_CACHE_RASTER)
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     return set_cache_policy(resolve(session), node_id, policy, false);
 }
@@ -538,7 +543,7 @@ struct LayoutMutation {
     std::vector<LayoutSessionState::RetainedNode *> &added_nodes;
     std::vector<LayoutSessionState::RetainedNode *> &removed;
     uint64_t epoch = 0;
-    nkui::LayoutInputChanges &changes;
+    nkcanvas::LayoutInputChanges &changes;
     /* A full submit lists no changes: it changed nothing when every record is the one in its place before. */
     bool unchanged = false;
 
@@ -742,8 +747,8 @@ struct LayoutMutation {
     }
 
     /* Every record in tree order, which only a full submit has. */
-    nkui::LayoutNodeView view() const { return nkui::LayoutNodeView(full ? state.pending_nodes : no_nodes); }
-    static inline const std::vector<const nkui::LayoutNode *> no_nodes{};
+    nkcanvas::LayoutNodeView view() const { return nkcanvas::LayoutNodeView(full ? state.pending_nodes : no_nodes); }
+    static inline const std::vector<const nkcanvas::LayoutNode *> no_nodes{};
 
     void publish() {
         if (full) {
@@ -802,12 +807,12 @@ std::shared_ptr<LayoutSessionState> pin_session(nkui_layout_session session) {
 
 } // namespace
 
-extern "C" nkui_result nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes, uint32_t words,
+extern "C" nkcanvas_result nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes, uint32_t words,
                                                          uint32_t text_bytes) {
     const auto state = pin_session(session);
-    if (!state) return NKUI_ERROR_INVALID_HANDLE;
+    if (!state) return NKCANVAS_ERROR_INVALID_HANDLE;
     std::lock_guard<std::mutex> session_lock(state->mutex);
-    return reserve_scene(state->scene_store, nodes, words, text_bytes) ? NKUI_OK : NKUI_ERROR_OUT_OF_MEMORY;
+    return reserve_scene(state->scene_store, nodes, words, text_bytes) ? NKCANVAS_OK : NKCANVAS_ERROR_OUT_OF_MEMORY;
 }
 
 extern "C" size_t nkui_layout_session_scene_words(nkui_layout_session session) {
@@ -824,23 +829,23 @@ extern "C" uint32_t *nkui_layout_session_scene(nkui_layout_session session) {
     return state->scene_store.memory.get();
 }
 
-extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, const nkui_layout_frame_input *frame) {
+extern "C" nkcanvas_result nkui_layout_session_commit(nkui_layout_session session, const nkui_layout_frame_input *frame) {
     if (!frame || frame->struct_size < sizeof(*frame))
-        return NKUI_ERROR_INVALID_ARGUMENT;
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     const auto pinned_state = pin_session(session);
-    if (!pinned_state) return NKUI_ERROR_INVALID_HANDLE;
+    if (!pinned_state) return NKCANVAS_ERROR_INVALID_HANDLE;
     auto *state = pinned_state.get();
     std::unique_lock<std::mutex> session_lock(state->mutex);
-    const double parse_started = nkui::layout_cost_time();
+    const double parse_started = nkcanvas::layout_cost_time();
     SceneView scene;
-    if (!read_scene(state->scene_store, scene, true)) return NKUI_ERROR_INVALID_TRANSACTION;
+    if (!read_scene(state->scene_store, scene, true)) return NKCANVAS_ERROR_INVALID_TRANSACTION;
     const bool patch = scene.header.kind == NKUI_LAYOUT_SCENE_PATCH;
     auto &updates = state->parsed_updates;
-    if (!read_scene_nodes(scene, updates)) return NKUI_ERROR_INVALID_TRANSACTION;
+    if (!read_scene_nodes(scene, updates)) return NKCANVAS_ERROR_INVALID_TRANSACTION;
     LayoutMutation mutation(*state, !patch);
-    if (!mutation.apply(scene)) return NKUI_ERROR_INVALID_TRANSACTION;
+    if (!mutation.apply(scene)) return NKCANVAS_ERROR_INVALID_TRANSACTION;
     const auto nodes = mutation.view();
-    const double parse_finished = nkui::layout_cost_time();
+    const double parse_finished = nkcanvas::layout_cost_time();
     // The records this submit set: every one for a full submit, a patch's by ID.
     const auto &changed = state->input_changes;
     auto &set = state->scratch_set;
@@ -853,24 +858,24 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
         for (const auto &node : nodes) set.push_back(&node);
     }
     for (const auto *node : set)
-        if (node->visual_kind == nkui::LayoutVisualKind::Text && !node->text.empty() && !state->fonts_configured)
-            return NKUI_ERROR_INVALID_ARGUMENT;
-    nkui::LayoutError error{};
+        if (node->visual_kind == nkcanvas::LayoutVisualKind::Text && !node->text.empty() && !state->fonts_configured)
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+    nkcanvas::LayoutError error{};
     // A failed update left the scene to be made again from every record, as the tree is before this patch.
     if (patch && state->scene->needs_rebuild()) {
         state->ensure_order();
-        if (!state->scene->ensure(nkui::LayoutNodeView(state->ordered_nodes), frame->width, frame->height))
-            return NKUI_ERROR_INVALID_TRANSACTION;
+        if (!state->scene->ensure(nkcanvas::LayoutNodeView(state->ordered_nodes), frame->width, frame->height))
+            return NKCANVAS_ERROR_INVALID_TRANSACTION;
     }
     if (!state->scene->update(nodes, set, changed.removed, changed.children, !patch, frame->width, frame->height,
                               &error)) {
         std::fprintf(stderr, "UIKit layout rejected node %zu: %s\n", error.node_index,
                      error.message ? error.message : "unknown layout error");
-        return NKUI_ERROR_INVALID_TRANSACTION;
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
     }
-    const double index_started = nkui::layout_cost_time();
+    const double index_started = nkcanvas::layout_cost_time();
     mutation.publish();
-    const double index_seconds = nkui::layout_cost_time() - index_started;
+    const double index_seconds = nkcanvas::layout_cost_time() - index_started;
     state->submitted = true;
     // The plan made for the last submit is reused until what it was made from changes: a patch lists every record it
     // set, added or removed, a full submit is compared with the records it replaces, and the frame is the one other
@@ -881,7 +886,7 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
         ++state->render_epoch;
     state->snapshot_width = frame->width;
     state->snapshot_height = frame->height;
-    if (nkui::layout_cost_enabled())
+    if (nkcanvas::layout_cost_enabled())
         std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f scene=%.9f\n", state->node_storage.size(),
                      parse_finished - parse_started + index_seconds, index_started - parse_finished);
     if (!state->custom_paints.empty() || !state->custom_paint_composites.empty() ||
@@ -889,7 +894,7 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
         std::lock_guard<std::mutex> lists_lock(lists_mutex);
         for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
             const auto *node = state->scene->find(it->first);
-            if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
+            if (node && node->record->visual_kind == nkcanvas::LayoutVisualKind::Custom) {
                 ++it;
                 continue;
             }
@@ -901,7 +906,7 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
         for (auto it = state->custom_paint_composites.begin();
              it != state->custom_paint_composites.end();) {
             const auto *node = state->scene->find(it->first);
-            if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
+            if (node && node->record->visual_kind == nkcanvas::LayoutVisualKind::Custom) {
                 ++it;
                 continue;
             }
@@ -917,19 +922,19 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
                 it = state->cache_policies.erase(it);
         }
     }
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
-extern "C" nkui_result nkui_layout_session_verify(nkui_layout_session session) {
+extern "C" nkcanvas_result nkui_layout_session_verify(nkui_layout_session session) {
     const auto state = pin_session(session);
-    if (!state) return NKUI_ERROR_INVALID_HANDLE;
+    if (!state) return NKCANVAS_ERROR_INVALID_HANDLE;
     std::lock_guard<std::mutex> session_lock(state->mutex);
     SceneView scene;
-    std::vector<nkui::LayoutNode> reference;
+    std::vector<nkcanvas::LayoutNode> reference;
     if (!state->submitted || !read_scene(state->scene_store, scene, false) || !read_scene_nodes(scene, reference))
-        return NKUI_ERROR_INVALID_TRANSACTION;
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
     state->ensure_order();
-    if (reference.size() != state->ordered_nodes.size()) return NKUI_ERROR_INVALID_TRANSACTION;
+    if (reference.size() != state->ordered_nodes.size()) return NKCANVAS_ERROR_INVALID_TRANSACTION;
     for (std::size_t index = 0; index < reference.size(); ++index) {
         const auto parent = reference[index].parent;
         const auto &retained = *state->ordered_nodes[index];
@@ -947,19 +952,32 @@ extern "C" nkui_result nkui_layout_session_verify(nkui_layout_session session) {
                 a.placed.d, a.placed.tx, a.placed.ty, b.placed.a, b.placed.b, b.placed.c, b.placed.d, b.placed.tx,
                 b.placed.ty, a.clip_source, a.clipped_to_source ? " (bounds)" : "", b.clip_source,
                 b.clipped_to_source ? " (bounds)" : "");
-        return NKUI_ERROR_INVALID_TRANSACTION;
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
     }
     // What native keeps for painting (ADR 0010, section 7) against the records it was made from; a scene a refused
     // submit left to be rebuilt is rebuilt first, as the next submit or frame would.
     if (state->scene->needs_rebuild() &&
-        !state->scene->ensure(nkui::LayoutNodeView(state->ordered_nodes), state->snapshot_width,
+        !state->scene->ensure(nkcanvas::LayoutNodeView(state->ordered_nodes), state->snapshot_width,
                               state->snapshot_height)) {
         std::fprintf(stderr, "UIKit paint scene could not be rebuilt from the records\n");
-        return NKUI_ERROR_INVALID_TRANSACTION;
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
     }
-    if (const char *difference = state->scene->difference(nkui::LayoutNodeView(state->ordered_nodes))) {
+    if (const char *difference = state->scene->difference(nkcanvas::LayoutNodeView(state->ordered_nodes))) {
         std::fprintf(stderr, "UIKit paint scene differs from the records: %s\n", difference);
-        return NKUI_ERROR_INVALID_TRANSACTION;
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
     }
-    return NKUI_OK;
+    return NKCANVAS_OK;
+}
+
+extern "C" nkcanvas_result NK_CALL nkui_layout_session_get_stats(nkui_layout_session session,
+                                                                 nkui_layout_session_stats *out_stats) {
+    if (!out_stats)
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(layout_sessions_mutex);
+    auto *session_state = resolve(session);
+    if (!session_state)
+        return NKCANVAS_ERROR_INVALID_HANDLE;
+    *out_stats = session_state->stats;
+    out_stats->struct_size = sizeof(*out_stats);
+    return NKCANVAS_OK;
 }

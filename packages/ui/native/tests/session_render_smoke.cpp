@@ -1,7 +1,7 @@
 #include "nativekit.h"
 #include "nativekit_graphics.h"
 #include "nativekit_gpu.h"
-#include "nativekit_ui.h"
+#include "nativekit_canvas.h"
 #include "nativekit_ui_layout.h"
 #include "scene_record.h"
 #include "nativekit_window.h"
@@ -43,7 +43,7 @@ namespace {
 
 using fixture::Scene;
 
-void color(nkui_color &out, float red, float green, float blue, float alpha) { out = {red, green, blue, alpha}; }
+void color(nkcanvas_color &out, float red, float green, float blue, float alpha) { out = {red, green, blue, alpha}; }
 
 template <class T> void append_bytes(std::vector<uint8_t> &bytes, const T &value) {
     const std::size_t offset = bytes.size();
@@ -95,6 +95,7 @@ struct TestNode {
     std::string text;
     bool background = false;
     bool floating = false;
+    uint32_t clip_flags = 0;
 };
 
 /* `node`'s record, its text at `text_offset`. */
@@ -103,6 +104,7 @@ nkui_layout_scene_node node_record(const TestNode &node, uint32_t text_offset) {
                                                                           : NKUI_LAYOUT_VISUAL_TEXT);
     record.transform.tx = node.tx;
     record.transform.ty = node.ty;
+    record.clip_flags = node.clip_flags;
     record.flags = NKUI_LAYOUT_NODE_VISIBLE | (node.floating ? NKUI_LAYOUT_NODE_FLOATING : 0u);
     record.z_index = node.z_index;
     record.font_size = 18.0f;
@@ -164,33 +166,33 @@ Scene patch(const std::vector<TestNode> &nodes, const std::vector<std::size_t> &
  */
 int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
     const auto width = static_cast<float>(framebuffer_width), height = static_cast<float>(framebuffer_height);
-    const nkui_frame_info frame_info{sizeof(frame_info), width, height, framebuffer_width, framebuffer_height, 1.0f};
+    const nkcanvas_frame_info frame_info{sizeof(frame_info), width, height, framebuffer_width, framebuffer_height, 1.0f};
     nkui_layout_frame_input frame{sizeof(frame), width, height, 1.0f / 60.0f};
     const nkui_layout_frame_input &frame_input = frame;
-    nkui_resource fonts{};
-    if (nkui_font_collection_create(&fonts) != NKUI_OK ||
-        nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKUI_FONT_FAMILY_DEFAULT) != NKUI_OK)
+    nkcanvas_resource fonts{};
+    if (nkcanvas_font_collection_create(&fonts) != NKCANVAS_OK ||
+        nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKCANVAS_FONT_FAMILY_DEFAULT) != NKCANVAS_OK)
         return 80;
     const auto run = [&](const auto &steps) {
-        nkui_renderer renderer{};
+        nkcanvas_renderer renderer{};
         nkui_layout_session session{};
-        if (nkui_renderer_create(&renderer) != NKUI_OK || nkui_layout_session_create(&session) != NKUI_OK ||
-            nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
+        if (nkcanvas_renderer_create(&renderer) != NKCANVAS_OK || nkui_layout_session_create(&session) != NKCANVAS_OK ||
+            nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK)
             return 81;
         int result = 0;
         for (const auto &scene : steps) {
-            if (fixture::commit(session, scene, &frame) != NKUI_OK) {
+            if (fixture::commit(session, scene, &frame) != NKCANVAS_OK) {
                 result = 82;
                 break;
             }
-            if (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK) {
+            if (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK) {
                 std::fprintf(stderr, "kept draw frame failed: %s\n", nk_last_error());
                 result = 83;
                 break;
             }
         }
         nkui_layout_session_destroy(session);
-        nkui_renderer_destroy(renderer);
+        nkcanvas_renderer_destroy(renderer);
         return result;
     };
 
@@ -208,6 +210,24 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
     for (const float ty : {20.25f, 21.25f, 21.25f}) {
         anchors[1].ty = ty;
         steps.push_back(patch(anchors, {1}));
+    }
+    if (const int result = run(steps)) return result;
+
+    // Scroll through both edges of a shared vertical clip. The middle label also
+    // needs a narrower horizontal clip, including when it crosses a vertical edge.
+    std::vector<TestNode> rows{
+        {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
+        {2, 0, 10, 12, 120, 45, 0, 0, 0, "", false, false, NKUI_LAYOUT_CLIP_VERTICAL},
+        {3, 1, 0, 0, 120, 90, 0, -1},
+        {4, 2, 0, 0, 100, 23, 0, 0, 0, "Top"},
+        {5, 2, 0, 24, 20, 23, 0, 0, 0, "", false, false, NKUI_LAYOUT_CLIP_HORIZONTAL},
+        {6, 4, 0, 0, 100, 23, 0, 0, 0, "Middle"},
+        {7, 2, 0, 48, 100, 23, 0, 0, 0, "Bottom"},
+    };
+    steps = {full_transaction(rows), patch(rows, {})};
+    for (const float ty : {-9.0f, -23.0f, -36.0f, -22.0f, -1.0f, 0.0f}) {
+        rows[2].ty = ty;
+        steps.push_back(patch(rows, {2}));
     }
     if (const int result = run(steps)) return result;
 
@@ -230,10 +250,10 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
     // Frames sealed as steps, as a host with a render thread draws them: the plan is sealed as a copy, so a patch
     // keeps the main pass as an inline frame does.
     {
-        nkui_renderer renderer{};
+        nkcanvas_renderer renderer{};
         nkui_layout_session session{};
-        if (nkui_renderer_create(&renderer) != NKUI_OK || nkui_layout_session_create(&session) != NKUI_OK ||
-            nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
+        if (nkcanvas_renderer_create(&renderer) != NKCANVAS_OK || nkui_layout_session_create(&session) != NKCANVAS_OK ||
+            nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK)
             return 90;
         std::vector<TestNode> stepped{
             {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
@@ -251,27 +271,27 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
             nk_surface_frame_target target{};
             target.struct_size = sizeof(target);
             nk_surface_frame_step step{};
-            if (fixture::commit(session, scene, &frame_input) != NKUI_OK ||
+            if (fixture::commit(session, scene, &frame_input) != NKCANVAS_OK ||
                 nk_surface_acquire_frame(surface, &frame, &target) != NK_OK ||
-                nkui_frame_step_layout(renderer, session, frame, &frame_info, 0, &step) != NKUI_OK ||
+                nkui_frame_step_layout(renderer, session, frame, &frame_info, 0, &step) != NKCANVAS_OK ||
                 nk_surface_frame_submit(frame, &step, 1) != NK_OK) {
                 std::fprintf(stderr, "stepped kept frame failed: %s\n", nk_last_error());
                 result = 91;
                 break;
             }
         }
-        nkui_renderer_stats stats{};
+        nkui_layout_session_stats stats{};
         stats.struct_size = sizeof(stats);
-        if (!result && (nkui_renderer_get_stats(renderer, &stats) != NKUI_OK || stats.layout_passes_kept < 2)) {
+        if (!result && (nkui_layout_session_get_stats(session, &stats) != NKCANVAS_OK || stats.layout_passes_kept < 2)) {
             std::fprintf(stderr, "stepped frames kept %llu passes\n",
                          static_cast<unsigned long long>(stats.layout_passes_kept));
             result = 92;
         }
         nkui_layout_session_destroy(session);
-        nkui_renderer_destroy(renderer);
+        nkcanvas_renderer_destroy(renderer);
         if (result) return result;
     }
-    nkui_resource_destroy(fonts);
+    nkcanvas_resource_destroy(fonts);
     std::printf("PASS: kept runs and batches match those made afresh\n");
     return 0;
 }
@@ -279,21 +299,21 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
 
 static int run_session_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
     constexpr int width = 256, height = 192;
-    nkui_resource fonts{};
-    nkui_renderer renderer{};
-    nkui_display_list list{};
+    nkcanvas_resource fonts{};
+    nkcanvas_renderer renderer{};
+    nkcanvas_display_list list{};
     nkui_layout_session session{};
-    if (nkui_font_collection_create(&fonts) != NKUI_OK ||
-        nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKUI_FONT_FAMILY_DEFAULT) != NKUI_OK ||
-        nkui_renderer_create(&renderer) != NKUI_OK || nkui_display_list_create(&list) != NKUI_OK ||
-        nkui_layout_session_create(&session) != NKUI_OK ||
-        nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK) {
+    if (nkcanvas_font_collection_create(&fonts) != NKCANVAS_OK ||
+        nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKCANVAS_FONT_FAMILY_DEFAULT) != NKCANVAS_OK ||
+        nkcanvas_renderer_create(&renderer) != NKCANVAS_OK || nkcanvas_display_list_create(&list) != NKCANVAS_OK ||
+        nkui_layout_session_create(&session) != NKCANVAS_OK ||
+        nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK) {
         std::fprintf(stderr, "resource setup failed\n");
         return 4;
     }
 
     const float pixel_scale = 1.0f;
-    const nkui_frame_info frame_info{sizeof(frame_info),
+    const nkcanvas_frame_info frame_info{sizeof(frame_info),
                                      framebuffer_width / pixel_scale,
                                      framebuffer_height / pixel_scale,
                                      framebuffer_width,
@@ -307,49 +327,49 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
      * render; the render entry point must reject it as an invalid handle
      * rather than rendering an empty frame. This is the failure mode that a
      * malformed transaction produces: submit fails, the session stays
-     * unsubmitted, and the render call then reports NKUI_ERROR_INVALID_HANDLE.
+     * unsubmitted, and the render call then reports NKCANVAS_ERROR_INVALID_HANDLE.
      */
-    const nkui_result unsubmitted_render =
+    const nkcanvas_result unsubmitted_render =
         nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0);
-    if (unsubmitted_render != NKUI_ERROR_INVALID_HANDLE) {
+    if (unsubmitted_render != NKCANVAS_ERROR_INVALID_HANDLE) {
         std::fprintf(stderr, "unsubmitted session render returned %d, expected %d\n",
                      static_cast<int>(unsubmitted_render),
-                     static_cast<int>(NKUI_ERROR_INVALID_HANDLE));
+                     static_cast<int>(NKCANVAS_ERROR_INVALID_HANDLE));
         result = 13;
     }
 
-    const nkui_result display_list_result =
-        nkui_renderer_render_frame(renderer, list, surface, &frame_info);
-    if (display_list_result != NKUI_OK)
+    const nkcanvas_result display_list_result =
+        nkcanvas_renderer_render_frame(renderer, list, surface, &frame_info);
+    if (display_list_result != NKCANVAS_OK)
         result = 10;
 
     const auto bytes =
         transaction(framebuffer_width / pixel_scale, framebuffer_height / pixel_scale);
     nkui_layout_frame_input frame{sizeof(frame), framebuffer_width / pixel_scale,
                                   framebuffer_height / pixel_scale, 1.0f / 60.0f};
-    const nkui_result submit_result = fixture::submit_published(session, bytes, &frame);
-    if (submit_result != NKUI_OK) {
+    const nkcanvas_result submit_result = fixture::submit_published(session, bytes, &frame);
+    if (submit_result != NKCANVAS_OK) {
         std::fprintf(stderr, "session submit returned %d\n", static_cast<int>(submit_result));
         result = 11;
     }
 
     if (!result &&
-        nkui_layout_session_set_cache_policy(session, 1, NKUI_LAYOUT_CACHE_RASTER) != NKUI_OK)
+        nkui_layout_session_set_cache_policy(session, 1, NKUI_LAYOUT_CACHE_RASTER) != NKCANVAS_OK)
         result = 12;
 
-    nkui_renderer_stats root_cache_first{};
-    nkui_renderer_stats root_cache_repeated{};
-    nkui_renderer_stats root_cache_moved{};
+    nkcanvas_renderer_stats root_cache_first{};
+    nkcanvas_renderer_stats root_cache_repeated{};
+    nkcanvas_renderer_stats root_cache_moved{};
     if (!result) {
-        const nkui_result session_result =
+        const nkcanvas_result session_result =
             nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0);
-        if (session_result != NKUI_OK) {
+        if (session_result != NKCANVAS_OK) {
             std::fprintf(stderr, "session render returned %d\n", static_cast<int>(session_result));
             result = 13;
-        } else if (nkui_renderer_get_stats(renderer, &root_cache_first) != NKUI_OK ||
-                   root_cache_first.raster_cache_misses == 0 ||
-                   root_cache_first.raster_cache_entries == 0 ||
-                   root_cache_first.raster_cache_bytes == 0) {
+        } else if (nkcanvas_renderer_get_stats(renderer, &root_cache_first) != NKCANVAS_OK ||
+                   root_cache_first.compositor.raster_cache.misses == 0 ||
+                   root_cache_first.compositor.raster_cache.entries == 0 ||
+                   root_cache_first.compositor.raster_cache.bytes == 0) {
             std::fprintf(stderr, "initial raster cache render did not populate a cache entry\n");
             result = 14;
         }
@@ -360,17 +380,17 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         constexpr int repeated_frames = 32;
         for (int repeat = 0; repeat < repeated_frames && !result; ++repeat) {
             if (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
-                NKUI_OK)
+                NKCANVAS_OK)
                 result = 15;
         }
         const auto elapsed = std::chrono::steady_clock::now() - started;
-        if (!result && nkui_renderer_get_stats(renderer, &root_cache_repeated) != NKUI_OK)
+        if (!result && nkcanvas_renderer_get_stats(renderer, &root_cache_repeated) != NKCANVAS_OK)
             result = 16;
-        if (!result && root_cache_repeated.raster_cache_hits <
-                           root_cache_first.raster_cache_hits + repeated_frames) {
+        if (!result && root_cache_repeated.compositor.raster_cache.hits <
+                           root_cache_first.compositor.raster_cache.hits + repeated_frames) {
             std::fprintf(stderr, "repeated raster frames did not hit the cache: %llu -> %llu\n",
-                         static_cast<unsigned long long>(root_cache_first.raster_cache_hits),
-                         static_cast<unsigned long long>(root_cache_repeated.raster_cache_hits));
+                         static_cast<unsigned long long>(root_cache_first.compositor.raster_cache.hits),
+                         static_cast<unsigned long long>(root_cache_repeated.compositor.raster_cache.hits));
             result = 17;
         }
         if (!result) {
@@ -378,8 +398,8 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                 std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
             std::printf("raster cache repeat: %d frames, %llu hits, %lld ns/frame\n",
                          repeated_frames,
-                         static_cast<unsigned long long>(root_cache_repeated.raster_cache_hits -
-                                                         root_cache_first.raster_cache_hits),
+                         static_cast<unsigned long long>(root_cache_repeated.compositor.raster_cache.hits -
+                                                         root_cache_first.compositor.raster_cache.hits),
                          static_cast<long long>(elapsed_ns / repeated_frames));
         }
     }
@@ -390,23 +410,23 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         auto moved = bytes;
         moved.nodes[0].transform.tx = 32.0f;
         moved.nodes[0].transform.ty = 16.0f;
-        if (fixture::submit_published(session, moved, &frame) != NKUI_OK ||
+        if (fixture::submit_published(session, moved, &frame) != NKCANVAS_OK ||
             nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
-                NKUI_OK ||
-            nkui_renderer_get_stats(renderer, &root_cache_moved) != NKUI_OK ||
-            root_cache_moved.raster_cache_misses != root_cache_repeated.raster_cache_misses ||
-            root_cache_moved.raster_cache_hits <= root_cache_repeated.raster_cache_hits) {
+                NKCANVAS_OK ||
+            nkcanvas_renderer_get_stats(renderer, &root_cache_moved) != NKCANVAS_OK ||
+            root_cache_moved.compositor.raster_cache.misses != root_cache_repeated.compositor.raster_cache.misses ||
+            root_cache_moved.compositor.raster_cache.hits <= root_cache_repeated.compositor.raster_cache.hits) {
             std::fprintf(stderr, "translated raster subtree missed its retained cache\n");
             result = 18;
         }
     }
 
     if (!result &&
-        fixture::submit_published(session, bytes, &frame) != NKUI_OK)
+        fixture::submit_published(session, bytes, &frame) != NKCANVAS_OK)
         result = 19;
 
     if (!result &&
-        nkui_layout_session_set_cache_policy(session, 1, NKUI_LAYOUT_CACHE_NONE) != NKUI_OK)
+        nkui_layout_session_set_cache_policy(session, 1, NKUI_LAYOUT_CACHE_NONE) != NKCANVAS_OK)
         result = 20;
 
     /*
@@ -417,12 +437,12 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
     if (!result) {
         constexpr float scales[] = {1.0f, 1.25f, 2.0f};
         for (float scale : scales) {
-            const nkui_frame_info scaled_info{sizeof(scaled_info),        framebuffer_width / scale,
+            const nkcanvas_frame_info scaled_info{sizeof(scaled_info),        framebuffer_width / scale,
                                               framebuffer_height / scale, framebuffer_width,
                                               framebuffer_height,         scale};
-            const nkui_result scaled_result =
+            const nkcanvas_result scaled_result =
                 nkui_layout_session_render_frame(renderer, session, surface, &scaled_info, 0);
-            if (scaled_result != NKUI_OK) {
+            if (scaled_result != NKCANVAS_OK) {
                 std::fprintf(stderr, "session render at scale %g returned %d\n",
                              static_cast<double>(scale), static_cast<int>(scaled_result));
                 result = 14;
@@ -446,7 +466,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
     /* Compositing over the existing frame keeps the path out of the clear-first
      * branch and must still succeed. */
     if (!result &&
-        nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 1) != NKUI_OK)
+        nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 1) != NKCANVAS_OK)
         result = 22;
 
     /*
@@ -459,63 +479,68 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             transaction(framebuffer_width / pixel_scale, framebuffer_height / pixel_scale);
         custom_tree.nodes[1].visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
 
-        const nkui_path_element rectangle[] = {
-            {NKUI_PATH_MOVE_TO, {0.0f, 0.0f}},
-            {NKUI_PATH_LINE_TO, {160.0f, 0.0f}},
-            {NKUI_PATH_LINE_TO, {160.0f, 64.0f}},
-            {NKUI_PATH_LINE_TO, {0.0f, 64.0f}},
-            {NKUI_PATH_CLOSE, {}},
+        const nkcanvas_path_element rectangle[] = {
+            {NKCANVAS_PATH_MOVE_TO, {0.0f, 0.0f}},
+            {NKCANVAS_PATH_LINE_TO, {160.0f, 0.0f}},
+            {NKCANVAS_PATH_LINE_TO, {160.0f, 64.0f}},
+            {NKCANVAS_PATH_LINE_TO, {0.0f, 64.0f}},
+            {NKCANVAS_PATH_CLOSE, {}},
         };
-        nkui_resource custom_paint{};
-        nkui_resource custom_path{};
-        nkui_display_list custom_list{};
+        nkcanvas_resource custom_paint{};
+        nkcanvas_resource custom_path{};
+        nkcanvas_display_list custom_list{};
         const auto make_custom_commands = [&](float x, float y) {
             std::vector<uint8_t> commands;
             append_bytes(commands,
-                         nkui_resource_command{{NKUI_COMMAND_SET_PAINT, NKUI_COMMAND_VERSION,
-                                                sizeof(nkui_resource_command)},
+                         nkcanvas_resource_command{{NKCANVAS_COMMAND_SET_PAINT, NKCANVAS_COMMAND_VERSION,
+                                                sizeof(nkcanvas_resource_command)},
                                                custom_paint});
             append_bytes(commands,
-                         nkui_transform_command{{NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION,
-                                                 sizeof(nkui_transform_command)},
+                         nkcanvas_transform_command{{NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION,
+                                                 sizeof(nkcanvas_transform_command)},
                                                 {1.0f, 0.0f, 0.0f, 1.0f, x, y}});
             append_bytes(commands,
-                         nkui_resource_command{{NKUI_COMMAND_DRAW_PATH, NKUI_COMMAND_VERSION,
-                                                sizeof(nkui_resource_command)},
+                         nkcanvas_resource_command{{NKCANVAS_COMMAND_DRAW_PATH, NKCANVAS_COMMAND_VERSION,
+                                                sizeof(nkcanvas_resource_command)},
                                                custom_path});
             return commands;
         };
-        if (nkui_paint_create_solid({1.0f, 0.0f, 0.0f, 1.0f}, &custom_paint) != NKUI_OK ||
-            nkui_path_create(rectangle, 5, &custom_path) != NKUI_OK ||
-            nkui_display_list_create(&custom_list) != NKUI_OK)
+        if (nkcanvas_paint_create_solid({1.0f, 0.0f, 0.0f, 1.0f}, &custom_paint) != NKCANVAS_OK ||
+            nkcanvas_path_create(rectangle, 5, &custom_path) != NKCANVAS_OK ||
+            nkcanvas_display_list_create(&custom_list) != NKCANVAS_OK)
             result = 22;
         if (!result) {
             /* Custom paint commands are node-local; the layout session applies
              * the node's position when embedding the retained list. */
             const auto custom_commands = make_custom_commands(0.0f, 0.0f);
-            if (nkui_display_list_submit(custom_list, custom_commands.data(),
+            if (nkcanvas_display_list_submit(custom_list, custom_commands.data(),
                                          static_cast<uint32_t>(custom_commands.size())) !=
-                    NKUI_OK ||
-                fixture::submit_published(session, custom_tree, &frame) != NKUI_OK ||
-                nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKUI_OK ||
+                    NKCANVAS_OK ||
+                fixture::submit_published(session, custom_tree, &frame) != NKCANVAS_OK ||
+                nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKCANVAS_OK ||
                 nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) !=
-                    NKUI_OK)
+                    NKCANVAS_OK)
                 result = 23;
         }
-        nkui_renderer_stats custom_cache_first{};
-        nkui_renderer_stats custom_cache_repeated{};
-        nkui_renderer_stats custom_cache_scaled{};
-        nkui_renderer_stats custom_cache_pressure{};
+        nkcanvas_renderer_stats custom_cache_first{};
+        nkcanvas_renderer_stats custom_cache_repeated{};
+        nkcanvas_renderer_stats custom_cache_scaled{};
+        nkcanvas_renderer_stats custom_cache_pressure{};
+        nkui_layout_session_stats custom_session_first{};
+        nkui_layout_session_stats custom_session_repeated{};
+        nkui_layout_session_stats custom_session_scaled{};
+        nkui_layout_session_stats custom_session_pressure{};
         if (!result &&
             nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
-                NKUI_OK)
+                NKCANVAS_OK)
             result = 24;
         if (!result &&
-            (nkui_renderer_get_stats(renderer, &custom_cache_first) != NKUI_OK ||
-             custom_cache_first.raster_cache_misses <= root_cache_moved.raster_cache_misses ||
-             custom_cache_first.raster_cache_entries == 0 ||
-             custom_cache_first.raster_cache_bytes == 0 ||
-             custom_cache_first.custom_paint_nodes == 0)) {
+            (nkcanvas_renderer_get_stats(renderer, &custom_cache_first) != NKCANVAS_OK ||
+             nkui_layout_session_get_stats(session, &custom_session_first) != NKCANVAS_OK ||
+             custom_cache_first.compositor.raster_cache.misses <= root_cache_moved.compositor.raster_cache.misses ||
+             custom_cache_first.compositor.raster_cache.entries == 0 ||
+             custom_cache_first.compositor.raster_cache.bytes == 0 ||
+             custom_session_first.custom_paint_nodes == 0)) {
             std::fprintf(stderr, "custom paint did not compile and populate the raster cache\n");
             result = 25;
         }
@@ -544,27 +569,28 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             const auto started = std::chrono::steady_clock::now();
             for (int repeat = 0; repeat < repeated_frames && !result; ++repeat) {
                 if (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
-                    NKUI_OK)
+                    NKCANVAS_OK)
                     result = 27;
             }
             const auto elapsed = std::chrono::steady_clock::now() - started;
-            if (!result && nkui_renderer_get_stats(renderer, &custom_cache_repeated) != NKUI_OK)
+            if (!result && (nkcanvas_renderer_get_stats(renderer, &custom_cache_repeated) != NKCANVAS_OK ||
+                            nkui_layout_session_get_stats(session, &custom_session_repeated) != NKCANVAS_OK))
                 result = 28;
-            if (!result && custom_cache_repeated.raster_cache_hits <
-                               custom_cache_first.raster_cache_hits + repeated_frames) {
+            if (!result && custom_cache_repeated.compositor.raster_cache.hits <
+                               custom_cache_first.compositor.raster_cache.hits + repeated_frames) {
                 std::fprintf(stderr, "custom raster frames did not hit the cache: %llu -> %llu\n",
-                             static_cast<unsigned long long>(custom_cache_first.raster_cache_hits),
+                             static_cast<unsigned long long>(custom_cache_first.compositor.raster_cache.hits),
                              static_cast<unsigned long long>(
-                                 custom_cache_repeated.raster_cache_hits));
+                                 custom_cache_repeated.compositor.raster_cache.hits));
                 result = 29;
             }
-            if (!result && custom_cache_repeated.custom_paint_nodes !=
-                               custom_cache_first.custom_paint_nodes) {
+            if (!result && custom_session_repeated.custom_paint_nodes !=
+                               custom_session_first.custom_paint_nodes) {
                 std::fprintf(stderr,
                              "unchanged custom paint was recompiled: %llu -> %llu\n",
-                             static_cast<unsigned long long>(custom_cache_first.custom_paint_nodes),
+                             static_cast<unsigned long long>(custom_session_first.custom_paint_nodes),
                              static_cast<unsigned long long>(
-                                 custom_cache_repeated.custom_paint_nodes));
+                                 custom_session_repeated.custom_paint_nodes));
                 result = 36;
             }
             if (!result) {
@@ -574,11 +600,11 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                             "%lld ns/frame\n",
                              repeated_frames,
                              static_cast<unsigned long long>(
-                                 custom_cache_repeated.raster_cache_hits -
-                                 custom_cache_first.raster_cache_hits),
+                                 custom_cache_repeated.compositor.raster_cache.hits -
+                                 custom_cache_first.compositor.raster_cache.hits),
                              static_cast<unsigned long long>(
-                                 custom_cache_repeated.custom_paint_nodes -
-                                 custom_cache_first.custom_paint_nodes),
+                                 custom_session_repeated.custom_paint_nodes -
+                                 custom_session_first.custom_paint_nodes),
                              static_cast<long long>(elapsed_ns / repeated_frames));
             }
         }
@@ -588,19 +614,20 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         if (!result) {
             constexpr float churn_scales[] = {1.25f, 2.0f, 1.0f};
             for (float scale : churn_scales) {
-                const nkui_frame_info scaled_info{
+                const nkcanvas_frame_info scaled_info{
                     sizeof(scaled_info), framebuffer_width / scale, framebuffer_height / scale,
                     framebuffer_width, framebuffer_height, scale};
                 if (nkui_layout_session_render_frame(renderer, session, surface, &scaled_info, 0) !=
-                    NKUI_OK) {
+                    NKCANVAS_OK) {
                     result = 30;
                     break;
                 }
             }
-            if (!result && nkui_renderer_get_stats(renderer, &custom_cache_scaled) != NKUI_OK)
+            if (!result && (nkcanvas_renderer_get_stats(renderer, &custom_cache_scaled) != NKCANVAS_OK ||
+                            nkui_layout_session_get_stats(session, &custom_session_scaled) != NKCANVAS_OK))
                 result = 31;
-            if (!result && custom_cache_scaled.raster_cache_misses <
-                               custom_cache_repeated.raster_cache_misses + 2) {
+            if (!result && custom_cache_scaled.compositor.raster_cache.misses <
+                               custom_cache_repeated.compositor.raster_cache.misses + 2) {
                 std::fprintf(stderr, "device-scale churn did not invalidate raster dimensions\n");
                 result = 32;
             }
@@ -614,31 +641,32 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             for (int pressure = 0; pressure < pressure_frames && !result; ++pressure) {
                 const auto pressure_commands =
                     make_custom_commands(20.0f + static_cast<float>(pressure), 20.0f);
-                if (nkui_display_list_submit(custom_list, pressure_commands.data(),
+                if (nkcanvas_display_list_submit(custom_list, pressure_commands.data(),
                                              static_cast<uint32_t>(pressure_commands.size())) !=
-                    NKUI_OK ||
+                    NKCANVAS_OK ||
                     nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
-                        NKUI_OK)
+                        NKCANVAS_OK)
                     result = 33;
             }
-            if (!result && nkui_renderer_get_stats(renderer, &custom_cache_pressure) != NKUI_OK)
+            if (!result && (nkcanvas_renderer_get_stats(renderer, &custom_cache_pressure) != NKCANVAS_OK ||
+                            nkui_layout_session_get_stats(session, &custom_session_pressure) != NKCANVAS_OK))
                 result = 34;
             if (!result &&
-                (custom_cache_pressure.raster_cache_misses <
-                     custom_cache_scaled.raster_cache_misses + pressure_frames ||
-                 custom_cache_pressure.custom_paint_nodes <
-                     custom_cache_scaled.custom_paint_nodes + pressure_frames ||
-                 custom_cache_pressure.raster_cache_entries > 128 ||
-                 custom_cache_pressure.raster_cache_bytes > 64u * 1024u * 1024u)) {
+                (custom_cache_pressure.compositor.raster_cache.misses <
+                     custom_cache_scaled.compositor.raster_cache.misses + pressure_frames ||
+                 custom_session_pressure.custom_paint_nodes <
+                     custom_session_scaled.custom_paint_nodes + pressure_frames ||
+                 custom_cache_pressure.compositor.raster_cache.entries > 128 ||
+                 custom_cache_pressure.compositor.raster_cache.bytes > 64u * 1024u * 1024u)) {
                 std::fprintf(stderr,
                              "raster cache pressure exceeded its bounds: misses=%llu entries=%llu "
                              "bytes=%llu\n",
                              static_cast<unsigned long long>(
-                                 custom_cache_pressure.raster_cache_misses),
+                                 custom_cache_pressure.compositor.raster_cache.misses),
                              static_cast<unsigned long long>(
-                                 custom_cache_pressure.raster_cache_entries),
+                                 custom_cache_pressure.compositor.raster_cache.entries),
                              static_cast<unsigned long long>(
-                                 custom_cache_pressure.raster_cache_bytes));
+                                 custom_cache_pressure.compositor.raster_cache.bytes));
                 result = 35;
             }
         }
@@ -649,14 +677,14 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
          * Regression coverage for the layout-session owned/sealed glyph
          * snapshot silently defaulting to opaque white.
          */
-        nkui_resource text_layout{};
-        nkui_display_list text_list{};
-        const nkui_text_color_range first_letter{0, 1, {0.0f, 0.85f, 0.0f, 1.0f}};
+        nkcanvas_resource text_layout{};
+        nkcanvas_display_list text_list{};
+        const nkcanvas_text_color_range first_letter{0, 1, {0.0f, 0.85f, 0.0f, 1.0f}};
         if (!result) {
-            if (nkui_text_layout_create(fonts, "Hg", 140.0f, 40.0f, &text_layout) != NKUI_OK ||
-                nkui_text_layout_set_color_ranges(text_layout, &first_letter, 1) != NKUI_OK ||
-                nkui_text_layout_set_color(text_layout, {0.0f, 0.0f, 0.85f, 1.0f}) != NKUI_OK ||
-                nkui_display_list_create(&text_list) != NKUI_OK)
+            if (nkcanvas_text_layout_create(fonts, "Hg", 140.0f, 40.0f, &text_layout) != NKCANVAS_OK ||
+                nkcanvas_text_layout_set_color_ranges(text_layout, &first_letter, 1) != NKCANVAS_OK ||
+                nkcanvas_text_layout_set_color(text_layout, {0.0f, 0.0f, 0.85f, 1.0f}) != NKCANVAS_OK ||
+                nkcanvas_display_list_create(&text_list) != NKCANVAS_OK)
                 result = 37;
         }
         if (!result) {
@@ -668,23 +696,23 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             text_tree.nodes[2].flags = 0;
             std::vector<uint8_t> text_commands;
             append_bytes(text_commands,
-                        nkui_transform_command{{NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION,
-                                                sizeof(nkui_transform_command)},
+                        nkcanvas_transform_command{{NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION,
+                                                sizeof(nkcanvas_transform_command)},
                                                {1.0f, 0.0f, 0.0f, 1.0f, 8.0f, 45.0f}});
             append_bytes(text_commands,
-                        nkui_draw_rect_command{{NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION,
-                                                sizeof(nkui_draw_rect_command)},
+                        nkcanvas_draw_rect_command{{NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION,
+                                                sizeof(nkcanvas_draw_rect_command)},
                                                text_layout, 0.0f, 0.0f, 0.0f, 0.0f});
-            if (nkui_display_list_submit(text_list, text_commands.data(),
-                                         static_cast<uint32_t>(text_commands.size())) != NKUI_OK ||
-                fixture::submit_published(session, text_tree, &frame) != NKUI_OK ||
-                nkui_layout_session_set_custom_paint(session, 2, text_list) != NKUI_OK ||
+            if (nkcanvas_display_list_submit(text_list, text_commands.data(),
+                                         static_cast<uint32_t>(text_commands.size())) != NKCANVAS_OK ||
+                fixture::submit_published(session, text_tree, &frame) != NKCANVAS_OK ||
+                nkui_layout_session_set_custom_paint(session, 2, text_list) != NKCANVAS_OK ||
                 nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) !=
-                    NKUI_OK)
+                    NKCANVAS_OK)
                 result = 38;
         }
         if (!result &&
-            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK)
+            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK)
             result = 39;
         if (!result) {
             /* Node 2 again covers framebuffer x 12..172, y (bottom-up) 108..172. */
@@ -715,7 +743,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         // Re-render to ensure the retained raster cache keeps the tinted color
         // on frames that reuse the sealed plan instead of recompiling it.
         if (!result &&
-            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK)
+            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK)
             result = 41;
         if (!result) {
             std::array<uint8_t, 160 * 64 * 4> block{};
@@ -741,9 +769,9 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             }
         }
         // Recolor a retained layout after the node has a live raster cache.
-        const nkui_text_color_range recolored_letter{0, 1, {0.85f, 0.0f, 0.0f, 1.0f}};
-        if (!result && (nkui_text_layout_set_color_ranges(text_layout, &recolored_letter, 1) != NKUI_OK ||
-            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK))
+        const nkcanvas_text_color_range recolored_letter{0, 1, {0.85f, 0.0f, 0.0f, 1.0f}};
+        if (!result && (nkcanvas_text_layout_set_color_ranges(text_layout, &recolored_letter, 1) != NKCANVAS_OK ||
+            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK))
             result = 43;
         if (!result) {
             std::array<uint8_t, 160 * 64 * 4> block{};
@@ -762,8 +790,8 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                 result = 44;
             }
         }
-        if (!result && (nkui_text_layout_set_text(text_layout, "Hg") != NKUI_OK ||
-            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK))
+        if (!result && (nkcanvas_text_layout_set_text(text_layout, "Hg") != NKCANVAS_OK ||
+            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK))
             result = 45;
         if (!result) {
             std::array<uint8_t, 160 * 64 * 4> block{};
@@ -782,57 +810,57 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         }
         // A wrapped custom-paint layout must cache each visible text row. An
         // edit in its first row should miss that row while other rows hit.
-        nkui_resource wrapped_rows{};
+        nkcanvas_resource wrapped_rows{};
         if (!result) {
             const std::string word(512, 'a');
-            nkui_text_style row_style{sizeof(row_style), NKUI_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
-            nkui_paragraph_style row_paragraph{sizeof(row_paragraph), 24.0f,
-                NKUI_TEXT_WRAP_WORD_CHARACTER, NKUI_TEXT_ALIGN_START, NKUI_TEXT_DIRECTION_AUTO};
-            if (nkui_text_layout_create_styled(fonts, word.c_str(), 140.0f, &row_style,
-                                               &row_paragraph, &wrapped_rows) != NKUI_OK)
+            nkcanvas_text_style row_style{sizeof(row_style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+            nkcanvas_paragraph_style row_paragraph{sizeof(row_paragraph), 24.0f,
+                NKCANVAS_TEXT_WRAP_WORD_CHARACTER, NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
+            if (nkcanvas_text_layout_create_styled(fonts, word.c_str(), 140.0f, &row_style,
+                                               &row_paragraph, &wrapped_rows) != NKCANVAS_OK)
                 result = 47;
         }
-        if (!result && (nkui_text_layout_set_text(wrapped_rows, "Hg\nHg\nHg\nHg") != NKUI_OK ||
-            nkui_text_layout_set_color(wrapped_rows, {0.0f, 0.0f, 0.85f, 1.0f}) != NKUI_OK)) result = 61;
+        if (!result && (nkcanvas_text_layout_set_text(wrapped_rows, "Hg\nHg\nHg\nHg") != NKCANVAS_OK ||
+            nkcanvas_text_layout_set_color(wrapped_rows, {0.0f, 0.0f, 0.85f, 1.0f}) != NKCANVAS_OK)) result = 61;
         if (!result) {
             std::vector<uint8_t> initial_commands;
-            append_bytes(initial_commands, nkui_draw_rect_command{
-                {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(nkui_draw_rect_command)},
+            append_bytes(initial_commands, nkcanvas_draw_rect_command{
+                {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_draw_rect_command)},
                 wrapped_rows, 0, 0, 0, 0});
-            if (nkui_display_list_submit(text_list, initial_commands.data(), initial_commands.size()) != NKUI_OK)
+            if (nkcanvas_display_list_submit(text_list, initial_commands.data(), initial_commands.size()) != NKCANVAS_OK)
                 result = 61;
         }
         // Fractionally moving text must avoid one-use row textures. Once it
         // stops, cached pixels must match the direct frame and then be reused.
-        if (!result && nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_NONE) != NKUI_OK)
+        if (!result && nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_NONE) != NKCANVAS_OK)
             result = 61;
         for (float zoom : {1.0f, 1.1f, 1.2f, 1.5f, 2.0f}) {
             if (result) break;
-            const nkui_frame_info moving_info{sizeof(moving_info), framebuffer_width / zoom,
+            const nkcanvas_frame_info moving_info{sizeof(moving_info), framebuffer_width / zoom,
                 framebuffer_height / zoom, framebuffer_width, framebuffer_height, zoom};
-            nkui_renderer_stats moving{}, stationary{}, cached{};
+            nkcanvas_renderer_stats moving{}, stationary{}, cached{};
             std::vector<uint8_t> direct_pixels(framebuffer_width * framebuffer_height * 4);
             for (float y : {0.25f, 1.5f, 2.75f}) {
                 if (result) break;
                 std::vector<uint8_t> moving_commands;
-                append_bytes(moving_commands, nkui_transform_command{
-                    {NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION, sizeof(nkui_transform_command)},
+                append_bytes(moving_commands, nkcanvas_transform_command{
+                    {NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_transform_command)},
                     {1.0f, 0.0f, 0.0f, 1.0f, 8.0f, y}});
-                append_bytes(moving_commands, nkui_draw_rect_command{
-                    {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(nkui_draw_rect_command)},
+                append_bytes(moving_commands, nkcanvas_draw_rect_command{
+                    {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_draw_rect_command)},
                     wrapped_rows, 0, 0, 0, 0});
-                nkui_renderer_stats before{};
-                if (nkui_renderer_get_stats(renderer, &before) != NKUI_OK ||
-                    nkui_display_list_submit(text_list, moving_commands.data(), moving_commands.size()) != NKUI_OK ||
-                    nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKUI_OK ||
-                    nkui_renderer_get_stats(renderer, &moving) != NKUI_OK ||
-                    moving.raster_cache_misses != before.raster_cache_misses) result = 61;
+                nkcanvas_renderer_stats before{};
+                if (nkcanvas_renderer_get_stats(renderer, &before) != NKCANVAS_OK ||
+                    nkcanvas_display_list_submit(text_list, moving_commands.data(), moving_commands.size()) != NKCANVAS_OK ||
+                    nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKCANVAS_OK ||
+                    nkcanvas_renderer_get_stats(renderer, &moving) != NKCANVAS_OK ||
+                    moving.compositor.raster_cache.misses != before.compositor.raster_cache.misses) result = 61;
             }
             if (!result) {
                 glReadPixels(0, 0, framebuffer_width, framebuffer_height, GL_RGBA, GL_UNSIGNED_BYTE, direct_pixels.data());
-                if (nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKUI_OK ||
-                    nkui_renderer_get_stats(renderer, &stationary) != NKUI_OK ||
-                    stationary.raster_cache_misses <= moving.raster_cache_misses) result = 62;
+                if (nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKCANVAS_OK ||
+                    nkcanvas_renderer_get_stats(renderer, &stationary) != NKCANVAS_OK ||
+                    stationary.compositor.raster_cache.misses <= moving.compositor.raster_cache.misses) result = 62;
                 std::vector<uint8_t> cached_pixels(direct_pixels.size());
                 glReadPixels(0, 0, framebuffer_width, framebuffer_height, GL_RGBA, GL_UNSIGNED_BYTE, cached_pixels.data());
                 if (cached_pixels != direct_pixels) {
@@ -845,113 +873,113 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                     std::fprintf(stderr, "row cache pixel difference zoom=%g max=%d changed=%zu\n", zoom, maximum_difference, changed);
                     result = 63;
                 }
-                if (!result && (nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKUI_OK ||
-                    nkui_renderer_get_stats(renderer, &cached) != NKUI_OK ||
-                    cached.raster_cache_misses != stationary.raster_cache_misses ||
-                    cached.raster_cache_hits <= stationary.raster_cache_hits)) result = 64;
+                if (!result && (nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKCANVAS_OK ||
+                    nkcanvas_renderer_get_stats(renderer, &cached) != NKCANVAS_OK ||
+                    cached.compositor.raster_cache.misses != stationary.compositor.raster_cache.misses ||
+                    cached.compositor.raster_cache.hits <= stationary.compositor.raster_cache.hits)) result = 64;
                 // Binary-exact transforms preserve the subpixel phase under
                 // whole-pixel movement. Decimal zoom can change it by an ulp;
                 // a conservative cache miss there is valid.
                 const bool exact_translation = zoom == 1.0f || zoom == 1.5f || zoom == 2.0f;
                 std::vector<uint8_t> translated_commands;
-                append_bytes(translated_commands, nkui_transform_command{
-                    {NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION, sizeof(nkui_transform_command)},
+                append_bytes(translated_commands, nkcanvas_transform_command{
+                    {NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_transform_command)},
                     {1.0f, 0.0f, 0.0f, 1.0f, 8.0f, 12.75f}});
-                append_bytes(translated_commands, nkui_draw_rect_command{
-                    {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(nkui_draw_rect_command)},
+                append_bytes(translated_commands, nkcanvas_draw_rect_command{
+                    {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_draw_rect_command)},
                     wrapped_rows, 0, 0, 0, 0});
-                nkui_renderer_stats translated{};
-                if (!result && (nkui_display_list_submit(text_list, translated_commands.data(),
-                        static_cast<uint32_t>(translated_commands.size())) != NKUI_OK ||
-                    nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKUI_OK ||
-                    nkui_renderer_get_stats(renderer, &translated) != NKUI_OK ||
-                    (exact_translation && (translated.raster_cache_misses != cached.raster_cache_misses ||
-                    translated.raster_cache_hits <= cached.raster_cache_hits)))) result = 65;
+                nkcanvas_renderer_stats translated{};
+                if (!result && (nkcanvas_display_list_submit(text_list, translated_commands.data(),
+                        static_cast<uint32_t>(translated_commands.size())) != NKCANVAS_OK ||
+                    nkui_layout_session_render_frame(renderer, session, surface, &moving_info, 0) != NKCANVAS_OK ||
+                    nkcanvas_renderer_get_stats(renderer, &translated) != NKCANVAS_OK ||
+                    (exact_translation && (translated.compositor.raster_cache.misses != cached.compositor.raster_cache.misses ||
+                    translated.compositor.raster_cache.hits <= cached.compositor.raster_cache.hits)))) result = 65;
                 if (!result) std::printf("PASS: moving/stationary row rendering at zoom=%g\n", zoom);
             }
         }
         if (std::getenv("NKUI_MOVING_ROWS_TEST_ONLY")) return result;
         const std::string restored_word(512, 'a');
-        if (!result && (nkui_text_layout_set_text(wrapped_rows, restored_word.c_str()) != NKUI_OK ||
-            nkui_text_layout_set_color(wrapped_rows, {1, 1, 1, 1}) != NKUI_OK ||
-            nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) != NKUI_OK)) result = 61;
+        if (!result && (nkcanvas_text_layout_set_text(wrapped_rows, restored_word.c_str()) != NKCANVAS_OK ||
+            nkcanvas_text_layout_set_color(wrapped_rows, {1, 1, 1, 1}) != NKCANVAS_OK ||
+            nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) != NKCANVAS_OK)) result = 61;
         if (!result) {
             std::vector<uint8_t> row_commands;
             append_bytes(row_commands,
-                nkui_transform_command{{NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION,
-                                        sizeof(nkui_transform_command)},
+                nkcanvas_transform_command{{NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION,
+                                        sizeof(nkcanvas_transform_command)},
                                        {1.0f, 0.0f, 0.0f, 1.0f, 8.0f, 4.0f}});
             append_bytes(row_commands,
-                nkui_draw_rect_command{{NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION,
-                                        sizeof(nkui_draw_rect_command)},
+                nkcanvas_draw_rect_command{{NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION,
+                                        sizeof(nkcanvas_draw_rect_command)},
                                        wrapped_rows, 0.0f, 0.0f, 0.0f, 0.0f});
-            nkui_renderer_stats before_rows{}, first_rows{}, repeated_rows{}, edited_rows{};
-            if (nkui_display_list_submit(text_list, row_commands.data(),
-                                         static_cast<uint32_t>(row_commands.size())) != NKUI_OK ||
+            nkcanvas_renderer_stats before_rows{}, first_rows{}, repeated_rows{}, edited_rows{};
+            if (nkcanvas_display_list_submit(text_list, row_commands.data(),
+                                         static_cast<uint32_t>(row_commands.size())) != NKCANVAS_OK ||
                 // First placement draws directly; the repeat can populate row textures.
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &before_rows) != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &first_rows) != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &repeated_rows) != NKUI_OK ||
-                nkui_text_layout_edit(wrapped_rows, 4, 5, "e") != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &edited_rows) != NKUI_OK) {
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &before_rows) != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &first_rows) != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &repeated_rows) != NKCANVAS_OK ||
+                nkcanvas_text_layout_edit(wrapped_rows, 4, 5, "e") != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &edited_rows) != NKCANVAS_OK) {
                 result = 48;
             } else {
                 std::printf("wrapped row raster cache: first misses=%llu, repeat hits=%llu, edited hits=%llu misses=%llu\n",
-                    static_cast<unsigned long long>(first_rows.raster_cache_misses - before_rows.raster_cache_misses),
-                    static_cast<unsigned long long>(repeated_rows.raster_cache_hits - first_rows.raster_cache_hits),
-                    static_cast<unsigned long long>(edited_rows.raster_cache_hits - repeated_rows.raster_cache_hits),
-                    static_cast<unsigned long long>(edited_rows.raster_cache_misses - repeated_rows.raster_cache_misses));
+                    static_cast<unsigned long long>(first_rows.compositor.raster_cache.misses - before_rows.compositor.raster_cache.misses),
+                    static_cast<unsigned long long>(repeated_rows.compositor.raster_cache.hits - first_rows.compositor.raster_cache.hits),
+                    static_cast<unsigned long long>(edited_rows.compositor.raster_cache.hits - repeated_rows.compositor.raster_cache.hits),
+                    static_cast<unsigned long long>(edited_rows.compositor.raster_cache.misses - repeated_rows.compositor.raster_cache.misses));
                 std::printf("wrapped row draws: first=%llu repeat=%llu edited=%llu\n",
-                    static_cast<unsigned long long>(first_rows.gpu_draw_calls - before_rows.gpu_draw_calls),
-                    static_cast<unsigned long long>(repeated_rows.gpu_draw_calls - first_rows.gpu_draw_calls),
-                    static_cast<unsigned long long>(edited_rows.gpu_draw_calls - repeated_rows.gpu_draw_calls));
-                if (edited_rows.gpu_draw_calls - repeated_rows.gpu_draw_calls >=
-                        first_rows.gpu_draw_calls - before_rows.gpu_draw_calls ||
-                    edited_rows.gpu_draw_calls - repeated_rows.gpu_draw_calls <=
-                        repeated_rows.gpu_draw_calls - first_rows.gpu_draw_calls)
+                    static_cast<unsigned long long>(first_rows.gpu.draw_calls - before_rows.gpu.draw_calls),
+                    static_cast<unsigned long long>(repeated_rows.gpu.draw_calls - first_rows.gpu.draw_calls),
+                    static_cast<unsigned long long>(edited_rows.gpu.draw_calls - repeated_rows.gpu.draw_calls));
+                if (edited_rows.gpu.draw_calls - repeated_rows.gpu.draw_calls >=
+                        first_rows.gpu.draw_calls - before_rows.gpu.draw_calls ||
+                    edited_rows.gpu.draw_calls - repeated_rows.gpu.draw_calls <=
+                        repeated_rows.gpu.draw_calls - first_rows.gpu.draw_calls)
                     result = 49;
-                if (first_rows.raster_cache_misses < before_rows.raster_cache_misses + 2 ||
-                    repeated_rows.raster_cache_hits < first_rows.raster_cache_hits + 2 ||
-                    edited_rows.raster_cache_hits < repeated_rows.raster_cache_hits + 2 ||
+                if (first_rows.compositor.raster_cache.misses < before_rows.compositor.raster_cache.misses + 2 ||
+                    repeated_rows.compositor.raster_cache.hits < first_rows.compositor.raster_cache.hits + 2 ||
+                    edited_rows.compositor.raster_cache.hits < repeated_rows.compositor.raster_cache.hits + 2 ||
                     // The edited row draws directly until its content repeats;
                     // only the enclosing custom-node raster misses immediately.
-                    edited_rows.raster_cache_misses != repeated_rows.raster_cache_misses + 1)
+                    edited_rows.compositor.raster_cache.misses != repeated_rows.compositor.raster_cache.misses + 1)
                     result = 48;
             }
             // Unicode forces a fresh native layout but unchanged rows must
             // retain their raster identity after glyph equivalence is checked.
-            nkui_renderer_stats unicode_rows{};
-            if (!result && (nkui_text_layout_edit(wrapped_rows, 4, 5, "é") != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &unicode_rows) != NKUI_OK))
+            nkcanvas_renderer_stats unicode_rows{};
+            if (!result && (nkcanvas_text_layout_edit(wrapped_rows, 4, 5, "é") != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &unicode_rows) != NKCANVAS_OK))
                 result = 50;
-            if (!result && (unicode_rows.raster_cache_hits < edited_rows.raster_cache_hits + 2 ||
-                unicode_rows.raster_cache_misses != edited_rows.raster_cache_misses + 1)) {
+            if (!result && (unicode_rows.compositor.raster_cache.hits < edited_rows.compositor.raster_cache.hits + 2 ||
+                unicode_rows.compositor.raster_cache.misses != edited_rows.compositor.raster_cache.misses + 1)) {
                 std::fprintf(stderr, "Unicode row edit rebuilt unchanged rasters\n");
                 result = 51;
             }
             // Admit the edited row once it stops changing, then verify that
             // insertion/deletion reuses those publications at new line indices.
-            if (!result && (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &unicode_rows) != NKUI_OK)) result = 51;
+            if (!result && (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &unicode_rows) != NKCANVAS_OK)) result = 51;
             std::vector<uint8_t> original_pixels(framebuffer_width * framebuffer_height * 4);
             if (!result)
                 glReadPixels(0, 0, framebuffer_width, framebuffer_height, GL_RGBA,
                              GL_UNSIGNED_BYTE, original_pixels.data());
-            nkui_renderer_stats moved_rows{}, restored_rows{};
-            if (!result && (nkui_text_layout_edit(wrapped_rows, 0, 0, "\n") != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &moved_rows) != NKUI_OK))
+            nkcanvas_renderer_stats moved_rows{}, restored_rows{};
+            if (!result && (nkcanvas_text_layout_edit(wrapped_rows, 0, 0, "\n") != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &moved_rows) != NKCANVAS_OK))
                 result = 52;
             // The inserted row is blank and has no glyph texture. Only the
             // enclosing custom-node raster misses; moved text rows must hit.
-            if (!result && (moved_rows.raster_cache_hits < unicode_rows.raster_cache_hits + 2 ||
-                moved_rows.raster_cache_misses != unicode_rows.raster_cache_misses + 1)) {
+            if (!result && (moved_rows.compositor.raster_cache.hits < unicode_rows.compositor.raster_cache.hits + 2 ||
+                moved_rows.compositor.raster_cache.misses != unicode_rows.compositor.raster_cache.misses + 1)) {
                 std::fprintf(stderr, "Newline insertion discarded moved row rasters\n");
                 result = 53;
             }
@@ -971,12 +999,12 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                                 result = 57;
                         }
             }
-            if (!result && (nkui_text_layout_edit(wrapped_rows, 0, 1, "") != NKUI_OK ||
-                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK ||
-                nkui_renderer_get_stats(renderer, &restored_rows) != NKUI_OK))
+            if (!result && (nkcanvas_text_layout_edit(wrapped_rows, 0, 1, "") != NKCANVAS_OK ||
+                nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK ||
+                nkcanvas_renderer_get_stats(renderer, &restored_rows) != NKCANVAS_OK))
                 result = 54;
-            if (!result && (restored_rows.raster_cache_hits < moved_rows.raster_cache_hits + 2 ||
-                restored_rows.raster_cache_misses != moved_rows.raster_cache_misses + 1))
+            if (!result && (restored_rows.compositor.raster_cache.hits < moved_rows.compositor.raster_cache.hits + 2 ||
+                restored_rows.compositor.raster_cache.misses != moved_rows.compositor.raster_cache.misses + 1))
                 result = 55;
             if (!result) {
                 std::vector<uint8_t> restored_pixels(original_pixels.size());
@@ -987,33 +1015,33 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             }
             if (!result)
                 std::printf("moved row raster cache: inserted hits=%llu misses=%llu; deleted hits=%llu misses=%llu\n",
-                    static_cast<unsigned long long>(moved_rows.raster_cache_hits - unicode_rows.raster_cache_hits),
-                    static_cast<unsigned long long>(moved_rows.raster_cache_misses - unicode_rows.raster_cache_misses),
-                    static_cast<unsigned long long>(restored_rows.raster_cache_hits - moved_rows.raster_cache_hits),
-                    static_cast<unsigned long long>(restored_rows.raster_cache_misses - moved_rows.raster_cache_misses));
+                    static_cast<unsigned long long>(moved_rows.compositor.raster_cache.hits - unicode_rows.compositor.raster_cache.hits),
+                    static_cast<unsigned long long>(moved_rows.compositor.raster_cache.misses - unicode_rows.compositor.raster_cache.misses),
+                    static_cast<unsigned long long>(restored_rows.compositor.raster_cache.hits - moved_rows.compositor.raster_cache.hits),
+                    static_cast<unsigned long long>(restored_rows.compositor.raster_cache.misses - moved_rows.compositor.raster_cache.misses));
 
 
         }
         // Cached row origins use layout coordinates even when raster density changes.
         // Read back separated glyph rows to catch double zoom and disappearing rows.
-        if (!result && (nkui_text_layout_set_text(wrapped_rows, "Hg\nHg\nHg\nHg") != NKUI_OK ||
-            nkui_text_layout_set_color(wrapped_rows, {0.0f, 0.0f, 0.85f, 1.0f}) != NKUI_OK))
+        if (!result && (nkcanvas_text_layout_set_text(wrapped_rows, "Hg\nHg\nHg\nHg") != NKCANVAS_OK ||
+            nkcanvas_text_layout_set_color(wrapped_rows, {0.0f, 0.0f, 0.85f, 1.0f}) != NKCANVAS_OK))
             result = 57;
         for (float zoom : {1.5f, 2.0f}) {
             for (float scroll : {0.0f, 24.0f}) {
                 if (result) break;
                 std::vector<uint8_t> zoom_commands;
-                append_bytes(zoom_commands, nkui_transform_command{
-                    {NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION, sizeof(nkui_transform_command)},
+                append_bytes(zoom_commands, nkcanvas_transform_command{
+                    {NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_transform_command)},
                     {1.0f, 0.0f, 0.0f, 1.0f, 8.0f, 4.0f - scroll}});
-                append_bytes(zoom_commands, nkui_draw_rect_command{
-                    {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(nkui_draw_rect_command)},
+                append_bytes(zoom_commands, nkcanvas_draw_rect_command{
+                    {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_draw_rect_command)},
                     wrapped_rows, 0.0f, 0.0f, 0.0f, 0.0f});
-                const nkui_frame_info zoom_info{sizeof(zoom_info), framebuffer_width / zoom,
+                const nkcanvas_frame_info zoom_info{sizeof(zoom_info), framebuffer_width / zoom,
                     framebuffer_height / zoom, framebuffer_width, framebuffer_height, zoom};
-                if (nkui_display_list_submit(text_list, zoom_commands.data(),
-                    static_cast<uint32_t>(zoom_commands.size())) != NKUI_OK ||
-                    nkui_layout_session_render_frame(renderer, session, surface, &zoom_info, 0) != NKUI_OK) {
+                if (nkcanvas_display_list_submit(text_list, zoom_commands.data(),
+                    static_cast<uint32_t>(zoom_commands.size())) != NKCANVAS_OK ||
+                    nkui_layout_session_render_frame(renderer, session, surface, &zoom_info, 0) != NKCANVAS_OK) {
                     result = 58;
                     break;
                 }
@@ -1046,45 +1074,45 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             }
         }
         if (wrapped_rows.id)
-            nkui_resource_destroy(wrapped_rows);
+            nkcanvas_resource_destroy(wrapped_rows);
         nkui_layout_session_clear_custom_paints(session);
-        nkui_display_list_destroy(text_list);
-        nkui_resource_destroy(text_layout);
-        nkui_display_list_destroy(custom_list);
-        nkui_resource_destroy(custom_path);
-        nkui_resource_destroy(custom_paint);
+        nkcanvas_display_list_destroy(text_list);
+        nkcanvas_resource_destroy(text_layout);
+        nkcanvas_display_list_destroy(custom_list);
+        nkcanvas_resource_destroy(custom_path);
+        nkcanvas_resource_destroy(custom_paint);
     }
 
     if (!result) {
         // Keep one retained border open while the host changes its render scale.
         // Isolating it exercises the same content/composite path as tooltips.
-        nkui_display_list border_list{}, composite_list{};
-        nkui_display_list_create(&border_list);
-        nkui_display_list_create(&composite_list);
+        nkcanvas_display_list border_list{}, composite_list{};
+        nkcanvas_display_list_create(&border_list);
+        nkcanvas_display_list_create(&composite_list);
         std::vector<uint8_t> border_commands, composite_commands;
-        append_bytes(border_commands, nkui_draw_rect_border_command{
-            {NKUI_COMMAND_DRAW_RECT_BORDER, NKUI_COMMAND_VERSION,
-             sizeof(nkui_draw_rect_border_command)},
+        append_bytes(border_commands, nkcanvas_draw_rect_border_command{
+            {NKCANVAS_COMMAND_DRAW_RECT_BORDER, NKCANVAS_COMMAND_VERSION,
+             sizeof(nkcanvas_draw_rect_border_command)},
             0, 0, 50.4f, 32.6f, 0, {1, 1, 1, 1}});
-        nkui_layer_command layer{};
-        layer.header = {NKUI_COMMAND_BEGIN_LAYER, NKUI_LAYER_COMMAND_VERSION, sizeof(layer) + sizeof(nkui_effect_op_command)};
+        nkcanvas_layer_command layer{};
+        layer.header = {NKCANVAS_COMMAND_BEGIN_LAYER, NKCANVAS_LAYER_COMMAND_VERSION, sizeof(layer) + sizeof(nkcanvas_effect_op_command)};
         layer.opacity = 0.99f;
-        layer.composite_mode = NKUI_COMPOSITE_SOURCE_OVER;
+        layer.composite_mode = NKCANVAS_COMPOSITE_SOURCE_OVER;
         layer.width = 50.4f;
         layer.height = 32.6f;
-        layer.flags = NKUI_LAYER_ISOLATED | NKUI_LAYER_HAS_BOUNDS;
+        layer.flags = NKCANVAS_LAYER_ISOLATED | NKCANVAS_LAYER_HAS_BOUNDS;
         layer.foreground_count = 1;
-        nkui_effect_op_command shadow{};
-        shadow.kind = NKUI_EFFECT_DROP_SHADOW;
+        nkcanvas_effect_op_command shadow{};
+        shadow.kind = NKCANVAS_EFFECT_DROP_SHADOW;
         shadow.color_matrix[0] = 3;
         shadow.color_matrix[3] = 2;
         shadow.color_matrix[7] = 0.25f;
         append_bytes(composite_commands, layer);
         append_bytes(composite_commands, shadow);
-        append_bytes(composite_commands, nkui_command_header{
-            NKUI_COMMAND_END_LAYER, NKUI_COMMAND_VERSION, sizeof(nkui_command_header)});
-        if (nkui_display_list_submit(border_list, border_commands.data(), border_commands.size()) != NKUI_OK ||
-            nkui_display_list_submit(composite_list, composite_commands.data(), composite_commands.size()) != NKUI_OK)
+        append_bytes(composite_commands, nkcanvas_command_header{
+            NKCANVAS_COMMAND_END_LAYER, NKCANVAS_COMMAND_VERSION, sizeof(nkcanvas_command_header)});
+        if (nkcanvas_display_list_submit(border_list, border_commands.data(), border_commands.size()) != NKCANVAS_OK ||
+            nkcanvas_display_list_submit(composite_list, composite_commands.data(), composite_commands.size()) != NKCANVAS_OK)
             result = 90;
         for (float zoom : {1.0f, 1.1f, 1.2f, 1.25f, 1.4f, 1.5f, 1.75f, 2.0f, 2.25f, 0.9f, 1.0f}) {
             if (result) break;
@@ -1097,13 +1125,13 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             tree.nodes[2].flags = 0;
             const nkui_layout_frame_input input{sizeof(input), framebuffer_width / zoom,
                                                 framebuffer_height / zoom, 0};
-            const nkui_frame_info info{sizeof(info), framebuffer_width / zoom, framebuffer_height / zoom,
+            const nkcanvas_frame_info info{sizeof(info), framebuffer_width / zoom, framebuffer_height / zoom,
                                        framebuffer_width, framebuffer_height, zoom};
             const auto submitted = fixture::submit_published(session, tree, &input);
             const auto painted = nkui_layout_session_set_custom_paint(session, 2, border_list);
             const auto composited = nkui_layout_session_set_custom_paint_composite(session, 2, composite_list);
             const auto rendered = nkui_layout_session_render_frame(renderer, session, surface, &info, 0);
-            if (submitted != NKUI_OK || painted != NKUI_OK || composited != NKUI_OK || rendered != NKUI_OK) {
+            if (submitted != NKCANVAS_OK || painted != NKCANVAS_OK || composited != NKCANVAS_OK || rendered != NKCANVAS_OK) {
                 std::fprintf(stderr, "border zoom frame failed: %.2f submit=%d paint=%d composite=%d render=%d\n",
                              zoom, submitted, painted, composited, rendered);
                 result = 90;
@@ -1129,16 +1157,16 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         }
         nkui_layout_session_clear_custom_paints(session);
         nkui_layout_session_clear_custom_paint_composite(session, 2);
-        nkui_display_list_destroy(composite_list);
-        nkui_display_list_destroy(border_list);
+        nkcanvas_display_list_destroy(composite_list);
+        nkcanvas_display_list_destroy(border_list);
     }
 
-    if (nkui_layout_session_destroy(session) != NKUI_OK ||
-        nkui_layout_session_destroy(session) != NKUI_ERROR_INVALID_HANDLE)
+    if (nkui_layout_session_destroy(session) != NKCANVAS_OK ||
+        nkui_layout_session_destroy(session) != NKCANVAS_ERROR_INVALID_HANDLE)
         result = 17;
-    nkui_display_list_destroy(list);
-    nkui_renderer_destroy(renderer);
-    nkui_resource_destroy(fonts);
+    nkcanvas_display_list_destroy(list);
+    nkcanvas_renderer_destroy(renderer);
+    nkcanvas_resource_destroy(fonts);
     if (!result)
         std::printf("PASS: layout-session render path renders primitives, scales, and custom "
                     "paints\n");
@@ -1149,7 +1177,7 @@ static int run_composite_test(nk_window window, nk_surface surface, int width, i
                               bool fail_ui_step) {
     nkgpu_renderer gpu{};
     nkgpu_batch batch{};
-    nkui_renderer ui{};
+    nkcanvas_renderer ui{};
     nkui_layout_session session{};
     nk_surface_frame frame = NK_INVALID_HANDLE;
     nk_surface_frame_step steps[2]{};
@@ -1157,8 +1185,8 @@ static int run_composite_test(nk_window window, nk_surface surface, int width, i
         [&](int framebuffer_width, int framebuffer_height) {
             if (nkgpu_renderer_create(surface, &gpu) != NKGPU_OK ||
                 nkgpu_batch_begin(gpu, &batch) != NKGPU_OK ||
-                nkui_renderer_create(&ui) != NKUI_OK ||
-                nkui_layout_session_create(&session) != NKUI_OK)
+                nkcanvas_renderer_create(&ui) != NKCANVAS_OK ||
+                nkui_layout_session_create(&session) != NKCANVAS_OK)
                 return 110;
             nkgpu_batch_pass pass{};
             pass.struct_size = sizeof(pass);
@@ -1176,14 +1204,14 @@ static int run_composite_test(nk_window window, nk_surface surface, int width, i
                 return 112;
             const float scale = float(framebuffer_width) / width;
             const nkui_layout_frame_input layout{sizeof(layout), float(width), float(height), 0.0f};
-            const nkui_frame_info info{sizeof(info), layout.width, layout.height,
+            const nkcanvas_frame_info info{sizeof(info), layout.width, layout.height,
                                        framebuffer_width, framebuffer_height, scale};
             auto tree = transaction(layout.width, layout.height);
             // The composite test needs only boxes and can run without loading fonts.
             tree.nodes.resize(2);
             tree.text.clear();
-            if (fixture::submit_published(session, tree, &layout) != NKUI_OK ||
-                nkui_frame_step_layout(ui, session, frame, &info, 1, &steps[1]) != NKUI_OK)
+            if (fixture::submit_published(session, tree, &layout) != NKCANVAS_OK ||
+                nkui_frame_step_layout(ui, session, frame, &info, 1, &steps[1]) != NKCANVAS_OK)
                 return 113;
             if (fail_ui_step) {
                 if (nk_surface_cancel_frame(frame) != NK_OK)
@@ -1229,7 +1257,7 @@ static int run_composite_test(nk_window window, nk_surface surface, int width, i
     if (session.id)
         nkui_layout_session_destroy(session);
     if (ui.id)
-        nkui_renderer_destroy(ui);
+        nkcanvas_renderer_destroy(ui);
     if (batch.id)
         nkgpu_batch_destroy(batch);
     if (gpu.id)

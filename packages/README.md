@@ -6,6 +6,7 @@
 | `audio` | `haxeon-audio` | `haxeon.audio.*` |
 | `animation` | `haxeon-animation` | `haxeon.animation.*` |
 | `gpu` | `haxeon-gpu` | `haxeon.gpu.*` |
+| `canvas` | `haxeon-canvas` | `haxeon.canvas.*` |
 | `editor` | `haxeon-editor` | `haxeon.editor.*` |
 | `ui` | `haxeon-ui` | `haxeon.ui.*` |
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
@@ -17,10 +18,10 @@ manifest says `"publish": false`; its `publish` section says what a release leav
 ([MANIFEST.md](../docs/reference/MANIFEST.md)). A checkout resolves them from these folders as they are.
 
 Animation is renderer-independent; its optional `animation/native` provider builds glTF/ozz support.
-Audio and GPU depend on platform. NativeKit is built once, by the `nativekit` package; UI builds on it, and audio and
-credentials each build their NativeKit module on it (`nativekit_add_module`, in
+Audio, GPU, and Canvas depend on platform. NativeKit is built once, by the `nativekit` package; audio, credentials,
+and canvas each build their NativeKit module on it (`nativekit_add_module`, in
 `nativekit/cmake/NativeKitPackage.cmake`), so a program or app using several of them has one NativeKit core.
-UI depends on platform, GPU, editor and nativekit. The editor
+UI depends on platform, GPU, canvas, editor, and nativekit. The editor
 package is independent of UI and native services. SceneKit remains in Materia,
 including the orbit camera (`nativekit.scene.PerspectiveCamera`).
 
@@ -31,7 +32,7 @@ The `vendor/nativekit` submodule pins the native implementation. Initialize it
 and UI's private dependencies with:
 
 ```sh
-git submodule update --init --recursive vendor/nativekit packages/ui/native/vendor
+git submodule update --init --recursive vendor/nativekit
 ```
 
 Package tooling accepts `NATIVEKIT_DIR` for a separate native checkout. The C

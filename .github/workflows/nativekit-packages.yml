@@ -24,12 +24,15 @@ jobs:
           ./packages/platform/tools/update-haxeon-net-hxi.sh --check
           ./packages/platform/tools/update-haxeon-vulkan-hxi.sh --check
           ./packages/gpu/tools/update-haxeon-hxi.sh --check
+          ./packages/canvas/tools/update-haxeon-hxi.sh --check
+          ./packages/ui/tools/update-haxeon-hxi.sh --check
       - name: Build the VM
         run: ./scripts/build-native.sh
-      - name: Run the platform and GPU tests
+      - name: Run the platform, GPU and canvas tests
         run: |
           xvfb-run -a scripts/haxeon test --project packages/platform
           xvfb-run -a scripts/haxeon test --project packages/gpu
+          xvfb-run -a scripts/haxeon test --project packages/canvas
 
   shaders:
     runs-on: ubuntu-latest
@@ -108,17 +111,18 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
           libgtk-3-dev ninja-build
-      - name: Build the UI text engine test
+      - name: Build the Canvas text engine test
         run: >-
-          cmake -S packages/ui/native -B out/packages/ui/native-tests -GNinja
-          -DCMAKE_BUILD_TYPE=Debug -DNK_BUILD_SHARED=OFF -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF &&
-          cmake --build out/packages/ui/native-tests --target nativekit_ui_text_engine_test
-      - name: Run the UI text engine test
-        run: ctest --test-dir out/packages/ui/native-tests -R '^nativekit_ui_text_engine$' --output-on-failure
-      # Skribidi's own tests, built against the dependencies NativeKit UI vendors rather than fetched ones.
+          cmake -S vendor/nativekit -B out/nativekit/canvas-tests -GNinja
+          -DCMAKE_BUILD_TYPE=Debug -DNK_BUILD_SHARED=OFF -DNK_BUILD_GPU=ON -DNK_BUILD_CANVAS=ON
+          -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF &&
+          cmake --build out/nativekit/canvas-tests --target nativekit_canvas_text_engine_test
+      - name: Run the Canvas text engine test
+        run: ctest --test-dir out/nativekit/canvas-tests -R '^nativekit_canvas_text_engine$' --output-on-failure
+      # Skribidi's own tests, built against the dependencies NativeKit vendors rather than fetched ones.
       - name: Build and run Skribidi's tests
         run: |
-          vendor=packages/ui/native/vendor
+          vendor=vendor/nativekit/vendor
           cmake -S $vendor/skribidi -B out/skribidi-tests -GNinja -DCMAKE_BUILD_TYPE=Debug -DSKRIBIDI_EXAMPLE=OFF \
             -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_HARFBUZZ=$PWD/$vendor/harfbuzz \
             -DFETCHCONTENT_SOURCE_DIR_SHEENBIDI=$PWD/$vendor/sheenbidi \

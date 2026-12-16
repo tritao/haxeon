@@ -31,7 +31,7 @@ internal struct LayoutSceneHeader {
 	public var reserved2:Int;
 }
 
-/** `nkui_color`, as a scene record holds it. */
+/** `nkcanvas_color`, as a scene record holds it. */
 internal struct LayoutSceneColor {
 	public var red:Float32;
 	public var green:Float32;

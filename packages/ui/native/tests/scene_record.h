@@ -42,12 +42,12 @@ inline void set_text(Scene &scene, std::size_t index, const std::string &value) 
 }
 
 /** Writes `scene` into `session`'s scene store, as the framework writes its own in place. */
-inline nkui_result write(nkui_layout_session session, const Scene &scene) {
+inline nkcanvas_result write(nkui_layout_session session, const Scene &scene) {
     const auto words = scene.removed.size() + scene.children.size();
-    const nkui_result reserved = nkui_layout_session_reserve_scene(session, static_cast<uint32_t>(scene.nodes.size()),
+    const nkcanvas_result reserved = nkui_layout_session_reserve_scene(session, static_cast<uint32_t>(scene.nodes.size()),
                                                                    static_cast<uint32_t>(words),
                                                                    static_cast<uint32_t>(scene.text.size()));
-    if (reserved != NKUI_OK) return reserved;
+    if (reserved != NKCANVAS_OK) return reserved;
     auto *bytes = reinterpret_cast<uint8_t *>(nkui_layout_session_scene(session));
     auto *header = reinterpret_cast<nkui_layout_scene_header *>(bytes);
     if (!scene.nodes.empty())
@@ -64,19 +64,19 @@ inline nkui_result write(nkui_layout_session session, const Scene &scene) {
     header->final_count = scene.final_count;
     header->text_bytes = static_cast<uint32_t>(scene.text.size());
     header->reserved0 = header->reserved1 = header->reserved2 = 0;
-    return NKUI_OK;
+    return NKCANVAS_OK;
 }
 
 /** Writes `scene` into `session`'s store and commits it. */
-inline nkui_result commit(nkui_layout_session session, const Scene &scene, const nkui_layout_frame_input *frame) {
-    const nkui_result written = write(session, scene);
-    return written == NKUI_OK ? nkui_layout_session_commit(session, frame) : written;
+inline nkcanvas_result commit(nkui_layout_session session, const Scene &scene, const nkui_layout_frame_input *frame) {
+    const nkcanvas_result written = write(session, scene);
+    return written == NKCANVAS_OK ? nkui_layout_session_commit(session, frame) : written;
 }
 
 /** Writes the full `scene` into `session`'s store and checks the session's retained tree against it. */
-inline nkui_result verify(nkui_layout_session session, const Scene &scene) {
-    const nkui_result written = write(session, scene);
-    return written == NKUI_OK ? nkui_layout_session_verify(session) : written;
+inline nkcanvas_result verify(nkui_layout_session session, const Scene &scene) {
+    const nkcanvas_result written = write(session, scene);
+    return written == NKCANVAS_OK ? nkui_layout_session_verify(session) : written;
 }
 
 /**
@@ -286,7 +286,7 @@ inline void publish_paint(Scene &scene) {
 }
 
 /** Commits `scene` as the framework would: a full scene with what `publish_paint` writes of where each node paints. */
-inline nkui_result submit_published(nkui_layout_session session, const Scene &scene,
+inline nkcanvas_result submit_published(nkui_layout_session session, const Scene &scene,
                                     const nkui_layout_frame_input *frame) {
     if (scene.kind != NKUI_LAYOUT_SCENE_FULL) return commit(session, scene, frame);
     Scene published = scene;

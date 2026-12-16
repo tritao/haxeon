@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace nkui {
+namespace nkcanvas {
 
 /**
  * Compact open-addressed flat hash map for non-zero uint32_t layout node IDs.
@@ -176,4 +176,4 @@ class FlatIdMap {
     std::size_t size_ = 0;
 };
 
-} // namespace nkui
+} // namespace nkcanvas

@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_set>
 
-namespace nkui {
+namespace nkcanvas {
 namespace {
 
 // Layouts kept besides the painted ones: room for the texts of the pages a user moves between, so coming back to one
@@ -617,4 +617,4 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
     return nullptr;
 }
 
-} // namespace nkui
+} // namespace nkcanvas

@@ -54,4 +54,20 @@ foreach(license IN LISTS licenses)
     endif()
 endforeach()
 
-message(STATUS "PASS: Haxeon UI dependency revisions and licenses are reproducible")
+# Enforce the one-way boundary between NativeKit's general-purpose 2D/text/compositor
+# layer (nativekit_canvas.h) and Haxeon's retained layout-session bridge (nativekit_ui_layout.h).
+if(NOT DEFINED NK_CANVAS_DIR)
+    set(NK_CANVAS_DIR "${NK_REPO_DIR}/../../../vendor/nativekit/modules/canvas")
+endif()
+file(GLOB_RECURSE nkui_core_files
+    "${NK_CANVAS_DIR}/include/*"
+    "${NK_CANVAS_DIR}/src/*")
+foreach(core_file IN LISTS nkui_core_files)
+    file(READ "${core_file}" core_contents)
+    if(core_contents MATCHES "#[ \t]*include[ \t]+[\"<](nativekit_ui_layout\\.h|layout/)")
+        message(FATAL_ERROR
+            "Core nativekit_canvas file must not depend on the layout bridge: ${core_file}")
+    endif()
+endforeach()
+
+message(STATUS "PASS: Haxeon UI dependency revisions, licenses, and core/layout boundary are valid")

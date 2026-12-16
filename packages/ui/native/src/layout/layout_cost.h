@@ -3,7 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 
-namespace nkui {
+namespace nkcanvas {
 
 // Read once; disabled submissions do not read the clock or format diagnostics.
 inline bool layout_cost_enabled() {
@@ -20,4 +20,4 @@ inline double layout_cost_time() {
         : 0.0;
 }
 
-} // namespace nkui
+} // namespace nkcanvas

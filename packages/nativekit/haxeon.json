@@ -1,5 +1,6 @@
 {
 	"version": 1,
+	"nullSafety": "strict",
 	"closureParameters": "borrowed",
 	"package": { "name": "haxeon-nativekit" },
 	"sourceRoots": ["."],
@@ -19,7 +20,16 @@
 			"nativekit/docs",
 			"nativekit/vendor/*/tests",
 			"nativekit/vendor/*/examples",
-			"nativekit/vendor/miniaudio/extras"
+			"nativekit/vendor/miniaudio/extras",
+			"nativekit/vendor/harfbuzz/test",
+			"nativekit/vendor/harfbuzz/docs",
+			"nativekit/vendor/harfbuzz/perf",
+			"nativekit/vendor/skribidi/test",
+			"nativekit/vendor/skribidi/example",
+			"nativekit/vendor/sheenbidi/Tests",
+			"nativekit/vendor/sheenbidi/Tools",
+			"nativekit/vendor/sheenbidi/Docs",
+			"nativekit/vendor/nanovg/example"
 		]
 	},
 	"target": "host"

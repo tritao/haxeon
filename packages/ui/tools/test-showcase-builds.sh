@@ -18,9 +18,7 @@ for target in hl wasm32 wasm-gc; do
         --ffi-projection="$root/packages/gpu/bindings/nativekit-gpu.hxmap")
     if [[ $target != hl ]]; then
         entry=ShowcaseWeb
-        options+=(--wasm-import-memory --wasm-memory-contract="$work/memory.json"
-            --ffi-interface="$ui/bindings/nativekit-ui-browser.hxi"
-            --ffi-projection="$ui/bindings/nativekit-ui-browser.hxmap")
+        options+=(--wasm-import-memory --wasm-memory-contract="$work/memory.json")
         for symbol in configure caretOffset caretAffinity caretDirection; do
             options+=(--export="ShowcaseWeb.$symbol")
         done

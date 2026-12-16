@@ -1,0 +1,98 @@
+import haxe.io.Bytes;
+import haxeon.canvas.Canvas;
+import haxeon.canvas.Canvas.CompositeMode;
+import haxeon.canvas.Color;
+import haxeon.canvas.DisplayList;
+import haxeon.canvas.EffectChain;
+import haxeon.canvas.FontCollection;
+import haxeon.canvas.FontCollection.FontFamily;
+import haxeon.canvas.Image;
+import haxeon.canvas.Image.ImageFormat;
+import haxeon.canvas.Mask;
+import haxeon.canvas.Paint.GradientStop;
+import haxeon.canvas.Paint.LinearGradientPaint;
+import haxeon.canvas.Paint.SolidPaint;
+import haxeon.canvas.Path.PathBuilder;
+import haxeon.canvas.Rect;
+import haxeon.canvas.Renderer;
+import haxeon.canvas.TextLayout;
+import haxeon.canvas.TextStyle;
+import haxeon.canvas.TextStyle.ParagraphStyle;
+import haxeon.canvas.VisualEffect.BlurEffect;
+
+final TEST_FONT_PATH = "../../../vendor/nativekit/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf";
+
+@:test function pathAndPaintLifecycle():Void {
+	var builder = new PathBuilder();
+	builder.moveTo(0.0, 0.0).lineTo(100.0, 0.0).lineTo(100.0, 50.0).close();
+	var path = builder.build();
+	var solid = SolidPaint.create(Color.rgba(0.2, 0.5, 0.9, 1.0));
+	var gradient = LinearGradientPaint.create(0.0, 0.0, 100.0, 0.0, [
+		new GradientStop(0.0, Color.rgba(1.0, 0.0, 0.0, 1.0)),
+		new GradientStop(1.0, Color.rgba(0.0, 0.0, 1.0, 1.0))
+	]);
+	if (path.isDisposed() || solid.isDisposed() || gradient.isDisposed())
+		throw "Freshly created canvas resources reported disposed";
+	path.dispose();
+	solid.dispose();
+	gradient.dispose();
+	if (!path.isDisposed() || !solid.isDisposed() || !gradient.isDisposed())
+		throw "Disposed canvas resources did not update isDisposed";
+}
+
+@:test function displayListRecordingAndClear():Void {
+	var canvas = new Canvas();
+	var list = DisplayList.create();
+	var effects = EffectChain.of([new BlurEffect(4.0)]);
+	var mask = Mask.roundedRect(8.0);
+	canvas.save();
+	canvas.beginLayer(0.9, CompositeMode.SourceOver, new Rect(0.0, 0.0, 120.0, 60.0), effects, mask);
+	canvas.fillRect(new Rect(4.0, 4.0, 112.0, 52.0), Color.rgba(0.1, 0.2, 0.3, 1.0));
+	canvas.endLayer();
+	canvas.restore();
+	list.update(canvas);
+	var info = list.info();
+	if (info.commandBytes <= 0 || info.commandCount <= 0)
+		throw 'Expected non-empty display list, got bytes=${info.commandBytes} commands=${info.commandCount}';
+	list.clear();
+	var cleared = list.info();
+	if (cleared.commandBytes != 0 || cleared.commandCount != 0)
+		throw 'Expected empty display list after clear, got bytes=${cleared.commandBytes} commands=${cleared.commandCount}';
+	list.dispose();
+	canvas.releaseRetained();
+}
+
+@:test function fontCollectionAndTextLayout():Void {
+	var fonts = FontCollection.create();
+	fonts.add(TEST_FONT_PATH, FontFamily.Default);
+	var style = new TextStyle(16.0, FontFamily.Default);
+	var paragraph = new ParagraphStyle();
+	var layout = TextLayout.create(fonts, "Hello NativeKit Canvas", 400.0, style, paragraph);
+	var metrics = layout.measure();
+	if (metrics.width <= 0.0 || metrics.height <= 0.0)
+		throw 'Expected positive text metrics, got ${metrics.width}x${metrics.height}';
+	layout.dispose();
+	fonts.dispose();
+}
+
+@:test function imageCreationAndDisposal():Void {
+	var pixels = Bytes.alloc(4 * 4 * 4);
+	for (i in 0...pixels.length)
+		pixels.set(i, 255);
+	var image = Image.create(4, 4, ImageFormat.Rgba8, pixels);
+	if (image.width != 4 || image.height != 4)
+		throw 'Expected 4x4 image, got ${image.width}x${image.height}';
+	image.dispose();
+	if (!image.isDisposed())
+		throw "Image was not marked disposed";
+}
+
+@:test function rendererLifecycle():Void {
+	var renderer = Renderer.create();
+	var stats = renderer.stats();
+	if (stats.pathPreparations != 0)
+		throw 'Expected fresh renderer pathPreparations == 0, got ${stats.pathPreparations}';
+	renderer.dispose();
+	if (!renderer.isDisposed())
+		throw "Renderer was not marked disposed";
+}

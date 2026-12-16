@@ -14,7 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace nkui {
+namespace nkcanvas {
 
 struct LayoutRenderCompileError {
     /** The node the compiler stopped at, or 0. */
@@ -187,6 +187,6 @@ class LayoutRenderCompiler {
                  bool incremental = false, bool verify = false) const;
 };
 
-} // namespace nkui
+} // namespace nkcanvas
 
 #endif

@@ -2,7 +2,7 @@
 #include "nativekit_graphics.h"
 #include "nativekit_gpu.h"
 #include "nativekit_time.h"
-#include "nativekit_ui.h"
+#include "nativekit_canvas.h"
 #include "nativekit_ui_layout.h"
 #include "scene_record.h"
 #include "nativekit_window.h"
@@ -262,31 +262,31 @@ void compare_text_row_pixels(RenderTask &task) noexcept {
 #endif
 
 bool check_cached_text_rows(nk_window window, nk_surface surface) {
-    nkui_resource fonts{}, text{}, background{};
-    nkui_resource direct_text[2]{};
-    std::vector<nkui_resource> held_resources;
-    nkui_display_list list{};
+    nkcanvas_resource fonts{}, text{}, background{};
+    nkcanvas_resource direct_text[2]{};
+    std::vector<nkcanvas_resource> held_resources;
+    nkcanvas_display_list list{};
     nkui_layout_session session{};
-    nkui_renderer renderer{};
+    nkcanvas_renderer renderer{};
     const bool success = [&]() {
         // Exercise real rendering above the former atlas namespace boundary.
         for (int index = 0; index < 4100; ++index) {
-            nkui_resource held{};
-            if (nkui_font_collection_create(&held) != NKUI_OK) return false;
+            nkcanvas_resource held{};
+            if (nkcanvas_font_collection_create(&held) != NKCANVAS_OK) return false;
             held_resources.push_back(held);
         }
-        const nkui_text_style style{sizeof(style), NKUI_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
-        const nkui_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKUI_TEXT_WRAP_NONE,
-                                              NKUI_TEXT_ALIGN_START, NKUI_TEXT_DIRECTION_AUTO};
-        if (!check(nkui_font_collection_create(&fonts) == NKUI_OK &&
-                       nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH,
-                                                NKUI_FONT_FAMILY_DEFAULT) == NKUI_OK &&
-                       nkui_text_layout_create_styled(fonts, "Cached editor row\nSecond row", 200.0f,
-                                                       &style, &paragraph, &text) == NKUI_OK &&
-                       nkui_text_layout_set_color(text, {0.12f, 0.16f, 0.21f, 1.0f}) == NKUI_OK &&
-                       nkui_display_list_create(&list) == NKUI_OK &&
-                       nkui_layout_session_create(&session) == NKUI_OK &&
-                       nkui_renderer_create(&renderer) == NKUI_OK,
+        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+        const nkcanvas_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKCANVAS_TEXT_WRAP_NONE,
+                                              NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
+        if (!check(nkcanvas_font_collection_create(&fonts) == NKCANVAS_OK &&
+                       nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH,
+                                                NKCANVAS_FONT_FAMILY_DEFAULT) == NKCANVAS_OK &&
+                       nkcanvas_text_layout_create_styled(fonts, "Cached editor row\nSecond row", 200.0f,
+                                                       &style, &paragraph, &text) == NKCANVAS_OK &&
+                       nkcanvas_text_layout_set_color(text, {0.12f, 0.16f, 0.21f, 1.0f}) == NKCANVAS_OK &&
+                       nkcanvas_display_list_create(&list) == NKCANVAS_OK &&
+                       nkui_layout_session_create(&session) == NKCANVAS_OK &&
+                       nkcanvas_renderer_create(&renderer) == NKCANVAS_OK,
                    "cached text row resources"))
             return false;
         const char *reference_rows[] = {"Cached editor row", "Second row"};
@@ -294,21 +294,21 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
             // Long unwrapped paragraphs use the existing direct glyph path.
             // Trailing spaces keep the visible glyphs identical to the cached row.
             const std::string reference = std::string(reference_rows[row]) + std::string(2049, ' ');
-            if (nkui_text_layout_create_styled(fonts, reference.c_str(), 200.0f, &style, &paragraph,
-                                                &direct_text[row]) != NKUI_OK ||
-                nkui_text_layout_set_color(direct_text[row], {0.12f, 0.16f, 0.21f, 1.0f}) != NKUI_OK)
+            if (nkcanvas_text_layout_create_styled(fonts, reference.c_str(), 200.0f, &style, &paragraph,
+                                                &direct_text[row]) != NKCANVAS_OK ||
+                nkcanvas_text_layout_set_color(direct_text[row], {0.12f, 0.16f, 0.21f, 1.0f}) != NKCANVAS_OK)
                 return false;
         }
         const uint8_t white[] = {255, 255, 255, 255};
-        if (nkui_image_create(1, 1, NKUI_IMAGE_RGBA8, white, sizeof(white), &background) != NKUI_OK)
+        if (nkcanvas_image_create(1, 1, NKCANVAS_IMAGE_RGBA8, white, sizeof(white), &background) != NKCANVAS_OK)
             return false;
-        nkui_draw_rect_command fill{};
-        fill.header = {NKUI_COMMAND_DRAW_IMAGE, NKUI_COMMAND_VERSION, sizeof(fill)};
+        nkcanvas_draw_rect_command fill{};
+        fill.header = {NKCANVAS_COMMAND_DRAW_IMAGE, NKCANVAS_COMMAND_VERSION, sizeof(fill)};
         fill.resource = background;
         fill.width = 240.0f;
         fill.height = 160.0f;
-        nkui_draw_rect_command draw{};
-        draw.header = {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(draw)};
+        nkcanvas_draw_rect_command draw{};
+        draw.header = {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(draw)};
         draw.resource = text;
         draw.x = 8.0f;
         draw.y = 8.0f;
@@ -324,8 +324,8 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
             draw.y = 80.0f + row * 24.0f;
             append(draw);
         }
-        if (!check(nkui_display_list_submit(list, commands.data(),
-                                            static_cast<uint32_t>(commands.size())) == NKUI_OK,
+        if (!check(nkcanvas_display_list_submit(list, commands.data(),
+                                            static_cast<uint32_t>(commands.size())) == NKCANVAS_OK,
                    "cached text custom paint"))
             return false;
         fixture::Scene transaction;
@@ -339,13 +339,13 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
         node.font_size = 18.0f;
         fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
-        if (!check(fixture::submit_published(session, transaction, &layout_frame) == NKUI_OK &&
-                       nkui_layout_session_set_custom_paint(session, 1, list) == NKUI_OK,
+        if (!check(fixture::submit_published(session, transaction, &layout_frame) == NKCANVAS_OK &&
+                       nkui_layout_session_set_custom_paint(session, 1, list) == NKCANVAS_OK,
                    "cached text layout submission"))
             return false;
         // The first frame establishes placement, the second builds stable
         // row rasters, and the third reuses them. Moving rows stay direct.
-        nkui_renderer_stats stats[3]{};
+        nkcanvas_renderer_stats stats[3]{};
         for (int repeat = 0; repeat < 3; ++repeat) {
             int32_t width = 0, height = 0;
             nk_surface_frame_target target{};
@@ -362,18 +362,18 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
                     return false;
             }
 #endif
-            const nkui_frame_info frame{sizeof(frame), static_cast<float>(width),
+            const nkcanvas_frame_info frame{sizeof(frame), static_cast<float>(width),
                                         static_cast<float>(height), width, height, 1.0f};
             if (!check(nkui_layout_session_render_frame(renderer, session, surface, &frame, 0) ==
-                           NKUI_OK,
+                           NKCANVAS_OK,
                        "cached text render"))
                 return false;
             RenderTask barrier{};
             barrier.function = [](RenderTask &task) noexcept { task.success = true; };
             if (!dispatch_render_task(barrier) ||
-                !check(nkui_renderer_get_stats(renderer, &stats[repeat]) == NKUI_OK &&
-                           stats[repeat].render_submission_failures == 0 &&
-                           stats[repeat].gpu_frames >= static_cast<uint64_t>(repeat + 1),
+                !check(nkcanvas_renderer_get_stats(renderer, &stats[repeat]) == NKCANVAS_OK &&
+                           stats[repeat].scheduler.failures == 0 &&
+                           stats[repeat].gpu.frames >= static_cast<uint64_t>(repeat + 1),
                        "cached text GPU execution"))
                 return false;
 #if defined(_WIN32)
@@ -388,128 +388,128 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
             if (!nk::core::render_executor_physical() && nk_surface_present(surface) != NK_OK)
                 return false;
         }
-        if (!check(stats[0].raster_cache_misses == 0 &&
-                         stats[1].raster_cache_misses >= 2 &&
-                         stats[2].raster_cache_misses == stats[1].raster_cache_misses &&
-                         stats[2].raster_cache_hits >= stats[1].raster_cache_hits + 2,
+        if (!check(stats[0].compositor.raster_cache.misses == 0 &&
+                         stats[1].compositor.raster_cache.misses >= 2 &&
+                         stats[2].compositor.raster_cache.misses == stats[1].compositor.raster_cache.misses &&
+                         stats[2].compositor.raster_cache.hits >= stats[1].compositor.raster_cache.hits + 2,
                      "cached text row reuse")) return false;
-        if (!check(stats[2].atlas_pages > 0, "text created cached atlas pages")) return false;
+        if (!check(stats[2].text.atlas_pages > 0, "text created cached atlas pages")) return false;
         // A stationary paragraph that changes every frame must stay on the
         // glyph path. Placement alone cannot justify allocating a row texture.
-        const auto render_text_frame = [&](nkui_renderer_stats &result) {
+        const auto render_text_frame = [&](nkcanvas_renderer_stats &result) {
             int32_t width = 0, height = 0;
             nk_surface_frame_target target{};
             if (!acquire_surface_frame(window, surface, width, height, target)) return false;
-            const nkui_frame_info frame{sizeof(frame), static_cast<float>(width),
+            const nkcanvas_frame_info frame{sizeof(frame), static_cast<float>(width),
                                         static_cast<float>(height), width, height, 1.0f};
-            if (nkui_layout_session_render_frame(renderer, session, surface, &frame, 0) != NKUI_OK)
+            if (nkui_layout_session_render_frame(renderer, session, surface, &frame, 0) != NKCANVAS_OK)
                 return false;
             RenderTask barrier{};
             barrier.function = [](RenderTask &task) noexcept { task.success = true; };
             if (!dispatch_render_task(barrier) ||
-                nkui_renderer_get_stats(renderer, &result) != NKUI_OK ||
-                result.render_submission_failures != 0) return false;
+                nkcanvas_renderer_get_stats(renderer, &result) != NKCANVAS_OK ||
+                result.scheduler.failures != 0) return false;
             return nk::core::render_executor_physical() || nk_surface_present(surface) == NK_OK;
         };
         auto previous = stats[2];
         for (int change = 0; change < 3; ++change) {
             const std::string edited = "Edited row " + std::to_string(change) + "\nSecond edited row";
-            if (nkui_text_layout_set_text(text, edited.c_str()) != NKUI_OK) return false;
-            nkui_renderer_stats current{};
+            if (nkcanvas_text_layout_set_text(text, edited.c_str()) != NKCANVAS_OK) return false;
+            nkcanvas_renderer_stats current{};
             if (!render_text_frame(current) ||
-                !check(current.raster_cache_misses == previous.raster_cache_misses,
+                !check(current.compositor.raster_cache.misses == previous.compositor.raster_cache.misses,
                        "changing text does not allocate row rasters")) return false;
             previous = current;
         }
-        nkui_renderer_stats admitted{}, reused{};
+        nkcanvas_renderer_stats admitted{}, reused{};
         if (!render_text_frame(admitted) || !render_text_frame(reused) ||
-            !check(admitted.raster_cache_misses >= previous.raster_cache_misses + 2 &&
-                       reused.raster_cache_misses == admitted.raster_cache_misses &&
-                       reused.raster_cache_hits >= admitted.raster_cache_hits + 2,
+            !check(admitted.compositor.raster_cache.misses >= previous.compositor.raster_cache.misses + 2 &&
+                       reused.compositor.raster_cache.misses == admitted.compositor.raster_cache.misses &&
+                       reused.compositor.raster_cache.hits >= admitted.compositor.raster_cache.hits + 2,
                    "text caches again after editing stops")) return false;
         previous = reused;
         for (int change = 0; change < 3; ++change) {
-            if (nkui_text_layout_set_color(text, {0.2f + change * 0.1f, 0.3f, 0.4f, 1.0f}) != NKUI_OK)
+            if (nkcanvas_text_layout_set_color(text, {0.2f + change * 0.1f, 0.3f, 0.4f, 1.0f}) != NKCANVAS_OK)
                 return false;
-            nkui_renderer_stats current{};
+            nkcanvas_renderer_stats current{};
             if (!render_text_frame(current) ||
-                !check(current.raster_cache_misses == previous.raster_cache_misses,
+                !check(current.compositor.raster_cache.misses == previous.compositor.raster_cache.misses,
                        "changing text colors do not allocate row rasters")) return false;
             previous = current;
         }
         // Release the source engines, then submit empty frames to retire GPU
         // atlas pages after any queued frame owners have drained.
-        if (nkui_layout_session_destroy(session) != NKUI_OK ||
-            nkui_display_list_destroy(list) != NKUI_OK ||
-            nkui_resource_destroy(text) != NKUI_OK) return false;
+        if (nkui_layout_session_destroy(session) != NKCANVAS_OK ||
+            nkcanvas_display_list_destroy(list) != NKCANVAS_OK ||
+            nkcanvas_resource_destroy(text) != NKCANVAS_OK) return false;
         session = {}; list = {}; text = {};
         for (auto &reference : direct_text) {
-            if (nkui_resource_destroy(reference) != NKUI_OK) return false;
+            if (nkcanvas_resource_destroy(reference) != NKCANVAS_OK) return false;
             reference = {};
         }
-        if (nkui_display_list_create(&list) != NKUI_OK) return false;
-        const nkui_frame_info empty_frame{sizeof(empty_frame), 256, 192, 256, 192, 1};
+        if (nkcanvas_display_list_create(&list) != NKCANVAS_OK) return false;
+        const nkcanvas_frame_info empty_frame{sizeof(empty_frame), 256, 192, 256, 192, 1};
         for (int repeat = 0; repeat < 3; ++repeat) {
-            if (nkui_renderer_render_frame(renderer, list, surface, &empty_frame) != NKUI_OK)
+            if (nkcanvas_renderer_render_frame(renderer, list, surface, &empty_frame) != NKCANVAS_OK)
                 return false;
             RenderTask barrier{};
             barrier.function = [](RenderTask &task) noexcept { task.success = true; };
             if (!dispatch_render_task(barrier)) return false;
         }
-        nkui_renderer_stats retired{};
-        return check(nkui_renderer_get_stats(renderer, &retired) == NKUI_OK && retired.atlas_pages == 0,
+        nkcanvas_renderer_stats retired{};
+        return check(nkcanvas_renderer_get_stats(renderer, &retired) == NKCANVAS_OK && retired.text.atlas_pages == 0,
                      "released text engines retire cached atlas pages");
     }();
-    if (renderer.id) nkui_renderer_destroy(renderer);
+    if (renderer.id) nkcanvas_renderer_destroy(renderer);
     if (session.id) nkui_layout_session_destroy(session);
-    if (list.id) nkui_display_list_destroy(list);
-    if (text.id) nkui_resource_destroy(text);
+    if (list.id) nkcanvas_display_list_destroy(list);
+    if (text.id) nkcanvas_resource_destroy(text);
     for (auto reference : direct_text)
-        if (reference.id) nkui_resource_destroy(reference);
-    if (background.id) nkui_resource_destroy(background);
-    if (fonts.id) nkui_resource_destroy(fonts);
-    for (auto held : held_resources) nkui_resource_destroy(held);
+        if (reference.id) nkcanvas_resource_destroy(reference);
+    if (background.id) nkcanvas_resource_destroy(background);
+    if (fonts.id) nkcanvas_resource_destroy(fonts);
+    for (auto held : held_resources) nkcanvas_resource_destroy(held);
     return success;
 }
 
 // Layout-session render plans are reused while nothing they depend on changes, and every kind of change
 // recompiles. GPU timing enabled before the backend exists must still report once frames complete.
 bool check_plan_reuse(nk_window window, nk_surface surface) {
-    nkui_resource fonts{}, text{};
-    nkui_display_list list{};
+    nkcanvas_resource fonts{}, text{};
+    nkcanvas_display_list list{};
     nkui_layout_session session{};
-    nkui_renderer renderer{};
+    nkcanvas_renderer renderer{};
     const bool success = [&]() {
-        const nkui_text_style style{sizeof(style), NKUI_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
-        const nkui_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKUI_TEXT_WRAP_NONE,
-                                              NKUI_TEXT_ALIGN_START, NKUI_TEXT_DIRECTION_AUTO};
-        if (!check(nkui_font_collection_create(&fonts) == NKUI_OK &&
-                       nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH,
-                                                NKUI_FONT_FAMILY_DEFAULT) == NKUI_OK &&
-                       nkui_text_layout_create_styled(fonts, "Plan reuse", 200.0f, &style,
-                                                       &paragraph, &text) == NKUI_OK &&
-                       nkui_text_layout_set_color(text, {0.12f, 0.16f, 0.21f, 1.0f}) == NKUI_OK &&
-                       nkui_display_list_create(&list) == NKUI_OK &&
-                       nkui_layout_session_create(&session) == NKUI_OK &&
-                       nkui_layout_session_set_font_collection(session, fonts) == NKUI_OK &&
-                       nkui_renderer_create(&renderer) == NKUI_OK &&
+        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+        const nkcanvas_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKCANVAS_TEXT_WRAP_NONE,
+                                              NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
+        if (!check(nkcanvas_font_collection_create(&fonts) == NKCANVAS_OK &&
+                       nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH,
+                                                NKCANVAS_FONT_FAMILY_DEFAULT) == NKCANVAS_OK &&
+                       nkcanvas_text_layout_create_styled(fonts, "Plan reuse", 200.0f, &style,
+                                                       &paragraph, &text) == NKCANVAS_OK &&
+                       nkcanvas_text_layout_set_color(text, {0.12f, 0.16f, 0.21f, 1.0f}) == NKCANVAS_OK &&
+                       nkcanvas_display_list_create(&list) == NKCANVAS_OK &&
+                       nkui_layout_session_create(&session) == NKCANVAS_OK &&
+                       nkui_layout_session_set_font_collection(session, fonts) == NKCANVAS_OK &&
+                       nkcanvas_renderer_create(&renderer) == NKCANVAS_OK &&
                        // Enabled before the first frame, so the backend is created later on the render thread.
-                       nkui_renderer_set_gpu_frame_timing(renderer, 1) == NKUI_OK,
+                       nkcanvas_renderer_set_gpu_frame_timing(renderer, 1) == NKCANVAS_OK,
                    "plan reuse resources"))
             return false;
         const auto set_commands = [&](float x) {
-            nkui_transform_command transform{};
-            transform.header = {NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION, sizeof(transform)};
+            nkcanvas_transform_command transform{};
+            transform.header = {NKCANVAS_COMMAND_SET_TRANSFORM, NKCANVAS_COMMAND_VERSION, sizeof(transform)};
             const float matrix[6] = {1.0f, 0.0f, 0.0f, 1.0f, x, 8.0f};
             std::memcpy(transform.matrix, matrix, sizeof(matrix));
-            nkui_draw_rect_command draw{};
-            draw.header = {NKUI_COMMAND_DRAW_TEXT_LAYOUT, NKUI_COMMAND_VERSION, sizeof(draw)};
+            nkcanvas_draw_rect_command draw{};
+            draw.header = {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION, sizeof(draw)};
             draw.resource = text;
             std::vector<uint8_t> commands(sizeof(transform) + sizeof(draw));
             std::memcpy(commands.data(), &transform, sizeof(transform));
             std::memcpy(commands.data() + sizeof(transform), &draw, sizeof(draw));
-            return nkui_display_list_submit(list, commands.data(),
-                                            static_cast<uint32_t>(commands.size())) == NKUI_OK;
+            return nkcanvas_display_list_submit(list, commands.data(),
+                                            static_cast<uint32_t>(commands.size())) == NKCANVAS_OK;
         };
         fixture::Scene transaction;
         auto &node = transaction.nodes.emplace_back();
@@ -523,30 +523,32 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
         fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
         const auto submit_layout = [&]() {
-            return fixture::submit_published(session, transaction, &layout_frame) == NKUI_OK;
+            return fixture::submit_published(session, transaction, &layout_frame) == NKCANVAS_OK;
         };
         if (!check(set_commands(0.0f) && submit_layout() &&
-                       nkui_layout_session_set_custom_paint(session, 1, list) == NKUI_OK,
+                       nkui_layout_session_set_custom_paint(session, 1, list) == NKCANVAS_OK,
                    "plan reuse submission"))
             return false;
 
-        nkui_renderer_stats latest{};
+        nkcanvas_renderer_stats renderer_latest{};
+        nkui_layout_session_stats latest{};
         const auto render = [&](float scale) {
             int32_t width = 0, height = 0;
             nk_surface_frame_target target{};
             if (!acquire_surface_frame(window, surface, width, height, target))
                 return false;
-            const nkui_frame_info frame{sizeof(frame), width / scale, height / scale, width, height,
+            const nkcanvas_frame_info frame{sizeof(frame), width / scale, height / scale, width, height,
                                         scale};
             if (!check(nkui_layout_session_render_frame(renderer, session, surface, &frame, 0) ==
-                           NKUI_OK,
+                           NKCANVAS_OK,
                        "plan reuse render"))
                 return false;
             RenderTask barrier{};
             barrier.function = [](RenderTask &task) noexcept { task.success = true; };
             if (!dispatch_render_task(barrier) ||
-                !check(nkui_renderer_get_stats(renderer, &latest) == NKUI_OK &&
-                           latest.render_submission_failures == 0,
+                !check(nkcanvas_renderer_get_stats(renderer, &renderer_latest) == NKCANVAS_OK &&
+                           renderer_latest.scheduler.failures == 0 &&
+                           nkui_layout_session_get_stats(session, &latest) == NKCANVAS_OK,
                        "plan reuse stats"))
                 return false;
             return nk::core::render_executor_physical() || nk_surface_present(surface) == NK_OK;
@@ -586,7 +588,7 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
             return render(scale) &&
                    check(latest.render_plan_compiles == before.render_plan_compiles + 1, what);
         };
-        if (nkui_text_layout_set_color(text, {0.9f, 0.2f, 0.1f, 1.0f}) != NKUI_OK ||
+        if (nkcanvas_text_layout_set_color(text, {0.9f, 0.2f, 0.1f, 1.0f}) != NKCANVAS_OK ||
             !recompiles(1.0f, "a text colour change recompiles") || !settle(1.0f))
             return false;
         if (!set_commands(6.0f) || !recompiles(1.0f, "a display list change recompiles") ||
@@ -607,7 +609,7 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
         uint64_t gpu_ns = 0, gpu_frames = 0;
         for (int attempt = 0; attempt < 240 && gpu_frames == 0; ++attempt) {
             if (!render(1.0f)) return false;
-            if (nkui_renderer_get_gpu_frame_time(renderer, &gpu_ns, &gpu_frames) != NKUI_OK)
+            if (nkcanvas_renderer_get_gpu_frame_time(renderer, &gpu_ns, &gpu_frames) != NKCANVAS_OK)
                 return false;
             if (!gpu_frames)
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -618,11 +620,11 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
         return true;
 #endif
     }();
-    if (renderer.id) nkui_renderer_destroy(renderer);
+    if (renderer.id) nkcanvas_renderer_destroy(renderer);
     if (session.id) nkui_layout_session_destroy(session);
-    if (list.id) nkui_display_list_destroy(list);
-    if (text.id) nkui_resource_destroy(text);
-    if (fonts.id) nkui_resource_destroy(fonts);
+    if (list.id) nkcanvas_display_list_destroy(list);
+    if (text.id) nkcanvas_resource_destroy(text);
+    if (fonts.id) nkcanvas_resource_destroy(fonts);
     return success;
 }
 
@@ -691,8 +693,8 @@ bool run_shutdown_orphan_completion_test() {
     nk_surface first_surface{};
     nk_window second_window{};
     nk_surface second_surface{};
-    nkui_display_list list{};
-    nkui_renderer renderer{};
+    nkcanvas_display_list list{};
+    nkcanvas_renderer renderer{};
 
     auto shutdown_runtime = [&] {
         if (initialized) {
@@ -733,11 +735,11 @@ bool run_shutdown_orphan_completion_test() {
     nk_surface_frame_target target{};
     if (!wait_surface_ready(first_window, first_surface, width, height, target))
         return fail("wait for first shutdown orphan surface");
-    if (!check(nkui_display_list_create(&list) == NKUI_OK, "create shutdown orphan display list") ||
-        !check(nkui_renderer_create(&renderer) == NKUI_OK, "create shutdown orphan renderer"))
+    if (!check(nkcanvas_display_list_create(&list) == NKCANVAS_OK, "create shutdown orphan display list") ||
+        !check(nkcanvas_renderer_create(&renderer) == NKCANVAS_OK, "create shutdown orphan renderer"))
         return fail("create shutdown orphan UI resources");
 
-    const nkui_frame_info frame{sizeof(frame),
+    const nkcanvas_frame_info frame{sizeof(frame),
                                 static_cast<float>(options.width),
                                 static_cast<float>(options.height),
                                 width,
@@ -751,8 +753,8 @@ bool run_shutdown_orphan_completion_test() {
     nk::core::reset_render_surface_api_violations();
     nk::core::set_render_surface_api_guard(true);
     nkgpu_test_forbid_surface_target_queries();
-    const nkui_result submitted = nkui_renderer_render_frame(renderer, list, first_surface, &frame);
-    if (submitted != NKUI_OK) {
+    const nkcanvas_result submitted = nkcanvas_renderer_render_frame(renderer, list, first_surface, &frame);
+    if (submitted != NKCANVAS_OK) {
         nk::core::set_render_surface_api_guard(false);
         nkgpu_test_allow_surface_target_queries();
         release_blocker(blocker);
@@ -769,18 +771,18 @@ bool run_shutdown_orphan_completion_test() {
     const uint64_t surface_call_violations = nk::core::render_surface_api_violations();
     nk::core::set_render_surface_api_guard(false);
     nkgpu_test_allow_surface_target_queries();
-    nkui_renderer_stats stats{};
+    nkcanvas_renderer_stats stats{};
     if (!check(surface_call_violations == 0, "shutdown orphan render surface API ownership") ||
-        !check(nkui_renderer_get_stats(renderer, &stats) == NKUI_OK,
+        !check(nkcanvas_renderer_get_stats(renderer, &stats) == NKCANVAS_OK,
                "read shutdown orphan stats") ||
-        !check(stats.render_submission_failures == 0, "shutdown completion failure accounting") ||
+        !check(stats.scheduler.failures == 0, "shutdown completion failure accounting") ||
         !check(nk::core::frame_ticket_count() == 1, "shutdown orphan frame ticket remains open")) {
         shutdown_runtime();
         return false;
     }
 
-    if (!check(nkui_renderer_destroy(renderer) == NKUI_OK, "destroy shutdown orphan renderer") ||
-        !check(nkui_display_list_destroy(list) == NKUI_OK,
+    if (!check(nkcanvas_renderer_destroy(renderer) == NKCANVAS_OK, "destroy shutdown orphan renderer") ||
+        !check(nkcanvas_display_list_destroy(list) == NKCANVAS_OK,
                "destroy shutdown orphan display list")) {
         shutdown_runtime();
         return false;
@@ -840,8 +842,8 @@ bool run_renderer_release_test() {
         return false;
     nk_window window{};
     nk_surface surface{};
-    nkui_display_list list{};
-    nkui_renderer renderer{};
+    nkcanvas_display_list list{};
+    nkcanvas_renderer renderer{};
     BlockingRenderTask blocker{};
     auto release_blocker = [&blocker] {
         {
@@ -865,12 +867,12 @@ bool run_renderer_release_test() {
                        NKGPU_OK,
                    "create renderer release surface") ||
             !wait_surface_ready(window, surface, width, height, target) ||
-            !check(nkui_display_list_create(&list) == NKUI_OK,
+            !check(nkcanvas_display_list_create(&list) == NKCANVAS_OK,
                    "create renderer release display list") ||
-            !check(nkui_renderer_create(&renderer) == NKUI_OK,
+            !check(nkcanvas_renderer_create(&renderer) == NKCANVAS_OK,
                    "create renderer release renderer"))
             return false;
-        const nkui_frame_info frame{sizeof(frame),
+        const nkcanvas_frame_info frame{sizeof(frame),
                                     static_cast<float>(options.width),
                                     static_cast<float>(options.height),
                                     width,
@@ -878,7 +880,7 @@ bool run_renderer_release_test() {
                                     1.0f};
         RenderTask barrier{};
         barrier.function = [](RenderTask &task) noexcept { task.success = true; };
-        if (!check(nkui_renderer_render_frame(renderer, list, surface, &frame) == NKUI_OK,
+        if (!check(nkcanvas_renderer_render_frame(renderer, list, surface, &frame) == NKCANVAS_OK,
                    "render before the renderer release") ||
             !dispatch_render_task(barrier) ||
             !check(nk_core_graphics_device_has_references(target.device) != 0,
@@ -889,9 +891,9 @@ bool run_renderer_release_test() {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             release_blocker();
         });
-        const nkui_result destroyed = nkui_renderer_destroy(renderer);
+        const nkcanvas_result destroyed = nkcanvas_renderer_destroy(renderer);
         releaser.join();
-        if (!check(destroyed == NKUI_OK, "destroy the renderer while the render thread is busy"))
+        if (!check(destroyed == NKCANVAS_OK, "destroy the renderer while the render thread is busy"))
             return false;
         renderer = {};
         return check(nk_core_graphics_device_has_references(target.device) == 0,
@@ -901,9 +903,9 @@ bool run_renderer_release_test() {
     // The surface closes right after the renderer, as in an app's shutdown.
     bool closed = true;
     if (renderer.id)
-        (void)nkui_renderer_destroy(renderer);
+        (void)nkcanvas_renderer_destroy(renderer);
     if (list.id)
-        closed = check(nkui_display_list_destroy(list) == NKUI_OK,
+        closed = check(nkcanvas_display_list_destroy(list) == NKCANVAS_OK,
                        "destroy renderer release display list") &&
                  closed;
     if (surface)
@@ -934,16 +936,16 @@ int main(int argc, char **argv) {
     nkgpu_image image_resource{};
     nk_graphics_image image{};
     nk_graphics_image_info image_info{};
-    nkui_resource imported_surface{};
-    nkui_display_list list{};
-    nkui_display_list scheduler_list{};
-    nkui_renderer renderer{};
-    nkui_renderer recovery_renderer{};
-    nkui_resource scheduler_image{};
+    nkcanvas_resource imported_surface{};
+    nkcanvas_display_list list{};
+    nkcanvas_display_list scheduler_list{};
+    nkcanvas_renderer renderer{};
+    nkcanvas_renderer recovery_renderer{};
+    nkcanvas_resource scheduler_image{};
     nk_window scheduler_windows[2]{};
     nk_surface scheduler_surfaces[2]{};
     nk_surface_frame_target scheduler_targets[2]{};
-    nkui_draw_rect_command composite{};
+    nkcanvas_draw_rect_command composite{};
     bool initialized = false;
     int result = 0;
     int32_t surface_width = 0;
@@ -1049,30 +1051,30 @@ int main(int argc, char **argv) {
         result = 9;
         goto cleanup;
     }
-    if (!check(nkui_graphics_surface_create(image, &imported_surface) == NKUI_OK,
-               "nkui_graphics_surface_create")) {
+    if (!check(nkcanvas_graphics_surface_create(image, &imported_surface) == NKCANVAS_OK,
+               "nkcanvas_graphics_surface_create")) {
         result = 11;
         goto cleanup;
     }
 
-    if (!check(nkui_display_list_create(&list) == NKUI_OK, "nkui_display_list_create")) {
+    if (!check(nkcanvas_display_list_create(&list) == NKCANVAS_OK, "nkcanvas_display_list_create")) {
         result = 12;
         goto cleanup;
     }
-    composite.header = {NKUI_COMMAND_DRAW_RENDER_TARGET, NKUI_COMMAND_VERSION,
-                        sizeof(nkui_draw_rect_command)};
+    composite.header = {NKCANVAS_COMMAND_DRAW_RENDER_TARGET, NKCANVAS_COMMAND_VERSION,
+                        sizeof(nkcanvas_draw_rect_command)};
     composite.resource = imported_surface;
     composite.x = 16.0f;
     composite.y = 16.0f;
     composite.width = 64.0f;
     composite.height = 64.0f;
-    if (!check(nkui_display_list_submit(list, reinterpret_cast<const uint8_t *>(&composite),
-                                        sizeof(composite)) == NKUI_OK,
+    if (!check(nkcanvas_display_list_submit(list, reinterpret_cast<const uint8_t *>(&composite),
+                                        sizeof(composite)) == NKCANVAS_OK,
                "submit imported image")) {
         result = 13;
         goto cleanup;
     }
-    if (!check(nkui_renderer_create(&renderer) == NKUI_OK, "nkui_renderer_create")) {
+    if (!check(nkcanvas_renderer_create(&renderer) == NKCANVAS_OK, "nkcanvas_renderer_create")) {
         result = 14;
         goto cleanup;
     }
@@ -1080,7 +1082,7 @@ int main(int argc, char **argv) {
     {
         int32_t width = 0;
         int32_t height = 0;
-        nkui_frame_info frame{};
+        nkcanvas_frame_info frame{};
         frame.struct_size = sizeof(frame);
         if (!check(nk_surface_get_framebuffer_size(surface, &width, &height) == NK_OK &&
                        width > 0 && height > 0,
@@ -1096,9 +1098,9 @@ int main(int argc, char **argv) {
         nk::core::reset_render_surface_api_violations();
         nk::core::set_render_surface_api_guard(true);
         nkgpu_test_forbid_surface_target_queries();
-        const nkui_result render_result =
-            nkui_renderer_render_frame(renderer, list, surface, &frame);
-        if (render_result != NKUI_OK) {
+        const nkcanvas_result render_result =
+            nkcanvas_renderer_render_frame(renderer, list, surface, &frame);
+        if (render_result != NKCANVAS_OK) {
             nk::core::set_render_surface_api_guard(false);
             nkgpu_test_allow_surface_target_queries();
             std::fprintf(stderr,
@@ -1148,16 +1150,16 @@ int main(int argc, char **argv) {
     }
 
     if (nk::core::render_executor_physical()) {
-        nkui_renderer scheduler_renderers[2]{};
+        nkcanvas_renderer scheduler_renderers[2]{};
         struct SchedulerRenderers {
-            nkui_renderer *renderers;
+            nkcanvas_renderer *renderers;
             ~SchedulerRenderers() {
                 for (size_t index = 0; index < 2; ++index)
-                    if (renderers[index].id) (void)nkui_renderer_destroy(renderers[index]);
+                    if (renderers[index].id) (void)nkcanvas_renderer_destroy(renderers[index]);
             }
         } scheduler_cleanup{scheduler_renderers};
         for (auto &scheduler_renderer : scheduler_renderers) {
-            if (!check(nkui_renderer_create(&scheduler_renderer) == NKUI_OK,
+            if (!check(nkcanvas_renderer_create(&scheduler_renderer) == NKCANVAS_OK,
                        "create scheduler renderer")) {
                 result = 26;
                 goto cleanup;
@@ -1274,29 +1276,29 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (!check(nkui_display_list_create(&scheduler_list) == NKUI_OK,
+        if (!check(nkcanvas_display_list_create(&scheduler_list) == NKCANVAS_OK,
                    "create scheduler display list")) {
             result = 26;
             goto cleanup;
         }
         const uint8_t scheduler_pixels[] = {64, 160, 240, 255};
-        if (!check(nkui_image_create(1, 1, NKUI_IMAGE_RGBA8, scheduler_pixels,
-                                     sizeof(scheduler_pixels), &scheduler_image) == NKUI_OK,
+        if (!check(nkcanvas_image_create(1, 1, NKCANVAS_IMAGE_RGBA8, scheduler_pixels,
+                                     sizeof(scheduler_pixels), &scheduler_image) == NKCANVAS_OK,
                    "create scheduler image")) {
             result = 26;
             goto cleanup;
         }
-        nkui_draw_rect_command scheduler_composite{};
-        scheduler_composite.header = {NKUI_COMMAND_DRAW_IMAGE, NKUI_COMMAND_VERSION,
-                                      sizeof(nkui_draw_rect_command)};
+        nkcanvas_draw_rect_command scheduler_composite{};
+        scheduler_composite.header = {NKCANVAS_COMMAND_DRAW_IMAGE, NKCANVAS_COMMAND_VERSION,
+                                      sizeof(nkcanvas_draw_rect_command)};
         scheduler_composite.resource = scheduler_image;
         scheduler_composite.x = 16.0f;
         scheduler_composite.y = 16.0f;
         scheduler_composite.width = 64.0f;
         scheduler_composite.height = 64.0f;
-        if (!check(nkui_display_list_submit(scheduler_list,
+        if (!check(nkcanvas_display_list_submit(scheduler_list,
                                             reinterpret_cast<const uint8_t *>(&scheduler_composite),
-                                            sizeof(scheduler_composite)) == NKUI_OK,
+                                            sizeof(scheduler_composite)) == NKCANVAS_OK,
                    "submit scheduler display list")) {
             result = 26;
             goto cleanup;
@@ -1311,13 +1313,13 @@ int main(int argc, char **argv) {
         nk::core::set_render_surface_api_guard(true);
         nkgpu_test_forbid_surface_target_queries();
         for (size_t index = 0; index < 2 && !result; ++index) {
-            const nkui_frame_info scheduler_frame{sizeof(scheduler_frame),
+            const nkcanvas_frame_info scheduler_frame{sizeof(scheduler_frame),
                                                   static_cast<float>(scheduler_width[index]),
                                                   static_cast<float>(scheduler_height[index]),
                                                   scheduler_width[index], scheduler_height[index], 1.0f};
-            const nkui_result submitted = nkui_renderer_render_frame(
+            const nkcanvas_result submitted = nkcanvas_renderer_render_frame(
                 scheduler_renderers[index], scheduler_list, scheduler_surfaces[index], &scheduler_frame);
-            if (submitted != NKUI_OK) {
+            if (submitted != NKCANVAS_OK) {
                 std::fprintf(stderr,
                              "backend renderer smoke: scheduler submission %zu failed: %d\n", index,
                              submitted);
@@ -1351,29 +1353,29 @@ int main(int argc, char **argv) {
             scheduler_targets[0].native_device != 0 &&
             scheduler_targets[0].native_device == scheduler_targets[1].native_device;
         for (auto scheduler_renderer : scheduler_renderers) {
-            nkui_renderer_stats stats{};
-            if (!result && !check(nkui_renderer_get_stats(scheduler_renderer, &stats) == NKUI_OK &&
-                                      stats.render_submissions == 1 &&
-                                      stats.render_submission_executions == 1 &&
+            nkcanvas_renderer_stats stats{};
+            if (!result && !check(nkcanvas_renderer_get_stats(scheduler_renderer, &stats) == NKCANVAS_OK &&
+                                      stats.scheduler.submissions == 1 &&
+                                      stats.scheduler.executions == 1 &&
                                       stats.render_submission_replacements == 0 &&
-                                      stats.render_submission_cancellations == 0 &&
-                                      stats.render_submission_failures == 0 &&
-                                      stats.gpu_frames == 1,
+                                      stats.scheduler.cancellations == 0 &&
+                                      stats.scheduler.failures == 0 &&
+                                      stats.gpu.frames == 1,
                                   "both queued surfaces independently render and present")) {
                 std::fprintf(stderr,
                              "backend renderer smoke: scheduler stats submissions=%llu "
                              "executions=%llu replacements=%llu cancellations=%llu failures=%llu "
                              "gpu_frames=%llu\n",
-                             static_cast<unsigned long long>(stats.render_submissions),
-                             static_cast<unsigned long long>(stats.render_submission_executions),
+                             static_cast<unsigned long long>(stats.scheduler.submissions),
+                             static_cast<unsigned long long>(stats.scheduler.executions),
                              static_cast<unsigned long long>(stats.render_submission_replacements),
-                             static_cast<unsigned long long>(stats.render_submission_cancellations),
-                             static_cast<unsigned long long>(stats.render_submission_failures),
-                             static_cast<unsigned long long>(stats.gpu_frames));
+                             static_cast<unsigned long long>(stats.scheduler.cancellations),
+                             static_cast<unsigned long long>(stats.scheduler.failures),
+                             static_cast<unsigned long long>(stats.gpu.frames));
                 result = 30;
             }
         }
-        const nkui_frame_info scheduler_frame{sizeof(scheduler_frame),
+        const nkcanvas_frame_info scheduler_frame{sizeof(scheduler_frame),
                                               static_cast<float>(scheduler_width[0]),
                                               static_cast<float>(scheduler_height[0]),
                                               scheduler_width[0], scheduler_height[0], 1.0f};
@@ -1394,8 +1396,8 @@ int main(int argc, char **argv) {
             const int32_t previous_height = scheduler_height[0];
             const int32_t resized_logical_width = scheduler_window_options.width + 64;
             const int32_t resized_logical_height = scheduler_window_options.height + 48;
-            if (!check(nkui_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
-                                                  &scheduler_frame) == NKUI_OK,
+            if (!check(nkcanvas_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
+                                                  &scheduler_frame) == NKCANVAS_OK,
                        "submit resize-boundary frame") ||
                 !check(nkgpu_surface_resize(scheduler_surfaces[0], resized_logical_width,
                                             resized_logical_height) == NKGPU_OK,
@@ -1493,8 +1495,8 @@ int main(int argc, char **argv) {
                 result = 35;
                 goto cleanup;
             }
-            nkui_renderer_stats before_orphan_stats{};
-            if (!check(nkui_renderer_get_stats(renderer, &before_orphan_stats) == NKUI_OK,
+            nkcanvas_renderer_stats before_orphan_stats{};
+            if (!check(nkcanvas_renderer_get_stats(renderer, &before_orphan_stats) == NKCANVAS_OK,
                        "read pre-orphan stats")) {
                 {
                     std::lock_guard lock(orphan_blocker.mutex);
@@ -1507,8 +1509,8 @@ int main(int argc, char **argv) {
             nk::core::reset_render_surface_api_violations();
             nk::core::set_render_surface_api_guard(true);
             nkgpu_test_forbid_surface_target_queries();
-            if (!check(nkui_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
-                                                  &scheduler_frame) == NKUI_OK,
+            if (!check(nkcanvas_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
+                                                  &scheduler_frame) == NKCANVAS_OK,
                        "submit orphan completion frame")) {
                 nk::core::set_render_surface_api_guard(false);
                 nkgpu_test_allow_surface_target_queries();
@@ -1534,8 +1536,8 @@ int main(int argc, char **argv) {
                 goto cleanup;
             }
 
-            if (!check(nkui_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
-                                                  &scheduler_frame) == NKUI_OK,
+            if (!check(nkcanvas_renderer_render_frame(renderer, scheduler_list, scheduler_surfaces[0],
+                                                  &scheduler_frame) == NKCANVAS_OK,
                        "submit post-orphan frame")) {
                 nk::core::set_render_surface_api_guard(false);
                 nkgpu_test_allow_surface_target_queries();
@@ -1563,21 +1565,21 @@ int main(int argc, char **argv) {
                 nk::core::render_surface_api_violations();
             nk::core::set_render_surface_api_guard(false);
             nkgpu_test_allow_surface_target_queries();
-            nkui_renderer_stats orphan_stats{};
+            nkcanvas_renderer_stats orphan_stats{};
             nk_surface_frame probe_frame = NK_INVALID_HANDLE;
             nk_surface_frame_target probe_target{};
             probe_target.struct_size = sizeof(probe_target);
             if (!check(orphan_surface_call_violations == 0,
                        "orphan completion render surface API ownership") ||
-                !check(nkui_renderer_get_stats(renderer, &orphan_stats) == NKUI_OK,
+                !check(nkcanvas_renderer_get_stats(renderer, &orphan_stats) == NKCANVAS_OK,
                        "read post-orphan stats") ||
-                !check(!shared_native_device || orphan_stats.render_submission_failures ==
-                           before_orphan_stats.render_submission_failures,
+                !check(!shared_native_device || orphan_stats.scheduler.failures ==
+                           before_orphan_stats.scheduler.failures,
                        "completion on the shared device") ||
-                !check(orphan_stats.render_submission_cancellations -
-                           before_orphan_stats.render_submission_cancellations ==
-                       orphan_stats.render_submission_failures -
-                           before_orphan_stats.render_submission_failures,
+                !check(orphan_stats.scheduler.cancellations -
+                           before_orphan_stats.scheduler.cancellations ==
+                       orphan_stats.scheduler.failures -
+                           before_orphan_stats.scheduler.failures,
                        "failed completed frames are cancelled") ||
                 !check(nk_surface_acquire_frame(scheduler_surfaces[0], &probe_frame,
                                                 &probe_target) == NK_OK,
@@ -1598,7 +1600,7 @@ int main(int argc, char **argv) {
            submission observes the invalidated renderer, and the next sealed
            plan retires it and creates a fresh GPU renderer on RENDER. */
         if (!result) {
-            if (!check(nkui_renderer_create(&recovery_renderer) == NKUI_OK,
+            if (!check(nkcanvas_renderer_create(&recovery_renderer) == NKCANVAS_OK,
                        "create recovery renderer")) {
                 result = 31;
                 goto cleanup;
@@ -1612,16 +1614,16 @@ int main(int argc, char **argv) {
                 shared_native_device ? scheduler_width[1] : surface_width;
             const int32_t recovery_height =
                 shared_native_device ? scheduler_height[1] : surface_height;
-            const nkui_frame_info recovery_frame{
+            const nkcanvas_frame_info recovery_frame{
                 sizeof(recovery_frame),
                 static_cast<float>(scheduler_window_options.width),
                 static_cast<float>(scheduler_window_options.height),
                 recovery_width,
                 recovery_height,
                 1.0f};
-            auto submit_and_drain = [&](nkui_renderer frame_renderer, const char *operation) {
-                if (nkui_renderer_render_frame(frame_renderer, scheduler_list, recovery_surface,
-                                               &recovery_frame) != NKUI_OK) {
+            auto submit_and_drain = [&](nkcanvas_renderer frame_renderer, const char *operation) {
+                if (nkcanvas_renderer_render_frame(frame_renderer, scheduler_list, recovery_surface,
+                                               &recovery_frame) != NKCANVAS_OK) {
                     std::fprintf(stderr, "backend renderer smoke: %s submission failed\n",
                                  operation);
                     return false;
@@ -1645,8 +1647,8 @@ int main(int argc, char **argv) {
                 result = 31;
                 goto cleanup;
             }
-            nkui_renderer_stats before_loss_stats{};
-            if (!check(nkui_renderer_get_stats(recovery_renderer, &before_loss_stats) == NKUI_OK,
+            nkcanvas_renderer_stats before_loss_stats{};
+            if (!check(nkcanvas_renderer_get_stats(recovery_renderer, &before_loss_stats) == NKCANVAS_OK,
                        "read pre-loss stats")) {
                 result = 31;
                 goto cleanup;
@@ -1661,14 +1663,14 @@ int main(int argc, char **argv) {
                 result = 31;
                 goto cleanup;
             }
-            nkui_renderer_stats after_loss_stats{};
-            if (!check(nkui_renderer_get_stats(recovery_renderer, &after_loss_stats) == NKUI_OK,
+            nkcanvas_renderer_stats after_loss_stats{};
+            if (!check(nkcanvas_renderer_get_stats(recovery_renderer, &after_loss_stats) == NKCANVAS_OK,
                        "read post-loss stats") ||
-                !check(after_loss_stats.render_submissions ==
-                           before_loss_stats.render_submissions + 1,
+                !check(after_loss_stats.scheduler.submissions ==
+                           before_loss_stats.scheduler.submissions + 1,
                        "device-loss submission count") ||
-                !check(after_loss_stats.render_submission_executions ==
-                           before_loss_stats.render_submission_executions + 1,
+                !check(after_loss_stats.scheduler.executions ==
+                           before_loss_stats.scheduler.executions + 1,
                        "device-loss execution count")) {
                 nk::core::set_render_surface_api_guard(false);
                 nkgpu_test_allow_surface_target_queries();
@@ -1683,20 +1685,20 @@ int main(int argc, char **argv) {
                 result = 33;
                 goto cleanup;
             }
-            nkui_renderer_stats recovered_stats{};
+            nkcanvas_renderer_stats recovered_stats{};
             nk::core::set_render_surface_api_guard(false);
             nkgpu_test_allow_surface_target_queries();
-            if (!check(nkui_renderer_get_stats(recovery_renderer, &recovered_stats) == NKUI_OK,
+            if (!check(nkcanvas_renderer_get_stats(recovery_renderer, &recovered_stats) == NKCANVAS_OK,
                        "read recovered stats") ||
-                !check(recovered_stats.render_submissions ==
-                           before_loss_stats.render_submissions + 2,
+                !check(recovered_stats.scheduler.submissions ==
+                           before_loss_stats.scheduler.submissions + 2,
                        "recovery submission count") ||
-                !check(recovered_stats.render_submission_executions ==
-                           before_loss_stats.render_submission_executions + 2,
+                !check(recovered_stats.scheduler.executions ==
+                           before_loss_stats.scheduler.executions + 2,
                        "recovery execution count") ||
-                !check(recovered_stats.device_losses > before_loss_stats.device_losses,
+                !check(recovered_stats.gpu.device_losses > before_loss_stats.gpu.device_losses,
                        "device-loss accounting") ||
-                !check(recovered_stats.gpu_frames >= before_loss_stats.gpu_frames + 1,
+                !check(recovered_stats.gpu.frames >= before_loss_stats.gpu.frames + 1,
                        "recovery completed frame")) {
                 std::fprintf(
                     stderr,
@@ -1705,27 +1707,27 @@ int main(int argc, char **argv) {
                     "after=(sub=%llu exec=%llu fail=%llu passes=%llu draws=%llu "
                     "frames=%llu losses=%llu) recovered=(sub=%llu exec=%llu fail=%llu "
                     "passes=%llu draws=%llu frames=%llu losses=%llu)\n",
-                    static_cast<unsigned long long>(before_loss_stats.render_submissions),
-                    static_cast<unsigned long long>(before_loss_stats.render_submission_executions),
-                    static_cast<unsigned long long>(before_loss_stats.render_submission_failures),
-                    static_cast<unsigned long long>(before_loss_stats.gpu_passes),
-                    static_cast<unsigned long long>(before_loss_stats.gpu_draw_calls),
-                    static_cast<unsigned long long>(before_loss_stats.gpu_frames),
-                    static_cast<unsigned long long>(before_loss_stats.device_losses),
-                    static_cast<unsigned long long>(after_loss_stats.render_submissions),
-                    static_cast<unsigned long long>(after_loss_stats.render_submission_executions),
-                    static_cast<unsigned long long>(after_loss_stats.render_submission_failures),
-                    static_cast<unsigned long long>(after_loss_stats.gpu_passes),
-                    static_cast<unsigned long long>(after_loss_stats.gpu_draw_calls),
-                    static_cast<unsigned long long>(after_loss_stats.gpu_frames),
-                    static_cast<unsigned long long>(after_loss_stats.device_losses),
-                    static_cast<unsigned long long>(recovered_stats.render_submissions),
-                    static_cast<unsigned long long>(recovered_stats.render_submission_executions),
-                    static_cast<unsigned long long>(recovered_stats.render_submission_failures),
-                    static_cast<unsigned long long>(recovered_stats.gpu_passes),
-                    static_cast<unsigned long long>(recovered_stats.gpu_draw_calls),
-                    static_cast<unsigned long long>(recovered_stats.gpu_frames),
-                    static_cast<unsigned long long>(recovered_stats.device_losses));
+                    static_cast<unsigned long long>(before_loss_stats.scheduler.submissions),
+                    static_cast<unsigned long long>(before_loss_stats.scheduler.executions),
+                    static_cast<unsigned long long>(before_loss_stats.scheduler.failures),
+                    static_cast<unsigned long long>(before_loss_stats.gpu.passes),
+                    static_cast<unsigned long long>(before_loss_stats.gpu.draw_calls),
+                    static_cast<unsigned long long>(before_loss_stats.gpu.frames),
+                    static_cast<unsigned long long>(before_loss_stats.gpu.device_losses),
+                    static_cast<unsigned long long>(after_loss_stats.scheduler.submissions),
+                    static_cast<unsigned long long>(after_loss_stats.scheduler.executions),
+                    static_cast<unsigned long long>(after_loss_stats.scheduler.failures),
+                    static_cast<unsigned long long>(after_loss_stats.gpu.passes),
+                    static_cast<unsigned long long>(after_loss_stats.gpu.draw_calls),
+                    static_cast<unsigned long long>(after_loss_stats.gpu.frames),
+                    static_cast<unsigned long long>(after_loss_stats.gpu.device_losses),
+                    static_cast<unsigned long long>(recovered_stats.scheduler.submissions),
+                    static_cast<unsigned long long>(recovered_stats.scheduler.executions),
+                    static_cast<unsigned long long>(recovered_stats.scheduler.failures),
+                    static_cast<unsigned long long>(recovered_stats.gpu.passes),
+                    static_cast<unsigned long long>(recovered_stats.gpu.draw_calls),
+                    static_cast<unsigned long long>(recovered_stats.gpu.frames),
+                    static_cast<unsigned long long>(recovered_stats.gpu.device_losses));
                 result = 34;
                 goto cleanup;
             }
@@ -1733,17 +1735,17 @@ int main(int argc, char **argv) {
     }
 cleanup:
     nk::core::set_render_surface_api_guard(false);
-    if (renderer.id && nkui_renderer_destroy(renderer) != NKUI_OK)
+    if (renderer.id && nkcanvas_renderer_destroy(renderer) != NKCANVAS_OK)
         result = result ? result : 20;
-    if (recovery_renderer.id && nkui_renderer_destroy(recovery_renderer) != NKUI_OK)
+    if (recovery_renderer.id && nkcanvas_renderer_destroy(recovery_renderer) != NKCANVAS_OK)
         result = result ? result : 20;
-    if (scheduler_list.id && nkui_display_list_destroy(scheduler_list) != NKUI_OK)
+    if (scheduler_list.id && nkcanvas_display_list_destroy(scheduler_list) != NKCANVAS_OK)
         result = result ? result : 21;
-    if (list.id && nkui_display_list_destroy(list) != NKUI_OK)
+    if (list.id && nkcanvas_display_list_destroy(list) != NKCANVAS_OK)
         result = result ? result : 22;
-    if (imported_surface.id && nkui_resource_destroy(imported_surface) != NKUI_OK)
+    if (imported_surface.id && nkcanvas_resource_destroy(imported_surface) != NKCANVAS_OK)
         result = result ? result : 23;
-    if (scheduler_image.id && nkui_resource_destroy(scheduler_image) != NKUI_OK)
+    if (scheduler_image.id && nkcanvas_resource_destroy(scheduler_image) != NKCANVAS_OK)
         result = result ? result : 23;
     if (producer.id) {
         destroy_task.surface = surface;

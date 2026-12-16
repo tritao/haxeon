@@ -28,14 +28,14 @@ cmake --build "$build_dir" --target nativekit_ui
 cmake --build "$build_dir" --target "$target"
 
 hashlink_dir=$("$haxeon_dir/scripts/hashlink-path.sh")
-library_path="$build_dir:$build_dir/nativekit:$build_dir/nativekit/modules/gpu:$haxeon_dir/out:$hashlink_dir"
+library_path="$build_dir:$build_dir/nativekit-canvas:$build_dir/nativekit:$build_dir/nativekit/modules/gpu:$haxeon_dir/out:$hashlink_dir"
 library_variable=LD_LIBRARY_PATH
 [[ "$(uname -s)" != Darwin ]] || library_variable=DYLD_LIBRARY_PATH
 if [[ -n "${!library_variable:-}" ]]; then
     library_path="$library_path:${!library_variable}"
 fi
 export "$library_variable=$library_path"
-export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
+export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$repo_dir/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$repo_dir/vendor/sokol/assets/logo_s_large.png"}
 
 launcher=()

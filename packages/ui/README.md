@@ -19,7 +19,7 @@ names and are implementation details.
 Initialize the native dependencies from the Haxeon root:
 
 ```sh
-git submodule update --init --recursive vendor/nativekit packages/ui/native/vendor
+git submodule update --init --recursive vendor/nativekit
 ```
 
 The text model comes from `../editor` (`haxeon.editor`). Direct compiler
@@ -476,12 +476,16 @@ serving WOFF2 would require a WOFF2 decoder before calling `FontCollection.addDa
 Supported GNU and Clang native builds enable function/data sections and linker
 section garbage collection by default. Set `NKUI_ENABLE_SECTION_GC=OFF` to
 disable this size optimization for a toolchain that does not support it.
+Emscripten Release builds compile NativeKit UI with `-Os`. Set
+`NKUI_ENABLE_WEB_SIZE_OPTIMIZATION=OFF` to use the toolchain's default
+Release optimization for the UI library.
 Native shared builds also use HarfBuzz's `HB_MINI` profile by default, removing
 legacy and AAT shaping from the private copy while retaining OpenType shaping.
 Set `NKUI_ENABLE_HARFBUZZ_MINI=OFF` when those font formats are required.
-Release builds also compile the private HarfBuzz copy with size-focused
-optimization by default; set `NKUI_ENABLE_HARFBUZZ_SIZE_OPTIMIZATION=OFF` when
-shaping throughput is preferred over binary size.
+Release builds compile the private HarfBuzz copy with `-Oz` on Emscripten and
+`-Os` on other supported GNU and Clang targets. These flags leave the enabled
+font formats unchanged. Set `NKUI_ENABLE_HARFBUZZ_SIZE_OPTIMIZATION=OFF` to
+use the toolchain's normal release optimization settings.
 NativeKit does not currently expose Skribidi language
 attributes, so its embedded BudouX word-break models are excluded by default;
 set `NKUI_ENABLE_BUDOUX=ON` when integrating language-specific attributes

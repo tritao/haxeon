@@ -1,0 +1,32 @@
+{
+  "interface": "NativeKitCanvas",
+  "package": "nativekit.ffi",
+  "callbackErrorType": "NativeKitCanvasCallbackError",
+  "dependencyModules": {
+    "NativeKit": "nativekit.ffi.NativeKit"
+  },
+  "enumNames": {
+    "nkcanvas_result": "CanvasStatus",
+    "nkcanvas_command_opcode": "CommandOpcode",
+    "nkcanvas_composite_mode": "CanvasCompositeMode",
+    "nkcanvas_path_line_cap": "CanvasLineCap",
+    "nkcanvas_path_line_join": "CanvasLineJoin",
+    "nkcanvas_font_family": "CanvasFontFamily",
+    "nkcanvas_text_wrap": "CanvasTextWrap",
+    "nkcanvas_text_alignment": "CanvasTextAlignment",
+    "nkcanvas_text_direction": "CanvasTextDirection",
+    "nkcanvas_text_navigation_behavior": "TextNavigationBehavior",
+    "nkcanvas_path_verb": "CanvasPathVerb",
+    "nkcanvas_image_format": "CanvasImageFormat",
+    "nkcanvas_image_filter": "CanvasImageFilter",
+    "nkcanvas_mask_kind": "CanvasMaskKind",
+    "nkcanvas_effect_kind": "CanvasEffectKind"
+  },
+  "typeNames": {
+    "nk_handle": "nativekit.ffi.NativeKitTypes.Handle",
+    "nk_surface": "nativekit.ffi.NativeKitTypes.SurfaceHandle",
+    "nk_surface_frame": "nativekit.ffi.NativeKitTypes.SurfaceFrameHandle",
+    "nk_surface_frame_step": "nativekit.ffi.NativeKitTypes.SurfaceFrameStepHandle",
+    "nk_graphics_image": "nativekit.ffi.NativeKitTypes.GraphicsImage"
+  }
+}

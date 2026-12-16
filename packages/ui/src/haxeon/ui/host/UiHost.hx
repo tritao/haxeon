@@ -37,8 +37,6 @@ import haxeon.ui.core.UiDiagnostics;
 #if !wasm
 import haxeon.ui.host.DesktopWindowSetup.EventRecording;
 import std.process.Environment;
-#else
-import nativekit.ffi.NativeKitUIBrowser;
 #end
 
 /** Runs a UI application on the current platform: in a desktop window, or in the browser page on Wasm. */
@@ -157,7 +155,6 @@ internal class HostedUiApp implements App {
 		defer if (!initialized) dispose();
 
 		#if wasm
-		NativeKitUIBrowser.nkui_browser_pointer_events(context.window.rawValue, 1);
 		var assets = options.fonts;
 		if (assets != null && assets.length > 0) {
 			ui.transition(UiHostLifecycle.LoadingResources);
@@ -409,8 +406,6 @@ internal class HostedUiApp implements App {
 			defer recorder.stopCensus();
 			if (recorder.enabled && frameLimit != null && frameLimit.reached) recorder.write(context.window, ui);
 		}
-		#else
-		if (context != null) NativeKitUIBrowser.nkui_browser_pointer_events(context.window.rawValue, 0);
 		#end
 	}
 }

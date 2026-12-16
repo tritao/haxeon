@@ -7,7 +7,7 @@ class TestFiles {
 	public static inline final TEXT_FONT = "../assets/fonts/IBMPlexSans-Regular.ttf";
 
 	/** A monochrome emoji font, for text that mixes scripts and emoji. */
-	public static inline final EMOJI_FONT = "../native/vendor/skribidi/example/data/NotoEmoji-Regular.ttf";
+	public static inline final EMOJI_FONT = "../../../vendor/nativekit/vendor/skribidi/example/data/NotoEmoji-Regular.ttf";
 
 	/** A 22 by 22 pixel PNG image. */
 	public static inline final IMAGE = "../../../vendor/nativekit/vendor/sokol/assets/logo_s_small.png";

@@ -19,7 +19,7 @@
 #include <iterator>
 #include <unordered_set>
 
-namespace nkui {
+namespace nkcanvas {
 namespace {
 
 
@@ -1673,4 +1673,4 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     return true;
 }
 
-} // namespace nkui
+} // namespace nkcanvas

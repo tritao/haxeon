@@ -14,7 +14,6 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
-import nativekit.ffi.NativeKitUI.UiStatus;
 
 /**
  * A hosted application's lifetime, input, frames and disposal, apart from the platform's loop (`HostedUiApp`), so it
@@ -226,7 +225,7 @@ internal class UiHostRuntime implements Disposable {
 					ProfileCounter.set("ui.frame.gpu_ns", timedRenderer.gpuFrameNanoseconds);
 				if (recording) {
 					// Cumulative: a capture reads the difference, and the reasons add up to the compiles.
-					var reuse = timedRenderer.planReuse();
+					var reuse = app.context().planReuse();
 					ProfileCounter.set("ui.plan.compiles", reuse.compiles);
 					ProfileCounter.set("ui.plan.reuses", reuse.reuses);
 					ProfileCounter.set("ui.plan.miss.epoch", reuse.missEpoch);

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "nullSafety": "off",
+  "package": {
+    "name": "canvas-tests"
+  },
+  "sourceRoots": [
+    "src"
+  ],
+  "scopeSourceRoots": false,
+  "dependencies": {
+    "haxeon-canvas": {
+      "path": ".."
+    }
+  },
+  "target": "host",
+  "outputDir": "build"
+}

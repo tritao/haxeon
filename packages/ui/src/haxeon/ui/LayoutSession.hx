@@ -12,6 +12,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitUI;
 import std.io.Stdio;
 
@@ -83,12 +84,18 @@ class LayoutSession implements Disposable {
 		measureFunction = callback;
 	}
 
+	// Native measurement borrows these inputs only for the synchronous call.
+	final measureStyle = new nkcanvas_text_style();
+	final measureParagraph = new nkcanvas_paragraph_style();
+
 	/** Measures `text` with this session's fonts into `out`: unwrapped when `width` is zero, else laid out at `width`. */
 	public function measureText(text:Null<String>, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle,
 			out:haxeon.ui.layout.TextMeasure):Void {
 		ensureLive();
+		TextLayout.writeTextStyle(measureStyle, textStyle);
+		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
 		var result = NativeKitUI.nkui_layout_session_measure_text(value, text == null ? "" : text, width,
-			TextLayout.nativeTextStyle(textStyle), TextLayout.nativeParagraphStyle(paragraphStyle));
+			measureStyle, measureParagraph);
 		UiResult.check(result.status, "layoutSession.measureText");
 		var measured = result.out_measure;
 		out.width = measured.get_width();
@@ -319,6 +326,23 @@ class LayoutSession implements Disposable {
 		return new SurfaceFrameStep(made.out_step);
 	}
 
+	/** How often layout-session frames compiled a render plan or reused the last one, and why each compile was needed.
+		Cumulative; the reasons add up to `compiles`. */
+	internal function planReuse():RenderPlanReuse {
+		ensureLive();
+		var result = NativeKitUI.nkui_layout_session_get_stats(value);
+		UiResult.check(result.status, "layoutSession.planReuse");
+		var stats = result.out_stats;
+		return new RenderPlanReuse(stats.get_render_plan_compiles().toFloat(),
+			stats.get_render_plan_reuses().toFloat(),
+			stats.get_render_plan_miss_epoch().toFloat(),
+			stats.get_render_plan_miss_frame().toFloat(),
+			stats.get_render_plan_miss_lists().toFloat(),
+			stats.get_render_plan_miss_dependencies().toFloat(),
+			stats.get_render_plan_miss_atlas().toFloat(),
+			stats.get_render_plan_miss_unsettled().toFloat());
+	}
+
 	public function dispose():Void {
 		if (disposed)
 			return;
@@ -377,4 +401,35 @@ class LayoutSession implements Disposable {
 		}
 	}
 
+}
+
+/** Cumulative render plan compile and reuse counts, with the reason for each compile. */
+internal class RenderPlanReuse {
+	public final compiles:Float;
+	public final reuses:Float;
+	/** The session's layout changed. */
+	public final missEpoch:Float;
+	/** The frame size, scale, target or load mode changed. */
+	public final missFrame:Float;
+	/** A custom paint list, composite or cache policy changed. */
+	public final missLists:Float;
+	/** A text layout or render target the plan read changed. */
+	public final missDependencies:Float;
+	/** The session text engine's atlas, layout or fonts changed. */
+	public final missAtlas:Float;
+	/** The first plan, or one not yet confirmed by a second identical build. */
+	public final missUnsettled:Float;
+
+	public function new(compiles:Float, reuses:Float, missEpoch:Float, missFrame:Float, missLists:Float,
+			missDependencies:Float, missAtlas:Float,
+			missUnsettled:Float) {
+		this.compiles = compiles;
+		this.reuses = reuses;
+		this.missEpoch = missEpoch;
+		this.missFrame = missFrame;
+		this.missLists = missLists;
+		this.missDependencies = missDependencies;
+		this.missAtlas = missAtlas;
+		this.missUnsettled = missUnsettled;
+	}
 }

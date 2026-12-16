@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "strict",
   "closureParameters": "borrowed",
   "package": {
     "name": "haxeon-ui",
@@ -21,6 +22,9 @@
     "haxeon-gpu": {
       "path": "../gpu"
     },
+    "haxeon-canvas": {
+      "path": "../canvas"
+    },
     "haxeon-editor": {
       "path": "../editor"
     },
@@ -37,12 +41,10 @@
   },
   "ffi": {
     "interfaces": [
-      "bindings/nativekit-ui.hxi",
-      { "path": "bindings/nativekit-ui-browser.hxi", "platforms": ["web"] }
+      "bindings/nativekit-ui.hxi"
     ],
     "projections": [
-      "bindings/nativekit-ui.hxmap",
-      "bindings/nativekit-ui-browser.hxmap"
+      "bindings/nativekit-ui.hxmap"
     ]
   },
   "publish": {
@@ -51,18 +53,7 @@
       "examples",
       "bench",
       "tools",
-      "docs",
-      "native/vendor/harfbuzz/test",
-      "native/vendor/harfbuzz/perf",
-      "native/vendor/harfbuzz/docs",
-      "native/vendor/skribidi/example",
-      "native/vendor/skribidi/screenshots",
-      "native/vendor/skribidi/test",
-      "native/vendor/sheenbidi/Tools",
-      "native/vendor/sheenbidi/Tests",
-      "native/vendor/clay/examples",
-      "native/vendor/clay/bindings",
-      "native/vendor/nanovg/example"
+      "docs"
     ]
   },
   "target": "host"
