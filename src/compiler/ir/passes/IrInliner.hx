@@ -1316,6 +1316,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * inlined did. With `stageMemos`, the session's, a function whose memo holds (`IrInlineQueries`) is not inlined again: its forms
 	 * are the memo's, and this compile's are published for the next (`IrInlineQueries.runs`, written in the build's transaction);
 	 * without them nothing is memoized or published, and every function counts as changed.
+	 * Passing `changes` opts into the stage list's borrowing contract: detach the published list before mutating it.
 	 *
 	 * The stage runs on bodies (docs/design/IR_CORE_COLUMNS.md): each function is encoded when it is first inlined, inlined,
 	 * forwarded, reduced and cleaned up in place, and frozen at the end: `program.functions` holds each as its body
@@ -1482,6 +1483,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return true;
 	}
 
+	/** The stage list detaches a borrowed baseline before any writer or list exit. Standalone callers own their list. */
+	static function publishFast(program:IrProgram, memos:IrStageMemos, output:Array<IrFunction>, borrow:Bool):Void {
+		if (borrow)
+			memos.borrowedBaseline = output;
+		program.functions = borrow ? output : output.copy();
+	}
+
 	/**
 	 * Inlines only what changed since the last run (`IrInlineQueries.lastRun`) when the program may start from it: the run left a
 	 * layout (`IrInlineRun.layout`) of the same functions in the same order, under the same settings, objects and enums, no rollback
@@ -1543,7 +1551,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			queries.buildReverseDeps(layout, facts, SOURCE, IMPURE);
 		if (dirty.length == 0 && queries.callersOfImpure.length == 0) {
 			// The last run holds as it is.
-			program.functions = last.published.copy();
+			publishFast(program, stageMemos, last.published, changes != null);
 			facts.markStageLive(db, STAGE);
 			if (changes != null) {
 				if (last.sentRun != 0)
@@ -1728,14 +1736,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (id in potentialIds)
 			potential[id] = false;
 		var runNumber = stageMemos.nextRun();
-		queries.runs.write(0, new IrInlineRun(last.idsByKey, sources, output.copy(), null, null, layout, edges,
+		queries.runs.write(0, new IrInlineRun(last.idsByKey, sources, output, null, null, layout, edges,
 			received, runNumber));
 		if (changes != null) {
 			if (changedIds.length > 1)
 				changedIds.sort((a, b) -> a - b);
 			changes.produced(runNumber, last.sentRun, last.sentRun != 0 ? changedIds : null, count);
 		}
-		program.functions = output;
+		publishFast(program, stageMemos, output, changes != null);
 		IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 		return changed;
 	}

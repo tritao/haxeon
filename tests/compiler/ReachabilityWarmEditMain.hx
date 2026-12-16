@@ -200,6 +200,13 @@ class ReachabilityWarmEditMain {
 						if (!check && joined == 0 && left == 0
 							&& eligibility.settledByChanges != eligibilityChanges + 1)
 							throw "inline enum eligibility did not use the tag stage's changed positions";
+						// Changing call edges forces a full inliner run. A body-only edit can pass changes on to cleanup.
+						if (!check && walk == Held) {
+							var cleanup =
+								memos.stage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE).lastRunState(null);
+							if (cleanup == null || !cleanup.toldChanges)
+								throw "post-inline cleanup did not receive the inliner's changes";
+						}
 						// Each stage that keeps the places of its functions hands the changes on, so the next per-function stage
 						// compares the changed positions alone: from the start of the assembly, after the walks, after a stage
 						// that reads its pass into the tables (`done`). Checking reuse takes no such shortcut.

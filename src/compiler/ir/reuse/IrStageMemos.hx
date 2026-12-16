@@ -89,7 +89,7 @@ class IrStageMemos {
 	public var runChain:Null<Array<IrFunction>> = null;
 
 	/**
-	 * When the stage list's current `functions` array is a stage's own `lastBaseline` (borrowed read-only across consecutive
+	 * When the stage list's current `functions` array is a stage's cached output (borrowed read-only across consecutive
 	 * per-function stages to avoid `copyFrom`), points to that array so any non-pass stage or list exit detaches a copy first.
 	 */
 	public var borrowedBaseline:Null<Array<IrFunction>> = null;
@@ -297,7 +297,8 @@ class IrStageMemos {
 		return queriesOf(name, settles, true);
 
 	function declareStage(name:String, settles:Bool, shared:Bool):Void
-		queries.set(SymbolTable.intern(name), new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
+		queries.set(SymbolTable.intern(name),
+			new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
 
 	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(SymbolTable.intern(name));
