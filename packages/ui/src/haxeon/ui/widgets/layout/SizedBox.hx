@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -11,6 +12,9 @@ import haxeon.ui.core.View;
 
 /** Constrains a child's allocated width and height. */
 class SizedBox implements View {
+	/** The style type of its node, "sized-box". */
+	public static final WidgetType = new StyleType("sized-box");
+
 	final key:Key;
 	final child:View;
 
@@ -32,8 +36,7 @@ class SizedBox implements View {
 		this.style = box.overriddenBy(style);
 	}
 
-	static final Tags = ["sized-box"];
 
 	public function body(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, Tags, style, child);
+		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
 }

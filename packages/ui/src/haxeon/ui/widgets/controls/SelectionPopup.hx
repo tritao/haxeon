@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.scroll.ScrollController;
 
 import haxeon.ui.Insets;
@@ -34,6 +36,14 @@ internal class SelectionPopupLink {
  * active option, and moving through the list or choosing an option reports to it.
  */
 internal class SelectionPopup implements View {
+	/** The style type of the options list, "selection-popup". */
+	public static final WidgetType = new StyleType("selection-popup");
+
+	/** The class of each option's button. */
+	public static final OptionClass = new StyleClass("selection-option");
+
+	static final OptionClasses = [OptionClass];
+
 	final options:Array<SelectOption<Dynamic>>;
 	final visibleIndices:Array<Int>;
 	final selectedValue:Dynamic;
@@ -103,7 +113,7 @@ internal class SelectionPopup implements View {
 		dropdownStyle.childGap = 2.0;
 		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
-		var dropdownIdentity = new StyleIdentity("selection-popup", "options", "options", null, ["selection-popup"]);
+		var dropdownIdentity = new StyleIdentity(WidgetType, "options", "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
@@ -183,7 +193,7 @@ internal class SelectionPopup implements View {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);
 			}, option.key, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
-				classes: ["selection-option"],
+				classes: OptionClasses,
 				trailingView: optionSelected ? SelectionIndicator.check("option-check-" + originalIndex,
 				context.theme.tokens.textPrimary) : null, ellipsizeLabel: true, semantics: optionSemantics);
 			var optionPosition = position;

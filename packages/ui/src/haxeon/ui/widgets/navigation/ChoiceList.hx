@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import std.reactive.Signal;
 
@@ -20,6 +21,30 @@ import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
 class ChoiceList implements View {
+	/** The style type of its root, "choice-list". */
+	public static final WidgetType = new StyleType("choice-list");
+
+	/** The style type of its choice row, "choice-row". */
+	public static final ChoiceRowType = new StyleType("choice-row");
+
+	/** The style type of its search, "choice-list-search". */
+	public static final SearchType = new StyleType("choice-list-search");
+
+	/** The style type of its rows, "choice-list-rows". */
+	public static final RowsType = new StyleType("choice-list-rows");
+
+	/** The style type of its empty, "choice-list-empty". */
+	public static final EmptyType = new StyleType("choice-list-empty");
+
+	/** The style type of its choice row text, "choice-row-text". */
+	public static final ChoiceRowTextType = new StyleType("choice-row-text");
+
+	/** The style type of its choice checkbox, "choice-checkbox". */
+	public static final ChoiceCheckboxType = new StyleType("choice-checkbox");
+
+	/** The style type of its choice checkbox inner, "choice-checkbox-inner". */
+	public static final ChoiceCheckboxInnerType = new StyleType("choice-checkbox-inner");
+
 	static inline var RowHeight:Float = 52.0;
 	static inline var IndentPerDepth:Float = 16.0;
 
@@ -72,7 +97,7 @@ class ChoiceList implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId("choice-list");
+		var id = context.rootId(WidgetType.name);
 		return buildList(context, id);
 	}
 
@@ -95,11 +120,11 @@ class ChoiceList implements View {
 		var needle = query.value.toLowerCase();
 
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
-		var root = NavUi.box(context, id, "choice-list", key, rootStyle, ["choice-list"]);
+		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
 
 		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};
-		var searchWrap = NavUi.child(context, "search-wrap", "choice-list-search", searchBox);
+		var searchWrap = NavUi.child(context, "search-wrap", SearchType, searchBox);
 		var fieldStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(NavUi.touchTarget),
@@ -118,7 +143,7 @@ class ChoiceList implements View {
 		root.add(searchWrap);
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
-		var list = NavUi.child(context, "rows", "choice-list-rows", listStyle);
+		var list = NavUi.child(context, "rows", RowsType, listStyle);
 		list.semantics = new Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
 		for (item in items) {
@@ -130,7 +155,7 @@ class ChoiceList implements View {
 		}
 		if (shown == 0) {
 			var emptyStyle = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 16.0, 16.0, 16.0)};
-			var empty = NavUi.child(context, "empty", "choice-list-empty", emptyStyle);
+			var empty = NavUi.child(context, "empty", EmptyType, emptyStyle);
 			empty.add(NavUi.label(context, "text", "No matches", 14.0, NavUi.secondary));
 			list.add(empty);
 		}
@@ -153,7 +178,7 @@ class ChoiceList implements View {
 			childGap = 12.0,
 			padding = new Insets(16.0 + IndentPerDepth * depth, 6.0, 16.0, 6.0)
 		};
-		var row = NavUi.box(context, context.rootId("choice-row"), "choice-row", item.id, rowStyle, ["choice-row"]);
+		var row = NavUi.box(context, context.rootId(ChoiceRowType.name), ChoiceRowType, item.id, rowStyle);
 		row.focusable = true;
 		row.enabled = true;
 		var semantics = new Semantics(multi ? AccessibilityRole.Checkbox : AccessibilityRole.Button, item.label);
@@ -171,7 +196,7 @@ class ChoiceList implements View {
 			direction = LayoutDirection.TopToBottom,
 			childGap = 2.0
 		};
-		var texts = NavUi.child(context, "texts", "choice-row-text", textStyle);
+		var texts = NavUi.child(context, "texts", ChoiceRowTextType, textStyle);
 		texts.add(NavUi.label(context, "label", item.label, 16.0, chosen && !multi ? NavUi.accent : NavUi.text));
 		var detail = item.detail;
 		if (detail != null && !detail.isEmpty())
@@ -199,7 +224,7 @@ class ChoiceList implements View {
 			radiusBottomLeft = 5.0,
 			radiusBottomRight = 5.0
 		};
-		var node = NavUi.child(context, "checkbox", "choice-checkbox", boxStyle);
+		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
 		if (checked) node.add(new Icon("tick", IconName.Check, 14.0, NavUi.white).build(context));
 		else {
 			var innerStyle = new LayoutStyle {
@@ -211,7 +236,7 @@ class ChoiceList implements View {
 				radiusBottomLeft = 3.0,
 				radiusBottomRight = 3.0
 			};
-			node.add(NavUi.child(context, "inner", "choice-checkbox-inner", innerStyle));
+			node.add(NavUi.child(context, "inner", ChoiceCheckboxInnerType, innerStyle));
 		}
 		return node;
 	}

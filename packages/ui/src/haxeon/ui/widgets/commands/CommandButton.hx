@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.commands;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.controls.Button;
 
 import haxeon.ui.LayoutStyle;
@@ -12,6 +13,9 @@ import haxeon.ui.icons.IconName;
 
 /** Button whose label, enabled state, and action are owned by a Command. */
 class CommandButton implements View {
+	/** The class a command button adds to its `Button`. */
+	public static final CommandButtonClass = new StyleClass("command-button");
+
 	/** Identifies the button among its siblings, so its state survives rebuilds. */
 	public final key:String;
 
@@ -35,7 +39,7 @@ class CommandButton implements View {
 	/** An icon before the label. */
 	public final leadingIcon:Null<IconName>;
 	/** Additional presentation classes for toolbar and other command surfaces. */
-	public final classes:Array<String>;
+	public final classes:Array<StyleClass>;
 
 	/** Called with the outcome of each command run. */
 	public final onResult:Null<CommandResult->Void>;
@@ -49,7 +53,7 @@ class CommandButton implements View {
 			?onResult:CommandResult->Void,
 			variant:ButtonVariant = ButtonVariant.Secondary,
 			?displayLabel:String,
-			?leadingIcon:IconName, ?classes:Array<String>) {
+			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
 		if (key == null || key.isEmpty()
 			|| commandId == null || commandId.isEmpty()) throw "Command buttons require stable keys and command IDs";
 		this.key = key;
@@ -81,7 +85,7 @@ class CommandButton implements View {
 			var result = commands.executeContext(commandId, actualContext);
 			if (onResult != null) onResult(result);
 		}, key, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
-			classes: ["command-button"].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
+			classes: [CommandButtonClass].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
 		return button.build(context);
 	}
 }

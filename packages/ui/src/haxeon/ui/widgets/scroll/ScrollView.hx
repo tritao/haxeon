@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.scroll;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.platform.PlatformClock;
 import haxeon.ui.Color;
@@ -27,6 +28,15 @@ import haxeon.ui.style.StyleState;
 
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 class ScrollView implements View {
+	/** The style type of ScrollView's nodes, "scroll-view". */
+	public static final WidgetType = new StyleType("scroll-view");
+
+	/** The style type of a scrollbar's track, "scrollbar-track". */
+	public static final ScrollbarTrackType = new StyleType("scrollbar-track");
+
+	/** The style type of a scrollbar's thumb, "scrollbar-thumb". */
+	public static final ScrollbarThumbType = new StyleType("scrollbar-thumb");
+
 	static inline var ScrollbarHitWidth:Float = 12.0;
 	// Extend only the thumb inward. Keep the painted strip and the rest of the track narrow.
 	static inline var ThumbPadding:Float = 12.0;
@@ -121,7 +131,7 @@ class ScrollView implements View {
 		return context.withScope(key, () -> {
 			var id = context.rootId("scroll");
 			var viewport = context.styled(id, LayoutVisualKind.Box,
-				new StyleIdentity("scroll-view", key.rawValue, key.rawValue, null, ["scroll-view"]), style);
+				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), style);
 			var computed = viewport.computedStyle;
 			// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 			var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
@@ -426,10 +436,7 @@ class ScrollView implements View {
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
 		track.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
-		track.setStyleIdentity(new StyleIdentity("scrollbar-track", owner, owner, null, [
-			"scrollbar",
-			name
-		]));
+		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType, owner, owner));
 		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
@@ -437,10 +444,7 @@ class ScrollView implements View {
 			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
-		thumb.setStyleIdentity(new StyleIdentity("scrollbar-thumb", owner, owner, null, [
-			"scrollbar",
-			name
-		]));
+		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType, owner, owner));
 		var semantics = new Semantics(AccessibilityRole.Slider,
 			vertical ? "Vertical scroll position" : "Horizontal scroll position") {
 				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,

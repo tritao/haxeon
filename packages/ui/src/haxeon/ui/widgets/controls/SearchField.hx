@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Row;
@@ -20,6 +21,9 @@ import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
 class SearchField implements View {
+	/** The class of a search field's text field. */
+	public static final InputClass = new StyleClass("search-input");
+
 	/** Identifies the field among its siblings, so its text and focus survive rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -90,7 +94,7 @@ class SearchField implements View {
 				value = next;
 				chosen.set(next);
 				if (onChange != null) onChange(next);
-			}, inputStyle, label, placeholder:, enabled:, classes: ["search-input"],
+			}, inputStyle, label, placeholder:, enabled:, classes: [InputClass],
 				onSubmit:);
 
 			var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];

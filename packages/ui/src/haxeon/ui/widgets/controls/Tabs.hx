@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import std.reactive.Signal;
 import haxeon.ui.Insets;
@@ -26,6 +28,15 @@ import haxeon.ui.icons.IconName;
  * shows the caller's `selectedKey` and only reports the user's choice through `onChange`.
  */
 class Tabs implements View {
+	/** The style type of Tabs's nodes, "tabs". */
+	public static final WidgetType = new StyleType("tabs");
+
+	/** The class of each tab's button. */
+	public static final HeaderClass = new StyleClass("tab-header");
+
+	/** The class of a tab's close button. */
+	public static final CloseClass = new StyleClass("tab-close");
+
 	/** Identifies the strip among its siblings, so its selection survives rebuilds: required, and never empty. */
 	public final key:String;
 	/** The tabs, in header order. */
@@ -136,7 +147,7 @@ class Tabs implements View {
 			if (handler != null) handler(next);
 		};
 
-		var rootIdentity = new StyleIdentity("tabs", key, key, null, ["tabs"]);
+		var rootIdentity = new StyleIdentity(WidgetType, key, key);
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
 		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);
@@ -223,7 +234,7 @@ class Tabs implements View {
 			tabSemantics.actions = AccessibilityAction.Select;
 			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
 				key: tabKey, enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
-				classes: ["tab-header"], leadingIcon: item.icon, leadingView: item.iconView,
+				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView,
 				trailingView: item.badgeCount > 0 ? new CountBadge(item.badgeCount) : null, iconSize: 14.0,
 				accessibilityLabel: tabName, onClickEvent: event -> {
 					if (event.kind == UiEventKind.Activate || event.button == 0) select(tabKey);
@@ -602,7 +613,7 @@ private class TabCloseSlot implements View {
 			key: "tab-close:" + tabKey,
 			enabled:,
 			variant: ButtonVariant.Navigation,
-			classes: ["tab-close"],
+			classes: [Tabs.CloseClass],
 			leadingIcon: haxeon.ui.icons.IconName.Close,
 			iconSize: 14,
 			accessibilityLabel: "Close " + label,

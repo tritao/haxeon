@@ -60,15 +60,21 @@ properties. Five things in its shape cost more than they should.
    and tab width are inherited style properties. A text role is a typed style class the theme gives rules to;
    `withTextStyle(override)` becomes a container whose local style sets inherited text properties, and the text style
    stack and its per-scope capture go.
-4. **Style identities are declared values.** A widget type (`StyleType`) and a class or tag (`StyleClass`) are declared
-   once, as statics of the widget or component that owns them, and selectors and targets take those values. Keys and
-   IDs stay strings: they are data, not declarations.
+4. **Style identities are declared values.** A widget type (`StyleType`) and a class (`StyleClass`) are declared once, as
+   statics of the widget or component that gives them (`Button.WidgetType`, `Button.SecondaryClass`,
+   `Dialog.BackdropType`), and selectors, targets and identities take only those values: there is no conversion from
+   `String`, so a misspelt name is a compile error. A widget's own type is `WidgetType`, not `Type`, which names the
+   standard reflection class. Keys and IDs stay strings: they are data, not declarations. Tags go: no rule selected on
+   one, and every tag a widget gave repeated its type or named its family, which a type or a class says as well; matching,
+   hashing and the cache compare one list fewer. Naming any static of a class makes that class's static initialisers part
+   of the program, so a theme that names a widget's class costs that widget's statics even in an app that never builds it;
+   rules beside their widgets (decision 2) end that for the theme.
 5. **A sheet may be scoped to a subtree.** A container can attach a `StyleSheet` that applies to its descendants,
    layered between the application's sheet and local style, nearer scopes later. Selectors still match the node alone;
    the resolver keys its cache by the chain of scoped sheets in effect.
 
-Smaller: `StyleValue.radius(value)` sets all four corners, with step 2. Grid (track) layout is a feature of its own and
-is not part of this decision.
+Smaller: `StyleValue.radiusAll` already sets all four corners; the theme's own four-corner helper goes with step 3. Grid
+(track) layout is a feature of its own and is not part of this decision.
 
 ## Steps
 

@@ -250,8 +250,6 @@ class StyleSelector {
 	public final idValue:Null<String>;
 	/** The classes it requires, all of them. */
 	public final classNames:Array<String>;
-	/** The tags it requires, all of them. */
-	public final tagNames:Array<String>;
 	/** The states it requires, all of them. */
 	public var stateMask(default, null):StyleState;
 
@@ -259,24 +257,20 @@ class StyleSelector {
 			?keyValue:String,
 			?idValue:String,
 			?classNames:Array<String>,
-			?tagNames:Array<String>,
 			stateMask:StyleState = StyleState.empty()) {
 		this.widgetType = widgetType;
 		this.keyValue = keyValue;
 		this.idValue = idValue;
 		this.classNames = classNames == null ? [] : classNames;
-		this.tagNames = tagNames == null ? [] : tagNames;
 		this.stateMask = stateMask;
 	}
 
 	/** Matches every box. */
 	public static function any():StyleSelector return new StyleSelector();
 
-	/** Matches widgets of `type`, such as "button". */
-	public static function widget(type:String):StyleSelector {
-		if (type == null || type.isEmpty()) throw "Widget selectors require a type";
-		return new StyleSelector(type);
-	}
+	/** Matches widgets of `type`, such as `Button.WidgetType`. */
+	public static function widget(type:StyleType):StyleSelector
+		return new StyleSelector(type.name);
 
 	/** Matches the box keyed `value`. */
 	public static function key(value:String):StyleSelector {
@@ -291,16 +285,8 @@ class StyleSelector {
 	}
 
 	/** Adds a class constraint and returns this selector for fluent composition. */
-	public function className(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "Class selectors require a value";
-		classNames.push(value);
-		return this;
-	}
-
-	/** Adds a semantic/tag constraint and returns this selector for fluent composition. */
-	public function tag(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "Tag selectors require a value";
-		tagNames.push(value);
+	public function className(value:StyleClass):StyleSelector {
+		classNames.push(value.name);
 		return this;
 	}
 
@@ -319,26 +305,24 @@ class StyleSelector {
 
 	/** Structural matching for queries about rules that may become active. */
 	public function matchesWithoutStates(target:StyleTarget):Bool {
-		return target != null && matchesIdentity(target.widgetType, target.key, target.id, target.classes, target.tags);
+		return target != null && matchesIdentity(target.widgetType, target.key, target.id, target.classes);
 	}
 
 	/** Match an existing node's selector identity without allocating a temporary target. */
 	public function matchesIdentity(type:String,
 			key:Null<String>,
 			id:Null<String>,
-			classes:Array<String>,
-			tags:Array<String>):Bool {
+			classes:Array<String>):Bool {
 		if (widgetType != null && widgetType != type) return false;
 		if (keyValue != null && keyValue != key) return false;
 		if (idValue != null && idValue != id) return false;
 		for (name in classNames) if (classes.indexOf(name) < 0) return false;
-		for (name in tagNames) if (tags.indexOf(name) < 0) return false;
 		return true;
 	}
 
 	/** Deterministic cascade specificity, used only between matching rules in one layer. */
 	public function specificity():Int return (idValue == null
-		? 0 : 100) + (classNames.length + tagNames.length + countStates(stateMask)) * 10 + (widgetType == null ? 0 : 1);
+		? 0 : 100) + (classNames.length + countStates(stateMask)) * 10 + (widgetType == null ? 0 : 1);
 
 	/** The selector as text, for inspection. */
 	public function describe():String {
@@ -346,7 +330,6 @@ class StyleSelector {
 		if (idValue != null) result += "#" + idValue;
 		if (keyValue != null) result += "@" + keyValue;
 		for (name in classNames) result += "." + name;
-		for (name in tagNames) result += "[" + name + "]";
 		var states:Array<String> = [];
 		if (stateMask.contains(StyleState.Hovered)) states.push("hovered");
 		if (stateMask.contains(StyleState.Pressed)) states.push("pressed");
@@ -385,7 +368,7 @@ internal class StateRuleIndex {
 
 	/** Select the states for inspection, returning only the ones that can change the resolved values. */
 	public function dependencies(theme:StyleSheet, application:StyleSheet, revision:Int, type:String, key:Null<String>,
-			id:Null<String>, classes:Array<String>, tags:Array<String>, ownsBackground:Bool):StyleState {
+			id:Null<String>, classes:Array<String>, ownsBackground:Bool):StyleState {
 		// Most types no stateful rule names: answered from the types the current sheets name, without matching.
 		if (this.revision != revision) {
 			this.revision = revision;
@@ -421,8 +404,8 @@ internal class StateRuleIndex {
 			return StyleState.fromRaw(eff);
 		}
 		selected = StyleState.empty();
-		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, tags, ownsBackground)
-			| sheetStates(application, type, key, id, classes, tags, ownsBackground));
+		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, ownsBackground)
+			| sheetStates(application, type, key, id, classes, ownsBackground));
 	}
 
 	function collect(sheet:StyleSheet):Void {
@@ -439,7 +422,7 @@ internal class StateRuleIndex {
 					types.set(type, entry);
 				}
 				var bgOnly = rule.backgroundOnly();
-				if (selector.keyValue == null && selector.idValue == null && selector.tagNames.length == 0) {
+				if (selector.keyValue == null && selector.idValue == null) {
 					if (selector.classNames.length == 0) {
 						entry.plainAllMask |= mask;
 						if (!bgOnly) entry.plainNonBgMask |= mask;
@@ -464,24 +447,24 @@ internal class StateRuleIndex {
 	}
 
 	function sheetStates(sheet:StyleSheet, type:String, key:Null<String>, id:Null<String>,
-			classes:Array<String>, tags:Array<String>, ownsBackground:Bool):Int {
+			classes:Array<String>, ownsBackground:Bool):Int {
 		if (sheet.isEmpty()) return 0;
 		var result = 0;
 		var typed = sheet.rulesForType(type);
 		if (typed != null)
-			result = collectSheetStates(typed, result, type, key, id, classes, tags, ownsBackground);
+			result = collectSheetStates(typed, result, type, key, id, classes, ownsBackground);
 		var wildcards = sheet.anyTypeRules();
 		if (wildcards.length > 0)
-			result = collectSheetStates(wildcards, result, type, key, id, classes, tags, ownsBackground);
+			result = collectSheetStates(wildcards, result, type, key, id, classes, ownsBackground);
 		return result;
 	}
 
 	function collectSheetStates(rules:Array<StyleRule>, result:Int, type:String, key:Null<String>, id:Null<String>,
-			classes:Array<String>, tags:Array<String>, ownsBackground:Bool):Int {
+			classes:Array<String>, ownsBackground:Bool):Int {
 		for (rule in rules) {
 			var mask = rule.selector.stateMask.rawValue;
 			if (mask != 0 && (result | mask) != result
-				&& rule.selector.matchesIdentity(type, key, id, classes, tags)) {
+				&& rule.selector.matchesIdentity(type, key, id, classes)) {
 				selected |= rule.selector.stateMask;
 				if (!(ownsBackground && rule.backgroundOnly())) result |= mask;
 			}

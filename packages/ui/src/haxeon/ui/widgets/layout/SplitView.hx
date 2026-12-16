@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
@@ -21,6 +22,9 @@ import haxeon.ui.semantics.Semantics;
 	pane. The caller owns persistence, routing, and responsive collapse policy.
 */
 class SplitView implements View {
+	/** The style type of the divider, "split-divider". */
+	public static final DividerType = new StyleType("split-divider");
+
 	final key:Key;
 	final leading:View;
 	final trailing:View;
@@ -133,8 +137,7 @@ class SplitView implements View {
 
 			if (dividerExtent > 0.0) {
 				var dividerId = context.id("divider");
-				var dividerIdentity = new StyleIdentity("split-divider", key.rawValue, key.rawValue + ":divider", null,
-					["split-divider"]);
+				var dividerIdentity = new StyleIdentity(DividerType, key.rawValue, key.rawValue + ":divider");
 				var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
 				var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
 					dividerComputed.toNodeStyle());

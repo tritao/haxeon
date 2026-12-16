@@ -2,6 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutNode;
 
@@ -24,6 +25,21 @@ import haxeon.ui.theme.TextRole;
  * parent that builds again with another value replaces it.
  */
 class BinaryControl implements View implements Observable {
+	/** The style type of a checkbox, "checkbox". */
+	public static final CheckboxType = new StyleType("checkbox");
+
+	/** The style type of a checkbox's box, "checkbox-indicator". */
+	public static final CheckboxIndicatorType = new StyleType("checkbox-indicator");
+
+	/** The style type of a toggle, "toggle". */
+	public static final ToggleType = new StyleType("toggle");
+
+	/** The style type of a toggle's track, "toggle-indicator". */
+	public static final ToggleIndicatorType = new StyleType("toggle-indicator");
+
+	/** The style type of a toggle's thumb, "toggle-thumb". */
+	public static final ToggleThumbType = new StyleType("toggle-thumb");
+
 	/** Identifies the control among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -109,8 +125,7 @@ class BinaryControl implements View implements Observable {
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(toggle ? "toggle" : "checkbox", key, key, null,
-			[toggle ? "toggle" : "checkbox"]);
+		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, key, key);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -137,8 +152,7 @@ class BinaryControl implements View implements Observable {
 			indicatorStyle.padding = new Insets(2.0, 2.0, 2.0, 2.0);
 			indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		}
-		// The indicator resolves as its target always did, without the control's tag.
-		var indicatorIdentity = new StyleIdentity(toggle ? "toggle-indicator" : "checkbox-indicator",
+		var indicatorIdentity = new StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType,
 			key + ":indicator");
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
@@ -148,7 +162,7 @@ class BinaryControl implements View implements Observable {
 			var thumbStyle = new LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
 			thumbStyle.radiusTopLeft = thumbStyle.radiusTopRight = 7.5;
 			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
-			var thumbIdentity = new StyleIdentity("toggle-thumb", key + ":thumb", null, null, ["toggle"]);
+			var thumbIdentity = new StyleIdentity(ToggleThumbType, key + ":thumb");
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
 			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,
 				thumbComputed.toNodeStyle());

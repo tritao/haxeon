@@ -30,10 +30,11 @@ class ScopeInputsMain {
 			accessibilityLabel: "Save document"))) return Expect.fail("check 5");
 		if (left.inputsEqual(new Button("Save", onClick: activate, key: "save", selected: true)))
 			return Expect.fail("check 6");
-		var classed = new Button("Save", onClick: activate, key: "save", classes: ["toolbar"]);
-		if (!classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: ["toolbar"])))
+		var classed = new Button("Save", onClick: activate, key: "save", classes: [TestStyles.ToolbarClass]);
+		if (!classed.inputsEqual(new Button("Save", onClick: activate, key: "save",
+			classes: [TestStyles.ToolbarClass])))
 			return Expect.fail("check 12");
-		if (classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: ["other"])))
+		if (classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: [TestStyles.OtherClass])))
 			return Expect.fail("check 13");
 		var icon = new IconButton("save-icon", IconName.Check, "Save", activate);
 		var equalIcon = new IconButton("save-icon", IconName.Check, "Save", activate);

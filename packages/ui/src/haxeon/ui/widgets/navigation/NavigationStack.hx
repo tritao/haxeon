@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.platform.PlatformClock;
 import haxeon.ui.LayoutAxis;
@@ -25,6 +26,12 @@ import haxeon.ui.widgets.navigation.NavigationController;
  * edge interactively pops the top screen. Back is `NavigationController.handleBack`.
  */
 class NavigationStack implements View {
+	/** The style type of its root, "navigation-stack". */
+	public static final WidgetType = new StyleType("navigation-stack");
+
+	/** The style type of its navigation entry, "navigation-entry". */
+	public static final EntryType = new StyleType("navigation-entry");
+
 	/** Maximum distance from the left edge where an interactive swipe-back drag can begin. */
 	static inline var EdgeSwipeWidth:Float = 24.0;
 	/** Distance a pointer must move horizontally before claiming an edge swipe. */
@@ -79,7 +86,7 @@ class NavigationStack implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId("navigation-stack");
+		var id = context.rootId(WidgetType.name);
 		return buildStack(context, id);
 	}
 
@@ -95,7 +102,7 @@ class NavigationStack implements View {
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		rootStyle.background = context.theme.tokens.surface;
-		var root = NavUi.box(context, id, "navigation-stack", key, rootStyle, ["navigation-stack"]);
+		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
 		root.onResolved(geometry -> {
 			slide.measuredWidth = geometry.width;
@@ -282,8 +289,7 @@ class NavigationStack implements View {
 				clipVertical = true
 			};
 			if (sliding) layerStyle.positioning = LayoutPositioning.Absolute;
-			var node = NavUi.box(context, context.rootId("navigation-entry"), "navigation-entry", entry.id, layerStyle,
-				["navigation-entry"]);
+			var node = NavUi.box(context, context.rootId(EntryType.name), EntryType, entry.id, layerStyle);
 			if (bind != null) bind(node);
 			var content = context.withStyleParent(node.computedStyle,
 				() -> context.withScope(new Key("content"),

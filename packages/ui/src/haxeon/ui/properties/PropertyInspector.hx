@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -27,6 +28,9 @@ import haxeon.ui.semantics.Semantics;
  * same binding, validation, custom-extension, and undo behavior.
  */
 class PropertyInspector implements View {
+	/** The class of a section's header button. */
+	public static final SectionHeaderClass = new StyleClass("inspector-section-header");
+
 	/** Identifies the inspector among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -296,7 +300,7 @@ private class PropertyInspectorSectionHeader implements View {
 			onToggle,
 			key,
 			variant: ButtonVariant.Secondary,
-			classes: ["inspector-section-header"],
+			classes: [PropertyInspector.SectionHeaderClass],
 			leadingIcon: section.expanded ? IconName.ChevronDown : IconName.ChevronRight,
 			iconSize: 14.0);
 		return button.build(context);

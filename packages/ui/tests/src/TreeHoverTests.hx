@@ -11,6 +11,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
+import haxeon.ui.widgets.text.Text;
 import std.time.Instant;
 
 private class Files implements TreeViewModel {
@@ -112,7 +113,8 @@ class TreeHoverTests {
 		check(commands(rebuiltRows[2]) == 0, "Leaving the tree left a stale highlight");
 		// Theme hover rules can change text metrics; they must use the ordinary build path.
 		ui.buildContext.styleSheet
-			.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("text").state(haxeon.ui.style.StyleState.Hovered),
+			.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Text.WidgetType)
+			.state(haxeon.ui.style.StyleState.Hovered),
 			[haxeon.ui.style.StyleValue.number(haxeon.ui.style.StyleProperty.FontSize, 22.0)]);
 		root = ui.submit(new KeyedRoot("files", build), frame);
 		ui.pointerMove(35, 8);

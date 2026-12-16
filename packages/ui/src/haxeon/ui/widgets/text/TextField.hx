@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
@@ -57,6 +59,9 @@ import std.process.OperatingSystem;
  * building are inputs, compared by identity.
  */
 class TextField implements View {
+	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
+	public static final WidgetType = new StyleType("text-field");
+
 	/* A text color the field was given. */
 	static final LocalTextColorSource = new StyleSource("local", "text-field", -1, "local");
 
@@ -151,7 +156,7 @@ class TextField implements View {
 	/** Hit-tested pointer movement, independent of selection dragging. */
 	public final onTextPointerMove:Null<Int->UiEvent->Void>;
 	/** Typed selector classes used by composite fields such as ComboBox. */
-	public final classes:Array<String>;
+	public final classes:Array<StyleClass>;
 
 	/** Whether the field accepts input and focus. */
 	public final enabled:Bool;
@@ -219,7 +224,7 @@ class TextField implements View {
 			enabled:Bool = true,
 			readOnly:Bool = false,
 			followTail:Bool = false,
-			?classes:Array<String>,
+			?classes:Array<StyleClass>,
 			ellipsizeWhenUnfocused:Bool = false,
 			imeAction:Int = 0,
 			renderWhitespace:String = "off",
@@ -387,7 +392,7 @@ class TextField implements View {
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity("text-field", key, key, classes, ["text-field"]);
+		var identity = new StyleIdentity(WidgetType, key, key, classes);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();

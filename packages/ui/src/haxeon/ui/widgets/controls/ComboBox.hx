@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.text.TextField;
 
 import haxeon.ui.Color;
@@ -24,6 +25,12 @@ import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
 /** Typed editable selection control with filtered, keyboard-navigable options. */
 class ComboBox<T> implements View {
+	/** The class of a combo box's text field. */
+	public static final TriggerClass = new StyleClass("combo-trigger");
+
+	/** The class of the button beside its field. */
+	public static final AccessoryClass = new StyleClass("field-accessory");
+
 	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
@@ -208,7 +215,7 @@ class ComboBox<T> implements View {
 					var shown = inputNode;
 					if (shown != null) context.requestFocus(shown.id);
 				}
-			}, "toggle", enabled:, classes: ["field-accessory"],
+			}, "toggle", enabled:, classes: [AccessoryClass],
 				leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
 				accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
 			var input = new TextField("input", query, next -> {
@@ -216,7 +223,7 @@ class ComboBox<T> implements View {
 				queryState.update(query);
 				if (hasQueryChangeHandler) onQueryChange(query);
 				if (enabled && openState.value != true) openState.update(true);
-			}, inputStyle, placeholder, enabled:, classes: ["combo-trigger"],
+			}, inputStyle, placeholder, enabled:, classes: [TriggerClass],
 				semanticRole: AccessibilityRole.ComboBox,
 				semanticActions: AccessibilityAction.SetValue | AccessibilityAction.SetSelection | (isOpen
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand),

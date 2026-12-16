@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutNode;
@@ -24,10 +26,18 @@ import haxeon.ui.widgets.text.MiddleEllipsisText;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
 class Button implements View {
-	static final Tags = ["button"];
-	static final NoClasses:Array<String> = [];
-	static final SecondaryClasses:Array<String> = ["secondary"];
-	static final NavigationClasses:Array<String> = ["navigation"];
+	/** The style type of buttons, "button". */
+	public static final WidgetType = new StyleType("button");
+
+	/** The class of a `ButtonVariant.Secondary` button. */
+	public static final SecondaryClass = new StyleClass("secondary");
+
+	/** The class of a `ButtonVariant.Navigation` button. */
+	public static final NavigationClass = new StyleClass("navigation");
+
+	static final NoClasses:Array<StyleClass> = [];
+	static final SecondaryClasses:Array<StyleClass> = [SecondaryClass];
+	static final NavigationClasses:Array<StyleClass> = [NavigationClass];
 	static final LeadingViewKey = new Key("leading-view");
 	static final LabelKey = new Key("label");
 	static final TrailingViewKey = new Key("trailing-view");
@@ -48,7 +58,7 @@ class Button implements View {
 	public final style:LayoutStyle;
 
 	/** Typed selector classes used by composite controls and application styles. */
-	public final classes:Array<String>;
+	public final classes:Array<StyleClass>;
 	/** Theme-backed visual treatment; defaults to Secondary. Request Primary for the main action. */
 	public final variant:ButtonVariant;
 	/** Whether the button reacts to input; a disabled button is shown dimmed and never activates. */
@@ -89,7 +99,7 @@ class Button implements View {
 			?enabled:Bool,
 			?variant:ButtonVariant,
 			?selected:Bool,
-			?classes:Array<String>,
+			?classes:Array<StyleClass>,
 			?leadingIcon:IconName,
 			?trailingIcon:IconName,
 			?leadingView:View,
@@ -257,7 +267,7 @@ class Button implements View {
 
 	/** The button's identity, the same for every build of this description: its classes with its variant's. */
 	function styleIdentity():StyleIdentity {
-		var resolvedClasses:Array<String>;
+		var resolvedClasses:Array<StyleClass>;
 		if (classes.length == 0) {
 			resolvedClasses = switch variant {
 				case ButtonVariant.Navigation: NavigationClasses;
@@ -266,14 +276,14 @@ class Button implements View {
 			};
 		} else if (variant == ButtonVariant.Navigation) {
 			resolvedClasses = classes.copy();
-			resolvedClasses.push("navigation");
+			resolvedClasses.push(NavigationClass);
 		} else if (variant == ButtonVariant.Secondary) {
 			resolvedClasses = classes.copy();
-			resolvedClasses.push("secondary");
+			resolvedClasses.push(SecondaryClass);
 		} else {
 			resolvedClasses = classes;
 		}
-		return new StyleIdentity("button", key, key, resolvedClasses, Tags);
+		return new StyleIdentity(WidgetType, key, key, resolvedClasses);
 	}
 }
 

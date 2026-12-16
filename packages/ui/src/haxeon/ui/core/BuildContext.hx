@@ -367,7 +367,7 @@ class BuildContext implements Disposable {
 			?local:LayoutStyle):StyleState {
 		var ownsBackground = StyleRule.assignsBackground(local);
 		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
-			identity.key, identity.id, identity.classes, identity.tags, ownsBackground);
+			identity.key, identity.id, identity.classes, ownsBackground);
 		var selected = stateRules.selected;
 		var states = interactionStates.read(id, dependencies) & selected;
 		return authored == null ? states : states | authored;
@@ -378,7 +378,7 @@ class BuildContext implements Disposable {
 			local:LayoutStyle):StyleState {
 		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
 		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
-			identity.key, identity.id, identity.classes, identity.tags, ownsBackground);
+			identity.key, identity.id, identity.classes, ownsBackground);
 		var selected = stateRules.selected;
 		var states = interactionStates.read(id, dependencies) & selected;
 		return states | authored;

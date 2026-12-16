@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.overlays;
 
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -29,6 +30,11 @@ import haxeon.ui.widgets.scroll.ScrollView;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
 class Menu implements View {
+	/** The class of each item's button. */
+	public static final ItemClass = new StyleClass("menu-item");
+
+	static final ItemClasses = [ItemClass, Button.NavigationClass];
+
 	final key:String;
 	final items:Array<MenuItem>;
 
@@ -106,15 +112,7 @@ class Menu implements View {
 			}
 			// Measurement consumes only padding and typography. Button row gap/direction/alignment do not
 			// contribute here; the final Button supplies those defaults when its body is built.
-			var computed = context.resolveStyle(new StyleTarget("button",
-				item.key,
-				item.key,
-				[
-					"menu-item",
-					"navigation"
-				],
-				["button"],
-				haxeon.ui.style.StyleState.empty()),
+			var computed = context.resolveStyle(new StyleTarget(Button.WidgetType, item.key, item.key, ItemClasses),
 				null);
 			var itemStyle = computed.toNodeStyle();
 			var typography = context.resolveTextRole(TextRole.Button,
@@ -156,7 +154,7 @@ class Menu implements View {
 			var button = new Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
-			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: ["menu-item"],
+			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary,

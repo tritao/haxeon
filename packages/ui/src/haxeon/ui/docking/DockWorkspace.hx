@@ -1,6 +1,7 @@
 package haxeon.ui.docking;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Tabs;
@@ -32,6 +33,9 @@ import haxeon.platform.PlatformClock;
 
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 class DockWorkspace implements View {
+	/** The style type of the node it draws, "dock-drop-preview". */
+	public static final DropPreviewType = new StyleType("dock-drop-preview");
+
 	/** The draggable thickness of the dividers between panes, in logical pixels. */
 	public static inline final DividerExtent = 8.0;
 
@@ -899,7 +903,7 @@ private class DockDropTargetView implements View {
 			var previewNode = context.createNode(context.rootId("drop-preview:" + targetPanelId),
 				LayoutVisualKind.Custom,
 				previewStyle);
-			previewNode.setStyleIdentity(new StyleIdentity("dock-drop-preview", targetPanelId));
+			previewNode.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, targetPanelId));
 			previewNode.hitTestSelf = false;
 			var previewKey = activePreview.sourcePanelId
 				+ ":" + activePreview.targetPanelId + ":" + activePreview.zone;

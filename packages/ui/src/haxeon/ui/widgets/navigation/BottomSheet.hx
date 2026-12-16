@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -34,6 +35,27 @@ private class SheetMotion {
  * overlay like Dialog, so place it last among the siblings it covers; the caller removes it in `onDismiss`.
  */
 class BottomSheet implements View {
+	/** The style type of its root, "bottom-sheet". */
+	public static final WidgetType = new StyleType("bottom-sheet");
+
+	/** The style type of its scrim, "bottom-sheet-scrim". */
+	public static final ScrimType = new StyleType("bottom-sheet-scrim");
+
+	/** The style type of its holder, "bottom-sheet-holder". */
+	public static final HolderType = new StyleType("bottom-sheet-holder");
+
+	/** The style type of its panel, "bottom-sheet-panel". */
+	public static final PanelType = new StyleType("bottom-sheet-panel");
+
+	/** The style type of its title, "bottom-sheet-title". */
+	public static final TitleType = new StyleType("bottom-sheet-title");
+
+	/** The style type of its handle area, "bottom-sheet-handle-area". */
+	public static final HandleAreaType = new StyleType("bottom-sheet-handle-area");
+
+	/** The style type of its handle, "bottom-sheet-handle". */
+	public static final HandleType = new StyleType("bottom-sheet-handle");
+
 	static inline var MaxHeightFraction:Float = 0.85;
 	static inline var DismissDrag:Float = 80.0;
 
@@ -70,7 +92,7 @@ class BottomSheet implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId("bottom-sheet");
+		var id = context.rootId(WidgetType.name);
 		var motion = context.lazyState(context.id("sheet-motion"), () -> new SheetMotion()).value;
 		return buildSheet(context, id, motion);
 	}
@@ -96,7 +118,7 @@ class BottomSheet implements View {
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.positioning = LayoutPositioning.Absolute;
 		rootStyle.overlay = true;
-		var root = NavUi.box(context, id, "bottom-sheet", key, rootStyle, ["bottom-sheet"]);
+		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
 		root.focusTrap = true;
 		root.hitTestSelf = false;
 		var semantics = new Semantics(AccessibilityRole.Dialog, title);
@@ -116,7 +138,7 @@ class BottomSheet implements View {
 			positioning = LayoutPositioning.Absolute,
 			background = Color.rgba(0.0, 0.0, 0.0, 0.4 * progress)
 		};
-		var scrim = NavUi.child(context, "scrim", "bottom-sheet-scrim", scrimStyle);
+		var scrim = NavUi.child(context, "scrim", ScrimType, scrimStyle);
 		var scrimSemantics = new Semantics(AccessibilityRole.Button, "Dismiss");
 		scrimSemantics.actions = AccessibilityAction.Activate;
 		scrim.semantics = scrimSemantics;
@@ -134,7 +156,7 @@ class BottomSheet implements View {
 			direction = LayoutDirection.TopToBottom,
 			childDistribution = LayoutDistribution.End
 		};
-		var holder = NavUi.child(context, "holder", "bottom-sheet-holder", holderStyle);
+		var holder = NavUi.child(context, "holder", HolderType, holderStyle);
 		holder.hitTestSelf = false;
 
 		var panelStyle = new LayoutStyle {
@@ -148,12 +170,12 @@ class BottomSheet implements View {
 			clipHorizontal = true,
 			transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY.value)
 		};
-		var panel = NavUi.child(context, "panel", "bottom-sheet-panel", panelStyle);
+		var panel = NavUi.child(context, "panel", PanelType, panelStyle);
 
 		panel.add(buildHeader(context, motion));
 		if (!title.isEmpty()) {
 			var titleRow = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 0.0, 16.0, 10.0)};
-			var row = NavUi.child(context, "title-row", "bottom-sheet-title", titleRow);
+			var row = NavUi.child(context, "title-row", TitleType, titleRow);
 			var heading = NavUi.label(context, "title", title, 17.0, NavUi.text);
 			heading.semantics = new Semantics(AccessibilityRole.Heading, title);
 			row.add(heading);
@@ -176,7 +198,7 @@ class BottomSheet implements View {
 			childAlignX = LayoutAlignmentX.Center,
 			childDistribution = LayoutDistribution.Center
 		};
-		var header = NavUi.child(context, "handle-area", "bottom-sheet-handle-area", headerStyle);
+		var header = NavUi.child(context, "handle-area", HandleAreaType, headerStyle);
 		// First in the sheet's focus trap, so opening a sheet focuses the handle, not a search field: a touch device would
 		// otherwise raise its keyboard over the sheet. Tab still reaches the field.
 		header.focusable = true;
@@ -210,7 +232,7 @@ class BottomSheet implements View {
 			radiusBottomLeft = 2.0,
 			radiusBottomRight = 2.0
 		};
-		header.add(NavUi.child(context, "bar", "bottom-sheet-handle", barStyle));
+		header.add(NavUi.child(context, "bar", HandleType, barStyle));
 		return header;
 	}
 }

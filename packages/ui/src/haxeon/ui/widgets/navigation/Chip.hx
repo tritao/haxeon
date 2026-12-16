@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -15,6 +16,12 @@ import haxeon.ui.widgets.Icon;
 
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
 class Chip implements View {
+	/** The style type of its root, "chip". */
+	public static final WidgetType = new StyleType("chip");
+
+	/** The style type of its clear, "chip-clear". */
+	public static final ClearType = new StyleType("chip-clear");
+
 	/** Identifies the chip among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -64,7 +71,7 @@ class Chip implements View {
 		};
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId("chip"));
+	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(WidgetType.name));
 
 
 	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -80,7 +87,7 @@ class Chip implements View {
 		rootStyle.radiusTopRight = 18.0;
 		rootStyle.radiusBottomLeft = 18.0;
 		rootStyle.radiusBottomRight = 18.0;
-		var node = NavUi.box(context, id, "chip", key, rootStyle, ["chip"]);
+		var node = NavUi.box(context, id, WidgetType, key, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
 		var semantics = new Semantics(AccessibilityRole.Button, label);
@@ -111,8 +118,7 @@ class Chip implements View {
 					childDistribution = LayoutDistribution.Center
 				};
 				var clear = context.withScope(new Key("clear"), () -> {
-					var clearNode = NavUi.box(context, context.rootId("chip-clear"), "chip-clear", "clear", clearStyle,
-						["chip-clear"]);
+					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
 					clearNode.focusable = true;
 					clearNode.enabled = true;
 					var clearSemantics = new Semantics(AccessibilityRole.Button, "Clear " + label);

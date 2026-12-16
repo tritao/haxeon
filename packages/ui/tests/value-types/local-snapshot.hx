@@ -8,6 +8,7 @@ import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleResolver;
 import haxeon.ui.style.StyleTarget;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleValue;
 
 function checkAnimationDeadlines():Int {
@@ -30,6 +31,9 @@ function checkAnimationDeadlines():Int {
 	delay.dispose();
 	return 0;
 }
+
+final ValueType = new StyleType("value");
+final SignType = new StyleType("sign");
 
 function main():Int {
 	var deadline = checkAnimationDeadlines();
@@ -57,7 +61,7 @@ function main():Int {
 		transform = Transform2D.translation(5, 6)
 	};
 	var resolver = new StyleResolver();
-	var computed = resolver.resolve(new StyleTarget("value"), null, null, null, local);
+	var computed = resolver.resolve(new StyleTarget(ValueType), null, null, null, local);
 	var fork = computed.edit().build();
 	resolver.clearCache();
 	local.padding = new Insets(8, 8, 8, 8);
@@ -85,8 +89,8 @@ function main():Int {
 	positive.transform = Transform2D.translation(0.0, 5.0);
 	negative.transform = Transform2D.translation(minusZero, 5.0);
 	var signs = new StyleResolver();
-	signs.resolve(new StyleTarget("sign", "positive"), null, null, null, positive);
-	var signed = signs.resolve(new StyleTarget("sign", "negative"), null, null, null, negative).toNodeStyle();
+	signs.resolve(new StyleTarget(SignType, "positive"), null, null, null, positive);
+	var signed = signs.resolve(new StyleTarget(SignType, "negative"), null, null, null, negative).toNodeStyle();
 	if (1.0 / signed.padding.left != Float.NEGATIVE_INFINITY
 		|| 1.0 / signed.background.red != Float.NEGATIVE_INFINITY
 		|| 1.0 / signed.transform.tx != Float.NEGATIVE_INFINITY) return 3;

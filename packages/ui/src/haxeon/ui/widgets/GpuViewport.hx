@@ -1,6 +1,7 @@
 package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -28,6 +29,9 @@ import haxeon.ui.semantics.Semantics;
  * keeps simulation/CAD renderers independent from the UI tree.
  */
 class GpuViewport implements View {
+	/** The style type of GpuViewport's nodes, "gpu-viewport". */
+	public static final WidgetType = new StyleType("gpu-viewport");
+
 	/** Identifies the viewport among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -178,7 +182,7 @@ class GpuViewport implements View {
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("viewport");
-			var identity = new StyleIdentity("gpu-viewport", key, key, null, ["gpu-viewport"]);
+			var identity = new StyleIdentity(WidgetType, key, key);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);

@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -13,6 +14,9 @@ import haxeon.ui.core.View;
 
 /** Parent-relative positioned composition with native rendering and Haxe hit testing. */
 class Stack implements View {
+	/** The style type of its node, "stack". */
+	public static final WidgetType = new StyleType("stack");
+
 	final key:Key;
 	final layers:Array<StackChild>;
 
@@ -20,7 +24,6 @@ class Stack implements View {
 	public final style:LayoutStyle;
 
 	static final EmptyLayers:Array<StackChild> = [];
-	static final Tags = ["stack"];
 
 	/** Layers placed at their own positions within one box, later and higher `zIndex` layers on top. */
 	public function new(key:String, layers:Array<StackChild>, ?style:LayoutStyle) {
@@ -33,7 +36,7 @@ class Stack implements View {
 		return context.withScope(key, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
-				new StyleIdentity("stack", key.rawValue, key.rawValue, null, Tags), style);
+				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
 				var buildLayer = () -> context.withScope(new Key(layer.key), () -> {

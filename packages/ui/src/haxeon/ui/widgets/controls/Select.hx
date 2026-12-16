@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -20,6 +21,9 @@ import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
 class Select<T> implements View {
+	/** The class of the button that opens a select. */
+	public static final TriggerClass = new StyleClass("select-trigger");
+
 	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
@@ -168,7 +172,7 @@ class Select<T> implements View {
 				toggleOpen,
 				"trigger",
 				enabled: enabled && firstEnabled >= 0,
-				classes: ["select-trigger"],
+				classes: [TriggerClass],
 				// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
 				trailingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
 				ellipsizeLabel: true,

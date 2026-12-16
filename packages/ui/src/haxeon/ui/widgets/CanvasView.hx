@@ -1,6 +1,7 @@
 package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.LayoutAxis;
@@ -19,6 +20,9 @@ import haxeon.ui.semantics.Semantics;
  * Painters draw in local coordinates; native layout places the retained list.
  */
 class CanvasView implements View {
+	/** The style type of CanvasView's nodes, "canvas". */
+	public static final WidgetType = new StyleType("canvas");
+
 	/** Identifies the canvas among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -93,7 +97,7 @@ class CanvasView implements View {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("canvas");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity("canvas", key, key, null, ["canvas"]), style);
+				new StyleIdentity(WidgetType, key, key), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);

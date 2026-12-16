@@ -25,6 +25,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 
 private class TextInputState {
@@ -155,7 +156,6 @@ private class TextInputState {
  * the multi-line document editor stack (`TextField`, `TextEditorState`, `TextEditorLayout`, `haxeon.editor.*`).
  */
 class TextInput implements View {
-	static final FieldTags:Array<String> = ["text-field"];
 
 	/** Stable widget key identifying this input among its siblings; required and never empty. */
 	public final key:String;
@@ -245,7 +245,7 @@ class TextInput implements View {
 
 			var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
-				new StyleIdentity("text-field", key, key, null, FieldTags), style, authored);
+				new StyleIdentity(TextField.WidgetType, key, key), style, authored);
 			root.focusable = enabled;
 			root.enabled = enabled;
 

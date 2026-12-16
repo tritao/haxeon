@@ -2,6 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -25,6 +26,9 @@ import haxeon.ui.style.StyleState;
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
 class Slider implements View {
+	/** The style type of Slider's nodes, "slider". */
+	public static final WidgetType = new StyleType("slider");
+
 	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -98,7 +102,7 @@ class Slider implements View {
 		var chosen = context.adopted("value", this.value);
 		var value = chosen.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity("slider", key, key, null, ["slider"]);
+		var identity = new StyleIdentity(WidgetType, key, key);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

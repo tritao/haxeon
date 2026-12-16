@@ -17,7 +17,7 @@ import sys.io.File;
 class Fixtures {
 	public static final GROUPS = [
 		"local-snapshot", "host-lifecycle", "style-kinds", "cursor-shape", "layout-codes", "layout-policies",
-		"text-codes", "widget-kinds",
+		"text-codes", "widget-kinds", "style-identities",
 		"presentation-kinds", "native-boundary-kinds", "ui-flags", "typed-ids"
 	];
 

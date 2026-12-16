@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutNode;
@@ -11,6 +12,9 @@ import haxeon.ui.core.View;
 
 /** Adds layout-engine padding around one child view. */
 class Padding implements View {
+	/** The style type of its node, "padding". */
+	public static final WidgetType = new StyleType("padding");
+
 	final key:Key;
 	final child:View;
 	final insets:Insets;
@@ -28,8 +32,7 @@ class Padding implements View {
 		this.style.padding = this.insets;
 	}
 
-	static final Tags = ["padding"];
 
 	public function body(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, Tags, style, child);
+		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
 }

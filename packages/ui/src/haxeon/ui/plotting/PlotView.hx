@@ -1,6 +1,7 @@
 package haxeon.ui.plotting;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -19,6 +20,9 @@ import haxeon.ui.semantics.Semantics;
 
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
 class PlotView implements View {
+	/** The style type of PlotView's nodes, "plot". */
+	public static final WidgetType = new StyleType("plot");
+
 	/** Identifies the plot among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -84,7 +88,7 @@ class PlotView implements View {
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("plot");
-			var identity = new StyleIdentity("plot", key, key, null, ["plot"]);
+			var identity = new StyleIdentity(WidgetType, key, key);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);

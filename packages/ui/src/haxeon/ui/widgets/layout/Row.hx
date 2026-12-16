@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 
 import haxeon.ui.LayoutStyle;
@@ -9,6 +10,9 @@ import haxeon.ui.core.View;
 
 /** Horizontal composition over a generic box render node. */
 class Row implements View {
+	/** The style type of its node, "row". */
+	public static final WidgetType = new StyleType("row");
+
 	final key:Key;
 	final children:Array<KeyedView>;
 
@@ -25,8 +29,7 @@ class Row implements View {
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 
-	static final Tags = ["row"];
 
 	public function body(context:BuildContext):ViewRoot
-		return LinearLayout.build(context, key, Tags, style, children);
+		return LinearLayout.build(context, key, WidgetType, style, children);
 }

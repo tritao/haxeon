@@ -631,7 +631,7 @@ private class PopupHost implements View {
 			transform = haxeon.ui.Transform2D.translation(5, 6)
 		};
 		var resolver = new haxeon.ui.style.StyleResolver();
-		var target = new haxeon.ui.style.StyleTarget("local-snapshot");
+		var target = new haxeon.ui.style.StyleTarget(TestStyles.LocalSnapshotType);
 		var computed = resolver.resolve(target, null, null, null, local), fork = computed.edit().build();
 		resolver.clearCache();
 		// The same target resolved again with other local values, through the cache the first resolution filled.
@@ -671,8 +671,8 @@ private class PopupHost implements View {
 		positive.transform = haxeon.ui.Transform2D.translation(0.0, 5.0);
 		negative.transform = haxeon.ui.Transform2D.translation(minusZero, 5.0);
 		var signs = new haxeon.ui.style.StyleResolver();
-		signs.resolve(new haxeon.ui.style.StyleTarget("sign", "positive"), null, null, null, positive);
-		var signed = signs.resolve(new haxeon.ui.style.StyleTarget("sign",
+		signs.resolve(new haxeon.ui.style.StyleTarget(TestStyles.SignType, "positive"), null, null, null, positive);
+		var signed = signs.resolve(new haxeon.ui.style.StyleTarget(TestStyles.SignType,
 			"negative"), null, null, null, negative).toNodeStyle();
 		check(1.0 / signed.padding.left == Float.NEGATIVE_INFINITY
 			&& 1.0 / signed.background.red == Float.NEGATIVE_INFINITY
@@ -683,22 +683,24 @@ private class PopupHost implements View {
 	public static function checkStyleCacheTransitions():Void {
 		var background = haxeon.ui.style.StyleProperty.Background;
 		var sheet = new haxeon.ui.style.StyleSheet("TransitionCache");
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("button"),
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.WidgetType),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("button").state(haxeon.ui.style.StyleState.Hovered),
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.WidgetType)
+			.state(haxeon.ui.style.StyleState.Hovered),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("label"),
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(TestStyles.LabelType),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(0.5, 0.5, 0.5, 1.0))]);
 		// Kept in the one sheet: another sheet would start the cache over, hiding what the last check is about.
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("label").className("shared"),
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(TestStyles.LabelType)
+			.className(TestStyles.SharedClass),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(0.25, 0.25, 0.25, 1.0))]);
 		sheet.transition(background, 0.1, haxeon.ui.animation.AnimationController.Easing.Linear);
 		var scheduler = new haxeon.ui.animation.AnimationScheduler();
 		var resolver = new haxeon.ui.style.StyleResolver(scheduler);
-		var label = new haxeon.ui.style.StyleTarget("label", "cache-label");
-		var box = new haxeon.ui.style.StyleTarget("box", "cache-box");
-		var button = new haxeon.ui.style.StyleTarget("button", "cache-button");
-		var hovered = new haxeon.ui.style.StyleTarget("button", "cache-button", null, null, null,
+		var label = new haxeon.ui.style.StyleTarget(TestStyles.LabelType, "cache-label");
+		var box = new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cache-box");
+		var button = new haxeon.ui.style.StyleTarget(Button.WidgetType, "cache-button");
+		var hovered = new haxeon.ui.style.StyleTarget(Button.WidgetType, "cache-button", null, null,
 			haxeon.ui.style.StyleState.Hovered);
 		resolver.resolve(label, null, sheet);
 		resolver.resolve(box, null, sheet);
@@ -736,7 +738,8 @@ private class PopupHost implements View {
 			"A style settled after a transition was not cached again");
 		// Targets with one ID or key (or one type, without either) share an animation key: another target's change
 		// makes the cached style stale.
-		var shared = new haxeon.ui.style.StyleTarget("label", "cache-label", null, ["shared"]);
+		var shared = new haxeon.ui.style.StyleTarget(TestStyles.LabelType, "cache-label", null,
+			[TestStyles.SharedClass]);
 		resolver.resolve(shared, null, sheet);
 		var misses = resolver.cacheMisses;
 		var labelAfterShared = resolver.resolve(label, null, sheet);
@@ -749,7 +752,7 @@ private class PopupHost implements View {
 	public static function checkStyleCacheEviction():Void {
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var limit = haxeon.ui.style.StyleResolver.MaxCacheEntries;
-		var hot = new haxeon.ui.style.StyleTarget("button", "hot");
+		var hot = new haxeon.ui.style.StyleTarget(Button.WidgetType, "hot");
 		var hotLocal = new LayoutStyle();
 		hotLocal.width = LayoutAxis.fixed(-1.0);
 		resolver.resolve(hot);
@@ -758,7 +761,8 @@ private class PopupHost implements View {
 		for (index in 0...limit * 3) {
 			var coldLocal = new LayoutStyle();
 			coldLocal.width = LayoutAxis.fixed(index);
-			resolver.resolve(new haxeon.ui.style.StyleTarget("box", "cold-" + index), null, null, null, coldLocal);
+			resolver.resolve(new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cold-" + index), null, null, null,
+				coldLocal);
 			check(resolver.cachedStyleCount <= limit, "The style cache grew past its bound");
 			if (index >= limit >> 1)
 				check(resolver.cachedStyleCount >= limit >> 1, "Eviction dropped the whole style cache");
@@ -779,7 +783,7 @@ private class PopupHost implements View {
 		var misses = resolver.cacheMisses;
 		var coldLocal = new LayoutStyle();
 		coldLocal.width = LayoutAxis.fixed(0);
-		resolver.resolve(new haxeon.ui.style.StyleTarget("box", "cold-0"), null, null, null, coldLocal);
+		resolver.resolve(new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cold-0"), null, null, null, coldLocal);
 		check(resolver.cacheMisses == misses + 1, "A style unused for two generations was kept");
 		resolver.clearCache();
 		check(resolver.cachedStyleCount == 0, "clearCache kept styles");
@@ -1659,14 +1663,14 @@ private class PopupHost implements View {
 	}
 
 	static function buttonIdentityOwnership(fonts:FontCollection):Void {
-		var ui = new UiContext(null, fonts), callerClasses = ["owned-class"];
+		var ui = new UiContext(null, fonts), callerClasses = [TestStyles.OwnedClass];
 		var left = new Button("Left",
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
 		var right = new Button("Right",
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
-		callerClasses[0] = "caller-change";
+		callerClasses[0] = TestStyles.CallerChangeClass;
 		var column = new Column("identity-test", [new KeyedView("left", left), new KeyedView("right", right)]);
 		var frame = new LayoutFrame(300, 100), root = ui.submit(column, frame);
 		check(root.children[0].styleClasses[0] == "owned-class", "Button did not snapshot its constructor classes");
@@ -1863,7 +1867,7 @@ private class PopupHost implements View {
 		check(haxeon.Diff.mask(copied, style) == 0 && styleFingerprint == haxeon.Diff.fingerprint(copied),
 			"A copied LayoutStyle is not equal to its source");
 		var resolver = new haxeon.ui.style.StyleResolver();
-		var target = new haxeon.ui.style.StyleTarget("box", "snapshot-content");
+		var target = new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "snapshot-content");
 		resolver.resolve(target, null, null, null, style);
 		resolver.resolve(target, null, null, null, copied);
 		check(resolver.cacheMisses == 1 && resolver.cacheHits == 1,

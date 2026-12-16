@@ -189,7 +189,7 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity ? entry.target.sameSelector(target)
-					: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
+					: matchesUnkeyed(entry.target, target.widgetType, target.classes))
 					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
@@ -214,7 +214,7 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity ? entry.target.sameSelector(target)
-						: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
+						: matchesUnkeyed(entry.target, target.widgetType, target.classes))
 						&& entry.states == target.states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
@@ -248,8 +248,8 @@ internal class StyleResolver {
 		keepCacheFor(theme, application, environment);
 		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
 		var selectorHash = useIdentity
-			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
-			: unkeyedHash(identity.type, identity.classes, identity.tags);
+			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
+			: unkeyedHash(identity.type, identity.classes);
 		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), localHash);
@@ -262,9 +262,8 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-					identity.tags)
-					: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
@@ -277,8 +276,7 @@ internal class StyleResolver {
 					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
-					var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes,
-						identity.tags, states);
+					var target = StyleTarget.ofIdentity(identity, states);
 					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
 						environment, localTextColor);
 				}
@@ -291,9 +289,8 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-						identity.tags)
-						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
@@ -312,7 +309,7 @@ internal class StyleResolver {
 				}
 			}
 		}
-		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
+		var target = StyleTarget.ofIdentity(identity, states);
 		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
 			localTextColor);
 	}
@@ -329,8 +326,8 @@ internal class StyleResolver {
 		keepCacheFor(theme, application, environment);
 		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
 		var selectorHash = useIdentity
-			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
-			: unkeyedHash(identity.type, identity.classes, identity.tags);
+			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
+			: unkeyedHash(identity.type, identity.classes);
 		var hasLocal = local.assigned != 0;
 		var localHash = hasLocal ? localFingerprint(local) : 0;
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
@@ -344,9 +341,8 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-					identity.tags)
-					: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (!hasLocal ? !entry.hasLocal
@@ -359,8 +355,7 @@ internal class StyleResolver {
 					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
-					var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes,
-						identity.tags, states);
+					var target = StyleTarget.ofIdentity(identity, states);
 					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
 						environment, localTextColor);
 				}
@@ -373,9 +368,8 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-						identity.tags)
-						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (!hasLocal ? !entry.hasLocal
@@ -394,7 +388,7 @@ internal class StyleResolver {
 				}
 			}
 		}
-		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
+		var target = StyleTarget.ofIdentity(identity, states);
 		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
 			localTextColor);
 	}
@@ -490,20 +484,17 @@ internal class StyleResolver {
 		return false;
 	}
 
-	static inline function unkeyedHash(widgetType:String, classes:Array<String>, tags:Array<String>):Int {
-		if (classes.length == 0 && tags.length == 0) {
+	static inline function unkeyedHash(widgetType:String, classes:Array<String>):Int {
+		if (classes.length == 0) {
 			var hash = Hashing.mix(-2128831035, Hashing.hash(widgetType));
-			hash = (hash * 31 + 3) * 16777619;
-			return (hash * 31 + 4) * 16777619;
+			return (hash * 31 + 3) * 16777619;
 		}
-		return StyleTarget.computeUnkeyedHash(widgetType, classes, tags);
+		return StyleTarget.computeUnkeyedHash(widgetType, classes);
 	}
 
-	static inline function matchesUnkeyed(target:StyleTarget, type:String, classes:Array<String>,
-			tags:Array<String>):Bool
+	static inline function matchesUnkeyed(target:StyleTarget, type:String, classes:Array<String>):Bool
 		return target.widgetType == type
-			&& ((target.classes == classes && target.tags == tags)
-			|| target.matchesUnkeyedIdentity(type, classes, tags));
+			&& (target.classes == classes || target.matchesUnkeyedIdentity(type, classes));
 
 	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
 	inline function keepCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,

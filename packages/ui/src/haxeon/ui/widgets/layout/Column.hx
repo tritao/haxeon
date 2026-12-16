@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 
 import haxeon.ui.LayoutStyle;
@@ -10,6 +11,9 @@ import haxeon.ui.core.View;
 
 /** Vertical composition over a generic box render node. */
 class Column implements View {
+	/** The style type of its node, "column". */
+	public static final WidgetType = new StyleType("column");
+
 	final key:Key;
 	final children:Array<KeyedView>;
 
@@ -26,12 +30,11 @@ class Column implements View {
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
 
-	static final Tags = ["column"];
 
 	public function body(context:BuildContext):ViewRoot
 		return buildWithId(context, context.keyedRootId(key, "column"));
 
 	/** Build with an ID already claimed by a self-updating owner. */
 	public function buildWithId(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode
-		return LinearLayout.build(context, key, Tags, style, children, id);
+		return LinearLayout.build(context, key, WidgetType, style, children, id);
 }

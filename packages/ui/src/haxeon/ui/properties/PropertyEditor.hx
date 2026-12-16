@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 
 import haxeon.ui.widgets.KeyedView;
@@ -30,6 +31,9 @@ import haxeon.platform.PlatformClock;
 
 /** Descriptor-driven inspector that routes edits through the active document. */
 class PropertyEditor implements View implements Observable {
+	/** The class of a property's text field. */
+	public static final InputClass = new StyleClass("property-input");
+
 	/** Private input templates: their consumers copy the style before exposing it. */
 	static final GrowInputStyle:LayoutStyle = makeInputStyle(0.0);
 	static final FieldInputStyle:LayoutStyle = makeInputStyle(64.0);
@@ -370,7 +374,7 @@ class PropertyEditor implements View implements Observable {
 		return new TextField(editorKey, draftOrValue(descriptor, value), next -> setDraft(descriptor, next),
 			FieldInputStyle, accessibleName(descriptor), placeholder: isMixed(value) ? "Mixed" : null,
 			enabled: writable,
-			classes: ["property-input"], onSubmit: next -> commitText(context, descriptor, next));
+			classes: [InputClass], onSubmit: next -> commitText(context, descriptor, next));
 	}
 
 	static function isMixed(value:PropertyValue):Bool {
@@ -481,7 +485,7 @@ private class PropertyEditorRowContent implements View {
 		return context.withScope(RootKey, () -> {
 			var rootId = id == null ? context.id("column") : id;
 			var node = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity("column", "row", "row", null, ["column"]), style);
+				new StyleIdentity(Column.WidgetType, "row", "row"), style);
 			var computed = node.computedStyle;
 			for (child in children) node.add(context.withStyleParent(computed, () -> child.build(context)));
 			return node;

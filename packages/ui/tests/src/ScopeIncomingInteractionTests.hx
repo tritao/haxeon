@@ -11,6 +11,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.widgets.controls.Button;
 import std.reactive.Signal;
 
 /** A retained incoming owner must receive interactions queued against the outgoing physical instance. */
@@ -150,7 +151,7 @@ import std.reactive.Signal;
 		builds++;
 		var id = context.rootId("leaf");
 		var node = context.createNode(id, LayoutVisualKind.Box);
-		node.setStyleIdentity(new StyleIdentity("button", "fixture", "fixture", null, ["button"]));
+		node.setStyleIdentity(new StyleIdentity(Button.WidgetType, "fixture", "fixture", null));
 		node.states = context.interactionStates.get(id);
 		var nodeStyle = node.layout.style;
 		nodeStyle.zIndex = node.states.contains(flag) ? 2 : 1;

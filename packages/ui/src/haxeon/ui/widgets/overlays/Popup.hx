@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.overlays;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
@@ -23,6 +24,15 @@ import haxeon.ui.style.ComputedStyle;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
+	/** The style type of the popup's root, "popup". */
+	public static final WidgetType = new StyleType("popup");
+
+	/** The style type of its backdrop, "popup-backdrop". */
+	public static final BackdropType = new StyleType("popup-backdrop");
+
+	/** The style type of its content panel, "popup-content". */
+	public static final ContentType = new StyleType("popup-content");
+
 	/* A backdrop that does not dim. */
 	static final BackdropSource = new StyleSource("local", "popup-backdrop", -1, "local");
 
@@ -135,7 +145,7 @@ class Popup implements View {
 			};
 			var rootId = context.rootId("popup-layer");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity("popup", key.rawValue, key.rawValue, null, ["popup"]), rootStyle);
+				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), rootStyle);
 			root.hitTestSelf = false;
 			root.focusTrap = modal;
 			if (label != null) root.semantics = new Semantics(AccessibilityRole.Group, label);
@@ -150,7 +160,7 @@ class Popup implements View {
 			var color = backdropColor == null ? context.theme.tokens.overlayBackdrop : cast backdropColor;
 			backdropStyle.background = modal && dimBackdrop ? color : Color.rgba(0.0, 0.0, 0.0, 0.0);
 			var backdropId = context.id("backdrop");
-			var backdropIdentity = new StyleIdentity("popup-backdrop", "backdrop", "backdrop", null, ["popup"]);
+			var backdropIdentity = new StyleIdentity(BackdropType, "backdrop", "backdrop");
 			var backdropComputed = context.resolveStyled(backdropId, backdropIdentity, backdropStyle);
 			if (!modal || !dimBackdrop) {
 				var edited = backdropComputed.edit();
@@ -174,7 +184,7 @@ class Popup implements View {
 			panelStyle.positionY = anchor == null ? y : 0.0;
 			panelStyle.zIndex = layerZIndex + 1;
 			var panelId = context.id("popup-content");
-			var panelIdentity = new StyleIdentity("popup-content", key.rawValue, key.rawValue, null, ["popup"]);
+			var panelIdentity = new StyleIdentity(ContentType, key.rawValue, key.rawValue);
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
 				var source = MenuSurfaceSource;

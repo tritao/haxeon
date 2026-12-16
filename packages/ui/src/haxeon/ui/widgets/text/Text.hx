@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutNode;
@@ -18,7 +19,10 @@ import haxeon.ui.theme.TextRole;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
 class Text implements View {
-	static final identity = new StyleIdentity("text", null, null, null, ["text"]);
+	/** The style type of Text's nodes, "text". */
+	public static final WidgetType = new StyleType("text");
+
+	static final identity = new StyleIdentity(WidgetType);
 
 	/** The text shown. */
 	public final value:String;

@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.overlays;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -24,6 +25,12 @@ import haxeon.ui.style.StyleState;
 
 /** Informational tooltip layered above its anchor. Content never participates in pointer hit testing. */
 class Tooltip implements View {
+	/** The style type of the tip, "tooltip". */
+	public static final WidgetType = new StyleType("tooltip");
+
+	/** The style type of the layer that holds the tip, "tooltip-layer". */
+	public static final LayerType = new StyleType("tooltip-layer");
+
 	/** Hosts without a hovering pointer (touch) turn this off; a tooltip then draws only its anchor. */
 	public static var hoverEnabled:Bool = true;
 	/** Preferred side. Null preserves explicit x/y positioning. */
@@ -206,7 +213,7 @@ class Tooltip implements View {
 			var root = context.withScope(new Key("layers"), () -> {
 				var rootId = context.rootId("stack");
 				var result = context.styled(rootId, LayoutVisualKind.Box,
-					new StyleIdentity("tooltip-layer", key.rawValue, key.rawValue, null, ["tooltip-layer"]), rootStyle);
+					new StyleIdentity(LayerType, key.rawValue, key.rawValue), rootStyle);
 				var rootComputed = result.computedStyle;
 				var anchorNode = context.withStyleParent(rootComputed,
 					() -> context.withScope(new Key("anchor"),
@@ -309,7 +316,7 @@ class Tooltip implements View {
 				padding = new Insets(PADDING, 7, PADDING, 7)
 			};
 			var tipId = context.id("tooltip");
-			var identity = new StyleIdentity("tooltip", key.rawValue, key.rawValue, null, ["tooltip"]);
+			var identity = new StyleIdentity(WidgetType, key.rawValue, key.rawValue);
 			var computed = context.resolveStyled(tipId, identity, tipStyle);
 			var tip = context.createResolvedNode(tipId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(tip, identity, computed);
@@ -356,7 +363,7 @@ private class AnonymousTooltipContent implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var nodeId = context.rootId("tooltip");
 		var node = context.styled(nodeId, LayoutVisualKind.Custom,
-			new StyleIdentity("tooltip", "tooltip", "tooltip", null, ["tooltip"]), style);
+			new StyleIdentity(Tooltip.WidgetType, "tooltip", "tooltip"), style);
 		var computed = node.computedStyle;
 		if (showContent) {
 			var child = context.withStyleParent(computed,

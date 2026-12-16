@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutNode;
@@ -32,9 +33,9 @@ internal class NavUi {
 	}
 
 	/** A styled box node under the current scope with the given widget type. */
-	public static function box(context:BuildContext, id:WidgetId, type:String, key:String, style:LayoutStyle,
-			?classes:Array<String>):RenderNode {
-		var identity = new StyleIdentity(type, key, key, classes, [type]);
+	public static function box(context:BuildContext, id:WidgetId, type:StyleType, key:String,
+			style:LayoutStyle):RenderNode {
+		var identity = new StyleIdentity(type, key, key);
 		var computed = context.resolveStyled(id, identity, style);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
@@ -42,10 +43,8 @@ internal class NavUi {
 	}
 
 	/** A box under its own sub-scope, so several can share a parent. */
-	public static function child(context:BuildContext, local:String, type:String, style:LayoutStyle,
-			?classes:Array<String>):RenderNode {
-		return context.withScope(new Key(local),
-			() -> box(context, context.rootId(type), type, local, style, classes));
+	public static function child(context:BuildContext, local:String, type:StyleType, style:LayoutStyle):RenderNode {
+		return context.withScope(new Key(local), () -> box(context, context.rootId(type.name), type, local, style));
 	}
 
 	/** A single-line text node built under its own sub-scope. */

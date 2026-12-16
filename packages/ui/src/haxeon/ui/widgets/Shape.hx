@@ -1,6 +1,7 @@
 package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.LayoutAxis;
@@ -19,6 +20,9 @@ import haxeon.ui.semantics.Semantics;
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
 class Shape implements View {
+	/** The style type of Shape's nodes, "shape". */
+	public static final WidgetType = new StyleType("shape");
+
 	/** Identifies the shape among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -151,7 +155,7 @@ class Shape implements View {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity("shape", key, key, null, ["shape"]), style);
+				new StyleIdentity(WidgetType, key, key), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);

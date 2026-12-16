@@ -222,7 +222,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			var first:Null<haxeon.ui.core.WidgetId> = null;
 			if (node != null) node.walk((child:haxeon.ui.core.NodeInfo) -> {
 				if (first == null && child.focusable && child.enabled
-					&& !child.hasStyleClass("inspector-section-header")
+					&& !child.hasStyleClass(PropertyInspector.SectionHeaderClass)
 					&& child.styleType != "scrollbar-thumb"
 					&& child.role != haxeon.ui.semantics.Semantics.AccessibilityRole.ScrollArea) first = child.id;
 			});

@@ -2,6 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -24,6 +25,9 @@ import haxeon.ui.style.StyleProperty;
  * `mode` reruns the bar's scope.
  */
 class ProgressBar implements View implements Observable {
+	/** The style type of ProgressBar's nodes, "progress-bar". */
+	public static final WidgetType = new StyleType("progress-bar");
+
 	/**
 	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.
 	 */
@@ -89,7 +93,7 @@ class ProgressBar implements View implements Observable {
 
 	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		var identity = new StyleIdentity("progress-bar", key, key, null, ["progress-bar"]);
+		var identity = new StyleIdentity(WidgetType, key, key);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

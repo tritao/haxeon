@@ -1,11 +1,11 @@
 package haxeon.ui.style;
 
 /**
- * What a widget's style rules select on: its type, key, ID, classes and tags. A widget gives it once, to
+ * What a widget's style rules select on: its type, key, ID and classes. A widget gives it once, to
  * `BuildContext.styled`, which resolves the style from it and records it on the node.
  */
 struct StyleIdentity implements Equatable {
-	/** The widget type, such as "button". */
+	/** The widget type, such as `Button.WidgetType`'s name. */
 	public final type:String;
 
 	/** The widget's key. */
@@ -17,16 +17,11 @@ struct StyleIdentity implements Equatable {
 	/** Its classes; nobody changes them after this. */
 	public final classes:Array<String>;
 
-	/** Its tags; nobody changes them after this. */
-	public final tags:Array<String>;
-
-	/** An identity of `type`, which must not be empty. */
-	public function new(type:String, ?key:String, ?id:String, ?classes:Array<String>, ?tags:Array<String>) {
-		if (type == null || type.isEmpty()) throw "A style identity requires a type";
-		this.type = type;
+	/** An identity of `type`, with its key, ID and classes. */
+	public function new(type:StyleType, ?key:String, ?id:String, ?classes:Array<StyleClass>) {
+		this.type = type.name;
 		this.key = key;
 		this.id = id;
-		this.classes = StyleTarget.shared(classes);
-		this.tags = StyleTarget.shared(tags);
+		this.classes = StyleTarget.sharedNames(classes);
 	}
 }

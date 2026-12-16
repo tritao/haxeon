@@ -2,6 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -17,6 +18,18 @@ import haxeon.ui.theme.TextRole;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
 class Radio implements View {
+	/** The style type of a radio button, "radio". */
+	public static final WidgetType = new StyleType("radio");
+
+	/** The style type of its ring, "radio-indicator". */
+	public static final IndicatorType = new StyleType("radio-indicator");
+
+	/** The style type of its dot, "radio-dot". */
+	public static final DotType = new StyleType("radio-dot");
+
+	/** The style type of its check mark, "radio-mark". */
+	public static final MarkType = new StyleType("radio-mark");
+
 	final key:Key;
 	/** The text beside the button, and its accessible name. */
 	public final label:String;
@@ -79,7 +92,7 @@ class Radio implements View {
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity("radio", key.rawValue, key.rawValue, null, ["radio"]);
+		var identity = new StyleIdentity(WidgetType, key.rawValue, key.rawValue);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -96,8 +109,7 @@ class Radio implements View {
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
-		var indicatorIdentity = new StyleIdentity("radio-indicator", key.rawValue + ":indicator", null, null,
-			["radio"]);
+		var indicatorIdentity = new StyleIdentity(IndicatorType, key.rawValue + ":indicator");
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
@@ -108,14 +120,14 @@ class Radio implements View {
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
-		var dotIdentity = new StyleIdentity("radio-dot", key.rawValue + ":dot", null, null, ["radio"]);
+		var dotIdentity = new StyleIdentity(DotType, key.rawValue + ":dot");
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = new LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
 		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
-		var markIdentity = new StyleIdentity("radio-mark", key.rawValue + ":mark", null, null, ["radio"]);
+		var markIdentity = new StyleIdentity(MarkType, key.rawValue + ":mark");
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);

@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.overlays;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -15,6 +16,21 @@ import haxeon.ui.semantics.Semantics;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
+	/** The style type of the dialog's root, "dialog". */
+	public static final WidgetType = new StyleType("dialog");
+
+	/** The style type of its backdrop, "dialog-backdrop". */
+	public static final BackdropType = new StyleType("dialog-backdrop");
+
+	/** The style type of the box that centres its panel, "dialog-center". */
+	public static final CenterType = new StyleType("dialog-center");
+
+	/** The style type of its panel, "dialog-panel". */
+	public static final PanelType = new StyleType("dialog-panel");
+
+	/** The style type of its title, "dialog-heading". */
+	public static final HeadingType = new StyleType("dialog-heading");
+
 	final key:Key;
 	final content:View;
 
@@ -60,7 +76,7 @@ class Dialog implements View {
 			};
 			var rootId = context.rootId("dialog");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity("dialog", key.rawValue, key.rawValue, null, ["dialog"]), rootStyle);
+				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), rootStyle);
 			root.focusTrap = true;
 			root.hitTestSelf = false;
 			var semantics = new Semantics(AccessibilityRole.Dialog, title);
@@ -75,7 +91,7 @@ class Dialog implements View {
 			};
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
-				new StyleIdentity("dialog-backdrop", "backdrop", "backdrop", null, ["dialog"]), backdropStyle);
+				new StyleIdentity(BackdropType, "backdrop", "backdrop"), backdropStyle);
 			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
 				onDismiss();
 				event.stopPropagation();
@@ -93,19 +109,18 @@ class Dialog implements View {
 			};
 			var centerId = context.id("dialog-center");
 			var center = context.styled(centerId, LayoutVisualKind.Box,
-				new StyleIdentity("dialog-center", "center", "center", null, ["dialog"]), centerStyle);
+				new StyleIdentity(CenterType, "center", "center"), centerStyle);
 			var panelStyle = new LayoutStyle();
 			panelStyle.width = LayoutAxis.fixed(width);
 			var panelId = context.id("dialog-panel");
 			var panel = context.styled(panelId, LayoutVisualKind.Box,
-				new StyleIdentity("dialog-panel", "panel", "panel", null, ["dialog"]), panelStyle);
+				new StyleIdentity(PanelType, "panel", "panel"), panelStyle);
 			var panelComputed = panel.computedStyle;
 			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
 					() -> context.withScope(new Key("title"), () -> {
 						var headingId = context.id("heading");
-						var headingIdentity = new StyleIdentity("dialog-heading", "title", "title", null,
-							["dialog-heading"]);
+						var headingIdentity = new StyleIdentity(HeadingType, "title", "title");
 						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
 						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
 							headingComputed.toNodeStyle());

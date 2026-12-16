@@ -491,8 +491,6 @@ class RenderNode {
 	/** The style classes it carries, which rules select on with `.class`. */
 	public var styleClasses:Array<String>;
 
-	/** Further tags a style rule can select on. */
-	public var styleTags:Array<String>;
 	/** Optional command scope contributed by this node and its focused subtree. */
 	public var commandScope:Null<String>;
 	/** Focused input widgets may route selected commands before consuming their keys.
@@ -552,7 +550,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.ScopeRootBoundary)
 	inline function decorationCount():Int
 		return paintData == null || paintData.decorations == null ? 0 : paintData.decorations.length;
-	/** Shared by every node without classes or tags; never mutated. */
+	/** Shared by every node without classes; never mutated. */
 	static final NoStrings:Array<String> = [];
 
 	/** A node for the widget `id`, drawn as `kind`, with `style` or the default layout style. */
@@ -571,7 +569,6 @@ class RenderNode {
 		styleKey = null;
 		styleId = null;
 		styleClasses = NoStrings;
-		styleTags = NoStrings;
 		commandScope = null;
 		computedStyle = null;
 		tabIndex = 0;
@@ -684,7 +681,6 @@ class RenderNode {
 		styleKey = identity.key;
 		styleId = identity.id;
 		styleClasses = identity.classes;
-		styleTags = identity.tags;
 		return this;
 	}
 

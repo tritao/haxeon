@@ -1,3 +1,4 @@
+import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -34,7 +35,7 @@ function describeStyle(style:ComputedStyle):String {
 
 /** An edit writes its own storage, whatever the kind of value: the style it started from keeps every value. */
 @:test function editsLeaveTheirStyle():Void {
-	var resolved = new StyleResolver().resolve(new StyleTarget("box"));
+	var resolved = new StyleResolver().resolve(new StyleTarget(TestStyles.BoxType));
 	var before = describeStyle(resolved);
 	var edits:Array<StyleBuilder->Void> = [
 		edit -> edit.setNumber(StyleProperty.Opacity, 0.25, null),
@@ -62,7 +63,7 @@ function describeStyle(style:ComputedStyle):String {
 		Expect.that(describeStyle(edited) == built, 'a builder\'s change after edit $index left its built style');
 	}
 	// The resolver's own defaults are never written through: a fresh resolution still has them.
-	Expect.equal(describeStyle(new StyleResolver().resolve(new StyleTarget("box"))), before);
+	Expect.equal(describeStyle(new StyleResolver().resolve(new StyleTarget(TestStyles.BoxType))), before);
 }
 
 /** NaN is the same as NaN, so a NaN value is no change; 0 and -0 lay out and paint the same, so neither is a change. */
@@ -107,19 +108,20 @@ function describeStyle(style:ComputedStyle):String {
 /** A child inherits from a parent another resolver resolved: values and sources come across, and cache alike. */
 @:test function parentFromAnotherResolver():Void {
 	var sheet = new StyleSheet("ParentSheet");
-	sheet.rule(StyleSelector.widget("panel"), [
+	sheet.rule(StyleSelector.widget(TestStyles.PanelType), [
 		StyleValue.textColor(Color.rgba(0.2, 0.4, 0.6, 1.0)),
 		StyleValue.fontSize(20.0)
 	]);
-	var parent = new StyleResolver().resolve(new StyleTarget("panel"), null, null, sheet);
+	var parent = new StyleResolver().resolve(new StyleTarget(TestStyles.PanelType), null, null, sheet);
 	var childResolver = new StyleResolver();
-	var child = childResolver.resolve(new StyleTarget("label"), parent);
+	var child = childResolver.resolve(new StyleTarget(TestStyles.LabelType), parent);
 	Expect.equal(child.getColor(StyleProperty.TextColor).green, 0.4);
 	Expect.equal(child.getNumber(StyleProperty.FontSize), 20.0);
 	var inheritedSource = child.source(StyleProperty.TextColor);
 	Expect.that(inheritedSource != null && inheritedSource.stylesheet == "ParentSheet", "the inherited source");
-	var again = new StyleResolver().resolve(new StyleTarget("panel"), null, null, sheet);
-	Expect.that(childResolver.resolve(new StyleTarget("label"), again) == child, "an equal parent hits the cache");
+	var again = new StyleResolver().resolve(new StyleTarget(TestStyles.PanelType), null, null, sheet);
+	Expect.that(childResolver.resolve(new StyleTarget(TestStyles.LabelType), again) == child,
+		"an equal parent hits the cache");
 }
 
 /** Parents differing only in a zero's sign are different parents: a child shows the sign it inherits. */
@@ -131,8 +133,8 @@ function describeStyle(style:ComputedStyle):String {
 		builder.setNumber(StyleProperty.LetterSpacing, value, null);
 		builder.build();
 	}];
-	var positive = resolver.resolve(new StyleTarget("label"), parents[0]);
-	var negative = resolver.resolve(new StyleTarget("label"), parents[1]);
+	var positive = resolver.resolve(new StyleTarget(TestStyles.LabelType), parents[0]);
+	var negative = resolver.resolve(new StyleTarget(TestStyles.LabelType), parents[1]);
 	Expect.that(positive != negative, "a parent with -0 does not hit the style resolved under 0");
 	Expect.that(1.0 / negative.getNumber(StyleProperty.LetterSpacing) == Float.NEGATIVE_INFINITY,
 		"the child keeps the sign it inherits");
@@ -141,15 +143,15 @@ function describeStyle(style:ComputedStyle):String {
 /** What the cache hands out is what a fresh resolution makes, across targets, states, parents and local styles. */
 @:test function cacheMatchesFreshResolution():Void {
 	var sheet = new StyleSheet("Differential");
-	sheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.1, 0.2, 0.3, 1.0))]);
-	sheet.rule(StyleSelector.widget("button").state(StyleState.Hovered), [StyleValue.opacity(0.5)]);
-	sheet.rule(StyleSelector.widget("label"), [StyleValue.textColor(Color.rgba(0.9, 0.8, 0.7, 1.0))]);
+	sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.1, 0.2, 0.3, 1.0))]);
+	sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered), [StyleValue.opacity(0.5)]);
+	sheet.rule(StyleSelector.widget(TestStyles.LabelType), [StyleValue.textColor(Color.rgba(0.9, 0.8, 0.7, 1.0))]);
 	var local = new LayoutStyle();
 	local.padding = new Insets(3.0, 3.0, 3.0, 3.0);
 	var targets = [
-		new StyleTarget("button"),
-		new StyleTarget("button", "hot", null, null, null, StyleState.Hovered),
-		new StyleTarget("label")
+		new StyleTarget(Button.WidgetType),
+		new StyleTarget(Button.WidgetType, "hot", null, null, StyleState.Hovered),
+		new StyleTarget(TestStyles.LabelType)
 	];
 	var cached = new StyleResolver();
 	for (_ in 0...3)

@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -11,6 +12,9 @@ import haxeon.ui.core.View;
 
 /** Places a child within its allocated box using NativeUI's axis alignment. */
 class Align implements View {
+	/** The style type of its node, "align". */
+	public static final WidgetType = new StyleType("align");
+
 	final key:Key;
 	final child:View;
 
@@ -35,10 +39,9 @@ class Align implements View {
 		this.style.childDistribution = LayoutDistribution.Center;
 	}
 
-	static final Tags = ["align"];
 
 	public function body(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, Tags, style, child);
+		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
 
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};

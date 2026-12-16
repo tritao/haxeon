@@ -1,5 +1,6 @@
 package audiolab;
 
+import haxeon.ui.style.StyleClass;
 import StringTools;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -24,6 +25,12 @@ import haxeon.ui.widgets.text.Text;
 
 /** NativeKit UI surface for the Audio Lab companion application. */
 class AudioLabView implements View {
+	/** The class of a black piano key's button. */
+	static final BlackKeyClass = new StyleClass("black-key");
+
+	/** The class of a white piano key's button. */
+	static final WhiteKeyClass = new StyleClass("white-key");
+
 	public final lab:AudioLabEngine;
 	public var screen:String = "synth";
 
@@ -261,8 +268,8 @@ class AudioLabView implements View {
 		var keys:Array<KeyedView> = [];
 		for (note in notes) {
 			var selectedNote = note;
-			var button = new Button(noteName(note), pianoStyle(), () -> lab.noteOn(selectedNote), "piano-" + note);
-			button.classes.push(isBlackKey(note) ? "black-key" : "white-key");
+			var button = new Button(noteName(note), pianoStyle(), () -> lab.noteOn(selectedNote), "piano-" + note,
+				classes: [isBlackKey(note) ? BlackKeyClass : WhiteKeyClass]);
 			keys.push(new KeyedView("key-" + note, button));
 		}
 		var style = new LayoutStyle {

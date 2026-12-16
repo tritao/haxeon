@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.style.Density;
 import std.reactive.ReactiveRuntime;
@@ -40,6 +41,9 @@ import haxeon.ui.core.UiEvent;
 
 /** Owns the frame-local render tree and the Haxe-side UI subsystems. */
 class UiContext implements Disposable {
+	/** The style type of the node it draws, "devtools-overlay". */
+	public static final DevtoolsOverlayType = new StyleType("devtools-overlay");
+
 	final session:LayoutSession;
 	/** Native layout solves of the frame being submitted, over its build passes (`UiFrameMetrics.layoutSolves`). */
 	var frameLayoutSolves:Int = 0;
@@ -1549,7 +1553,7 @@ class UiContext implements Disposable {
 		var id = buildContext.withScope(new haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
 		var node = new RenderNode(id, haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
-		node.setStyleIdentity(new StyleIdentity("devtools-overlay", null, null));
+		node.setStyleIdentity(new StyleIdentity(DevtoolsOverlayType));
 		node.hitTestSelf = false;
 		node.onPaint((canvas, geometry) -> {
 			var currentRoot = root;

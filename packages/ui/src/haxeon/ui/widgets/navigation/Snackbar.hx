@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -13,6 +14,12 @@ import haxeon.ui.semantics.Semantics;
 
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
 class Snackbar implements View {
+	/** The style type of its root, "snackbar". */
+	public static final WidgetType = new StyleType("snackbar");
+
+	/** The style type of its action, "snackbar-action". */
+	public static final ActionType = new StyleType("snackbar-action");
+
 	/** Identifies the bar among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -48,7 +55,7 @@ class Snackbar implements View {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId("snackbar"));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(WidgetType.name));
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -63,7 +70,7 @@ class Snackbar implements View {
 		rootStyle.radiusTopRight = 8.0;
 		rootStyle.radiusBottomLeft = 8.0;
 		rootStyle.radiusBottomRight = 8.0;
-		var node = NavUi.box(context, id, "snackbar", key, rootStyle, ["snackbar"]);
+		var node = NavUi.box(context, id, WidgetType, key, rootStyle);
 		node.semantics = new Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
 		var messageStyle = message.style;
@@ -79,8 +86,8 @@ class Snackbar implements View {
 				direction = LayoutDirection.LeftToRight
 			};
 			var action = context.withScope(new Key("action"), () -> {
-				var button = NavUi.box(context, context.rootId("snackbar-action"), "snackbar-action", "action",
-					actionStyle, ["snackbar-action"]);
+				var button = NavUi.box(context, context.rootId(ActionType.name), ActionType, "action",
+					actionStyle);
 				button.focusable = true;
 				button.enabled = true;
 				var buttonSemantics = new Semantics(AccessibilityRole.Button, actionLabel);

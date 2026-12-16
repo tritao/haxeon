@@ -1,6 +1,7 @@
 package pages;
 
 import components.ShowcaseKit;
+import haxeon.ui.properties.PropertyEditor;
 
 import haxeon.ui.widgets.controls.Button;
 
@@ -128,7 +129,7 @@ class ControlsPage {
 	static function propertyInput(key:String, value:String, enabled:Bool = true):TextField {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(220.0);
-		return new TextField(key, value, null, style, key, enabled:, classes: ["property-input"]);
+		return new TextField(key, value, null, style, key, enabled:, classes: [PropertyEditor.InputClass]);
 	}
 
 	static function iconButtonSample():IconButton {

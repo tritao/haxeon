@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -16,6 +17,24 @@ import haxeon.ui.widgets.Icon;
 
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
 class BottomBar implements View {
+	/** The style type of its root, "bottom-bar". */
+	public static final WidgetType = new StyleType("bottom-bar");
+
+	/** The style type of its item, "bottom-bar-item". */
+	public static final ItemType = new StyleType("bottom-bar-item");
+
+	/** The style type of its divider, "bottom-bar-divider". */
+	public static final DividerType = new StyleType("bottom-bar-divider");
+
+	/** The style type of its items, "bottom-bar-items". */
+	public static final ItemsType = new StyleType("bottom-bar-items");
+
+	/** The style type of its icon box, "bottom-bar-icon-box". */
+	public static final IconBoxType = new StyleType("bottom-bar-icon-box");
+
+	/** The style type of its badge, "bottom-bar-badge". */
+	public static final BadgeType = new StyleType("bottom-bar-badge");
+
 	/**
 	 * The bottom safe-area inset new bars start with. The kit's build context cannot see the host, so the application
 	 * sets this from `UiHostContext.safeBottom` before building (or sets `bottomInset` on one bar).
@@ -70,7 +89,7 @@ class BottomBar implements View {
 		return true;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId("bottom-bar"));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(WidgetType.name));
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -78,7 +97,7 @@ class BottomBar implements View {
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
-		var root = NavUi.box(context, id, "bottom-bar", key, rootStyle, ["bottom-bar"]);
+		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
 		var tabs = new Semantics(AccessibilityRole.TabList, "Navigation");
 		tabs.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabs;
@@ -88,14 +107,14 @@ class BottomBar implements View {
 			height = LayoutAxis.fixed(1.0),
 			background = context.theme.tokens.border
 		};
-		root.add(NavUi.child(context, "divider", "bottom-bar-divider", dividerStyle));
+		root.add(NavUi.child(context, "divider", DividerType, dividerStyle));
 
 		var rowStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight,
 			padding = new Insets(0.0, 6.0, 0.0, 6.0 + (bottomInset > 0.0 ? bottomInset : 0.0))
 		};
-		var row = NavUi.child(context, "items", "bottom-bar-items", rowStyle);
+		var row = NavUi.child(context, "items", ItemsType, rowStyle);
 		for (position in 0...items.length) {
 			var item = items[position];
 			row.add(context.withScope(new Key("item:" + item.id),
@@ -115,8 +134,7 @@ class BottomBar implements View {
 			childDistribution = LayoutDistribution.Center,
 			childGap = 3.0
 		};
-		var node = NavUi.box(context, context.rootId("bottom-bar-item"), "bottom-bar-item", item.id, itemStyle,
-			["bottom-bar-item"]);
+		var node = NavUi.box(context, context.rootId(ItemType.name), ItemType, item.id, itemStyle);
 		node.focusable = true;
 		node.enabled = true;
 		var semantics = new Semantics(AccessibilityRole.Tab, item.label);
@@ -144,7 +162,7 @@ class BottomBar implements View {
 			radiusBottomRight = 15.0,
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
-		var iconBox = NavUi.child(context, "icon-box", "bottom-bar-icon-box", iconBoxStyle);
+		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
 		iconBox.add(context.withScope(new Key("icon"),
 			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
 		if (item.badge != null && item.badge > 0) {
@@ -167,7 +185,7 @@ class BottomBar implements View {
 				radiusBottomLeft = 8.0,
 				radiusBottomRight = 8.0
 			};
-			var badge = NavUi.child(context, "badge", "bottom-bar-badge", badgeStyle);
+			var badge = NavUi.child(context, "badge", BadgeType, badgeStyle);
 			badge.hitTestSelf = false;
 			badge.add(NavUi.label(context, "count", countText, 10.0, NavUi.white));
 			iconBox.add(badge);
