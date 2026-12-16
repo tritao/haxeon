@@ -34,6 +34,10 @@ typedef IrInlineEnumShape = {
 class IrInlineEnumLayout {
 	public static inline final CANONICAL_ABI = "portable-abi64";
 	public static inline final VALUE_PREFIX = "$inline-enum:";
+
+	/** The enum whose inline storage is the value object `name` (`VALUE_PREFIX` and the enum's name), or null for another object. */
+	public static function enumOfStorage(name:String):Null<String>
+		return StringTools.startsWith(name, VALUE_PREFIX) ? name.substr(VALUE_PREFIX.length) : null;
 	final declarations:Map<String, IrEnum>;
 	/** Read-only program objects map (shared with `IrProgramIndex.objectsByName` when passed); never mutated. */
 	final baseObjects:SymbolMap<IrObject>;

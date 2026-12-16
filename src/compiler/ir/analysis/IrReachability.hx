@@ -7,6 +7,8 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
+import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 
 import compiler.core.InternalError;
@@ -165,6 +167,33 @@ class IrReachability {
 				objectTypes(object, (_, type) -> mention(type));
 		}
 		program.objects = [for (object in program.objects) if (kept.exists(object.name)) object];
+	}
+
+	/**
+	 * A closure that crosses a Dynamic boundary (`ToDyn` of one, `SafeCast` of Dynamic to one) with an enum stored inline in its
+	 * signature is adapted after this walk (`WasmScalarClosureEscapes`), and the adapter boxes and unboxes that enum: `keep` is
+	 * called with the names of those helpers, for every such enum of `type`.
+	 */
+	public static function closureEnumHelpers(type:IrType, keep:String->Void):Void {
+		var signature = switch type {
+			case Function(_, _): type;
+			case Nullable(inner): inner.match(Function(_, _)) ? inner : null;
+			default: null;
+		};
+		switch signature {
+			case Function(arguments, result):
+				for (part in arguments.concat([result])) {
+					var storage = switch part {
+						case Obj(name), Nullable(Obj(name)): IrInlineEnumLayout.enumOfStorage(name);
+						default: null;
+					};
+					if (storage != null) {
+						keep(IrInlineEnumEscapes.boxName(storage));
+						keep(IrInlineEnumEscapes.unboxName(storage));
+					}
+				}
+			default:
+		}
 	}
 
 	/** Calls `keep` with every class `type` names. */
@@ -444,6 +473,12 @@ class IrBodyEdges {
 						summary.add(INSTANCE_CLOSURE, body.symbol(row));
 					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
 						summary.add(DYNAMIC_ITERATION, none);
+					case IrOpcode.ToDyn:
+						IrReachability.closureEnumHelpers(body.valueType(body.operand(row, 0)),
+							name -> summary.add(CALL, IrSymbol.of(name)));
+					case IrOpcode.SafeCast if (body.valueType(body.operand(row, 0)).match(Dyn)):
+						IrReachability.closureEnumHelpers(body.valueType(output),
+							name -> summary.add(CALL, IrSymbol.of(name)));
 					// A structure access reads any other object by name, and a split field through its helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> summary.add(CALL, IrSymbol.of(name)));
@@ -692,6 +727,12 @@ class IrReachabilityWalk {
 					// Dynamic and structure iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
 					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef | Structure(_))):
 						used.set(arrayGetAny.id, true);
+					case IrOpcode.ToDyn:
+						IrReachability.closureEnumHelpers(body.valueType(body.operand(row, 0)),
+							name -> reachCall(IrSymbol.of(name), pending));
+					case IrOpcode.SafeCast if (body.valueType(body.operand(row, 0)).match(Dyn)):
+						IrReachability.closureEnumHelpers(body.valueType(output),
+							name -> reachCall(IrSymbol.of(name), pending));
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> {
 							var target = IrSymbol.of(name);
