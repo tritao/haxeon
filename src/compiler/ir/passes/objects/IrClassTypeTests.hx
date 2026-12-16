@@ -10,8 +10,8 @@ import compiler.ir.IrBodyCursor;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrFunctionKind;
-import compiler.ir.IrOpcode;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -40,6 +40,7 @@ class IrClassTypeTests extends IrFunctionPass {
 		IrClassTypeTestPlan.same, IrClassTypeTestPlan.write, IrClassTypeTestPlan.read);
 
 	public static inline final PREFIX = "$type-test:";
+	public static inline final RANGE_PREFIX = "$type-test-range:";
 	static inline final INSTANCE_CLASS_PREFIX = "$type-test:__std_is_of_type:class:";
 	static inline final CATCH_CLASS_PREFIX = "$type-test:__exception_matches:class:";
 
@@ -68,6 +69,10 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	/** The fact of a type, by `key`: whether a test of it takes a helper (1) or stays the runtime's (0). */
 	static inline final ELIGIBLE = 0;
+
+	/** Lower/upper bounds of a single-range class/interface type test (`-1` when not a single range). */
+	static inline final RANGE_LOW = 1;
+	static inline final RANGE_HIGH = 2;
 
 	/** The runtime tests a helper stands for, by the helper kind: an instance test, a catch's, an exact test. */
 	static final TESTS = ["__std_is_of_type", "__exception_matches", "__std_is_exact_type"];
@@ -160,6 +165,21 @@ class IrClassTypeTests extends IrFunctionPass {
 	 * are the compiler's, which the runtime's test does not see either).
 	 */
 	override public function fact(kind:Int, key:String):Int {
+		if (kind == RANGE_LOW || kind == RANGE_HIGH) {
+			var exact = StringTools.startsWith(key, "exact:"),
+				inner = exact ? key.substr(6) : key,
+				colon = inner.indexOf(":"),
+				name = inner.substr(colon + 1);
+			var type:Null<IrType> = switch inner.substr(0, colon) {
+				case "class": Obj(name);
+				case "interface": Virtual(name);
+				default: null;
+			};
+			if (type == null)
+				return -1;
+			var ranges = covered(classIds, subtrees, index, exact, type);
+			return ranges.length == 2 ? (kind == RANGE_LOW ? ranges[0] : ranges[1]) : -1;
+		}
 		var colon = key.indexOf(":"), name = key.substr(colon + 1);
 		return switch key.substr(0, colon) {
 			case "class":
@@ -202,14 +222,29 @@ class IrClassTypeTests extends IrFunctionPass {
 				// An exact test of an interface stays the runtime's: no class is one.
 				if (type != null && key != null && !(kind == EXACT && type.match(Virtual(_)))
 					&& reader.read(ELIGIBLE, key) == 1) {
-					reader.request(kind, type);
+					var rangeKey = kind == EXACT ? "exact:" + key : key,
+						low = reader.read(RANGE_LOW, rangeKey),
+						high = reader.read(RANGE_HIGH, rangeKey);
 					if (body == null) {
 						body = source.forEditing(IrBodyBuilder.worker());
 						cursor = new IrBodyCursor(body);
 					}
 					var editing:IrBody = cast body, at:IrBodyCursor = cast cursor;
-					at.replace(block, row, IrOpcode.Call, IrSymbol.of(helperName(kind, type)).id,
-						[editing.operand(row, 0)]);
+					if (low >= 0 && high > low) {
+						var rangeHelper = RANGE_PREFIX + TESTS[kind];
+						reader.request(kind, Void, rangeHelper);
+						at.atPosition(block, row, editing.position(row));
+						var lowVal = at.value("low", I32);
+						at.emit(IrOpcode.ConstInt, lowVal, low, []);
+						var highVal = at.value("high", I32);
+						at.emit(IrOpcode.ConstInt, highVal, high, []);
+						at.replace(block, row, IrOpcode.Call, IrSymbol.of(rangeHelper).id,
+							[editing.operand(row, 0), editing.operand(row, 1), lowVal, highVal]);
+					} else {
+						reader.request(kind, type);
+						at.replace(block, row, IrOpcode.Call, IrSymbol.of(helperName(kind, type)).id,
+							[editing.operand(row, 0)]);
+					}
 				}
 				row = next;
 			}
@@ -219,6 +254,13 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	/** The helper of `kind` and `type`: last build's while its ranges hold (`holds`), so a body edit makes none again. */
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
+		if (name != null && StringTools.startsWith(name, RANGE_PREFIX)) {
+			if (made.exists(name))
+				return;
+			made.set(name, true);
+			helpers.push(rangeHelperOf(name, kind));
+			return;
+		}
 		var helper = helperName(kind, type);
 		if (made.exists(helper))
 			return;
@@ -332,6 +374,39 @@ class IrClassTypeTests extends IrFunctionPass {
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Shared helper for single-range class/interface type tests: avoids emitting a separate per-class wrapper
+	 * function for every tested class while keeping the exact same `CLASS_ID` range check and fallback.
+	 */
+	function rangeHelperOf(name:String, kind:Int):IrFunction {
+		var b = new IrBuilder(),
+			value = b.argument("value", Dyn),
+			typeVal = b.argument("type", TypeRef),
+			low = b.argument("low", I32),
+			high = b.argument("high", I32),
+			id = b.call(CLASS_ID, [value], I32),
+			numbered = b.createBlock(),
+			unnumbered = b.createBlock(),
+			below = b.createBlock(),
+			from = b.createBlock(),
+			inside = b.createBlock(),
+			above = b.createBlock();
+		b.branch(b.less(id, b.constInt(0)), unnumbered, numbered);
+		b.select(unnumbered);
+		b.returnValue(b.call(TESTS[kind], [value, typeVal], Bool));
+		b.select(numbered);
+		b.branch(b.less(id, low), below, from);
+		b.select(below);
+		b.returnValue(b.constBool(false));
+		b.select(from);
+		b.branch(b.less(id, high), inside, above);
+		b.select(inside);
+		b.returnValue(b.constBool(true));
+		b.select(above);
+		b.returnValue(b.constBool(false));
+		return b.finish(name, Bool, Ordinary);
 	}
 
 	/**

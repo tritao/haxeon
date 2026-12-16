@@ -123,11 +123,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			include:ModuleState->Bool):portable.io.SegmentedBytes {
 		var boot = new UnitInitializers(state.typedDeclarations);
 		var unit = new StoredModules(), subset:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [];
-		var specializationOwners:Map<String, ModuleState> = [];
+		var symbolOwners:Map<String, ModuleState> = [];
 		for (mod in state.modules)
 			for (symbol => entry in mod.units.all)
-				if (entry.ir != null && !entry.irPending && entry.typed != null && specialization(symbol))
-					specializationOwners.set(symbol, mod);
+				if (entry.ir != null && !entry.irPending && entry.typed != null)
+					symbolOwners.set(symbol, mod);
 		var queue:Array<ModuleState> = [];
 		function addModule(mod:ModuleState):Void {
 			if (subset.exists(mod.name))
@@ -138,8 +138,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		for (mod in state.modules)
 			if (include(mod))
 				addModule(mod);
-		// Transitively include any module that owns a `$generic:` specialization referenced by a saved IR body,
-		// so restoring a unit segment never leaves a dangling call to an uncached specialization.
+		// Transitively include any module that owns a function referenced by a saved IR body,
+		// so restoring a unit segment never leaves a dangling call to an uncached module.
 		var cursor = 0;
 		while (cursor < queue.length) {
 			var mod = queue[cursor++];
@@ -152,7 +152,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						switch body.opcode(row) {
 							case compiler.ir.IrOpcode.Call | compiler.ir.IrOpcode.StaticClosure
 								| compiler.ir.IrOpcode.InstanceClosure:
-								var owner = specializationOwners.get(body.symbol(row).name);
+								var owner = symbolOwners.get(body.symbol(row).name);
 								if (owner != null)
 									addModule(owner);
 							default:

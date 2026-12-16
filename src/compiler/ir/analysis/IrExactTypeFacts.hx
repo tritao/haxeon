@@ -1,7 +1,7 @@
 package compiler.ir.analysis;
 
-import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
@@ -71,7 +71,10 @@ class IrExactTypeFacts {
 		idRows.truncate(0);
 		// Only tests and the classes they name matter; most functions have no test, and then nothing else is looked at.
 		var excMatch = IrSymbol.of("__exception_matches").id,
-			isOfType = IrSymbol.of("__std_is_of_type").id;
+			isOfType = IrSymbol.of("__std_is_of_type").id,
+			excRange = IrSymbol.of(compiler.ir.passes.objects.IrClassTypeTests.RANGE_PREFIX + "__exception_matches").id,
+			isOfTypeRange =
+				IrSymbol.of(compiler.ir.passes.objects.IrClassTypeTests.RANGE_PREFIX + "__std_is_of_type").id;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -80,7 +83,8 @@ class IrExactTypeFacts {
 						testRows.push(row);
 					case IrOpcode.Call:
 						var argc = body.operandCount(row), sym = body.aux(row);
-						if (argc == 2 && (sym == excMatch || sym == isOfType))
+						if ((argc == 2 && (sym == excMatch || sym == isOfType))
+							|| (argc == 4 && (sym == excRange || sym == isOfTypeRange)))
 							instanceTestRows.push(row);
 						else if (argc == 1
 							&& compiler.ir.passes.objects.IrClassTypeTests.matchedClass(body.symbol(row).name) != null)
