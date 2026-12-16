@@ -116,7 +116,7 @@ class SpecializationMembers {
 			|| has(declaration.name + "." + name))
 			return true;
 		if (isMapOwner(declaration.name))
-			for (operation in mapOperations(name))
+			for (operation in mapOperations(declaration.name, name))
 				if (has(MAP_OPERATION + operation))
 					return true;
 		return false;
@@ -170,14 +170,19 @@ class SpecializationMembers {
 			span: typed.span
 		};
 
-	/** The map operations (`TCollectionCall`) a map owner's member `member` answers. */
-	static function mapOperations(member:String):Array<String>
-		return switch member {
-			case "keyArray": ["keys", "keyArray"];
-			case "valueArray": ["values", "valueArray", "iterator"];
-			case "values": ["values", "iterator"];
-			default: [member];
-		};
+	/**
+	 * The map operations (`TCollectionCall`) member `member` of map owner `origin` answers, as lowering calls it for them
+	 * (`IrMapLowering.lowerSpecializedMapCall`): `HashMap`'s `keys()` and `values()` give the arrays that `ObjectMap`'s
+	 * `keyArray()` and `valueArray()` give.
+	 */
+	static function mapOperations(origin:String, member:String):Array<String> {
+		var hashMap = origin == StdlibNames.HASH_MAP;
+		if (member == (hashMap ? "keys" : "keyArray"))
+			return ["keys", "keyArray"];
+		if (member == (hashMap ? "values" : "valueArray"))
+			return ["values", "valueArray", "iterator"];
+		return [member];
+	}
 
 	/** The note of `operation` on a value of type `receiver`, or null when the receiver is no map. */
 	public static function mapOperationNote(receiver:CompilerType, operation:String):Null<String>
