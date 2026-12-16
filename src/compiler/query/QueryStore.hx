@@ -460,13 +460,7 @@ class QueryStoreWriter {
  */
 @:nullSafety(Strict)
 class QueryStoreSegment {
-	final prologue:Bytes;
-	final pieces:Array<Bytes>;
-
-	/** How much of each piece the segment holds. */
-	final pieceLengths:Array<Int>;
-
-	final tail:Bytes;
+	public final segments:portable.io.SegmentedBytes;
 
 	/** The segment's size in bytes. */
 	public final length:Int;
@@ -482,32 +476,22 @@ class QueryStoreSegment {
 		var tail = QueryStoreFormat.encodeTrailer(header, sectionLengths, blockChecksums, names,
 			QueryStoreFormat.PROLOGUE + bodyLength);
 		var lanes = SegmentChecksum.of(tail, 0);
-		this.prologue = QueryStoreFormat.makePrologue(lanes.first, lanes.second);
-		this.pieces = pieces;
-		this.pieceLengths = pieceLengths;
-		this.tail = tail;
-		length = QueryStoreFormat.PROLOGUE + bodyLength + tail.length;
+		var prologue = QueryStoreFormat.makePrologue(lanes.first, lanes.second);
+		pieces.unshift(prologue);
+		pieceLengths.unshift(prologue.length);
+		pieces.push(tail);
+		pieceLengths.push(tail.length);
+		length = prologue.length + bodyLength + tail.length;
+		segments = new portable.io.SegmentedBytes(pieces, pieceLengths, length);
 	}
 
 	/** Writes the segment to `output`. */
-	public function writeTo(output:haxe.io.Output):Void {
-		output.writeFullBytes(prologue, 0, prologue.length);
-		for (index in 0...pieces.length)
-			output.writeFullBytes(pieces[index], 0, pieceLengths[index]);
-		output.writeFullBytes(tail, 0, tail.length);
-	}
+	public function writeTo(output:haxe.io.Output):Void
+		segments.writeTo(output);
 
 	/** The segment in one buffer. */
-	public function bytes():Bytes {
-		var result = Bytes.alloc(length), at = prologue.length;
-		result.blit(0, prologue, 0, prologue.length);
-		for (index in 0...pieces.length) {
-			result.blit(at, pieces[index], 0, pieceLengths[index]);
-			at += pieceLengths[index];
-		}
-		result.blit(at, tail, 0, tail.length);
-		return result;
-	}
+	public function bytes():Bytes
+		return segments.flatten();
 }
 
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */

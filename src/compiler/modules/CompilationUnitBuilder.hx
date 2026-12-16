@@ -18,7 +18,6 @@ import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.query.Digest;
 import compiler.query.WideDigest;
-import portable.io.ByteSink;
 import compiler.semantic.SemanticSignature;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
@@ -29,6 +28,7 @@ import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.io.ByteSink;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -225,8 +225,7 @@ class CompilationUnitBuilder {
 			spec.optionsKey);
 		var segmentBytes = state.storedModules.saveUnitSegment(state, storeIdentity,
 			mod -> mod.name == SharedHelperModule.NAME || filter(mod));
-		var irPayloads:Array<NamedBlob> = [{name: QUERY_SEGMENT_BLOB, bytes: segmentBytes}];
-		var implementation = new CompilationUnitImplementation(irPayloads, []);
+		var implementation = CompilationUnitImplementation.fromSegment(QUERY_SEGMENT_BLOB, segmentBytes);
 
 		return CompilationUnitArtifact.create(spec.unitName, spec.compilerVersion, spec.targetProfileKey,
 			spec.optionsKey, sourceDigest, spec.dependencyInterfaces, unitInterface, implementation, tables);

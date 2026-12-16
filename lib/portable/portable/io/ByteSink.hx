@@ -81,28 +81,26 @@ class ByteSink {
 	 * Appends `source` without copying it. The caller guarantees that its bytes are never changed again, because the result and
 	 * every other byte string built from it share them. Short buffers are copied: a segment costs more than the copy.
 	 */
-	public function appendShared(source:Bytes):Void {
-		if (source.length < SHARED_MINIMUM) {
-			writeBytes(source, 0, source.length);
+	public function appendShared(source:Bytes):Void
+		appendPrefix(source, source.length);
+
+	function appendPrefix(source:Bytes, count:Int):Void {
+		if (count < SHARED_MINIMUM) {
+			writeBytes(source, 0, count);
 			return;
 		}
 		closeChunk();
 		// The writes after a shared segment start with a small chunk again: a full-sized one would mostly stay empty.
 		nextChunk = FIRST_CHUNK;
 		segments.push(source);
-		lengths.push(source.length);
-		total += source.length;
+		lengths.push(count);
+		total += count;
 	}
 
 	/** Appends the segments of `other` (shared, not copied). */
 	public function appendSegments(other:SegmentedBytes):Void {
-		for (index in 0...other.segmentCount) {
-			var bytes = other.segmentBytes(index), count = other.segmentLength(index);
-			if (count == bytes.length)
-				appendShared(bytes);
-			else
-				writeBytes(bytes, 0, count);
-		}
+		for (index in 0...other.segmentCount)
+			appendPrefix(other.segmentBytes(index), other.segmentLength(index));
 	}
 
 	/** Writes `value` as 4 bytes, little-endian. */

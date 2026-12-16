@@ -278,7 +278,15 @@ class CompilationUnitCodec {
 
 	static function encodeImplementationSection(implementation:CompilationUnitImplementation):SegmentedBytes {
 		var sink = new ByteSink();
-		writeNamedBlobs(sink, implementation.irPayloads);
+		var segment = implementation.segment;
+		if (segment == null)
+			writeNamedBlobs(sink, implementation.irPayloads);
+		else {
+			sink.writeInt32(1);
+			writeText(sink, segment.name);
+			sink.writeInt32(segment.bytes.length);
+			sink.appendSegments(segment.bytes);
+		}
 		writeNamedBlobs(sink, implementation.loweredPayloads);
 		return sink.finish();
 	}

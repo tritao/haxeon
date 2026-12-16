@@ -281,12 +281,33 @@ class CompilationUnitInterface {
  */
 @:nullSafety(Strict)
 class CompilationUnitImplementation {
-	public final irPayloads:Array<NamedBlob>;
+	/** During capture the query segment can go straight to disk. Only a reader needs contiguous bytes. */
+	@:allow(compiler.modules.CompilationUnitCodec)
+	var segment:Null<{name:String, bytes:portable.io.SegmentedBytes}>;
+	final payloads:Array<NamedBlob>;
+
+	public var irPayloads(get, never):Array<NamedBlob>;
+
 	public final loweredPayloads:Array<NamedBlob>;
 
 	public function new(irPayloads:Array<NamedBlob>, loweredPayloads:Array<NamedBlob>) {
-		this.irPayloads = CompilationUnitArtifact.sortNamedBlobs(irPayloads);
+		payloads = CompilationUnitArtifact.sortNamedBlobs(irPayloads);
 		this.loweredPayloads = CompilationUnitArtifact.sortNamedBlobs(loweredPayloads);
+	}
+
+	public static function fromSegment(name:String, bytes:portable.io.SegmentedBytes):CompilationUnitImplementation {
+		var result = new CompilationUnitImplementation([], []);
+		result.segment = {name: name, bytes: bytes};
+		return result;
+	}
+
+	function get_irPayloads():Array<NamedBlob> {
+		var held = segment;
+		if (held != null) {
+			payloads.push({name: held.name, bytes: held.bytes.flatten()});
+			segment = null;
+		}
+		return payloads;
 	}
 
 	public function equals(other:CompilationUnitImplementation):Bool

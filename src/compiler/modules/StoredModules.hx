@@ -119,7 +119,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * (ADR 0005 Migration Step 2), without disturbing this `StoredModules` instance's incremental capture state.
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
-			include:ModuleState->Bool):haxe.io.Bytes {
+			include:ModuleState->Bool):portable.io.SegmentedBytes {
 		var prevModules = modules;
 		var prevDeclarations = declarations;
 		var prevCapturedDeclarations = capturedDeclarations;
@@ -137,7 +137,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			capturedDeclarations = StoredDeclarations.of(declarations, state);
 			written = [];
 			writtenDeclarations = null;
-			var segment = state.queries.snapshot(storeIdentity).bytes();
+			var segment = state.queries.snapshot(storeIdentity).segments;
 			modules = prevModules;
 			declarations = prevDeclarations;
 			capturedDeclarations = prevCapturedDeclarations;

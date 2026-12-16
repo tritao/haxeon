@@ -44,6 +44,13 @@ class ByteSinkMain {
 		plain.write(small);
 		sink.writeBytes(large, 100, 90000);
 		plain.writeBytes(large, 100, 90000);
+		var partial = new ByteSink();
+		partial.appendSegments(new SegmentedBytes([large], [large.length - 7], large.length - 7));
+		var prefix = partial.finish();
+		expect(prefix.segmentCount == 1 && prefix.segmentBytes(0) == large, "share a large partially filled segment");
+		expect(prefix.flatten().compare(large.sub(0, large.length - 7)) == 0, "exclude unused segment capacity");
+		sink.appendSegments(prefix);
+		plain.writeBytes(large, 0, large.length - 7);
 		var result = sink.finish(), expected = plain.getBytes();
 		expect(result.length == expected.length && sink.length == expected.length, "length counts everything written");
 		expect(result.flatten().compare(expected) == 0, "the same bytes as BytesOutput");

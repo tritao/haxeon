@@ -216,6 +216,11 @@ class CompilationUnitReuseMain {
 		assert(stdArtifact.unitInterface.modules.length > 0, "captured stdlib interface must export modules");
 		assert(cache.exists("stdlib", stdArtifact.header.cacheKey), "stdlib artifact must exist in cache");
 
+		var storedBytes = File.getBytes(cache.artifactPath("stdlib", stdArtifact.header.cacheKey));
+		assert(stdArtifact.implementation.irPayloads.length == 1, "captured unit must expose its query segment");
+		assert(storedBytes.compare(compiler.modules.CompilationUnitCodec.encode(stdArtifact)) == 0,
+			"segmented and materialized query payloads must encode identically");
+
 		// Verify outline round-trip from exported interface.
 		var firstExported = stdArtifact.unitInterface.modules[0];
 		var decodedOutline = CompilationUnitLoader.decodeOutlineSummary(firstExported);
