@@ -1409,11 +1409,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return frozen ? thaw(builder) : this;
 
 	/** A copy of this body that a pass may edit: compacted, or column for column when no edit left anything to drop. */
-	public function thaw(?builder:IrBodyBuilder):IrBody {
-		if (edited)
-			return IrBodyBuilder.compact(this, builder);
+	public function thaw(?builder:IrBodyBuilder):IrBody
 		return thawAs(name, kind, this.result, inlineHint, retention, builder);
-	}
 
 	/**
 	 * A copy of this body that a pass may edit, as the function `name` of `kind` returning the type with id `result`: for a pass
@@ -1421,15 +1418,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 */
 	public function thawAs(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool, retention:IrRetention,
 			?builder:IrBodyBuilder):IrBody {
-		if (frozen && !edited) {
+		if (edited)
+			return IrBodyBuilder.compactAs(this, name, kind, result, inlineHint, retention, builder);
+		if (frozen) {
 			var shared = new IrBody(null, name, kind, result, inlineHint, retention, this, null, null, null,
 				nonNullMask);
 			shared.sharing = true;
 			return shared;
 		}
-		return IrBodyBuilder.copyAs(edited ? IrBodyBuilder.compact(this, builder) : this, name, kind, result,
-			inlineHint,
-			retention, builder, nonNullMask);
+		return IrBodyBuilder.copyAs(this, name, kind, result, inlineHint, retention, builder, nonNullMask);
 	}
 
 	// Edits, in place. Each requires the body not to be frozen.

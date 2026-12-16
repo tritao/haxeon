@@ -573,6 +573,18 @@ class IrBodyMain {
 		var blocks = body.blockCount();
 		body.removeBlock(blocks - 1);
 		expect(body.blockCount() == blocks - 1 && body.layoutDifference() == null, "removing a block");
+		// A renamed thaw of an edited body must match compacting and then copying under the new signature.
+		var builder = new IrBodyBuilder(), result = body.typeId(Void);
+		var expected = IrBodyBuilder.copyAs(IrBodyBuilder.compact(body, builder), "clone", GeneratedHelper, result,
+			!body.inlineHint, Keep, builder, body.nonNullMask);
+		var clone = body.thawAs("clone", GeneratedHelper, result, !body.inlineHint, Keep, builder);
+		expect(!clone.frozen && !clone.edited && clone.layoutDifference() == null
+			&& IrFunctionStateEquality.sameBodies(expected, clone), "renamed thaw compacts under the new signature");
+		var originalLimit = body.valueLimit();
+		var added = clone.newValue("cloneOnly", body.typeId(I32));
+		expect(body.valueLimit() == originalLimit && body.newValue("sourceOnly", body.typeId(I32)) == added
+			&& clone.valueName(added) == "cloneOnly" && body.valueName(added) == "sourceOnly",
+			"renamed thaw and source own their edits");
 		var dropped = body.thaw();
 		dropped.removeRow(0, dropped.previousRow(dropped.lastRow(0)));
 		expect(dropped.freeze(false) == dropped && dropped.frozen, "a body the compile drops freezes as it is");

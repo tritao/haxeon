@@ -276,7 +276,12 @@ class IrBodyBuilder {
 			null, null, null, source.nonNullMask);
 
 	/** `source` without the rows its edits unlinked or the runs they left: its blocks, rows and bindings in order, rebuilt. */
-	public static function compact(source:IrBody, ?builder:IrBodyBuilder):IrBody {
+	public static function compact(source:IrBody, ?builder:IrBodyBuilder):IrBody
+		return compactAs(source, source.name, source.kind, source.result, source.inlineHint, source.retention, builder);
+
+	/** Rebuild the linked rows directly under the destination signature, including for a renamed thaw. */
+	static function compactAs(source:IrBody, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
+			retention:IrRetention, ?builder:IrBodyBuilder):IrBody {
 		if (builder == null)
 			builder = new IrBodyBuilder();
 		builder.startFrom(source);
@@ -292,9 +297,8 @@ class IrBodyBuilder {
 			builder.copyBinding(source, index, source.bindingValue(index));
 		// The copy keeps every value and binding as it was, so its names are `source`'s: it shares them rather than copy them.
 		var names = source.draftOf == null && source.valueNames.length == builder.valueNames.length ? source : null;
-		return new IrBody(builder, source.name, source.kind, source.result, source.inlineHint, source.retention, null,
-			null,
-			null, names, source.nonNullMask);
+		return new IrBody(builder, name, kind, result, inlineHint, retention, null, null, null, names,
+			source.nonNullMask);
 	}
 
 	/** Copies the linked rows and their values. The caller adds bindings before finishing the compact body. */
