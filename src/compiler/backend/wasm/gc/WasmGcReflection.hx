@@ -6,6 +6,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 
@@ -27,15 +28,13 @@ class WasmGcReflection {
 	 * are known, and the instructions that load them into the global before any Haxe code runs; null without reflection.
 	 */
 	public static function addTable(module:WasmModule, globals:Map<String, Int>, plan:WasmGcTypePlan,
-			program:IrProgram):Null<{
+			program:IrProgram, ?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Null<{
 				bytes:haxe.io.Bytes,
 				init:Array<WasmInstruction>
 			}> {
-		// A program can read by name without a class that reflects (a structure access whose object is a dynamic object): its
-		// table has no rows, and every lookup misses.
-		if (!WasmReflectionTable.declares(program))
+		var size = WasmReflectionTable.tableSize(program, plan.runtimeTypeIds, usedNatives, reachable);
+		if (size == 0)
 			return null;
-		var size = WasmReflectionTable.tableSize(program, plan.runtimeTypeIds);
 		if (plan.staticDataTypeIndex < 0)
 			throw new InternalError("Wasm GC reflection table has no planned array type");
 		var bytes = haxe.io.Bytes.alloc(size);
@@ -61,25 +60,27 @@ class WasmGcReflection {
 	/** The function implementing `native` if it is one of the reflection operations, else null. */
 	public static function define(module:WasmModule, functions:Map<String, Int>, globals:Map<String, Int>,
 			plan:WasmGcTypePlan,
-			representation:WasmGcRepresentation, program:IrProgram, native:IrNative):Null<Int> {
+			representation:WasmGcRepresentation, program:IrProgram, native:IrNative,
+			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Null<Int> {
 		var column = WasmReflectionTable.operationIndex(native.symbol);
 		if (column < 0)
 			return null;
-		var table = globals.get(TABLE_GLOBAL);
+		var type = plan.wasmFunctionType(native.arguments, native.result),
+			fallback = representation.zeroValue(native.result),
+			table = globals.get(TABLE_GLOBAL);
 		if (table == null)
-			throw new InternalError("Wasm GC reflection has no table global");
+			return module.addFunction(new WasmFunction(native.name, type, [], fallback.concat([Return])));
 		var entry = functions.get(ENTRY_FUNCTION);
 		if (entry == null) {
 			entry = addEntryLookup(module, plan, table,
-				Std.int(WasmReflectionTable.tableSize(program, plan.runtimeTypeIds) / WasmReflectionTable.ROW_SIZE));
+				Std.int(WasmReflectionTable.tableSize(program, plan.runtimeTypeIds, usedNatives, reachable)
+				/ WasmReflectionTable.ROW_SIZE));
 			functions.set(ENTRY_FUNCTION, entry);
 		}
-		var type = plan.wasmFunctionType(native.arguments, native.result),
-			array = plan.staticDataTypeIndex,
+		var array = plan.staticDataTypeIndex,
 			callType = module.typeIndex(type),
 			row = native.arguments.length,
 			slot = row + 1;
-		var fallback = representation.zeroValue(native.result);
 		var body:Array<WasmInstruction> = [LocalGet(0), Call(entry), LocalTee(row), I32Const(0), I32LtS, If(null)];
 		body = body.concat(fallback).concat([Return, End]);
 		body = body.concat([

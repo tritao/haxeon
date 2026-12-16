@@ -1,6 +1,7 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmTypeIdPlan;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrProgram;
 
 private typedef ReflectionRow = {
@@ -32,9 +33,9 @@ class WasmReflectionTable {
 	public static function operationIndex(symbol:String):Int
 		return OPERATIONS.indexOf(symbol);
 
-	public static function declares(program:IrProgram):Bool {
+	public static function declares(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool {
 		for (native in program.natives)
-			if (operationIndex(native.symbol) >= 0)
+			if ((usedNatives == null || usedNatives.exists(native.name)) && operationIndex(native.symbol) >= 0)
 				return true;
 		return false;
 	}
@@ -43,11 +44,17 @@ class WasmReflectionTable {
 	 * A row for every class that has a layout of its own or inherits one, naming the per-layout functions of the nearest
 	 * layout up its base chain, so an instance of a class that is not itself reflected still reflects as its base does.
 	 */
-	static function rows(program:IrProgram, typeIds:WasmTypeIdPlan):Array<ReflectionRow> {
+	static function rows(program:IrProgram, typeIds:WasmTypeIdPlan, ?usedNatives:Map<String, Bool>,
+			?reachable:SymbolMap<Bool>):Array<ReflectionRow> {
 		var nativeNames:Array<Null<String>> = [for (_ in OPERATIONS) null],
-			functionNames:Map<String, Bool> = [for (fn in program.functions) fn.name => true],
+			functionNames:Map<String, Bool> = [
+				for (fn in program.functions)
+					if (reachable == null || reachable.exists(fn.symbol.symbolId())) fn.name => true
+			],
 			objects = [for (object in program.objects) object.name => object];
 		for (native in program.natives) {
+			if (usedNatives != null && !usedNatives.exists(native.name))
+				continue;
 			var index = operationIndex(native.symbol);
 			if (index >= 0)
 				nativeNames[index] = native.name;
@@ -78,13 +85,14 @@ class WasmReflectionTable {
 	}
 
 	/** Bytes the table needs; the contents are filled in once function-table slots are known (finalize). */
-	public static function tableSize(program:IrProgram, typeIds:WasmTypeIdPlan):Int
-		return declares(program) ? rows(program, typeIds).length * ROW_SIZE : 0;
+	public static function tableSize(program:IrProgram, typeIds:WasmTypeIdPlan, ?usedNatives:Map<String, Bool>,
+			?reachable:SymbolMap<Bool>):Int
+		return declares(program, usedNatives) ? rows(program, typeIds, usedNatives, reachable).length * ROW_SIZE : 0;
 
 	/** Writes the rows once every function has a slot in the table; a function the program never reaches gets -1. */
 	public static function fill(bytes:haxe.io.Bytes, program:IrProgram, slots:Map<String, Int>,
-			typeIds:WasmTypeIdPlan):Void {
-		var all = rows(program, typeIds);
+			typeIds:WasmTypeIdPlan, ?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Void {
+		var all = rows(program, typeIds, usedNatives, reachable);
 		for (index in 0...all.length) {
 			var offset = index * ROW_SIZE;
 			bytes.setInt32(offset, all[index].typeId);

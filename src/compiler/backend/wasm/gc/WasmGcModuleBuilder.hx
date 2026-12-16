@@ -142,7 +142,7 @@ class WasmGcModuleBuilder {
 		// needs linear memory only for C FFI scratch space or an imported memory contract.
 		var staticData = WasmModuleSupport.layoutStaticData(program, 8, reachable, module),
 			staticDataInit = addGcStaticData(module, globals, plan, staticData),
-			reflectionTable = WasmGcReflection.addTable(module, globals, plan, program),
+			reflectionTable = WasmGcReflection.addTable(module, globals, plan, program, usedNatives, reachable),
 			memoryEnd = memoryBase + 8;
 		var scratchTop = -1;
 		if (requiresScratchMemory || requiresLinearMemory || importMemory) {
@@ -175,7 +175,7 @@ class WasmGcModuleBuilder {
 		for (native in program.natives)
 			if (usedNatives.exists(native.name)) {
 				var reflection = WasmGcReflection.define(module, functions, globals, plan, gcRepresentation, program,
-					native);
+					native, usedNatives, reachable);
 				if (reflection != null)
 					functions.set(native.name, reflection);
 			}
@@ -299,7 +299,8 @@ class WasmGcModuleBuilder {
 					throw new InternalError('Closure adapter marker is not used exactly once in ${fn.name}');
 		}
 		if (reflectionTable != null)
-			WasmReflectionTable.fill(reflectionTable.bytes, program, tableSlots, plan.runtimeTypeIds);
+			WasmReflectionTable.fill(reflectionTable.bytes, program, tableSlots, plan.runtimeTypeIds, usedNatives,
+				reachable);
 		closureAdapters.define(functions, gcRepresentation, tableSlots);
 
 		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,

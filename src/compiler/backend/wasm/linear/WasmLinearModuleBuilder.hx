@@ -279,7 +279,7 @@ class WasmLinearModuleBuilder {
 		reflectionBytes = null;
 		reflectionTable = 0;
 		reflectionCount = 0;
-		var reflectionSize = WasmReflectionTable.tableSize(program, runtimeTypeIds);
+		var reflectionSize = WasmReflectionTable.tableSize(program, runtimeTypeIds, usedNatives, reachable);
 		if (reflectionSize > 0) {
 			reflectionTable = WasmModuleSupport.align(nextData, 8);
 			reflectionCount = Std.int(reflectionSize / WasmReflectionTable.ROW_SIZE);
@@ -500,7 +500,7 @@ class WasmLinearModuleBuilder {
 			record.bytes.setInt32(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET, slot);
 		}
 		closureAdapters.defineSignatureQuery(module, functions);
-		WasmLinearReflection.finalize(context, tableSlots);
+		WasmLinearReflection.finalize(context, tableSlots, usedNatives, reachable);
 		var exceptionTagType:Null<Int> = !runtimeNeutral
 			&& WasmModuleSupport.hasExceptions(program) ? module.typeIndex({
 				parameters: [I32],

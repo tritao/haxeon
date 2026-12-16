@@ -849,7 +849,9 @@ class WasmGcTypePlan {
 	}
 
 	function reserveRuntimeTypes():Void {
-		if (usesStaticData() || WasmReflectionTable.declares(program) || runtimeTypeIds.classHashes.length > 0)
+		if (usesStaticData()
+			|| WasmReflectionTable.tableSize(program, runtimeTypeIds, usedNatives, reachableFunctions) > 0
+			|| runtimeTypeIds.classHashes.length > 0)
 			staticDataTypeIndex = reserveType();
 		byteArrayTypeIndex = reserveType();
 		bytesTypeIndex = reserveType();

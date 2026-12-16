@@ -1700,18 +1700,18 @@ class BuildContext implements Disposable {
 	 */
 	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
 		if (node == null || write == null) throw "A style binding needs a node and a function";
-		var state:State<StyleBinding> = resourceState(id("style-binding:" + node.id.value),
-			() -> new StyleBinding(this),
-			binding -> binding.dispose());
+		var state:State<StyleBinding> = cast resourceStateRaw(id("style-binding:" + node.id.value),
+			() -> (new StyleBinding(this):Dynamic),
+			binding -> (cast binding:StyleBinding).dispose());
 		state.value.bind(node, write);
 	}
 
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
 	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
 		if (node == null || read == null) throw "A semantics label binding needs a node and a getter";
-		var state:State<SemanticsLabelBinding> = resourceState(id("label-binding:" + node.id.value),
-			() -> new SemanticsLabelBinding(this),
-			binding -> binding.dispose());
+		var state:State<SemanticsLabelBinding> = cast resourceStateRaw(id("label-binding:" + node.id.value),
+			() -> (new SemanticsLabelBinding(this):Dynamic),
+			binding -> (cast binding:SemanticsLabelBinding).dispose());
 		state.value.bind(node, read);
 	}
 
@@ -1719,6 +1719,10 @@ class BuildContext implements Disposable {
 	public function resourceState<T>(id:WidgetId, create:Void->T, @:escaping dispose:T->Void):State<T> {
 		if (id == null || create == null
 			|| dispose == null) throw "Resource state requires an ID, factory, and disposer";
+		return cast resourceStateRaw(id, () -> (create():Dynamic), value -> dispose(cast value));
+	}
+
+	function resourceStateRaw(id:WidgetId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):State<Dynamic> {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);
@@ -1726,8 +1730,7 @@ class BuildContext implements Disposable {
 				dispose(value);
 			});
 		} else stateStore.touch(id);
-		var result:State<Dynamic> = stateStore.handle(id);
-		return cast result;
+		return stateStore.handle(id);
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;

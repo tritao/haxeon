@@ -4,6 +4,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrNative;
 
 /**
@@ -129,12 +130,14 @@ class WasmLinearReflection {
 	}
 
 	/** Writes the rows once every function has a slot in the table. */
-	public static function finalize(context:WasmLinearContext, slots:Map<String, Int>):Void {
+	public static function finalize(context:WasmLinearContext, slots:Map<String, Int>,
+			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Void {
 		if (context.reflectionBytes != null) {
 			var typeIds = context.module.runtimeTypeIds;
 			if (typeIds == null)
 				throw new compiler.core.InternalError("Missing runtime type IDs for reflection table");
-			WasmReflectionTable.fill(context.reflectionBytes, context.program, slots, typeIds);
+			WasmReflectionTable.fill(context.reflectionBytes, context.program, slots, typeIds, usedNatives,
+				reachable);
 		}
 	}
 }

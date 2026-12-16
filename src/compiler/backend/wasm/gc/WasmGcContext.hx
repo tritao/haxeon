@@ -42,7 +42,8 @@ class WasmGcContext {
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
 	final stringPoolIds:Map<String, Int> = [];
-	final stringPoolEntries:Array<{bytes:haxe.io.Bytes, offset:Int, length:Int, utf16Length:Int}> = [];
+	final stringPoolEntries:Array<{bytes:haxe.io.Bytes, offset:Int}> = [];
+	var stringPoolAllAscii:Bool = true;
 	var stringPoolBytesLength:Int = 0;
 	var stringPoolFn:Int = -1;
 	public var stringLiteralTouches(default, null):Int = 0;
@@ -115,10 +116,10 @@ class WasmGcContext {
 			stringPoolIds.set(value, id);
 			stringPoolEntries.push({
 				bytes: utf8,
-				offset: stringPoolBytesLength,
-				length: utf8.length,
-				utf16Length: value.length
+				offset: stringPoolBytesLength
 			});
+			if (utf8.length != value.length)
+				stringPoolAllAscii = false;
 			stringPoolBytesLength += utf8.length;
 		}
 		if (stringPoolFn < 0)
@@ -140,16 +141,21 @@ class WasmGcContext {
 			return null;
 		var count = stringPoolEntries.length;
 		var bytesBlob = haxe.io.Bytes.alloc(stringPoolBytesLength);
-		var metaBlob = haxe.io.Bytes.alloc(count * 12);
+		var narrow = stringPoolBytesLength <= 0xFFFF;
+		var metaBlob = haxe.io.Bytes.alloc((count + 1) * (narrow ? 2 : 4));
 		for (index in 0...count) {
 			var entry = stringPoolEntries[index];
-			if (entry.length > 0)
-				bytesBlob.blit(entry.offset, entry.bytes, 0, entry.length);
-			var base = index * 12;
-			metaBlob.setInt32(base, entry.offset);
-			metaBlob.setInt32(base + 4, entry.length);
-			metaBlob.setInt32(base + 8, entry.utf16Length);
+			if (entry.bytes.length > 0)
+				bytesBlob.blit(entry.offset, entry.bytes, 0, entry.bytes.length);
+			if (narrow)
+				metaBlob.setUInt16(index * 2, entry.offset);
+			else
+				metaBlob.setInt32(index * 4, entry.offset);
 		}
+		if (narrow)
+			metaBlob.setUInt16(count * 2, stringPoolBytesLength);
+		else
+			metaBlob.setInt32(count * 4, stringPoolBytesLength);
 		var bytesSegment = module.data.length;
 		module.data.push({
 			offset: 0,
@@ -164,8 +170,10 @@ class WasmGcContext {
 			passive: true,
 			censusCategory: "strings"
 		});
-		var metaType = plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
-			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})});
+		var metaType = narrow
+			? module.addType({finalType: true, supertypes: [], composite: Array({type: I16, mutable: false})})
+			: (plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})}));
 		var cacheType = module.addType({
 			finalType: true,
 			supertypes: [],
@@ -183,10 +191,10 @@ class WasmGcContext {
 			mutable: true,
 			init: [RefNull(Type(cacheType))]
 		});
-		// Locals: 0=id, 1=result, 2=base, 3=offset, 4=length, 5=meta, 6=cache
+		var readOffset:WasmInstruction = narrow ? ArrayGetUnsigned(metaType) : ArrayGet(metaType);
+		// Locals: 0=id, 1=result, 2=offset, 3=length, 4=meta, 5=cache (+ 6=rawBytes, 7=cursor, 8=utf16Length, 9=byte when !allAscii)
 		var locals:Array<WasmLocal> = [
 			{type: Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})},
-			{type: I32},
 			{type: I32},
 			{type: I32},
 			{type: Ref({nullable: true, heap: Type(metaType)})},
@@ -194,52 +202,108 @@ class WasmGcContext {
 		];
 		var body:Array<WasmInstruction> = [
 			GlobalGet(cacheGlobal),
-			LocalTee(6),
+			LocalTee(5),
 			LocalGet(0),
 			ArrayGet(cacheType),
 			LocalTee(1),
 			RefIsNull,
 			If(null),
 			GlobalGet(metaGlobal),
-			LocalSet(5),
+			LocalTee(4),
 			LocalGet(0),
-			I32Const(3),
-			I32Mul,
+			readOffset,
 			LocalSet(2),
-			LocalGet(5),
-			LocalGet(2),
-			ArrayGet(metaType),
-			LocalSet(3),
-			LocalGet(5),
-			LocalGet(2),
+			LocalGet(4),
+			LocalGet(0),
 			I32Const(1),
 			I32Add,
-			ArrayGet(metaType),
-			LocalSet(4),
-			LocalGet(6),
-			LocalGet(0),
-			LocalGet(3),
-			LocalGet(4),
-			ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-			I32Const(0),
-			LocalGet(4),
-			LocalGet(5),
+			readOffset,
 			LocalGet(2),
-			I32Const(2),
-			I32Add,
-			ArrayGet(metaType),
-			StructNew(plan.bytesTypeIndex),
-			LocalTee(1),
-			ArraySet(cacheType),
-			End,
-			LocalGet(1),
-			Return
+			I32Sub,
+			LocalSet(3)
 		];
+		if (stringPoolAllAscii) {
+			for (instruction in [
+				LocalGet(5),
+				LocalGet(0),
+				LocalGet(2),
+				LocalGet(3),
+				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
+				I32Const(0),
+				LocalGet(3),
+				LocalGet(3),
+				StructNew(plan.bytesTypeIndex),
+				LocalTee(1),
+				ArraySet(cacheType)
+			])
+				body.push(instruction);
+		} else {
+			locals.push({type: Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})});
+			locals.push({type: I32});
+			locals.push({type: I32});
+			locals.push({type: I32});
+			for (instruction in [
+				LocalGet(2),
+				LocalGet(3),
+				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
+				LocalSet(6),
+				I32Const(0),
+				LocalSet(7),
+				I32Const(0),
+				LocalSet(8),
+				Block(null),
+				Loop(null),
+				LocalGet(3),
+				LocalGet(7),
+				I32LeU,
+				BrIf(1),
+				LocalGet(6),
+				LocalGet(7),
+				ArrayGetUnsigned(plan.byteArrayTypeIndex),
+				LocalTee(9),
+				I32Const(0xC0),
+				I32And,
+				I32Const(0x80),
+				I32Eq,
+				I32Eqz,
+				If(null),
+				LocalGet(8),
+				I32Const(1),
+				I32Const(0xF0),
+				LocalGet(9),
+				I32LeU,
+				I32Add,
+				I32Add,
+				LocalSet(8),
+				End,
+				LocalGet(7),
+				I32Const(1),
+				I32Add,
+				LocalSet(7),
+				Br(0),
+				End,
+				End,
+				LocalGet(5),
+				LocalGet(0),
+				LocalGet(6),
+				RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
+				I32Const(0),
+				LocalGet(3),
+				LocalGet(8),
+				StructNew(plan.bytesTypeIndex),
+				LocalTee(1),
+				ArraySet(cacheType)
+			])
+				body.push(instruction);
+		}
+		body.push(End);
+		body.push(LocalGet(1));
+		body.push(Return);
 		module.setFunction(stringPoolFn,
 			new WasmFunction("__haxeon_string_literal", plan.wasmFunctionType([I32], Bytes), locals, body));
 		return [
 			I32Const(0),
-			I32Const(count * 3),
+			I32Const(count + 1),
 			ArrayNewData(metaType, metaSegment),
 			GlobalSet(metaGlobal),
 			I32Const(count),
