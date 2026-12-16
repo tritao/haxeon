@@ -20,7 +20,7 @@ trap 'rm -f "$inspector" "$lists" "$inspector_unbatched" "$lists_unbatched"' EXI
 export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$nativekit_dir/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_COLOR_FONT_PATH=${NKUI_COLOR_FONT_PATH:-"$nativekit_dir/modules/canvas/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$nativekit_dir/vendor/sokol/assets/logo_s_large.png"}
-export LD_LIBRARY_PATH="$build_dir:$build_dir/nativekit/modules/gpu:$build_dir/nativekit:$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh"):${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$build_dir:$build_dir/nativekit/modules/canvas:$build_dir/nativekit/modules/gpu:$build_dir/nativekit:$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh"):${LD_LIBRARY_PATH:-}"
 export VISUAL_ARTIFACT="$build_dir/nativekit_ui_showcase.hl"
 export VISUAL_HAXEON_DIR="$haxeon_dir"
 

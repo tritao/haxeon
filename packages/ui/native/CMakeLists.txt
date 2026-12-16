@@ -26,20 +26,6 @@ else()
             "Path to the NativeKit source checkout" FORCE)
     endif()
 endif()
-if(NOT TARGET NativeKit::nativekit)
-    set(NK_BUILD_GPU ON CACHE BOOL "Build NativeKit GPU for UIKit" FORCE)
-    add_subdirectory("${NKUI_NATIVEKIT_DIR}" "${CMAKE_BINARY_DIR}/nativekit")
-endif()
-
-if(NOT TARGET NativeKit::nativekit OR NOT TARGET NativeKit::gpu)
-    message(FATAL_ERROR "UIKit requires NativeKit::nativekit and NativeKit::gpu")
-endif()
-
-set(NK_LIBRARY_TYPE STATIC)
-if(NK_BUILD_SHARED AND NOT EMSCRIPTEN)
-    set(NK_LIBRARY_TYPE SHARED)
-endif()
-
 if(NOT DEFINED NKUI_VENDOR_DIR)
     set(NKUI_VENDOR_DIR "${NKUI_NATIVEKIT_DIR}/modules/canvas/vendor")
 endif()
@@ -57,30 +43,32 @@ option(NKUI_ENABLE_BUDOUX
     "Enable Skribidi's language-specific BudouX word-break models"
     OFF)
 
-# NativeKit::canvas comes from the canvas package when UIKit is built as a package: its targets in an app's graph
-# (the runner adds it first) or its build in the shared native cache (find_package(NativeKitCanvasPackage)).
-# Built on its own, for its tools and tests, UIKit adds NativeKit's canvas module directly with internals exported.
 set(NKCANVAS_SOURCE_DIR "${NKUI_NATIVEKIT_DIR}/modules/canvas")
-if(NOT TARGET NativeKit::canvas)
-    find_package(NativeKitCanvasPackage CONFIG QUIET)
-endif()
-if(NOT TARGET NativeKit::canvas)
+if(NOT TARGET NativeKit::nativekit)
+    set(NK_BUILD_GPU ON CACHE BOOL "Build NativeKit GPU for UIKit" FORCE)
+    set(NK_BUILD_CANVAS ON CACHE BOOL "Build NativeKit Canvas for UIKit" FORCE)
     set(NKCANVAS_EXPORT_INTERNALS ON CACHE BOOL "" FORCE)
     set(NKCANVAS_VENDOR_DIR "${NKUI_VENDOR_DIR}" CACHE PATH "" FORCE)
     set(NKCANVAS_ENABLE_SECTION_GC ${NKUI_ENABLE_SECTION_GC} CACHE BOOL "" FORCE)
     set(NKCANVAS_ENABLE_WEB_SIZE_OPTIMIZATION ${NKUI_ENABLE_WEB_SIZE_OPTIMIZATION} CACHE BOOL "" FORCE)
     set(NKCANVAS_ENABLE_RELEASE_RENDER_VERIFICATION ${NKUI_ENABLE_RELEASE_RENDER_VERIFICATION} CACHE BOOL "" FORCE)
     set(NKCANVAS_ENABLE_BUDOUX ${NKUI_ENABLE_BUDOUX} CACHE BOOL "" FORCE)
-    set(_nkui_saved_project_source_dir "${PROJECT_SOURCE_DIR}")
-    set(PROJECT_SOURCE_DIR "${NKUI_NATIVEKIT_DIR}")
-    set(_nkui_saved_build_tests "${NK_BUILD_TESTS}")
-    set(_nkui_saved_build_examples "${NK_BUILD_EXAMPLES}")
-    set(NK_BUILD_TESTS OFF)
-    set(NK_BUILD_EXAMPLES OFF)
-    add_subdirectory("${NKCANVAS_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/nativekit-canvas")
-    set(NK_BUILD_TESTS "${_nkui_saved_build_tests}")
-    set(NK_BUILD_EXAMPLES "${_nkui_saved_build_examples}")
-    set(PROJECT_SOURCE_DIR "${_nkui_saved_project_source_dir}")
+    add_subdirectory("${NKUI_NATIVEKIT_DIR}" "${CMAKE_BINARY_DIR}/nativekit")
+endif()
+
+if(NOT TARGET NativeKit::nativekit OR NOT TARGET NativeKit::gpu)
+    message(FATAL_ERROR "UIKit requires NativeKit::nativekit and NativeKit::gpu")
+endif()
+
+set(NK_LIBRARY_TYPE STATIC)
+if(NK_BUILD_SHARED AND NOT EMSCRIPTEN)
+    set(NK_LIBRARY_TYPE SHARED)
+endif()
+
+# NativeKit::canvas comes from the canvas package when UIKit is built as a package: its targets in an app's graph
+# (the runner adds it first) or its build in the shared native cache (find_package(NativeKitCanvasPackage)).
+if(NOT TARGET NativeKit::canvas)
+    find_package(NativeKitCanvasPackage CONFIG QUIET)
 endif()
 
 if(NOT TARGET NativeKit::canvas)

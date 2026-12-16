@@ -28,7 +28,7 @@ cmake --build "$build_dir" --target nativekit_ui
 cmake --build "$build_dir" --target "$target"
 
 hashlink_dir=$("$haxeon_dir/scripts/hashlink-path.sh")
-library_path="$build_dir:$build_dir/nativekit-canvas:$build_dir/nativekit:$build_dir/nativekit/modules/gpu:$haxeon_dir/out:$hashlink_dir"
+library_path="$build_dir:$build_dir/nativekit/modules/canvas:$build_dir/nativekit/modules/gpu:$build_dir/nativekit:$haxeon_dir/out:$hashlink_dir"
 library_variable=LD_LIBRARY_PATH
 [[ "$(uname -s)" != Darwin ]] || library_variable=DYLD_LIBRARY_PATH
 if [[ -n "${!library_variable:-}" ]]; then
