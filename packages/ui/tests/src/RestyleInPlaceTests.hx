@@ -272,54 +272,55 @@ private class Rig {
    * `controls` fills the panel with icon buttons, checkboxes, switches and radio options instead of buttons.
    */
 	public function new(fonts:FontCollection, restyleInPlace:Bool, scrolling:Bool = false,
-			controls:Bool = false) {ui = new UiContext(null, fonts);
-	ui.buildContext.environment.reducedMotion = !scrolling;
-	ui.buildContext.updateInPlace = restyleInPlace;
-	frame = new LayoutFrame(240.0, controls ? 460.0 : 200.0);
-	var rig = this;
-	decorated = controls ? [
-		new DecoratedControl("decorated-icon",
-			_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
-		new DecoratedControl("decorated-check",
-			_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
-		new DecoratedControl("decorated-radio",
-			_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
-	] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
-	this.restyleInPlace = restyleInPlace;
-	panel = () -> new TrackedScope("panel", () -> {
-		rig.panelBuilds++;
-		var items:Array<KeyedView> = controls ? [
-			new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
-			new KeyedView("check",
-				new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
-			new KeyedView("toggle",
-				new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
-			new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
-			new KeyedView("group",
-				new RadioGroup("group",
-				[
-					new RadioOption("alpha", "Alpha", "a"),
-					new RadioOption("beta", "Beta", "b")
-				],
-				"a",
-				value -> rig.chosen = value)),
-			new KeyedView("disabled",
-				new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
-		] : [
-			new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
-			new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
-		];
-		for (control in rig.decorated) items.push(new KeyedView(control.key, control));
-		if (!controls) {
-			items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
-			items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
-		}
-		var column = new Column("column", items);
-		if (!scrolling) return column;
-		var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(90.0)};
-		return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
-	});
-	view = panel();
+			controls:Bool = false) {
+		ui = new UiContext(null, fonts);
+		ui.buildContext.environment.reducedMotion = !scrolling;
+		ui.buildContext.updateInPlace = restyleInPlace;
+		frame = new LayoutFrame(240.0, controls ? 460.0 : 200.0);
+		var rig = this;
+		decorated = controls ? [
+			new DecoratedControl("decorated-icon",
+				_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
+			new DecoratedControl("decorated-check",
+				_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
+			new DecoratedControl("decorated-radio",
+				_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
+		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
+		this.restyleInPlace = restyleInPlace;
+		panel = () -> new TrackedScope("panel", () -> {
+			rig.panelBuilds++;
+			var items:Array<KeyedView> = controls ? [
+				new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
+				new KeyedView("check",
+					new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
+				new KeyedView("toggle",
+					new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
+				new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
+				new KeyedView("group",
+					new RadioGroup("group",
+					[
+						new RadioOption("alpha", "Alpha", "a"),
+						new RadioOption("beta", "Beta", "b")
+					],
+					"a",
+					value -> rig.chosen = value)),
+				new KeyedView("disabled",
+					new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
+			] : [
+				new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
+				new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
+			];
+			for (control in rig.decorated) items.push(new KeyedView(control.key, control));
+			if (!controls) {
+				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
+				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
+			}
+			var column = new Column("column", items);
+			if (!scrolling) return column;
+			var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(90.0)};
+			return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
+		});
+		view = panel();
 	}
 
 	public function submit():RenderNode {
@@ -1612,7 +1613,9 @@ private class PopupHost implements View {
 			check(signature(left) == signature(right),
 				"Popup differs from a full rebuild at step "
 				+ popupSteps + ":\n--- patched\n" + signature(left) + "--- reference\n" + signature(right));
-			check(paintTrace(node, 1).same(paintTrace(rebuilt.menu(), 1)), "Popup paint differs at step " + popupSteps);
+			check(Reflect.field(node, "paintHandlers") == null
+				&& Reflect.field(rebuilt.menu(), "paintHandlers") == null,
+				"Popup should render natively without custom paint at step " + popupSteps);
 			check(popup.active == rebuilt.active && popup.chosen == rebuilt.chosen
 				&& popup.selections == rebuilt.selections && popup.closes == rebuilt.closes
 				&& popup.presses == rebuilt.presses,

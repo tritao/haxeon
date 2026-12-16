@@ -1,17 +1,10 @@
 package haxeon.ui.theme;
 
-import haxeon.ui.LayoutStyle;
-
-import haxeon.ui.widgets.controls.Button;
-
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutAxis;
+import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
-import haxeon.ui.style.Decoration;
-import haxeon.ui.style.VisualEffect;
-import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleState;
@@ -105,184 +98,153 @@ class Theme {
 	static inline function rgba(red:Float, green:Float, blue:Float,
 			alpha:Float = 1.0):Color return Color.rgba(red, green, blue, alpha);
 
+	static final Clear:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
+
+	static function selector(widget:String, ?cls:String, ?state:StyleState):StyleSelector {
+		var sel = StyleSelector.widget(widget);
+		if (cls != null) sel = sel.className(cls);
+		if (state != null) sel = sel.state(state);
+		return sel;
+	}
+
+	function bgRule(widget:String, color:Color, ?cls:String, ?state:StyleState):Void
+		styles.rule(selector(widget, cls, state), [StyleValue.background(color)]);
+
+	function textRule(widget:String, color:Color, ?cls:String, ?state:StyleState):Void
+		styles.rule(selector(widget, cls, state), [StyleValue.textColor(color)]);
+
+	function borderRule(widget:String, color:Color, width:Float = 1.0, ?cls:String, ?state:StyleState):Void
+		styles.rule(selector(widget, cls, state), [StyleValue.borderColor(color), StyleValue.borderWidth(width)]);
+
+	static function withRadius(decls:Array<StyleValue>, r:Float):Array<StyleValue> {
+		decls.push(StyleValue.radius(StyleProperty.RadiusTopLeft, r));
+		decls.push(StyleValue.radius(StyleProperty.RadiusTopRight, r));
+		decls.push(StyleValue.radius(StyleProperty.RadiusBottomRight, r));
+		decls.push(StyleValue.radius(StyleProperty.RadiusBottomLeft, r));
+		return decls;
+	}
+
 	/** Rebuilds `styles` after a change to `tokens`. */
 	public function refreshStyles():Void {
 		styles.clear();
-		styles.rule(StyleSelector.widget("button"), [
+		styles.rule(selector("button"), withRadius([
 			StyleValue.background(tokens.accent),
-			StyleValue.paddingSymmetric(tokens.spacingLarge, tokens.spacingMedium),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusMedium)
-		]);
-		styles.rule(StyleSelector.widget("button").state(StyleState.Selected),
-			[StyleValue.background(tokens.accentPressed)]);
-		styles.rule(StyleSelector.widget("button").state(StyleState.Focused),
-			[
-				StyleValue.borderColor(tokens.textOnAccent),
-				StyleValue.borderWidth(1.0)
-			]);
-		styles.rule(StyleSelector.widget("button").state(StyleState.Hovered),
-			[StyleValue.background(tokens.accentHover)]);
-		styles.rule(StyleSelector.widget("button").state(StyleState.Pressed),
-			[StyleValue.background(tokens.accentPressed)]);
-		styles.rule(StyleSelector.widget("button").state(StyleState.Disabled),
-			[StyleValue.background(tokens.surfaceSunken)]);
-		styles.rule(StyleSelector.widget("button").className("navigation"),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceSunken)]);
-		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Focused),
-			[
-				StyleValue.borderColor(tokens.focusRing),
-				StyleValue.borderWidth(1.0)
-			]);
-		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Selected),
-			[StyleValue.background(tokens.selection)]);
+			StyleValue.paddingSymmetric(tokens.spacingLarge, tokens.spacingMedium)
+		], tokens.radiusMedium));
+		bgRule("button", tokens.accentPressed, null, StyleState.Selected);
+		borderRule("button", tokens.textOnAccent, 1.0, null, StyleState.Focused);
+		bgRule("button", tokens.accentHover, null, StyleState.Hovered);
+		bgRule("button", tokens.accentPressed, null, StyleState.Pressed);
+		bgRule("button", tokens.surfaceSunken, null, StyleState.Disabled);
+
+		bgRule("button", tokens.surfaceRaised, "navigation");
+		bgRule("button", tokens.surfaceHover, "navigation", StyleState.Hovered);
+		bgRule("button", tokens.surfaceSunken, "navigation", StyleState.Pressed);
+		borderRule("button", tokens.focusRing, 1.0, "navigation", StyleState.Focused);
+		bgRule("button", tokens.selection, "navigation", StyleState.Selected);
 		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
 		// background, with the label dimmed, not the base button's sunken one.
-		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Disabled),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("secondary"), [
+		bgRule("button", tokens.surfaceRaised, "navigation", StyleState.Disabled);
+
+		styles.rule(selector("button", "secondary"), [
 			StyleValue.background(tokens.surfaceRaised),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
-		styles.rule(StyleSelector.widget("button").className("secondary").state(StyleState.Hovered), [
+		styles.rule(selector("button", "secondary", StyleState.Hovered), [
 			StyleValue.background(tokens.surfaceHover), StyleValue.borderColor(tokens.borderStrong)
 		]);
-		styles.rule(StyleSelector.widget("button").className("secondary").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceSunken)]);
-		styles.rule(StyleSelector.widget("button").className("secondary").state(StyleState.Focused),
+		bgRule("button", tokens.surfaceSunken, "secondary", StyleState.Pressed);
+		styles.rule(selector("button", "secondary", StyleState.Focused),
 			[StyleValue.borderColor(tokens.focusRing)]);
-		styles.rule(StyleSelector.widget("button").className("secondary").state(StyleState.Selected),
-			[StyleValue.background(tokens.selection)]);
-		styles.rule(StyleSelector.widget("button").className("secondary").state(StyleState.Disabled),
-			[StyleValue.background(tokens.surfaceSunken)]);
-		styles.rule(StyleSelector.widget("button").className("tab-header"), [
+		bgRule("button", tokens.selection, "secondary", StyleState.Selected);
+		bgRule("button", tokens.surfaceSunken, "secondary", StyleState.Disabled);
+
+		styles.rule(selector("button", "tab-header"), withRadius([
 			StyleValue.fontSize(tokens.tabHeaderFontSize),
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0)),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 0.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0.0)
-		]);
-		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Selected),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Disabled),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Focused),
-			[
-				StyleValue.borderColor(tokens.focusRing),
-				StyleValue.borderWidth(1.0)
-			]);
-		styles.rule(StyleSelector.widget("button").className("tab-close"),
-			[StyleValue.background(Color.rgba(0, 0, 0, 0))]);
-		for (state in [StyleState.Focused, StyleState.Pressed])
-			styles.rule(StyleSelector.widget("button").className("tab-close").state(state),
-				[StyleValue.background(Color.rgba(0, 0, 0, 0))]);
-		styles.rule(StyleSelector.widget("button").className("tab-close").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("tab-close").state(StyleState.Disabled),
-			[StyleValue.background(Color.rgba(0, 0, 0, 0))]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool"), [
+			StyleValue.background(Clear),
+			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0))
+		], 0.0));
+		bgRule("button", tokens.surfaceHover, "tab-header", StyleState.Hovered);
+		bgRule("button", tokens.surfaceRaised, "tab-header", StyleState.Selected);
+		bgRule("button", Clear, "tab-header", StyleState.Disabled);
+		borderRule("button", tokens.focusRing, 1.0, "tab-header", StyleState.Focused);
+
+		bgRule("button", Clear, "tab-close");
+		bgRule("button", Clear, "tab-close", StyleState.Focused);
+		bgRule("button", Clear, "tab-close", StyleState.Pressed);
+		bgRule("button", tokens.surfaceHover, "tab-close", StyleState.Hovered);
+		bgRule("button", Clear, "tab-close", StyleState.Disabled);
+
+		styles.rule(selector("button", "viewport-tool"), withRadius([
 			StyleValue.height(LayoutAxis.fixed(30.0)),
 			StyleValue.padding(new Insets(7.0, 5.0, 7.0, 5.0)),
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 0.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0.0)
+			StyleValue.background(Clear),
+			StyleValue.borderWidth(0.0)
+		], 0.0));
+		bgRule("button", tokens.surfaceHover, "viewport-tool", StyleState.Hovered);
+		bgRule("button", tokens.surfaceRaised, "viewport-tool", StyleState.Pressed);
+		bgRule("button", tokens.selection, "viewport-tool", StyleState.Selected);
+		styles.rule(selector("button", "viewport-tool", StyleState.Focused), [
+			StyleValue.background(Clear),
+			StyleValue.borderColor(tokens.focusRing),
+			StyleValue.borderWidth(1.0)
 		]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool").state(StyleState.Selected),
+		styles.rule(selector("button", "viewport-tool", StyleState.Selected).state(StyleState.Focused),
 			[StyleValue.background(tokens.selection)]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool").state(StyleState.Focused),
-			[
-				StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
-				StyleValue.borderColor(tokens.focusRing),
-				StyleValue.borderWidth(1.0)
-			]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool")
-			.state(StyleState.Selected).state(StyleState.Focused),
-			[StyleValue.background(tokens.selection)]);
-		styles.rule(StyleSelector.widget("button").className("viewport-tool").state(StyleState.Disabled),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("button").className("inspector-section-header"), [
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
+		bgRule("button", Clear, "viewport-tool", StyleState.Disabled);
+
+		styles.rule(selector("button", "inspector-section-header"), [
+			StyleValue.background(Clear),
 			StyleValue.borderWidth(0.0)
 		]);
-		styles.rule(StyleSelector.widget("button").className("inspector-section-header").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("inspector-section-header").state(StyleState.Focused),
-			[
-				StyleValue.borderColor(tokens.focusRing),
-				StyleValue.borderWidth(1.0)
-			]);
-		styles.rule(StyleSelector.widget("button").className("menu-item"), [
+		bgRule("button", tokens.surfaceHover, "inspector-section-header", StyleState.Hovered);
+		borderRule("button", tokens.focusRing, 1.0, "inspector-section-header", StyleState.Focused);
+
+		styles.rule(selector("button", "menu-item"), withRadius([
 			StyleValue.width(LayoutAxis.grow()),
 			StyleValue.height(LayoutAxis.fit(30.0)),
 			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 4.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 4.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 4.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 4.0)
-		]);
-		styles.rule(StyleSelector.widget("button").className("menu-item").state(StyleState.Disabled),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("button").className("menu-item").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("menu-item").state(StyleState.Focused),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("menu-item").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("select-trigger"), [
+			StyleValue.background(Clear)
+		], 4.0));
+		bgRule("button", Clear, "menu-item", StyleState.Disabled);
+		bgRule("button", tokens.surfaceHover, "menu-item", StyleState.Hovered);
+		bgRule("button", tokens.surfaceHover, "menu-item", StyleState.Focused);
+		bgRule("button", tokens.surfaceRaised, "menu-item", StyleState.Pressed);
+
+		styles.rule(selector("button", "select-trigger"), [
 			StyleValue.background(tokens.surfaceSunken),
 			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
-		styles.rule(StyleSelector.widget("button").className("select-trigger").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("select-trigger").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("select-trigger").state(StyleState.Focused), [
+		bgRule("button", tokens.surfaceHover, "select-trigger", StyleState.Hovered);
+		bgRule("button", tokens.surfaceRaised, "select-trigger", StyleState.Pressed);
+		styles.rule(selector("button", "select-trigger", StyleState.Focused), [
 			StyleValue.background(tokens.surfaceSunken), StyleValue.borderColor(tokens.accent),
 			StyleValue.borderWidth(2.0)
 		]);
-		styles.rule(StyleSelector.widget("button").className("selection-option"), [
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
+
+		styles.rule(selector("button", "selection-option"), [
+			StyleValue.background(Clear),
 			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
 		]);
-		styles.rule(StyleSelector.widget("button").className("selection-option").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("selection-option").state(StyleState.Focused),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("button").className("selection-option").state(StyleState.Selected),
-			[StyleValue.background(tokens.selection)]);
-		styles.rule(StyleSelector.widget("text-field"), [
+		bgRule("button", tokens.surfaceHover, "selection-option", StyleState.Hovered);
+		bgRule("button", tokens.surfaceHover, "selection-option", StyleState.Focused);
+		bgRule("button", tokens.selection, "selection-option", StyleState.Selected);
+
+		styles.rule(selector("text-field"), [
 			StyleValue.textColor(tokens.textPrimary), StyleValue.background(tokens.surfaceSunken),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
-		styles.rule(StyleSelector.widget("text-field").state(StyleState.Disabled),
-			[StyleValue.textColor(tokens.textDisabled)]);
-		styles.rule(StyleSelector.widget("text-field").state(StyleState.Focused),
+		textRule("text-field", tokens.textDisabled, null, StyleState.Disabled);
+		styles.rule(selector("text-field", null, StyleState.Focused),
 			[StyleValue.borderColor(tokens.focusRing)]);
-		styles.rule(StyleSelector.widget("text-field").className("search-input"), [
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
+
+		styles.rule(selector("text-field", "search-input"), [
+			StyleValue.background(Clear),
 			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
 			StyleValue.borderWidth(0.0)
 		]);
-		styles.rule(StyleSelector.widget("text-field").className("property-input"), [
+		styles.rule(selector("text-field", "property-input"), [
 			StyleValue.height(LayoutAxis.fixed(32.0)),
 			StyleValue.padding(new Insets(8.0, 5.0, 8.0, 5.0)),
 			StyleValue.textColor(tokens.textPrimary),
@@ -290,160 +252,109 @@ class Theme {
 			StyleValue.borderColor(tokens.border),
 			StyleValue.borderWidth(1.0)
 		]);
-		styles.rule(StyleSelector.widget("text-field").className("property-input").state(StyleState.Disabled),
-			[StyleValue.textColor(tokens.textDisabled)]);
-		styles.rule(StyleSelector.widget("text-field").className("property-input").state(StyleState.Hovered),
+		textRule("text-field", tokens.textDisabled, "property-input", StyleState.Disabled);
+		styles.rule(selector("text-field", "property-input", StyleState.Hovered),
 			[StyleValue.borderColor(tokens.borderStrong)]);
-		styles.rule(StyleSelector.widget("text-field").className("property-input").state(StyleState.Focused),
+		styles.rule(selector("text-field", "property-input", StyleState.Focused),
 			[StyleValue.borderColor(tokens.focusRing)]);
-		styles.rule(StyleSelector.widget("text-field").className("combo-trigger"), [
+
+		styles.rule(selector("text-field", "combo-trigger"), withRadius([
 			StyleValue.background(tokens.surfaceSunken),
 			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
 			// Corners as a select trigger's: the two sit side by side.
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusMedium),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
-		]);
-		styles.rule(StyleSelector.widget("text-field").className("combo-trigger").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceHover)]);
-		styles.rule(StyleSelector.widget("text-field").className("combo-trigger").state(StyleState.Focused), [
+		], tokens.radiusMedium));
+		bgRule("text-field", tokens.surfaceHover, "combo-trigger", StyleState.Hovered);
+		styles.rule(selector("text-field", "combo-trigger", StyleState.Focused), [
 			StyleValue.background(tokens.surfaceSunken), StyleValue.borderColor(tokens.accent),
 			StyleValue.borderWidth(2.0)
 		]);
+
 		// A control inside a field (a combo box's toggle): it shows the field's background and border through it, and marks
 		// hover, press and focus inside them. It overrides every state the default `secondary` class sets.
-		styles.rule(StyleSelector.widget("button").className("field-accessory"), [
-			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
+		styles.rule(selector("button", "field-accessory"), withRadius([
+			StyleValue.background(Clear),
 			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusSmall)
-		]);
-		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Hovered),
-			[StyleValue.background(tokens.surfaceRaised)]);
-		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Pressed),
-			[StyleValue.background(tokens.surfaceSunken)]);
-		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Focused),
-			[StyleValue.borderColor(tokens.focusRing), StyleValue.borderWidth(1.0)]);
-		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Selected),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Disabled),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("checkbox"), [StyleValue.textColor(tokens.textPrimary)]);
-		styles.rule(StyleSelector.widget("checkbox").state(StyleState.Disabled),
-			[StyleValue.textColor(tokens.textDisabled)]);
-		styles.rule(StyleSelector.widget("toggle"), [StyleValue.textColor(tokens.textPrimary)]);
-		styles.rule(StyleSelector.widget("toggle").state(StyleState.Disabled),
-			[StyleValue.textColor(tokens.textDisabled)]);
-		styles.rule(StyleSelector.widget("radio"), [StyleValue.textColor(tokens.textPrimary)]);
-		styles.rule(StyleSelector.widget("radio").state(StyleState.Disabled),
-			[StyleValue.textColor(tokens.textDisabled)]);
+			StyleValue.borderWidth(0.0)
+		], tokens.radiusSmall));
+		bgRule("button", tokens.surfaceRaised, "field-accessory", StyleState.Hovered);
+		bgRule("button", tokens.surfaceSunken, "field-accessory", StyleState.Pressed);
+		borderRule("button", tokens.focusRing, 1.0, "field-accessory", StyleState.Focused);
+		bgRule("button", Clear, "field-accessory", StyleState.Selected);
+		bgRule("button", Clear, "field-accessory", StyleState.Disabled);
 
-		styles.rule(StyleSelector.widget("checkbox-indicator"),
-			[StyleValue.background(tokens.borderStrong)]);
-		styles.rule(StyleSelector.widget("checkbox-indicator").state(StyleState.Checked),
-			[StyleValue.background(tokens.accent)]);
-		styles.rule(StyleSelector.widget("checkbox-indicator").state(StyleState.Disabled),
-			[StyleValue.background(tokens.border)]);
+		for (widget in ["checkbox", "toggle", "radio"]) {
+			textRule(widget, tokens.textPrimary);
+			textRule(widget, tokens.textDisabled, null, StyleState.Disabled);
+		}
 
-		styles.rule(StyleSelector.widget("toggle-indicator"), [
+		bgRule("checkbox-indicator", tokens.borderStrong);
+		bgRule("checkbox-indicator", tokens.accent, null, StyleState.Checked);
+		bgRule("checkbox-indicator", tokens.border, null, StyleState.Disabled);
+
+		styles.rule(selector("toggle-indicator"), [
 			StyleValue.background(tokens.borderStrong), StyleValue.alignX(LayoutAlignmentX.Start)
 		]);
-		styles.rule(StyleSelector.widget("toggle-indicator").state(StyleState.Checked), [
+		styles.rule(selector("toggle-indicator", null, StyleState.Checked), [
 			StyleValue.background(tokens.accent), StyleValue.alignX(LayoutAlignmentX.End)
 		]);
-		styles.rule(StyleSelector.widget("toggle-indicator").state(StyleState.Disabled),
-			[StyleValue.background(tokens.border)]);
-		styles.rule(StyleSelector.widget("toggle-thumb"),
-			[StyleValue.background(Color.rgba(0.98, 0.98, 0.99, 1.0))]);
+		bgRule("toggle-indicator", tokens.border, null, StyleState.Disabled);
+		bgRule("toggle-thumb", Color.rgba(0.98, 0.98, 0.99, 1.0));
 
-		styles.rule(StyleSelector.widget("radio-indicator"), [StyleValue.background(tokens.borderStrong)]);
-		styles.rule(StyleSelector.widget("radio-indicator").state(StyleState.Selected),
-			[StyleValue.background(tokens.accent)]);
-		styles.rule(StyleSelector.widget("radio-indicator").state(StyleState.Disabled),
-			[StyleValue.background(tokens.border)]);
-		styles.rule(StyleSelector.widget("radio-dot"),
-			[StyleValue.background(tokens.surface)]);
-		styles.rule(StyleSelector.widget("radio-mark"),
-			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
-		styles.rule(StyleSelector.widget("radio-mark").state(StyleState.Selected),
-			[StyleValue.background(tokens.accent)]);
-		styles.rule(StyleSelector.widget("radio-mark").state(StyleState.Selected).state(StyleState.Disabled),
+		bgRule("radio-indicator", tokens.borderStrong);
+		bgRule("radio-indicator", tokens.accent, null, StyleState.Selected);
+		bgRule("radio-indicator", tokens.border, null, StyleState.Disabled);
+		bgRule("radio-dot", tokens.surface);
+		bgRule("radio-mark", Clear);
+		bgRule("radio-mark", tokens.accent, null, StyleState.Selected);
+		styles.rule(selector("radio-mark", null, StyleState.Selected).state(StyleState.Disabled),
 			[StyleValue.background(tokens.border)]);
 
-		styles.rule(StyleSelector.widget("slider"), [
+		styles.rule(selector("slider"), [
 			StyleValue.sliderTrackColor(tokens.borderStrong),
 			StyleValue.sliderFillColor(tokens.accent),
 			StyleValue.sliderThumbColor(tokens.textPrimary)
 		]);
-		styles.rule(StyleSelector.widget("slider").state(StyleState.Disabled), [
+		styles.rule(selector("slider", null, StyleState.Disabled), [
 			StyleValue.sliderTrackColor(tokens.border),
 			StyleValue.sliderFillColor(tokens.border),
 			StyleValue.sliderThumbColor(tokens.textDisabled)
 		]);
-		styles.rule(StyleSelector.widget("split-divider"),
-			[StyleValue.background(Color.rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue,
-			0.14))]);
-		styles.rule(StyleSelector.widget("split-divider").state(StyleState.Focused),
-			[StyleValue.background(tokens.accent)]);
-		styles.rule(StyleSelector.widget("split-divider").state(StyleState.Hovered),
-			[StyleValue.background(tokens.accentHover)]);
-		styles.rule(StyleSelector.widget("split-divider").state(StyleState.Pressed),
-			[StyleValue.background(tokens.accentPressed)]);
-		styles.rule(StyleSelector.widget("progress-bar"), [
+		bgRule("split-divider", Color.rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue,
+			0.14));
+		bgRule("split-divider", tokens.accent, null, StyleState.Focused);
+		bgRule("split-divider", tokens.accentHover, null, StyleState.Hovered);
+		bgRule("split-divider", tokens.accentPressed, null, StyleState.Pressed);
+		styles.rule(selector("progress-bar"), [
 			StyleValue.progressTrackColor(tokens.surfaceSunken),
 			StyleValue.progressFillColor(tokens.accent)
 		]);
-		styles.rule(StyleSelector.widget("popup-content"), [
+		styles.rule(selector("popup-content"), withRadius([
 			StyleValue.padding(new Insets(8.0, 8.0, 8.0, 8.0)),
-			StyleValue.background(tokens.surface),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 5.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 5.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 5.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 5.0)
-		]);
-		styles.rule(StyleSelector.widget("selection-popup"), [
+			StyleValue.background(tokens.surface)
+		], 5.0));
+		styles.rule(selector("selection-popup"), withRadius([
 			StyleValue.background(tokens.surface), StyleValue.borderColor(tokens.border),
 			StyleValue.borderWidth(1.0), StyleValue.shadowColor(tokens.selectionPopupShadow),
-			StyleValue.number(StyleProperty.ShadowOffsetY, 3.0), StyleValue.shadowBlur(8.0),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusMedium),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusMedium)
-		]);
-		styles.rule(StyleSelector.widget("popup-backdrop"),
-			[StyleValue.background(tokens.overlayBackdrop)]);
-		styles.rule(StyleSelector.widget("dialog-backdrop"),
-			[StyleValue.background(tokens.overlayBackdrop)]);
-		styles.rule(StyleSelector.widget("dialog-panel"), [
+			StyleValue.number(StyleProperty.ShadowOffsetY, 3.0), StyleValue.shadowBlur(8.0)
+		], tokens.radiusMedium));
+		bgRule("popup-backdrop", tokens.overlayBackdrop);
+		bgRule("dialog-backdrop", tokens.overlayBackdrop);
+		styles.rule(selector("dialog-panel"), withRadius([
 			StyleValue.padding(new Insets(24.0, 24.0, 24.0, 24.0)),
 			StyleValue.background(tokens.surface),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 8.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 8.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 8.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 8.0),
 			StyleValue.number(StyleProperty.ChildGap, 16.0)
-		]);
-		styles.rule(StyleSelector.widget("dialog-heading"),
-			[StyleValue.textColor(tokens.textPrimary)]);
-		styles.rule(StyleSelector.widget("tooltip"), [
+		], 8.0));
+		textRule("dialog-heading", tokens.textPrimary);
+		styles.rule(selector("tooltip"), withRadius([
 			StyleValue.fontSize(tokens.tooltipFontSize),
 			StyleValue.padding(new Insets(10.0, 7.0, 10.0, 7.0)),
 			StyleValue.background(tokens.surfaceRaised),
 			StyleValue.textColor(tokens.textPrimary),
-			StyleValue.decorations(DecorationChain.of([new BackgroundDecoration()])),
-			// Compositor effects include their ink overflow; shadow parameters alone
-			// do not paint a shadow, and node-local decorations are clipped.
-			StyleValue.effects(EffectChain.of([new DropShadowEffect(0.0, 2.0, 3.0, tokens.selectionPopupShadow)])),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusSmall)
-		]);
+			StyleValue.shadowColor(tokens.selectionPopupShadow),
+			StyleValue.number(StyleProperty.ShadowOffsetY, 2.0),
+			StyleValue.shadowBlur(3.0)
+		], tokens.radiusSmall));
 	}
 
 	/** The body text color, or the disabled one. */

@@ -9,7 +9,6 @@ import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.TextStyle;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
@@ -18,9 +17,6 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.style.Decoration;
-import haxeon.ui.style.StyleProperty;
-import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.controls.Button;
@@ -38,9 +34,6 @@ internal class SelectionPopupLink {
  * active option, and moving through the list or choosing an option reports to it.
  */
 internal class SelectionPopup implements View {
-	/* The dropdown's own shadow, where no rule gives a decoration. */
-	static final ShadowSource = new StyleSource("framework", "selection-popup", -1, "default");
-
 	final options:Array<SelectOption<Dynamic>>;
 	final visibleIndices:Array<Int>;
 	final selectedValue:Dynamic;
@@ -112,30 +105,11 @@ internal class SelectionPopup implements View {
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
 		var dropdownIdentity = new StyleIdentity("selection-popup", "options", "options", null, ["selection-popup"]);
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
-		var popupDecorations = dropdownComputed.getDecorationsReadOnly();
-		var popupDecorationSource = dropdownComputed.source(StyleProperty.Decorations);
-		if ((popupDecorations == null || popupDecorations.decorations.length == 0)
-			&& popupDecorationSource != null && popupDecorationSource.stylesheet == "framework"
-			&& popupDecorationSource.selector == "default") {
-			var edited = dropdownComputed.edit();
-			edited.setDecorations(DecorationChain.of([new ShadowDecoration()]),
-				ShadowSource);
-			dropdownComputed = edited.build();
-		}
-		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Custom, dropdownComputed.toNodeStyle());
+		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
 		dropdown.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
 			flip: true,
 			margin: edge, matchAnchor: true, limitToRoom: true);
-		dropdown.onPaint((canvas, geometry) -> {
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
-				context.theme.tokens.surface);
-			var border = context.theme.tokens.border;
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, 1.0), border);
-			canvas.fillRectIfPositive(new Rect(0.0, geometry.height - 1.0, geometry.width, 1.0), border);
-			canvas.fillRectIfPositive(new Rect(0.0, 1.0, 1.0, geometry.height - 2.0), border);
-			canvas.fillRectIfPositive(new Rect(geometry.width - 1.0, 1.0, 1.0, geometry.height - 2.0), border);
-		}, "selection-popup-surface");
 		var listSemantics = new Semantics(AccessibilityRole.List, "Options") {
 			orientation = AccessibilityOrientation.Vertical,
 			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward

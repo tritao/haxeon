@@ -2824,11 +2824,11 @@ class FrameworkSmoke {
 			menuDismissals++;
 		}, selectFirstOnOpen: true);
 		var menuRoot = context.submit(menu, dialogFrame);
-		var menuGeometry:ResolvedLayoutItem = cast menuRoot.children[2].resolved;
+		var menuGeometry:ResolvedLayoutItem = cast menuRoot.children[1].resolved;
 		if (context.focus.focusedId == null
 			|| menuRoot.children[0].layout.style.background.alpha != 0.0 || (menuGeometry.x
 			- (dialogFrame.width - menuGeometry.width - 8.0).clamp(8.0, 32.0)).abs() > 0.1 || menuGeometry.y != 24.0
-			|| menuRoot.children[2].layout.style.radiusTopLeft != 0.0)
+			|| menuRoot.children[1].layout.style.radiusTopLeft != 6.0)
 			throw 'Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)';
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		var disabledMenuPresent = false;
@@ -2846,7 +2846,7 @@ class FrameworkSmoke {
 		var unavailableMenuRoot = context.submit(unavailableMenu, dialogFrame);
 		if (context.focus.focusedId == null) return 1016;
 		// A menu that fits to the right of its anchor opens there.
-		var unavailableMenuBounds = unavailableMenuRoot.children[2].resolved;
+		var unavailableMenuBounds = unavailableMenuRoot.children[1].resolved;
 		if (unavailableMenuBounds == null
 			|| (unavailableMenuBounds.x - 8.0).abs() > 0.1
 			|| (unavailableMenuBounds.y - 8.0).abs() > 0.1) return 1019;
@@ -2864,15 +2864,11 @@ class FrameworkSmoke {
 		var overflowMenu = new Menu("overflow-menu-smoke", overflowMenuItems, 250.0, 115.0, selectFirstOnOpen: true);
 		var overflowMenuFrame = new LayoutFrame(256.0, 120.0);
 		var overflowMenuRoot = context.submit(overflowMenu, overflowMenuFrame);
-		var overflowMenuBounds = overflowMenuRoot.children[2].resolved;
+		var overflowMenuBounds = overflowMenuRoot.children[1].resolved;
 		if (overflowMenuBounds == null || overflowMenuBounds.x < 0 || overflowMenuBounds.y < 0 || overflowMenuBounds.x
 			+ overflowMenuBounds.width > 256.1 || overflowMenuBounds.y + overflowMenuBounds.height > 120.1) return 1008;
 		// Without room to the right, the menu opens to the left of its anchor.
 		if ((overflowMenuBounds.x + overflowMenuBounds.width - 248.0).abs() > 0.1) return 1020;
-		// The menu surface must follow the panel after edge placement moves it.
-		var overflowSurfaceBounds = overflowMenuRoot.children[2].children[0].resolved;
-		if (overflowSurfaceBounds == null || (overflowSurfaceBounds.x - overflowMenuBounds.x).abs() > 0.1
-			|| (overflowSurfaceBounds.y - overflowMenuBounds.y).abs() > 0.1) return 1018;
 		for (overflowIndex in 0...17) {
 			context.key(UiEventKind.KeyDown, UiKey.Down);
 			overflowMenuRoot = context.submit(overflowMenu, overflowMenuFrame);
@@ -2900,7 +2896,7 @@ class FrameworkSmoke {
 		var boundedMenuFrame = new LayoutFrame(800.0, 400.0);
 		var boundedMenuRoot = context.submit(boundedMenu, boundedMenuFrame);
 		boundedMenuRoot = context.submit(boundedMenu, boundedMenuFrame);
-		var boundedMenuBounds = boundedMenuRoot.children[2].resolved;
+		var boundedMenuBounds = boundedMenuRoot.children[1].resolved;
 		if (boundedMenuBounds == null || boundedMenuBounds.width > 360.1
 			|| boundedMenuBounds.x < 7.9 || boundedMenuBounds.x + boundedMenuBounds.width > 792.1) return 1021;
 		var hasEllipsis = false, hasFullActionName = false;
@@ -2913,7 +2909,7 @@ class FrameworkSmoke {
 		if (!hasEllipsis || !hasFullActionName) return 1022;
 		var narrowMenuRoot = context.submit(boundedMenu, new LayoutFrame(180.0, 200.0));
 		narrowMenuRoot = context.submit(boundedMenu, new LayoutFrame(180.0, 200.0));
-		var narrowMenuBounds = narrowMenuRoot.children[2].resolved;
+		var narrowMenuBounds = narrowMenuRoot.children[1].resolved;
 		if (narrowMenuBounds == null
 			|| narrowMenuBounds.x < 7.9 || narrowMenuBounds.x + narrowMenuBounds.width > 172.1) return 1023;
 

@@ -1387,6 +1387,19 @@ class RenderNode {
 	}
 
 	/**
+	 * Whether the style's shadow properties draw a shadow of their own: a visible `shadowColor` and no explicit
+	 * shadow decoration, which would draw it instead. Painted natively behind the background via `BoxShadow`.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction) function hasStyleShadow():Bool {
+		var style = computedStyle;
+		if (style == null || style.getColor(StyleProperty.ShadowColor).alpha <= 0.0) return false;
+		var chain = style.getDecorationsReadOnly();
+		if (chain != null) for (decoration in chain.decorations) if (decoration.kind == DecorationKind.Shadow)
+			return false;
+		return true;
+	}
+
+	/**
 	 * Whether the style's border properties draw a border of their own: a visible `borderWidth` and `borderColor`, and no
 	 * explicit border decoration, which would draw it instead. Painted natively over the background and under the children.
 	 */

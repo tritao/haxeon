@@ -430,16 +430,16 @@ internal class LayoutTransaction {
 			record.ref.borderWidth = 0.0;
 		}
 		var shadow = computed != null ? node.nativeShadowDecoration() : null;
-		if (computed != null && shadow != null) {
-			var sColor = shadow.color == null
+		if (computed != null && (shadow != null || node.hasStyleShadow())) {
+			var sColor = shadow == null || shadow.color == null
 				? computed.getColor(haxeon.ui.style.StyleProperty.ShadowColor) : shadow.color;
-			var sX:Float = shadow.offsetX == null
+			var sX:Float = shadow == null || shadow.offsetX == null
 				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowOffsetX) : shadow.offsetX;
-			var sY:Float = shadow.offsetY == null
+			var sY:Float = shadow == null || shadow.offsetY == null
 				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowOffsetY) : shadow.offsetY;
-			var sBlur:Float = shadow.blurRadius == null
+			var sBlur:Float = shadow == null || shadow.blurRadius == null
 				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowBlur) : shadow.blurRadius;
-			var sSpread:Float = shadow.spread == null
+			var sSpread:Float = shadow == null || shadow.spread == null
 				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowSpread) : shadow.spread;
 			record.ref.shadowColor.red = cast sColor.red;
 			record.ref.shadowColor.green = cast sColor.green;

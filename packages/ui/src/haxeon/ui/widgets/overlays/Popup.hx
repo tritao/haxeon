@@ -179,60 +179,21 @@ class Popup implements View {
 			if (menuSurface) {
 				var source = MenuSurfaceSource;
 				var edited = panelComputed.edit();
-				edited.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0), source);
+				edited.setColor(StyleProperty.Background, context.theme.tokens.surface, source);
+				edited.setColor(StyleProperty.BorderColor, context.theme.tokens.border, source);
+				edited.setNumber(StyleProperty.BorderWidth, 1.0, source);
 				edited.setInsets(StyleProperty.Padding, panelStyle.padding, source);
-				edited.setNumber(StyleProperty.RadiusTopLeft, 0.0, source);
-				edited.setNumber(StyleProperty.RadiusTopRight, 0.0, source);
-				edited.setNumber(StyleProperty.RadiusBottomRight, 0.0, source);
-				edited.setNumber(StyleProperty.RadiusBottomLeft, 0.0, source);
+				edited.setNumber(StyleProperty.RadiusTopLeft, 6.0, source);
+				edited.setNumber(StyleProperty.RadiusTopRight, 6.0, source);
+				edited.setNumber(StyleProperty.RadiusBottomRight, 6.0, source);
+				edited.setNumber(StyleProperty.RadiusBottomLeft, 6.0, source);
+				edited.setColor(StyleProperty.ShadowColor, context.theme.tokens.selectionPopupShadow, source);
+				edited.setNumber(StyleProperty.ShadowOffsetY, 6.0, source);
+				edited.setNumber(StyleProperty.ShadowBlur, 20.0, source);
 				panelComputed = edited.build();
 			}
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
-			if (menuSurface) {
-				var surfaceStyle = new LayoutStyle {
-					width = LayoutAxis.grow(),
-					height = LayoutAxis.grow(),
-					positioning = LayoutPositioning.Absolute,
-					zIndex = -1,
-					clipToParent = false
-				};
-				var surface = context.createNode(context.rootId("popup-surface"), LayoutVisualKind.Custom,
-					surfaceStyle);
-				surface.hitTestSelf = false;
-				var background = context.theme.tokens.surface;
-				var border = context.theme.tokens.border;
-				surface.onPaint((canvas, geometry) -> {
-					var width = geometry.width;
-					var height = geometry.height;
-					if (width <= 2.0 || height <= 2.0) return;
-					canvas.fillRoundedRect(new Rect(0.0, 0.0, width, height), 6.0, border);
-					canvas.fillRoundedRect(new Rect(1.0, 1.0, width - 2.0, height - 2.0), 5.0, background);
-				});
-				panel.add(surface);
-				var shadowStyle = new LayoutStyle {
-					width = LayoutAxis.grow(),
-					height = LayoutAxis.grow(),
-					positioning = LayoutPositioning.Absolute,
-					zIndex = layerZIndex + 1
-				};
-				var shadowLayer = context.createNode(context.rootId("popup-shadow"), LayoutVisualKind.Custom,
-					shadowStyle);
-				shadowLayer.hitTestSelf = false;
-				var shadow = context.theme.tokens.selectionPopupShadow;
-				// A soft key shadow lifts the menu; a tight contact shadow at half
-				// strength defines its edge against similarly coloured content.
-				var contactShadow = Color.rgba(shadow.red, shadow.green, shadow.blue, shadow.alpha * 0.5);
-				shadowLayer.onPaint((canvas, geometry) -> {
-					var bounds = panel.resolved;
-					if (bounds == null) return;
-					var rect = new Rect(bounds.x - geometry.x, bounds.y - geometry.y, bounds.width, bounds.height);
-					var corners = [6.0, 6.0, 6.0, 6.0];
-					canvas.drawBoxShadow(rect, 0.0, 6.0, 20.0, 0.0, corners, shadow);
-					canvas.drawBoxShadow(rect, 0.0, 1.0, 3.0, 0.0, corners, contactShadow);
-				});
-				root.add(shadowLayer);
-			}
 			var content = context.withStyleParent(panelComputed,
 				() -> context.withScope(new Key("content"), () -> child.build(context)));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
