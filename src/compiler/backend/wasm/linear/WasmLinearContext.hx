@@ -77,6 +77,8 @@ class WasmLinearContext {
 	public var pendingExceptionFlag:Null<Int>;
 	public var pendingExceptionValue:Null<Int>;
 	public var fuelChargeFunction:Null<Int>;
+	public var stringPool:Null<compiler.backend.wasm.WasmStringPool>;
+	public var stringPoolFn:Int = -1;
 
 	/** The natives the program declares, by name, for the runtime functions built from them. */
 	public final natives:Map<String, IrNative> = [];

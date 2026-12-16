@@ -73,7 +73,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 						case IrOpcode.MethodCall:
 							var receiver = ir.value(ir.operand(row, 0)),
 								method = IrSymbol.at(ir.aux(row) >> 1).name,
-								keyId = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver.type, method));
+								keyId = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver.type,
+									method));
 							if (!keyId.isNone() && scalarAbi.scalarVirtuals.exists(keyId)) {
 								var virtual = scalarAbi.scalarVirtuals.get(keyId);
 								if (virtual == null)
@@ -83,7 +84,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 										scalarAbi.valueTypes(virtual.signature.result));
 							}
 						case IrOpcode.CallClosure:
-							var closureKeyId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(ir.valueType(ir.operand(row, 0))));
+							var closureKeyId = compiler.core.Symbol.SymbolTable
+								.known(IrTypeIdentity.text(ir.valueType(ir.operand(row, 0))));
 							if (!closureKeyId.isNone() && scalarAbi.scalarClosures.exists(closureKeyId)) {
 								var out = ir.value(ir.output(row));
 								if (scalarAbi.isValue(out.type))
@@ -240,8 +242,15 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function nullValue(type:IrType, destination:Int):Array<WasmInstruction>
 		return [I32Const(0), LocalSet(destination)];
 
-	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult
-		return UseDefault;
+	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult {
+		if (strings.exists(value))
+			return UseDefault;
+		var pool = runtime.stringPool;
+		if (pool == null || runtime.stringPoolFn < 0)
+			return UseDefault;
+		var id = pool.idOf(value);
+		return id == null ? UseDefault : Handled([I32Const(id), Call(runtime.stringPoolFn), LocalSet(destination)]);
+	}
 
 	public function raiseFailure(failure:WasmRuntimeFailure):Null<Array<WasmInstruction>>
 		return WasmLinearFailure.of(runtime).raiseCall(failure);

@@ -14,6 +14,7 @@ import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmStringPool;
 import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.lower.WasmFuelMetering;
 import compiler.backend.wasm.runtime.WasmRuntimeLinker;
@@ -22,6 +23,7 @@ import compiler.backend.wasm.linear.WasmLinearRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTarget.WasmTargetConfig;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.linear.WasmLinearAllocator;
 import compiler.backend.wasm.linear.WasmLinearContext;
@@ -63,6 +65,13 @@ class WasmLinearModuleBuilder {
 	final usedNatives:Map<String, Bool>;
 	final layout:WasmLayout;
 	var strings:Map<String, Int> = [];
+	var stringPool:Null<WasmStringPool>;
+	var stringPoolBytesAddr:Int = 0;
+	var stringPoolOffsetsAddr:Int = 0;
+	var stringPoolCacheAddr:Int = 0;
+	var stringPoolArenaCursor:Int = -1;
+	var stringPoolNarrow:Bool = false;
+	var stringPoolAllAscii:Bool = true;
 	var rootBase = 0;
 	var rootTop = 0;
 	var rootFrameTop = 0;
@@ -136,9 +145,13 @@ class WasmLinearModuleBuilder {
 		buildRuntime();
 		finishDeclarations();
 		if (unitStore != null) {
+			var cacheStrings:Map<String, Int> = [for (k => v in strings) k => v];
+			if (stringPool != null)
+				for (k => id in stringPool.entriesMap())
+					cacheStrings.set(k, -(id + 1));
 			unitCache = new WasmUnitCache(unitStore,
 				WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
-				strings, methods, tableSlots, staticDataAddresses, closureTypes, [
+				cacheStrings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
 					rootTop,
 					rootFrameTop,
@@ -199,21 +212,14 @@ class WasmLinearModuleBuilder {
 			constructedEnums = usage.constructedEnums,
 			usedGlobals = usage.usedGlobals;
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
-		for (value in usage.constStrings) {
-			var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds);
-			var offset = nextData;
-			module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
-			strings.set(value, offset);
-			nextData = WasmModuleSupport.align(offset + bytes.length, 8);
-		}
 		var usesDynamicString = usedNatives.exists("__std_string"),
-			usesDynamicArrays = WasmLinearDynamicArrays.uses(program),
+			usesDynamicArrays = WasmLinearDynamicArrays.uses(program, usedNatives),
 			usesClassNames = usesDynamicString || usesDynamicArrays,
 			reflectsClasses = usedNatives.exists("__type_class_create")
 				|| usedNatives.exists("__type_class_create_empty"),
 			liveNamedObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects;
 		if (liveNamedObjects != null && usesDynamicArrays)
-			for (type in WasmLinearDynamicArrays.viewedElementTypes(program))
+			for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
 				switch IrTypeTools.valueType(type) {
 					case Obj(name): liveNamedObjects.set(name, true);
 					default:
@@ -221,7 +227,7 @@ class WasmLinearModuleBuilder {
 		for (value in ["null", "true", "false", "Object"]
 			.concat(usesDynamicString ? WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors,
 			liveNamedObjects) : [])
-			.concat(WasmLinearDynamicArrays.runtimeStrings(program, liveNamedObjects)))
+			.concat(WasmLinearDynamicArrays.runtimeStrings(program, liveNamedObjects, usedNatives, reachable)))
 			if (!strings.exists(value)) {
 				var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds),
 					offset = nextData;
@@ -229,6 +235,36 @@ class WasmLinearModuleBuilder {
 				strings.set(value, offset);
 				nextData = WasmModuleSupport.align(offset + bytes.length, 8);
 			}
+		var pool = new WasmStringPool();
+		for (value in usage.constStrings)
+			if (!strings.exists(value))
+				pool.intern(value);
+		stringPool = null;
+		stringPoolBytesAddr = 0;
+		stringPoolOffsetsAddr = 0;
+		stringPoolCacheAddr = 0;
+		stringPoolArenaCursor = -1;
+		if (pool.count > 0) {
+			var packed = pool.pack();
+			stringPool = pool;
+			stringPoolNarrow = packed.narrow;
+			stringPoolAllAscii = packed.allAscii;
+			if (packed.bytes.length > 0) {
+				stringPoolBytesAddr = nextData;
+				module.data.push({offset: stringPoolBytesAddr, bytes: packed.bytes, censusCategory: "strings"});
+				nextData = WasmModuleSupport.align(stringPoolBytesAddr + packed.bytes.length, 4);
+			}
+			stringPoolOffsetsAddr = nextData;
+			module.data.push({offset: stringPoolOffsetsAddr, bytes: packed.offsets, censusCategory: "strings"});
+			nextData = WasmModuleSupport.align(stringPoolOffsetsAddr + packed.offsets.length, 4);
+			stringPoolCacheAddr = nextData;
+			nextData = WasmModuleSupport.align(stringPoolCacheAddr + packed.count * 4, 8);
+			var poolArenaAddr = nextData;
+			nextData = WasmModuleSupport.align(poolArenaAddr
+				+ pool.linearMaterializedBytes(WasmLayout.STRING_DATA_OFFSET, 8), 8);
+			stringPoolArenaCursor = module.globals.length;
+			module.globals.push({type: I32, mutable: true, init: [I32Const(poolArenaAddr)]});
+		}
 		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, strings, nextData);
 		nextData = enumStrings.end;
 		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, strings,
@@ -239,7 +275,7 @@ class WasmLinearModuleBuilder {
 			};
 		nextData = classNames.end;
 		var arrayTypeNameSparse = WasmLinearDynamicArrays.placeSparseTypeNameTable(module, program, strings, nextData,
-			liveNamedObjects);
+			liveNamedObjects, usedNatives, reachable);
 		nextData = arrayTypeNameSparse.end;
 		var liveTraceObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects,
 			liveTraceEnums:Null<Map<String, Bool>> = reflectsClasses ? null : constructedEnums;
@@ -413,6 +449,12 @@ class WasmLinearModuleBuilder {
 		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
 			runtimeNeutral ? requiredFuelFunction() : null);
 		WasmLinearGc.build(context);
+		if (stringPool != null) {
+			var fn = addLinearStringPoolFunction();
+			context.stringPool = stringPool;
+			context.stringPoolFn = fn;
+			functions.set("__haxeon_string_literal", fn);
+		}
 		allocator = WasmLinearAllocator.build(context);
 		functions.set("__haxeon_alloc", allocator);
 		// Lane storage comes first: the dynamic-view array runtime is built differently when it is linked.
@@ -685,5 +727,108 @@ class WasmLinearModuleBuilder {
 			body.push(LocalGet(local));
 		body.push(Return);
 		return module.addFunction(new WasmFunction(name, type, locals, body));
+	}
+
+	/** Lazily materializes pooled UTF-8 string literals into an immortal linear-memory arena below `heapStart`. */
+	function addLinearStringPoolFunction():Int {
+		var shift = stringPoolNarrow ? 1 : 2,
+			loadOffset:compiler.backend.wasm.WasmTypes.WasmInstruction = stringPoolNarrow ? I32Load16U(0) : I32Load(0),
+			bytesTypeId = runtimeTypeIds.id(Bytes);
+		// Locals: 0=id, 1=cacheSlot, 2=ptr, 3=offset, 4=length (+ 5=cursor, 6=utf16Length, 7=byte when !allAscii)
+		var locals:Array<compiler.backend.wasm.WasmModule.WasmLocal> = [
+			{type: I32},
+			{type: I32},
+			{type: I32},
+			{type: I32}
+		];
+		var body:Array<compiler.backend.wasm.WasmTypes.WasmInstruction> = [
+			LocalGet(0),
+			I32Const(2),
+			I32Shl,
+			I32Const(stringPoolCacheAddr),
+			I32Add,
+			LocalTee(1),
+			I32Load(0),
+			LocalTee(2),
+			I32Eqz,
+			If(null),
+			LocalGet(0),
+			I32Const(shift),
+			I32Shl,
+			I32Const(stringPoolOffsetsAddr),
+			I32Add,
+			loadOffset,
+			LocalSet(3),
+			LocalGet(0),
+			I32Const(1),
+			I32Add,
+			I32Const(shift),
+			I32Shl,
+			I32Const(stringPoolOffsetsAddr),
+			I32Add,
+			loadOffset,
+			LocalGet(3),
+			I32Sub,
+			LocalSet(4),
+			GlobalGet(stringPoolArenaCursor),
+			LocalTee(2),
+			LocalGet(4),
+			I32Const(WasmLayout.STRING_DATA_OFFSET + 8),
+			I32Add,
+			I32Const(-8),
+			I32And,
+			I32Add,
+			GlobalSet(stringPoolArenaCursor),
+			LocalGet(2),
+			I32Const(bytesTypeId),
+			I32Store(0),
+			LocalGet(2),
+			LocalGet(4),
+			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
+			LocalGet(2),
+			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Add,
+			LocalGet(3),
+			I32Const(stringPoolBytesAddr),
+			I32Add,
+			LocalGet(4),
+			MemoryCopy
+		];
+		if (stringPoolAllAscii) {
+			for (instruction in [
+				LocalGet(2),
+				LocalGet(4),
+				I32Store(WasmLayout.STRING_UNITS_OFFSET)
+			])
+				body.push(instruction);
+		} else {
+			locals.push({type: I32});
+			locals.push({type: I32});
+			locals.push({type: I32});
+			for (instruction in WasmStringPool.utf16LengthLoop(4, 5, 6, 7, [
+				LocalGet(3),
+				I32Const(stringPoolBytesAddr),
+				I32Add,
+				LocalGet(5),
+				I32Add,
+				I32Load8U(0)
+			]).concat([
+				LocalGet(2),
+				LocalGet(6),
+				I32Store(WasmLayout.STRING_UNITS_OFFSET)
+			]))
+				body.push(instruction);
+		}
+		for (instruction in [
+			LocalGet(1),
+			LocalGet(2),
+			I32Store(0),
+			End,
+			LocalGet(2),
+			Return
+		])
+			body.push(instruction);
+		return module.addFunction(new WasmFunction("__haxeon_string_literal", {parameters: [I32], results: [I32]},
+			locals, body));
 	}
 }

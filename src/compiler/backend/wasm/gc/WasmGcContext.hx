@@ -3,6 +3,7 @@ package compiler.backend.wasm.gc;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmStringPool;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -41,10 +42,7 @@ class WasmGcContext {
 
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
-	final stringPoolIds:Map<String, Int> = [];
-	final stringPoolEntries:Array<{bytes:haxe.io.Bytes, offset:Int}> = [];
-	var stringPoolAllAscii:Bool = true;
-	var stringPoolBytesLength:Int = 0;
+	final stringPool:WasmStringPool = new WasmStringPool();
 	var stringPoolFn:Int = -1;
 	public var stringLiteralTouches(default, null):Int = 0;
 	final staticClosureGlobals:Map<String, Int> = [];
@@ -109,19 +107,7 @@ class WasmGcContext {
 	 */
 	public function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
 		stringLiteralTouches++;
-		var id = stringPoolIds.get(value);
-		if (id == null) {
-			var utf8 = haxe.io.Bytes.ofString(value);
-			id = stringPoolEntries.length;
-			stringPoolIds.set(value, id);
-			stringPoolEntries.push({
-				bytes: utf8,
-				offset: stringPoolBytesLength
-			});
-			if (utf8.length != value.length)
-				stringPoolAllAscii = false;
-			stringPoolBytesLength += utf8.length;
-		}
+		var id = stringPool.intern(value);
 		if (stringPoolFn < 0)
 			stringPoolFn = module.addFunction(new WasmFunction("__haxeon_string_literal",
 				plan.wasmFunctionType([I32], Bytes)));
@@ -137,36 +123,22 @@ class WasmGcContext {
 	 * `__haxeon_string_literal` helper, and returns the start instructions that initialize its globals (or null if unused).
 	 */
 	public function finalizeStringPool():Null<Array<WasmInstruction>> {
-		if (stringPoolFn < 0 || stringPoolEntries.length == 0)
+		if (stringPoolFn < 0 || stringPool.count == 0)
 			return null;
-		var count = stringPoolEntries.length;
-		var bytesBlob = haxe.io.Bytes.alloc(stringPoolBytesLength);
-		var narrow = stringPoolBytesLength <= 0xFFFF;
-		var metaBlob = haxe.io.Bytes.alloc((count + 1) * (narrow ? 2 : 4));
-		for (index in 0...count) {
-			var entry = stringPoolEntries[index];
-			if (entry.bytes.length > 0)
-				bytesBlob.blit(entry.offset, entry.bytes, 0, entry.bytes.length);
-			if (narrow)
-				metaBlob.setUInt16(index * 2, entry.offset);
-			else
-				metaBlob.setInt32(index * 4, entry.offset);
-		}
-		if (narrow)
-			metaBlob.setUInt16(count * 2, stringPoolBytesLength);
-		else
-			metaBlob.setInt32(count * 4, stringPoolBytesLength);
+		var packed = stringPool.pack(),
+			count = packed.count,
+			narrow = packed.narrow;
 		var bytesSegment = module.data.length;
 		module.data.push({
 			offset: 0,
-			bytes: bytesBlob,
+			bytes: packed.bytes,
 			passive: true,
 			censusCategory: "strings"
 		});
 		var metaSegment = module.data.length;
 		module.data.push({
 			offset: 0,
-			bytes: metaBlob,
+			bytes: packed.offsets,
 			passive: true,
 			censusCategory: "strings"
 		});
@@ -222,7 +194,7 @@ class WasmGcContext {
 			I32Sub,
 			LocalSet(3)
 		];
-		if (stringPoolAllAscii) {
+		if (packed.allAscii) {
 			for (instruction in [
 				LocalGet(5),
 				LocalGet(0),
@@ -246,54 +218,20 @@ class WasmGcContext {
 				LocalGet(2),
 				LocalGet(3),
 				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-				LocalSet(6),
-				I32Const(0),
-				LocalSet(7),
-				I32Const(0),
-				LocalSet(8),
-				Block(null),
-				Loop(null),
-				LocalGet(3),
-				LocalGet(7),
-				I32LeU,
-				BrIf(1),
-				LocalGet(6),
-				LocalGet(7),
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				LocalTee(9),
-				I32Const(0xC0),
-				I32And,
-				I32Const(0x80),
-				I32Eq,
-				I32Eqz,
-				If(null),
-				LocalGet(8),
-				I32Const(1),
-				I32Const(0xF0),
-				LocalGet(9),
-				I32LeU,
-				I32Add,
-				I32Add,
-				LocalSet(8),
-				End,
-				LocalGet(7),
-				I32Const(1),
-				I32Add,
-				LocalSet(7),
-				Br(0),
-				End,
-				End,
-				LocalGet(5),
-				LocalGet(0),
-				LocalGet(6),
-				RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
-				I32Const(0),
-				LocalGet(3),
-				LocalGet(8),
-				StructNew(plan.bytesTypeIndex),
-				LocalTee(1),
-				ArraySet(cacheType)
-			])
+				LocalSet(6)
+			].concat(WasmStringPool.utf16LengthLoop(3, 7, 8, 9,
+				[LocalGet(6), LocalGet(7), ArrayGetUnsigned(plan.byteArrayTypeIndex)])).concat([
+					LocalGet(5),
+					LocalGet(0),
+					LocalGet(6),
+					RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
+					I32Const(0),
+					LocalGet(3),
+					LocalGet(8),
+					StructNew(plan.bytesTypeIndex),
+					LocalTee(1),
+					ArraySet(cacheType)
+				]))
 				body.push(instruction);
 		}
 		body.push(End);

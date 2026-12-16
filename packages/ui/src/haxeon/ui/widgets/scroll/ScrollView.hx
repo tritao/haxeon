@@ -127,8 +127,7 @@ class ScrollView implements View {
 				|| axis == ScrollAxis.Both;
 			viewport.style = viewportStyle;
 			if (!suppliedController) {
-				var stored:State<ScrollController> = context.resourceState(viewport.id,
-					() -> controller, _ -> {});
+				var stored:State<ScrollController> = context.resourceState(viewport.id, () -> controller, _ -> {});
 				controller = stored.value;
 			}
 			// Virtual content is built by the surrounding owner before ScrollView builds. Subscribe that owner to
@@ -143,14 +142,31 @@ class ScrollView implements View {
 				value -> value.dispose());
 			var policy:ScrollbarVisibility = scrollbarVisibility == null
 				? context.environment.scrollbarVisibility : scrollbarVisibility;
+			var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
+			var horizontal = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Vertical;
 			visibility.value.syncWithBuild(context.animations, controller,
 				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered,
 				context.afterBuild);
+			final horizontalVisibility:Null<ScrollbarVisibilityController> = horizontal
+				? context.resourceState(context.id("horizontal-scrollbar-visibility"),
+				() -> new ScrollbarVisibilityController(),
+				value -> value.dispose()).value : null;
+			if (horizontalVisibility != null)
+				horizontalVisibility.syncWithBuild(context.animations, controller,
+					policy, context.environment.reducedMotion, hovered, context.afterBuild);
 			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
-				if (event.target.equals(viewport.id)) visibility.value.setViewportHovered(true);
+				if (event.target.equals(viewport.id)) {
+					visibility.value.setViewportHovered(true);
+					var h = horizontalVisibility;
+					if (h != null) h.setViewportHovered(true);
+				}
 			});
 			viewport.onTargetBubble(UiEventKind.HoverLeave, event -> {
-				if (event.target.equals(viewport.id)) visibility.value.setViewportHovered(false);
+				if (event.target.equals(viewport.id)) {
+					visibility.value.setViewportHovered(false);
+					var h = horizontalVisibility;
+					if (h != null) h.setViewportHovered(false);
+				}
 			});
 
 			var contentStyle = new LayoutStyle();
@@ -166,23 +182,8 @@ class ScrollView implements View {
 				return context.withScope(new Key("content"), () -> child.build(context));
 			});
 			translatedContent.add(content);
-			var horizontalVisibility = context.resourceState(context.id("horizontal-scrollbar-visibility"),
-				() -> new ScrollbarVisibilityController(),
-				value -> value.dispose());
-			horizontalVisibility.value.syncWithBuild(context.animations, controller,
-				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered,
-				context.afterBuild);
-			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
-				if (event.target.equals(viewport.id)) horizontalVisibility.value.setViewportHovered(true);
-			});
-			viewport.onTargetBubble(UiEventKind.HoverLeave, event -> {
-				if (event.target.equals(viewport.id)) horizontalVisibility.value.setViewportHovered(false);
-			});
 			viewport.add(translatedContent);
 			var overlayHost = scrollbarOverlayHost == null ? viewport : scrollbarOverlayHost;
-			// Added last, once the handlers an outside host forwards exist.
-			var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
-			var horizontal = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Vertical;
 			// Layout settles the offset against the viewport and the content, and moves the content by it. Once it has,
 			// a virtual window built for another viewport or offset (`ScrollController.follow`) is built again before
 			// the frame is published, and the scrollbars learn whether there is anything to scroll.
@@ -199,12 +200,12 @@ class ScrollView implements View {
 					context.requestBuildFeedbackBeforeLayout();
 				}
 				visibility.value.setAvailable(scrollbar && controller.maxScrollY > 0 && controller.viewportHeight > 0);
-				horizontalVisibility.value.setAvailable(horizontal && controller.maxScrollX > 0
-					&& controller.viewportWidth > 0);
+				var h = horizontalVisibility;
+				if (h != null) h.setAvailable(controller.maxScrollX > 0 && controller.viewportWidth > 0);
 			}
 			translatedContent.scroll = new ContentScroll(controller, contentExtentProvider, settled);
 			var lastOffsetX = controller.offsetX, lastOffsetY = controller.offsetY;
-			binding.value.attach(controller, context.animations, visibility.value, horizontalVisibility.value, _ -> {
+			binding.value.attach(controller, context.animations, visibility.value, horizontalVisibility, _ -> {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
 				// building (an owner keeping its anchor or a selection in view) is already in the window being built,
 				// and writing state there is forbidden; the resolved-geometry check below covers any later change.
@@ -217,7 +218,8 @@ class ScrollView implements View {
 				// Layout moves the content, and places the scrollbars, from the new offset.
 				context.requestLayout();
 				visibility.value.reveal();
-				horizontalVisibility.value.reveal();
+				var h = horizontalVisibility;
+				if (h != null) h.reveal();
 			});
 
 			viewport.on(UiEventKind.Scroll, event -> {
@@ -362,8 +364,8 @@ class ScrollView implements View {
 			if (scrollbar)
 				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, visibility.value, true,
 					overlayHost == viewport ? null : new Handler(handleKey))));
-			if (horizontal)
-				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, horizontalVisibility.value, false,
+			if (horizontalVisibility != null)
+				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, horizontalVisibility, false,
 					null)));
 			return viewport;
 		});
@@ -428,12 +430,6 @@ class ScrollView implements View {
 		else railStyle.positionY = ThumbPadding;
 		var rail = context.createNode(context.rootId(name + "-scrollbar-rail"), LayoutVisualKind.Box, railStyle);
 		track.add(rail);
-		var maximum = () -> vertical ? controller.maxScrollY : controller.maxScrollX;
-		var offset = () -> vertical ? controller.offsetY : controller.offsetX;
-		var extent = () -> vertical ? controller.viewportHeight : controller.viewportWidth;
-		var jump = (value:Float) -> vertical ? controller.jumpTo(controller.offsetX,
-			value) : controller.jumpTo(value,
-			controller.offsetY);
 		var color = context.theme.tokens.textSecondary;
 		// The fade, hover, drag and focus restyle the track and thumb in place (ADR 0027); the body runs again only when the
 		// scrollbar shows or hides, which hit testing follows.
@@ -459,12 +455,6 @@ class ScrollView implements View {
 				color.alpha * visibility.opacity * (visibility.dragging ? 0.85 : active ? 0.65 : 0.4));
 		});
 		thumb.hitTestSelf = visibility.shown.value;
-		var travel = () -> {
-			var trackGeometry = track.resolved, thumbGeometry = thumb.resolved;
-			if (trackGeometry == null || thumbGeometry == null) return 0.0;
-			return (vertical ? trackGeometry.height - thumbGeometry.height : trackGeometry.width
-				- thumbGeometry.width).max(0.0);
-		};
 		track.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(track.id)) visibility.setHovered(true);
 		});
@@ -472,8 +462,9 @@ class ScrollView implements View {
 			if (event.target.equals(track.id)) visibility.setHovered(false);
 		});
 		thumb.on(UiEventKind.Focus, _ -> visibility.setFocused(true));
-		thumb.on(UiEventKind.Blur, _ -> visibility.setFocused(false));
-		thumb.on(UiEventKind.FocusLost, _ -> visibility.setFocused(false));
+		var unfocus = (_:UiEvent) -> visibility.setFocused(false);
+		thumb.on(UiEventKind.Blur, unfocus);
+		thumb.on(UiEventKind.FocusLost, unfocus);
 		var dragState:State<ScrollbarDragState> = context.resourceState(thumbId,
 			() -> new ScrollbarDragState(), _ -> {});
 		function beginDrag(event:UiEvent):Void {
@@ -483,9 +474,9 @@ class ScrollView implements View {
 			drag.dragging = true;
 			drag.pointerId = event.pointerId;
 			drag.pointer = drag.lastPointer = vertical ? event.y : event.x;
-			drag.offset = offset();
-			drag.maximum = maximum();
-			drag.travel = travel();
+			drag.offset = axisOffset(controller, vertical);
+			drag.maximum = axisMax(controller, vertical);
+			drag.travel = axisTravel(track, thumb, vertical);
 			visibility.setFocused(false);
 			visibility.setDragging(true);
 			dragState.update(drag);
@@ -496,18 +487,21 @@ class ScrollView implements View {
 		thumb.on(UiEventKind.PointerDown, beginDrag);
 		track.onResolved(_ -> {
 			var drag = dragState.value;
-			if (drag.dragging && (drag.maximum != maximum() || drag.travel != travel())) {
+			var max = axisMax(controller, vertical), span = axisTravel(track, thumb, vertical);
+			if (drag.dragging && (drag.maximum != max || drag.travel != span)) {
 				drag.pointer = drag.lastPointer;
-				drag.offset = offset();
-				drag.maximum = maximum();
-				drag.travel = travel();
+				drag.offset = axisOffset(controller, vertical);
+				drag.maximum = max;
+				drag.travel = span;
 			}
 		});
 		track.on(UiEventKind.PointerMove, event -> {
 			var drag = dragState.value;
-			if (!drag.dragging || drag.pointerId != event.pointerId || travel() <= 0.0) return;
+			var span = axisTravel(track, thumb, vertical);
+			if (!drag.dragging || drag.pointerId != event.pointerId || span <= 0.0) return;
 			drag.lastPointer = vertical ? event.y : event.x;
-			jump(drag.offset + (drag.lastPointer - drag.pointer) * maximum() / travel());
+			axisJump(controller, vertical,
+				drag.offset + (drag.lastPointer - drag.pointer) * axisMax(controller, vertical) / span);
 			event.preventDefault();
 		});
 		var finish = (event:UiEvent) -> {
@@ -522,10 +516,14 @@ class ScrollView implements View {
 		track.on(UiEventKind.PointerCancel, finish);
 		thumb.on(UiEventKind.PointerCancel, finish);
 		thumb.on(UiEventKind.AccessibilityIncrement, event -> {
-			if (jump(offset() + (extent() * 0.1).max(40.0))) event.preventDefault();
+			if (axisJump(controller, vertical,
+				axisOffset(controller, vertical) + (axisExtent(controller, vertical) * 0.1).max(40.0)))
+				event.preventDefault();
 		});
 		thumb.on(UiEventKind.AccessibilityDecrement, event -> {
-			if (jump(offset() - (extent() * 0.1).max(40.0))) event.preventDefault();
+			if (axisJump(controller, vertical,
+				axisOffset(controller, vertical) - (axisExtent(controller, vertical) * 0.1).max(40.0)))
+				event.preventDefault();
 		});
 		track.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || track.resolved == null) return;
@@ -541,10 +539,31 @@ class ScrollView implements View {
 			var pointer = vertical ? local.y - geometry.y : local.x - geometry.x;
 			var thumbGeometry = thumb.resolved;
 			var thumbExtent = thumbGeometry == null ? 0.0 : vertical ? thumbGeometry.height : thumbGeometry.width;
-			jump(travel() <= 0 ? 0 : travel().min(pointer - thumbExtent * 0.5).max(0.0) / travel() * maximum());
+			var span = axisTravel(track, thumb, vertical);
+			axisJump(controller, vertical,
+				span <= 0 ? 0 : span.min(pointer - thumbExtent * 0.5).max(0.0) / span * axisMax(controller, vertical));
 			event.preventDefault();
 		});
 		return track;
+	}
+
+	static inline function axisMax(controller:ScrollController, vertical:Bool):Float
+		return vertical ? controller.maxScrollY : controller.maxScrollX;
+
+	static inline function axisOffset(controller:ScrollController, vertical:Bool):Float
+		return vertical ? controller.offsetY : controller.offsetX;
+
+	static inline function axisExtent(controller:ScrollController, vertical:Bool):Float
+		return vertical ? controller.viewportHeight : controller.viewportWidth;
+
+	static inline function axisJump(controller:ScrollController, vertical:Bool, value:Float):Bool
+		return vertical ? controller.jumpTo(controller.offsetX, value) : controller.jumpTo(value, controller.offsetY);
+
+	static inline function axisTravel(track:RenderNode, thumb:RenderNode, vertical:Bool):Float {
+		var trackGeometry = track.resolved, thumbGeometry = thumb.resolved;
+		if (trackGeometry == null || thumbGeometry == null) return 0.0;
+		return (vertical ? trackGeometry.height - thumbGeometry.height : trackGeometry.width
+			- thumbGeometry.width).max(0.0);
 	}
 
 }
@@ -665,7 +684,7 @@ internal class ScrollBinding implements Disposable implements BuildCallbacks {
 		return (vertical != null && vertical.dragging) || (horizontal != null && horizontal.dragging);
 
 	public function attach(value:ScrollController, scheduler:AnimationScheduler,
-			vertical:ScrollbarVisibilityController, horizontal:ScrollbarVisibilityController,
+			vertical:ScrollbarVisibilityController, horizontal:Null<ScrollbarVisibilityController>,
 			@:escaping changed:ScrollController->Void):Void {
 		if (controller != value) {
 			dispose();
