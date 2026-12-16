@@ -64,6 +64,21 @@ class CompilationUnitArtifactMain {
 			"decodeInterface must match original interface");
 	}
 
+	static function testLargePayload(cache:CompilationUnitCache):Void {
+		var artifact = buildSampleArtifact(false);
+		var payload = Bytes.alloc(256 * 1024 + 3);
+		payload.set(0, 17);
+		payload.set(payload.length - 1, 42);
+		artifact.implementation.irPayloads.push({name: "zz-large", bytes: payload});
+		var encoded = CompilationUnitCodec.encode(artifact);
+		var decoded = CompilationUnitCodec.decode(encoded);
+		assert(decoded.equals(artifact), "large shared payload and following sections must round-trip");
+		var stored = File.getBytes(cache.store(artifact));
+		assert(CompilationUnitArtifact.sameBytes(stored, encoded), "file and in-memory encoders must agree");
+		payload.set(0, 99);
+		assert(CompilationUnitCodec.decode(encoded).equals(decoded), "encoded bytes must own their payload");
+	}
+
 	static function testByteForByteDeterminism():Void {
 		var forward = buildSampleArtifact(false);
 		var reversed = buildSampleArtifact(true);
@@ -119,16 +134,19 @@ class CompilationUnitArtifactMain {
 		]);
 		var cache = new CompilationUnitCache(tmpRoot);
 		try {
+			testLargePayload(new CompilationUnitCache(Path.join([tmpRoot, "large"])));
 			var artifact = buildSampleArtifact(false);
 			var key = artifact.header.cacheKey;
 			var unitName = artifact.header.unitName;
 
+			assert(!cache.hasUnitDirectory(unitName), "missing unit must not require a key lookup");
 			// Missing entry returns null cleanly.
 			assert(cache.load(unitName, key) == null, "missing artifact must return null");
 			assert(!cache.exists(unitName, key), "missing artifact must not report exists");
 
 			// Atomic store and reload.
 			var storedPath = cache.store(artifact);
+			assert(cache.hasUnitDirectory(unitName), "stored unit must be discoverable");
 			assert(FileSystem.exists(storedPath), "stored artifact file must exist");
 			assert(cache.exists(unitName, key), "stored artifact must report exists");
 			assert(StringTools.endsWith(storedPath, CompilationUnitCache.FILE_EXTENSION),
@@ -208,7 +226,8 @@ class CompilationUnitArtifactMain {
 			signatures: [{name: "std.Math.add", signature: addSignature}],
 			outlineBytes: Bytes.ofString("outline:std.Math")
 		};
-		var iface = new CompilationUnitInterface([mod], [{name: "std.Array<T>", bytes: Bytes.ofString("generic:Array")}],
+		var iface = new CompilationUnitInterface([mod],
+			[{name: "std.Array<T>", bytes: Bytes.ofString("generic:Array")}],
 			[{name: "std.Math.abs", bytes: Bytes.ofString("inline:abs")}],
 			[{name: "purity", bytes: Bytes.ofString("pure:std.Math.add")}]);
 		var impl = new CompilationUnitImplementation([{name: "std.Math.add", bytes: Bytes.ofString(implBody)}],

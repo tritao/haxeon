@@ -100,6 +100,12 @@ class CompilationUnitCache {
 		return UnitDigest.ofWideDigest(digest);
 	}
 
+	/** A missing unit directory rules out every key before callers hash the sources. */
+	public function hasUnitDirectory(unitName:String):Bool {
+		var path = Path.join([cacheRoot, sanitizeUnitName(unitName)]);
+		return FileSystem.exists(path) && FileSystem.isDirectory(path);
+	}
+
 	/** Returns the on-disk path `<cacheRoot>/<unitName>/<cacheKey>.hxcu` for a unit artifact. */
 	public function artifactPath(unitName:String, cacheKey:UnitDigest):String
 		return Path.join([cacheRoot, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
@@ -119,11 +125,18 @@ class CompilationUnitCache {
 		var dir = Path.directory(finalPath);
 		ensureDirectory(dir);
 
-		var encoded = CompilationUnitCodec.encode(artifact);
+		var encoded = CompilationUnitCodec.encodeSegments(artifact);
 		tempCounter++;
 		var tempPath = finalPath + '.tmp.$tempCounter.${Std.random(1000000000)}';
 		try {
-			File.saveBytes(tempPath, encoded);
+			var output = File.write(tempPath, true);
+			try {
+				encoded.writeTo(output);
+			} catch (error:Dynamic) {
+				output.close();
+				throw error;
+			}
+			output.close();
 			try {
 				FileSystem.rename(tempPath, finalPath);
 			} catch (_:Dynamic) {

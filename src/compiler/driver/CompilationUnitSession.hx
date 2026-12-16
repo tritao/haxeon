@@ -43,39 +43,33 @@ class CompilationUnitSession {
 			report:String->Void):Null<Compiler> {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir);
+			// Every package seed depends on a matching standard library artifact.
+			if (!cache.hasUnitDirectory(STDLIB_UNIT_NAME))
+				return null;
 			var targetProfile = targetProfileKey(request);
 			var stdOpts = stdlibOptionsKey(request);
 			var pkgOpts = packageOptionsKey(request);
 
-			var matched:Array<CompilationUnitArtifact> = [];
-			var interfaceDigests:Map<String, UnitDigest> = [];
-
 			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
 				stdOpts, stdDigest, []);
-			if (stdArtifact != null) {
-				matched.push(stdArtifact);
-				interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
-			}
+			if (stdArtifact == null)
+				return null;
 
-			var packages = discoverDependencyPackages(request);
-			var stdInterface = interfaceDigests.get(STDLIB_UNIT_NAME);
-			if (stdInterface != null && packages.length > 0) {
-				for (pkg in packages) {
-					var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
-					if (depInterfaces == null)
-						continue;
-					var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-						pkgOpts, pkg.sourceDigest, depInterfaces);
-					if (pkgArtifact != null) {
-						matched.push(pkgArtifact);
-						interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
-					}
+			var matched:Array<CompilationUnitArtifact> = [stdArtifact];
+			var stdInterface = stdArtifact.header.interfaceDigest;
+			var interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => stdInterface];
+			for (pkg in discoverDependencyPackages(request)) {
+				var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
+				if (depInterfaces == null)
+					continue;
+				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
+					pkgOpts, pkg.sourceDigest, depInterfaces);
+				if (pkgArtifact != null) {
+					matched.push(pkgArtifact);
+					interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
 				}
 			}
-
-			if (matched.length == 0)
-				return null;
 
 			var stored = CompilationUnitLoader.loadMultiUnitSeed(cache, matched, compilerVersion, targetProfile,
 				pkgOpts, request.options.shiftStoreIds);
@@ -199,7 +193,8 @@ class CompilationUnitSession {
 			var key = normalizedPathKey(pkgRoot.path);
 			if (!depRootSet.exists(key))
 				continue;
-			if (pkgRoot.packageName == STDLIB_UNIT_NAME || pkgRoot.packageName == CompilationUnitLoader.BUNDLE_UNIT_NAME)
+			if (pkgRoot.packageName == STDLIB_UNIT_NAME
+				|| pkgRoot.packageName == CompilationUnitLoader.BUNDLE_UNIT_NAME)
 				continue;
 			coveredDepRoots.set(key, true);
 			var existing = rawUnits.get(pkgRoot.packageName);

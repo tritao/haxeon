@@ -17,6 +17,7 @@ import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.query.QueryStore.SegmentChecksum;
 import haxe.io.Bytes;
 import portable.io.ByteSink;
+import portable.io.SegmentedBytes;
 
 /** Thrown by `CompilationUnitCodec.decode` when an artifact's bytes are malformed, truncated, or fail verification. */
 @:nullSafety(Strict)
@@ -58,40 +59,45 @@ class CompilationUnitCodec {
 	public static inline final SECTION_COUNT = 4;
 
 	/** Encodes `artifact` into deterministic binary wire format with a `SegmentChecksum` prologue. */
-	public static function encode(artifact:CompilationUnitArtifact):Bytes {
-		var headerBytes = encodeHeaderSection(artifact.header);
-		var interfaceBytes = encodeInterfaceSection(artifact.unitInterface);
-		var implBytes = encodeImplementationSection(artifact.implementation);
-		var tablesBytes = encodeTablesSection(artifact.tables);
+	public static function encode(artifact:CompilationUnitArtifact):Bytes
+		return encodeSegments(artifact).flatten();
 
-		var sections = [headerBytes, interfaceBytes, implBytes, tablesBytes];
-		var directorySize = SECTION_COUNT * 8;
-		var payloadLength = directorySize;
-		for (section in sections)
-			payloadLength += section.length;
-
-		var result = Bytes.alloc(PROLOGUE_SIZE + payloadLength);
-		result.setInt32(0, MAGIC);
-		result.setInt32(4, VERSION);
-		result.setInt32(16, payloadLength);
-		result.setInt32(20, SECTION_COUNT);
-
-		var dirPos = PROLOGUE_SIZE;
-		var bodyPos = PROLOGUE_SIZE + directorySize;
+	/** Borrow the artifact's blobs until the synchronous file write or flatten completes. */
+	@:allow(compiler.modules.CompilationUnitCache)
+	static function encodeSegments(artifact:CompilationUnitArtifact):SegmentedBytes {
+		var sections = [
+			encodeHeaderSection(artifact.header),
+			encodeInterfaceSection(artifact.unitInterface),
+			encodeImplementationSection(artifact.implementation),
+			encodeTablesSection(artifact.tables)
+		];
+		var header = Bytes.alloc(PROLOGUE_SIZE + SECTION_COUNT * 8);
+		var dirPos = PROLOGUE_SIZE, bodyPos = header.length;
 		for (section in sections) {
-			result.setInt32(dirPos, bodyPos);
-			result.setInt32(dirPos + 4, section.length);
+			header.setInt32(dirPos, bodyPos);
+			header.setInt32(dirPos + 4, section.length);
 			dirPos += 8;
-			if (section.length > 0) {
-				result.blit(bodyPos, section, 0, section.length);
-				bodyPos += section.length;
-			}
+			bodyPos += section.length;
 		}
+		header.setInt32(0, MAGIC);
+		header.setInt32(4, VERSION);
+		header.setInt32(16, bodyPos - PROLOGUE_SIZE);
+		header.setInt32(20, SECTION_COUNT);
 
-		var checksum = SegmentChecksum.of(result, PROLOGUE_SIZE);
-		result.setInt32(8, checksum.first);
-		result.setInt32(12, checksum.second);
-		return result;
+		var sum = new SegmentChecksum();
+		sum.add(header, PROLOGUE_SIZE, header.length - PROLOGUE_SIZE);
+		for (section in sections)
+			for (i in 0...section.segmentCount)
+				sum.add(section.segmentBytes(i), 0, section.segmentLength(i));
+		var checksum = sum.finish();
+		header.setInt32(8, checksum.first);
+		header.setInt32(12, checksum.second);
+
+		var result = new ByteSink();
+		result.write(header);
+		for (section in sections)
+			result.appendSegments(section);
+		return result.finish();
 	}
 
 	/**
@@ -165,7 +171,7 @@ class CompilationUnitCodec {
 		return {sections: sections};
 	}
 
-	static function encodeHeaderSection(header:CompilationUnitHeader):Bytes {
+	static function encodeHeaderSection(header:CompilationUnitHeader):SegmentedBytes {
 		var sink = new ByteSink();
 		writeText(sink, header.unitName);
 		writeText(sink, header.compilerVersion);
@@ -180,7 +186,7 @@ class CompilationUnitCodec {
 		}
 		writeDigest(sink, header.interfaceDigest);
 		writeDigest(sink, header.cacheKey);
-		return sink.flattenAndReset();
+		return sink.finish();
 	}
 
 	static function decodeHeaderSection(bytes:Bytes, span:SectionSpan):CompilationUnitHeader {
@@ -191,13 +197,13 @@ class CompilationUnitCodec {
 		var optionsKey = reader.readText();
 		var sourceDigest = reader.readDigest();
 		var depCount = reader.readCount();
-		var deps:Array<UnitDependencyInterface> = [
-			for (_ in 0...depCount) {
-				var depName = reader.readText();
-				var depDigest = reader.readDigest();
-				{unitName: depName, interfaceDigest: depDigest};
-			}
-		];
+		var deps:Array<UnitDependencyInterface> = [for (_ in 0...depCount) {
+			var depName = reader.readText();
+			var depDigest = reader.readDigest();
+			{
+				unitName:depName, interfaceDigest:depDigest
+			};
+		}];
 		var interfaceDigest = reader.readDigest();
 		var cacheKey = reader.readDigest();
 		reader.ensureEnd("header");
@@ -205,7 +211,7 @@ class CompilationUnitCodec {
 			interfaceDigest, cacheKey);
 	}
 
-	static function encodeInterfaceSection(unitInterface:CompilationUnitInterface):Bytes {
+	static function encodeInterfaceSection(unitInterface:CompilationUnitInterface):SegmentedBytes {
 		var sink = new ByteSink();
 		var modules = CompilationUnitArtifact.sortModules(unitInterface.modules);
 		sink.writeInt32(modules.length);
@@ -229,42 +235,40 @@ class CompilationUnitCodec {
 		writeNamedBlobs(sink, unitInterface.genericDefinitions);
 		writeNamedBlobs(sink, unitInterface.inlineBodies);
 		writeNamedBlobs(sink, unitInterface.passSummaries);
-		return sink.flattenAndReset();
+		return sink.finish();
 	}
 
 	static function decodeInterfaceSection(bytes:Bytes, span:SectionSpan):CompilationUnitInterface {
 		var reader = new SectionReader(bytes, span.offset, span.length);
 		var moduleCount = reader.readCount();
-		var modules:Array<ExportedModuleInterface> = [
-			for (_ in 0...moduleCount) {
-				var moduleName = reader.readText();
-				var outlineDigest = reader.readDigest();
-				var digestCount = reader.readCount();
-				var declarationDigests:Array<NamedDigest> = [
-					for (_ in 0...digestCount) {
-						var name = reader.readText();
-						var digest = reader.readDigest();
-						{name: name, digest: digest};
-					}
-				];
-				var sigCount = reader.readCount();
-				var signatures:Array<ExportedSignature> = [
-					for (_ in 0...sigCount) {
-						var name = reader.readText();
-						var signature = reader.readText();
-						{name: name, signature: signature};
-					}
-				];
-				var outlineBytes = reader.readBlob();
+		var modules:Array<ExportedModuleInterface> = [for (_ in 0...moduleCount) {
+			var moduleName = reader.readText();
+			var outlineDigest = reader.readDigest();
+			var digestCount = reader.readCount();
+			var declarationDigests:Array<NamedDigest> = [for (_ in 0...digestCount) {
+				var name = reader.readText();
+				var digest = reader.readDigest();
 				{
-					moduleName: moduleName,
-					outlineDigest: outlineDigest,
-					declarationDigests: declarationDigests,
-					signatures: signatures,
-					outlineBytes: outlineBytes
+					name:name, digest:digest
 				};
-			}
-		];
+			}];
+			var sigCount = reader.readCount();
+			var signatures:Array<ExportedSignature> = [for (_ in 0...sigCount) {
+				var name = reader.readText();
+				var signature = reader.readText();
+				{
+					name:name, signature:signature
+				};
+			}];
+			var outlineBytes = reader.readBlob();
+			{
+				moduleName:moduleName,
+					outlineDigest:outlineDigest,
+					declarationDigests:declarationDigests,
+					signatures:signatures,
+					outlineBytes:outlineBytes
+			};
+		}];
 		var genericDefinitions = readNamedBlobs(reader);
 		var inlineBodies = readNamedBlobs(reader);
 		var passSummaries = readNamedBlobs(reader);
@@ -272,11 +276,11 @@ class CompilationUnitCodec {
 		return new CompilationUnitInterface(modules, genericDefinitions, inlineBodies, passSummaries);
 	}
 
-	static function encodeImplementationSection(implementation:CompilationUnitImplementation):Bytes {
+	static function encodeImplementationSection(implementation:CompilationUnitImplementation):SegmentedBytes {
 		var sink = new ByteSink();
 		writeNamedBlobs(sink, implementation.irPayloads);
 		writeNamedBlobs(sink, implementation.loweredPayloads);
-		return sink.flattenAndReset();
+		return sink.finish();
 	}
 
 	static function decodeImplementationSection(bytes:Bytes, span:SectionSpan):CompilationUnitImplementation {
@@ -287,7 +291,7 @@ class CompilationUnitCodec {
 		return new CompilationUnitImplementation(irPayloads, loweredPayloads);
 	}
 
-	static function encodeTablesSection(tables:CompilationUnitTables):Bytes {
+	static function encodeTablesSection(tables:CompilationUnitTables):SegmentedBytes {
 		var sink = new ByteSink();
 		var providers = CompilationUnitArtifact.sortProviders(tables.providers);
 		sink.writeInt32(providers.length);
@@ -312,42 +316,42 @@ class CompilationUnitCodec {
 		sink.writeInt32(runtimeModules.length);
 		for (modName in runtimeModules)
 			writeText(sink, modName);
-		return sink.flattenAndReset();
+		return sink.finish();
 	}
 
 	static function decodeTablesSection(bytes:Bytes, span:SectionSpan):CompilationUnitTables {
 		var reader = new SectionReader(bytes, span.offset, span.length);
 		var providerCount = reader.readCount();
-		var providers:Array<ProviderEntry> = [
-			for (_ in 0...providerCount) {
-				var typeName = reader.readText();
-				var operation = reader.readText();
-				{typeName: typeName, operation: operation};
-			}
-		];
+		var providers:Array<ProviderEntry> = [for (_ in 0...providerCount) {
+			var typeName = reader.readText();
+			var operation = reader.readText();
+			{
+				typeName:typeName, operation:operation
+			};
+		}];
 		var rootCount = reader.readCount();
-		var roots:Array<RootEntry> = [
-			for (_ in 0...rootCount) {
-				var kind:RootKind = switch reader.readInt32() {
-					case 0: RootKind.Keep;
-					case 1: RootKind.Expose;
-					case 2: RootKind.StaticInitializer;
-					case 3: RootKind.NativeCallback;
-					case _: throw new CompilationUnitCodecError("compilation unit artifact has invalid root kind");
-				};
-				var symbol = reader.readText();
-				{kind: kind, symbol: symbol};
-			}
-		];
+		var roots:Array<RootEntry> = [for (_ in 0...rootCount) {
+			var kind:RootKind = switch reader.readInt32() {
+				case 0: RootKind.Keep;
+				case 1: RootKind.Expose;
+				case 2: RootKind.StaticInitializer;
+				case 3: RootKind.NativeCallback;
+				case _: throw new CompilationUnitCodecError("compilation unit artifact has invalid root kind");
+			};
+			var symbol = reader.readText();
+			{
+				kind:kind, symbol:symbol
+			};
+		}];
 		var nativeCount = reader.readCount();
-		var natives:Array<RequiredNativeEntry> = [
-			for (_ in 0...nativeCount) {
-				var name = reader.readText();
-				var library = reader.readText();
-				var symbol = reader.readText();
-				{name: name, library: library, symbol: symbol};
-			}
-		];
+		var natives:Array<RequiredNativeEntry> = [for (_ in 0...nativeCount) {
+			var name = reader.readText();
+			var library = reader.readText();
+			var symbol = reader.readText();
+			{
+				name:name, library:library, symbol:symbol
+			};
+		}];
 		var runtimeCount = reader.readCount();
 		var runtimeModules:Array<String> = [for (_ in 0...runtimeCount) reader.readText()];
 		reader.ensureEnd("tables");
@@ -371,7 +375,7 @@ class CompilationUnitCodec {
 	static function writeBlob(sink:ByteSink, value:Bytes):Void {
 		sink.writeInt32(value.length);
 		if (value.length > 0)
-			sink.write(value);
+			sink.appendShared(value);
 	}
 
 	static function writeNamedBlobs(sink:ByteSink, blobs:Array<NamedBlob>):Void {
@@ -385,13 +389,13 @@ class CompilationUnitCodec {
 
 	static function readNamedBlobs(reader:SectionReader):Array<NamedBlob> {
 		var count = reader.readCount();
-		return [
-			for (_ in 0...count) {
-				var name = reader.readText();
-				var payload = reader.readBlob();
-				{name: name, bytes: payload};
-			}
-		];
+		return [for (_ in 0...count) {
+			var name = reader.readText();
+			var payload = reader.readBlob();
+			{
+				name:name, bytes:payload
+			};
+		}];
 	}
 }
 
