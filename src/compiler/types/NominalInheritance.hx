@@ -91,12 +91,71 @@ class NominalInheritance {
 	}
 
 	public function reaches(actual:CompilerType, expected:CompilerType):Bool {
+		var dynamicMatch = !isGenericClass(expected);
 		if (TypeRelations.equals(actual, expected)
-			|| TypeRelations.equalsWithDynamicArguments(actual, expected) && !isGenericClass(expected))
+			|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(actual, expected))
 			return true;
-		for (parent in parents(actual))
-			if (reaches(parent, expected))
+		switch [actual, expected] {
+			case [TInstance(Class, _, _), TInstance(Class, _, _)]:
+				return reachesClass(actual, expected, dynamicMatch);
+			default:
+		}
+		var seen:Map<Int, Bool> = [];
+		return reachesWithSeen(actual, expected, dynamicMatch, seen);
+	}
+
+	function reachesClass(actual:CompilerType, expected:CompilerType, dynamicMatch:Bool):Bool {
+		var current = actual;
+		var seen:Null<Map<Int, Bool>> = null;
+		while (true) {
+			switch current {
+				case TInstance(Class, name, arguments):
+					var decl = declarations.classes.headerById(name.symbol);
+					if (decl == null)
+						return false;
+					var base = decl.base;
+					if (base == null)
+						return false;
+					var subs = arguments.length == 0 ? null : substitutions(current);
+					var parent = declarations.resolve(base, decl.span, subs);
+					if (parent.match(TDynamic))
+						return false;
+					if (TypeRelations.equals(parent, expected)
+						|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected))
+						return true;
+					switch parent {
+						case TInstance(Class, parentName, _):
+							if (seen == null)
+								seen = [name.index => true];
+							if (seen.exists(parentName.index))
+								return false;
+							seen.set(parentName.index, true);
+							current = parent;
+						default:
+							return false;
+					}
+				default:
+					return false;
+			}
+		}
+	}
+
+	function reachesWithSeen(actual:CompilerType, expected:CompilerType, dynamicMatch:Bool,
+			seen:Map<Int, Bool>):Bool {
+		switch actual {
+			case TInstance(_, name, _):
+				if (seen.exists(name.index))
+					return false;
+				seen.set(name.index, true);
+			default:
+		}
+		for (parent in parents(actual)) {
+			if (TypeRelations.equals(parent, expected)
+				|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected))
 				return true;
+			if (reachesWithSeen(parent, expected, dynamicMatch, seen))
+				return true;
+		}
 		return false;
 	}
 
@@ -116,18 +175,26 @@ class NominalInheritance {
 
 	public function inheritedInterfaces(type:CompilerType):Array<CompilerType> {
 		var result:Array<CompilerType> = [];
-		collectInterfaces(type, result);
+		var seen:Map<Int, Bool> = [];
+		collectInterfaces(type, result, seen);
 		return result;
 	}
 
-	function collectInterfaces(type:CompilerType, result:Array<CompilerType>):Void {
+	function collectInterfaces(type:CompilerType, result:Array<CompilerType>, seen:Map<Int, Bool>):Void {
 		switch type {
-			case TInstance(Interface, _, _):
+			case TInstance(Interface, name, _):
+				if (seen.exists(name.index))
+					return;
+				seen.set(name.index, true);
 				result.push(type);
+			case TInstance(_, name, _):
+				if (seen.exists(name.index))
+					return;
+				seen.set(name.index, true);
 			default:
 		}
 		for (parent in parents(type))
-			collectInterfaces(parent, result);
+			collectInterfaces(parent, result, seen);
 	}
 
 	public static function name(type:CompilerType):Null<String>

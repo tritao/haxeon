@@ -1,7 +1,6 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrExactValues;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -10,8 +9,9 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIds;
-import compiler.ir.passes.arrays.IrBoundsCheckElimination;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.passes.IrLicm;
+import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrStructureDemotion;
 import compiler.ir.passes.scalars.IrEscapeSroa;
@@ -323,11 +323,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 3. Loop-invariant code motion (sees BCE's UNCHECKED_AUX marks on the same thawed body).
 		var graphReady = false;
-		var recordedFieldFacts = false;
 		if (currentBody.blockCount() > 1 && currentBody.mayContain(IrOpcode.Jump)) {
-			if (memos != null && currentBody.mayContain(IrOpcode.FieldGet)) {
+			if (memos != null
+				&& (currentBody.mayContain(IrOpcode.FieldGet) || currentBody.mayContain(IrOpcode.FieldSet)
+				|| currentBody.mayContain(IrOpcode.ArraySet))) {
 				IrLicm.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE, FACT_METHOD_RECEIVER);
-				recordedFieldFacts = true;
 			}
 			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
@@ -371,7 +371,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 4. Dominator-tree GVN (reuses the same thawed body and IrBodyGraph when available).
 		if (currentBody.rowLimit() >= 3) {
-			if (!recordedFieldFacts && memos != null && currentBody.mayContain(IrOpcode.FieldGet))
+			if (memos != null && IrGvn.mayReadObjectFacts(currentBody))
 				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);

@@ -480,27 +480,59 @@ class PurityInference {
 			if (!dependencies.exists(name))
 				return receiverFacts;
 		var stringsPure = true;
-		// Greatest fixpoint: recursive functions without effects remain pure.
-		var changed = true;
-		while (changed) {
-			changed = false;
-			stringsPure = true;
-			for (name in stringMethods)
-				if (!dependencies.exists(name))
-					stringsPure = false;
-			for (name => needs in dependencies) {
-				for (dependency in needs.keys())
-					if (dependency == TO_STRING ? !stringsPure : !dependencies.exists(dependency)
-						&& !names.isAnnotatedPure(dependency)) {
-						dependencies.remove(name);
-						changed = true;
+		var stringMethodSet:Map<String, Bool> = [];
+		for (name in stringMethods) {
+			stringMethodSet.set(name, true);
+			if (!dependencies.exists(name))
+				stringsPure = false;
+		}
+		// Greatest fixpoint via reverse-dependency worklist: recursive functions without effects remain pure.
+		var dependents:Map<String, Array<String>> = [];
+		var impureQueue:Array<String> = [];
+		for (name => needs in dependencies) {
+			var impure = false;
+			for (dependency in needs.keys()) {
+				if (dependency == TO_STRING) {
+					if (!stringsPure) {
+						impure = true;
 						break;
 					}
+				} else if (!dependencies.exists(dependency) && !names.isAnnotatedPure(dependency)) {
+					impure = true;
+					break;
+				}
+				var list = dependents.get(dependency);
+				if (list == null) {
+					list = [];
+					dependents.set(dependency, list);
+				}
+				list.push(name);
 			}
-			for (name in operatorMethods)
-				if (!dependencies.exists(name))
-					return receiverFacts;
+			if (impure)
+				impureQueue.push(name);
 		}
+		var head = 0;
+		while (head < impureQueue.length) {
+			var dropped = impureQueue[head++];
+			if (!dependencies.remove(dropped))
+				continue;
+			if (stringsPure && stringMethodSet.exists(dropped)) {
+				stringsPure = false;
+				var toStringUsers = dependents.get(TO_STRING);
+				if (toStringUsers != null)
+					for (user in toStringUsers)
+						if (dependencies.exists(user))
+							impureQueue.push(user);
+			}
+			var users = dependents.get(dropped);
+			if (users != null)
+				for (user in users)
+					if (dependencies.exists(user))
+						impureQueue.push(user);
+		}
+		for (name in operatorMethods)
+			if (!dependencies.exists(name))
+				return receiverFacts;
 		var result = receiverFacts;
 		for (name in dependencies.keys())
 			if (StringTools.startsWith(name, FRESH_CONSTRUCTOR) || inference.isCandidate(name))

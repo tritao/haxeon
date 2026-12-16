@@ -134,21 +134,27 @@ class AbstractConversionGraph {
 		if (decl == null)
 			return null;
 		var substitutions = appliedSubstitutions(decl.typeParameters, arguments),
-			transitive = !isAbstract(actual);
-		for (exact in [true, false])
-			for (method in decl.methods)
-				if (method.isStatic && method.arguments.length == 1 && hasMetadata(method, "from")) {
-					var argument = declarations.resolve(method.arguments[0].type, method.span, substitutions);
-					if (meets(actual, argument, !exact && transitive))
-						return FromFunction(id.name + "." + method.name, argument);
-				}
-		for (exact in [true, false])
-			for (type in decl.fromTypes) {
-				var declared = declarations.resolve(type, decl.span, substitutions);
-				if (meets(actual, declared, !exact && transitive))
-					return FromType(declared);
+			transitive = !isAbstract(actual),
+			widenedMethod:Null<AbstractConversionRoute> = null;
+		for (method in decl.methods)
+			if (method.isStatic && method.arguments.length == 1 && hasMetadata(method, "from")) {
+				var argument = declarations.resolve(method.arguments[0].type, method.span, substitutions);
+				if (TypeRelations.equals(actual, argument))
+					return FromFunction(id.name + "." + method.name, argument);
+				if (widenedMethod == null && transitive && widens(actual, argument))
+					widenedMethod = FromFunction(id.name + "." + method.name, argument);
 			}
-		return null;
+		if (widenedMethod != null)
+			return widenedMethod;
+		var widenedType:Null<AbstractConversionRoute> = null;
+		for (type in decl.fromTypes) {
+			var declared = declarations.resolve(type, decl.span, substitutions);
+			if (TypeRelations.equals(actual, declared))
+				return FromType(declared);
+			if (widenedType == null && transitive && widens(actual, declared))
+				widenedType = FromType(declared);
+		}
+		return widenedType;
 	}
 
 	function routeTo(id:DeclarationId, arguments:Array<CompilerType>,
@@ -157,28 +163,33 @@ class AbstractConversionGraph {
 		if (decl == null)
 			return null;
 		var substitutions = appliedSubstitutions(decl.typeParameters, arguments),
-			transitive = !isAbstract(expected);
-		for (exact in [true, false])
-			for (method in decl.methods)
-				if (!method.isStatic && method.arguments.length == 0 && hasMetadata(method, "to")) {
-					var result = declarations.types.resultType(method, substitutions);
-					if (meets(result, expected, !exact && transitive))
-						return ToFunction(method.name, result);
-				}
-		for (exact in [true, false])
-			for (type in decl.toTypes) {
-				var declared = declarations.resolve(type, decl.span, substitutions);
-				if (meets(declared, expected, !exact && transitive))
-					return ToType(declared);
+			transitive = !isAbstract(expected),
+			widenedMethod:Null<AbstractConversionRoute> = null;
+		for (method in decl.methods)
+			if (!method.isStatic && method.arguments.length == 0 && hasMetadata(method, "to")) {
+				var result = declarations.types.resultType(method, substitutions);
+				if (TypeRelations.equals(result, expected))
+					return ToFunction(method.name, result);
+				if (widenedMethod == null && transitive && widens(result, expected))
+					widenedMethod = ToFunction(method.name, result);
 			}
-		return null;
+		if (widenedMethod != null)
+			return widenedMethod;
+		var widenedType:Null<AbstractConversionRoute> = null;
+		for (type in decl.toTypes) {
+			var declared = declarations.resolve(type, decl.span, substitutions);
+			if (TypeRelations.equals(declared, expected))
+				return ToType(declared);
+			if (widenedType == null && transitive && widens(declared, expected))
+				widenedType = ToType(declared);
+		}
+		return widenedType;
 	}
 
-	/** Whether a value of `actual` is a `target`: the same type, or, when `widening`, Int as a Float or a class as its base. */
-	function meets(actual:CompilerType, target:CompilerType, widening:Bool):Bool
-		return TypeRelations.equals(actual, target)
-			|| widening && (actual.match(TInt) && target.match(TFloat) || isNominal(actual) && isNominal(target)
-			&& declarations.inheritance.reaches(actual, target));
+	/** Whether a value of `actual` widens to `target`: Int as a Float or a class as its base. */
+	function widens(actual:CompilerType, target:CompilerType):Bool
+		return actual.match(TInt) && target.match(TFloat) || isNominal(actual) && isNominal(target)
+			&& declarations.inheritance.reaches(actual, target);
 
 	static function isAbstract(type:CompilerType):Bool
 		return type.match(TAbstract(_, _, _));
@@ -258,6 +269,8 @@ class AbstractConversionGraph {
 
 	static function appliedSubstitutions(parameters:Array<String>,
 			arguments:Array<CompilerType>):Map<String, CompilerType> {
+		if (parameters.length == 0)
+			return DeclarationIndex.NO_SUBSTITUTIONS;
 		var result:Map<String, CompilerType> = [];
 		for (index in 0...parameters.length)
 			result.set(parameters[index], arguments[index]);

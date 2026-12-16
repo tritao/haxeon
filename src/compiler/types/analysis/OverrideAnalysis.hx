@@ -58,11 +58,13 @@ class OverrideAnalysis {
 		var result:Array<String> = [], worklist = children.get(owner);
 		if (worklist == null)
 			return result;
+		var seen:Map<String, Bool> = [owner => true];
 		worklist = worklist.copy();
 		while (worklist.length > 0) {
 			var child = worklist.pop();
-			if (child == null)
+			if (child == null || seen.exists(child))
 				continue;
+			seen.set(child, true);
 			var classDecl = classes.get(child);
 			if (classDecl == null)
 				continue;
@@ -77,7 +79,8 @@ class OverrideAnalysis {
 			var grandchildren = children.get(child);
 			if (grandchildren != null)
 				for (grandchild in grandchildren)
-					worklist.push(grandchild);
+					if (!seen.exists(grandchild))
+						worklist.push(grandchild);
 		}
 		return result;
 	}
@@ -87,8 +90,7 @@ class OverrideAnalysis {
 	 */
 	public static function overrideFamilies(classes:Map<String, AstClass>,
 			overridden:Map<String, Bool>):Map<String, Array<String>> {
-		var children = childrenOf(classes),
-			result:Map<String, Array<String>> = [];
+		var result:Map<String, Array<String>> = [];
 		for (key in overridden.keys()) {
 			var dot = key.lastIndexOf(".");
 			if (dot < 0)
@@ -98,15 +100,36 @@ class OverrideAnalysis {
 				ownerDecl = classes.get(owner);
 			if (ownerDecl == null)
 				continue;
-			var declaresOwnBody = false;
 			for (method2 in ownerDecl.methods)
 				if (!method2.isStatic && method2.name == method) {
-					declaresOwnBody = true;
+					result.set(key, []);
 					break;
 				}
-			if (!declaresOwnBody)
+		}
+		for (className => classDecl in classes) {
+			var ancestors:Array<String> = [],
+				seen:Map<String, Bool> = [className => true],
+				current:Null<AstClass> = classDecl;
+			while (current != null && current.base != null) {
+				var baseName = inheritanceName(current.base);
+				if (baseName == null || seen.exists(baseName))
+					break;
+				seen.set(baseName, true);
+				ancestors.push(baseName);
+				current = classes.get(baseName);
+			}
+			if (ancestors.length == 0)
 				continue;
-			result.set(key, overridingMethods(children, classes, owner, method));
+			for (method in classDecl.methods) {
+				if (method.isStatic || method.name == "new")
+					continue;
+				var memberName = className + "." + method.name;
+				for (ancestor in ancestors) {
+					var family = result.get(ancestor + "." + method.name);
+					if (family != null)
+						family.push(memberName);
+				}
+			}
 		}
 		return result;
 	}

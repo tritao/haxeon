@@ -2,7 +2,6 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.syntax.ArgumentFlags;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
@@ -152,7 +151,8 @@ class SemanticTypeMap<V> {
 						if (argumentsA.length != argumentsB.length || !same(resultA, resultB))
 							return false;
 						for (index in 0...argumentsA.length)
-							if (ArgumentFlags.flag(flagsA, index) != ArgumentFlags.flag(flagsB, index)
+							if (effectiveArgumentFlag(argumentsA[index], flagsA, index)
+								!= effectiveArgumentFlag(argumentsB[index], flagsB, index)
 								|| !same(argumentsA[index], argumentsB[index]))
 								return false;
 						true;
@@ -188,9 +188,9 @@ class SemanticTypeMap<V> {
 		var code = mix(tag(type));
 		return mix(switch type {
 			case TNativeAbstract(name), TNativeScalar(name): code ^ text(name);
-			case TTypeParameter(owner, name): mix(code ^ text(owner.name)) ^ text(name);
+			case TTypeParameter(owner, name): mix(code ^ mix(owner.index)) ^ text(name);
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
-				code ^= text(name.name);
+				code ^= mix(name.index);
 				for (argument in arguments)
 					code = mix(code) ^ hash(argument);
 				code;
@@ -199,14 +199,20 @@ class SemanticTypeMap<V> {
 			case TFunction(arguments, result, flags):
 				code ^= hash(result);
 				// As the types compare (`TypeRelations`): an escaping mark on an argument that is no function means nothing.
-				var compared = FunctionTypes.escapingOnFunctions(arguments, flags);
 				for (index in 0...arguments.length)
-					code = mix(code + ArgumentFlags.flag(compared, index)) ^ hash(arguments[index]);
+					code = mix(code + effectiveArgumentFlag(arguments[index], flags, index)) ^ hash(arguments[index]);
 				code;
 			case TAnonymous(name, _): code ^ text(closedName(name));
 			case TMonomorph(cell): code ^ text(cell.origin);
 			default: code;
 		});
+	}
+
+	static inline function effectiveArgumentFlag(argument:CompilerType, flags:Array<Int>, index:Int):Int {
+		var flag = ArgumentFlags.flag(flags, index);
+		if ((flag & ArgumentFlags.ESCAPING) != 0 && !filled(argument).match(TFunction(_, _, _)))
+			flag &= ~ArgumentFlags.ESCAPING;
+		return flag;
 	}
 
 	/** The constructor, with a nominal kind and a key path's writability, which `spell` writes as part of the name. */

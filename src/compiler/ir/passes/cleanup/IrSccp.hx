@@ -884,6 +884,11 @@ class IrSccp {
 			valInt[id] = iVal;
 			valFloat[id] = fVal;
 			ssaWork.push(id);
+		} else if (isNonNullState(prev) && isNonNullState(newState)) {
+			if (prev != NON_NULL) {
+				state[id] = NON_NULL;
+				ssaWork.push(id);
+			}
 		} else {
 			state[id] = BOTTOM;
 			ssaWork.push(id);

@@ -167,6 +167,7 @@ class SemanticIndex {
 	final referenceStarts:Map<String, Map<Int, Array<SourceSpan>>> = [];
 	final signatures:Map<String, SemanticSignatureInfo> = [];
 	final callEdges:Array<SemanticCallEdge> = [];
+	final callEdgesByStart:Map<Int, Array<SemanticCallEdge>> = [];
 	final completionLocals:Array<SemanticCompletionLocal> = [];
 	final functionReceivers:Array<{span:SourceSpan, type:CompilerType}> = [];
 	final completionTypes:Array<{span:SourceSpan, type:CompilerType}> = [];
@@ -1059,11 +1060,18 @@ class SemanticIndex {
 		var resolvedCallee:SemanticSymbolId = callee;
 		var token = referenceToken(tokens, expression, sourceName(name));
 		var span = token == null ? expression : token.span;
-		for (edge in callEdges)
-			if (edge.caller == resolvedCaller && edge.callee == resolvedCallee && edge.span.start == span.start
-				&& edge.span.end == span.end)
-				return;
-		callEdges.push({caller: resolvedCaller, callee: resolvedCallee, span: span});
+		var atStart = callEdgesByStart.get(span.start);
+		if (atStart == null) {
+			atStart = [];
+			callEdgesByStart.set(span.start, atStart);
+		} else {
+			for (edge in atStart)
+				if (edge.caller == resolvedCaller && edge.callee == resolvedCallee && edge.span.end == span.end)
+					return;
+		}
+		var edge:SemanticCallEdge = {caller: resolvedCaller, callee: resolvedCallee, span: span};
+		atStart.push(edge);
+		callEdges.push(edge);
 	}
 
 	function bind(id:SemanticSymbolId, span:SourceSpan):Void {

@@ -310,6 +310,7 @@ class IrFunctionStages {
 		var count = functions.length;
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
 		var hasSummary = leader.hasSummary();
+		var leaderOpcodes = leader.rewrites();
 		var summaries:Array<Int>;
 		if (precomputedSummaries != null) {
 			summaries = precomputedSummaries;
@@ -320,10 +321,12 @@ class IrFunctionStages {
 			summaries.resize(count);
 			if (threads > 1 && leader.parallelSummarize())
 				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
-					(index, _) -> summaries[index] = leader.summarize(functions[index]));
+					(index, _) -> summaries[index] = rewritten(functions[index], leaderOpcodes)
+					? leader.summarize(functions[index]) : 0);
 			else
 				for (index in 0...count)
-					summaries[index] = leader.summarize(functions[index]);
+					summaries[index] = rewritten(functions[index], leaderOpcodes)
+						? leader.summarize(functions[index]) : 0;
 		}
 		var names = new IrFunctionIndex(leaderName, functions);
 		leader.prepare(functions, summaries, names);
@@ -343,6 +346,8 @@ class IrFunctionStages {
 				compiler.core.Parallel.forEachWith(count, threads, () -> new IrFactReader(leader, null, null),
 					(index, reader) -> {
 						var fn = functions[index];
+						if (!rewritten(fn, leaderOpcodes))
+							return;
 						reader.begin(true);
 						outputs[index] = leader.transform(fn, hasSummary ? summaries[index] : 0, reader);
 						var asked = requests;
@@ -368,6 +373,11 @@ class IrFunctionStages {
 					output:Null<Array<IrFunction>> = null;
 				for (index in 0...count) {
 					var fn = functions[index];
+					if (!rewritten(fn, leaderOpcodes)) {
+						if (output != null)
+							output[index] = fn;
+						continue;
+					}
 					reader.begin(false);
 					var next = leader.transform(fn, hasSummary ? summaries[index] : 0, reader);
 					if (output != null)
@@ -390,6 +400,8 @@ class IrFunctionStages {
 		if (leaderRequests != null)
 			leaderRequests.resize(count);
 		var followerHasSummary:Array<Bool> = [for (f in followers) f.hasSummary()];
+		var followerOpcodes:Array<Null<Array<IrOpcode>>> = [for (f in followers) f.rewrites()];
+		var nextOpcodes = preSummarizeNext != null ? preSummarizeNext.rewrites() : null;
 		var followerRequests:Array<Null<Array<Null<Array<IrFunctionPass.IrStageRequest>>>>> = [for (f in followers)
 			if (f.makesRequests()) {
 				var r:Array<Null<Array<IrFunctionPass.IrStageRequest>>> = [];
@@ -409,13 +421,17 @@ class IrFunctionStages {
 			compiler.core.Parallel.forEachWith(count, threads, () -> new ColdWindowReaders(leader, followers),
 				(index, readers) -> {
 					var fn = functions[index];
-					var leaderReader = readers.leader;
-					leaderReader.begin(true);
-					fn = leader.transform(fn, hasSummary ? summaries[index] : 0, leaderReader);
-					var asked = leaderRequests;
-					if (asked != null)
-						asked[index] = leaderReader.requests();
+					if (rewritten(fn, leaderOpcodes)) {
+						var leaderReader = readers.leader;
+						leaderReader.begin(true);
+						fn = leader.transform(fn, hasSummary ? summaries[index] : 0, leaderReader);
+						var asked = leaderRequests;
+						if (asked != null)
+							asked[index] = leaderReader.requests();
+					}
 					for (fIndex in 0...followerCount) {
+						if (!rewritten(fn, followerOpcodes[fIndex]))
+							continue;
 						var follower = followers[fIndex];
 						var fSummary = followerHasSummary[fIndex] ? follower.summarize(fn) : 0;
 						var fReader = readers.followers[fIndex];
@@ -428,18 +444,22 @@ class IrFunctionStages {
 					outputs[index] = fn;
 					var summarized = nextSummaries, next = preSummarizeNext;
 					if (summarized != null && next != null)
-						summarized[index] = next.summarize(fn);
+						summarized[index] = rewritten(fn, nextOpcodes) ? next.summarize(fn) : 0;
 				});
 		} else {
 			var readers = new ColdWindowReaders(leader, followers);
 			for (index in 0...count) {
 				var fn = functions[index];
-				var leaderReader = readers.leader;
-				leaderReader.begin(true);
-				fn = leader.transform(fn, hasSummary ? summaries[index] : 0, leaderReader);
-				if (leaderRequests != null)
-					leaderRequests[index] = leaderReader.requests();
+				if (rewritten(fn, leaderOpcodes)) {
+					var leaderReader = readers.leader;
+					leaderReader.begin(true);
+					fn = leader.transform(fn, hasSummary ? summaries[index] : 0, leaderReader);
+					if (leaderRequests != null)
+						leaderRequests[index] = leaderReader.requests();
+				}
 				for (fIndex in 0...followerCount) {
+					if (!rewritten(fn, followerOpcodes[fIndex]))
+						continue;
 					var follower = followers[fIndex];
 					var fSummary = followerHasSummary[fIndex] ? follower.summarize(fn) : 0;
 					var fReader = readers.followers[fIndex];
@@ -451,7 +471,7 @@ class IrFunctionStages {
 				}
 				outputs[index] = fn;
 				if (nextSummaries != null && preSummarizeNext != null)
-					nextSummaries[index] = preSummarizeNext.summarize(fn);
+					nextSummaries[index] = rewritten(fn, nextOpcodes) ? preSummarizeNext.summarize(fn) : 0;
 			}
 		}
 
@@ -484,8 +504,11 @@ class IrFunctionStages {
 				var tailReader = new IrFactReader(follower, null, null);
 				var tailCopied = false;
 				var fHasSum = followerHasSummary[fIndex];
+				var fOpcodes = followerOpcodes[fIndex];
 				for (index in count...current.length) {
 					var fn = current[index];
+					if (!rewritten(fn, fOpcodes))
+						continue;
 					var fSummary = fHasSum ? follower.summarize(fn) : 0;
 					tailReader.begin(false);
 					var next = follower.transform(fn, fSummary, tailReader);
@@ -509,7 +532,8 @@ class IrFunctionStages {
 		if (preSummarizeNext != null && nextSummaries != null && current.length > count) {
 			nextSummaries.resize(current.length);
 			for (index in count...current.length)
-				nextSummaries[index] = preSummarizeNext.summarize(current[index]);
+				nextSummaries[index] = rewritten(current[index], nextOpcodes)
+					? preSummarizeNext.summarize(current[index]) : 0;
 		}
 
 		return {functions: current, nextSummaries: nextSummaries};

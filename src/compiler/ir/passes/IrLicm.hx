@@ -217,7 +217,9 @@ class IrLicm extends IrFunctionPass {
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var engine = worker();
-		if (memos != null && objects != null && body.mayContain(IrOpcode.FieldGet))
+		if (memos != null && objects != null
+			&& (body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.FieldSet)
+			|| body.mayContain(IrOpcode.ArraySet)))
 			recordObjectFacts(body, reader);
 		var count = engine.analyze(body, localScratch.bodyGraph, objects);
 		if (count == 0) {
@@ -248,18 +250,34 @@ class IrLicm extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.FieldGet) {
-					switch body.valueType(body.operand(row, 0)) {
-						case Obj(name): reader.read(objectIsValueKind, name);
-						default:
-					}
-					var out = body.output(row);
-					if (out.exists()) {
-						switch body.valueType(out) {
+				switch body.opcode(row) {
+					case IrOpcode.FieldGet:
+						switch body.valueType(body.operand(row, 0)) {
 							case Obj(name): reader.read(objectIsValueKind, name);
 							default:
 						}
-					}
+						var out = body.output(row);
+						if (out.exists()) {
+							switch body.valueType(out) {
+								case Obj(name): reader.read(objectIsValueKind, name);
+								default:
+							}
+						}
+					case IrOpcode.FieldSet:
+						switch body.valueType(body.operand(row, 0)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
+						}
+						switch body.valueType(body.operand(row, 1)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
+						}
+					case IrOpcode.ArraySet:
+						switch body.valueType(body.operand(row, 2)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
+						}
+					default:
 				}
 				row = body.nextRow(row);
 			}
@@ -504,7 +522,7 @@ class IrBodyLicm {
 					countLoopInputs(body, loops, loop, row, id == header);
 					if (arraysStable && !keepsArrayLengths(body, row))
 						arraysStable = false;
-					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, writtenFields, writtenGlobals))
+					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, objects, writtenFields, writtenGlobals))
 						hasUnknownFieldWrite = true;
 				}
 				row = body.nextRow(row);
@@ -517,7 +535,8 @@ class IrBodyLicm {
 							countLoopInputs(body, loops, loop, hRow, false);
 							if (arraysStable && !keepsArrayLengths(body, hRow))
 								arraysStable = false;
-							if (!hasUnknownFieldWrite && recordFieldEffect(body, hRow, writtenFields, writtenGlobals))
+							if (!hasUnknownFieldWrite
+								&& recordFieldEffect(body, hRow, objects, writtenFields, writtenGlobals))
 								hasUnknownFieldWrite = true;
 						}
 					}
@@ -656,8 +675,14 @@ class IrBodyLicm {
 			return KIND_NONE;
 
 		if (isPureNonTrapping(op)) {
-			if (op == IrOpcode.Equal && !isPureEqual(body, row))
+			if (op == IrOpcode.Equal) {
+				if (!isPureEqual(body, row))
+					return KIND_NONE;
+			} else if (isBinaryScalarOp(op)
+				&& !(isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)))))
+				{
 				return KIND_NONE;
+			}
 			// Preserve fused comparison+Branch in HlLower (hoisting a branch condition breaks fused jumps
 			// and forces a live Bool register across the entire loop).
 			if (isOriginalInBlock && isComparison(op)) {
@@ -683,13 +708,22 @@ class IrBodyLicm {
 		}
 
 		// Reads through operand 0, so it traps on null: hoisted only where that operand is known non-null or the read ran anyway.
-		if (op == IrOpcode.EnumIndex || op == IrOpcode.EnumField || op == IrOpcode.ClassId) {
+		if (op == IrOpcode.EnumIndex || op == IrOpcode.ClassId) {
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
 			var object = body.operand(row, 0);
 			if (isNonNullAtPreheader(body, graph, object, preheader, isReceiver)
 				|| (blockId == header && isOriginalInBlock
 				&& isUnconditionalInHeader(body, graph, header, row)))
+				return KIND_PURE;
+			return KIND_NONE;
+		}
+
+		// EnumField also requires the enum tag to match its constructor; only hoist when unconditional in the header.
+		if (op == IrOpcode.EnumField) {
+			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			if (blockId == header && isOriginalInBlock && isUnconditionalInHeader(body, graph, header, row))
 				return KIND_PURE;
 			return KIND_NONE;
 		}
@@ -969,6 +1003,28 @@ class IrBodyLicm {
 				false;
 		};
 
+	static inline function isBinaryScalarOp(op:IrOpcode):Bool
+		return switch op {
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr,
+				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
+				true;
+			default:
+				false;
+		};
+
+	static inline function plainObject(type:IrType):Bool
+		return switch type {
+			case Obj(_), Nullable(Obj(_)): true;
+			default: false;
+		};
+
+	static inline function plainArray(type:IrType):Bool
+		return switch type {
+			case Array(_), Nullable(Array(_)): true;
+			default: false;
+		};
+
 	static inline function isScalar(type:IrType):Bool
 		return switch type {
 			case F64, F32, I32, I64, Bool, EnumTag(_): true;
@@ -1160,7 +1216,8 @@ class IrBodyLicm {
 	 * to `writtenGlobals`, or returns `true` for any instruction that could write an arbitrary object field
 	 * or global.
 	 */
-	static function recordFieldEffect(body:IrBody, row:Int, written:Array<Int>, writtenGlobals:Array<Int>):Bool {
+	static function recordFieldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>, written:Array<Int>,
+			writtenGlobals:Array<Int>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
@@ -1170,19 +1227,32 @@ class IrBodyLicm {
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
-				IrOpcode.MakeEnum,
-				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div,
-				IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
-				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
+				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum,
+				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
 				IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,
 				IrOpcode.Branch, IrOpcode.Switch:
 				return false;
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
+				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				return !(isScalar(body.valueType(body.operand(row, 0)))
+					&& isScalar(body.valueType(body.operand(row, 1))));
 			case IrOpcode.Equal:
 				return !isPureEqual(body, row);
+			case IrOpcode.FieldGet:
+				return !plainObject(body.valueType(body.operand(row, 0)));
+			case IrOpcode.ArrayGet:
+				return !plainArray(body.valueType(body.operand(row, 0)));
+			case IrOpcode.ArraySet:
+				return !plainArray(body.valueType(body.operand(row, 0)))
+					|| isValueObject(body, body.operand(row, 2), objects);
 			case IrOpcode.FieldSet:
+				var obj = body.operand(row, 0);
+				var val = body.operand(row, 1);
+				if (!plainObject(body.valueType(obj)) || isValueObject(body, obj, objects)
+					|| isValueObject(body, val, objects))
+					return true;
 				var sym = body.aux(row);
 				for (existing in written)
 					if (existing == sym)

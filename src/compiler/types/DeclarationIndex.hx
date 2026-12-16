@@ -1205,7 +1205,7 @@ class DeclarationIndex {
 										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 								];
 								if (constraints != null && constraints.length > 0) {
-									var applied = declarationSubstitutions(name, parameters);
+									var applied:Map<String, CompilerType> = [];
 									for (index in 0...parameters.length)
 										applied.set(parameters[index], resolvedArguments[index]);
 									validateTypeArguments(name, constraints, applied, span);

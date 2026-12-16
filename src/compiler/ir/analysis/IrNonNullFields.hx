@@ -455,6 +455,25 @@ class IrObjectInit {
 		sources.push(source);
 	}
 
+	/** Clears any recorded non-null initialization of field `name` after a potentially-null overwrite. */
+	public function remove(name:String):Void {
+		var write = 0;
+		for (read in 0...names.length) {
+			if (names[read] == name) {
+				if (after > write)
+					after--;
+				continue;
+			}
+			if (write != read) {
+				names[write] = names[read];
+				sources[write] = sources[read];
+			}
+			write++;
+		}
+		names.truncate(write);
+		sources.truncate(write);
+	}
+
 	/** The end of the fields set before the constructor call. */
 	public inline function beforeEnd():Int
 		return after < 0 ? names.length : after;
@@ -2013,6 +2032,8 @@ class IrNonNullFields {
 							body.operand(row, 1), receiver, keys);
 						if (source != NOT_FRESH)
 							init.set(body.symbol(row).name, source);
+						else
+							init.remove(body.symbol(row).name);
 					case IrOpcode.FieldGet if (aliases.indexOf(body.operand(row, 0)) >= 0
 						&& (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
 						|| init.names.indexOf(body.symbol(row).name) >= 0)):
@@ -2127,6 +2148,8 @@ class IrNonNullFields {
 										body.operand(row, 1), receiver, keys);
 									if (source != NOT_FRESH)
 										set.set(body.symbol(row).symbolId(), source);
+									else
+										set.remove(body.symbol(row).symbolId());
 								case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))
 									&& (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
 									|| set.exists(body.symbol(row).symbolId()))):
@@ -2160,6 +2183,8 @@ class IrNonNullFields {
 			}
 		}
 		var init = new IrObjectInit(type, true);
+		if (changed)
+			return init;
 		var exitSet:Null<SymbolMap<Int>> = null,
 			allContained = true,
 			hasReturn = false,

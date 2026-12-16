@@ -41,6 +41,20 @@ class BufferedReader implements Reader {
 
 	/** The next line, without its `"\n"` or `"\r\n"`; the rest at the end when it has no newline; null when nothing is left. */
 	public function readLine():Result<Null<String>, IoError> {
+		if (start == end) {
+			var more = try fill();
+			if (!more)
+				return Ok(null);
+		}
+		var at = start;
+		while (at < end && buffer.get(at) != "\n".code)
+			at++;
+		if (at < end) {
+			var from = start;
+			var length = at > from && buffer.get(at - 1) == "\r".code ? at - from - 1 : at - from;
+			start = at + 1;
+			return Ok(buffer.getString(from, length));
+		}
 		var line = try readUntil("\n".code);
 		if (line == null)
 			return Ok(null);

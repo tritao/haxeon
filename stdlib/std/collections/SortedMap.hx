@@ -49,8 +49,13 @@ class SortedMap<K:Comparable, V> {
 		var index = search(key);
 		if (index < 0)
 			return false;
-		sortedKeys.splice(index, 1);
-		sortedValues.splice(index, 1);
+		var last = sortedKeys.length - 1;
+		for (i in index...last) {
+			sortedKeys[i] = sortedKeys[i + 1];
+			sortedValues[i] = sortedValues[i + 1];
+		}
+		sortedKeys.truncate(last);
+		sortedValues.truncate(last);
 		return true;
 	}
 

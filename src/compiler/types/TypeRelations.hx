@@ -121,7 +121,7 @@ class TypeRelations {
 				return UnwrapNullableDefault;
 			default:
 		}
-		if (!isAssignable(actual, expected))
+		if (!isAssignableCore(actual, expected, false))
 			return Incompatible;
 		switch actual {
 			case TNullable(element) if ((acceptsNull(expected) || isTypeParameter(expected))
@@ -210,28 +210,31 @@ class TypeRelations {
 		// An empty type variable takes the other side's type where the value is converted (ConversionResolver.coerce).
 		if (Monomorphs.isUnbound(actual) || Monomorphs.isUnbound(expected))
 			return true;
-		if ((switch (actual) {
-			case TNever: true;
-			default: false;
-		}))
+		if (actual.match(TNever))
 			return true;
 		if (IterationProtocol.name(expected) != null)
-			return (switch (actual) {
-				case TNull: true;
-				default: false;
-			}) || TypeRelations.equals(actual, expected)
+			return actual.match(TNull) || TypeRelations.equals(actual, expected)
 				|| IterationProtocol.conforms(declarations, this, actual, expected);
 		if (isNativeValue(actual) || isNativeValue(expected))
 			return equals(actual, expected);
 		if (StructProperties.isConstraintType(expected))
 			return false;
-		if ((switch (actual) {
-			case TNull: true;
-			default: false;
-		}) && acceptsNull(expected))
+		if (actual.match(TNull) && acceptsNull(expected))
 			return true;
 		if (equals(actual, expected))
 			return true;
+		return isAssignableCore(actual, expected, true);
+	}
+
+	function isAssignableCore(actual:CompilerType, expected:CompilerType, checkConversionPrefixes:Bool):Bool {
+		if (!checkConversionPrefixes) {
+			if (actual.match(TNever))
+				return true;
+			if (IterationProtocol.name(expected) != null)
+				return actual.match(TNull) || IterationProtocol.conforms(declarations, this, actual, expected);
+			if (StructProperties.isConstraintType(expected))
+				return false;
+		}
 		switch [actual, expected] {
 			case [TKeyPath(root, value, true), TKeyPath(otherRoot, otherValue, false)]:
 				return equals(root, otherRoot) && equals(value, otherValue);
@@ -239,19 +242,11 @@ class TypeRelations {
 		}
 		if (widensTypeValue(actual, expected))
 			return true;
-		if ((switch (actual) {
-			case TDynamic: true;
-			default: false;
-		}))
+		if (checkConversionPrefixes && actual.match(TDynamic))
 			return switch expected {
-			case TNull, TVoid, TNever: false;
-			default: true;
-		};
-		if ((switch (actual) {
-			case TNull: true;
-			default: false;
-		}) && acceptsNull(expected))
-			return true;
+				case TNull, TVoid, TNever: false;
+				default: true;
+			};
 		switch actual {
 			// `Null<T>` is a `T`, as Haxe unifies them: what reading a null gives depends on what `T` stands for.
 			case TNullable(element):
@@ -259,11 +254,11 @@ class TypeRelations {
 					return true;
 			default:
 		}
-		if (abstractConversion(actual, expected))
+		if (checkConversionPrefixes && abstractConversion(actual, expected))
 			return true;
 		// Only an enum value is an `EnumValue`, whatever else declares it.
 		if (isEnumValueType(expected))
-			return convertsToEnumValue(actual);
+			return checkConversionPrefixes ? convertsToEnumValue(actual) : false;
 		switch actual {
 			case TTypeParameter(_, _):
 				// A type parameter's value is a value of each of its constraints (`T:Res` where a `Res` is expected), as Haxe unifies it.
@@ -297,7 +292,7 @@ class TypeRelations {
 			case TNullable(expectedElement):
 				switch actual {
 					case TNull: true;
-					default: equals(actual, expectedElement) || isAssignable(actual, expectedElement);
+					default: isAssignable(actual, expectedElement);
 				}
 			case TArray(expectedElement):
 				switch actual {
@@ -774,6 +769,7 @@ class TypeRelations {
 						break;
 					}
 					found = true;
+					break;
 				}
 			if (!same)
 				break;
@@ -894,17 +890,26 @@ class TypeRelations {
 			default: null;
 		};
 
+	static final KIND_I8 = {bits: 8, signed: true};
+	static final KIND_U8 = {bits: 8, signed: false};
+	static final KIND_I16 = {bits: 16, signed: true};
+	static final KIND_U16 = {bits: 16, signed: false};
+	static final KIND_I32 = {bits: 32, signed: true};
+	static final KIND_U32 = {bits: 32, signed: false};
+	static final KIND_I64 = {bits: 64, signed: true};
+	static final KIND_U64 = {bits: 64, signed: false};
+
 	/** The width and signedness of an integer type: Int, Int64 or a sized integer (ADR 0024). Null for any other type. */
 	public static function integerKind(type:CompilerType):Null<{bits:Int, signed:Bool}>
 		return switch type {
-			case TNativeScalar("i8"): {bits: 8, signed: true};
-			case TNativeScalar("u8"): {bits: 8, signed: false};
-			case TNativeScalar("i16"): {bits: 16, signed: true};
-			case TNativeScalar("u16"): {bits: 16, signed: false};
-			case TInt: {bits: 32, signed: true};
-			case TNativeScalar("u32"): {bits: 32, signed: false};
-			case TInt64: {bits: 64, signed: true};
-			case TNativeScalar("u64"): {bits: 64, signed: false};
+			case TNativeScalar("i8"): KIND_I8;
+			case TNativeScalar("u8"): KIND_U8;
+			case TNativeScalar("i16"): KIND_I16;
+			case TNativeScalar("u16"): KIND_U16;
+			case TInt: KIND_I32;
+			case TNativeScalar("u32"): KIND_U32;
+			case TInt64: KIND_I64;
+			case TNativeScalar("u64"): KIND_U64;
 			default: null;
 		};
 
@@ -952,8 +957,10 @@ class TypeRelations {
 	 * an integer type that holds it, a Float for up to 32 bits and a Float32 for up to 16. Int keeps its own conversions.
 	 */
 	public static function widensInteger(narrow:CompilerType, wider:CompilerType):Bool {
+		if (narrow.match(TInt))
+			return false;
 		var kind = integerKind(narrow);
-		if (kind == null || narrow.match(TInt) || equals(narrow, wider))
+		if (kind == null || equals(narrow, wider))
 			return false;
 		var target = integerKind(wider);
 		if (target != null)

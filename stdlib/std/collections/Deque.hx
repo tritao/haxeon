@@ -78,8 +78,9 @@ class Deque<T> {
 
 	/** Removes every value. */
 	public function clear():Void {
-		for (index in 0...ring.length)
-			ring[index] = null;
+		var mask = ring.length - 1;
+		for (index in 0...count)
+			ring[(head + index) & mask] = null;
 		head = 0;
 		count = 0;
 	}
@@ -89,9 +90,10 @@ class Deque<T> {
 		return [for (index in 0...count) get(index)].iterator();
 
 	function grow():Void {
-		var larger:Array<Null<T>> = [for (_ in 0...ring.length * 2) null];
+		var mask = ring.length - 1;
+		var larger = new Array<Null<T>>(ring.length * 2);
 		for (index in 0...count)
-			larger[index] = ring[(head + index) & (ring.length - 1)];
+			larger[index] = ring[(head + index) & mask];
 		ring = larger;
 		head = 0;
 	}

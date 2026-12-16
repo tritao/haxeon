@@ -20,8 +20,7 @@ interface Reader {
 	 * than asked, and 0 at the source's end. A range outside the buffer throws.
 	 */
 	function read(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Int, IoError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		Ranges.check(buffer, offset, count);
+		var count = Ranges.resolve(buffer, offset, length);
 		return count == 0 ? Ok(0) : readRange(buffer, offset, count);
 	}
 

@@ -1,16 +1,16 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrLoopBounds;
-import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -204,6 +204,7 @@ class IrBodyBoundsCheckElimination {
 	final stableLoops:Array<Int> = [];
 	final seenValues:Array<Int> = [];
 	final seenBlocks:Array<Int> = [];
+	final blockKeepsArrays:Array<Int> = [];
 	final pending:Array<Int> = [];
 
 	/** Same-block proven `(array, index)` pairs since the last array-shrinking row. */
@@ -238,6 +239,7 @@ class IrBodyBoundsCheckElimination {
 	 */
 	public function analyze(body:IrBody, allArrayTypes:Bool):Int {
 		markedRows.truncate(0);
+		blockKeepsArrays.truncate(0);
 		lastLoop = 0;
 		lastGuard = 0;
 		lastConst = 0;
@@ -1473,12 +1475,23 @@ class IrBodyBoundsCheckElimination {
 					at = body.nextRow(at);
 				}
 			} else {
-				var at = body.firstRow(graph.indexOf(id));
-				while (at >= 0) {
-					if (!keepsArrays(body, at))
-						return false;
-					at = body.nextRow(at);
+				while (blockKeepsArrays.length <= id)
+					blockKeepsArrays.push(0);
+				var status = blockKeepsArrays[id];
+				if (status == 0) {
+					status = 1;
+					var at = body.firstRow(graph.indexOf(id));
+					while (at >= 0) {
+						if (!keepsArrays(body, at)) {
+							status = 2;
+							break;
+						}
+						at = body.nextRow(at);
+					}
+					blockKeepsArrays[id] = status;
 				}
+				if (status != 1)
+					return false;
 				for (i in 0...graph.predecessorCount(id)) {
 					var pred = graph.predecessor(id, i);
 					if (graph.isReachable(pred))

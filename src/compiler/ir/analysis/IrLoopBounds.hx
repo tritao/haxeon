@@ -1,8 +1,8 @@
 package compiler.ir.analysis;
 
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
@@ -45,6 +45,7 @@ class IrLoopBounds {
 		this.tables = tables;
 		this.body = body;
 		this.graph = graph;
+		tables.blockKeepsArrays.truncate(0);
 		if (loops != null) {
 			this.loops = loops;
 			IrPassScratch.filledInts(tables.stableLoops, loops.count(), 0);
@@ -1146,12 +1147,24 @@ class IrLoopBounds {
 					at = body.nextRow(at);
 				}
 			} else {
-				var at = body.firstRow(graph.indexOf(id));
-				while (at >= 0) {
-					if (!keepsArrays(at))
-						return false;
-					at = body.nextRow(at);
+				var blockStatus = tables.blockKeepsArrays;
+				while (blockStatus.length <= id)
+					blockStatus.push(0);
+				var status = blockStatus[id];
+				if (status == 0) {
+					status = 1;
+					var at = body.firstRow(graph.indexOf(id));
+					while (at >= 0) {
+						if (!keepsArrays(at)) {
+							status = 2;
+							break;
+						}
+						at = body.nextRow(at);
+					}
+					blockStatus[id] = status;
 				}
+				if (status != 1)
+					return false;
 				for (index in 0...graph.predecessorCount(id)) {
 					var pred = graph.predecessor(id, index);
 					if (graph.isReachable(pred))
@@ -1261,6 +1274,9 @@ class IrLoopBoundsTables {
 
 	/** By block id, the `stamp` of the walk that visited it (`IrLoopBounds.unchangedBetween`). */
 	public final seenBlocks:Array<Int> = [];
+
+	/** By block id, 1 when every row in the block satisfies `keepsArrays`, 2 when not, 0 until asked. */
+	public final blockKeepsArrays:Array<Int> = [];
 
 	public final pending:Array<Int> = [];
 

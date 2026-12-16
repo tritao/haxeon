@@ -327,6 +327,8 @@ class FlowFacts {
 
 	/** Forgets `prefix` and every field read from it, at any depth. */
 	public function invalidateUnder(prefix:FlowPlace):Void {
+		if (!prefix.isBinding() && !mayResolveExpressions())
+			return;
 		if (invalidationSink != null)
 			invalidationSink.invalidateUnder(prefix);
 		var facts = own();
@@ -339,7 +341,16 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (place.isUnder(prefix))
 					forgetStable(facts, place);
-		facts.invalidatedPrefixes = FactTables.added(facts.invalidatedPrefixes, prefix);
+		var prefixes = facts.invalidatedPrefixes;
+		if (prefixes == null || !containsPlace(prefixes, prefix))
+			facts.invalidatedPrefixes = FactTables.added(prefixes, prefix);
+	}
+
+	static function containsPlace(places:Array<FlowPlace>, place:FlowPlace):Bool {
+		for (each in places)
+			if (each == place)
+				return true;
+		return false;
 	}
 
 	/** Forgets what a call may change in `region`, keeping what calls cannot change (`resolveAcrossCalls`). */
@@ -371,6 +382,8 @@ class FlowFacts {
 
 	/** Forgets every fact in `region`, including stable ones, in this branch and the branches it extends. */
 	public function eraseRegion(region:FlowRegion):Void {
+		if (!mayResolveExpressions())
+			return;
 		if (invalidationSink != null)
 			invalidationSink.eraseRegion(region);
 		var facts = own();
@@ -383,11 +396,15 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (FlowRegions.contains(region, place))
 					forgetStable(facts, place);
-		facts.erasedNamespaces = FactTables.added(facts.erasedNamespaces, region);
+		var erased = facts.erasedNamespaces;
+		if (erased == null || !containsRegion(erased, region))
+			facts.erasedNamespaces = FactTables.added(erased, region);
 	}
 
 	/** Forgets every expression fact whose place reads `local`, such as a map entry keyed by a reassigned local. */
 	public function invalidateMentioning(local:TypedLocal):Void {
+		if (!mayResolveExpressions())
+			return;
 		if (invalidationSink != null)
 			invalidationSink.invalidateMentioning(local);
 		var facts = own();
@@ -400,7 +417,9 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (place.mentions(local))
 					forgetStable(facts, place);
-		facts.erasedMentions = FactTables.added(facts.erasedMentions, local);
+		var mentions = facts.erasedMentions;
+		if (mentions == null || mentions.indexOf(local) < 0)
+			facts.erasedMentions = FactTables.added(mentions, local);
 	}
 
 	/**
@@ -416,6 +435,8 @@ class FlowFacts {
 		var invalidated = facts.invalidated;
 		if (invalidated != null && invalidated.exists(place))
 			return true;
+		if (place.isBinding())
+			return false;
 		var erased = facts.erasedNamespaces;
 		if (erased != null)
 			for (region in erased)
@@ -431,6 +452,8 @@ class FlowFacts {
 
 	/** Whether these tables forget `place` as a call does, keeping what calls cannot change: by region or field. */
 	static function forgetsAcrossCalls(facts:FactTables, place:FlowPlace):Bool {
+		if (place.isBinding())
+			return false;
 		var namespaces = facts.invalidatedNamespaces;
 		if (namespaces != null)
 			for (region in namespaces)
@@ -453,6 +476,8 @@ class FlowFacts {
 	 * change survive.
 	 */
 	public function invalidateField(field:String):Void {
+		if (!mayResolveExpressions())
+			return;
 		if (invalidationSink != null)
 			invalidationSink.invalidateField(field);
 		var facts = own();
@@ -460,7 +485,9 @@ class FlowFacts {
 			for (place in facts.refinedTypes.keys())
 				if (place.readsField(field))
 					forgetRefined(facts, place);
-		facts.invalidatedFields = FactTables.added(facts.invalidatedFields, field);
+		var fields = facts.invalidatedFields;
+		if (fields == null || fields.indexOf(field) < 0)
+			facts.invalidatedFields = FactTables.added(fields, field);
 	}
 
 	/** Removes a refinement an assignment or call may have falsified, remembering that it was there. */

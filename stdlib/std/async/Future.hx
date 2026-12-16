@@ -10,7 +10,7 @@ class Future<T> {
 	var cancellation:Null<Void->Void>;
 	var detach:Null<Void->Void>;
 	var cancellationRequested:Bool = false;
-	final callbacks:Array<Outcome<T>->Void> = [];
+	var callbacks:Null<Array<Outcome<T>->Void>> = null;
 	var outcome:Null<Outcome<T>>;
 
 	@:allow(std.async.Promise)
@@ -20,7 +20,14 @@ class Future<T> {
 	public function onComplete(@:escaping callback:Outcome<T>->Void):Future<T> {
 		if (callback == null) throw new Exception("Future callback cannot be null");
 		if (outcome != null) callback(outcome);
-		else callbacks.push(callback);
+		else {
+			var list = callbacks;
+			if (list == null) {
+				list = [];
+				callbacks = list;
+			}
+			list.push(callback);
+		}
 		return this;
 	}
 
@@ -33,7 +40,7 @@ class Future<T> {
 	public function canCancel():Bool return outcome == null && cancellation != null && !cancellationRequested;
 
 	/** Whether `cancel` made a request the producer has not yet settled the future for. */
-	public function isCancellationRequested():Bool return cancellationRequested;
+	public function isCancellationRequested():Bool return outcome == null && cancellationRequested;
 
 	/** Requests cancellation; the producer settles the future. False means no request was made. */
 	public function cancel():Bool {
@@ -66,19 +73,22 @@ class Future<T> {
 		outcome = value;
 		cancellation = null;
 		detach = null;
-		var pending = callbacks.copy();
-		callbacks.truncate(0);
+		cancellationRequested = false;
+		var pending = callbacks;
+		callbacks = null;
 		var failure:Dynamic = null, failed = false;
 		if (beforeCallbacks != null)
 			try beforeCallbacks() catch (error:Dynamic) {
 				failed = true;
 				failure = error;
 			}
-		for (callback in pending) {
-			try callback(value) catch (error:Dynamic) {
-				if (!failed) {
-					failed = true;
-					failure = error;
+		if (pending != null) {
+			for (callback in pending) {
+				try callback(value) catch (error:Dynamic) {
+					if (!failed) {
+						failed = true;
+						failure = error;
+					}
 				}
 			}
 		}

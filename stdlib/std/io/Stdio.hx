@@ -40,46 +40,37 @@ class Stdio {
 
 	/** The standard input. A read answers what has arrived, waiting for something when nothing has. */
 	public static function stdin():Reader {
+		lock.acquire();
 		var stream = inputStream;
 		if (stream == null) {
-			lock.acquire();
-			stream = inputStream;
-			if (stream == null) {
-				stream = new StandardInput();
-				inputStream = stream;
-			}
-			lock.release();
+			stream = new StandardInput();
+			inputStream = stream;
 		}
+		lock.release();
 		return stream;
 	}
 
 	/** The standard output. */
 	public static function stdout():Writer {
+		lock.acquire();
 		var stream = outputStream;
 		if (stream == null) {
-			lock.acquire();
-			stream = outputStream;
-			if (stream == null) {
-				stream = new StandardOutput(1);
-				outputStream = stream;
-			}
-			lock.release();
+			stream = new StandardOutput(1);
+			outputStream = stream;
 		}
+		lock.release();
 		return stream;
 	}
 
 	/** The standard error. */
 	public static function stderr():Writer {
+		lock.acquire();
 		var stream = errorStream;
 		if (stream == null) {
-			lock.acquire();
-			stream = errorStream;
-			if (stream == null) {
-				stream = new StandardOutput(2);
-				errorStream = stream;
-			}
-			lock.release();
+			stream = new StandardOutput(2);
+			errorStream = stream;
 		}
+		lock.release();
 		return stream;
 	}
 

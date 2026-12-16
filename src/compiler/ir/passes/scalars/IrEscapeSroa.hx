@@ -2,10 +2,9 @@ package compiler.ir.passes.scalars;
 
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrExactValues;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -13,11 +12,12 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.TypeKey;
-import compiler.ir.IrReceiverCheck;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -579,6 +579,8 @@ class IrBodyEscapeSroa {
 	final webZeroTypeIds:Array<Int> = [];
 	final webZeroValues:Array<Int> = [];
 	var webFalse = -1;
+	var analyzedBody:Null<IrBody> = null;
+	var analyzedSurvivors = -1;
 
 	public function new() {}
 
@@ -622,10 +624,13 @@ class IrBodyEscapeSroa {
 		this.body = targetBody;
 		this.objects = targetObjects;
 		this.preserveBindings = preserveBindings;
+		analyzedBody = null;
+		analyzedSurvivors = -1;
 		graphReady = false;
 		usedValuesReady = false;
 		var found = false;
-		if (analyzeAllCandidates() > 0) {
+		var survivors = analyzeAllCandidates();
+		if (survivors > 0) {
 			for (index in 0...candValues.length) {
 				var st = candStates[index];
 				if (st == STATE_ESCAPED)
@@ -654,7 +659,12 @@ class IrBodyEscapeSroa {
 			found = true;
 		if (!found)
 			found = conditionalAllocation(false);
-		cleanup();
+		if (found) {
+			analyzedBody = targetBody;
+			analyzedSurvivors = survivors;
+		} else {
+			cleanup();
+		}
 		return found;
 	}
 
@@ -663,18 +673,29 @@ class IrBodyEscapeSroa {
 	 * Returns total number of eliminated allocations.
 	 */
 	function runOn(targetBody:IrBody, targetObjects:IrObjectTable, preserveBindings:Bool = true):Int {
+		var reuseRound0 = analyzedSurvivors >= 0 && analyzedBody != null
+			&& (targetBody == analyzedBody || !analyzedBody.edited);
+		var savedSurvivors = analyzedSurvivors;
+		analyzedBody = null;
+		analyzedSurvivors = -1;
 		this.body = targetBody;
 		this.objects = targetObjects;
 		this.preserveBindings = preserveBindings;
-		graphReady = false;
+		if (!reuseRound0)
+			graphReady = false;
 		lastEliminatedObjects = 0;
 		lastEliminatedEnums = 0;
 		lastEliminatedArrays = 0;
 
 		var maxRounds = 32;
-		for (_ in 0...maxRounds) {
-			usedValuesReady = false;
-			var survivors = analyzeAllCandidates();
+		for (round in 0...maxRounds) {
+			var survivors:Int;
+			if (round == 0 && reuseRound0) {
+				survivors = savedSurvivors;
+			} else {
+				usedValuesReady = false;
+				survivors = analyzeAllCandidates();
+			}
 			if (candValues.length == 0)
 				break;
 			var roundChanged = false;

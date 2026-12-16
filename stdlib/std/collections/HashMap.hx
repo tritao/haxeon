@@ -216,7 +216,14 @@ class HashMap<K:Hashable, V> {
 	}
 
 	/** Maps `key` to `value`, replacing what an equal key mapped to. */
-	public function set(key:K, value:V):Void {
+	public function set(key:K, value:V):Void
+		setEntry(key, value, true);
+
+	/** Maps `key` to `value` only when absent. Returns whether `key` was added. */
+	internal function setIfAbsent(key:K, value:V):Bool
+		return setEntry(key, value, false);
+
+	inline function setEntry(key:K, value:V, overwrite:Bool):Bool {
 		var keys = keySlots, values = valueSlots, buckets = table;
 		if (keys == null || values == null) {
 			keys = [];
@@ -227,8 +234,9 @@ class HashMap<K:Hashable, V> {
 		if (buckets == null) {
 			var entry = smallEntry(key);
 			if (entry >= 0) {
-				values[entry] = value;
-				return;
+				if (overwrite)
+					values[entry] = value;
+				return false;
 			}
 			if (keys.length == SMALL_ENTRIES && count < SMALL_ENTRIES)
 				compact(keys, values, null);
@@ -237,7 +245,7 @@ class HashMap<K:Hashable, V> {
 				keys.push(key);
 				values.push(value);
 				count++;
-				return;
+				return true;
 			}
 			buckets = addTable(keys, FIRST_BUCKETS);
 		}
@@ -247,18 +255,19 @@ class HashMap<K:Hashable, V> {
 			if (bucket | mask == hash | mask) {
 				var entry = (bucket & mask) - 1;
 				if (Hashing.keyEquals(keys[entry], key)) {
-					values[entry] = value;
-					return;
+					if (overwrite)
+						values[entry] = value;
+					return false;
 				}
 			} else if (bucket == mask && vacant < 0)
 				vacant = at;
 			at = (at + 1) & mask;
 			bucket = buckets[at];
 		}
-		var entries = keys.length, capacity = (mask + 1) >> 1, tombstones = entries - count > count;
+		var entries = keys.length, capacity = (mask + 1) >> 1;
 		// The entries, tombstones included, fill at most half the buckets.
-		if (tombstones || entries + 1 > capacity) {
-			if (tombstones) {
+		if (entries + 1 > capacity) {
+			if (entries - count > count) {
 				compact(keys, values, buckets);
 				entries = count;
 			} else {
@@ -272,6 +281,7 @@ class HashMap<K:Hashable, V> {
 		keys.push(key);
 		values.push(value);
 		count++;
+		return true;
 	}
 
 	/** What `key` maps to, or null when it maps to nothing. */

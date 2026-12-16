@@ -562,24 +562,39 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		if (!through)
 			return found;
-		// Only shapes, signatures, members and kinds are gone through (a type's shape, an implicit constructor's base signature, an
-		// accessor's class, a type named): their readers are found by a fixed-point scan over `dependencies` without allocating a reverse map.
-		var grew = true;
-		while (grew) {
-			grew = false;
-			for (id in 0...dependencies.length) {
-				if (seen.exists(id) || aspects[id] == (FactAspect.Unit:Int))
+		// Propagate through shapes, signatures, members and kinds via a reverse-dependency BFS instead of repeated full scans.
+		var reverse:Array<Null<Array<Int>>> = [];
+		reverse.resize(dependencies.length);
+		for (id in 0...dependencies.length) {
+			if (aspects[id] == (FactAspect.Unit:Int))
+				continue;
+			var targets = dependencies[id];
+			if (targets == null)
+				continue;
+			for (target in targets) {
+				if (target < 0 || target >= reverse.length)
 					continue;
-				var targets = dependencies[id];
-				if (targets == null)
+				var readers = reverse[target];
+				if (readers == null) {
+					readers = [];
+					reverse[target] = readers;
+				}
+				readers.push(id);
+			}
+		}
+		var head = 0;
+		while (head < found.length) {
+			var current = found[head++];
+			if (current < 0 || current >= reverse.length)
+				continue;
+			var readers = reverse[current];
+			if (readers == null)
+				continue;
+			for (reader in readers) {
+				if (seen.exists(reader))
 					continue;
-				for (target in targets)
-					if (seen.exists(target)) {
-						seen.set(id, true);
-						found.push(id);
-						grew = true;
-						break;
-					}
+				seen.set(reader, true);
+				found.push(reader);
 			}
 		}
 		return found;

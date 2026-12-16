@@ -1,17 +1,17 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.InternalError;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -186,9 +186,7 @@ class IrGvn extends IrFunctionPass {
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var engine = worker();
-		if (memos != null && objects != null
-			&& (body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.GlobalGet)
-			|| body.mayContain(IrOpcode.EnumField)))
+		if (memos != null && objects != null && mayReadObjectFacts(body))
 			recordObjectFacts(body, reader, OBJECT_IS_VALUE);
 		var count = engine.analyze(body, localScratch.bodyGraph, objects, false);
 		if (count == 0) {
@@ -211,6 +209,12 @@ class IrGvn extends IrFunctionPass {
 		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
+	static function mayReadObjectFacts(body:IrBody):Bool
+		return body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.FieldSet)
+			|| body.mayContain(IrOpcode.GlobalGet) || body.mayContain(IrOpcode.EnumField)
+			|| body.mayContain(IrOpcode.SafeCast) || body.mayContain(IrOpcode.ExactCast)
+			|| body.mayContain(IrOpcode.ToDyn) || body.mayContain(IrOpcode.ArraySet);
+
 	static function recordObjectFacts(body:IrBody, reader:IrFactReader, objectIsValueKind:Int):Void {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -227,6 +231,20 @@ class IrGvn extends IrFunctionPass {
 								case Obj(name): reader.read(objectIsValueKind, name);
 								default:
 							}
+						}
+					case IrOpcode.FieldSet:
+						switch body.valueType(body.operand(row, 0)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
+						}
+						switch body.valueType(body.operand(row, 1)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
+						}
+					case IrOpcode.ArraySet:
+						switch body.valueType(body.operand(row, 2)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
 						}
 					case IrOpcode.GlobalGet, IrOpcode.EnumField, IrOpcode.SafeCast, IrOpcode.ExactCast:
 						var out = body.output(row);
@@ -367,10 +385,11 @@ class IrBodyGvn {
 	public var lastArraySize = 0;
 	public var lastFieldGet = 0;
 
-	public function new() {checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
-	buckets = [];
-	IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
-	bucketMask = INITIAL_BUCKETS - 1;
+	public function new() {
+		checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
+		buckets = [];
+		IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
+		bucketMask = INITIAL_BUCKETS - 1;
 	}
 
 	public function releaseLargeBuffers():Void {
@@ -1225,7 +1244,8 @@ class IrBodyGvn {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
+				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,

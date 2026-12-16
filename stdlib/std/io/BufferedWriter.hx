@@ -24,7 +24,7 @@ class BufferedWriter implements Writer implements Disposable {
 	}
 
 	function writeRange(from:Bytes, offset:Int, length:Int):Result<Void, IoError> {
-		if (used + length > buffer.length) {
+		if (length > buffer.length - used) {
 			try release();
 			if (length >= buffer.length)
 				return sink.write(from, offset, length);
