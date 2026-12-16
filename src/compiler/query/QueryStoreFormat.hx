@@ -68,11 +68,16 @@ class QueryStoreFormat {
 	@:allow(compiler.query)
 	static function encodeTrailer(header:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
 			names:Array<String>, trailerAt:Int):Bytes {
-		var encoded = [for (name in names) Bytes.ofString(name)];
 		var blobSize = 0;
+		#if haxeon
+		for (name in names)
+			blobSize += name.byteLength();
+		#else
+		var encoded = [for (name in names) Bytes.ofString(name)];
 		for (name in encoded)
 			blobSize += name.length;
-		var size = 4 * (6 + header.length + sectionLengths.length + blockChecksums.length + encoded.length) + blobSize;
+		#end
+		var size = 4 * (6 + header.length + sectionLengths.length + blockChecksums.length + names.length) + blobSize;
 		var result = Bytes.alloc(size), at = 0;
 		function put(value:Int):Void {
 			result.setInt32(at, value);
@@ -87,19 +92,25 @@ class QueryStoreFormat {
 		put(blockChecksums.length);
 		for (value in blockChecksums)
 			put(value);
-		put(encoded.length);
+		put(names.length);
+		// Fill the offsets and the blob together, keeping the final word for trailerAt.
+		var blobAt = size - 4 - blobSize;
 		var offset = 0;
 		put(0);
+		#if haxeon
+		for (name in names) {
+			portable.io.Utf8.write(result, blobAt + offset, name);
+			offset += name.byteLength();
+			put(offset);
+		}
+		#else
 		for (name in encoded) {
+			result.blit(blobAt + offset, name, 0, name.length);
 			offset += name.length;
 			put(offset);
 		}
-		for (name in encoded) {
-			if (name.length > 0) {
-				result.blit(at, name, 0, name.length);
-				at += name.length;
-			}
-		}
+		#end
+		at = blobAt + blobSize;
 		put(trailerAt);
 		return result;
 	}

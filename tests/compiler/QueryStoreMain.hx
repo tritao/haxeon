@@ -306,6 +306,16 @@ class QueryStoreMain {
 	}
 
 	static function main():Void {
+		var names = ["", "café", "🐝", "ascii", "café", "終"];
+		var writer = @:privateAccess new QueryStoreWriter();
+		for (name in names)
+			writer.text(name);
+		var segment = @:privateAccess writer.finish([1, 1]).bytes();
+		var reader = @:privateAccess QueryStoreReader.open(segment);
+		expect(reader != null, "UTF-8 name table opens");
+		for (name in names)
+			expect(reader.text() == name, "UTF-8 name round trip " + name);
+
 		checkSubstringDigest();
 		checkByteRangeDigest();
 		checkPerBlockIntegrity();
