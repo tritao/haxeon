@@ -155,58 +155,74 @@ class IrTargetLowering extends IrFunctionPass {
 		if (verifyGenerated)
 			IrVerifier.verifyTargetFree(fn, declarations);
 		var body = fn.encodedBody();
-		if (!lowers(body, reader))
+		var plan = rewritePlan(body, reader);
+		if (plan == Unchanged)
 			return fn;
 		var edited = body.forEditing(IrBodyBuilder.worker());
+		if (plan == Appending)
+			edited.prepareForAppend();
 		new IrTargetBodyLowering(this, edited, reader).run();
 		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
-	/** Whether any row of `body` is one this target rewrites. */
-	function lowers(body:IrBody, reader:IrFactReader):Bool {
+	/** A shared body needs room if any rewrite appends, even when the first one only overwrites. */
+	function rewritePlan(body:IrBody, reader:IrFactReader):TargetRewrite {
+		var plan = TargetRewrite.Unchanged;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (rewritesRow(body, row, reader))
-					return true;
+				var kind = rewriteKind(body, row, reader);
+				if (kind != Unchanged) {
+					if (kind == Appending || !body.frozen)
+						return kind;
+					plan = kind;
+				}
 				row = body.nextRow(row);
 			}
 		}
-		return false;
+		return plan;
 	}
 
-	/** Whether row `row` is one this target rewrites, from the row and the values it reads alone. */
-	function rewritesRow(body:IrBody, row:Int, reader:IrFactReader):Bool {
+	/** Classify the rewrite using the row and its inputs. Recheck when applying as earlier rows may change. */
+	function rewriteKind(body:IrBody, row:Int, reader:IrFactReader):TargetRewrite {
 		var arrays = profile.nativeArrayChecks;
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
-				if (name == STRING_CONCAT)
-					body.operandCount(row) > 2;
-				else if (name == "__std_string" || name == StdlibNames.VALUE_TEXT_OF)
-					profile.nativeStringFastPaths && textOperand(body, row) != null;
+				if (name == STRING_CONCAT) {
+					var count = body.operandCount(row);
+					count <= 2 ? Unchanged : singleConcat(count) ? InPlace : Appending;
+				} else if (name == "__std_string" || name == StdlibNames.VALUE_TEXT_OF)
+					profile.nativeStringFastPaths && textOperand(body, row) != null ? InPlace : Unchanged;
 				else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
-					profile.dynamicObjectLiterals;
+					profile.dynamicObjectLiterals ? InPlace : Unchanged;
 				else if (name == FRAME_BYTES)
-					profile.kind == TargetKind.HashLink;
+					profile.kind == TargetKind.HashLink ? InPlace : Unchanged;
 				else if (name == ARRAY_ALLOC_REF)
-					arrays && typedElement(body.valueType(body.output(row))) != null;
+					arrays && typedElement(body.valueType(body.output(row))) != null ? InPlace : Unchanged;
 				else if (name == IrArrayFactory.EMPTY)
-					arrays && typedEmpty(body, row);
+					arrays && typedEmpty(body, row) ? InPlace : Unchanged;
+				else if (arrays && anyArrayNative(body, row) != null)
+					body.valueType(body.output(row)).match(Array(Nullable(_) | Structure(_))) ? Appending : InPlace;
 				else
-					arrays && anyArrayNative(body, row) != null;
+					Unchanged;
 			case IrOpcode.ArrayGet:
-				arrays && viewElement(body, body.operand(row, 0));
+				if (!arrays || !viewElement(body, body.operand(row, 0))) Unchanged;
+				else body.valueType(body.output(row)).match(Dyn) ? InPlace : Appending;
 			case IrOpcode.ArraySet:
-				body.aux(row) == IrBody.OWN_STORAGE || arrays && viewElement(body, body.operand(row, 0));
+				if (body.aux(row) == IrBody.OWN_STORAGE) InPlace;
+				else arrays && viewElement(body, body.operand(row, 0)) ? Appending : Unchanged;
 			case IrOpcode.SafeCast:
-				arrays && checksArrayCast(body, row)
-					|| profile.headerlessValueClasses && headerlessArrayElement(body, row, reader);
+				if (arrays && checksArrayCast(body, row)) Appending;
+				else profile.headerlessValueClasses && headerlessArrayElement(body, row, reader) ? InPlace : Unchanged;
 			case IrOpcode.ToDyn:
-				profile.dynamicObjectLiterals && isDynamicObject(body, body.operand(row, 0));
-			default: false;
+				profile.dynamicObjectLiterals && isDynamicObject(body, body.operand(row, 0)) ? InPlace : Unchanged;
+			default: Unchanged;
 		};
 	}
+
+	inline function singleConcat(count:Int):Bool
+		return profile.nativeStringFastPaths && count <= MAX_CONCAT_PARTS;
 
 	// What the rules match, read off the row and the rows that define its operands.
 
@@ -304,6 +320,12 @@ class IrTargetLowering extends IrFunctionPass {
 	}
 }
 
+private enum abstract TargetRewrite(Int) {
+	var Unchanged = 0;
+	var InPlace = 1;
+	var Appending = 2;
+}
+
 /** One function's body lowered for the target, in place (`IrTargetLowering`). */
 @:nullSafety(Strict)
 private class IrTargetBodyLowering {
@@ -316,7 +338,7 @@ private class IrTargetBodyLowering {
 	final rowLimit:Int;
 
 	var uses:Null<Array<Int>> = null;
-	final literalBoxes = new Map<Int, Bool>();
+	final literalCreates:Array<Int> = [];
 	var aliased = false;
 
 	public function new(lowering:IrTargetLowering, body:IrBody, reader:IrFactReader) {
@@ -328,28 +350,20 @@ private class IrTargetBodyLowering {
 	}
 
 	public function run():Void {
-		// A Dynamic object literal's box is matched by the object it boxes, as the object's `create` is rewritten first.
-		if (profile.dynamicObjectLiterals)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.ToDyn
-						&& IrTargetLowering.isDynamicObject(body, body.operand(row, 0)))
-						literalBoxes.set(row, true);
-					row = body.nextRow(row);
-				}
-			}
 		var block = 0;
 		while (block < body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row);
-				if (row < rowLimit && (literalBoxes.exists(row) || lowering.rewritesRow(body, row, reader)))
+				if (row < rowLimit && lowering.rewriteKind(body, row, reader) != Unchanged)
 					lower(block, row);
 				row = next;
 			}
 			block++;
 		}
+		// Keep create symbols visible while matching their boxes, regardless of block order.
+		for (row in literalCreates)
+			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.DYNAMIC_OBJECT_NATIVE));
 		if (aliased)
 			body.sweepAliases();
 	}
@@ -369,7 +383,7 @@ private class IrTargetBodyLowering {
 					checkArrayCast(block, row);
 				else
 					lowerHeaderlessCast(block, row);
-			case IrOpcode.ToDyn if (literalBoxes.exists(row)):
+			case IrOpcode.ToDyn:
 				// The literal is the runtime's object, a Dynamic already.
 				body.alias(body.output(row), body.operand(row, 0));
 				aliased = true;
@@ -392,7 +406,7 @@ private class IrTargetBodyLowering {
 				symbol(body.valueType(value).match(I32) ? "__string_from_int" : "__string_from_f64"));
 			body.removeRow(block, box);
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE) {
-			body.setOperation(row, IrOpcode.Call, symbol("__reflect_dynamic_object"));
+			literalCreates.push(row);
 			body.setValueType(body.output(row), body.typeId(Dyn));
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
 			body.setOperation(row, IrOpcode.Call, symbol("__reflect_set_field"));
@@ -410,7 +424,7 @@ private class IrTargetBodyLowering {
 	function lowerConcat(block:Int, row:Int):Void {
 		var count = body.operandCount(row);
 		// A single native call already has the right operands in order. Keep its row and definition.
-		if (profile.nativeStringFastPaths && count <= IrTargetLowering.MAX_CONCAT_PARTS) {
+		if (lowering.singleConcat(count)) {
 			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.STRING_CONCAT + count));
 			return;
 		}

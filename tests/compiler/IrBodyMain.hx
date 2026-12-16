@@ -495,6 +495,21 @@ class IrBodyMain {
 			throw 'IrBody: an edit of a thaw changed the frozen body or another thaw of it';
 		if (same(copy))
 			throw 'IrBody: the edit of a thaw must change it';
+		// Planning an insertion before an overwrite must detach once without recording a semantic edit.
+		var planned = frozen.thaw(), first = planned.firstRow(0);
+		planned.prepareForAppend();
+		var storage = @:privateAccess planned.base;
+		expect(!planned.edited && planned.edits == 0 && same(planned), "append preparation preserves the body");
+		planned.setAux(first, planned.aux(first));
+		planned.prepareForAppend();
+		var addedValue = planned.newValue("", planned.typeId(I32));
+		planned.beginRow();
+		var made = planned.endRow(IrOpcode.ConstInt, addedValue, 42, planned.position(first));
+		planned.linkBefore(0, first, made);
+		var after = @:privateAccess planned.base;
+		expect(storage == after && planned.layoutDifference() == null && same(frozen),
+			"overwrite and append share one copy");
+		planned.release();
 		// Grow through several row and value capacities, including a partial final opcode word.
 		var expanded = frozen.thaw(), firstRow = expanded.firstRow(0), where = expanded.position(firstRow);
 		for (index in 0...128) {
@@ -716,9 +731,38 @@ class IrBodyMain {
 		}
 	}
 
+	/** Literal boxes match their creation whether the defining block is visited first or last. */
+	static function literalLowering():Void {
+		for (forward in [false, true]) {
+			nextId = 0;
+			var object = value("object", Obj("runtime.DynamicObject")), boxed = value("boxed", Dyn);
+			var create = call(object, compiler.core.StdlibNames.DYNAMIC_OBJECT_CREATE, []);
+			var box:RowWriter = (rows, at) -> rows.unary(IrOpcode.ToDyn, boxed, object, at);
+			var fn = built("main", [], Dyn, forward ? [
+				{id: 0, rows: [jump(2)]},
+				{id: 1, rows: [box, returns(boxed)]},
+				{id: 2, rows: [create, jump(1)]}
+			] : [{
+				id: 0,
+				rows: [create, box, returns(boxed)]
+			}]);
+			var original = fn.freezeBody(), program = new IrProgram("main");
+			program.functions = [fn];
+			var pass = new compiler.ir.passes.IrTargetLowering(compiler.ir.pipeline.TargetProfile.hashLink,
+				compiler.ir.IrProgramIndex.of(program), false);
+			var body = pass.transform(fn, 0, new compiler.ir.reuse.IrFactReader(pass, null, null)).body;
+			var made = body.firstRow(forward ? 2 : 0), ret = body.lastRow(forward ? 1 : 0);
+			expect(body.symbol(made).name == "__reflect_dynamic_object" && body.operand(ret, 0) == body.output(made)
+				&& body.layoutDifference() == null, "literal returns the native object directly");
+			expect(original.symbol(made).name == compiler.core.StdlibNames.DYNAMIC_OBJECT_CREATE,
+				"preserve literal input");
+		}
+	}
+
 	static function bodyPasses():Void {
 		sharedConstantFolding();
 		concatLowering();
+		literalLowering();
 		nextId = 0;
 		var condition = value("condition", Bool),
 			x = value("x", I32),

@@ -1445,12 +1445,16 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	/**
-	 * `editing`, for an edit that appends to the columns: a body that still shares a frozen body's block copies it once with room
-	 * to grow (`grow`), where a copy at the exact size would be copied again at the append.
+	 * A pass that plans insertions after other edits can detach with room for them on the first copy.
+	 * Leaves private storage alone and does not count as an edit. Actual appends still check capacity.
 	 */
-	inline function appending():Void {
+	public inline function prepareForAppend():Void {
 		if (sharing && !frozen)
 			unshare(true);
+	}
+
+	inline function appending():Void {
+		prepareForAppend();
 		editing();
 	}
 
