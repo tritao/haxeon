@@ -4,7 +4,7 @@ Date: 2026-12-15
 
 ## Status
 
-Proposed. See the [incremental compilation plan](../design/INCREMENTAL_COMPILATION_PLAN.md)
+Implemented for ordinary methods with closed representation types. See the [incremental compilation plan](../design/INCREMENTAL_COMPILATION_PLAN.md)
 for rollout and deletion criteria. References below describe the prototype at `d8de3a453`.
 
 ## Implementation status
@@ -15,7 +15,7 @@ recorded reads, so rollback and removal follow the same lifetime. After selected
 the typer processes requests from retained callers in emitted-name order. A body already requested
 by newly typed code is shared.
 
-Query store version 62 writes eligible requests with their unit reads. The unit key supplies the
+Query store version 62 introduced storage of eligible requests with their unit reads. The unit key supplies the
 emitted name. The type codec resolves declarations by name in the new process. Loading checks
 that the request still generates the recorded name. Older stores require a cold build.
 
@@ -108,10 +108,12 @@ The producer must reconstruct both elaborated and argument-dependent bodies. An 
 memory, so measure cold builds and long sessions before making it permanent. Keep specialized class
 owners and other generated helpers on their current paths during this migration.
 
-Remove the caller-selection workaround only when moving an ordinary generic method retypes zero
-unchanged callers solely for demand, deleting the first caller preserves remaining outputs, and removing
-the last root drops the specialization. Require matching fresh, warm and restarted results, including
-an equal answer whose dependencies change and a failed edit followed by a retry.
+The caller-selection workaround has been removed. Keep its regression checks in
+`SpecializationLifecycleMain` and `GenericCallContractMain`. Moving an ordinary method must not
+retype callers solely for demand. Removing the first caller preserves remaining outputs and
+removing the last root drops the specialization. Compare fresh, warm and restarted builds,
+including changed dependencies and failed edits followed by retries. Check standalone symbols
+with inlining disabled because inlining can eliminate their definitions.
 
 ## Related decisions
 

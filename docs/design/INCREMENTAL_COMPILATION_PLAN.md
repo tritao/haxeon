@@ -1,8 +1,18 @@
 # Simplifying incremental compilation
 
-Proposed for review · 2026-12-15
+Progress · 2026-12-16
 
-## Decision to make
+The first migration covers ordinary generic methods with closed representation types
+([ADR 0042](../adr/0042-results-are-owned-by-stable-identity.md)). Stop expanding the migration
+here. Keep normal invalidation for open types, key-path constants and unsupported declarations.
+Revisit specialized class owners or another producer when a real edit trace shows repeated work.
+
+Run `GenericEditMain` with 100 and 1000 callers, 200 generic declarations and six edits using
+`--check-counts`. Each compatible body edit retyped zero callers in both runs. A signature
+change retyped all 100 and 1000 respectively. These counts establish invalidation behavior.
+Track cold allocation and application latency separately before claiming an end-to-end speedup.
+
+## Design
 
 Keep the session query database. Give each generated specialization an explicit way to rebuild from
 its own inputs. Make callers depend on the parts of its result they use. Apply the same rule to the
