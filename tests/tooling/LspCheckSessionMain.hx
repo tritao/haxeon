@@ -834,6 +834,7 @@ class LspCheckSessionMain {
 		expectSyntaxFeatures("--no-server", local, uri, unsaved, util);
 		expectRenameRefused("--no-server with an unsaved error", local, uri, unsaved, false);
 		expectUnclosedStringFix("--no-server", local, uri, 3, unsaved, false);
+		expectLocalModules("--no-server after every request", local, true);
 
 		// A manifest edited after the check: the link describes another configuration until a check writes it again.
 		Sys.sleep(1.1);
@@ -858,6 +859,8 @@ class LspCheckSessionMain {
 			"String");
 		expect(!served(protocol), "a link whose server is gone is not used");
 		expectEditorFeatures("a link whose server is gone", protocol, uri, unsaved, util, false, false);
+		// Every fallback answered in the one compiler the first one made.
+		expectLocalModules("a language server after its fallbacks", protocol, true);
 	}
 
 	/**
@@ -1142,13 +1145,28 @@ class LspCheckSessionMain {
 	}
 
 	/**
-	 * Whether the editor's own compiler of `protocol` holds modules with a source file and was configured (`loaded`), or neither: it
-	 * is given the workspace only when it answers a request no check session serves (`LspProtocol.localService`).
+	 * Whether the editor's own compiler of `protocol` was made, once, and holds modules with a source file and was configured
+	 * (`loaded`), or was never made: it is made and given the workspace only when it answers a request no check session serves
+	 * (`LspProtocol.localService`).
 	 */
 	static function expectLocalModules(label:String, protocol:LspProtocol, loaded:Bool):Void {
-		var names = [for (name => state in protocol.service.compiler.modules) if (state.isSourceFile()) name];
-		expect((names.length > 0) == loaded && (protocol.appliedConfigurationId != null) == loaded,
+		var counted = servicesMade.get(protocol), made = counted == null ? -1 : counted[0];
+		expect(made == (loaded ? 1 : 0),
+			'$label: the editor\'s own compiler was made $made times, expected ${loaded ? 1 : 0}');
+		var service = protocol.made,
+			names = service == null
+				? [] : [for (name => state in service.compiler.modules) if (state.isSourceFile()) name];
+		expect((service != null) == loaded && (names.length > 0) == loaded
+			&& (protocol.appliedConfigurationId != null) == loaded,
 			'$label: the editor\'s own compiler holds ${names.length} modules${loaded ? ", expected some" : ""}: ${names.join(", ")}');
+	}
+
+	/** The editor's own compiler of `protocol`, which answered. */
+	static function localCompiler(protocol:LspProtocol):compiler.Compiler {
+		var service = protocol.made;
+		if (service == null)
+			throw "the editor's own compiler was never made";
+		return service.compiler;
 	}
 
 	/**
@@ -1163,7 +1181,7 @@ class LspCheckSessionMain {
 			"return extra");
 		expect(!served(protocol, "app.Extra"), "a document outside the check's program is analysed by the editor");
 		expectLocalModules("a language server answering a document outside the program", protocol, true);
-		var state = protocol.service.compiler.modules.get("app.Extra");
+		var state = localCompiler(protocol).modules.get("app.Extra");
 		expect(state != null && state.source.text == EXTRA.join("\n"),
 			"the editor's own compiler is given the buffer's text of a document outside the program");
 		var line = lineOf(EXTRA, "twice(21)"),
@@ -1314,8 +1332,19 @@ class LspCheckSessionMain {
 			'$label: the unclosed string is fixed, got ${Json.stringify(answer)}');
 	}
 
+	/**
+		How many times each protocol `openProject` opened made the editor's own compiler: at most once, and only for a request no
+		check session serves.
+	**/
+	static final servicesMade:Map<LspProtocol, Array<Int>> = new Map();
+
 	static function openProject(app:String, checkSessions:Bool):LspProtocol {
-		var protocol = new LspProtocol(new LanguageService("stdlib", null, true), checkSessions);
+		var made = [0],
+			protocol = new LspProtocol("stdlib", () -> {
+				made[0]++;
+				return new LanguageService("stdlib", null, true);
+			}, checkSessions);
+		servicesMade.set(protocol, made);
 		protocol.enableDeferredDiagnostics();
 		var answer = protocol.handle(Json.stringify({
 			jsonrpc: "2.0",

@@ -278,8 +278,9 @@ file outside the session's program, a session that is gone, a link older than th
 files and overlays from `EditorSources` alone, so while a session serves every request the editor's compiler loads, parses and
 analyses no module, and creates no per-configuration compiler. Folding, selection ranges, formatting and document links read
 the open document's text alone (`compiler.service.SyntaxFeatures`), with its configuration's defines for conditional compilation,
-and never reach a compiler. This is the memory decision 9 was after on the editor's side; the language service object itself is
-still made at start (with any base cache it loads), and is the part left.
+and never reach a compiler. The `LanguageService` itself is made on that first answer too (`LspProtocol.makeService`), with
+its compiler and any build or base cache it loads: while a session serves every request, the language server makes no compiler
+at all. This is the memory decision 9 was after on the editor's side.
 
 ### 10. Incremental equals fresh, enforced
 

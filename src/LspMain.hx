@@ -37,8 +37,9 @@ class LspMain {
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
 		std.io.Stdio.setBinary();
-		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache),
-			checkSessions),
+		// The editor's own compiler, and any cache it loads, is made only when a request no check session serves needs it.
+		var protocol = new LspProtocol(stdlib,
+			() -> new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache), checkSessions),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
 			outputMutex = new sys.thread.Mutex(),

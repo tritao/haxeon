@@ -89,9 +89,10 @@ Open items from the architecture plan's typer and service steps
     serves (`editor.lsp.EditorSources`, `LspProtocol.localService`), and the
     syntax-only features read the document's text alone
     (`compiler.service.SyntaxFeatures`), so while a session serves it loads and
-    analyses nothing. Left: the `LanguageService` is still made at start, with
-    any base cache it loads; make it on first use too. Measure memory and
-    latency with an editor and a check open on `app`.
+    analyses nothing. The `LanguageService` itself, with its compiler and any
+    build or base cache it loads, is made on that first answer too
+    (`LspProtocol.makeService`). Measure memory and latency with an editor and a
+    check open on `app`.
 
 ### Structure after the memory work
 

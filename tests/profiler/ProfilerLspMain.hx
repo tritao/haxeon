@@ -13,7 +13,7 @@ class ProfilerLspMain {
 		var messages:Array<String> = [],
 			mutex = new Mutex(),
 			available = new Lock(),
-			protocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
+			protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib")),
 			dispatcher = new LspDispatcher(protocol, message -> {
 				mutex.acquire();
 				messages.push(message);

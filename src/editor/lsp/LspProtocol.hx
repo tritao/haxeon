@@ -118,10 +118,16 @@ class LspProtocol {
 	];
 
 	/**
-	 * The editor's own compiler, which answers what no check session serves. Its configuration and sources are given to it only
-	 * when it answers (`localService`): while a session serves every request it loads and analyses nothing.
+	 * The editor's own compiler, which answers what no check session serves: made by `makeService` when it first answers
+	 * (`localService`), and given its configuration and sources only then. While a session serves every request it is never made,
+	 * so no compiler is created and no build or base cache loaded.
 	 */
-	final service:LanguageService;
+	var made:Null<LanguageService> = null;
+
+	final makeService:() -> LanguageService;
+
+	/** The standard library the editor's compiler reads, which links and the bundled packages are found by without it. */
+	final stdlib:String;
 
 	/** The workspace's sources and the open documents' text, which the editor's compiler is given when it answers (`localService`). */
 	final sources = new EditorSources();
@@ -205,12 +211,27 @@ class LspProtocol {
 	var shutdownRequested = false;
 	var exitRequested = false;
 
-	/** `checkSessions` off leaves every analysis and query in the editor's own compilers (`haxeon lsp --no-server`). */
-	public function new(service:LanguageService, checkSessions = true) {
-		this.service = service;
+	/**
+		Answers over the editor's own compiler that `makeService` makes, reading `stdlib`, on the first request no check session
+		serves. `checkSessions` off leaves every analysis and query in the editor's own compilers (`haxeon lsp --no-server`).
+	**/
+	public function new(stdlib:String, @:escaping makeService:() -> LanguageService, checkSessions = true) {
+		this.stdlib = stdlib;
+		this.makeService = makeService;
 		this.checkSessions = new CheckSessions(checkSessions);
-		project.bundledPackages = bundledPackages(service.stdlib);
+		project.bundledPackages = bundledPackages(stdlib);
 	}
+
+	/** Answers over `service`, already made. */
+	public static function over(service:LanguageService, checkSessions = true):LspProtocol {
+		var protocol = new LspProtocol(service.stdlib, () -> service, checkSessions);
+		protocol.made = service;
+		return protocol;
+	}
+
+	/** The editor's own compiler once it answered (`localService`), else null: until then it holds nothing. */
+	function answeredService():Null<LanguageService>
+		return appliedConfigurationId == null ? null : made;
 
 	/**
 		The packages the SDK bundles: `packages` beside the standard library in a checkout (and in the SDK a checkout stages, whose
@@ -578,7 +599,7 @@ class LspProtocol {
 			sources.update(path, document.source, document.path);
 			// The dependents the editor's compilers know, which are none until one analysed: a session analyses the document alone.
 			pendingDiagnosticTargets.set(changedModule, true);
-			for (target in service.dependentModulesAcrossConfigurations(changedModule))
+			for (target in dependentModulesAcrossConfigurations(changedModule))
 				pendingDiagnosticTargets.set(target, true);
 			return [];
 		}
@@ -623,7 +644,7 @@ class LspProtocol {
 			document = documents.get(uri),
 			compilerPath = project.compilerPath(document.path),
 			module = ModulePath.fromFile(compilerPath),
-			targets = service.dependentModulesAcrossConfigurations(module);
+			targets = dependentModulesAcrossConfigurations(module);
 		clearSemanticTokenSnapshots(uri);
 		clearPullDiagnosticSnapshot(uri);
 		documents.close(uri);
@@ -673,7 +694,7 @@ class LspProtocol {
 				compilerPath = project.compilerPath(path),
 				module = ModulePath.fromFile(compilerPath);
 			if (!open) {
-				for (dependent in service.dependentModulesAcrossConfigurations(module))
+				for (dependent in dependentModulesAcrossConfigurations(module))
 					targets.set(dependent, true);
 				mutated = true;
 			}
@@ -759,11 +780,11 @@ class LspProtocol {
 	 * those its analyses loaded (the standard library's).
 	 */
 	function knownModules():Array<String> {
-		var known = sources.modules();
-		if (appliedConfigurationId == null)
+		var known = sources.modules(), local = answeredService();
+		if (local == null)
 			return known;
 		var seen = [for (module in known) module => true];
-		for (module in service.knownModules())
+		for (module in local.knownModules())
 			if (!seen.exists(module))
 				known.push(module);
 		known.sort(Reflect.compare);
@@ -771,16 +792,23 @@ class LspProtocol {
 	}
 
 	/** The file on disk of `module`: its source's, else the one the editor's compiler loaded it from; null for none. */
-	function sourcePhysicalPath(module:String):Null<String>
-		return sources.physicalPathOf(module)
-			?? (appliedConfigurationId == null ? null : service.sourcePhysicalPath(module));
+	function sourcePhysicalPath(module:String):Null<String> {
+		var known = sources.physicalPathOf(module), local = answeredService();
+		return known != null || local == null ? known : local.sourcePhysicalPath(module);
+	}
+
+	/** The modules that depend on `module` in any configuration the editor's compiler holds: none before it was made. */
+	function dependentModulesAcrossConfigurations(module:String):Array<String> {
+		var local = made;
+		return local == null ? [] : local.dependentModulesAcrossConfigurations(module);
+	}
 
 	/** The source of `module` in the editor's text: its source's (`sources`), else the editor's compiler's; null for none. */
 	function sourceOf(module:String):Null<SourceFile> {
-		var known = sources.sourceOf(module);
-		if (known != null || appliedConfigurationId == null)
+		var known = sources.sourceOf(module), local = answeredService();
+		if (known != null || local == null)
 			return known;
-		var state = service.compiler.modules.get(module);
+		var state = local.compiler.modules.get(module);
 		return state == null || !state.isSourceFile() ? null : state.source;
 	}
 
@@ -819,8 +847,8 @@ class LspProtocol {
 			servedCount = 0,
 			analysedHere = 0;
 		// What the editor's compiler holds once it analysed a group: the group's targets, and the modules no earlier group gave.
-		function snapshotCurrent(groupTargets:Map<String, Bool>):Void {
-			for (name => state in service.compiler.modules) {
+		function snapshotCurrent(local:LanguageService, groupTargets:Map<String, Bool>):Void {
+			for (name => state in local.compiler.modules) {
 				if (!state.isSourceFile())
 					continue;
 				if (!modules.exists(name) || groupTargets.exists(name)) {
@@ -832,7 +860,7 @@ class LspProtocol {
 						path: state.source.path,
 						diagnostics: served != null ? served : open == null
 							? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
-							: service.moduleDiagnostics(state)
+							: local.moduleDiagnostics(state)
 					});
 				}
 			}
@@ -931,7 +959,7 @@ class LspProtocol {
 					}
 				}
 				if (local != null)
-					snapshotCurrent(groupTargets);
+					snapshotCurrent(local, groupTargets);
 				if (yielded)
 					break;
 				groupIndex++;
@@ -1109,10 +1137,10 @@ class LspProtocol {
 	 * answers in the active configuration.
 	 */
 	function analysedModules(?analysed:Map<String, AnalysedModule>):Array<AnalysedModule> {
-		var modules = analysed == null ? [] : [for (module in analysed) module];
-		if (appliedConfigurationId != (activeConfigurationId ?? ""))
+		var modules = analysed == null ? [] : [for (module in analysed) module], local = answeredService();
+		if (local == null || appliedConfigurationId != (activeConfigurationId ?? ""))
 			return modules;
-		for (name => state in service.compiler.modules)
+		for (name => state in local.compiler.modules)
 			if (state.isSourceFile() && (analysed == null || !analysed.exists(name))) {
 				// An open document also shows what its package requires documented; checking every module of a large
 				// package on each analysis would cost more than the editor can spend.
@@ -1120,7 +1148,7 @@ class LspProtocol {
 				modules.push({
 					name: name,
 					path: state.source.path,
-					diagnostics: open == null ? state.diagnostics : service.moduleDiagnostics(state)
+					diagnostics: open == null ? state.diagnostics : local.moduleDiagnostics(state)
 				});
 			}
 		return modules;
@@ -1847,7 +1875,7 @@ class LspProtocol {
 		var path = sources.pathOf(module);
 		if (path != null)
 			return path;
-		var standard = haxe.io.Path.join([sys.FileSystem.absolutePath(service.stdlib)].concat(module.split(".")))
+		var standard = haxe.io.Path.join([sys.FileSystem.absolutePath(stdlib)].concat(module.split(".")))
 			+ ".hx";
 		return sys.FileSystem.exists(standard) ? standard : null;
 	}
@@ -2035,8 +2063,10 @@ class LspProtocol {
 		return localService().indexWorkspaceSymbolsChunk(limit);
 
 	/** Whether the editor's own compiler's workspace symbols are to be indexed: once it answers, of the sources it holds. */
-	public function workspaceSymbolsIndexNeedsWork():Bool
-		return appliedConfigurationId != null && service.workspaceSymbolsIndexNeedsWork();
+	public function workspaceSymbolsIndexNeedsWork():Bool {
+		var local = answeredService();
+		return local != null && local.workspaceSymbolsIndexNeedsWork();
+	}
 
 	function cancellable(id:Dynamic, query:CancellationToken->Dynamic):Array<String> {
 		var token = new CancellationToken(), key = requestKey(id);
@@ -2248,7 +2278,9 @@ class LspProtocol {
 			else
 				keep.set("default\n", true);
 		}
-		service.pruneInactiveConfigurations(key -> keep.exists(key));
+		var local = made;
+		if (local != null)
+			local.pruneInactiveConfigurations(key -> keep.exists(key));
 	}
 
 	/** Makes `configuration` the active one, which the editor's compiler answers in from its next answer (`localService`). */
@@ -2267,10 +2299,15 @@ class LspProtocol {
 
 	/**
 	 * The editor's own compiler, about to answer: given the active configuration, with the open documents of that configuration in
-	 * its scope, and the sources that changed since it last answered (`EditorSources.flush`). Until a request needs it, it holds
-	 * nothing: what a check session serves never comes here.
+	 * its scope, and the sources that changed since it last answered (`EditorSources.flush`). Until a request needs it, it is not
+	 * made (`makeService`): what a check session serves never comes here.
 	 */
 	function localService():LanguageService {
+		var service = made;
+		if (service == null) {
+			service = makeService();
+			made = service;
+		}
 		if (configurationPending) {
 			configurationPending = false;
 			var configuration = localConfiguration;
