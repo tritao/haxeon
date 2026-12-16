@@ -157,12 +157,164 @@ class NativeScopeFeedbackMain {
 		if (!textRejected) println("LIVE TEXT unannounced text edit was not rejected");
 		return rejected && textRejected;
 	}
+
+	/**
+	 * A node that leaves in pass 0 of a feedback frame and returns with the same ID in pass 1 does not adopt its
+	 * committed predecessor (pass 0 already unmounted it from the diff index). Its parent must still recognise the
+	 * un-adopted child as a child change so the stand-in is admitted and the committed subtree leaves, keeping NativeKit's
+	 * finalCount exact.
+	 */
+	public static function feedbackTransientUnmountRemount():Void {
+		var session = LayoutSession.create(), ui = new UiContext(session);
+		ui.verifyRetentionEvery = 1;
+		var showCard = new Signal<Bool>(true);
+		var restoreInFeedback = false;
+		var frame = new LayoutFrame(200, 200);
+		var view:View = new KeyedRoot("transient-remount", () -> new TransientRemountView(showCard, () -> {
+			if (restoreInFeedback && !showCard.value) {
+				restoreInFeedback = false;
+				showCard.value = true;
+			}
+		}));
+		ui.submit(view, frame);
+		// Frame 2: pass 0 drops `card` (and its 2 children), afterBuild restores `showCard` so pass 1 rebuilds `card`
+		// with the same IDs under `container` before `session.publish` runs.
+		restoreInFeedback = true;
+		showCard.value = false;
+		ui.submit(view, frame);
+		// Frame 3: another edit to `container` verifies the committed generation was transferred cleanly to the stand-ins.
+		showCard.value = false;
+		ui.submit(view, frame);
+		showCard.value = true;
+		ui.submit(view, frame);
+		var valid = ui.verifyRetention(frame) == null;
+		ui.dispose();
+		session.dispose();
+		if (!valid) Expect.fail("retained tree differed after feedback transient unmount/remount");
+	}
+
+	/**
+	 * A freshly built child whose inputs live in its constructor (so `marks == 0`) replacing a committed child under a
+	 * parent with unchanged child IDs must still be visited on publish so its style updates reach NativeKit and its
+	 * committed generation transfers cleanly.
+	 */
+	public static function zeroMarksReplacementLeaf():Void {
+		var session = LayoutSession.create(), ui = new UiContext(session);
+		ui.verifyRetentionEvery = 1;
+		var extraCount = new Signal<Int>(0);
+		var frame = new LayoutFrame(200, 200);
+		var view:View = new KeyedRoot("zero-marks-leaf", () -> new ZeroMarksLeafView(extraCount));
+		ui.submit(view, frame);
+		// Frame 2: add a zero-marks sibling so `container` has `ChildrenChanged` (without `ChangedBelow` or
+		// `PlacedBelow`) while `leaf` is rebuilt with `marks == 0`. `clearMarks` must still clear `leaf.replaced`.
+		extraCount.value = 1;
+		ui.submit(view, frame);
+		// Frame 3: rebuild `container` + `leaf` again; `leaf` must adopt Frame 2's committed `leaf`, not Frame 1's
+		// unsubmitted predecessor.
+		extraCount.value = 2;
+		ui.submit(view, frame);
+		var valid = ui.verifyRetention(frame) == null;
+		ui.dispose();
+		session.dispose();
+		if (!valid) Expect.fail("retained tree differed after zero-marks leaf replacement");
+	}
+
+	/**
+	 * A settled replacement (`marks == 0`, `replaced != null`) placed under a newly-admitted parent must still be
+	 * descended into by `admit` so its committed generation is updated before `clearMarks` clears `replaced`.
+	 */
+	public static function admittedParentWithSettledReplacement():Void {
+		var session = LayoutSession.create();
+		session.verifyTransactions = true;
+		var frame = new LayoutFrame(200, 200);
+		var root = RenderNode.box(51000, new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)});
+		var oldParent = RenderNode.box(51001, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
+		var child = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		oldParent.add(child);
+		root.add(oldParent);
+		session.submit(root, frame, true);
+
+		// Pass 0: move `child` under a brand-new (admitted) parent and solve so `child`'s layout box adopts `newParent`.
+		oldParent.remove(child);
+		var newParent = RenderNode.box(51003, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
+		newParent.add(child);
+		newParent.add(RenderNode.box(51004, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		root.add(newParent);
+		session.solve(root, frame, true);
+
+		// Pass 1 (before publish): replace `child` in place with an identical-style replacement and solve again so
+		// `childReplacement.marks` settles to 0 while `childReplacement.replaced == child` and `newParent` is still admitted.
+		var childReplacement = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		newParent.replaceChild(child, childReplacement);
+		session.submit(root, frame, true);
+
+		// Next frame: mutating `newParent` must not re-admit `childReplacement` as an unknown node.
+		newParent.add(RenderNode.box(51005, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		session.submit(root, frame, true);
+		session.dispose();
+	}
+}
+
+private class TransientRemountView implements View {
+	final showCard:Signal<Bool>;
+	final onAfterBuild:Void->Void;
+	public function new(showCard:Signal<Bool>, onAfterBuild:Void->Void) {
+		this.showCard = showCard;
+		this.onAfterBuild = onAfterBuild;
+	}
+	public function body(context:BuildContext):ViewRoot {
+		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
+		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
+		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fit()};
+		var container = context.createNode(context.id("container"), LayoutVisualKind.Box, containerStyle);
+		if (showCard.value) {
+			var cardStyle = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fit()};
+			var card = context.createNode(context.id("card"), LayoutVisualKind.Box, cardStyle);
+			var leafStyle = new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)};
+			card.add(context.createNode(context.id("leaf-a"), LayoutVisualKind.Box, leafStyle));
+			card.add(context.createNode(context.id("leaf-b"), LayoutVisualKind.Box, leafStyle));
+			container.add(card);
+		}
+		root.add(container);
+		context.afterBuild(onAfterBuild);
+		return root;
+	}
+}
+
+private class ZeroMarksLeafView implements View {
+	final extraCount:Signal<Int>;
+	public function new(extraCount:Signal<Int>) {
+		this.extraCount = extraCount;
+	}
+	public function body(context:BuildContext):ViewRoot {
+		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
+		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
+		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(180)};
+		var container = context.createNode(context.id("container"), LayoutVisualKind.Box, containerStyle);
+		var leafStyle = new LayoutStyle {width = LayoutAxis.fixed(20), height = LayoutAxis.fixed(20)};
+		container.add(context.createNode(context.id("leaf"), LayoutVisualKind.Box, leafStyle));
+		for (index in 0...extraCount.value) {
+			var extraStyle = new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)};
+			container.add(context.createNode(context.id("extra-" + index), LayoutVisualKind.Box, extraStyle));
+		}
+		root.add(container);
+		return root;
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
 #if !wasm
 @:test function scopeGeometryFeedback():Void
 	NativeScopeFeedbackMain.scopeGeometryFeedback();
+
+@:test function feedbackTransientUnmountRemount():Void
+	NativeScopeFeedbackMain.feedbackTransientUnmountRemount();
+
+@:test function zeroMarksReplacementLeaf():Void
+	NativeScopeFeedbackMain.zeroMarksReplacementLeaf();
+
+@:test function admittedParentWithSettledReplacement():Void
+	NativeScopeFeedbackMain.admittedParentWithSettledReplacement();
 #end
 
 // Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.

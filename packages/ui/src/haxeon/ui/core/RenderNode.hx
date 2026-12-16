@@ -301,11 +301,16 @@ class RenderNode {
 	@:allow(haxeon.ui.LayoutTransaction)
 	function adopt(previous:RenderNode):Void {
 		if (previous == this || replaced != null || previous.nodeId != nodeId) return;
-		var original = previous.replaced;
+		var original = previous.submittedGeneration == 0 ? previous.replaced : null;
 		if (original != null) {
 			marks |= previous.marks & (PlacementChanged | OrderChanged);
 			replaced = original;
 		} else replaced = previous;
+		var at = parent;
+		while (at != null && at.marks & ChangedBelow == 0) {
+			at.marks |= ChangedBelow;
+			at = at.parent;
+		}
 		if (layoutBox == null) {
 			var box = previous.layoutBox;
 			// The node replaced keeps the geometry it last had, as callbacks may still hold it.
@@ -346,7 +351,10 @@ class RenderNode {
 	function sameChildIds(other:RenderNode):Bool {
 		var mine = children, theirs = other.children;
 		if (mine.length != theirs.length) return false;
-		for (index in 0...mine.length) if (mine[index].nodeId != theirs[index].nodeId) return false;
+		for (index in 0...mine.length) {
+			var child = mine[index], previous = theirs[index];
+			if (child != previous && child.replaced != previous) return false;
+		}
 		return true;
 	}
 
@@ -370,7 +378,7 @@ class RenderNode {
 	/** Clears the marks of this node and of the marked subtrees below it, once every pass has read them. */
 	public function clearMarks():Void {
 		if (marks == 0 && removedChildren == null && replaced == null) return;
-		var below = marks & (ChangedBelow | PlacedBelow) != 0;
+		var below = marks & (ChangedBelow | PlacedBelow | ChildrenChanged) != 0;
 		marks = 0;
 		replaced = null;
 		// A node taken out and not put back keeps its marks: what changed in it since it was laid out, which it takes
@@ -720,7 +728,7 @@ class RenderNode {
 
 	/** A child marked before it was attached (a subtree built before it is added) is found below this node. */
 	inline function attached(child:RenderNode):Void {
-		if (child.marks != 0) marks |= ChangedBelow;
+		if (child.marks != 0 || child.replaced != null) marks |= ChangedBelow;
 	}
 
 	function detached(child:RenderNode):Void {

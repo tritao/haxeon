@@ -234,7 +234,10 @@ internal class LayoutTransaction {
 			}
 		}
 		for (index in 0...nodeCount) nodes[index].submittedGeneration = generation;
-		for (node in replacements) node.submittedGeneration = generation;
+		for (node in replacements) {
+			node.submittedGeneration = generation;
+			node.replaced = null;
+		}
 		unsubmitted.truncate(0);
 		replacements.truncate(0);
 		var root = encodedRoot;
@@ -582,7 +585,7 @@ internal class LayoutTransaction {
 		for (child in node.children) {
 			meet(child);
 			if (!known(child)) admit(child);
-			else if (child.marks != 0) descend(child);
+			else if (child.marks != 0 || child.replaced != null) descend(child);
 		}
 	}
 
