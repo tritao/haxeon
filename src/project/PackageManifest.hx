@@ -128,14 +128,18 @@ class AppManifest {
 	/** Web text backend ("canvas" or "skribidi"), used to pick the prebuilt web host profile. */
 	public final webText:String;
 
+	/** When true (and Emscripten is available), link an app-specific host.wasm exporting only main.wasm's imports. */
+	public final webTrimHost:Bool;
+
 	public function new(name:String, id:String, version:String, icon:Null<String>, platforms:Array<String>,
-			webText:String = "canvas") {
+			webText:String = "canvas", webTrimHost:Bool = false) {
 		this.name = name;
 		this.id = id;
 		this.version = version;
 		this.icon = icon;
 		this.platforms = platforms.copy();
 		this.webText = webText;
+		this.webTrimHost = webTrimHost;
 	}
 }
 
@@ -652,7 +656,7 @@ class PackageManifest {
 		var icon:Dynamic = Reflect.field(app, "icon");
 		if (icon != null && !(icon is String))
 			throw new UsageError('$path "app.icon" must be a path');
-		var webText = "canvas";
+		var webText = "canvas", webTrimHost = false;
 		var web:Dynamic = Reflect.field(app, "web");
 		if (web != null) {
 			if (!isObject(web))
@@ -660,10 +664,11 @@ class PackageManifest {
 			webText = optionalString(web, "text", "canvas", '$path app.web');
 			if (AppManifest.WEB_TEXT_BACKENDS.indexOf(webText) < 0)
 				throw new UsageError('$path "app.web.text" must be one of ${AppManifest.WEB_TEXT_BACKENDS.join(", ")}, not "$webText"');
+			webTrimHost = optionalBool(web, "trimHost", false, '$path app.web');
 		}
 		return new AppManifest(optionalString(app, "name", packageName, path), id,
 			optionalString(app, "version", "1.0.0", path),
-			icon, platforms, webText);
+			icon, platforms, webText, webTrimHost);
 	}
 
 	/**

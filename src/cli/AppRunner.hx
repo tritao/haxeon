@@ -172,6 +172,8 @@ class AppRunner {
 		if (!needsHost)
 			return null;
 		var app = project.manifest.app;
+		if (app != null && app.webTrimHost && emcmake(home) != null)
+			prebuilt = false;
 		var sdkHost = if (app != null && app.webText == "skribidi")
 			Path.join([home, "platforms", "web", "host-skribidi"]);
 		else {
@@ -222,6 +224,8 @@ class AppRunner {
 			"-G",
 			"Ninja",
 			"-DCMAKE_BUILD_TYPE=Release",
+			"-DCMAKE_C_FLAGS_RELEASE=-Oz -DNDEBUG",
+			"-DCMAKE_CXX_FLAGS_RELEASE=-Oz -DNDEBUG",
 			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
 		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
 			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
@@ -535,6 +539,8 @@ class AppRunner {
 			lines.push('set(HAXEON_WEB_EXPORTS ${quote(webExports(project))})');
 			if (app.webText == "skribidi")
 				lines.push('set(NKUI_WEB_CANVAS_TEXT OFF CACHE BOOL "" FORCE)');
+			else
+				lines.push('set(NKUI_EMBED_DEFAULT_FONT OFF CACHE BOOL "" FORCE)');
 		}
 		var names:Array<String> = [];
 		for (resolved in project.packages.packages) {
