@@ -202,6 +202,16 @@ class UninstantiatedTypeNullsMain {
 		expect(hasCall(outBaseClass, "liveBase"), "base class with instantiated subclass must not fold");
 		expect(!hasCall(outUnusedIface, "deadIface"), "uninstantiated interface null check should fold");
 		expect(hasCall(outBaseIface, "liveBaseIface"), "super-interface of instantiated implementor must not fold");
+		// The driver skips transforms on branchless functions, but preparation must still see their creations.
+		var filtered = compiler.ir.pipeline.IrFunctionStages.apply("uninstantiated-type-nulls",
+			new IrUninstantiatedTypeNulls(new IrPassScratch(), null, objects, interfaces),
+			[
+				creator,
+				buildNullCheck("used", Obj("ActiveOverlay"), "keep"),
+				buildNullCheck("unused", Obj("UnusedTooltip"), "remove")
+			]);
+		expect(filtered[0] == creator && hasCall(filtered[1], "keep") && !hasCall(filtered[2], "remove"),
+			"branch filtering must preserve contributions from skipped creators");
 		warmEdits(objects, interfaces, creator, deadCreator);
 		Sys.println("PASS: uninstantiated type nulls fold enums, classes, and interfaces soundly");
 	}

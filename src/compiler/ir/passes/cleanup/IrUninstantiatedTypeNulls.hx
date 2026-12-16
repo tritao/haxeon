@@ -85,60 +85,19 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 			|| StringTools.startsWith(callee, "__type_create")
 			|| StringTools.startsWith(callee, "Type.create");
 
-	override public function summarize(fn:IrFunction):Int {
-		var hash = 0;
-		function mixName(name:String):Void {
-			var h = 5381;
-			for (i in 0...name.length)
-				h = ((h << 5) + h + StringTools.fastCodeAt(name, i)) | 0;
-			hash = (hash ^ h) | 0;
-			if (hash == 0)
-				hash = 1;
-		}
-		function noteType(type:IrType):Void
-			switch type {
-				case Enum(name), EnumTag(name), Obj(name), Virtual(name):
-					mixName(name);
-				case Nullable(inner), Array(inner), Iterator(inner):
-					noteType(inner);
-				case Function(args, res):
-					for (arg in args)
-						noteType(arg);
-					noteType(res);
-				default:
-			}
-		if (fn.retention != Reachable)
-			for (arg in fn.arguments)
-				noteType(arg.type);
-		var body = fn.encodedBody();
-		for (row in body.rows())
-			switch body.opcode(row) {
-				case IrOpcode.MakeEnum:
-					mixName(body.symbol(row).name);
-				case IrOpcode.NewObject:
-					mixName(body.symbol(row).name);
-					var out = body.output(row);
-					if (out.exists())
-						noteType(body.valueType(out));
-				case IrOpcode.SafeCast | IrOpcode.ExactCast | IrOpcode.CNativeCall | IrOpcode.TypeValue
-					| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit | IrOpcode.MemoryLoad:
-					var out = body.output(row);
-					if (out.exists())
-						noteType(body.valueType(out));
-				case IrOpcode.Call:
-					var callee = body.symbol(row).name;
-					if (isReflectionCreate(callee) || StringTools.startsWith(callee, "__enum_"))
-						mixName("*");
-					var out = body.output(row);
-					if (out.exists())
-						noteType(body.valueType(out));
-				default:
-			}
-		return hash;
-	}
+	// Only branches can be rewritten. Even a branchless function can create a type,
+	// so preparation collects contributions independently of the rewrite filter.
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.Branch];
+
+	override public function hasSummary():Bool
+		return false;
+
+	override public function summarize(fn:IrFunction):Int
+		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		prepareTypes(functions, summaries, names, null);
+		prepareTypes(functions, names, null);
 	}
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
@@ -160,10 +119,10 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 				state.byPosition[index] = null;
 			state.run = run.number;
 		}
-		prepareTypes(functions, summaries, names, state);
+		prepareTypes(functions, names, state);
 	}
 
-	function prepareTypes(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+	function prepareTypes(functions:Array<IrFunction>, names:IrFunctionIndex,
 			state:Null<IrTypeCreationCache>):Void {
 		createdTypes = [];
 		parentOf = [];
@@ -239,8 +198,6 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 				default:
 			}
 		for (index in 0...functions.length) {
-			if (summaries[index] == 0)
-				continue;
 			var fn = functions[index];
 			if (reached != null && !reached.exists(fn.symbol.symbolId()))
 				continue;

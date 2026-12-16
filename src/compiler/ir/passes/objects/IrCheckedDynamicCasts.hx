@@ -94,6 +94,9 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	override public function readsFactValues():Bool
 		return false;
 
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.SafeCast];
+
 	override public function hasSummary():Bool
 		return false;
 

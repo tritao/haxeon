@@ -3,13 +3,13 @@ package compiler.ir.passes.nullability;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.IrObjectTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
@@ -195,6 +195,12 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 		this.fields = fields;
 		this.builder = builder;
 	}
+
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.FieldSet];
+
+	override public function skipsEmptySummary():Bool
+		return true;
 
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(IrOpcode.FieldSet))
