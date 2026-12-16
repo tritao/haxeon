@@ -1,8 +1,8 @@
-import haxeon.ui.style.Decoration;
 import haxeon.ui.style.CustomEffect;
+import haxeon.ui.style.Decoration;
 import haxeon.ui.style.VisualEffect;
 
-@:access(haxeon.ui.style.VisualEffect)
+@:access(haxeon.canvas.VisualEffect)
 private class StyleKindsProbe {
 	public static function run():Int {
 		var kinds = [

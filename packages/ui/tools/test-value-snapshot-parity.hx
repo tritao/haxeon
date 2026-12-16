@@ -68,7 +68,7 @@ function main() {
 		work = Path.join([root, "out", "ui-value-parity"]);
 	var compiler = Environment.variable("HAXEON_COMPILER_HL");
 	if (compiler == null || compiler == "")
-		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.tools.HaxeonCompiler"]);
+		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.HaxeonCompiler"]);
 	FileSystem.createDirectory(work);
 	var memory = Path.join([work, "memory.json"]), runner = Path.join([work, "run-wasm.js"]);
 	File.saveContent(memory, Fixtures.MEMORY_CONTRACT + "\n");
@@ -104,11 +104,13 @@ function main() {
 			'--wasm-memory-contract=$memory'
 		] : []).concat([
 			'--root=$fixtures', '--root=$ui/src', '--root=$root/packages/editor/src',
-			'--root=$root/packages/platform/src',
+			'--root=$root/packages/platform/src', '--root=$root/packages/canvas/src',
 			'--ffi-interface=$root/packages/platform/bindings/nativekit.hxi',
 			'--ffi-projection=$root/packages/platform/bindings/nativekit.hxmap',
 			'--ffi-interface=$root/packages/platform/bindings/nativekit-net.hxi',
 			'--ffi-projection=$root/packages/platform/bindings/nativekit-net.hxmap',
+			'--ffi-interface=$root/packages/canvas/bindings/nativekit-canvas.hxi',
+			'--ffi-projection=$root/packages/canvas/bindings/nativekit-canvas.hxmap',
 			'--ffi-interface=$ui/bindings/nativekit-ui.hxi',
 			'--ffi-projection=$ui/bindings/nativekit-ui.hxmap'
 		]);
