@@ -73,22 +73,22 @@ class StyleValue {
 	internal static inline function matrixOf(value:StyleValue):Transform2D return (cast value:StyleTransformValue)
 		.value;
 	internal static inline function numberOf(value:StyleValue):Float return (cast value:StyleFloatValue).value;
-	internal static inline function integerOf(value:StyleValue):Int return (cast value:StyleIntegerValue).value;
-	internal static inline function directionOf(value:StyleValue):LayoutDirection return (cast value:StyleDirectionValue)
-		.value;
-	internal static inline function alignmentXOf(value:StyleValue):LayoutAlignmentX return (cast value:StyleChildAlignXValue)
-		.value;
-	internal static inline function alignmentYOf(value:StyleValue):LayoutAlignmentY return (cast value:StyleChildAlignYValue)
-		.value;
-	internal static inline function distributionOf(value:StyleValue):LayoutDistribution return (cast value:StyleChildDistributionValue)
-		.value;
-	internal static inline function positioningOf(value:StyleValue):LayoutPositioning return (cast value:StylePositioningValue)
-		.value;
-	internal static inline function wrapModeOf(value:StyleValue):LayoutWrapMode return (cast value:StyleWrapModeValue)
-		.value;
-	internal static inline function selfAlignmentOf(value:StyleValue):LayoutSelfAlignment return (cast value:StyleAlignSelfValue)
-		.value;
-	internal static inline function booleanOf(value:StyleValue):Bool return (cast value:StyleBoolValue).value;
+	internal static inline function integerOf(value:StyleValue):Int return (cast value:StyleScalarValue).value;
+	internal static inline function directionOf(value:StyleValue):LayoutDirection
+		return StyleScalarValue.toDirection((cast value:StyleScalarValue).value);
+	internal static inline function alignmentXOf(value:StyleValue):LayoutAlignmentX
+		return StyleScalarValue.toAlignX((cast value:StyleScalarValue).value);
+	internal static inline function alignmentYOf(value:StyleValue):LayoutAlignmentY
+		return StyleScalarValue.toAlignY((cast value:StyleScalarValue).value);
+	internal static inline function distributionOf(value:StyleValue):LayoutDistribution
+		return StyleScalarValue.toDistribution((cast value:StyleScalarValue).value);
+	internal static inline function positioningOf(value:StyleValue):LayoutPositioning
+		return StyleScalarValue.toPositioning((cast value:StyleScalarValue).value);
+	internal static inline function wrapModeOf(value:StyleValue):LayoutWrapMode
+		return StyleScalarValue.toWrapMode((cast value:StyleScalarValue).value);
+	internal static inline function selfAlignmentOf(value:StyleValue):LayoutSelfAlignment
+		return StyleScalarValue.toAlignSelf((cast value:StyleScalarValue).value);
+	internal static inline function booleanOf(value:StyleValue):Bool return (cast value:StyleScalarValue).value != 0;
 	internal static inline function decorationsOf(value:StyleValue):DecorationChain
 		return (cast value:StyleReferenceValue<DecorationChain>).value;
 	internal static inline function effectsOf(value:StyleValue):EffectChain
@@ -106,28 +106,20 @@ class StyleValue {
 		bySlot.resize(StylePropertyBase.slotCount());
 		bySlot[StyleProperty.Width.slot] = axis(StyleProperty.Width, StyleProperty.Width.defaultValue);
 		bySlot[StyleProperty.Height.slot] = axis(StyleProperty.Height, StyleProperty.Height.defaultValue);
-		bySlot[StyleProperty.Direction.slot] = new StyleDirectionValue(StyleProperty.Direction,
-			StyleProperty.Direction.defaultValue);
-		bySlot[StyleProperty.ChildAlignX.slot] = new StyleChildAlignXValue(StyleProperty.ChildAlignX,
-			StyleProperty.ChildAlignX.defaultValue);
-		bySlot[StyleProperty.ChildAlignY.slot] = new StyleChildAlignYValue(StyleProperty.ChildAlignY,
-			StyleProperty.ChildAlignY.defaultValue);
-		bySlot[StyleProperty.ChildDistribution.slot] = new StyleChildDistributionValue(StyleProperty.ChildDistribution,
-			StyleProperty.ChildDistribution.defaultValue);
-		bySlot[StyleProperty.Positioning.slot] = new StylePositioningValue(StyleProperty.Positioning,
-			StyleProperty.Positioning.defaultValue);
+		bySlot[StyleProperty.Direction.slot] = direction(StyleProperty.Direction.defaultValue);
+		bySlot[StyleProperty.ChildAlignX.slot] = alignX(StyleProperty.ChildAlignX.defaultValue);
+		bySlot[StyleProperty.ChildAlignY.slot] = alignY(StyleProperty.ChildAlignY.defaultValue);
+		bySlot[StyleProperty.ChildDistribution.slot] = distribution(StyleProperty.ChildDistribution.defaultValue);
+		bySlot[StyleProperty.Positioning.slot] = positioning(StyleProperty.Positioning.defaultValue);
 		bySlot[StyleProperty.AspectRatio.slot] = number(StyleProperty.AspectRatio,
 			StyleProperty.AspectRatio.defaultValue);
-		bySlot[StyleProperty.WrapMode.slot] = new StyleWrapModeValue(StyleProperty.WrapMode,
-			StyleProperty.WrapMode.defaultValue);
+		bySlot[StyleProperty.WrapMode.slot] = wrapMode(StyleProperty.WrapMode.defaultValue);
 		bySlot[StyleProperty.RowGap.slot] = number(StyleProperty.RowGap, StyleProperty.RowGap.defaultValue);
 		bySlot[StyleProperty.ColumnGap.slot] = number(StyleProperty.ColumnGap, StyleProperty.ColumnGap.defaultValue);
-		bySlot[StyleProperty.AlignSelf.slot] = new StyleAlignSelfValue(StyleProperty.AlignSelf,
-			StyleProperty.AlignSelf.defaultValue);
+		bySlot[StyleProperty.AlignSelf.slot] = alignSelf(StyleProperty.AlignSelf.defaultValue);
 		bySlot[StyleProperty.PositionX.slot] = number(StyleProperty.PositionX, StyleProperty.PositionX.defaultValue);
 		bySlot[StyleProperty.PositionY.slot] = number(StyleProperty.PositionY, StyleProperty.PositionY.defaultValue);
-		bySlot[StyleProperty.ZIndex.slot] = new StyleIntegerValue(StyleProperty.ZIndex,
-			cast StyleProperty.ZIndex.defaultValue);
+		bySlot[StyleProperty.ZIndex.slot] = integer(StyleProperty.ZIndex, StyleProperty.ZIndex.defaultValue);
 		bySlot[StyleProperty.Overlay.slot] = boolean(StyleProperty.Overlay, StyleProperty.Overlay.defaultValue);
 		bySlot[StyleProperty.ClipToParent.slot] = boolean(StyleProperty.ClipToParent,
 			StyleProperty.ClipToParent.defaultValue);
@@ -205,11 +197,11 @@ class StyleValue {
 
 	/** Sets the true-or-false property `property`. */
 	public static function boolean(property:StyleTypedProperty<Bool>, value:Bool):StyleValue
-		return new StyleBoolValue(property, value);
+		return new StyleScalarValue(property, value ? 1 : 0);
 
 	/** Sets the integer property `property`. */
 	public static function integer(property:StyleTypedProperty<Int>, value:Int):StyleValue
-		return new StyleIntegerValue(property, value);
+		return new StyleScalarValue(property, value);
 
 	/** Sets the sizing property `property`. */
 	public static function axis(property:StyleAxisProperty, value:LayoutAxis):StyleValue
@@ -233,23 +225,23 @@ class StyleValue {
 
 	/** Sets `StyleProperty.Direction`. */
 	public static function direction(value:LayoutDirection):StyleValue
-		return new StyleDirectionValue(StyleProperty.Direction, value);
+		return new StyleScalarValue(StyleProperty.Direction, StyleScalarValue.fromDirection(value));
 
 	/** Sets `StyleProperty.ChildAlignX`. */
 	public static function alignX(value:LayoutAlignmentX):StyleValue
-		return new StyleChildAlignXValue(StyleProperty.ChildAlignX, value);
+		return new StyleScalarValue(StyleProperty.ChildAlignX, StyleScalarValue.fromAlignX(value));
 
 	/** Sets `StyleProperty.ChildAlignY`. */
 	public static function alignY(value:LayoutAlignmentY):StyleValue
-		return new StyleChildAlignYValue(StyleProperty.ChildAlignY, value);
+		return new StyleScalarValue(StyleProperty.ChildAlignY, StyleScalarValue.fromAlignY(value));
 
 	/** Sets `StyleProperty.ChildDistribution`. */
 	public static function distribution(value:LayoutDistribution):StyleValue
-		return new StyleChildDistributionValue(StyleProperty.ChildDistribution, value);
+		return new StyleScalarValue(StyleProperty.ChildDistribution, StyleScalarValue.fromDistribution(value));
 
 	/** Sets `StyleProperty.Positioning`. */
 	public static function positioning(value:LayoutPositioning):StyleValue
-		return new StylePositioningValue(StyleProperty.Positioning, value);
+		return new StyleScalarValue(StyleProperty.Positioning, StyleScalarValue.fromPositioning(value));
 
 	/** Sets `StyleProperty.AspectRatio`. */
 	public static function aspectRatio(value:Float):StyleValue
@@ -257,7 +249,7 @@ class StyleValue {
 
 	/** Sets `StyleProperty.WrapMode`. */
 	public static function wrapMode(value:LayoutWrapMode):StyleValue
-		return new StyleWrapModeValue(StyleProperty.WrapMode, value);
+		return new StyleScalarValue(StyleProperty.WrapMode, StyleScalarValue.fromWrapMode(value));
 
 	/** Sets `StyleProperty.RowGap`. */
 	public static function rowGap(value:Float):StyleValue
@@ -269,7 +261,7 @@ class StyleValue {
 
 	/** Sets `StyleProperty.AlignSelf`. */
 	public static function alignSelf(value:LayoutSelfAlignment):StyleValue
-		return new StyleAlignSelfValue(StyleProperty.AlignSelf, value);
+		return new StyleScalarValue(StyleProperty.AlignSelf, StyleScalarValue.fromAlignSelf(value));
 
 	/** Sets `StyleProperty.Background`. */
 	public static function background(value:Color):StyleValue
@@ -467,130 +459,120 @@ private class StyleFloatValue extends StyleValue {
 	}
 }
 
-private class StyleDirectionValue extends StyleValue {
-	public final value:LayoutDirection;
-	public function new(property:StyleTypedProperty<LayoutDirection>, value:LayoutDirection) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setDirection(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleDirectionValue)
-			&& value == (cast other:StyleDirectionValue).value;
-}
-
-private class StyleChildAlignXValue extends StyleValue {
-	public final value:LayoutAlignmentX;
-	public function new(property:StyleTypedProperty<LayoutAlignmentX>, value:LayoutAlignmentX) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setChildAlignX(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleChildAlignXValue)
-			&& value == (cast other:StyleChildAlignXValue).value;
-}
-
-private class StyleChildAlignYValue extends StyleValue {
-	public final value:LayoutAlignmentY;
-	public function new(property:StyleTypedProperty<LayoutAlignmentY>, value:LayoutAlignmentY) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setChildAlignY(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleChildAlignYValue)
-			&& value == (cast other:StyleChildAlignYValue).value;
-}
-
-private class StyleChildDistributionValue extends StyleValue {
-	public final value:LayoutDistribution;
-	public function new(property:StyleTypedProperty<LayoutDistribution>, value:LayoutDistribution) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setChildDistribution(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleChildDistributionValue)
-			&& value == (cast other:StyleChildDistributionValue).value;
-}
-
-private class StylePositioningValue extends StyleValue {
-	public final value:LayoutPositioning;
-	public function new(property:StyleTypedProperty<LayoutPositioning>, value:LayoutPositioning) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setPositioning(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StylePositioningValue)
-			&& value == (cast other:StylePositioningValue).value;
-}
-
-private class StyleWrapModeValue extends StyleValue {
-	public final value:LayoutWrapMode;
-	public function new(property:StyleTypedProperty<LayoutWrapMode>, value:LayoutWrapMode) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setWrapMode(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleWrapModeValue)
-			&& value == (cast other:StyleWrapModeValue).value;
-}
-
-private class StyleAlignSelfValue extends StyleValue {
-	public final value:LayoutSelfAlignment;
-	public function new(property:StyleTypedProperty<LayoutSelfAlignment>, value:LayoutSelfAlignment) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setAlignSelf(value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleAlignSelfValue)
-			&& value == (cast other:StyleAlignSelfValue).value;
-}
-
-private class StyleIntegerValue extends StyleValue {
+private class StyleScalarValue extends StyleValue {
 	public final value:Int;
 	public function new(property:StylePropertyBase, value:Int) {
 		super(property);
 		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setInteger(cast property, value, source);
-	override public function inspect():Dynamic return value;
+		switch property.kind {
+			case IntegerValue: style.setInteger(cast property, value, source);
+			case BooleanValue: style.setBoolean(cast property, value != 0, source);
+			case DirectionValue: style.setDirection(toDirection(value), source);
+			case AlignXValue: style.setChildAlignX(toAlignX(value), source);
+			case AlignYValue: style.setChildAlignY(toAlignY(value), source);
+			case DistributionValue: style.setChildDistribution(toDistribution(value), source);
+			case PositioningValue: style.setPositioning(toPositioning(value), source);
+			case WrapModeValue: style.setWrapMode(toWrapMode(value), source);
+			case AlignSelfValue: style.setAlignSelf(toAlignSelf(value), source);
+			case _: throw 'Unknown scalar style property ${property.name}';
+		}
+	override public function inspect():Dynamic
+		return switch property.kind {
+			case IntegerValue: value;
+			case BooleanValue: value != 0;
+			case DirectionValue: toDirection(value);
+			case AlignXValue: toAlignX(value);
+			case AlignYValue: toAlignY(value);
+			case DistributionValue: toDistribution(value);
+			case PositioningValue: toPositioning(value);
+			case WrapModeValue: toWrapMode(value);
+			case AlignSelfValue: toAlignSelf(value);
+			case _: value;
+		};
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleIntegerValue)
-			&& value == (cast other:StyleIntegerValue).value;
-}
+		return other != null && property == other.property && (other is StyleScalarValue)
+			&& value == (cast other:StyleScalarValue).value;
 
-private class StyleBoolValue extends StyleValue {
-	public final value:Bool;
-	public function new(property:StyleTypedProperty<Bool>, value:Bool) {
-		super(property);
-		this.value = value;
-	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setBoolean(cast property, value, source);
-	override public function inspect():Dynamic return value;
-	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && (other is StyleBoolValue)
-			&& value == (cast other:StyleBoolValue).value;
+	public static inline function fromDirection(v:LayoutDirection):Int
+		return v == LeftToRight ? 0 : 1;
+	public static inline function toDirection(v:Int):LayoutDirection
+		return v == 0 ? LeftToRight : TopToBottom;
+
+	public static inline function fromAlignX(v:LayoutAlignmentX):Int
+		return switch v {
+			case Start: 0;
+			case End: 1;
+			case Center: 2;
+		};
+	public static inline function toAlignX(v:Int):LayoutAlignmentX
+		return switch v {
+			case 0: Start;
+			case 1: End;
+			case _: Center;
+		};
+
+	public static inline function fromAlignY(v:LayoutAlignmentY):Int
+		return switch v {
+			case Start: 0;
+			case End: 1;
+			case Center: 2;
+			case Baseline: 3;
+		};
+	public static inline function toAlignY(v:Int):LayoutAlignmentY
+		return switch v {
+			case 0: Start;
+			case 1: End;
+			case 2: Center;
+			case _: Baseline;
+		};
+
+	public static inline function fromDistribution(v:LayoutDistribution):Int
+		return switch v {
+			case Start: 0;
+			case Center: 1;
+			case End: 2;
+			case SpaceBetween: 3;
+			case SpaceAround: 4;
+			case SpaceEvenly: 5;
+		};
+	public static inline function toDistribution(v:Int):LayoutDistribution
+		return switch v {
+			case 0: Start;
+			case 1: Center;
+			case 2: End;
+			case 3: SpaceBetween;
+			case 4: SpaceAround;
+			case _: SpaceEvenly;
+		};
+
+	public static inline function fromPositioning(v:LayoutPositioning):Int
+		return v == Flow ? 0 : 1;
+	public static inline function toPositioning(v:Int):LayoutPositioning
+		return v == 0 ? Flow : Absolute;
+
+	public static inline function fromWrapMode(v:LayoutWrapMode):Int
+		return v == NoWrap ? 0 : 1;
+	public static inline function toWrapMode(v:Int):LayoutWrapMode
+		return v == 0 ? NoWrap : Wrap;
+
+	public static inline function fromAlignSelf(v:LayoutSelfAlignment):Int
+		return switch v {
+			case Inherit: 0;
+			case Start: 1;
+			case End: 2;
+			case Center: 3;
+			case Baseline: 4;
+		};
+	public static inline function toAlignSelf(v:Int):LayoutSelfAlignment
+		return switch v {
+			case 0: Inherit;
+			case 1: Start;
+			case 2: End;
+			case 3: Center;
+			case _: Baseline;
+		};
 }
 
 private class StyleReferenceValue<T> extends StyleValue {

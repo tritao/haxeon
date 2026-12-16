@@ -775,10 +775,8 @@ class UiContext implements Disposable {
 		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
 		submitted.interactionPaintNodes.truncate(0);
 		#if !wasm
-		#if !wasm
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
-		#end
 		#end
 		var projection = submitted.accessibility;
 		if (projection != null) {
@@ -1102,6 +1100,7 @@ class UiContext implements Disposable {
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";
+		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
 			if (bridge != null) bridge.dispose();
@@ -1120,6 +1119,7 @@ class UiContext implements Disposable {
 		accessibilityDeferred = false;
 		accessibilityFlushAt = -1.0;
 		accessibilityLastSentAt = PlatformClock.now();
+		#end
 	}
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
