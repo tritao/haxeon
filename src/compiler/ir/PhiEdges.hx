@@ -66,6 +66,8 @@ class PhiEdges {
 		if (!splits)
 			return body;
 		var result = body.thaw(builder);
+		// Redirecting the first edge overwrites a target before its new block is appended.
+		result.prepareForAppend();
 		edgeFrom.truncate(0);
 		edgeTo.truncate(0);
 		edgeIds.truncate(0);

@@ -1,11 +1,11 @@
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPosition;
-import compiler.ir.passes.cleanup.IrJumpThreading;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.cleanup.IrJumpThreading;
 
 class JumpThreadingMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
@@ -45,6 +45,14 @@ class JumpThreadingMain {
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: 0, value: first}, {block: bridge.id, value: second}]));
 		var fn = b.finish("main", I32, Ordinary);
+		var frozen = fn.freezeBody(), before = IrBodyCodec.encode(fn);
+		var edges = new compiler.ir.PhiEdges(), builder = new compiler.ir.IrBodyBuilder();
+		var split = edges.splitBody(frozen, builder);
+		expect(split.blockCount() == frozen.blockCount() + 1 && split.layoutDifference() == null,
+			"split only the branch edge into the phi");
+		expect(edges.splitBody(split, builder) == split, "splitting edges twice keeps the same body");
+		verify(IrFunction.ofBody(split.freeze(true)), 41, 40);
+		expect(IrBodyCodec.encode(fn).compare(before) == 0, "edge splitting preserves the frozen source");
 		expect(threadJumps(fn) == fn, "branch edges are not rewritten");
 		verify(fn, 41, 40);
 
@@ -64,6 +72,29 @@ class JumpThreadingMain {
 		expect(bytes.compare(IrBodyCodec.encode(fn)) == 0, "input remains unchanged");
 		expect(threadJumps(optimized) == optimized, "pass is idempotent");
 		verify(optimized, 42, 42);
+
+		// The bypassed predecessor is the first phi input. Its replacement must follow the surviving input.
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		first = b.constInt(40);
+		var source = b.createBlock();
+		bridge = b.createBlock();
+		exit = b.createBlock();
+		b.branch(condition, source, exit);
+		b.select(source);
+		second = b.constInt(41);
+		b.jump(bridge);
+		b.select(bridge);
+		b.jump(exit);
+		b.select(exit);
+		b.returnValue(b.phi(I32, [{block: bridge.id, value: second}, {block: 0, value: first}]));
+		fn = b.finish("main", I32, Ordinary);
+		fn.freezeBody();
+		optimized = threadJumps(fn);
+		var threaded = optimized.body, merged = threaded.firstRow(2);
+		expect(threaded.blockCount() == 3 && threaded.operandCount(merged) == 2 && threaded.auxInt(merged, 0) == 0
+			&& threaded.auxInt(merged, 1) == source.id, "redirected input keeps append-then-remove order");
+		verify(optimized, 41, 40);
 
 		b = new IrBuilder();
 		condition = b.argument("condition", Bool);

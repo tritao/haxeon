@@ -1584,16 +1584,31 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Removes input `index` of phi `row`, keeping the others in order. */
 	public function removePhiInput(row:Int, index:Int):Void {
+		shiftPhiInput(row, index, -1);
+	}
+
+	/** Replace the predecessor and keep the order produced by appending its input then dropping the old one. */
+	public function redirectPhiInput(row:Int, index:Int, predecessor:Int):Void {
+		shiftPhiInput(row, index, predecessor);
+	}
+
+	inline function shiftPhiInput(row:Int, index:Int, predecessor:Int):Void {
 		overwriting();
 		var rBase = row * ROW_STRIDE;
 		var start = rowDataCell(rBase + ROW_OP_START),
 			end = rowDataCell(rBase + ROW_OP_END),
-			aux = rowDataCell(rBase + ROW_AUX);
+			aux = rowDataCell(rBase + ROW_AUX),
+			value = predecessor < 0 ? 0 : operandPoolCell(start + index);
 		for (from in index + 1...end - start) {
 			setOperandPoolCell(start + from - 1, operandPoolCell(start + from));
 			setIntsCell(aux + from - 1, intsCell(aux + from));
 		}
-		setRowDataCell(rBase + ROW_OP_END, end - 1);
+		if (predecessor < 0)
+			setRowDataCell(rBase + ROW_OP_END, end - 1);
+		else {
+			setOperandPoolCell(end - 1, value);
+			setIntsCell(aux + end - start - 1, predecessor);
+		}
 	}
 
 	/** Adds an input to phi `row`, `value` from block `block`, after the others. */

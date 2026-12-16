@@ -169,7 +169,9 @@ class IrJumpThreading {
 					// critical edge that backends must re-split with extra jumps and moves; only thread single-successor `Jump`
 					// edges (or already-matching edges, `mode == 2`), while still shortening multi-hop chains to `hop`.
 					if (mode == 1 && targets == 1) {
-						addPhiInputsFromHop(body, destBlock, pred, hop);
+						// A direct hop with no other predecessor dies on this redirect. Reuse its input.
+						var replace = mid == hop && graph.predecessorCount(hop) == 1;
+						threadPhiInputs(body, destBlock, pred, hop, replace);
 						setTargetAt(body, terminator, index, dest);
 						changed = true;
 					} else if (mode == 2) {
@@ -246,12 +248,17 @@ class IrJumpThreading {
 		return alreadyPresent ? 2 : 1;
 	}
 
-	static function addPhiInputsFromHop(body:IrBody, targetBlock:Int, pred:Int, hop:Int):Void {
+	static function threadPhiInputs(body:IrBody, targetBlock:Int, pred:Int, hop:Int, replace:Bool):Void {
 		var row = body.firstRow(targetBlock);
 		while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
-			var incoming = phiInputValue(body, row, hop);
-			if (incoming.exists())
-				body.addPhiInput(row, pred, incoming);
+			for (index in 0...body.operandCount(row))
+				if (body.auxInt(row, index) == hop) {
+					if (replace)
+						body.redirectPhiInput(row, index, pred);
+					else
+						body.addPhiInput(row, pred, body.operand(row, index));
+					break;
+				}
 			row = body.nextRow(row);
 		}
 	}
