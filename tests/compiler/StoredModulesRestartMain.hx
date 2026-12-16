@@ -36,7 +36,21 @@ class StoredModulesRestartMain {
 		+ "var box = new Box<Int>(Lib.twice(Lib.value())); var path:KeyPath<Node, Int> = \\Node.size; "
 		+ "var add = (x:Int) -> x + box.item; return add(path.get(new Node(3))) + missing; }";
 
+	static function nativeOrder():Void {
+		function make(name:String):compiler.types.TypedAst.TypedNative
+			return {name: name, library: "test", symbol: name, arguments: [], result: TVoid,
+				convention: HashLinkNative};
+		var entries = [make("A.one"), make("Other.skip"), make("pkg.B.two"), make("A.three")];
+		var declarations = new compiler.types.TypedDeclarations([], [], [], entries, []);
+		for (owners in [["A" => true, "pkg.B" => true], ["pkg.B" => true, "A" => true]]) {
+			var selected = declarations.nativesOf(owners);
+			expect([for (entry in selected) entry.name].join(",") == "A.one,pkg.B.two,A.three",
+				"native projection must preserve interleaved declarations in program order");
+		}
+	}
+
 	static function main():Void {
+		nativeOrder();
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();

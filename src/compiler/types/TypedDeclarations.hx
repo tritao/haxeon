@@ -20,6 +20,9 @@ class TypedDeclarations {
 	public final interfaces:Array<TypedInterface>;
 	public final natives:Array<TypedNative>;
 
+	/** Native declaration positions by owner, in program order. Shared by every module projection. */
+	final nativePositions:Map<String, Array<Int>> = [];
+
 	/** Semantic generic instances mapped to their physical specialized owners. */
 	public final genericOwnerAliases:Map<String, String>;
 
@@ -30,6 +33,32 @@ class TypedDeclarations {
 		this.interfaces = interfaces;
 		this.natives = natives;
 		this.genericOwnerAliases = genericOwnerAliases;
+		for (position in 0...natives.length) {
+			var owner = compiler.core.QualifiedName.parentOrEmpty(natives[position].name),
+				group = nativePositions.get(owner);
+			if (group == null) {
+				group = [];
+				nativePositions.set(owner, group);
+			}
+			group.push(position);
+		}
+	}
+
+	/** A module can declare several owners whose native functions interleave in the program. */
+	public function nativesOf(owners:Map<String, Bool>):Array<TypedNative> {
+		var positions:Array<Int> = [], ordered = true;
+		for (owner in owners.keys()) {
+			var group = nativePositions.get(owner);
+			if (group == null)
+				continue;
+			if (positions.length > 0 && positions[positions.length - 1] > group[0])
+				ordered = false;
+			for (position in group)
+				positions.push(position);
+		}
+		if (!ordered)
+			positions.sort((left, right) -> left - right);
+		return [for (position in positions) natives[position]];
 	}
 
 	public static function of(program:TypedProgram):TypedDeclarations
@@ -90,12 +119,7 @@ class ModuleTypedDeclarations {
 		for (entry in declarations.interfaces)
 			if (declared.exists(entry.name))
 				interfaces.push(entry);
-		var natives:Array<TypedNative> = [];
-		for (entry in declarations.natives) {
-			var owner = compiler.core.QualifiedName.parentOrEmpty(entry.name);
-			if (owner == moduleName || declared.exists(owner))
-				natives.push(entry);
-		}
-		return new ModuleTypedDeclarations(classes, enums, interfaces, natives);
+		declared.set(moduleName, true);
+		return new ModuleTypedDeclarations(classes, enums, interfaces, declarations.nativesOf(declared));
 	}
 }
