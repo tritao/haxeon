@@ -1,0 +1,92 @@
+# 43. One cascade for style: declared once, tokens by reference, text included, typed identities, scoped sheets
+
+Date: 2026-12-16
+
+## Status
+
+Accepted. Landing in the steps below, one push each.
+
+## Context
+
+The style system is a typed cascade (framework, inherited, theme, application, state, local) over a closed set of 50
+properties. Five things in its shape cost more than they should.
+
+1. **The property set is written out four times.** `StyleSlot` numbers the properties; `StyleProperty` makes each with
+   its slot, name, default, inheritance and impact; `StyleValues` maps slots to the fields of `NodeStyle` and
+   `PaintStyle` in five switches (`color`, `number`, `boolean`, `axis`, `effectsOf`) and two more switches by kind
+   (`declaration`, `ComputedStyle.inspectedValue`); `LayoutStyle` repeats `NodeStyle`'s fields, which must stay in the
+   same order because a `Diff` bit is used to name the same field in both, and `NodeStyle.of` copies them one by one. A
+   new property touches every list, and a list out of order is a silent bug.
+2. **The theme copies its tokens into rules.** `Theme.refreshStyles` clears its sheet and builds about 100 rules again
+   from the current values of `ThemeTokens`. A token edited without a call to `refreshStyles` changes nothing, and 105
+   reads of `context.theme.tokens.*` in 35 widget and example files bypass the cascade altogether. The theme's sheet
+   also holds the rules of application-level classes (`inspector-section-header`, `viewport-tool`, `tab-header`).
+3. **Text is styled twice.** `FontSize`, `LetterSpacing` and `TextColor` are inherited cascade properties, while
+   `BuildContext` keeps a separate stack of `ResolvedTextStyle` (`withTextStyle`, `resolveTextRole`), captured and
+   restored per render scope, for the font, wrapping, alignment, line height, direction and tab width. The size a label
+   gets has two sources and two inheritance paths.
+4. **Style identities are strings.** Selectors name widget types and classes by string (`widget("button")`,
+   `className("navigation")`; 46 type selectors in 8 files). A typo matches nothing and reports nothing.
+5. **Styling by context threads classes down.** Selectors match the node alone (no combinators), which keeps matching
+   cheap and the cache keyed simply; a subtree styled differently ("buttons inside this toolbar") has to pass a class to
+   every widget in it.
+
+## Decision
+
+1. **A property names its field by key paths, once, in the registry.** A property whose value is a `Float`, `Bool`,
+   `Int`, `Color`, `Insets`, `LayoutAxis` or `Transform2D` holds two key paths to its field: one rooted at the builder
+   (`\StyleBuilder.values.node.childGap`), which writes it, and one rooted at the computed style
+   (`\ComputedStyle.values.node.childGap`), which reads it; with the field's `Diff` bit. The paths are rooted at the
+   classes because a path rooted at the record (`\StyleValues.node.childGap`) writes the whole record back on every set:
+   measured on two million writes each of four kinds, 1511 ms against 109 ms for the switches it replaced, while
+   class-rooted paths take 99 ms and allocate nothing. Those classes are not generic, so no value is boxed. A property
+   holding an enum, a chain or the mask is the only one of its kind, so a switch by kind reads and writes its field.
+   The slot is the order the properties are made in. `StyleSlot`, the setters' and getters' switches by slot, the
+   tables from fields to properties and the list of defaults go. The registry is checked once, when it is first read:
+   each property writes a probe value through its write path, the field that changed must be the one its bit names, and
+   what it reads back, written again, must change that field too; every field of `NodeStyle` and `PaintStyle` has one
+   property. `LayoutStyle` keeps its authoring API (447 call sites build one); its setters cannot be key-path targets,
+   so the local-style overlay (`StyleResolver.applyLocal`, `NodeStyle.overriddenBy`) stays written out, field by field
+   and by name, as the hottest paths of a resolution.
+2. **Rules refer to tokens.** A theme token is a typed reference (`Token<Color>`, `Token<Float>`) owned by
+   `ThemeTokens`; a declaration may hold a token in place of a value, and the resolver reads the token's current value.
+   Setting a token bumps the theme's revision, which restyles through the existing `NeedsStyle` path, so the theme's
+   rules are made once and `refreshStyles` goes. Widget bodies read tokens through the same tracked reads, so a body
+   that reads one runs again when it changes. Per-token invalidation is not built until measured: a theme change is
+   rare and already a full restyle.
+   Widget rules live with their widget (`Button` declares the button rules over the theme's tokens); rules for
+   application classes live with the application component that owns the class.
+3. **Text is part of the cascade.** The font, size, letter spacing, colour, wrapping, alignment, line height, direction
+   and tab width are inherited style properties. A text role is a typed style class the theme gives rules to;
+   `withTextStyle(override)` becomes a container whose local style sets inherited text properties, and the text style
+   stack and its per-scope capture go.
+4. **Style identities are declared values.** A widget type (`StyleType`) and a class or tag (`StyleClass`) are declared
+   once, as statics of the widget or component that owns them, and selectors and targets take those values. Keys and
+   IDs stay strings: they are data, not declarations.
+5. **A sheet may be scoped to a subtree.** A container can attach a `StyleSheet` that applies to its descendants,
+   layered between the application's sheet and local style, nearer scopes later. Selectors still match the node alone;
+   the resolver keys its cache by the chain of scoped sheets in effect.
+
+Smaller: `StyleValue.radius(value)` sets all four corners, with step 2. Grid (track) layout is a feature of its own and
+is not part of this decision.
+
+## Steps
+
+1. Key-path properties and the field lists (decision 1).
+2. Typed style identities (decision 4), since steps 3 and 4 rewrite the rules that name them.
+3. Tokens by reference and rules beside their widgets (decision 2), with the radius shorthand.
+4. Text in the cascade (decision 3).
+5. Scoped sheets (decision 5).
+
+Each step keeps behaviour: retained frames equal full ones (the UI framework test, the marks fuzz), the soak's
+retention check, and the native visual check. The soak's `build_per_frame` and the census bound what a step may add:
+none of them should allocate more per frame or keep more live.
+
+## Consequences
+
+- A property is added in two places: its field in a storage struct and its registry entry, which names the field by
+  checked paths that the registry's own check verifies.
+- A theme is edited by setting tokens; nothing has to be called after.
+- A label's text style has one answer, and the inspector shows where it came from.
+- Renaming a style class is a compile error at every use rather than a silent mismatch.
+- Subtree styling no longer needs classes threaded through every widget, and matching stays per node.
