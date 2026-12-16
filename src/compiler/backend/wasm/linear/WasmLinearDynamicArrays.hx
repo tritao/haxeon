@@ -108,7 +108,7 @@ class WasmLinearDynamicArrays {
 		for (object in program.objects)
 			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object)
 				&& (liveObjects == null || liveObjects.exists(object.name)))
-				result.push(object.name);
+				result.push(WasmLinearRuntime.runtimeClassName(object.name));
 		for (enumDecl in program.enums)
 			result.push(enumDecl.name);
 		return result;
@@ -156,7 +156,7 @@ class WasmLinearDynamicArrays {
 		for (object in program.objects)
 			if (!WasmLinearRuntime.isSyntheticRuntimeObject(object)
 				&& (liveObjects == null || liveObjects.exists(object.name)))
-				add(Obj(object.name), object.name);
+				add(Obj(object.name), WasmLinearRuntime.runtimeClassName(object.name));
 		for (enumDecl in program.enums)
 			add(Enum(enumDecl.name), enumDecl.name);
 		for (type in viewedElementTypes(program))
@@ -255,7 +255,8 @@ class WasmLinearDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(name), Enum(name), Virtual(name), Abstract(name): name;
+			case Obj(name): WasmLinearRuntime.runtimeClassName(name);
+			case Enum(name), Virtual(name), Abstract(name): name;
 			default: "Object";
 		};
 

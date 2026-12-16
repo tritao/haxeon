@@ -8,7 +8,6 @@ import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -22,6 +21,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
+import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
@@ -150,7 +150,8 @@ class WasmLinearClosureAdapters {
 	 * cast accepts exactly the (source, target) pairs of equal arity that the per-pair adapters accepted, without
 	 * enumerating them. Any other signature (0 for a value that is not a closure) throws "Cannot cast" as before.
 	 */
-	public static function generate(program:IrProgram, scalarClosures:compiler.core.Symbol.SymbolMap<Bool>, entry:String,
+	public static function generate(program:IrProgram, scalarClosures:compiler.core.Symbol.SymbolMap<Bool>,
+			entry:String,
 			roots:Array<String>):WasmLinearClosureAdapters {
 		var adapters = new WasmLinearClosureAdapters(program);
 		if (Lambda.exists(program.functions, fn -> fn.name == SIGNATURE_FUNCTION))
@@ -183,7 +184,8 @@ class WasmLinearClosureAdapters {
 						var type = body.valueType(body.output(row));
 						noteType(type);
 						var typeId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
-						if (reachable.exists(fn.symbol.symbolId()) && (typeId.isNone() || !scalarClosures.exists(typeId))
+						if (reachable.exists(fn.symbol.symbolId())
+							&& (typeId.isNone() || !scalarClosures.exists(typeId))
 							&& adapters.crossesDynamic(type))
 							planned.set(closureKey(type), type);
 					case IrOpcode.SafeCast:
@@ -415,7 +417,7 @@ class WasmLinearClosureAdapters {
 			() -> builder.returnValue(builder.toDyn(builder.instanceClosure(adapterName(signatureId(targetType)),
 			closure,
 			targetType))));
-		builder.throwValue(builder.toDyn(builder.constString('Cannot cast to ${Std.string(targetType)}')));
+		builder.throwValue(builder.toDyn(builder.constString("Cannot cast to a function")));
 		return builder.finish(castName(targetType), Dyn, ClosureCast(targetType), null, false, Reachable);
 	}
 

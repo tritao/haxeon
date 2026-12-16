@@ -1270,12 +1270,10 @@ class IrPipeline {
 	 * and `IrVerifyStage` only process live functions.
 	 */
 	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint,
-			context.exportedFunctions, false);
-		var before = program.functions.length;
-		IrReachability.prune(program, walk.reachable);
-		if (program.functions.length != before)
-			program.index = null;
+		compiler.ir.passes.cleanup.IrWholeProgramNullFold.prunePreservingMethodDeclarations(program,
+			context.exportedFunctions);
+		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
+			context.passScratch, context.stageMemos == null);
 		return program;
 	}
 

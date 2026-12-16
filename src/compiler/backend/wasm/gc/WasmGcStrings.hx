@@ -749,12 +749,13 @@ class WasmGcStrings {
 			body.push(LocalGet(valueLocal));
 			body.push(RefTest({nullable: false, heap: Type(objectType)}));
 			body.push(If(null));
-			for (instruction in (methodIndex == null ? gc.stringLiteral(name, outputLocal) : [
-				LocalGet(valueLocal),
-				RefCast({nullable: false, heap: Type(objectType)}),
-				Call(methodIndex),
-				LocalSet(outputLocal)
-			]))
+			for (instruction in (methodIndex == null
+				? gc.stringLiteral(WasmLinearRuntime.runtimeClassName(name), outputLocal) : [
+					LocalGet(valueLocal),
+					RefCast({nullable: false, heap: Type(objectType)}),
+					Call(methodIndex),
+					LocalSet(outputLocal)
+				]))
 				body.push(instruction);
 			body.push(Else);
 		}

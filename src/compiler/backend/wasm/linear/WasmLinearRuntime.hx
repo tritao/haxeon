@@ -3130,8 +3130,9 @@ class WasmLinearRuntime {
 				id = module.runtimeTypeId(Obj(object.name)),
 				inClassTable = classNameCount > 0 && id >= compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE
 					&& id < compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE + classNameCount;
+			var className = runtimeClassName(object.name);
 			if (methodIndex == null
-				&& (inClassTable || isSyntheticRuntimeObject(object) || !strings.exists(object.name)))
+				&& (inClassTable || isSyntheticRuntimeObject(object) || !strings.exists(className)))
 				continue;
 			builder.localGet(value);
 			builder.emit(I32Load(0));
@@ -3143,7 +3144,7 @@ class WasmLinearRuntime {
 					builder.localGet(value);
 					builder.call(builder.functionRef(toString));
 				} else
-					builder.i32Const(requiredStringOffset(strings, object.name));
+					builder.i32Const(requiredStringOffset(strings, className));
 				builder.return_();
 			});
 		}
@@ -3433,7 +3434,7 @@ class WasmLinearRuntime {
 			var id = module.runtimeTypeId(Obj(object.name)),
 				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
 			if (classIndex >= 0 && classIndex < count) {
-				bytes.setInt32(classIndex * 4, requiredStringOffset(strings, object.name));
+				bytes.setInt32(classIndex * 4, requiredStringOffset(strings, runtimeClassName(object.name)));
 				any = true;
 			}
 		}
@@ -3460,13 +3461,19 @@ class WasmLinearRuntime {
 			|| StringTools.startsWith(name, "$inline-enum:");
 	}
 
+	/** Runtime display name for `name`, collapsing `$generic:$owner:Owner[...]<...>` specializations to `Owner`. */
+	public static inline function runtimeClassName(name:String):String {
+		var owner = compiler.semantic.GeneratedNames.ownerSpecializationDeclaration(name);
+		return owner != null ? owner : name;
+	}
+
 	/** Static strings used by object and enum dynamic stringification. */
 	public static function dynamicStringConstants(program:IrProgram, descriptors:EnumStringDescriptors,
 			?liveObjects:Map<String, Bool>):Array<String> {
 		var result:Array<String> = [
 			for (object in program.objects)
 				if (!isSyntheticRuntimeObject(object) && (liveObjects == null || liveObjects.exists(object.name)))
-				object.name
+				runtimeClassName(object.name)
 		];
 		if (descriptors.hasPayload) {
 			result.push(",");

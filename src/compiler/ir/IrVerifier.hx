@@ -265,9 +265,23 @@ class IrVerifier {
 			+ "|"
 			+ [for (native in program.natives) native.name + "=" + native.symbol].join(",");
 		return new IrInlineEnumChecks(context, function(fn:IrFunction):Void {
-			var originalId = SymbolTable.known(IrFunction.originalOf(fn.name, fn.kind));
+			var original = IrFunction.originalOf(fn.name, fn.kind),
+				originalId = SymbolTable.known(original);
 			if (!originalId.isNone() && escapes.exists(originalId))
 				return;
+			if (original != fn.name) {
+				var helperEnum:Null<String> = if (StringTools.startsWith(original, "$inline-enum:helper:box:"))
+					original.substr(24);
+				else if (StringTools.startsWith(original, "$inline-enum:helper:unbox:"))
+					original.substr(26);
+				else
+					null;
+				if (helperEnum != null) {
+					var enumId = SymbolTable.known(helperEnum);
+					if (!enumId.isNone() && selected.exists(enumId))
+						return;
+				}
+			}
 			for (argument in fn.arguments)
 				if (fails(argument.type))
 					check(argument.type, 'argument ${fn.name}');
@@ -627,26 +641,26 @@ class IrVerifier {
 		},
 			(key:String) -> false),
 			new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> {
-				var id = SymbolTable.known(key);
-				id.isNone() ? null : carrierSlots.get(id);
-			}, (key:String) -> {
-				var id = SymbolTable.known(key);
-				!id.isNone() && carrierSlots.exists(id);
-			}, (id:SymbolId) -> carrierSlots.get(id)),
+			var id = SymbolTable.known(key);
+			id.isNone() ? null : carrierSlots.get(id);
+		}, (key:String) -> {
+			var id = SymbolTable.known(key);
+			!id.isNone() && carrierSlots.exists(id);
+		}, (id:SymbolId) -> carrierSlots.get(id)),
 			new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> {
-				var id = SymbolTable.known(key);
-				id.isNone() ? null : physicalValues.get(id);
-			}, (key:String) -> {
-				var id = SymbolTable.known(key);
-				!id.isNone() && physicalValues.exists(id);
-			}, (id:SymbolId) -> physicalValues.get(id)),
+			var id = SymbolTable.known(key);
+			id.isNone() ? null : physicalValues.get(id);
+		}, (key:String) -> {
+			var id = SymbolTable.known(key);
+			!id.isNone() && physicalValues.exists(id);
+		}, (id:SymbolId) -> physicalValues.get(id)),
 			new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> {
-				var id = SymbolTable.known(key);
-				id.isNone() ? null : closureCasts.get(id);
-			}, (key:String) -> {
-				var id = SymbolTable.known(key);
-				!id.isNone() && closureCasts.exists(id);
-			}, (id:SymbolId) -> closureCasts.get(id)),
+			var id = SymbolTable.known(key);
+			id.isNone() ? null : closureCasts.get(id);
+		}, (key:String) -> {
+			var id = SymbolTable.known(key);
+			!id.isNone() && closureCasts.exists(id);
+		}, (id:SymbolId) -> closureCasts.get(id)),
 			new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
 			(key:String) -> classIds == null ? null : classIds.get(key),
 			(key:String) -> false));
@@ -2596,9 +2610,9 @@ class IrVerifier {
 				var id = compiler.core.Symbol.SymbolTable.known(key);
 				id.isNone() ? null : objects.get(id);
 			}, (key:String) -> {
-				var id = compiler.core.Symbol.SymbolTable.known(key);
-				!id.isNone() && objects.exists(id);
-			}),
+			var id = compiler.core.Symbol.SymbolTable.known(key);
+			!id.isNone() && objects.exists(id);
+		}),
 			new IrVerifyTable<IrInterface>(IrVerifyProgram.INTERFACES, (key:String) -> interfaces.get(key),
 			(key:String) -> interfaces.exists(key)));
 

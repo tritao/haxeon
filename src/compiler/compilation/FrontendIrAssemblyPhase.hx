@@ -1183,6 +1183,8 @@ class FrontendIrAssemblyPhase {
 			var passes = new compiler.ir.pipeline.IrPipelineContext(context.targetProfile(),
 				context.valueArrayTarget());
 			passes.livePatching = context.livePatching;
+			passes.pruneFromEntry = !context.livePatching;
+			passes.exportedFunctions = context.exportedFunctions();
 			passes.developmentMetadata = context.developmentMetadata;
 			passes.sources = context.sourceAnchors();
 			passes.reflectable = build.reflectable;
