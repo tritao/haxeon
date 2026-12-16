@@ -108,19 +108,10 @@ class WasmGcModuleBuilder {
 		for (native in program.natives)
 			if (usedNatives.exists(native.name) && native.symbol == "structGetUtf8")
 				requiresLinearMemory = true;
-		var usedGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
-		for (fn in program.functions)
-			if (reachable.exists(fn.symbol.symbolId())) {
-				var body = fn.encodedBody();
-				for (row in body.rows())
-					switch body.opcode(row) {
-						case IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.SpanGet:
-							requiresLinearMemory = true;
-						case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
-							usedGlobals.set(body.symbol(row).symbolId(), true);
-						default:
-					}
-			}
+		var usage = WasmModuleSupport.collectProgramUsage(program, reachable),
+			usedGlobals = usage.usedGlobals;
+		if (usage.usesLinearMemory)
+			requiresLinearMemory = true;
 
 		var stringifiableEnums:Map<String, Bool> = usedNatives.exists("__std_string")
 			? WasmModuleSupport.stringifiableEnums(program, reachable) : [];

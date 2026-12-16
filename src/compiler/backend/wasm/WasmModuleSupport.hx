@@ -2,6 +2,7 @@ package compiler.backend.wasm;
 
 import compiler.core.InternalError;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.analysis.IrReachability;
@@ -25,6 +26,15 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 typedef WasmClosureTypes = {
 	final staticType:Int;
 	var instanceType:Null<Int>;
+}
+
+/** Reachable IR usage shared by the linear-memory and Wasm GC module builders. */
+typedef WasmProgramUsage = {
+	final usedGlobals:compiler.core.Symbol.SymbolMap<Bool>;
+	final constructedObjects:Map<String, Bool>;
+	final constructedEnums:Map<String, Bool>;
+	final constStrings:Array<String>;
+	final usesLinearMemory:Bool;
 }
 
 @:nullSafety(Strict)
@@ -62,6 +72,57 @@ class WasmModuleSupport {
 
 	public static function enumCaseKey(name:String, constructor:Int):String
 		return "$enum-case:" + name.length + ":" + name + ":" + constructor;
+
+	/** Scans reachable functions once for used globals, constructed objects/enums, string literals, and linear-memory ops. */
+	public static function collectProgramUsage(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):WasmProgramUsage {
+		var usedGlobals = new compiler.core.Symbol.SymbolMap<Bool>(),
+			constructedObjects:Map<String, Bool> = [],
+			constructedEnums:Map<String, Bool> = [],
+			seenStrings:Map<String, Bool> = [],
+			constStrings:Array<String> = [],
+			usesLinearMemory = false;
+		for (fn in program.functions) {
+			if (!reachable.exists(fn.symbol.symbolId()))
+				continue;
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.ConstString:
+						var value = body.string(row);
+						if (!seenStrings.exists(value)) {
+							seenStrings.set(value, true);
+							constStrings.push(value);
+						}
+					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.CNativeCall:
+						var out = body.output(row);
+						if (out.exists())
+							switch IrTypeTools.valueType(body.valueType(out)) {
+								case Obj(name): constructedObjects.set(name, true);
+								default:
+							}
+					case IrOpcode.MakeEnum:
+						var out = body.output(row);
+						if (out.exists())
+							switch IrTypeTools.valueType(body.valueType(out)) {
+								case Enum(name): constructedEnums.set(name, true);
+								default:
+							}
+					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+						usedGlobals.set(body.symbol(row).symbolId(), true);
+					case IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet:
+						usesLinearMemory = true;
+					default:
+				}
+		}
+		return {
+			usedGlobals: usedGlobals,
+			constructedObjects: constructedObjects,
+			constructedEnums: constructedEnums,
+			constStrings: constStrings,
+			usesLinearMemory: usesLinearMemory
+		};
+	}
 
 	/** Enum values that can escape from already-reached code or enter through a host boundary.
 	 * Dynamic stringification is an any-subject operation, so any such value may reach it.

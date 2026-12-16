@@ -116,7 +116,8 @@ class StylePropertyBase {
 	/** Whether transitions can animate the value; otherwise it switches at once. */
 	public var hasInterpolation(default, null):Bool;
 
-	internal function new(slot:StyleSlot, kind:StyleValueKind, name:String, inherited:Bool, impact:StyleImpact) {
+	internal function new(slot:StyleSlot, kind:StyleValueKind, name:String, inherited:Bool, impact:StyleImpact,
+			interpolated:Bool = false) {
 		if (name == null || name.isEmpty())
 			throw "Style properties require a name";
 		this.name = name;
@@ -125,7 +126,7 @@ class StylePropertyBase {
 		this.copiedOnRead = kind == DecorationsValue || kind == EffectsValue || kind == MaskValue;
 		this.inherited = inherited;
 		this.impact = impact;
-		this.hasInterpolation = false;
+		this.hasInterpolation = interpolated;
 	}
 
 	/** How many slots there are. */
@@ -143,8 +144,8 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 	 * change must redo.
 	 */
 	internal function new(slot:StyleSlot, kind:StyleValueKind, name:String, defaultValue:T, inherited:Bool,
-			impact:StyleImpact) {
-		super(slot, kind, name, inherited, impact);
+			impact:StyleImpact, interpolated:Bool = false) {
+		super(slot, kind, name, inherited, impact, interpolated);
 		this.defaultValue = defaultValue;
 	}
 }
@@ -155,14 +156,23 @@ class StyleTypedProperty<T> extends StylePropertyBase {
  */
 class StyleProperty {
 
-	static function floatInterpolate(left:Float, right:Float, amount:Float):Float
-		return left + (right - left) * amount;
-
-	static function colorInterpolate(left:Color, right:Color, amount:Float):Color
+	internal static function interpolateColorValue(left:Color, right:Color, amount:Float):Color
 		return Color.rgba(left.red + (right.red - left.red) * amount,
 			left.green + (right.green - left.green) * amount,
 			left.blue + (right.blue - left.blue) * amount,
 			left.alpha + (right.alpha - left.alpha) * amount);
+
+	internal static function interpolateDecorationsValue(left:DecorationChain, right:DecorationChain,
+			amount:Float):DecorationChain {
+		var fn = DecorationChain.interpolator;
+		return fn != null ? fn(left, right, amount) : (amount < 0.5 ? left : right);
+	}
+
+	internal static function interpolateEffectsValue(left:EffectChain, right:EffectChain,
+			amount:Float):EffectChain {
+		var fn = EffectChain.interpolator;
+		return fn != null ? fn(left, right, amount) : (amount < 0.5 ? left : right);
+	}
 
 	/** The box's width: fixed, fit to content, grow, or a percentage. Fits by default. */
 	public static final Width:StyleAxisProperty = new StyleAxisProperty(StyleSlot.Width, "width", LayoutAxis.fit(),
@@ -265,30 +275,24 @@ class StyleProperty {
 
 	/** The box's fill. Transparent by default. */
 	public static final Background:StyleColorProperty = new StyleColorProperty(StyleSlot.Background, "background",
-		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, colorInterpolate);
+		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** The top-left corner radius. */
-	public static final RadiusTopLeft:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.RadiusTopLeft,
-		NumberValue, "radiusTopLeft", 0.0,
-		false,
-		StyleImpact.Paint, floatInterpolate);
+	public static final RadiusTopLeft:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.RadiusTopLeft,
+		NumberValue, "radiusTopLeft", 0.0, false, StyleImpact.Paint, true);
 
 	/** The top-right corner radius. */
-	public static final RadiusTopRight:StyleTypedProperty<Float> =
-		new StyleInterpolatedProperty(StyleSlot.RadiusTopRight, NumberValue, "radiusTopRight", 0.0,
-		false, StyleImpact.Paint, floatInterpolate);
+	public static final RadiusTopRight:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.RadiusTopRight,
+		NumberValue, "radiusTopRight", 0.0, false, StyleImpact.Paint, true);
 
 	/** The bottom-right corner radius. */
 	public static final RadiusBottomRight:StyleTypedProperty<Float> =
-		new StyleInterpolatedProperty(StyleSlot.RadiusBottomRight, NumberValue, "radiusBottomRight",
-		0.0,
-		false, StyleImpact.Paint, floatInterpolate);
+		new StyleTypedProperty(StyleSlot.RadiusBottomRight, NumberValue, "radiusBottomRight", 0.0, false,
+		StyleImpact.Paint, true);
 
 	/** The bottom-left corner radius. */
-	public static final RadiusBottomLeft:StyleTypedProperty<Float> =
-		new StyleInterpolatedProperty(StyleSlot.RadiusBottomLeft, NumberValue, "radiusBottomLeft",
-		0.0,
-		false, StyleImpact.Paint, floatInterpolate);
+	public static final RadiusBottomLeft:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.RadiusBottomLeft,
+		NumberValue, "radiusBottomLeft", 0.0, false, StyleImpact.Paint, true);
 
 	/** Whether children are clipped at the box's left and right edges. */
 	public static final ClipHorizontal:StyleTypedProperty<Bool> = new StyleTypedProperty(StyleSlot.ClipHorizontal,
@@ -311,112 +315,76 @@ class StyleProperty {
 
 	/** The transform origin's horizontal position, as a fraction of the width. 0.5 by default. */
 	public static final TransformOriginX:StyleTypedProperty<Float> =
-		new StyleInterpolatedProperty(StyleSlot.TransformOriginX, NumberValue, "transformOriginX",
-		0.5,
-		false, StyleImpact.Composite | StyleImpact.HitGeometry, floatInterpolate);
+		new StyleTypedProperty(StyleSlot.TransformOriginX, NumberValue, "transformOriginX", 0.5, false,
+		StyleImpact.Composite | StyleImpact.HitGeometry, true);
 
 	/** The transform origin's vertical position, as a fraction of the height. 0.5 by default. */
 	public static final TransformOriginY:StyleTypedProperty<Float> =
-		new StyleInterpolatedProperty(StyleSlot.TransformOriginY, NumberValue, "transformOriginY",
-		0.5,
-		false, StyleImpact.Composite | StyleImpact.HitGeometry, floatInterpolate);
+		new StyleTypedProperty(StyleSlot.TransformOriginY, NumberValue, "transformOriginY", 0.5, false,
+		StyleImpact.Composite | StyleImpact.HitGeometry, true);
 
 	/** The border's color. */
 	public static final BorderColor:StyleColorProperty = new StyleColorProperty(StyleSlot.BorderColor, "borderColor",
-		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, colorInterpolate);
+		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** The border's width, in logical pixels; 0 draws none. */
-	public static final BorderWidth:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.BorderWidth,
-		NumberValue, "borderWidth", 0.0, false,
-		StyleImpact.Paint, floatInterpolate);
+	public static final BorderWidth:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.BorderWidth,
+		NumberValue, "borderWidth", 0.0, false, StyleImpact.Paint, true);
 	/** The box shadow's color; transparent draws none. */
 	public static final ShadowColor:StyleColorProperty = new StyleColorProperty(StyleSlot.ShadowColor, "shadowColor",
-		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, colorInterpolate);
+		Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved right. */
-	public static final ShadowOffsetX:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.ShadowOffsetX,
-		NumberValue, "shadowOffsetX", 0.0,
-		false,
-		StyleImpact.Paint, floatInterpolate);
+	public static final ShadowOffsetX:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.ShadowOffsetX,
+		NumberValue, "shadowOffsetX", 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved down. */
-	public static final ShadowOffsetY:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.ShadowOffsetY,
-		NumberValue, "shadowOffsetY", 0.0,
-		false,
-		StyleImpact.Paint, floatInterpolate);
+	public static final ShadowOffsetY:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.ShadowOffsetY,
+		NumberValue, "shadowOffsetY", 0.0, false, StyleImpact.Paint, true);
 	/** UI-facing blur radius. The native renderer converts it to Gaussian sigma. */
-	public static final ShadowBlur:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.ShadowBlur,
-		NumberValue, "shadowBlur", 0.0, false,
-		StyleImpact.Paint, floatInterpolate);
+	public static final ShadowBlur:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.ShadowBlur,
+		NumberValue, "shadowBlur", 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow grows beyond the box before blurring. */
-	public static final ShadowSpread:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.ShadowSpread,
-		NumberValue, "shadowSpread", 0.0,
-		false,
-		StyleImpact.Paint, floatInterpolate);
-	static function decorationInterpolate(from:DecorationChain, to:DecorationChain, amount:Float):DecorationChain {
-		var fn = DecorationChain.interpolator;
-		return fn != null ? fn(from, to, amount) : (amount < 0.5 ? from : to);
-	}
-
-	static function effectInterpolate(from:EffectChain, to:EffectChain, amount:Float):EffectChain {
-		var fn = EffectChain.interpolator;
-		return fn != null ? fn(from, to, amount) : (amount < 0.5 ? from : to);
-	}
+	public static final ShadowSpread:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.ShadowSpread,
+		NumberValue, "shadowSpread", 0.0, false, StyleImpact.Paint, true);
 
 	/** Ordered post-layout geometry and image decorations. */
 	public static final Decorations:StyleTypedProperty<DecorationChain> =
-		new StyleInterpolatedProperty(StyleSlot.Decorations, DecorationsValue, "decorations",
-		DecorationChain.empty(), false, StyleImpact.Paint,
-		decorationInterpolate);
+		new StyleTypedProperty(StyleSlot.Decorations, DecorationsValue, "decorations", DecorationChain.empty(), false,
+		StyleImpact.Paint, true);
 
 	/** How opaque the box and its children are, from 0 to 1, applied as one layer. */
-	public static final Opacity:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.Opacity,
-		NumberValue, "opacity", 1.0, false,
-		StyleImpact.Composite, floatInterpolate);
+	public static final Opacity:StyleTypedProperty<Float> = new StyleTypedProperty(StyleSlot.Opacity, NumberValue,
+		"opacity", 1.0, false, StyleImpact.Composite, true);
 	/** Ordered post-layout filters applied to this node and its descendants. */
-	public static final Effects:StyleTypedProperty<EffectChain> = new StyleInterpolatedProperty(StyleSlot.Effects,
-		EffectsValue, "effects",
-		EffectChain.empty(), false, StyleImpact.Composite,
-		effectInterpolate);
+	public static final Effects:StyleTypedProperty<EffectChain> = new StyleTypedProperty(StyleSlot.Effects,
+		EffectsValue, "effects", EffectChain.empty(), false, StyleImpact.Composite, true);
 	/** Ordered filters applied to the already-rendered backdrop behind this node. */
 	public static final BackdropEffects:StyleTypedProperty<EffectChain> =
-		new StyleInterpolatedProperty(StyleSlot.BackdropEffects, EffectsValue, "backdropEffects",
-		EffectChain.empty(), false, StyleImpact.Composite,
-		effectInterpolate);
+		new StyleTypedProperty(StyleSlot.BackdropEffects, EffectsValue, "backdropEffects", EffectChain.empty(), false,
+		StyleImpact.Composite, true);
 	/** Source-alpha mask applied during isolated-layer composition. */
 	public static final Mask:StyleTypedProperty<Null<Mask>> = new StyleTypedProperty<Null<Mask>>(StyleSlot.Mask,
-		MaskValue, "mask",
-		null, false,
-		StyleImpact.Composite);
+		MaskValue, "mask", null, false, StyleImpact.Composite);
 	/** Paint inputs used by the retained custom progress renderer. */
 	public static final ProgressTrackColor:StyleColorProperty = new StyleColorProperty(StyleSlot.ProgressTrackColor,
-		"progressTrackColor",
-		Color.rgba(0.19, 0.21, 0.25, 1.0), false,
-		StyleImpact.Paint, colorInterpolate);
+		"progressTrackColor", Color.rgba(0.19, 0.21, 0.25, 1.0), false, StyleImpact.Paint, true);
 
 	/** The filled part of a progress bar. */
 	public static final ProgressFillColor:StyleColorProperty = new StyleColorProperty(StyleSlot.ProgressFillColor,
-		"progressFillColor",
-		Color.rgba(0.22, 0.52, 0.84, 1.0), false,
-		StyleImpact.Paint, colorInterpolate);
+		"progressFillColor", Color.rgba(0.22, 0.52, 0.84, 1.0), false, StyleImpact.Paint, true);
 	/** Paint inputs used by the retained custom slider renderer. */
 	public static final SliderTrackColor:StyleColorProperty = new StyleColorProperty(StyleSlot.SliderTrackColor,
-		"sliderTrackColor",
-		Color.rgba(0.16, 0.18, 0.22, 1.0), false,
-		StyleImpact.Paint, colorInterpolate);
+		"sliderTrackColor", Color.rgba(0.16, 0.18, 0.22, 1.0), false, StyleImpact.Paint, true);
 
 	/** The part of a slider's track before the thumb. */
 	public static final SliderFillColor:StyleColorProperty = new StyleColorProperty(StyleSlot.SliderFillColor,
-		"sliderFillColor",
-		Color.rgba(0.22, 0.48, 0.86, 1.0), false,
-		StyleImpact.Paint, colorInterpolate);
+		"sliderFillColor", Color.rgba(0.22, 0.48, 0.86, 1.0), false, StyleImpact.Paint, true);
 
 	/** A slider's thumb. */
 	public static final SliderThumbColor:StyleColorProperty = new StyleColorProperty(StyleSlot.SliderThumbColor,
-		"sliderThumbColor",
-		Color.rgba(0.96, 0.97, 0.99, 1.0), false,
-		StyleImpact.Paint, colorInterpolate);
+		"sliderThumbColor", Color.rgba(0.96, 0.97, 0.99, 1.0), false, StyleImpact.Paint, true);
 
 	/** Inherited typography/paint inputs are computed here and applied by text widgets. */
 	public static final TextColor:StyleColorProperty = new StyleColorProperty(StyleSlot.TextColor, "textColor",
@@ -473,40 +441,21 @@ class StyleProperty {
 	}
 }
 
-/** Interpolation is an explicit capability; discrete properties carry no function signature. */
-class StyleInterpolatedProperty<T> extends StyleTypedProperty<T> {
-	/** Blends two values, for transitions. */
-	public final interpolate:T->T->Float->T;
-
-	/** A property that transitions can animate, blending with `interpolate`. */
-	internal function new(slot:StyleSlot, kind:StyleValueKind, name:String, defaultValue:T, inherited:Bool,
-			impact:StyleImpact, @:escaping interpolate:T->T->Float->T) {
-		if (interpolate == null) throw "An interpolated style property requires an interpolator";
-		super(slot, kind, name, defaultValue, inherited, impact);
-		this.interpolate = interpolate;
-		hasInterpolation = true;
-	}
-
-}
-
 /** A property holding a `Color`, such as `Background`; transitions can animate it. */
 class StyleColorProperty extends StylePropertyBase {
 	/** The value when no rule sets the property. */
 	public final defaultValue:Color;
-	final colorInterpolate:Null<Color->Color->Float->Color>;
 
 	internal function new(slot:StyleSlot, name:String, defaultValue:Color, inherited:Bool, impact:StyleImpact,
-			?interpolate:Color->Color->Float->Color) {
-		super(slot, ColorValue, name, inherited, impact);
+			interpolated:Bool = false) {
+		super(slot, ColorValue, name, inherited, impact, interpolated);
 		this.defaultValue = defaultValue;
-		colorInterpolate = interpolate;
-		hasInterpolation = interpolate != null;
 	}
 
 	/** The color `amount` of the way from `left` to `right`. */
 	public function interpolateColor(left:Color, right:Color, amount:Float):Color {
-		if (colorInterpolate == null) throw "Style property does not support interpolation";
-		return colorInterpolate(left, right, amount);
+		if (!hasInterpolation) throw "Style property does not support interpolation";
+		return StyleProperty.interpolateColorValue(left, right, amount);
 	}
 }
 

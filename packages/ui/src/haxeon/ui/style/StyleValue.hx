@@ -6,13 +6,13 @@ import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Paint;
 import haxeon.ui.Transform2D;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
-import haxeon.ui.style.StyleProperty.StyleInterpolatedProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
@@ -462,8 +462,8 @@ private class StyleFloatValue extends StyleValue {
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
 			|| other.property != property) throw "Style property does not support interpolation";
-		var typed:StyleInterpolatedProperty<Float> = cast property;
-		return new StyleFloatValue(typed, typed.interpolate(value, (cast other:StyleFloatValue).value, amount));
+		var target = (cast other:StyleFloatValue).value;
+		return new StyleFloatValue(cast property, value + (target - value) * amount);
 	}
 }
 
@@ -625,8 +625,17 @@ private class StyleReferenceValue<T> extends StyleValue {
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
 			|| other.property != property) throw "Style property does not support interpolation";
-		var typed:StyleInterpolatedProperty<T> = cast property;
-		return new StyleReferenceValue(typed,
-			typed.interpolate(value, (cast other:StyleReferenceValue<T>).value, amount));
+		if (property == StyleProperty.Decorations) {
+			var blended = StyleProperty.interpolateDecorationsValue(StyleValue.decorationsOf(this),
+				StyleValue.decorationsOf(other), amount);
+			return new StyleReferenceValue(StyleProperty.Decorations, blended);
+		}
+		if (property == StyleProperty.Effects || property == StyleProperty.BackdropEffects) {
+			var typed:StyleTypedProperty<EffectChain> = cast property;
+			var blended = StyleProperty.interpolateEffectsValue(StyleValue.effectsOf(this),
+				StyleValue.effectsOf(other), amount);
+			return new StyleReferenceValue(typed, blended);
+		}
+		throw "Style property does not support interpolation";
 	}
 }

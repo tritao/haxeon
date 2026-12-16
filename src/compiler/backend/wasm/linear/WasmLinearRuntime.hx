@@ -3455,6 +3455,8 @@ class WasmLinearRuntime {
 		var name = object.name;
 		return StringTools.startsWith(name, "$cell:")
 			|| StringTools.startsWith(name, "$lambda-env:")
+			|| StringTools.startsWith(name, "$function-adapter-env:")
+			|| StringTools.startsWith(name, "$closure-env:")
 			|| StringTools.startsWith(name, "$value-interface-box:")
 			|| StringTools.startsWith(name, "$optional-scalar:")
 			|| StringTools.startsWith(name, "$nullable-scalar:")
