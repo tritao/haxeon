@@ -14,14 +14,13 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
-import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedSwitchCase;
-import compiler.types.TypedAst.TypedSwitchCoverageCase;
-import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayPatternId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId;
 
 /**
  * What the body typer's collaborators (ExpressionTyper, CallResolver, StatementTyper, ClosureTyper, GenericInstantiation,
@@ -186,9 +185,8 @@ interface BodyTyping {
 
 	function switchArrayPatternKeyId(b:compiler.types.TypedBody.TypedBodyBuilder,
 			pattern:SwitchArrayPatternId):Null<String>;
-	function switchCaseKey(value:TypedExpression, predicates:Array<TypedSwitchPredicate>):Null<String>;
 	function switchCaseKeyId(b:compiler.types.TypedBody.TypedBodyBuilder, id:compiler.types.TypedBody.TypedExprId,
-			predicates:Array<TypedSwitchPredicate>):Null<String>;
+			predicates:Array<SwitchPredicateId>):Null<String>;
 
 	/** While a case's pattern is typed, the names it binds, in order (`SwitchCaseTyper`); null otherwise. */
 	var patternNames:Null<Array<{
@@ -200,7 +198,8 @@ interface BodyTyping {
 
 	function isAssignableTo(actual:CompilerType, expected:CompilerType):Bool;
 
-	function enumCaseCovered(type:CompilerType, constructorIndex:Int, cases:Array<TypedSwitchCoverageCase>):Bool;
+	function enumCaseCoveredId(b:compiler.types.TypedBody.TypedBodyBuilder, type:CompilerType, constructorIndex:Int,
+			cases:Array<SwitchCoverageCaseId>):Bool;
 
 	/** The values of a closed enum abstract keyed as switch cases are (with `null` for a nullable one), or null when the subject is not one. */
 	function closedEnumAbstractValues(type:CompilerType):Null<Array<{name:String, key:String}>>;

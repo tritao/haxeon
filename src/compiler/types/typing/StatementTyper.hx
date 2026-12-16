@@ -43,7 +43,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
-import compiler.types.TypedAst.TypedSwitchCoverageCase;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedBodyCatch;
 import compiler.types.TypedBody.TypedBodySwitchCase;
@@ -1743,7 +1743,7 @@ class StatementTyper {
 		if (BodyTyper.isEnum(typedSubjectType) && !hasDefault && !seenCases.exists("$catchall")) {
 			var enumId = BodyTyper.enumId(typedSubjectType);
 			var missing:Array<String> = [],
-				coverageCases:Array<TypedSwitchCoverageCase> =
+				coverageCases:Array<SwitchCoverageCaseId> =
 					[for (switchCase in typedCases) for (arm in switchCase.arms)
 					{
 						constructorIndex: arm.constructorIndex,
@@ -1757,7 +1757,7 @@ class StatementTyper {
 					enumDecl = session.enumDecls.getById(enumId.symbol);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$enumName:$index')
-						&& !bodyTyper.enumCaseCovered(typedSubjectType, index, coverageCases))
+						&& !bodyTyper.enumCaseCoveredId(builder, typedSubjectType, index, coverageCases))
 						missing.push(enumDecl.cases[index].name);
 			}
 			if (missing.length == 0) {

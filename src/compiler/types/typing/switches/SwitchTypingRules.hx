@@ -5,15 +5,33 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedSwitchBinding;
-import compiler.types.TypedAst.TypedSwitchPredicate;
+import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedBody.TypedExprId;
+
+typedef SwitchPredicateId = {
+	final valueId:TypedExprId;
+	final arrayLength:Int;
+	final type:CompilerType;
+	final fieldStorageType:CompilerType;
+	final index:Int;
+	final path:Array<TypedSwitchStep>;
+	final ?nestedConstructorIndex:Int;
+}
+
+typedef SwitchCoverageCaseId = {
+	final constructorIndex:Int;
+	final subjectBinding:Null<TypedLocal>;
+	final isCatchAll:Bool;
+	final guarded:Bool;
+	final predicates:Array<SwitchPredicateId>;
+}
 
 typedef SwitchPattern = {
 	valueId:TypedExprId,
 	enumName:String,
 	index:Int,
 	bindings:Array<TypedSwitchBinding>,
-	predicates:Array<TypedSwitchPredicate>
+	predicates:Array<SwitchPredicateId>
 };
 
 typedef SwitchArrayElementId = {
@@ -23,7 +41,7 @@ typedef SwitchArrayElementId = {
 	final isCatchAll:Bool;
 	final constructorIndex:Int;
 	final bindings:Array<TypedSwitchBinding>;
-	final predicates:Array<TypedSwitchPredicate>;
+	final predicates:Array<SwitchPredicateId>;
 }
 
 typedef SwitchArrayPatternId = {
@@ -39,7 +57,7 @@ typedef SwitchArmId = {
 	final enumName:Null<String>;
 	final constructorIndex:Int;
 	final bindings:Array<TypedSwitchBinding>;
-	final predicates:Array<TypedSwitchPredicate>;
+	final predicates:Array<SwitchPredicateId>;
 	final span:SourceSpan;
 }
 

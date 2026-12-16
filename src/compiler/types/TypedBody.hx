@@ -569,10 +569,6 @@ final class TypedBody {
 	public static inline function initializerType(body:TypedBody):CompilerType
 		return body.types[body.exprTypeAt(initializerExpr(body))];
 
-	/** The source span of a field-initializer `TypedBody`'s root expression. */
-	public static inline function initializerSpan(body:TypedBody):SourceSpan
-		return body.decodeExprSpan(initializerExpr(body));
-
 	/** Decodes the root expression of a single-expression `TypedBody` into a `TypedExpression`. */
 	public static function decodeInitializer(body:TypedBody):TypedExpression
 		return body.decodeExpr(initializerExpr(body));
@@ -1204,7 +1200,7 @@ final class TypedBody {
 		return out;
 	}
 
-	public function decodeSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+	function decodeSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
 		if (list.length == 0)
 			return [];
 		var out:Array<TypedSwitchPredicate> = [];
@@ -1551,8 +1547,6 @@ final class TypedBodyBuilder {
 	final scratchFloats:Array<Float> = [];
 	final scratchStrings:Array<String> = [];
 	final scratchLocals:Array<TypedLocal> = [];
-	// Only the kind is shared. Each use retains its own type, span, flow facts and borrowing identity.
-	final localReads:Array<Null<TypedExpressionKind>> = [];
 	final scratchTypes:Array<CompilerType> = [];
 	final scratchFiles:Array<SourceFile> = [];
 	static inline final SCALAR_TYPE_SLOTS = 19;
@@ -1601,10 +1595,6 @@ final class TypedBodyBuilder {
 
 	inline function unpackSpanEnd(packed:Int):Int
 		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : scratchLongSpans[(~packed) * 2 + 1];
-
-	/** The arguments this builder marks borrowed by identity, as `begin` was given them. */
-	public inline function borrowedArguments():Null<haxe.ds.ObjectMap<TypedExpression, Bool>>
-		return borrowedSource;
 
 	public function begin(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):Void {
 		reset();
@@ -1769,383 +1759,6 @@ final class TypedBodyBuilder {
 		return extras[extraId].mapKeySource;
 	}
 
-	public function decodeExpr(id:TypedExprId):TypedExpression {
-		// Lightweight view over current scratch columns for rare cold-helper interop without finishDirect().
-		var b = id * TypedBody.EXPR_STRIDE;
-		var type = scratchTypes[exprInts[b]];
-		var packed = exprInts[b + 1];
-		var span = new SourceSpan(scratchFiles[exprSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
-		var stable = exprStableFlowAt(id);
-		var nonNullCast = exprKindAt(id) == KCast && exprArg1At(id) != 0;
-		var kind = decodeBuilderExprKind(id);
-		var extraId = exprExtraAt(id);
-		var result:TypedExpression;
-		if (extraId < 0 || extras == null)
-			result = stable || nonNullCast ? new TypedExpression(kind, type, span, stable, null, null, null, null,
-				nonNullCast) : new TypedExpression(kind, type, span);
-		else {
-			var ex = extras[extraId];
-			result = new TypedExpression(kind, type, span, stable || ex.stableFlowValue,
-				ex.mapKeySource == TypedExprId.NONE ? null : decodeExpr(ex.mapKeySource),
-				ex.storageType < 0 ? null : scratchTypes[ex.storageType],
-				ex.semanticReference < 0 ? null : scratchStrings[ex.semanticReference], ex.parameterSource,
-				nonNullCast);
-		}
-		var borrowed = borrowedSource;
-		if (borrowed != null && lastBorrowedExprIds.length > 0
-			&& TypedBody.containsSortedInt(lastBorrowedExprIds, id))
-			borrowed.set(result, true);
-		return result;
-	}
-
-	function decodeBuilderExprs(start:Int, count:Int):Array<TypedExpression> {
-		var out:Array<TypedExpression> = [];
-		for (i in 0...count)
-			out.push(decodeExpr(intPool[start + i]));
-		return out;
-	}
-
-	public function decodeBuilderStmts(start:Int, count:Int):Array<TypedStatement> {
-		var out:Array<TypedStatement> = [];
-		for (i in 0...count)
-			out.push(decodeBuilderStmt(intPool[start + i]));
-		return out;
-	}
-
-	public function decodeBuilderStmt(id:TypedStmtId):TypedStatement {
-		var b = id * TypedBody.STMT_STRIDE;
-		var packed = stmtInts[b];
-		var span = new SourceSpan(scratchFiles[stmtSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
-		var a0 = stmtInts[b + 1], a1 = stmtInts[b + 2], a2 = stmtInts[b + 3];
-		return switch stmtKind[id] {
-			case SDeclare: TDeclare(scratchLocals[a0], scratchTypes[a1], span);
-			case SVar: TVar(scratchLocals[a0], decodeExpr(a1), span);
-			case SAssign: TAssign(scratchLocals[a0], decodeExpr(a1), span);
-			case SCapturedAssign: TCapturedAssign(scratchStrings[a0], decodeExpr(a1), span);
-			case SFieldAssign: TFieldAssign(decodeExpr(a0), scratchStrings[a1], decodeExpr(a2), span);
-			case SStaticFieldAssign: TStaticFieldAssign(scratchStrings[a0], scratchStrings[a1], decodeExpr(a2), span);
-			case SIndexAssign: TIndexAssign(decodeExpr(a0), decodeExpr(a1), decodeExpr(a2), span);
-			case SMapAssign: TMapAssign(decodeExpr(a0), decodeExpr(a1), decodeExpr(a2), span);
-			case SReturn: TReturn(decodeExpr(a0), span);
-			case SReturnVoid: TReturnVoid(span);
-			case SThrow: TThrow(decodeExpr(a0), span);
-			case SDefer: TDefer(decodeBuilderStmts(a0, a1), span, a2 != 0);
-			case STry:
-				var cStart = intPool[a2], cCount = intPool[a2 + 1];
-				var decodedCatches:Array<TypedCatch> = [];
-				var catches = this.catches;
-				if (catches != null)
-					for (i in 0...cCount) {
-						var c = catches[cStart + i];
-						decodedCatches.push({
-							local: scratchLocals[c.local],
-							type: scratchTypes[c.type],
-							subject: c.subject,
-							statements: decodeBuilderStmts(c.stmtsStart, c.stmtsCount),
-							span: new SourceSpan(scratchFiles[c.spanFile], c.spanStart, c.spanEnd)
-						});
-					}
-				TTry(decodeBuilderStmts(a0, a1), decodedCatches, span);
-			case SIf:
-				var thenStart = intPool[a1], thenCount = intPool[a1 + 1];
-				var elseStart = intPool[a1 + 2], elseCount = intPool[a1 + 3];
-				TIf(decodeExpr(a0), decodeBuilderStmts(thenStart, thenCount), decodeBuilderStmts(elseStart, elseCount),
-					span);
-			case SWhile: TWhile(decodeExpr(a0), decodeBuilderStmts(a1, a2), span);
-			case SDoWhile: TDoWhile(decodeBuilderStmts(a1, a2), decodeExpr(a0), span);
-			case SForIn:
-				var kLocal = intPool[a1], vLocal = intPool[a1 + 1];
-				var bodyStart = intPool[a1 + 2], bodyCount = intPool[a1 + 3];
-				TForIn(kLocal < 0 ? null : scratchLocals[kLocal], vLocal < 0 ? null : scratchLocals[vLocal],
-					decodeExpr(a0), decodeBuilderStmts(bodyStart, bodyCount), span);
-			case SBreak: TBreak(span);
-			case SContinue: TContinue(span);
-			case SSwitch:
-				var cStart = intPool[a1], cCount = intPool[a1 + 1];
-				var defStart = intPool[a1 + 2], defCount = intPool[a1 + 3];
-				var decodedCases:Array<TypedSwitchCase> = [];
-				var switchCases = this.switchCases;
-				if (switchCases != null)
-					for (i in 0...cCount) {
-						var sc = switchCases[cStart + i];
-						decodedCases.push({
-							arms: decodeBuilderSwitchArms(sc.armsStart, sc.armsCount),
-							statements: decodeBuilderStmts(sc.stmtsStart, sc.stmtsCount)
-						});
-					}
-				TSwitch(decodeExpr(a0), decodedCases, decodeBuilderStmts(defStart, defCount), a2 != 0, span);
-			case SIncrement: TIncrement(scratchLocals[a0], scratchTypes[a1], a2, span);
-			case SCapturedIncrement: TCapturedIncrement(scratchStrings[a0], scratchTypes[a1], a2, span);
-			case SExpression: TExpression(decodeExpr(a0), span);
-			default: throw new InternalError('Unknown TypedBodyBuilder statement kind ${stmtKind[id]}');
-		};
-	}
-
-	function decodeBuilderSwitchArms(start:Int, count:Int):Array<TypedSwitchArm> {
-		var out:Array<TypedSwitchArm> = [];
-		var switchArms = this.switchArms;
-		if (switchArms == null)
-			return out;
-		for (i in 0...count) {
-			var a = switchArms[start + i];
-			var arrPat:Null<TypedSwitchArrayPattern> = null;
-			if (a.arrayPattern != null) {
-				var els:Array<TypedSwitchArrayElement> = [];
-				for (el in a.arrayPattern)
-					els.push({
-						type: scratchTypes[el.type],
-						value: el.valueExpr == TypedExprId.NONE ? null : decodeExpr(el.valueExpr),
-						subjectBinding: el.subjectBinding < 0 ? null : scratchLocals[el.subjectBinding],
-						isCatchAll: el.isCatchAll,
-						constructorIndex: el.constructorIndex,
-						bindings: el.bindings,
-						predicates: decodeBuilderSwitchPredicates(el.predicates)
-					});
-				arrPat = {elements: els};
-			}
-			out.push({
-				value: decodeExpr(a.valueExpr),
-				subjectBinding: a.subjectBinding < 0 ? null : scratchLocals[a.subjectBinding],
-				arrayPattern: arrPat,
-				isCatchAll: a.isCatchAll,
-				guard: a.guardExpr == TypedExprId.NONE ? null : decodeExpr(a.guardExpr),
-				enumName: a.enumName < 0 ? null : scratchStrings[a.enumName],
-				constructorIndex: a.constructorIndex,
-				bindings: a.bindings,
-				predicates: decodeBuilderSwitchPredicates(a.predicates),
-				span: new SourceSpan(scratchFiles[a.spanFile], a.spanStart, a.spanEnd)
-			});
-		}
-		return out;
-	}
-
-	function decodeBuilderSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
-		var out:Array<TypedSwitchPredicate> = [];
-		for (p in list)
-			out.push({
-				value: p.valueExpr == TypedExprId.NONE ? null : decodeExpr(p.valueExpr),
-				arrayLength: p.arrayLength,
-				type: scratchTypes[p.type],
-				fieldStorageType: scratchTypes[p.fieldStorageType],
-				index: p.index,
-				path: p.path,
-				nestedConstructorIndex: p.nestedConstructorIndex
-			});
-		return out;
-	}
-
-	function localRead(index:Int):TypedExpressionKind {
-		while (localReads.length <= index)
-			localReads.push(null);
-		var kind = localReads[index];
-		if (kind == null)
-			localReads[index] = kind = TLocal(scratchLocals[index]);
-		return kind;
-	}
-
-	function decodeBuilderExprKind(id:TypedExprId):TypedExpressionKind {
-		var a0 = exprArg0At(id), a1 = exprArg1At(id), aux = exprAuxAt(id);
-		return switch exprKindAt(id) {
-			case KIntLiteral: TIntLiteral(a0);
-			case KInt64Literal: TInt64Literal(a0, a1);
-			case KFloatLiteral: TFloatLiteral(scratchFloats[a0]);
-			case KStringLiteral: TStringLiteral(scratchStrings[a0]);
-			case KRuntimeDataAddress:
-				var raw:Array<Int> = [];
-				for (i in 0...a1)
-					raw.push(intPool[a0 + i]);
-				TRuntimeDataAddress(raw);
-			case KBoolLiteral: TBoolLiteral(a0 != 0);
-			case KEnumLiteral: TEnumLiteral(scratchStrings[a0], a1);
-			case KEnumConstruct:
-				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
-				TEnumConstruct(scratchStrings[a0], a1, args);
-			case KEnumIndex: TEnumIndex(decodeExpr(a0));
-			case KEnumField: TEnumField(decodeExpr(a0), a1, aux);
-			case KNullLiteral: TNullLiteral;
-			case KUnreachable: TUnreachable;
-			case KVoidLiteral: TVoidLiteral;
-			case KNullableWrap: TNullableWrap(decodeExpr(a0));
-			case KCopy:
-				var copyLayouts = this.copyLayouts;
-				if (copyLayouts == null)
-					throw new InternalError("Missing copyLayouts in TypedBodyBuilder");
-				TCopy(decodeExpr(a0), copyLayouts[a1]);
-			case KIntToFloat: TIntToFloat(decodeExpr(a0));
-			case KIntToInt64: TIntToInt64(decodeExpr(a0));
-			case KFloatToInt: TFloatToInt(decodeExpr(a0));
-			case KToDynamic: TToDynamic(decodeExpr(a0));
-			case KTypeTest:
-				var testKind = aux == 0 ? TypeTestKind.Instance : TypeTestKind.Exact;
-				TTypeTest(decodeExpr(a0), scratchTypes[a1], testKind);
-			case KLocal: localRead(a0);
-			case KCaptured: TCaptured(scratchStrings[a0]);
-			case KClassRef: TClassRef(scratchStrings[a0]);
-			case KStaticField: TStaticField(scratchStrings[a0], scratchStrings[a1]);
-			case KFunctionRef: TFunctionRef(scratchStrings[a0]);
-			case KMethodRef:
-				var dyn:Null<Bool> = switch aux {
-					case 0: null;
-					case 1: false;
-					default: true;
-				};
-				TMethodRef(decodeExpr(a0), scratchStrings[a1], dyn);
-			case KLambda:
-				var decodedCaptures:Array<TypedCapture> = [];
-				var captures = this.captures;
-				if (aux >= 0 && captures != null) {
-					var cStart = intPool[aux], cCount = intPool[aux + 1];
-					for (i in 0...cCount) {
-						var cap = captures[cStart + i];
-						var source = switch cap.sourceKind {
-							case TypedBodyCapture.SRC_LOCAL: CaptureLocal(scratchLocals[cap.sourceArg0]);
-							case TypedBodyCapture.SRC_RECEIVER: CaptureReceiver;
-							case TypedBodyCapture.SRC_CELL_LOCAL: CaptureCellLocal(scratchLocals[cap.sourceArg0],
-								scratchStrings[cap.sourceArg1]);
-							case TypedBodyCapture.SRC_ENV_FIELD: CaptureEnvironmentField(scratchStrings[cap.sourceArg0]);
-							case TypedBodyCapture.SRC_CELL_ENV_FIELD:
-								CaptureCellEnvironmentField(scratchStrings[cap.sourceArg0],
-									scratchStrings[cap.sourceArg1]);
-							default: CaptureExpression(decodeExpr(cap.sourceArg0));
-						};
-						decodedCaptures.push({
-							field: scratchStrings[cap.field],
-							local: scratchLocals[cap.local],
-							type: scratchTypes[cap.type],
-							storageType: scratchTypes[cap.storageType],
-							source: source
-						});
-					}
-				}
-				TLambda(scratchStrings[a0], a1 < 0 ? null : scratchStrings[a1], decodedCaptures);
-			case KAdd: TAdd(decodeExpr(a0), decodeExpr(a1));
-			case KSub: TSub(decodeExpr(a0), decodeExpr(a1));
-			case KMul: TMul(decodeExpr(a0), decodeExpr(a1));
-			case KDiv: TDiv(decodeExpr(a0), decodeExpr(a1));
-			case KMod: TMod(decodeExpr(a0), decodeExpr(a1));
-			case KBitAnd: TBitAnd(decodeExpr(a0), decodeExpr(a1));
-			case KBitXor: TBitXor(decodeExpr(a0), decodeExpr(a1));
-			case KBitOr: TBitOr(decodeExpr(a0), decodeExpr(a1));
-			case KShiftLeft: TShiftLeft(decodeExpr(a0), decodeExpr(a1));
-			case KShiftRight: TShiftRight(decodeExpr(a0), decodeExpr(a1));
-			case KUnsignedShiftRight: TUnsignedShiftRight(decodeExpr(a0), decodeExpr(a1));
-			case KNegate: TNegate(decodeExpr(a0));
-			case KLess: TLess(decodeExpr(a0), decodeExpr(a1));
-			case KLessEqual: TLessEqual(decodeExpr(a0), decodeExpr(a1));
-			case KEqual: TEqual(decodeExpr(a0), decodeExpr(a1));
-			case KNot: TNot(decodeExpr(a0));
-			case KAnd: TAnd(decodeExpr(a0), decodeExpr(a1));
-			case KOr: TOr(decodeExpr(a0), decodeExpr(a1));
-			case KConditional: TConditional(decodeExpr(a0), decodeExpr(a1), decodeExpr(aux));
-			case KBlockExpression: TBlockExpression(decodeBuilderStmts(a0, a1), decodeExpr(aux));
-			case KThrowExpression: TThrowExpression(decodeExpr(a0));
-			case KBreakExpression: TBreakExpression;
-			case KContinueExpression: TContinueExpression;
-			case KNoReturn: TNoReturn(decodeExpr(a0));
-			case KCast: TCast(decodeExpr(a0));
-			case KAbiCast: TAbiCast(decodeExpr(a0));
-			case KParameterConversion:
-				var conv = switch a1 {
-					case 0: ParameterConversionKind.Coerce;
-					case 1: ParameterConversionKind.Boundary;
-					case 2: ParameterConversionKind.Cast;
-					default: ParameterConversionKind.Bind;
-				};
-				TParameterConversion(decodeExpr(a0), conv);
-			case KParameterOperation:
-				if (paramOps == null)
-					throw new InternalError("Missing paramOps in TypedBodyBuilder");
-				TParameterOperation(paramOps[a0], decodeBuilderExprs(a1, aux));
-			case KSwitchExpression:
-				var decodedCases:Array<TypedSwitchExpressionCase> = [];
-				var switchExprCases = this.switchExprCases;
-				if (aux >= 0 && switchExprCases != null) {
-					var cStart = intPool[aux], cCount = intPool[aux + 1];
-					for (i in 0...cCount) {
-						var sc = switchExprCases[cStart + i];
-						decodedCases.push({
-							arms: decodeBuilderSwitchArms(sc.armsStart, sc.armsCount),
-							result: decodeExpr(sc.resultExpr)
-						});
-					}
-				}
-				TSwitchExpression(decodeExpr(a0), decodedCases, a1 == TypedExprId.NONE ? null : decodeExpr(a1));
-			case KObjectLiteral:
-				var fields:Array<TypedObjectField> = [];
-				if (aux >= 0) {
-					var fStart = intPool[aux], fCount = intPool[aux + 1];
-					for (i in 0...fCount) {
-						var p = fStart + i * 2;
-						fields.push({name: scratchStrings[intPool[p]], value: decodeExpr(intPool[p + 1])});
-					}
-				}
-				TObjectLiteral(scratchStrings[a0], fields, a1 != 0);
-			case KArrayLiteral: TArrayLiteral(decodeBuilderExprs(a0, a1));
-			case KTuple: TTuple(decodeBuilderExprs(a0, a1));
-			case KMapLiteral:
-				var entries:Array<TypedMapEntry> = [];
-				for (i in 0...a1) {
-					var p = a0 + i * 2;
-					entries.push({key: decodeExpr(intPool[p]), value: decodeExpr(intPool[p + 1])});
-				}
-				TMapLiteral(entries);
-			case KArrayComprehension:
-				var kLocal = intPool[aux], vLocal = intPool[aux + 1];
-				var condId:TypedExprId = intPool[aux + 2];
-				TArrayComprehension(kLocal < 0 ? null : scratchLocals[kLocal],
-					vLocal < 0 ? null : scratchLocals[vLocal],
-					decodeExpr(a0), condId == TypedExprId.NONE ? null : decodeExpr(condId), decodeExpr(a1),
-					intPool[aux + 3] != 0);
-			case KMapComprehension:
-				var kLocal = intPool[aux], vLocal = intPool[aux + 1];
-				var condId:TypedExprId = intPool[aux + 2], valId:TypedExprId = intPool[aux + 3];
-				TMapComprehension(kLocal < 0 ? null : scratchLocals[kLocal], vLocal < 0 ? null : scratchLocals[vLocal],
-					decodeExpr(a0), condId == TypedExprId.NONE ? null : decodeExpr(condId), decodeExpr(a1),
-					decodeExpr(valId));
-			case KRange: TRange(decodeExpr(a0), decodeExpr(a1));
-			case KCall: TCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
-			case KCNativeCall: TCNativeCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
-			case KCollectionCall:
-				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
-				TCollectionCall(decodeExpr(a0), scratchStrings[a1], args);
-			case KClosureCall: TClosureCall(decodeExpr(a0), decodeBuilderExprs(a1, aux));
-			case KToInterface: TToInterface(decodeExpr(a0), scratchStrings[a1]);
-			case KNew:
-				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
-				TNew(scratchStrings[a0], args, a1 != 0);
-			case KNewArray: TNewArray(scratchTypes[a0], decodeExpr(a1));
-			case KNewMap: TNewMap(scratchTypes[a0], scratchTypes[a1]);
-			case KField: TField(decodeExpr(a0), scratchStrings[a1]);
-			case KMethodCall:
-				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
-				TMethodCall(decodeExpr(a0), scratchStrings[a1], args);
-			case KSuperCall: TSuperCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
-			case KIndex: TIndex(decodeExpr(a0), decodeExpr(a1));
-			case KPostfixLocal: TPostfixLocal(scratchLocals[a0], a1);
-			case KPostfixCaptured: TPostfixCaptured(scratchStrings[a0], a1);
-			case KPostfixStaticField: TPostfixStaticField(scratchStrings[a0], scratchStrings[a1], aux);
-			case KPostfixField: TPostfixField(decodeExpr(a0), scratchStrings[a1], aux);
-			case KPostfixIndex: TPostfixIndex(decodeExpr(a0), decodeExpr(a1), aux);
-			case KMapGet: TMapGet(decodeExpr(a0), decodeExpr(a1));
-			case KArrayLength: TArrayLength(decodeExpr(a0));
-			case KStringLength: TStringLength(decodeExpr(a0));
-			case KStringIndexOf: TStringIndexOf(decodeExpr(a0), decodeExpr(a1));
-			case KStringCharAt: TStringCharAt(decodeExpr(a0), decodeExpr(a1));
-			case KStringCharCodeAt: TStringCharCodeAt(decodeExpr(a0), decodeExpr(a1));
-			case KStringFromCharCode: TStringFromCharCode(decodeExpr(a0));
-			case KStringSubstring:
-				TStringSubstring(decodeExpr(a0), decodeExpr(a1), aux == TypedExprId.NONE ? null : decodeExpr(aux));
-			case KArrayPush: TArrayPush(decodeExpr(a0), decodeExpr(a1));
-			case KArrayUnshift: TArrayUnshift(decodeExpr(a0), decodeExpr(a1));
-			case KArrayPop: TArrayPop(decodeExpr(a0));
-			case KArraySort: TArraySort(decodeExpr(a0), decodeExpr(a1));
-			case KEnumDynamicBox: TEnumDynamicBox(decodeExpr(a0), scratchTypes[a1]);
-			case KEnumDynamicView: TEnumDynamicView(decodeExpr(a0), scratchTypes[a1]);
-			default:
-				throw new InternalError('Unknown TypedBodyBuilder expression kind ${exprKindAt(id)}');
-		};
-	}
-
 	public var exprCount(get, never):Int;
 
 	inline function get_exprCount():Int
@@ -2279,7 +1892,6 @@ final class TypedBodyBuilder {
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
-		localReads.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
 		if (hasClassTypeMap) {
@@ -2315,7 +1927,6 @@ final class TypedBodyBuilder {
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
-		localReads.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
 		if (hasClassTypeMap) {
@@ -3259,7 +2870,7 @@ final class TypedBodyBuilder {
 		return emitExprDirect(KSwitchExpression, type, exprSpanAt(switchId), subjId, newDef, meta);
 	}
 
-	public function encodeStmt(stmt:TypedStatement):TypedStmtId {
+	function encodeStmt(stmt:TypedStatement):TypedStmtId {
 		return switch stmt {
 			case TDeclare(local, type, span):
 				emitDeclare(local, type, span);
@@ -3339,12 +2950,12 @@ final class TypedBodyBuilder {
 				for (el in arm.arrayPattern.elements) {
 					arrPat.push(new TypedBodySwitchArrayElement(internType(el.type), el.valueId,
 						el.subjectBinding == null ? -1 : internLocal(el.subjectBinding), el.isCatchAll,
-						el.constructorIndex, el.bindings, encodeSwitchPredicates(el.predicates)));
+						el.constructorIndex, el.bindings, encodeSwitchPredicateIds(el.predicates)));
 				}
 			}
 			var enumNameId = arm.enumName == null ? -1 : internString(arm.enumName);
 			built.push(new TypedBodySwitchArm(arm.valueId, subjBinding, arrPat, arm.isCatchAll, arm.guardId,
-				enumNameId, arm.constructorIndex, arm.bindings, encodeSwitchPredicates(arm.predicates),
+				enumNameId, arm.constructorIndex, arm.bindings, encodeSwitchPredicateIds(arm.predicates),
 				internFile(arm.span.file), arm.span.start, arm.span.end));
 		}
 		var armTable = switchArms;
@@ -3354,6 +2965,18 @@ final class TypedBodyBuilder {
 		for (item in built)
 			armTable.push(item);
 		return start;
+	}
+
+	function encodeSwitchPredicateIds(
+			list:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId>):ReadOnlyArray<TypedBodySwitchPredicate> {
+		if (list.length == 0)
+			return EMPTY_PREDICATES;
+		var out:Array<TypedBodySwitchPredicate> = [];
+		for (p in list) {
+			out.push(new TypedBodySwitchPredicate(p.valueId, p.arrayLength, internType(p.type),
+				internType(p.fieldStorageType), p.index, p.path, p.nestedConstructorIndex));
+		}
+		return out;
 	}
 
 	function encodeSwitchArms(arms:Array<TypedSwitchArm>):Int {

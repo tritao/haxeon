@@ -51,7 +51,7 @@ import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.TypedAst.TypedSwitchExpressionCase;
-import compiler.types.TypedAst.TypedSwitchCoverageCase;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations.ConversionPlan;
 import compiler.types.TypeRelations;
@@ -2826,7 +2826,7 @@ class ExpressionTyper {
 		if (BodyTyper.isEnum(typedSubjectType) && typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
 			var resolvedEnumId = BodyTyper.enumId(typedSubjectType),
 				missing:Array<String> = [],
-				coverageCases:Array<TypedSwitchCoverageCase> =
+				coverageCases:Array<SwitchCoverageCaseId> =
 					[for (switchCase in typedCases) for (arm in switchCase.arms)
 					{
 						constructorIndex: arm.constructorIndex,
@@ -2840,7 +2840,7 @@ class ExpressionTyper {
 					enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$resolvedEnumName:$index')
-						&& !bodyTyper.enumCaseCovered(typedSubjectType, index, coverageCases))
+						&& !bodyTyper.enumCaseCoveredId(b, typedSubjectType, index, coverageCases))
 						missing.push(enumDecl.cases[index].name);
 			}
 			if (missing.length == 0) {

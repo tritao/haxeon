@@ -2,8 +2,6 @@ package compiler.types.typing.switches;
 
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -11,6 +9,7 @@ import compiler.types.typing.BodyTyper;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId;
 
 /** One pattern position, as the null check reads it. */
 private enum NullPattern {
@@ -113,7 +112,7 @@ class SwitchNullCoverage {
 
 	/** The pattern at one position: a constructor with the argument patterns its predicates spell, or a constant. */
 	static function positionId(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType, constructorIndex:Int,
-			valueId:TypedExprId, predicates:Array<TypedSwitchPredicate>):NullPattern {
+			valueId:TypedExprId, predicates:Array<SwitchPredicateId>):NullPattern {
 		if (constructorIndex >= 0)
 			return constructor(session, bodyTyper, type, constructorIndex, [for (predicate in predicates)
 				{
@@ -129,6 +128,7 @@ class SwitchNullCoverage {
 			return Any;
 		if (key == "null")
 			return Null(type);
+		// A closed enum abstract's value is shown by its name (`B`, not `2`).
 		var name:Null<String> = null;
 		for (declared in bodyTyper.closedEnumAbstractValues(type) ?? [])
 			if (declared.key == key)
@@ -136,26 +136,12 @@ class SwitchNullCoverage {
 		return Value(key, name ?? displayId(bodyTyper.activeBuilder, valueId, key), type, []);
 	}
 
-	static function constant(bodyTyper:BodyTyping, type:CompilerType, value:TypedExpression):NullPattern {
-		var key = valueKey(bodyTyper, value);
-		if (key == null)
-			return Any;
-		if (key == "null")
-			return Null(type);
-		// A closed enum abstract's value is shown by its name (`B`, not `2`).
-		var name:Null<String> = null;
-		for (declared in bodyTyper.closedEnumAbstractValues(type) ?? [])
-			if (declared.key == key)
-				name = declared.name;
-		return Value(key, name ?? display(value, key), type, []);
-	}
-
 	/**
 	 * Constructor `index` of the enum `type`, its arguments rebuilt from the flattened predicates of its payload: each entry's
 	 * path is the field indices, from this constructor's down, that lead to the position its predicate constrains.
 	 */
 	static function constructor(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType, index:Int,
-			predicates:Array<{path:Array<Int>, predicate:TypedSwitchPredicate}>):NullPattern {
+			predicates:Array<{path:Array<Int>, predicate:SwitchPredicateId}>):NullPattern {
 		var enumId = BodyTyper.enumId(type),
 			declaration = enumId == null ? null : session.enumDecls.getById(enumId.symbol);
 		if (declaration == null || index >= declaration.cases.length)
@@ -163,8 +149,8 @@ class SwitchNullCoverage {
 		var enumCase = declaration.cases[index],
 			arguments:Array<NullPattern> = [];
 		for (field in 0...enumCase.params.length) {
-			var own:Null<TypedSwitchPredicate> = null,
-				below:Array<{path:Array<Int>, predicate:TypedSwitchPredicate}> = [];
+			var own:Null<SwitchPredicateId> = null,
+				below:Array<{path:Array<Int>, predicate:SwitchPredicateId}> = [];
 			for (entry in predicates)
 				if (entry.path.length > 0 && entry.path[0] == field) {
 					if (entry.path.length == 1)
@@ -191,19 +177,19 @@ class SwitchNullCoverage {
 		return fields;
 	}
 
-	static function argument(session:TypingSession, bodyTyper:BodyTyping, own:Null<TypedSwitchPredicate>,
-			below:Array<{path:Array<Int>, predicate:TypedSwitchPredicate}>):NullPattern {
+	static function argument(session:TypingSession, bodyTyper:BodyTyping, own:Null<SwitchPredicateId>,
+			below:Array<{path:Array<Int>, predicate:SwitchPredicateId}>):NullPattern {
 		if (own == null || own.arrayLength >= 0 || enumFieldPath(own.path).length < own.path.length)
 			return Any;
 		var nested = own.nestedConstructorIndex;
 		if (nested != null)
 			return constructor(session, bodyTyper, own.type, nested, below);
-		var value = own.value;
-		if (value == null)
+		var valueId = own.valueId;
+		if (valueId == TypedExprId.NONE)
 			return Any;
-		var literal = BodyTyper.enumLiteral(value);
-		return literal != null ? constructor(session, bodyTyper, own.type, literal.index, []) : constant(bodyTyper,
-			own.type, value);
+		var literal = BodyTyper.enumLiteralId(bodyTyper.activeBuilder, valueId);
+		return literal != null ? constructor(session, bodyTyper, own.type, literal.index, []) : constantId(bodyTyper,
+			own.type, valueId);
 	}
 
 	/**
@@ -364,24 +350,6 @@ class SwitchNullCoverage {
 			case KStringLiteral: '"${b.stringAt(b.exprArg0At(valueId))}"';
 			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
 				displayId(b, b.exprArg0At(valueId), key);
-			default: key;
-		};
-
-	static function valueKey(bodyTyper:BodyTyping, value:TypedExpression):Null<String>
-		return switch value.expression {
-			case TBoolLiteral(literal): 'bool:$literal';
-			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
-				TParameterConversion(inner, _): valueKey(bodyTyper, inner);
-			default: bodyTyper.switchCaseKey(value, []);
-		};
-
-	static function display(value:TypedExpression, key:String):String
-		return switch value.expression {
-			case TBoolLiteral(literal): '$literal';
-			case TIntLiteral(literal): '$literal';
-			case TStringLiteral(literal): '"$literal"';
-			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
-				TParameterConversion(inner, _): display(inner, key);
 			default: key;
 		};
 }

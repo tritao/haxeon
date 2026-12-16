@@ -57,16 +57,6 @@ class LostStructChanges {
 		this.relations = relations;
 	}
 
-	/** Reports the lost changes in a function body with `arguments`. */
-	public static function check(statements:Array<TypedStatement>, arguments:Array<TypedArgument>,
-			relations:TypeRelations, warn:Diagnostic->Void):Void {
-		if (statements.length == 0)
-			return;
-		var encoded = TypedBody.encode(statements);
-		checkBody(encoded, arguments, relations, warn);
-		encoded.release();
-	}
-
 	/** A local's name as written: `sourceName`, or the suffix after `:` of a binding id `$l<number>:<name>`. */
 	static function displayName(local:TypedLocal):String {
 		if (local.sourceName != null)

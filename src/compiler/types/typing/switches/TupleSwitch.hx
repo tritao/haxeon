@@ -3,7 +3,6 @@ package compiler.types.typing.switches;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
@@ -12,6 +11,7 @@ import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayElementId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 
 /** One value of a finite element type: an enum constructor, `true`, `false`, or a closed enum abstract value. */
 private typedef ElementValue = {
@@ -173,13 +173,13 @@ class TupleSwitch {
 			if (rest == null)
 				continue;
 			if (value.constructorIndex >= 0) {
-				var alone:Array<TypedSwitchCoverageCase> = [
+				var alone:Array<SwitchCoverageCaseId> = [
 					for (row in rows)
 						if (laterCatchAll(row, column) && (row[column].isCatchAll
 						|| row[column].constructorIndex == value.constructorIndex))
 						coverageCase(row[column])
 				];
-				if (bodyTyper.enumCaseCovered(type, value.constructorIndex, alone))
+				if (bodyTyper.enumCaseCoveredId(bodyTyper.activeBuilder, type, value.constructorIndex, alone))
 					continue;
 			}
 			return [value.name].concat(rest);
@@ -274,7 +274,7 @@ class TupleSwitch {
 		return true;
 	}
 
-	static function coverageCase(element:SwitchArrayElementId):TypedSwitchCoverageCase
+	static function coverageCase(element:SwitchArrayElementId):SwitchCoverageCaseId
 		return {
 			constructorIndex: element.constructorIndex,
 			subjectBinding: element.subjectBinding,

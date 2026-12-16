@@ -8,13 +8,13 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedSwitchBinding;
-import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayPatternId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId;
 
 /** One pattern of a case, matched, before the case's guard is known (`SwitchCaseTyper.arm`). */
 typedef SwitchPatternMatch = {
@@ -25,7 +25,7 @@ typedef SwitchPatternMatch = {
 	final enumName:Null<String>;
 	final constructorIndex:Int;
 	final bindings:Array<TypedSwitchBinding>;
-	final predicates:Array<TypedSwitchPredicate>;
+	final predicates:Array<SwitchPredicateId>;
 	final span:SourceSpan;
 }
 

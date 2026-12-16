@@ -74,22 +74,34 @@ class TypedBodyRoundTripMain {
 		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
 		borrowed.set(extraExpr, true);
 		builder.begin(borrowed);
-		var first = builder.decodeExpr(builder.encodeExpr(extraExpr));
-		var second = builder.decodeExpr(builder.emitLocal(local, TDynamic, span));
+		var mark = builder.markStmts();
+		builder.pushStmt(builder.emitExpressionStmtId(builder.encodeExpr(extraExpr), span));
+		builder.pushStmt(builder.emitExpressionStmtId(builder.emitLocal(local, TDynamic, span), span));
+		var readBody = builder.finishDirect(builder.commitStmts(mark), 2);
+		var readStmts = readBody.decodeWithBorrowed(builder.lastBorrowedExprIds, borrowed);
+		var first = switch readStmts[0] {
+			case TExpression(e, _): e;
+			default: throw new InternalError("expected first TExpression");
+		};
+		var second = switch readStmts[1] {
+			case TExpression(e, _): e;
+			default: throw new InternalError("expected second TExpression");
+		};
 		assert(first != second && first.type.match(TInt) && second.type.match(TDynamic), "distinct local reads");
 		assert(first.span.file == genView && second.span.file == file, "local read spans");
 		assert(first.stableFlowValue && !second.stableFlowValue && first.semanticReference == "MyRef"
 			&& second.semanticReference == null, "local read metadata");
 		assert(borrowed.exists(first) && !borrowed.exists(second), "borrowing belongs to a use");
-		builder.abort();
+		readBody.release();
 		builder.begin();
 		var shadow = new TypedLocal("x", "x");
-		var next = builder.decodeExpr(builder.emitLocal(shadow, TInt, span));
+		var nextBody = TypedBody.makeInitializer(builder, builder.emitLocal(shadow, TInt, span));
+		var next = TypedBody.decodeInitializer(nextBody);
 		switch next.expression {
 			case TLocal(read): assert(read == shadow, "local slot reused across bodies");
 			default: assert(false, "expected local read");
 		}
-		builder.abort();
+		nextBody.release();
 
 		// Stock Haxe can pool the -0.0 literal with +0.0 before the test runs.
 		var negZero = new TypedExpression(TFloatLiteral(haxe.io.FPHelper.i64ToDouble(0, 0x80000000)), TFloat, span);

@@ -75,7 +75,9 @@ import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayElementId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayPatternId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchPattern;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId;
 import compiler.types.typing.calls.DefaultArguments;
 import compiler.types.typing.calls.RestArguments;
 import compiler.types.typing.calls.VoidArguments;
@@ -2078,7 +2080,7 @@ class BodyTyper implements BodyTyping {
 				typedValueId:TypedExprId = TypedExprId.NONE,
 				constructorIndex = -1,
 				bindings:Array<TypedSwitchBinding> = [],
-				predicates:Array<TypedSwitchPredicate> = [];
+				predicates:Array<SwitchPredicateId> = [];
 			if (enumPattern != null) {
 				typedValueId = enumPattern.valueId;
 				constructorIndex = enumPattern.index;
@@ -2174,7 +2176,7 @@ class BodyTyper implements BodyTyping {
 				var instanceType = enumInstance(expected) ?? CompilerTypes.bareInstance(NominalKind.Enum,
 					DeclarationId.of(info.enumName)),
 					bindings:Array<TypedSwitchBinding> = [],
-					predicates:Array<TypedSwitchPredicate> = [],
+					predicates:Array<SwitchPredicateId> = [],
 					payload = constructorPayload(info, name, written, instanceType, span);
 				for (index in 0...payload.length) {
 					var field = payload[index];
@@ -2236,7 +2238,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	function typePayloadPattern(pattern:AstExpression, type:CompilerType, abstractName:Null<String>, index:Int,
 			fieldStorageType:CompilerType, path:Array<TypedSwitchStep>, bindings:Array<TypedSwitchBinding>,
-			predicates:Array<TypedSwitchPredicate>, scope:Scope):Void {
+			predicates:Array<SwitchPredicateId>, scope:Scope):Void {
 		function bind(name:String, span:SourceSpan, ?temporary:compiler.syntax.Ast.TemporaryLocal):Void
 			bindings.push({
 				local: declarePatternName(name, type, span, scope, temporary).local,
@@ -2245,9 +2247,9 @@ class BodyTyper implements BodyTyping {
 				index: index,
 				path: path
 			});
-		function require(value:Null<TypedExpression>, arrayLength:Int, ?nestedConstructorIndex:Int):Void
+		function require(valueId:TypedExprId, arrayLength:Int, ?nestedConstructorIndex:Int):Void
 			predicates.push({
-				value: value,
+				valueId: valueId,
 				arrayLength: arrayLength,
 				type: type,
 				fieldStorageType: fieldStorageType,
@@ -2281,7 +2283,7 @@ class BodyTyper implements BodyTyping {
 					require(typePayloadConstant(pattern, type, null), -1);
 					return;
 				}
-				require(null, -1, info.index);
+				require(TypedExprId.NONE, -1, info.index);
 				var payload = constructorPayload(info, name, written,
 					enumInstance(type) ?? CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(info.enumName)),
 					span);
@@ -2313,7 +2315,7 @@ class BodyTyper implements BodyTyping {
 								case TArray(element): element;
 								default: elementType;
 							};
-						require(null, values.length);
+						require(TypedExprId.NONE, values.length);
 						for (element in 0...values.length)
 							part(values[element], elementType, null, ArrayElement(type, element, elementStorage));
 					default:
@@ -2331,15 +2333,14 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/** A constant payload pattern of `type`: the enum abstract value `constantName` names, when given, or `value` itself. */
-	function typePayloadConstant(value:AstExpression, type:CompilerType, constantName:Null<String>):TypedExpression {
+	function typePayloadConstant(value:AstExpression, type:CompilerType, constantName:Null<String>):TypedExprId {
 		var resolvedValue = switch value {
 			case Variable(_, span, reference) if (constantName != null): Variable(constantName, span, reference);
 			default: value;
 		};
 		var b = activeBuilder;
-		var id = requireCaseConstantId(b, coerceId(typePatternValueId(resolvedValue, new Scope(), type), type,
+		return requireCaseConstantId(b, coerceId(typePatternValueId(resolvedValue, new Scope(), type), type,
 			"enum payload pattern", DiagnosticCode.PATTERN_OR_DEFER));
-		return b.decodeExpr(id);
 	}
 
 	/** Classifies one case pattern, declaring the names it binds in `scope`. */
@@ -2618,17 +2619,17 @@ class BodyTyper implements BodyTyping {
 		return null;
 	}
 
-	function enumPatternKey(name:String, index:Int, predicates:Array<TypedSwitchPredicate>):String {
+	function enumPatternKeyId(b:TypedBodyBuilder, name:String, index:Int, predicates:Array<SwitchPredicateId>):String {
 		if (predicates.length == 0)
 			return 'enum:$name:$index';
 		var keys = [
 			for (predicate in predicates)
-				'${predicate.index}:${switchPredicateKey(predicate)}'
+				'${predicate.index}:${switchPredicateKeyId(b, predicate)}'
 		];
 		return 'enum:$name:$index:${keys.join(",")}';
 	}
 
-	function switchPredicateKey(predicate:TypedSwitchPredicate):String {
+	function switchPredicateKeyId(b:TypedBodyBuilder, predicate:SwitchPredicateId):String {
 		var path = [for (step in predicate.path)
 			switch step {
 				case EnumField(_, constructorIndex, fieldIndex, _): '$constructorIndex.$fieldIndex';
@@ -2638,40 +2639,36 @@ class BodyTyper implements BodyTyping {
 		var constraint = if (predicate.nestedConstructorIndex != null) 'enum:${predicate.nestedConstructorIndex}'
 			else if (predicate.arrayLength >= 0)
 			'array-length:${predicate.arrayLength}' else {
-				var value = predicate.value;
-				if (value == null)
+				var valueId = predicate.valueId;
+				if (valueId == TypedExprId.NONE)
 					throw new InternalError("Equality payload predicate has no value");
-				Std.string(constantPatternKey(value));
+				Std.string(constantPatternKeyId(b, valueId));
 			};
 		return path.length == 0 ? constraint : 'path:$path:$constraint';
 	}
 
-	public function switchCaseKey(value:TypedExpression, predicates:Array<TypedSwitchPredicate>):Null<String>
+	function boolCaseKey(value:TypedExpression):Null<String>
 		return switch value.expression {
-			case TIntLiteral(v): 'int:$v';
-			case TStringLiteral(v): 'string:$v';
 			case TBoolLiteral(v): 'bool:$v';
-			case TEnumLiteral(name, index): enumPatternKey(name, index, predicates);
-			case TNullLiteral: "null";
 			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
-				TParameterConversion(inner, _): switchCaseKey(inner, predicates);
+				TParameterConversion(inner, _): boolCaseKey(inner);
 			default: null;
 		};
 
 	public function switchCaseKeyId(b:TypedBodyBuilder, id:TypedExprId,
-			predicates:Array<TypedSwitchPredicate>):Null<String>
+			predicates:Array<SwitchPredicateId>):Null<String>
 		return switch b.exprKindAt(id) {
 			case KIntLiteral: 'int:${b.exprArg0At(id)}';
 			case KStringLiteral: 'string:${b.stringAt(b.exprArg0At(id))}';
 			case KBoolLiteral: 'bool:${b.exprArg0At(id) != 0}';
-			case KEnumLiteral: enumPatternKey(b.stringAt(b.exprArg0At(id)), b.exprArg1At(id), predicates);
+			case KEnumLiteral: enumPatternKeyId(b, b.stringAt(b.exprArg0At(id)), b.exprArg1At(id), predicates);
 			case KNullLiteral: "null";
 			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
 				switchCaseKeyId(b, b.exprArg0At(id), predicates);
 			default: null;
 		};
 
-	public static function enumLiteral(value:TypedExpression):Null<{name:String, index:Int}>
+	static function enumLiteral(value:TypedExpression):Null<{name:String, index:Int}>
 		return switch value.expression {
 			case TEnumLiteral(name, index): {name: name, index: index};
 			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
@@ -5256,7 +5253,29 @@ class BodyTyper implements BodyTyping {
 	 * a wildcard, and an array or structure pattern covers no value for certain. Null is not among the values; whether one
 	 * must be matched is SwitchNullCoverage's question.
 	 */
-	public function enumCaseCovered(type:CompilerType, constructorIndex:Int,
+	public function enumCaseCoveredId(b:TypedBodyBuilder, type:CompilerType, constructorIndex:Int,
+			cases:Array<SwitchCoverageCaseId>):Bool {
+		var argumentTypes = constructorArgumentTypes(type, constructorIndex);
+		if (argumentTypes == null)
+			return false;
+		var rows:Array<Array<CoverageNode>> = [];
+		for (switchCase in cases) {
+			if (switchCase.guarded)
+				continue;
+			if (switchCase.isCatchAll || switchCase.constructorIndex == constructorIndex
+				&& switchCase.predicates.length == 0)
+				return true;
+			if (switchCase.constructorIndex != constructorIndex)
+				continue;
+			var row = [for (_ in argumentTypes) new CoverageNode()];
+			for (predicate in switchCase.predicates)
+				placeCoveragePredicateId(b, row, predicate);
+			rows.push(row);
+		}
+		return patternsCover(rows, argumentTypes);
+	}
+
+	function enumCaseCovered(type:CompilerType, constructorIndex:Int,
 			cases:Array<TypedSwitchCoverageCase>):Bool {
 		var argumentTypes = constructorArgumentTypes(type, constructorIndex);
 		if (argumentTypes == null)
@@ -5292,11 +5311,38 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/** Records `predicate` in an arm's argument patterns `row`, at its argument and nested path. */
-	function placeCoveragePredicate(row:Array<CoverageNode>, predicate:TypedSwitchPredicate):Void {
-		if (predicate.index < 0 || predicate.index >= row.length)
+	function placeCoveragePredicateId(b:TypedBodyBuilder, row:Array<CoverageNode>,
+			predicate:SwitchPredicateId):Void {
+		var node = coveragePredicateNode(row, predicate.index, predicate.path, predicate.arrayLength,
+			predicate.nestedConstructorIndex, predicate.type);
+		if (node == null)
 			return;
-		var node = row[predicate.index];
-		for (step in predicate.path)
+		var valueId = predicate.valueId,
+			literal = valueId == TypedExprId.NONE ? null : enumLiteralId(b, valueId);
+		node.key = literal != null ? 'enum:${literal.index}' : valueId == TypedExprId.NONE ? null : constantPatternKeyId(b,
+			valueId);
+		if (node.key == null)
+			node.opaque = true;
+	}
+
+	function placeCoveragePredicate(row:Array<CoverageNode>, predicate:TypedSwitchPredicate):Void {
+		var node = coveragePredicateNode(row, predicate.index, predicate.path, predicate.arrayLength,
+			predicate.nestedConstructorIndex, predicate.type);
+		if (node == null)
+			return;
+		var value = predicate.value,
+			literal = value == null ? null : enumLiteral(value);
+		node.key = literal != null ? 'enum:${literal.index}' : value == null ? null : constantPatternKey(value);
+		if (node.key == null)
+			node.opaque = true;
+	}
+
+	function coveragePredicateNode(row:Array<CoverageNode>, index:Int, path:Array<TypedSwitchStep>, arrayLength:Int,
+			nested:Null<Int>, type:CompilerType):Null<CoverageNode> {
+		if (index < 0 || index >= row.length)
+			return null;
+		var node = row[index];
+		for (step in path)
 			switch step {
 				case EnumField(_, constructorIndex, fieldIndex, _)
 					if (node.key == 'enum:$constructorIndex' && fieldIndex < node.arguments.length):
@@ -5304,24 +5350,19 @@ class BodyTyper implements BodyTyping {
 				default:
 					// Arrays and objects are not split into cases: an arm constraining their parts covers what it covers.
 					node.opaque = true;
-					return;
+					return null;
 			}
-		if (predicate.arrayLength >= 0) {
+		if (arrayLength >= 0) {
 			node.opaque = true;
-			return;
+			return null;
 		}
-		var nested = predicate.nestedConstructorIndex;
 		if (nested != null) {
-			var arguments = constructorArgumentTypes(predicate.type, nested);
+			var arguments = constructorArgumentTypes(type, nested);
 			node.key = 'enum:$nested';
 			node.arguments = arguments == null ? [] : [for (_ in arguments) new CoverageNode()];
-			return;
+			return null;
 		}
-		var value = predicate.value,
-			literal = value == null ? null : enumLiteral(value);
-		node.key = literal != null ? 'enum:${literal.index}' : value == null ? null : constantPatternKey(value);
-		if (node.key == null)
-			node.opaque = true;
+		return node;
 	}
 
 	/** Whether `rows` match every tuple of non-null values of `types`. */
@@ -5459,7 +5500,7 @@ class BodyTyper implements BodyTyping {
 						if (arm.guard == null) {
 							if (arm.isCatchAll)
 								return true;
-							var key = switchCaseKey(arm.value, []);
+							var key = boolCaseKey(arm.value);
 							if (key != null)
 								seen.set(key, true);
 						}
@@ -5509,7 +5550,7 @@ class BodyTyper implements BodyTyping {
 		var enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
 		if (enumDecl == null)
 			return false;
-		var coverageCases:Array<TypedSwitchCoverageCase> = [for (switchCase in cases) for (arm in switchCase.arms)
+		var coverageCases:Array<SwitchCoverageCaseId> = [for (switchCase in cases) for (arm in switchCase.arms)
 			{
 				constructorIndex: arm.constructorIndex,
 				subjectBinding: arm.subjectBinding,
@@ -5518,7 +5559,7 @@ class BodyTyper implements BodyTyping {
 				predicates: arm.predicates
 			}];
 		for (index in 0...enumDecl.cases.length)
-			if (!enumCaseCovered(type, index, coverageCases))
+			if (!enumCaseCoveredId(b, type, index, coverageCases))
 				return false;
 		return true;
 	}
