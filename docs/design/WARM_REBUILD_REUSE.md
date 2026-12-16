@@ -244,6 +244,9 @@ rename, workspace symbols, call and type hierarchies), found through `<build>/.h
   (`ModuleState.semanticModel` stays null), so a check's fast paths and its query store are what they are without an editor, and
   none is made before an editor queries the session (`Compiler.enableEditorModels`). A model is kept while its module's syntax
   tree is the one it was made from; what it says of types, while the session's input revision is the one it was indexed at.
+  A model made again for another revision takes the tokens lexed before while its module's text (its `SourceFile`, which an
+  edit, an overlay and its restoring each replace) is the same, and binds them anew against that revision's typing: a
+  request with an unsaved buffer lexes that buffer's module, and the one it restores, alone.
 - **Queries of the program:** one that reads the program (`EditorQueries.readsProgram`) types each of the program's own
   modules, not only its file's. References, rename and calls read every body: their analysis types again the bodies the session
   holds none of in each of those modules, and each gets a full model with every typed body indexed
@@ -350,8 +353,8 @@ build and does not recurse through the compiler’s call stack.
   again on every build.
 - **The editor's queries of the program in a check's session** (references, rename, calls) make a full model of each of the
   program's own modules and index every typed body in it. A model's typed part follows the session's input revision, which an
-  overlay moves, so with unsaved buffers each such query lexes and indexes the program again. ADR 0003 decision 9 has the
-  go/no-go measurement.
+  overlay moves, so with unsaved buffers each such query indexes the program again (it lexes again only the modules whose
+  text changed). ADR 0003 decision 9 has the go/no-go measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
   lock-free reads now), the stage driver's comparison of each input with the last run's after a stage that gives no change list

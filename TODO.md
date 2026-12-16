@@ -81,10 +81,10 @@ Open items from the architecture plan's typer and service steps
     (`compiler.semantic.EditorModels`). Left (ADR 0003 decision 9): documented
     packages' diagnostics still analyse in the editor's own compilers (E1032 reads
     a semantic program). The queries of the program index every body of the
-    program's own modules in the session's models, and lex them again after each
-    overlaid request: measure memory and latency with an editor and a check open
-    on `app`, then keep a model's tokens across input revisions when its module's
-    text is unchanged.
+    program's own modules in the session's models again after each overlaid
+    request (a model keeps its tokens while its module's text is unchanged, so
+    only the overlaid modules are lexed again): measure memory and latency with
+    an editor and a check open on `app`.
 
 ### Structure after the memory work
 

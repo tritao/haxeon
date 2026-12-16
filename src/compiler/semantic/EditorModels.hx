@@ -18,10 +18,17 @@ private class EditorModel {
 	/** The syntax tree the model is of: the module's (`ModuleState.ast`), or `parsed` from its text when the session kept none. */
 	public final program:AstProgram;
 
+	/** Whether `program` is the parse made here of `source`, for a module the session kept no tree of. */
+	public final parsed:Bool;
+
 	public final source:SourceFile;
 
-	/** The tokens of the parse made here, which the module's full model takes instead of lexing again; null for the module's tree. */
-	public final tokens:Null<TokenTable>;
+	/**
+	 * The tokens lexed here from `source`: the parse's, or a full model's; null before either. They are of the text alone, so a
+	 * model made again of the same text (a typing of another input revision moved the module's model) takes them instead of
+	 * lexing again, and binds what it reads of them anew.
+	 */
+	public final lexed:Null<TokenTable>;
 
 	public var model:SemanticModel;
 
@@ -40,10 +47,12 @@ private class EditorModel {
 	/** The typed functions `model` was indexed from, by name: the module's, or those a failed typing left (`EditorModels.recover`). */
 	public final bodies:Map<String, TypedFunction> = [];
 
-	public function new(program:AstProgram, source:SourceFile, tokens:Null<TokenTable>, model:SemanticModel) {
+	public function new(program:AstProgram, parsed:Bool, source:SourceFile, lexed:Null<TokenTable>,
+			model:SemanticModel) {
 		this.program = program;
+		this.parsed = parsed;
 		this.source = source;
-		this.tokens = tokens;
+		this.lexed = lexed;
 		this.model = model;
 	}
 }
@@ -61,8 +70,9 @@ private class EditorModel {
  * The models are this cache's, never the modules' (`ModuleState.semanticModel` stays null), so a check or build after a query
  * runs as it would have without it and stores nothing of it. A model is of the syntax tree it was made from, and of the typing of
  * one input revision for what it says of types: an edit or an overlay (`CompilerSession.withOverlays`) moves the revision, and the
- * typed part is made again when read. Off until an editor queries the session (`enable`): a session no editor reads makes and
- * keeps none.
+ * model is made again when read, from the tokens it lexed while its module's text (its `SourceFile`, which an edit, an overlay and
+ * its restoring replace) is the same: a request with an unsaved buffer lexes again only the modules whose text it changed. Off
+ * until an editor queries the session (`enable`): a session no editor reads makes and keeps none.
  */
 @:nullSafety(Strict)
 class EditorModels {
@@ -77,6 +87,9 @@ class EditorModels {
 	var recovered:Array<TypedFunction> = [];
 
 	var recoveredAt = -1;
+
+	/** How many times a module's text was lexed here: none for a model made again of the text it was lexed from. */
+	var lexes = 0;
 
 	public function new(queries:QueryDatabase)
 		this.queries = queries;
@@ -105,15 +118,18 @@ class EditorModels {
 			entry.typedAt = entry.typedAt >= 0 ? -2 : entry.typedAt;
 	}
 
-	/** How many modules have a model, and how many of those a full one: what the editor's queries keep in the session. */
-	public function counts():{models:Int, full:Int} {
+	/**
+	 * How many modules have a model, and how many of those a full one: what the editor's queries keep in the session; and how many
+	 * times a module's text was lexed for them.
+	 */
+	public function counts():{models:Int, full:Int, lexes:Int} {
 		var models = 0, full = 0;
 		for (entry in entries) {
 			models++;
 			if (entry.full)
 				full++;
 		}
-		return {models: models, full: full};
+		return {models: models, full: full, lexes: lexes};
 	}
 
 	/**
@@ -176,39 +192,54 @@ class EditorModels {
 			return null;
 		var known = entries.get(state.name), ast = state.ast;
 		if (known != null
-			&& (ast != null ? known.program == ast : known.tokens != null && known.source == state.source))
+			&& (ast != null ? known.program == ast : known.parsed && known.source == state.source))
 			return known;
-		entries.remove(state.name);
 		return rebuilt(state, false, null);
 	}
 
 	/**
 	 * A new entry for `state`: of its syntax tree, or of a parse of its text, as the language server recovers a module's syntax,
-	 * where the session kept none (one a query store restored); `full` with its tokens and type references.
+	 * where the session kept none (one a query store restored); `full` with its tokens and type references. What the entry it
+	 * replaces lexed or parsed of the same text it takes instead of lexing again.
 	 */
 	function rebuilt(state:ModuleState, full:Bool, workspace:Null<SemanticWorkspace>,
 			?token:CancellationToken):Null<EditorModel> {
+		var known = entries.get(state.name);
 		entries.remove(state.name);
-		var kept = state.ast, parsedTokens:Null<TokenTable> = null;
-		var program:AstProgram;
+		// What the entry made of the same text is of this one: an edit, an overlay and its restoring each make another `SourceFile`.
+		var same = known != null && known.source == state.source ? known : null;
+		var lexed = same == null ? null : same.lexed;
+		var kept = state.ast, program:AstProgram;
 		if (kept != null) {
 			program = kept;
 		} else {
-			parsedTokens = try new Lexer(state.source, ConditionalCompilation.process(state.source, defines).text)
-				.tokenizeTable() catch (_:CompileError) null;
+			var parsedTokens = lexed;
+			if (parsedTokens == null)
+				parsedTokens = try lex(state.source) catch (_:CompileError) null;
 			if (parsedTokens == null)
 				return null;
-			program = parse(parsedTokens);
+			lexed = parsedTokens;
+			program = same != null && same.parsed ? same.program : parse(parsedTokens);
 		}
-		var tokens = !full ? TokenTable.empty : parsedTokens != null ? parsedTokens : new Lexer(state.source,
-			ConditionalCompilation.process(state.source, defines).text).tokenizeTable();
-		var entry = new EditorModel(program, state.source, parsedTokens,
+		var tokens = TokenTable.empty;
+		if (full) {
+			var made = lexed ?? lex(state.source);
+			lexed = made;
+			tokens = made;
+		}
+		var entry = new EditorModel(program, kept == null, state.source, lexed,
 			new SemanticModel(program, state.source, state.name, state.revision, tokens));
 		entry.full = full;
 		entries.set(state.name, entry);
 		if (full && workspace != null)
 			entry.model.index.indexTypeReferences(workspace.resolveTypeSymbolId, token);
 		return entry;
+	}
+
+	/** The tokens of `source`, lexed as the session lexes it (under its defines). */
+	function lex(source:SourceFile):TokenTable {
+		lexes++;
+		return new Lexer(source, ConditionalCompilation.process(source, defines).text).tokenizeTable();
 	}
 
 	/** `tokens` parsed as the language server parses a buffer: recovering from what does not parse. */

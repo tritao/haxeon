@@ -89,6 +89,17 @@ class LspCheckSessionMain {
 		''
 	];
 
+	/** `Util` with `size` a static method of a class, a line further down: `Main`'s call binds to another symbol. */
+	static final CLASS_UTIL = [
+		'package app;',
+		'',
+		'class Util {',
+		'	public static function size(text:String):Int',
+		'		return text.length;',
+		'}',
+		''
+	];
+
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
@@ -483,7 +494,9 @@ class LspCheckSessionMain {
 
 	/**
 	 * In the session itself: a check makes no editor models, a query makes a full model of its own module alone, and no module of
-	 * the session holds a semantic model or tokens after it, so the check after it runs as it would have.
+	 * the session holds a semantic model or tokens after it, so the check after it runs as it would have. Requests with unsaved
+	 * buffers make the models again against their typing, lexing again only the modules whose text changed, and bind the unchanged
+	 * modules' uses to what the buffers declare; the session reads the disk after each.
 	 */
 	static function editorModelsInSession(check:Array<String>, mainFile:String):Void {
 		var request = compiler.driver.CompilerArguments.parse(check), session = new compiler.driver.CompilerSession();
@@ -528,7 +541,106 @@ class LspCheckSessionMain {
 					'a query leaves the session\'s modules without models or tokens, ${state.name} has some');
 		});
 		expectText("the hover in the session", hover, ":Int");
+
+		var util = Path.join([Path.directory(mainFile), "Util.hx"]), call = offsetAfter(MAIN, "Util.si");
+		// `Util`'s buffer makes `size` a class's method: `Main`'s call binds to it, from the tokens `Main` was lexed into before.
+		var buffer = [overlay(util, CLASS_UTIL)];
+		var served = overlaidQuery(session, request, queries, References, mainFile, call, buffer);
+		expectRanges("the references of a method a buffer declares", served.answer.locations, [
+			{path: util, line: lineOf(CLASS_UTIL, "function size")},
+			{path: mainFile, line: lineOf(MAIN, "Util.size")}
+		]);
+		expect(served.lexes == 1 && served.full == 4,
+			'a request with a buffer lexes its module alone again, got ${served.lexes} of ${served.full} full models');
+		served = overlaidQuery(session, request, queries, Rename, mainFile, call, buffer, "measure");
+		var renamed = served.answer.edits;
+		expectRanges("the edits of a rename with a buffer", renamed == null ? null : [for (edit in renamed) edit.range],
+			[
+				{path: util, line: lineOf(CLASS_UTIL, "function size")},
+				{path: mainFile, line: lineOf(MAIN, "Util.size")}
+			]);
+		expect(served.lexes == 1, 'a rename with the buffer again lexes its module alone, got ${served.lexes}');
+		var item = overlaidQuery(session, request, queries, PrepareCallHierarchy, util,
+			offsetAfter(CLASS_UTIL, "function si"), buffer).answer.item;
+		expect(item != null && item.name == "size",
+			'a call hierarchy is prepared on the method, got ${Json.stringify(item)}');
+		served = overlaidQuery(session, request, queries, IncomingCalls, "", 0, buffer, null,
+			item == null ? "" : item.identity);
+		var incoming = served.answer.calls;
+		expect(incoming != null && incoming.length == 1 && incoming[0].item.name == "main"
+			&& incoming[0].ranges[0].startLine == lineOf(MAIN, "Util.size"),
+			'the incoming calls of the method are `Main`\'s, got ${Json.stringify(incoming)}');
+		expect(served.lexes == 1, 'incoming calls with the buffer lex its module alone again, got ${served.lexes}');
+
+		// `Main`'s own buffer moves its call a line down: its tokens are of the buffer, and `Util`'s of the disk again.
+		var edited = MAIN.copy();
+		edited.insert(5, '	trace("edited");');
+		served = overlaidQuery(session, request, queries, References, mainFile, offsetAfter(edited, "Util.si"),
+			[overlay(mainFile, edited)]);
+		expectRanges("the references from an edited module", served.answer.locations, [
+			{path: util, line: lineOf(UTIL, "function size")},
+			{path: mainFile, line: lineOf(edited, "Util.size")}
+		]);
+		expect(served.lexes == 2, 'a request lexes again the modules whose text changed, got ${served.lexes}');
+
+		// Without buffers, the disk's text: `Main` is lexed from it again, and a request after it lexes nothing.
+		for (lexes in [1, 0]) {
+			served = overlaidQuery(session, request, queries, References, mainFile, call, []);
+			expectRanges("the references on the disk after buffers", served.answer.locations, [
+				{path: util, line: lineOf(UTIL, "function size")},
+				{path: mainFile, line: lineOf(MAIN, "Util.size")}
+			]);
+			expect(served.lexes == lexes, 'a request without buffers lexes $lexes modules, got ${served.lexes}');
+		}
 		compiler.driver.CompilerDriver.check(request, null, session);
+	}
+
+	/**
+	 * `kind` answered in `session` with `overlays`, as the server answers it (`cli.CompilerServer.queryConnected`), with how many
+	 * modules' text its models lexed and how many full models they hold after it.
+	 */
+	static function overlaidQuery(session:compiler.driver.CompilerSession, request:compiler.driver.CompilerRequest,
+			queries:compiler.service.EditorQueries, kind:EditorQueryKind, file:String, position:Int,
+			overlays:Array<SourceOverlay>, ?text:String, ?identity:String):{
+				answer:EditorAnswer,
+				lexes:Int,
+				full:Int
+			} {
+		var answer:Null<EditorAnswer> = null, lexes = 0, full = 0;
+		session.prepare(request, _ -> {});
+		session.withOverlays(overlays, active -> {
+			var models = active.state.editorModels, before = models.counts().lexes;
+			var roots = compiler.service.EditorQueries.programModules(active);
+			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [];
+			try
+				active.analyze(request.entry, null, {
+					requireEntry: true,
+					roots: roots,
+					repairsSyntax: true,
+					indexSemantics: false,
+					indexedBodyModules: [for (name in roots) name => true],
+					readsBodies: true
+				})
+			catch (failure:compiler.types.typing.TypingFailure)
+				recovered = failure.typed.concat(failure.partial);
+			models.recover(recovered);
+			answer = queries.answer(active, request.stdlib, {
+				kind: kind,
+				file: file,
+				position: position,
+				end: position,
+				overlays: overlays,
+				text: text,
+				identity: identity
+			}, []);
+			var counts = models.counts();
+			lexes = counts.lexes - before;
+			full = counts.full;
+		});
+		var given = answer;
+		if (given == null)
+			throw 'no answer to $kind';
+		return {answer: given, lexes: lexes, full: full};
 	}
 
 	/**
