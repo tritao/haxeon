@@ -302,6 +302,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		resetVerticalNavigation();
 		clearComposition();
 		layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
+		clampScrollOffset();
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		return true;
@@ -353,6 +354,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			relayoutDocument(lastLayoutWidth.max(1.0));
 		else
 			layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
+		clampScrollOffset();
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		clampScrollOffset();
@@ -414,6 +416,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		textStyle = nextTextStyle;
 		paragraphStyle = nextParagraphStyle;
 		layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
+		clampScrollOffset();
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		clampScrollOffset();
@@ -701,6 +704,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			0, offsets.codepointCount);
 		var previousFocusLayoutOffset = selectionFocusLayoutOffset;
 		var previousAnchorLayoutOffset = selectionAnchorLayoutOffset;
+		var previousAnchorAffinity = selectionAnchorAffinity;
 		if (!extend) {
 			selectionAnchor = next;
 			selectionAnchorLayoutOffset = next;
@@ -713,7 +717,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		selectionFocus = next;
 		selectionFocusLayoutOffset = next;
 		var changed = selectionAnchorLayoutOffset != previousAnchorLayoutOffset || selectionFocusLayoutOffset
-			!= previousFocusLayoutOffset || selectionAnchorAffinity != affinity || selectionFocusAffinity != affinity;
+			!= previousFocusLayoutOffset || selectionAnchorAffinity != previousAnchorAffinity
+			|| selectionFocusAffinity != affinity;
 		selectionFocusAffinity = affinity;
 		var first = selectionAnchor < next ? selectionAnchor : next;
 		var last = selectionAnchor > next ? selectionAnchor : next;
@@ -938,18 +943,24 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var top = caret.y + caret.ascender.min(caret.descender);
 		var bottom = caret.y + caret.ascender.max(caret.descender);
 		if (selectionStart != selectionEnd) {
-			var selectionTop = top;
-			var selectionBottom = bottom;
-			for (rect in layout.selectionRects(anchorPosition(), focusPosition())) {
-				selectionTop = selectionTop.min(rect.y);
-				selectionBottom = selectionBottom.max(rect.y + rect.height);
-			}
-			// A selection can be taller than the viewport. In that case both
-			// endpoints cannot be shown simultaneously, so keep the active focus
-			// visible instead of jumping away from it.
+			var anchorCaret = layout.caretAt(selectionAnchorLayoutOffset, selectionAnchorAffinity);
+			var anchorTop = anchorCaret.y + anchorCaret.ascender.min(anchorCaret.descender);
+			var anchorBottom = anchorCaret.y + anchorCaret.ascender.max(anchorCaret.descender);
+			var selectionTop = top.min(anchorTop);
+			var selectionBottom = bottom.max(anchorBottom);
 			if (selectionBottom - selectionTop <= height) {
-				top = selectionTop;
-				bottom = selectionBottom;
+				for (rect in layout.selectionRects(anchorPosition(), focusPosition(),
+					selectionTop - height, selectionBottom + height)) {
+					selectionTop = selectionTop.min(rect.y);
+					selectionBottom = selectionBottom.max(rect.y + rect.height);
+				}
+				// A selection can be taller than the viewport. In that case both
+				// endpoints cannot be shown simultaneously, so keep the active focus
+				// visible instead of jumping away from it.
+				if (selectionBottom - selectionTop <= height) {
+					top = selectionTop;
+					bottom = selectionBottom;
+				}
 			}
 		}
 		var next = scrollOffsetY;

@@ -161,8 +161,11 @@ class LayoutRenderFrame {
     uint64_t compiled_atlas_ = 0;
     float compiled_width_ = -1.0f;
     float compiled_height_ = -1.0f;
-    /* Each anchor's device transform at the last compile, by node ID. */
-    std::unordered_map<uint32_t, std::array<float, 6>> anchor_devices_;
+    /* Each anchor's device transform at the last compile, indexed by node slot. */
+    std::vector<std::array<float, 6>> anchor_devices_;
+    std::vector<uint64_t> anchor_round_;
+    std::vector<RenderAnchor> anchor_table_;
+    std::vector<const PaintNode *> sources_;
     /* Per slot, the compile that looks at the node: the ones something it draws from reached. */
     std::vector<uint64_t> look_round_;
     uint64_t compile_round_ = 0;

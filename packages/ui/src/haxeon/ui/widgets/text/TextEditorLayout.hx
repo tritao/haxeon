@@ -275,7 +275,8 @@ class TextEditorLayout implements Disposable {
 		var result:Array<TextEditorParagraphRecord> = [];
 		for (index in 0...first)
 			result.push(previous[index]);
-		var used:Array<TextEditorParagraphRecord> = [];
+		for (index in first...(last + 1))
+			previous[index].reused = false;
 		var paragraph = firstParagraph;
 		while (paragraph <= lastParagraph) {
 			var remaining = lastParagraph - paragraph + 1;
@@ -291,7 +292,7 @@ class TextEditorLayout implements Disposable {
 			var record:Null<TextEditorParagraphRecord> = null;
 			for (index in first...(last + 1)) {
 				var candidate = previous[index];
-				if (!containsRecord(used, candidate) && candidate.text == chunkText) {
+				if (!candidate.reused && candidate.text == chunkText) {
 					record = candidate;
 					break;
 				}
@@ -299,7 +300,7 @@ class TextEditorLayout implements Disposable {
 			if (record == null)
 				for (index in first...(last + 1)) {
 					var candidate = previous[index];
-					if (!containsRecord(used, candidate)) {
+					if (!candidate.reused) {
 						record = candidate;
 						break;
 					}
@@ -328,7 +329,7 @@ class TextEditorLayout implements Disposable {
 				record.hasRenderPackedRanges = false;
 				record.rows = null;
 			}
-			used.push(record);
+			record.reused = true;
 			record.start = chunkStart;
 			record.end = chunkEnd;
 			record.paragraphCount = paragraphEnd - paragraph + 1;
@@ -337,7 +338,7 @@ class TextEditorLayout implements Disposable {
 		}
 		for (index in first...(last + 1)) {
 			var record = previous[index];
-			if (!containsRecord(used, record))
+			if (!record.reused)
 				record.dispose();
 		}
 		for (index in last + 1...previous.length) {
@@ -532,21 +533,19 @@ class TextEditorLayout implements Disposable {
 		var arrows = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
 		var dotCounts = [0, 0], arrowCounts = [0, 0];
 		var rangeIndex = 0;
-		var low = 0, high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			if (paragraphs[middle].y + paragraphs[middle].height <= minY) low = middle + 1;
-			else high = middle;
-		}
+		var low = recordIndexAtY(minY);
+		var probeLeft = minX.max(0.0);
+		var probeRight = maxX.min(contentWidth.max(width));
+		if (probeRight < probeLeft) probeRight = probeLeft;
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY) break;
 			var visibleTop = (minY - record.y).max(0);
 			var visibleBottom = record.height.min(maxY - record.y);
-			var a = record.layout.hitTest(0, visibleTop).offset;
-			var b = record.layout.hitTest(width, visibleTop).offset;
-			var c = record.layout.hitTest(0, visibleTop.max(visibleBottom - 0.01)).offset;
-			var d = record.layout.hitTest(width, visibleTop.max(visibleBottom - 0.01)).offset;
+			var a = record.layout.hitTest(probeLeft, visibleTop).offset;
+			var b = record.layout.hitTest(probeRight, visibleTop).offset;
+			var c = record.layout.hitTest(probeLeft, visibleTop.max(visibleBottom - 0.01)).offset;
+			var d = record.layout.hitTest(probeRight, visibleTop.max(visibleBottom - 0.01)).offset;
 			var first = (a.min(b).min(c.min(d)) - 2).max(0);
 			var last = (record.end - record.start).min(a.max(b).max(c.max(d)) + 2);
 			for (token in record.whitespaceTokens()) {
@@ -622,16 +621,7 @@ class TextEditorLayout implements Disposable {
 			throw "Editor layout paint arguments are invalid";
 		if (includeBackground)
 			paintDecorations(canvas, true, minY, maxY, minX, maxX);
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			var candidate = paragraphs[middle];
-			if (candidate.y + candidate.height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY)
@@ -657,16 +647,7 @@ class TextEditorLayout implements Disposable {
 		var provider = decorationProvider;
 		if (provider == null)
 			return;
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			var candidate = paragraphs[middle];
-			if (candidate.y + candidate.height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y + record.height <= minY)
@@ -715,15 +696,7 @@ class TextEditorLayout implements Disposable {
 		var result:Array<Rect> = [];
 		if (last <= first)
 			return result;
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			if (paragraphs[middle].y + paragraphs[middle].height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY || record.start >= last)
@@ -840,15 +813,8 @@ class TextEditorLayout implements Disposable {
 		if (start < 0 || end < start || end > offsets.codepointCount || maxY < minY)
 			throw "Whole-line range is outside the document";
 		var result:Array<Rect> = [];
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			if (paragraphs[middle].y + paragraphs[middle].height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
+		var lineWidth = width.max(contentWidth);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY || record.start >= end)
@@ -862,7 +828,7 @@ class TextEditorLayout implements Disposable {
 			var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
 			for (lineIndex in 0...lineCount) {
 				var rect = TextLayout.lineRectAt(records, lineIndex * TextLayout.lineRectRecordBytes);
-				result.push(new Rect(0.0, record.y + rect.y, width, rect.height));
+				result.push(new Rect(0.0, record.y + rect.y, lineWidth, rect.height));
 			}
 		}
 		return result;
@@ -1068,15 +1034,7 @@ class TextEditorLayout implements Disposable {
 		if (first == last)
 			return [];
 		var result:Array<Rect> = [];
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			if (paragraphs[middle].y + paragraphs[middle].height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY) break;
@@ -1124,15 +1082,8 @@ class TextEditorLayout implements Disposable {
 				== firstAffinity && entry.endAffinity == lastAffinity && entry.minY == minY && entry.maxY == maxY)
 				return entry.rectangles.copy();
 		var result:Array<TextRangeRect> = [];
-		var low = 0;
-		var high = paragraphs.length;
-		while (low < high) {
-			var middle = (low + high) >> 1;
-			if (paragraphs[middle].y + paragraphs[middle].height <= minY)
-				low = middle + 1;
-			else
-				high = middle;
-		}
+		var low = recordIndexAtY(minY);
+		var probeWidth = contentWidth.max(width);
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY)
@@ -1149,9 +1100,9 @@ class TextEditorLayout implements Disposable {
 				var sampleTop = visibleBottom.min(visibleTop + 1.0);
 				var sampleBottom = visibleTop.max(visibleBottom - 1.0);
 				var topLeft = record.layout.hitTest(0.0, sampleTop).offset;
-				var topRight = record.layout.hitTest(width, sampleTop).offset;
+				var topRight = record.layout.hitTest(probeWidth, sampleTop).offset;
 				var bottomLeft = record.layout.hitTest(0.0, sampleBottom).offset;
-				var bottomRight = record.layout.hitTest(width, sampleBottom).offset;
+				var bottomRight = record.layout.hitTest(probeWidth, sampleBottom).offset;
 				var visibleStart = clamp(topLeft.min(topRight).min(bottomLeft.min(bottomRight)), 0,
 					record.end - record.start);
 				var visibleEnd = clamp(topLeft.max(topRight).max(bottomLeft.max(bottomRight)), 0,
@@ -1418,13 +1369,25 @@ class TextEditorLayout implements Disposable {
 		return shift;
 	}
 
+	function recordIndexAtY(y:Float):Int {
+		var low = 0;
+		var high = paragraphs.length;
+		while (low < high) {
+			var middle = (low + high) >> 1;
+			var candidate = paragraphs[middle];
+			if (candidate.y + candidate.height <= y)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		return low;
+	}
+
 	function paragraphAtY(y:Float):TextEditorParagraphRecord {
 		if (y <= 0.0)
 			return paragraphs[0];
-		for (record in paragraphs)
-			if (y < record.y + record.height)
-				return record;
-		return paragraphs[paragraphs.length - 1];
+		var index = recordIndexAtY(y);
+		return index < paragraphs.length ? paragraphs[index] : paragraphs[paragraphs.length - 1];
 	}
 
 	function paragraphAtOffset(offset:Int):TextEditorParagraphRecord
@@ -1459,14 +1422,6 @@ class TextEditorLayout implements Disposable {
 
 	function clearRangeGeometryCache():Void
 		rangeGeometryCache = [];
-
-	static function containsRecord(records:Array<TextEditorParagraphRecord>,
-			value:TextEditorParagraphRecord):Bool {
-		for (record in records)
-			if (record == value)
-				return true;
-		return false;
-	}
 
 	static inline function clamp(value:Int, low:Int, high:Int):Int
 		return value < low ? low : (value > high ? high : value);

@@ -549,7 +549,8 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         out.look_round_[node.slot] = round;
         out.looked_.push_back(&node);
     };
-    std::vector<const PaintNode *> sources;
+    auto &sources = out.sources_;
+    sources.clear();
     const auto look_through = [&](const PaintNode &source) {
         sources.push_back(&source);
         while (!sources.empty()) {
@@ -565,20 +566,27 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         look_at(*node);
         look_through(*node);
     }
-    std::vector<RenderAnchor> anchor_table;
+    auto &anchor_table = out.anchor_table_;
+    anchor_table.clear();
     {
-        std::unordered_map<uint32_t, std::array<float, 6>> devices;
-        devices.reserve(scene.anchors().size());
+        if (out.anchor_devices_.size() < out.look_round_.size()) {
+            out.anchor_devices_.resize(out.look_round_.size());
+            out.anchor_round_.resize(out.look_round_.size(), 0);
+        }
+        const uint64_t previous_round = round - 1;
         for (const PaintNode *anchor : scene.anchors()) {
             const auto device = device_transform(scene.world(*anchor), pixel_scale);
             const auto id = anchor->record->id;
+            const std::size_t slot = anchor->slot;
             anchor_table.push_back({id, device[4], device[5]});
-            devices.emplace(id, device);
-            const auto before = out.anchor_devices_.find(id);
-            const bool linear = before == out.anchor_devices_.end() || before->second[0] != device[0] ||
-                before->second[1] != device[1] || before->second[2] != device[2] || before->second[3] != device[3];
-            const bool moved_x = linear || before->second[4] != device[4];
-            const bool moved_y = linear || before->second[5] != device[5];
+            const bool had = out.anchor_round_[slot] == previous_round;
+            const auto &prev = out.anchor_devices_[slot];
+            const bool linear = !had || prev[0] != device[0] ||
+                prev[1] != device[1] || prev[2] != device[2] || prev[3] != device[3];
+            const bool moved_x = linear || prev[4] != device[4];
+            const bool moved_y = linear || prev[5] != device[5];
+            out.anchor_devices_[slot] = device;
+            out.anchor_round_[slot] = round;
             if (!moved_x && !moved_y) continue;
             for (const PaintNode *anchored : anchor->anchored) {
                 if (linear || (moved_x && anchored->text)) look_at(*anchored);
@@ -595,7 +603,6 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 }
             }
         }
-        out.anchor_devices_.swap(devices);
     }
     const auto with_anchors = [&](RenderPass &pass) {
         if (pass.anchors.empty() && !anchor_table.empty()) pass.anchors = anchor_table;

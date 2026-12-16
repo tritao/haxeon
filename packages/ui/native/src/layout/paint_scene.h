@@ -62,6 +62,7 @@ struct PaintNode {
     mutable LayoutTransform world{};
     mutable uint64_t clip_epoch = 0;
     mutable LayoutRect clip{};
+    uint64_t kept_epoch = 0;
 };
 
 /** One painted node in paint order. */
@@ -94,7 +95,7 @@ class PaintScene {
      */
     bool update(const LayoutNodeView &nodes, const std::vector<const LayoutNode *> &set,
                 const std::vector<uint32_t> &removed,
-                const std::unordered_map<uint32_t, std::vector<uint32_t>> &children, bool full, float width,
+                const LayoutChildLists &children, bool full, float width,
                 float height, LayoutError *error = nullptr);
     /** Whether a failed update left the scene to be rebuilt from every record. */
     bool needs_rebuild() const { return broken_; }

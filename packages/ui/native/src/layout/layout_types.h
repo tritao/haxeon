@@ -14,16 +14,31 @@
 
 namespace nkcanvas {
 
+/** Flat CSR child-list updates from a layout patch: `(parent, offset, count)` slices into `ids`. */
+struct LayoutChildLists {
+    struct Range {
+        uint32_t parent = 0;
+        uint32_t offset = 0;
+        uint32_t count = 0;
+    };
+    std::vector<Range> ranges;
+    std::vector<uint32_t> ids;
+
+    void clear() {
+        ranges.clear();
+        ids.clear();
+    }
+};
+
 /**
- * What a submit changed: whether the tree's shape did, the IDs of the records it set and of the nodes it removed, and
+ * What a submit changed: whether the tree's shape did, whether any record was updated, the IDs removed, and
  * the child lists it set, by parent ID (0 for the root's).
  */
 struct LayoutInputChanges {
     bool topology = true;
-    /* A patch's records, by node ID, added ones included; empty for a full submit. */
-    std::vector<uint32_t> ids;
+    bool has_updates = false;
     std::vector<uint32_t> removed;
-    std::unordered_map<uint32_t, std::vector<uint32_t>> children;
+    LayoutChildLists children;
 };
 
 enum class LayoutVisualKind : uint8_t {

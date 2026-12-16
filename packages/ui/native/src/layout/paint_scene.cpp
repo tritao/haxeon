@@ -309,7 +309,7 @@ bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
 
 bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const LayoutNode *> &set,
                         const std::vector<uint32_t> &removed,
-                        const std::unordered_map<uint32_t, std::vector<uint32_t>> &children, bool full, float width,
+                        const LayoutChildLists &children, bool full, float width,
                         float height, LayoutError *error) {
     if (error) *error = {};
     if (!valid() || (full && nodes.empty()) || !std::isfinite(width) || !std::isfinite(height) || width <= 0.0f ||
@@ -329,12 +329,12 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
     const std::vector<uint32_t> *removals = &removed;
     if (full) {
         if (nodes.size() != set.size()) return fail(error, 0, "a full submit sets every node");
-        std::unordered_set<uint32_t> kept;
-        kept.reserve(set.size());
-        for (const LayoutNode *record : set) kept.insert(record->id);
+        for (const LayoutNode *record : set) {
+            if (const auto found = nodes_.find(record->id); found != nodes_.end())
+                found->second->kept_epoch = epoch_;
+        }
         for (const auto &[id, node] : nodes_) {
-            (void)node;
-            if (!kept.contains(id)) gone.push_back(id);
+            if (node->kept_epoch != epoch_) gone.push_back(id);
         }
         removals = &gone;
         // Every parent index is new: the tree is checked whole, as the patch path checks the nodes it reaches.
@@ -414,11 +414,12 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
     }
     // A node moved under another parent is in that parent's new child list, whether or not its record was set.
     if (!full)
-        for (const auto &[parent_id, list] : children) {
-            const PaintNode *parent = parent_id ? find(parent_id) : nullptr;
-            if (parent_id && !parent) return fail(error, 0, "a child list names a parent that is not in the tree");
-            for (const uint32_t id : list) {
-                const auto found = nodes_.find(id);
+        for (const auto &range : children.ranges) {
+            const PaintNode *parent = range.parent ? find(range.parent) : nullptr;
+            if (range.parent && !parent) return fail(error, 0, "a child list names a parent that is not in the tree");
+            const uint32_t end = range.offset + range.count;
+            for (uint32_t i = range.offset; i < end; ++i) {
+                const auto found = nodes_.find(children.ids[i]);
                 if (found == nodes_.end()) return fail(error, 0, "a child list names a node that is not in the tree");
                 found->second->parent = parent;
             }

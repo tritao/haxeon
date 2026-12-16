@@ -432,9 +432,8 @@ nkui_layout_session_clear_custom_paint_composite(nkui_layout_session session, ui
     return NKCANVAS_OK;
 }
 
-extern "C" nkcanvas_result nkui_layout_session_set_custom_paint(nkui_layout_session session,
-                                                            uint32_t node_id,
-                                                            nkcanvas_display_list display_list) {
+nkcanvas_result set_custom_paint_entry(nkui_layout_session session, uint32_t node_id,
+                                       nkcanvas_display_list display_list, bool composite) {
     if (!node_id || !display_list.id)
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
@@ -445,17 +444,18 @@ extern "C" nkcanvas_result nkui_layout_session_set_custom_paint(nkui_layout_sess
     const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
     if (!node || node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom)
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    const auto existing = state->custom_paints.find(node_id);
-    if (existing != state->custom_paints.end() && existing->second.id == display_list.id)
+    auto &table = composite ? state->custom_paint_composites : state->custom_paints;
+    auto existing = table.find(node_id);
+    if (existing != table.end() && existing->second.id == display_list.id)
         return NKCANVAS_OK;
-    const bool replacing = existing != state->custom_paints.end();
+    const bool replacing = existing != table.end();
     const nkcanvas_display_list previous_handle = replacing ? existing->second : nkcanvas_display_list{};
     if (list->custom_refs == std::numeric_limits<uint32_t>::max())
         return NKCANVAS_ERROR_OUT_OF_MEMORY;
     if (!replacing)
-        state->custom_paints.emplace(node_id, display_list);
+        table.emplace(node_id, display_list);
     else
-        state->custom_paints.find(node_id)->second = display_list;
+        existing->second = display_list;
     ++list->custom_refs;
     if (replacing) {
         auto *previous = resolve(previous_handle);
@@ -465,37 +465,15 @@ extern "C" nkcanvas_result nkui_layout_session_set_custom_paint(nkui_layout_sess
     return NKCANVAS_OK;
 }
 
+extern "C" nkcanvas_result nkui_layout_session_set_custom_paint(nkui_layout_session session,
+                                                            uint32_t node_id,
+                                                            nkcanvas_display_list display_list) {
+    return set_custom_paint_entry(session, node_id, display_list, false);
+}
+
 extern "C" nkcanvas_result nkui_layout_session_set_custom_paint_composite(
     nkui_layout_session session, uint32_t node_id, nkcanvas_display_list display_list) {
-    if (!node_id || !display_list.id)
-        return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    std::scoped_lock lock(layout_sessions_mutex, lists_mutex);
-    auto *state = resolve(session);
-    auto *list = resolve(display_list);
-    if (!state || !list)
-        return NKCANVAS_ERROR_INVALID_HANDLE;
-    const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
-    if (!node || node->record->visual_kind != nkcanvas::LayoutVisualKind::Custom)
-        return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    const auto existing = state->custom_paint_composites.find(node_id);
-    if (existing != state->custom_paint_composites.end() && existing->second.id == display_list.id)
-        return NKCANVAS_OK;
-    const bool replacing = existing != state->custom_paint_composites.end();
-    const nkcanvas_display_list previous_handle =
-        replacing ? existing->second : nkcanvas_display_list{};
-    if (list->custom_refs == std::numeric_limits<uint32_t>::max())
-        return NKCANVAS_ERROR_OUT_OF_MEMORY;
-    if (!replacing)
-        state->custom_paint_composites.emplace(node_id, display_list);
-    else
-        state->custom_paint_composites.find(node_id)->second = display_list;
-    ++list->custom_refs;
-    if (replacing) {
-        auto *previous = resolve(previous_handle);
-        if (previous && previous->custom_refs)
-            --previous->custom_refs;
-    }
-    return NKCANVAS_OK;
+    return set_custom_paint_entry(session, node_id, display_list, true);
 }
 
 nkcanvas_result set_cache_policy(LayoutSessionState *state, uint32_t node_id,
@@ -554,7 +532,7 @@ struct LayoutMutation {
         update_slots.clear();
         added_nodes.clear();
         removed.clear();
-        changes.topology = true; changes.ids.clear(); changes.removed.clear(); changes.children.clear();
+        changes.topology = true; changes.has_updates = false; changes.removed.clear(); changes.children.clear();
     }
     ~LayoutMutation() {
         if (!active) return;
@@ -616,12 +594,11 @@ struct LayoutMutation {
         removed.reserve(removed_count);
         changes.topology = removed_count || child_words;
         update_slots.reserve(updates.size());
-        changes.ids.reserve(updates.size());
+        changes.has_updates = !updates.empty();
         active = true;
         for (auto &node : updates) {
             if (!node.id) return false;
             const uint32_t id = node.id;
-            changes.ids.push_back(id);
             const auto found = storage.find(id);
             if (found == storage.end()) {
                 if (!changes.topology) return false;
@@ -675,8 +652,9 @@ struct LayoutMutation {
             }
             cursor += 2;
             if (count > child_end - cursor) return false;
-            auto &list = changes.children[parent];
-            list.assign(words + cursor, words + cursor + count);
+            const uint32_t range_offset = static_cast<uint32_t>(changes.children.ids.size());
+            changes.children.ids.insert(changes.children.ids.end(), words + cursor, words + cursor + count);
+            changes.children.ranges.push_back({parent, range_offset, count});
             const std::size_t child_offset = child_slots.size();
             for (uint32_t index = 0; index < count; ++index) {
                 const uint32_t id = words[cursor + index];
@@ -881,7 +859,7 @@ extern "C" nkcanvas_result nkui_layout_session_commit(nkui_layout_session sessio
     // set, added or removed, a full submit is compared with the records it replaces, and the frame is the one other
     // input.
     const bool records_changed =
-        patch ? changed.topology || !changed.ids.empty() || !changed.removed.empty() : !mutation.unchanged;
+        patch ? changed.topology || changed.has_updates || !changed.removed.empty() : !mutation.unchanged;
     if (records_changed || state->snapshot_width != frame->width || state->snapshot_height != frame->height)
         ++state->render_epoch;
     state->snapshot_width = frame->width;
