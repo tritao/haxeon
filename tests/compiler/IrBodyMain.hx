@@ -475,6 +475,19 @@ class IrBodyMain {
 			throw 'IrBody: an edit of a thaw changed the frozen body or another thaw of it';
 		if (same(copy))
 			throw 'IrBody: the edit of a thaw must change it';
+		// Grow through several row and value capacities, including a partial final opcode word.
+		var expanded = frozen.thaw(), firstRow = expanded.firstRow(0), where = expanded.position(firstRow);
+		for (index in 0...128) {
+			var output = expanded.newValue("", expanded.typeId(I32));
+			expanded.beginRow();
+			var added = expanded.endRow(IrOpcode.ConstInt, output, index, where);
+			expanded.linkBefore(0, firstRow, added);
+			var words = @:privateAccess expanded.capacity(IrBody.ROW_DATA);
+			var codes = @:privateAccess expanded.capacity(IrBody.OPCODES);
+			var stride = @:privateAccess IrBody.ROW_STRIDE;
+			expect(words % stride == 0 && codes * stride >= words, "each reserved row has an opcode slot");
+		}
+		expect(expanded.freeze(false).layoutDifference() == null, "packing after repeated row growth");
 		// Hold several growing thaws at once, then recycle their blocks while keeping the packed copies.
 		var kept:Array<IrBody> = [];
 		for (round in 0...3) {

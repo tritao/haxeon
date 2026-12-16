@@ -716,8 +716,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			var length = columnLength(of);
 			return length + (length >> 1) + 4;
 		}
-		relayOut(room(ROW_DATA), room(OPERAND_POOL), room(INTS), room(BLOCKS), room(VALUES), room(ARGUMENT_IDS),
-			room(BINDINGS), room(OPCODES), true);
+		// A row and its opcode are always appended together. Reserve whole rows and one opcode
+		// per row so opcode growth never strands reserved row storage.
+		var rows = Std.int((room(ROW_DATA) + ROW_STRIDE - 1) / ROW_STRIDE);
+		relayOut(rows * ROW_STRIDE, room(OPERAND_POOL), room(INTS), room(BLOCKS), room(VALUES), room(ARGUMENT_IDS),
+			room(BINDINGS), rows, true);
 	}
 
 	// The columns, read and written in place. A read is a span's, checked against the block, which bounds every column: an index
@@ -833,10 +836,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			previous:Int,
 			next:Int):Void {
 		var at = rowDataLength;
-		if (at + ROW_STRIDE > operandPoolAt)
+		if (at + ROW_STRIDE > operandPoolAt || (opcodesAt << 2) + opcodesLength >= length << 2)
 			grow(ROW_DATA, at + ROW_STRIDE);
-		if ((opcodesAt << 2) + opcodesLength >= length << 2)
-			grow(OPCODES, opcodesLength + 1);
 		var block = base;
 		store(block, at, output);
 		store(block, at + ROW_AUX, aux);
