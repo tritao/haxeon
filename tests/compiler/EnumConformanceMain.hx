@@ -21,7 +21,7 @@ class EnumConformanceMain {
 		expectError('enum Value implements Equatable { Item; public function equals(other:Value):Bool return true; } '
 			+ 'function main():Int return 0;', 'uses tag equality');
 		var custom =
-			Frontend.compile('class Ref {} enum Value implements Equatable { Item(value:Ref); '
+			Frontend.compile('class Ref { public function new() {} } enum Value implements Equatable { Item(value:Ref); '
 			+ 'public function equals(other:Value):Bool return true; } '
 			+ 'function main():Int { var a:Value = Item(new Ref()), b:Value = Item(new Ref()); return a == b ? 42 : 0; }');
 		if (new IrInterpreter(custom).run("Main.main") != 42)
