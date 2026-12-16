@@ -71,6 +71,8 @@ internal struct LayoutSceneNode {
 	public var radiusTopRight:Float32;
 	public var radiusBottomLeft:Float32;
 	public var radiusBottomRight:Float32;
+	public var borderColor:LayoutSceneColor;
+	public var borderWidth:Float32;
 	public var textOffset:Int;
 	public var textLength:Int;
 	public var textColor:LayoutSceneColor;
@@ -114,7 +116,7 @@ internal class LayoutSceneStore {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
-			|| offsetof<LayoutSceneNode>("transform") != 148 || offsetof<LayoutSceneNode>("clipSource") != 232)
+			|| offsetof<LayoutSceneNode>("transform") != 168 || offsetof<LayoutSceneNode>("clipSource") != 252)
 			throw "The scene store's records do not match nativekit_ui_layout.h";
 		this.session = session;
 		header = RawPtr.nullPtr();
@@ -406,6 +408,22 @@ internal class LayoutTransaction {
 		record.ref.radiusTopRight = cast style.radiusTopRight;
 		record.ref.radiusBottomLeft = cast style.radiusBottomLeft;
 		record.ref.radiusBottomRight = cast style.radiusBottomRight;
+		var computed = node.computedStyle;
+		if (computed != null && node.hasStyleBorder()) {
+			var border = computed.getColor(haxeon.ui.style.StyleProperty.BorderColor);
+			var borderW:Float = computed.getNumber(haxeon.ui.style.StyleProperty.BorderWidth);
+			record.ref.borderColor.red = cast border.red;
+			record.ref.borderColor.green = cast border.green;
+			record.ref.borderColor.blue = cast border.blue;
+			record.ref.borderColor.alpha = cast border.alpha;
+			record.ref.borderWidth = cast borderW;
+		} else {
+			record.ref.borderColor.red = 0.0;
+			record.ref.borderColor.green = 0.0;
+			record.ref.borderColor.blue = 0.0;
+			record.ref.borderColor.alpha = 0.0;
+			record.ref.borderWidth = 0.0;
+		}
 		record.ref.textOffset = textOffset;
 		record.ref.textLength = textLength;
 		var textColor = node.textColor;

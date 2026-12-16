@@ -118,6 +118,8 @@ struct LayoutStyle {
     float radius_top_right = 0.0f;
     float radius_bottom_left = 0.0f;
     float radius_bottom_right = 0.0f;
+    LayoutColor border_color{};
+    float border_width = 0.0f;
     bool clip_horizontal = false;
     bool clip_vertical = false;
     bool visible = true;

@@ -1246,16 +1246,6 @@ class RenderNode {
 		if (base == null) return null;
 		var style = computedStyle == null ? null : computedStyle.getDecorationsReadOnly();
 		var result = style != null && style.decorations.length > 0 ? base + "|style-decorations:" + style.key() : base;
-		if (hasStyleBorder()) {
-			var computed:ComputedStyle = cast computedStyle;
-			var color = computed.getColor(StyleProperty.BorderColor);
-			result += '|style-border:${color.red},${color.green},${color.blue},${color.alpha}:'
-				+ computed.getNumber(StyleProperty.BorderWidth) + ":" + computed.getNumber(StyleProperty.RadiusTopLeft)
-				+ ","
-				+ computed.getNumber(StyleProperty.RadiusTopRight) + ","
-				+ computed.getNumber(StyleProperty.RadiusBottomRight)
-				+ "," + computed.getNumber(StyleProperty.RadiusBottomLeft);
-		}
 		// Existing content revisions and routed states invalidate the complete local fingerprint.
 		paintKey = recordsInteraction
 			? result + "|hover:" + (states & haxeon.ui.style.StyleState.Hovered).rawValue : result;
@@ -1307,10 +1297,6 @@ class RenderNode {
 			&& styleDecorations != null) for (decoration in styleDecorations.decorations) decoration.paint(canvas,
 			item,
 			style);
-		if (hasStyleBorder() && style != null) {
-			BorderDecoration.paintBorder(canvas, item, style, style.getColor(StyleProperty.BorderColor),
-				style.getNumber(StyleProperty.BorderWidth));
-		}
 		var decoList = decorations;
 		if (decoList != null && decoList.length > 0) {
 			var decorationStyle = style == null ? ComputedStyle.empty() : style;
@@ -1383,14 +1369,14 @@ class RenderNode {
 	function hasStyleDecorations():Bool {
 		if (computedStyle == null) return false;
 		var value = computedStyle.getDecorationsReadOnly();
-		return value != null && value.decorations.length > 0 || hasStyleBorder();
+		return value != null && value.decorations.length > 0;
 	}
 
 	/**
 	 * Whether the style's border properties draw a border of their own: a visible `borderWidth` and `borderColor`, and no
-	 * explicit border decoration, which would draw it instead. Painted over the background and under the children.
+	 * explicit border decoration, which would draw it instead. Painted natively over the background and under the children.
 	 */
-	function hasStyleBorder():Bool {
+	@:allow(haxeon.ui.LayoutTransaction) function hasStyleBorder():Bool {
 		var style = computedStyle;
 		if (style == null || style.getNumber(StyleProperty.BorderWidth) <= 0.0
 			|| style.getColor(StyleProperty.BorderColor).alpha <= 0.0) return false;

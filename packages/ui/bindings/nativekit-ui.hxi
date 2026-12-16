@@ -1503,6 +1503,8 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		radius_top_right: f32;
 		radius_bottom_left: f32;
 		radius_bottom_right: f32;
+		border_color: nkui_color;
+		border_width: f32;
 		/**
 		 * Its UTF-8 text: `text_length` bytes at `text_offset` in the store's text region.
 		 */

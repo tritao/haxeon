@@ -31,17 +31,19 @@ bool fail(LayoutRenderCompileError *error, uint32_t node_id, const char *message
 
 enum class PrimitiveKind : uint8_t {
     Rectangle = 1,
+    Border = 2,
     Text = 3,
     Custom = 6,
 };
 
-/* One thing a node draws: its background, a line of its text, or its custom content, where this frame draws it. */
+/* One thing a node draws: its background, border, a line of its text, or its custom content, where this frame draws it. */
 struct Primitive {
     PrimitiveKind kind = PrimitiveKind::Rectangle;
     uint32_t node_id = 0;
     LayoutRect bounds{};
     LayoutTransform transform{};
     LayoutColor color{};
+    float border_width = 0.0f;
     float radius_top_left = 0.0f;
     float radius_top_right = 0.0f;
     float radius_bottom_left = 0.0f;
@@ -156,8 +158,8 @@ uint64_t primitive_content_generation(const Primitive &primitive,
          {primitive.bounds.x, primitive.bounds.y, primitive.bounds.width, primitive.bounds.height,
           primitive.transform.a, primitive.transform.b, primitive.transform.c, primitive.transform.d,
           primitive.color.red, primitive.color.green, primitive.color.blue, primitive.color.alpha,
-          primitive.radius_top_left, primitive.radius_top_right, primitive.radius_bottom_left,
-          primitive.radius_bottom_right})
+          primitive.border_width, primitive.radius_top_left, primitive.radius_top_right,
+          primitive.radius_bottom_left, primitive.radius_bottom_right})
         hash_float(hash, value);
     hash_u32(hash, 1u);
     hash_string(hash, primitive.text);
@@ -374,6 +376,7 @@ namespace {
 
 constexpr uint8_t kRectanglePart = 1;
 constexpr uint8_t kTextPart = 2;
+constexpr uint8_t kBorderPart = 3;
 
 /* Where a line of a node's text is, in layout space. */
 LayoutRect line_bounds(const LayoutNode &record, const LayoutTextLine &line) {
@@ -501,7 +504,9 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             const LayoutNode &record = *member.record;
             const LayoutTransform to_cache =
                 transform_layout(compose_transform(root.world_to_cache, transform_array(scene.world(member))));
-            if ((record.style.background.alpha > 0.0f || record.visual_kind == LayoutVisualKind::Custom) &&
+            if ((record.style.background.alpha > 0.0f ||
+                 (record.style.border_width > 0.0f && record.style.border_color.alpha > 0.0f) ||
+                 record.visual_kind == LayoutVisualKind::Custom) &&
                 finite_rect(record.placement.bounds))
                 root.bounds = union_bounds(root.bounds, transform_bounds(record.placement.bounds, to_cache));
             if (member.text)
@@ -1304,6 +1309,98 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     command.prepared = prepared.get();
                     compiled->owners.push_back(std::move(prepared));
                     compiled->commands.push_back(std::move(command));
+                }
+            }
+
+            if (record.style.border_width > 0.0f && record.style.border_color.alpha > 0.0f) {
+                Primitive primitive = node_primitive(PrimitiveKind::Border, record, draw);
+                primitive.color = record.style.border_color;
+                primitive.border_width = record.style.border_width;
+                primitive.radius_top_left = record.style.radius_top_left;
+                primitive.radius_top_right = record.style.radius_top_right;
+                primitive.radius_bottom_left = record.style.radius_bottom_left;
+                primitive.radius_bottom_right = record.style.radius_bottom_right;
+                if (!finite_rect(primitive.bounds) || !valid_color(primitive.color) || !valid_radii(primitive) ||
+                    !std::isfinite(primitive.border_width))
+                    return fail(error, record.id, "layout border primitive is invalid");
+                const auto &box = primitive.bounds;
+                if (box.width > 0.0f && box.height > 0.0f) {
+                    if (primitive.radius_top_left <= 0.0f && primitive.radius_top_right <= 0.0f &&
+                        primitive.radius_bottom_left <= 0.0f && primitive.radius_bottom_right <= 0.0f) {
+                        RenderCommand command;
+                        command.kind = RenderCommandKind::RectBorder;
+                        command.x = box.x;
+                        command.y = box.y;
+                        command.width = box.width;
+                        command.height = box.height;
+                        command.rect_border.width = primitive.border_width;
+                        command.rect_border.color = {primitive.color.red, primitive.color.green,
+                                                     primitive.color.blue, primitive.color.alpha};
+                        command.content_generation =
+                            primitive_content_generation(primitive, nullptr, 0, pixel_scale);
+                        if (retained)
+                            command.retained_node_id = record.id;
+                        command.transform = device;
+                        place(command);
+                        compiled->commands.push_back(std::move(command));
+                    } else {
+                        auto &part = part_for(kBorderPart, 0);
+                        RenderCommand command;
+                        std::shared_ptr<const PreparedPath> prepared;
+                        const bool reusable = current && part.path;
+                        uint64_t generation = reusable ? part.command.content_generation : 0;
+                        if (!reusable || verify) {
+                            generation = primitive_content_generation(primitive, nullptr, 0, pixel_scale);
+                            if (reusable && generation != part.command.content_generation)
+                                return fail(error, record.id, "an unchanged node's border content changed");
+                        }
+                        if (reusable) {
+                            prepared = part.path;
+                            command = part.command;
+                            ++out.reused_segments_;
+                        } else {
+                            const float inset = primitive.border_width * 0.5f;
+                            const float left = box.x + inset;
+                            const float top = box.y + inset;
+                            const float right = box.x + box.width - inset;
+                            const float bottom = box.y + box.height - inset;
+                            const float limit = std::max(0.0f, 0.5f * std::min(right - left, bottom - top));
+                            const auto corner = [&](float radius) {
+                                return std::min(limit, std::max(0.0f, radius - inset));
+                            };
+                            NanoVGPath path;
+                            path.rounded_rect(left, top, right, bottom, corner(primitive.radius_top_left),
+                                              corner(primitive.radius_top_right),
+                                              corner(primitive.radius_bottom_right),
+                                              corner(primitive.radius_bottom_left));
+                            PathPreparationParams params;
+                            params.device_pixel_ratio = pixel_scale;
+                            params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
+                            params.stroke_width = primitive.border_width;
+                            params.line_cap = PathLineCap::Butt;
+                            params.line_join = PathLineJoin::Miter;
+                            PreparedGeometry geometry;
+                            auto path_resource = std::make_shared<PreparedPath>();
+                            const auto paint = solid_paint(primitive.color);
+                            if (!path.valid() || !prepare_stroke(path, params, geometry) ||
+                                !path_resource->set(PreparedPathKind::Stroke, geometry, paint))
+                                return fail(error, record.id, "layout border preparation failed");
+                            prepared = std::move(path_resource);
+                            command.kind = RenderCommandKind::Path;
+                            command.content_generation = generation;
+                            if (retained)
+                                command.retained_node_id = record.id;
+                            ++out.compiled_segments_;
+                            part.command = command;
+                            part.path = prepared;
+                        }
+                        command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
+                        place(command);
+                        command.resource = {};
+                        command.prepared = prepared.get();
+                        compiled->owners.push_back(std::move(prepared));
+                        compiled->commands.push_back(std::move(command));
+                    }
                 }
             }
 
