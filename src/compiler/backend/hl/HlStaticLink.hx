@@ -92,6 +92,8 @@ class HlStaticLink {
 	static inline final OTYPE = 84;
 	static inline final OMAKEENUM = 90;
 	static inline final OCATCH = 101;
+	static inline final OSTRUCTGET = 105;
+	static inline final OSTRUCTSET = 106;
 
 	static inline final OPCODE_SOURCE_SPANS = 2;
 	static inline final SOURCE_SNAPSHOTS = 3;
@@ -126,6 +128,7 @@ class HlStaticLink {
 
 	final file:Bytes;
 	final parts:Array<Int> = [for (_ in 0...11) 0];
+	final opOperands:Array<Int> = [];
 
 	// What is being read: one section's bytes, or the file.
 	var data:Bytes;
@@ -960,7 +963,8 @@ class HlStaticLink {
 	function readOpcode(s:Section, out:Output):Void {
 		var op = byte(), arity:Int = operandCount(op) ?? malformed("invalid opcode");
 		out.byte(op);
-		var p:Array<Int> = [];
+		var p = opOperands;
+		p.truncate(0);
 		switch arity {
 			case -1:
 				if (op == OSWITCH) {
@@ -997,6 +1001,12 @@ class HlStaticLink {
 			case OSETGLOBAL | OCATCH: p[0] = mapLocal(s.gmap, p[0], "invalid global index");
 			case ODYNGET: p[2] = mapLocal(s.smap, p[2], "invalid string index");
 			case ODYNSET: p[1] = mapLocal(s.smap, p[1], "invalid string index");
+			case OSTRUCTGET | OSTRUCTSET:
+				p[2] = mapFunction(s, p[2]);
+				if (p[3] < 0 || p[3] >= s.ntimports + s.ntypes)
+					malformed("invalid type index");
+				p[3] = s.tmap[p[3]];
+				p[5] = mapLocal(s.gmap, p[5], "invalid global index");
 			case op if (op >= OCALL0 && op <= OCALL4 || op == OCALLN || op == OSTATICCLOSURE || op == OINSTANCECLOSURE):
 				p[1] = mapFunction(s, p[1]);
 			default:

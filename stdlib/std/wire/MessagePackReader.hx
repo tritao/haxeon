@@ -229,6 +229,8 @@ class MessagePackReader {
 	function enter(count:Int, valuesPerItem:Int):Int {
 		if (remaining.length >= maxDepth)
 			throw new WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
+		if (valuesPerItem > 1 && count > 0x3fffffff)
+			throw new WireFailure(LimitExceeded("MessagePack map is too large"));
 		remaining.push(count * valuesPerItem);
 		return count;
 	}
@@ -288,7 +290,7 @@ class MessagePackReader {
 	/** Skips one complete value, including nested arrays, maps, or extensions. */
 	public function skip():Void {
 		beginValue();
-		skipValue(0);
+		skipValue(remaining.length);
 	}
 
 	function skipValue(depth:Int):Void {
@@ -395,10 +397,13 @@ class MessagePackReader {
 	}
 
 	function checkedLength(value:Int, kind:String):Int {
-		if (value < 0 || value > maxBytes || value > totalBytes - offset)
+		if (value < 0)
 			throw new WireFailure(Malformed('Invalid MessagePack $kind length'));
 		if ((kind == "array" || kind == "map") && value > maxContainer)
 			throw new WireFailure(LimitExceeded('MessagePack $kind exceeds configured limit'));
+		if (value > maxBytes || value > totalBytes - offset
+			|| (kind == "map" && (value > 0x3fffffff || value * 2 > totalBytes - offset)))
+			throw new WireFailure(Malformed('Invalid MessagePack $kind length'));
 		return value;
 	}
 

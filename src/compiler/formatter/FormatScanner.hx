@@ -364,15 +364,22 @@ class FormatScanner {
 			var code = text.charCodeAt(index) ?? -1,
 				next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
 			if (blockComment) {
-				if (off < 0)
-					off = text.indexOf("@formatter:off", index);
-				if (on < 0)
-					on = text.indexOf("@formatter:on", index);
-				if (code == "*".code && next == "/".code) {
-					blockComment = false;
-					index += 2;
-				} else
-					index++;
+				var close = text.indexOf("*/", index);
+				var limit = close < 0 ? text.length : close;
+				if (off < 0) {
+					var found = text.indexOf("@formatter:off", index);
+					if (found >= 0 && found < limit)
+						off = found;
+				}
+				if (on < 0) {
+					var found = text.indexOf("@formatter:on", index);
+					if (found >= 0 && found < limit)
+						on = found;
+				}
+				if (close < 0)
+					break;
+				blockComment = false;
+				index = close + 2;
 				continue;
 			}
 			if (quote != 0) {
@@ -434,51 +441,8 @@ class FormatScanner {
 				end: end
 			});
 
-	static function keyword(value:String):TokenKind {
-		return switch value {
-			case "package": TokenKind.Package;
-			case "import": TokenKind.Import;
-			case "typedef": TokenKind.Typedef;
-			case "class": TokenKind.Class;
-			case "struct": TokenKind.Struct;
-			case "interface": TokenKind.Interface;
-			case "enum": TokenKind.Enum;
-			case "extends": TokenKind.Extends;
-			case "implements": TokenKind.Implements;
-			case "public": TokenKind.Public;
-			case "private": TokenKind.Private;
-			case "static": TokenKind.Static;
-			case "inline": TokenKind.Inline;
-			case "final": TokenKind.Final;
-			case "new": TokenKind.New;
-			case "this": TokenKind.This;
-			case "Void": TokenKind.Void;
-			case "function": TokenKind.Function;
-			case "var": TokenKind.Var;
-			case "return": TokenKind.Return;
-			case "throw": TokenKind.Throw;
-			case "try": TokenKind.Try;
-			case "catch": TokenKind.Catch;
-			case "if": TokenKind.If;
-			case "else": TokenKind.Else;
-			case "while": TokenKind.While;
-			case "do": TokenKind.Do;
-			case "for": TokenKind.For;
-			case "in": TokenKind.In;
-			case "break": TokenKind.Break;
-			case "continue": TokenKind.Continue;
-			case "switch": TokenKind.Switch;
-			case "case": TokenKind.Case;
-			case "default": TokenKind.Default;
-			case "true": TokenKind.BoolTrue;
-			case "false": TokenKind.BoolFalse;
-			case "Int": TokenKind.TypeInt;
-			case "Bool": TokenKind.TypeBool;
-			case "Float": TokenKind.TypeFloat;
-			case "String": TokenKind.TypeString;
-			default: TokenKind.Identifier;
-		};
-	}
+	static inline function keyword(value:String):TokenKind
+		return compiler.syntax.Lexer.keyword(value);
 
 	static inline function isDigit(code:Int):Bool
 		return code >= "0".code && code <= "9".code;

@@ -151,8 +151,25 @@ class FileObservation {
 
 	/** `path` absolute, without `.`, `..` or repeated separators, so that one file has one name. */
 	public static function absolute(path:String):String {
+		var parsed = Path.of(path);
+		var combined = parsed.isAbsolute() ? parsed.toString() : Path.of(Sys.getCwd()).join(parsed).toString();
 		var parts:Array<String> = [];
-		for (part in (StringTools.startsWith(path, "/") ? path : Sys.getCwd() + "/" + path).split("/")) {
+		var prefix = "/";
+		var body = combined;
+		if (combined.startsWith("//")) {
+			prefix = "//";
+			body = combined.slice(combined.indexAfter(combined.indexAfter(combined.startIndex())));
+		} else if (!combined.startsWith("/")) {
+			var slash = combined.find("/");
+			if (slash != null) {
+				var after = combined.indexAfter(slash);
+				prefix = combined.slice(combined.startIndex(), after);
+				body = combined.slice(after);
+			} else {
+				prefix = "";
+			}
+		}
+		for (part in body.split("/")) {
 			if (part == "" || part == ".")
 				continue;
 			if (part == "..") {
@@ -162,6 +179,6 @@ class FileObservation {
 			}
 			parts.push(part);
 		}
-		return "/" + parts.join("/");
+		return prefix + parts.join("/");
 	}
 }

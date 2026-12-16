@@ -72,12 +72,12 @@ abstract Path(String) {
 		return windows;
 	}
 
-	/** Where the root of the normalized `path` ends: after `/`, `C:/` or `//server/share/`; its start when it has none. */
+	/** Where the root of the normalized `path` ends: after `/`, `C:/` or `//server/share`; its start when it has none. */
 	static function rootEnd(path:String):TextIndex {
 		if (path.startsWith("//")) {
 			var share = path.find("/", path.indexAfter(path.indexAfter(path.startIndex())));
 			share = share == null ? null : path.find("/", path.indexAfter(share));
-			return share == null ? path.endIndex() : path.indexAfter(share);
+			return share == null ? path.endIndex() : share;
 		}
 		if (path.startsWith("/"))
 			return path.indexAfter(path.startIndex());

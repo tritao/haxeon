@@ -40,6 +40,8 @@ class HlScalarValueLocals {
 	/** Makes these the places of `body`, each field of each place given a register by `allocate`, in row and field order. */
 	public function reset(body:IrBody, objects:HlLoweringView, allocate:IrType->Int):Void {
 		release();
+		if (!body.mayContain(IrOpcode.ValueInit))
+			return;
 		rootRows.truncate(0);
 		rootNames.truncate(0);
 		rootValid.truncate(0);

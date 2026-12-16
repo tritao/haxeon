@@ -266,6 +266,13 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		onInvalidated();
 	}
 
+	function markDirtyOnly():Void {
+		if (status == Dirty) return;
+		status = Dirty;
+		invalidateReaders();
+		onInvalidated();
+	}
+
 	/** Called only once an input's version proves that this reader is stale. */
 	public function onInvalidated():Void {}
 

@@ -100,20 +100,23 @@ class MessagePackWriter {
 		writeBytes(bytes);
 	}
 
-	/** Compares string map keys by their encoded UTF-8 bytes. */
+	/** Compares string map keys by their encoded UTF-8 bytes (identical to Unicode scalar value order). */
 	public static function compareUtf8(left:String, right:String):Int {
-		var leftBytes = Bytes.ofString(left),
-			rightBytes = Bytes.ofString(right),
-			count = leftBytes.length < rightBytes.length ? leftBytes.length : rightBytes.length;
-		for (index in 0...count) {
-			var leftByte = leftBytes.get(index),
-				rightByte = rightBytes.get(index);
-			if (leftByte < rightByte)
+		var leftOffset = 0,
+			rightOffset = 0,
+			leftEnd = std.text.Storage.end(left),
+			rightEnd = std.text.Storage.end(right);
+		while (leftOffset < leftEnd && rightOffset < rightEnd) {
+			var leftCode = std.text.Storage.codePointAt(left, leftOffset),
+				rightCode = std.text.Storage.codePointAt(right, rightOffset);
+			if (leftCode < rightCode)
 				return -1;
-			if (leftByte > rightByte)
+			if (leftCode > rightCode)
 				return 1;
+			leftOffset = std.text.Storage.next(left, leftOffset);
+			rightOffset = std.text.Storage.next(right, rightOffset);
 		}
-		return leftBytes.length < rightBytes.length ? -1 : (leftBytes.length > rightBytes.length ? 1 : 0);
+		return leftOffset < leftEnd ? 1 : (rightOffset < rightEnd ? -1 : 0);
 	}
 
 	/** Writes `value` as a binary value. Throws for null. */

@@ -229,6 +229,8 @@ class ReactiveRuntime {
 		}
 	}
 
+	static inline final MAX_FLUSH_ITERATIONS = 10000;
+
 	/** Recomputes queued effects once after the frame's writes have settled. */
 	public static function flushEffects():Void {
 		if (flushing || isTracking() || pendingEffects.length == 0) return;
@@ -238,14 +240,24 @@ class ReactiveRuntime {
 		flushFirstError = null;
 		lastFlushSuppressedErrors = 0;
 		while (flushIndex < pendingEffects.length) {
+			if (flushIndex >= MAX_FLUSH_ITERATIONS) {
+				for (i in flushIndex...pendingEffects.length)
+					pendingEffects[i].pending = false;
+				if (!flushHasError) {
+					flushFirstError =
+						new Exception("Reactive effect flush exceeded maximum iterations (possible cycle)");
+					flushHasError = true;
+				}
+				break;
+			}
+			var effect = pendingEffects[flushIndex];
 			flushIndex++;
 			try {
-				var effect = pendingEffects[flushIndex - 1];
 				effect.pending = false;
 				if (!effect.disposed && effect.dirty) effect.run();
 			} catch (error:Dynamic) {
 				// Validation can throw before runBody marks the effect as failed.
-				pendingEffects[flushIndex - 1].markFailed();
+				effect.markFailed();
 				if (!flushHasError) {
 					flushFirstError = error;
 					flushHasError = true;

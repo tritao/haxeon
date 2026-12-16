@@ -13,6 +13,7 @@ class MessagePackFrameReader {
 	final maxMessages:Int;
 	final header:Bytes = Bytes.alloc(MessagePackFrame.HEADER_BYTES);
 	final queued:Array<Bytes> = [];
+	var queueHead:Int = 0;
 	var headerUsed:Int = 0;
 	var payload:Null<Bytes>;
 	var payloadUsed:Int = 0;
@@ -40,7 +41,7 @@ class MessagePackFrameReader {
 
 	/** How many payloads wait to be taken. */
 	public function bufferedMessages():Int
-		return queued.length;
+		return queued.length - queueHead;
 
 	/**
 	 * Takes up to `budget` of the `length` bytes at `offset`, and gives how many it took. A malformed frame is its error, after
@@ -55,7 +56,7 @@ class MessagePackFrameReader {
 		var limit = length.min(budget);
 		var consumed = 0;
 		while (consumed < limit) {
-			if (queued.length >= maxMessages)
+			if (queued.length - queueHead >= maxMessages)
 				break;
 			if (headerUsed < header.length) {
 				var count = (header.length - headerUsed).min(limit - consumed);
@@ -95,9 +96,20 @@ class MessagePackFrameReader {
 
 	/** Transfers an assembled payload without a second framing copy. */
 	public function take():Null<Bytes> {
-		var value = queued.shift();
-		if (value == null)
+		if (queueHead >= queued.length)
 			return null;
+		var value = queued[queueHead];
+		queueHead++;
+		if (queueHead == queued.length) {
+			queued.truncate(0);
+			queueHead = 0;
+		} else if (queueHead >= 16 && queueHead * 2 >= queued.length) {
+			var remaining = queued.length - queueHead;
+			for (i in 0...remaining)
+				queued[i] = queued[queueHead + i];
+			queued.truncate(remaining);
+			queueHead = 0;
+		}
 		reservedBytes -= value.length;
 		return value;
 	}

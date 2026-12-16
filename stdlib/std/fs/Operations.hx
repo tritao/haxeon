@@ -14,18 +14,28 @@ import std.fs.FileNatives.WriteMode;
 
 internal function read(root:Null<RootHandle>, path:Path):Result<Bytes, FileError> {
 	var bytes = FileNatives.read(root, path.toString());
+	if (bytes == null) {
+		var error = FileNatives.lastError();
+		if (root == null && FileObservation.isRecording())
+			FileObservation.readFailed(path.toString());
+		return Err(error);
+	}
 	if (root == null && FileObservation.isRecording())
-		if (bytes == null) FileObservation.readFailed(path.toString()) else FileObservation.bytesRead(path.toString(),
-			bytes);
-	return bytes == null ? Err(FileNatives.lastError()) : Ok(bytes);
+		FileObservation.bytesRead(path.toString(), bytes);
+	return Ok(bytes);
 }
 
 internal function readText(root:Null<RootHandle>, path:Path):Result<String, FileError> {
 	var text = FileNatives.readText(root, path.toString());
+	if (text == null) {
+		var error = FileNatives.lastError();
+		if (root == null && FileObservation.isRecording())
+			FileObservation.readFailed(path.toString());
+		return Err(error);
+	}
 	if (root == null && FileObservation.isRecording())
-		if (text == null) FileObservation.readFailed(path.toString()) else FileObservation.textRead(path.toString(),
-			text);
-	return text == null ? Err(FileNatives.lastError()) : Ok(text);
+		FileObservation.textRead(path.toString(), text);
+	return Ok(text);
 }
 
 internal function write(root:Null<RootHandle>, path:Path, content:Bytes, mode:WriteMode):Result<Void, FileError> {
@@ -47,10 +57,15 @@ internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result
 
 internal function list(root:Null<RootHandle>, path:Path):Result<Array<Entry>, FileError> {
 	var entries = FileNatives.list(root, path.toString());
+	if (entries == null) {
+		var error = FileNatives.lastError();
+		if (root == null && FileObservation.isRecording())
+			FileObservation.listingFailed(path.toString());
+		return Err(error);
+	}
 	if (root == null && FileObservation.isRecording())
-		if (entries == null) FileObservation.listingFailed(path.toString())
-		else FileObservation.listingRead(path.toString(), [for (entry in entries) entry.name]);
-	return entries == null ? Err(FileNatives.lastError()) : Ok(entries);
+		FileObservation.listingRead(path.toString(), [for (entry in entries) entry.name]);
+	return Ok(entries);
 }
 
 internal function createDirectory(root:Null<RootHandle>, path:Path):Result<Void, FileError> {

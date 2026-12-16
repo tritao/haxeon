@@ -201,7 +201,8 @@ class TokenRoles {
 		return switch kind {
 			case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace, TokenKind.RightBrace,
 				TokenKind.Semicolon, TokenKind.Comma,
-				TokenKind.Assign, TokenKind.Colon, TokenKind.Question, TokenKind.Return, TokenKind.Throw,
+				TokenKind.Assign, TokenKind.Colon, TokenKind.Question, TokenKind.Return, TokenKind.Defer,
+				TokenKind.Throw,
 				TokenKind.Case, TokenKind.In,
 				TokenKind.Arrow, TokenKind.Else, TokenKind.Do, TokenKind.PlusAssign, TokenKind.MinusAssign,
 				TokenKind.StarAssign,

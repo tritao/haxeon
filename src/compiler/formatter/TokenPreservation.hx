@@ -29,15 +29,17 @@ private class TokenizationFailure extends haxe.Exception {
 @:nullSafety(Strict)
 class TokenPreservation {
 	public static function verify(path:String, source:String, formatted:String):Void {
+		var commentsBefore:Array<String> = [];
 		var before:Array<PreservedToken>;
 		try {
-			before = tokens(path, source);
+			before = tokens(path, source, commentsBefore);
 		} catch (error:TokenizationFailure) {
 			throw new TokenMismatch('Cannot lex formatter input $path at token ${error.prefix.length + 1}: ${error.diagnostic}');
 		}
+		var commentsAfter:Array<String> = [];
 		var after:Array<PreservedToken>;
 		try {
-			after = tokens(path, formatted);
+			after = tokens(path, formatted, commentsAfter);
 		} catch (error:TokenizationFailure) {
 			after = error.prefix;
 			after.push({kind: "Invalid", text: error.diagnostic});
@@ -56,7 +58,6 @@ class TokenPreservation {
 			else
 				throw new TokenMismatch('Formatter changed tokens in $path at token ${input + 1}: expected ${describe(left)}, got ${describe(right)}');
 		}
-		var commentsBefore = comments(path, source), commentsAfter = comments(path, formatted);
 		for (index in 0...Std.int(Math.max(commentsBefore.length, commentsAfter.length))) {
 			var left = index < commentsBefore.length ? commentsBefore[index] : "<end>";
 			var right = index < commentsAfter.length ? commentsAfter[index] : "<end>";
@@ -65,30 +66,17 @@ class TokenPreservation {
 		}
 	}
 
-	/**
-	 * The comments of a source in order, each with every line trimmed: the lexer drops comments, so the token comparison alone would not
-	 * notice one going missing. Re-indenting a block comment's lines is allowed; changing its words is not.
-	 */
-	static function comments(path:String, source:String):Array<String> {
-		var result = [];
-		for (token in new FormatScanner(new SourceFile(path, source)).scan())
-			switch token.kind {
-				case LineComment | BlockComment | DocComment:
-					result.push([for (line in token.text.split("\n")) StringTools.trim(line)].join("\n"));
-				default:
-			}
-		return result;
-	}
-
 	static function describe(token:Null<PreservedToken>):String
 		return token == null ? "<end>" : token.kind + " " + haxe.Json.stringify(token.text);
 
-	static function tokens(path:String, source:String):Array<PreservedToken> {
+	static function tokens(path:String, source:String, comments:Array<String>):Array<PreservedToken> {
 		var result:Array<PreservedToken> = [];
 		var cursor = 0;
 		var file = new SourceFile(path, source);
 		for (token in new FormatScanner(file).scan()) {
 			switch token.kind {
+				case LineComment | BlockComment | DocComment:
+					comments.push([for (line in token.text.split("\n")) StringTools.trim(line)].join("\n"));
 				case Directive:
 					append(result, path, file.slice(cursor, token.start));
 					result.push({kind: "Directive", text: "#"});

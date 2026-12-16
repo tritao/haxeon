@@ -29,11 +29,9 @@ typedef FormatNode = {
 
 typedef SyntaxInfo = {
 	final nodes:Array<FormatNode>;
-	final nodeKinds:Map<String, FormatNodeKind>;
 	final matching:Map<Int, Int>;
 	final blockOpens:Map<Int, Bool>;
 	final blockCloses:Map<Int, Bool>;
-	final blockDepth:Map<Int, Int>;
 
 	/** Source offsets of the `<` that open type argument lists, and of the `>` that close them. */
 	final typeArgumentOpens:Map<Int, Bool>;
@@ -62,10 +60,8 @@ class SyntaxAnnotator {
 			matching:Map<Int, Int> = [],
 			blockOpens:Map<Int, Bool> = [],
 			blockCloses:Map<Int, Bool> = [],
-			blockDepth:Map<Int, Int> = [],
 			stack:Array<OpenNode> = [],
 			syntaxIndexes:Array<Int> = [],
-			depth = 0,
 			typeArguments = TypeArguments.find(tokens);
 		var typeArgumentOpens:Map<Int, Bool> = [],
 			typeArgumentCloses:Map<Int, Bool> = [],
@@ -83,7 +79,6 @@ class SyntaxAnnotator {
 				kind = FormatTokenTools.syntaxKind(token);
 			if (kind == null)
 				continue;
-			blockDepth.set(token.start, depth);
 			switch kind {
 				case TokenKind.LeftBrace:
 					var block = isBlockOpen(tokens, syntaxIndexes, position),
@@ -95,8 +90,6 @@ class SyntaxAnnotator {
 						block: block,
 						declarations: block && isDeclarationList(tokens, syntaxIndexes, position)
 					});
-					if (block)
-						depth++;
 				case TokenKind.LeftParen:
 					var parenthesisKind = parenthesisKind(tokens, syntaxIndexes, position);
 					stack.push({tokenIndex: index, kind: parenthesisKind, block: false, declarations: false});
@@ -138,20 +131,11 @@ class SyntaxAnnotator {
 			}
 		}
 		annotateExpressionNodes(tokens, syntaxIndexes, nodes);
-		annotateParents(nodes);
-		var nodeKinds:Map<String, FormatNodeKind> = [];
-		for (node in nodes) {
-			var key = tokens[node.start].start + ":" + tokens[node.end].start;
-			if (!nodeKinds.exists(key) || isDelimiterNode(node.kind))
-				nodeKinds.set(key, node.kind);
-		}
 		return {
 			nodes: nodes,
-			nodeKinds: nodeKinds,
 			matching: matching,
 			blockOpens: blockOpens,
 			blockCloses: blockCloses,
-			blockDepth: blockDepth,
 			typeArgumentOpens: typeArgumentOpens,
 			typeArgumentCloses: typeArgumentCloses,
 			declarationCommas: declarationCommas,
@@ -489,39 +473,6 @@ class SyntaxAnnotator {
 				parent: null
 			});
 	}
-
-	static function annotateParents(nodes:Array<FormatNode>):Void {
-		for (index in 0...nodes.length) {
-			var node = nodes[index], parent:Null<FormatNode> = null;
-			for (candidateIndex in 0...nodes.length) {
-				if (candidateIndex == index)
-					continue;
-				var candidate = nodes[candidateIndex],
-					contains = candidate.start <= node.start && candidate.end >= node.end,
-					strict = candidate.start < node.start || candidate.end > node.end;
-				if (!contains || !strict
-					|| (parent != null && candidate.end - candidate.start >= parent.end - parent.start))
-					continue;
-				parent = candidate;
-			}
-			if (parent != null)
-				nodes[index] = {
-					kind: node.kind,
-					start: node.start,
-					end: node.end,
-					parent: parent.start
-				};
-		}
-	}
-
-	static function isDelimiterNode(kind:FormatNodeKind):Bool
-		return switch kind {
-			case FormatNodeKind.Block, FormatNodeKind.Parenthesized, FormatNodeKind.ParameterList,
-				FormatNodeKind.ArgumentList, FormatNodeKind.Call,
-				FormatNodeKind.ArrayLiteral, FormatNodeKind.ObjectLiteral, FormatNodeKind.TypeArgumentList,
-				FormatNodeKind.Condition: true;
-			default: false;
-		};
 
 	static function isAssignment(kind:Null<TokenKind>):Bool
 		return kind == TokenKind.Assign || kind == TokenKind.PlusAssign || kind == TokenKind.MinusAssign

@@ -184,8 +184,8 @@ internal function closeRoot(root:RootHandle):Void {}
 /** Why `path`'s parent cannot hold a new entry, or null when it can. */
 internal function parentProblem(path:String):Null<FileError> {
 	var full = Memory.normalize(path);
-	var slash = full.lastIndexOf("/");
-	var parent = slash <= 0 ? "/" : full.substr(0, slash);
+	var slash = full.findLast("/");
+	var parent = slash == null || slash.equals(full.startIndex()) ? "/" : full.slice(full.startIndex(), slash);
 	if (Memory.isDirectory(parent))
 		return null;
 	return Memory.exists(parent) ? NotADirectory : NotFound;

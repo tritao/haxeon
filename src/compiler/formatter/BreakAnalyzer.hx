@@ -4,7 +4,6 @@ import compiler.formatter.Boundary.BreakLayout;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.FormatToken.FormatTokenTools;
-import compiler.formatter.SyntaxAnnotator.FormatNodeKind;
 import compiler.formatter.SyntaxAnnotator.SyntaxInfo;
 import compiler.formatter.UnwrappedLine.UnwrappedLineTools;
 import compiler.syntax.Token.TokenKind;
@@ -13,8 +12,6 @@ private typedef DelimiterGroup = {
 	final open:Int;
 	final close:Int;
 	final commas:Array<Int>;
-	final kind:Null<FormatNodeKind>;
-	final expanded:Bool;
 }
 
 /** Classifies token boundaries and turns overlong delimited groups into constraints. */
@@ -81,6 +78,21 @@ class BreakAnalyzer {
 				&& groupPrefixWidth(line, breakable, group.open, expanded, line.indent, config,
 				syntax) + rangeWidth(line, group.open, group.close, syntax) > config.lineWidth)
 				expanded.push(group);
+
+		var filledEdges:Map<Int, BreakLayout> = [];
+		for (group in filled) {
+			filledEdges.set(group.open, Open);
+			if (group.close > 0)
+				filledEdges.set(group.close - 1, Close);
+		}
+		var expandedEdges:Map<Int, BreakLayout> = [];
+		for (group in expanded) {
+			for (comma in group.commas)
+				expandedEdges.set(comma, Separator);
+			if (group.close > 0)
+				expandedEdges.set(group.close - 1, Close);
+			expandedEdges.set(group.open, Open);
+		}
 
 		// A function's parameter list wraps two continuation levels deep, so its parameters never line up with the body.
 		var parameterCommas = new Map<Int, Bool>();
@@ -180,12 +192,12 @@ class BreakAnalyzer {
 			// The deeper inside brackets a wrap would fall, the dearer it is, so a line breaks at its outermost level first.
 			if (canBreak && !mustBreak)
 				penalty += 15 * depth;
-			for (group in filled)
-				if (index == group.open || index + 1 == group.close) {
-					mustBreak = true;
-					canBreak = true;
-					layout = index == group.open ? Open : Close;
-				}
+			var filledEdge = filledEdges.get(index);
+			if (filledEdge != null) {
+				mustBreak = true;
+				canBreak = true;
+				layout = filledEdge;
+			}
 			if (filledBreaks.exists(index)) {
 				// The author's rows are kept (a table stays a table); a row wider than the line wraps at its commas.
 				canBreak = true;
@@ -194,14 +206,14 @@ class BreakAnalyzer {
 				if (penalty == 0)
 					penalty = 10;
 			}
-			for (group in expanded)
-				if (index == group.open || group.commas.indexOf(index) >= 0 || index + 1 == group.close) {
-					mustBreak = true;
-					canBreak = true;
-					layout = index == group.open ? Open : index + 1 == group.close ? Close : Separator;
-					if (penalty == 0)
-						penalty = 10;
-				}
+			var expandedEdge = expandedEdges.get(index);
+			if (expandedEdge != null) {
+				mustBreak = true;
+				canBreak = true;
+				layout = expandedEdge;
+				if (penalty == 0)
+					penalty = 10;
+			}
 			if (insideTypeArguments[index] && !mustBreak)
 				canBreak = false;
 			if (declaratorCommas.exists(index)) {
@@ -501,9 +513,7 @@ class BreakAnalyzer {
 						result.push({
 							open: group.open,
 							close: index,
-							commas: group.commas,
-							kind: syntax.nodeKinds.get(tokens[group.open].start + ":" + tokens[index].start),
-							expanded: false
+							commas: group.commas
 						});
 					}
 				default:

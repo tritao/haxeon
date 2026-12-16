@@ -59,8 +59,6 @@ class Lexer {
 			scratchColumns.value = scratch;
 		}
 		var tokens = scratch.borrowed ? new LexerColumns() : scratch;
-		if (borrow && tokens == scratch)
-			tokens.borrowed = true;
 		tokens.clear();
 		// A `#!` line at the very start of the file (only there, as in Haxe) names a script's interpreter.
 		if (position == 0 && source.length >= 2 && source.get(0) == "#".code && source.get(1) == "!".code)
@@ -206,27 +204,26 @@ class Lexer {
 					file.span(position, end)));
 			}
 			position++;
-			var character = String.fromCharCode(code);
-			var kind = switch character {
-				case "(": TokenKind.LeftParen;
-				case ")": TokenKind.RightParen;
-				case "{": TokenKind.LeftBrace;
-				case "}": TokenKind.RightBrace;
-				case ":": TokenKind.Colon;
-				case ";": TokenKind.Semicolon;
-				case ",": TokenKind.Comma;
-				case ".": TokenKind.Dot;
-				case "=":
+			var kind = switch code {
+				case "(".code: TokenKind.LeftParen;
+				case ")".code: TokenKind.RightParen;
+				case "{".code: TokenKind.LeftBrace;
+				case "}".code: TokenKind.RightBrace;
+				case ":".code: TokenKind.Colon;
+				case ";".code: TokenKind.Semicolon;
+				case ",".code: TokenKind.Comma;
+				case ".".code: TokenKind.Dot;
+				case "=".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.EqualEqual;
 					} else TokenKind.Assign;
-				case "<":
+				case "<".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.LessEqual;
 					} else TokenKind.Less;
-				case ">":
+				case ">".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						// Two rows, as the table keeps `>=`.
 						tokens.add(TokenKind.Greater, operatorText(start, position), start, position);
@@ -234,13 +231,13 @@ class Lexer {
 						position++;
 						TokenKind.Assign;
 					} else TokenKind.Greater;
-				case "!":
+				case "!".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.NotEqual;
 					} else TokenKind.Not;
-				case "~": TokenKind.BitNot;
-				case "&":
+				case "~".code: TokenKind.BitNot;
+				case "&".code:
 					if (position < source.length && source.get(position) == "&".code) {
 						position++;
 						TokenKind.AndAnd;
@@ -248,7 +245,7 @@ class Lexer {
 						position++;
 						TokenKind.AndAssign;
 					} else TokenKind.Ampersand;
-				case "|":
+				case "|".code:
 					if (position < source.length && source.get(position) == "|".code) {
 						position++;
 						TokenKind.OrOr;
@@ -256,14 +253,14 @@ class Lexer {
 						position++;
 						TokenKind.OrAssign;
 					} else TokenKind.Pipe;
-				case "^":
+				case "^".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.XorAssign;
 					} else TokenKind.Caret;
-				case "[": TokenKind.LeftBracket;
-				case "]": TokenKind.RightBracket;
-				case "?":
+				case "[".code: TokenKind.LeftBracket;
+				case "]".code: TokenKind.RightBracket;
+				case "?".code:
 					if (position < source.length && source.get(position) == "?".code) {
 						position++;
 						TokenKind.NullCoalesce;
@@ -272,10 +269,10 @@ class Lexer {
 						position++;
 						TokenKind.QuestionDot;
 					} else TokenKind.Question;
-				case "@": TokenKind.At;
-				case "\\": TokenKind.Backslash;
-				case "$": TokenKind.Dollar;
-				case "+":
+				case "@".code: TokenKind.At;
+				case "\\".code: TokenKind.Backslash;
+				case "$".code: TokenKind.Dollar;
+				case "+".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.PlusAssign;
@@ -283,7 +280,7 @@ class Lexer {
 						position++;
 						TokenKind.Increment;
 					} else TokenKind.Plus;
-				case "-":
+				case "-".code:
 					if (position < source.length && source.get(position) == ">".code) {
 						position++;
 						TokenKind.Arrow;
@@ -294,17 +291,17 @@ class Lexer {
 						position++;
 						TokenKind.Decrement;
 					} else TokenKind.Minus;
-				case "*":
+				case "*".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.StarAssign;
 					} else TokenKind.Star;
-				case "/":
+				case "/".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.SlashAssign;
 					} else TokenKind.Slash;
-				case "%":
+				case "%".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
 						TokenKind.PercentAssign;
@@ -315,6 +312,8 @@ class Lexer {
 			tokens.add(kind, operatorText(start, position), start, position);
 		}
 		tokens.add(TokenKind.Eof, "", position, position);
+		if (borrow && tokens == scratch)
+			tokens.borrowed = true;
 		return borrow ? tokens.borrowedTable(file) : tokens.table(file);
 	}
 
@@ -418,7 +417,7 @@ class Lexer {
 	static inline function utf8Width(code:Int):Int
 		return code < 0xE0 ? 2 : code < 0xF0 ? 3 : 4;
 
-	static function keyword(text:String):TokenKind {
+	public static function keyword(text:String):TokenKind {
 		return switch text {
 			case "package": TokenKind.Package;
 			case "import": TokenKind.Import;

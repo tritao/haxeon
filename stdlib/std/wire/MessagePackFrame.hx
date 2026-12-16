@@ -42,8 +42,8 @@ class MessagePackFrame {
 		frame.set(7, (payload.length >>> 16) & 0xff);
 		frame.set(8, (payload.length >>> 8) & 0xff);
 		frame.set(9, payload.length & 0xff);
-		for (index in 0...payload.length)
-			frame.set(HEADER_BYTES + index, payload.get(index));
+		if (payload.length > 0)
+			frame.blit(HEADER_BYTES, payload, 0, payload.length);
 		return frame;
 	}
 
@@ -58,10 +58,7 @@ class MessagePackFrame {
 		var length = try payloadLength(frame, maxPayload, expectedVersion);
 		if (frame.length - HEADER_BYTES != length)
 			return Err(Malformed("MessagePack frame length mismatch"));
-		var payload = Bytes.alloc(length);
-		for (index in 0...length)
-			payload.set(index, frame.get(HEADER_BYTES + index));
-		return Ok(payload);
+		return Ok(frame.sub(HEADER_BYTES, length));
 	}
 
 	/** Validates the header and bounds length before any payload allocation. */

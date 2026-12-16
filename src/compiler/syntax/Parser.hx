@@ -5199,19 +5199,54 @@ class Parser {
 	}
 
 	static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
-		var depth = 1, index = start, quote = "";
+		var depth = 1, index = start;
 		while (index < end) {
-			var character = text.charAt(index);
-			if (quote != "") {
-				if (character == "\\")
+			var code = StringTools.fastCodeAt(text, index),
+				next = index + 1 < end ? StringTools.fastCodeAt(text, index + 1) : -1;
+			if (code == "/".code && next == "/".code) {
+				index += 2;
+				while (index < end && StringTools.fastCodeAt(text, index) != "\n".code)
 					index++;
-				else if (character == quote)
-					quote = "";
-			} else if (character == "\"" || character == "'")
-				quote = character;
-			else if (character == "{")
+				continue;
+			}
+			if (code == "/".code && next == "*".code) {
+				index += 2;
+				while (index + 1 < end
+					&& !(StringTools.fastCodeAt(text, index) == "*".code
+					&& StringTools.fastCodeAt(text, index + 1) == "/".code))
+					index++;
+				index = index + 2 <= end ? index + 2 : end;
+				continue;
+			}
+			if (code == "\"".code || code == "'".code) {
+				var quote = code;
+				index++;
+				var escaped = false;
+				while (index < end) {
+					var sc = StringTools.fastCodeAt(text, index),
+						sn = index + 1 < end ? StringTools.fastCodeAt(text, index + 1) : -1;
+					if (escaped) {
+						escaped = false;
+						index++;
+					} else if (sc == "\\".code) {
+						escaped = true;
+						index++;
+					} else if (quote == "'".code && sc == "$".code && sn == "$".code) {
+						index += 2;
+					} else if (quote == "'".code && sc == "$".code && sn == "{".code) {
+						index = interpolationEnd(text, index + 2, end, span) + 1;
+					} else if (sc == quote) {
+						index++;
+						break;
+					} else {
+						index++;
+					}
+				}
+				continue;
+			}
+			if (code == "{".code)
 				depth++;
-			else if (character == "}") {
+			else if (code == "}".code) {
 				depth--;
 				if (depth == 0)
 					return index;

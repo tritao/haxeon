@@ -18,7 +18,7 @@ internal extern function nativeRelease(lock:LockHandle):Void;
  * such as a cache directory or a server's session. The lock belongs to the process, not to a thread, and ends with
  * `release`, with the process, or when the lock is collected; a child process does not inherit it.
  */
-class FileLock {
+class FileLock implements Disposable {
 	var handle:Null<LockHandle>;
 
 	function new(handle:LockHandle)
@@ -44,4 +44,8 @@ class FileLock {
 		if (held != null)
 			nativeRelease(held);
 	}
+
+	/** Releases the lock, for `scoped` bindings. */
+	public function dispose():Void
+		release();
 }

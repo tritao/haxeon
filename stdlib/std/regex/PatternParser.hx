@@ -229,9 +229,10 @@ internal class PatternParser {
 	function groupName():String {
 		var start = offset;
 		while (!atEnd() && peek() != ">".code) {
+			var at = offset;
 			var code = advance();
-			if (!(isWordCode(code) && !(offset - 1 == start && code >= "0".code && code <= "9".code)))
-				syntax("a group name is letters, digits and `_`, not starting with a digit", offset - 1);
+			if (!(isWordCode(code) && !(at == start && code >= "0".code && code <= "9".code)))
+				syntax("a group name is letters, digits and `_`, not starting with a digit", at);
 		}
 		if (atEnd() || offset == start)
 			syntax("a group name is empty or not closed with `>`", start);

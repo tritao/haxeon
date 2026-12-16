@@ -49,6 +49,7 @@ class HlRegisterAllocation {
 	final firstCounts:Array<Int> = [];
 
 	final slotEnd:Array<Int> = [];
+	final slotCursor:Array<Int> = [];
 	final slotIntervals:Array<Array<Int>> = [];
 	final mergedScratch:Array<Int> = [];
 	final slotsByType:Map<Int, Array<Int>> = [];
@@ -130,8 +131,14 @@ class HlRegisterAllocation {
 			addRange(register, defPos, defPos + 1);
 	}
 
-	function intervalsDisjoint(head:Int, slotList:Array<Int>):Bool {
-		var node = head, i = 0, slen = slotList.length;
+	function intervalsDisjoint(head:Int, slot:Int):Bool {
+		var slotList = slotIntervals[slot];
+		var firstStart = rangeStart[head];
+		var cursor = slotCursor[slot], slen = slotList.length;
+		while (cursor < slen && slotList[cursor + 1] <= firstStart)
+			cursor += 2;
+		slotCursor[slot] = cursor;
+		var node = head, i = cursor;
 		while (node >= 0 && i < slen) {
 			var rs = rangeStart[node], re = rangeEnd[node];
 			var ss = slotList[i], se = slotList[i + 1];
@@ -164,9 +171,13 @@ class HlRegisterAllocation {
 			slotEnd[slot] = lastEnd;
 			return;
 		}
-		// Merge `head`'s ascending intervals into `slotList` (also ascending), coalescing adjacent intervals.
+		// Advance cursor past expired intervals (se <= firstStart) and merge only the active suffix.
+		var cursor = slotCursor[slot], slen = slotList.length;
+		while (cursor < slen && slotList[cursor + 1] <= firstStart)
+			cursor += 2;
+		slotCursor[slot] = cursor;
 		mergedScratch.truncate(0);
-		var node = head, i = 0, slen = slotList.length;
+		var node = head, i = cursor;
 		while (node >= 0 || i < slen) {
 			var s:Int, e:Int;
 			if (i >= slen || (node >= 0 && rangeStart[node] <= slotList[i])) {
@@ -187,9 +198,11 @@ class HlRegisterAllocation {
 				mergedScratch.push(e);
 			}
 		}
+		// Drop expired prefix [0, cursor) since `firstStart` is non-decreasing across `order`.
 		slotList.resize(mergedScratch.length);
 		for (k in 0...mergedScratch.length)
 			slotList[k] = mergedScratch[k];
+		slotCursor[slot] = 0;
 		slotEnd[slot] = slotList.length > 0 ? slotList[slotList.length - 1] : -1;
 	}
 
@@ -391,8 +404,11 @@ class HlRegisterAllocation {
 		// `slotEnd` and `slotIntervals` run beside `types`; argument and pinned registers' slots are never shared.
 		slotEnd.truncate(0);
 		slotEnd.resize(types.length);
-		for (i in 0...types.length)
+		slotCursor.resize(types.length);
+		for (i in 0...types.length) {
 			slotEnd[i] = -1;
+			slotCursor[i] = 0;
+		}
 		while (slotIntervals.length < types.length)
 			slotIntervals.push([]);
 		for (i in 0...types.length)
@@ -421,7 +437,7 @@ class HlRegisterAllocation {
 			// Exact-hole path: reuse a slot whose intervals are disjoint from `register`'s intervals.
 			if (chosen < 0)
 				for (slot in slots)
-					if (intervalsDisjoint(head, slotIntervals[slot])) {
+					if (intervalsDisjoint(head, slot)) {
 						chosen = slot;
 						break;
 					}
@@ -429,6 +445,7 @@ class HlRegisterAllocation {
 				chosen = types.length;
 				types.push(type);
 				slotEnd.push(-1);
+				slotCursor.push(0);
 				if (slotIntervals.length <= chosen)
 					slotIntervals.push([]);
 				else

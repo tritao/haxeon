@@ -1,7 +1,7 @@
 package std.reactive;
 
 /** Lazily recomputed value whose version changes only when its output changes. */
-class Derived<T> extends ReactiveDependencySet {
+class Derived<T> extends ReactiveDependencySet implements Disposable {
 	final compute:Void->T;
 	var current:T;
 	var initialized:Bool = false;
@@ -43,15 +43,16 @@ class Derived<T> extends ReactiveDependencySet {
 		}
 		var hadValue = initialized;
 		var wasFailed = isFailedState();
+		var publish = false;
 		beginDependencies();
 		computing = true;
 		try {
 			var next = ReactiveRuntime.withTracking(this, compute);
 			finishDependencies();
-			var changed = !initialized || !haxeon.Equality.equals(current, next);
+			var changed = !initialized || !haxeon.Equality.sameForChange(current, next);
 			current = next;
 			initialized = true;
-			if ((hadValue && changed) || wasFailed) publishVersionChange();
+			publish = (hadValue && changed) || wasFailed;
 			computing = false;
 		} catch (error:Dynamic) {
 			computing = false;
@@ -59,7 +60,12 @@ class Derived<T> extends ReactiveDependencySet {
 			markFailed();
 			throw error;
 		}
+		if (publish)
+			publishVersionChange();
 	}
+
+	override public function markDirty():Void
+		markDirtyOnly();
 
 	/** Drops the value's dependencies, so changes to them no longer reach it. */
 	public function dispose():Void

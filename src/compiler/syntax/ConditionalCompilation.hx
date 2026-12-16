@@ -98,7 +98,13 @@ class ConditionalCompilation {
 					escaped = false;
 				else if (code == "\\".code)
 					escaped = true;
-				else if (code == quote)
+				else if (quote == "'".code && code == "$".code && next == "$".code) {
+					scan += 2;
+					continue;
+				} else if (quote == "'".code && code == "$".code && next == "{".code) {
+					scan = skipInterpolation(source, scan + 2);
+					continue;
+				} else if (code == quote)
 					quote = 0;
 				scan++;
 				continue;
@@ -112,6 +118,10 @@ class ConditionalCompilation {
 			if (code == "/".code && next == "*".code) {
 				blockComment = true;
 				scan += 2;
+				continue;
+			}
+			if (code == "~".code && next == "/".code) {
+				scan = skipRegex(source, scan + 2);
 				continue;
 			}
 			if (code == "\"".code || code == "'".code) {
@@ -274,6 +284,95 @@ class ConditionalCompilation {
 	@:noReturn
 	static function fail(file:SourceFile, offset:Int, message:String):Dynamic
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, file.span(offset, offset)));
+
+	static function skipRegex(source:haxe.io.Bytes, index:Int):Int {
+		var inClass = false, escaped = false;
+		while (index < source.length) {
+			var c = source.get(index++);
+			if (escaped) {
+				escaped = false;
+				continue;
+			}
+			if (c == "\\".code) {
+				escaped = true;
+				continue;
+			}
+			if (c == "\n".code || c == "\r".code)
+				return index;
+			if (inClass) {
+				if (c == "]".code)
+					inClass = false;
+			} else if (c == "[".code)
+				inClass = true;
+			else if (c == "/".code) {
+				while (index < source.length && isDirectiveLetter(source.get(index)))
+					index++;
+				return index;
+			}
+		}
+		return index;
+	}
+
+	static function skipInterpolation(source:haxe.io.Bytes, index:Int):Int {
+		var depth = 1;
+		while (index < source.length) {
+			var c = source.get(index),
+				next = index + 1 < source.length ? source.get(index + 1) : -1;
+			if (c == "/".code && next == "/".code) {
+				index += 2;
+				while (index < source.length && source.get(index) != "\n".code)
+					index++;
+				continue;
+			}
+			if (c == "/".code && next == "*".code) {
+				index += 2;
+				while (index + 1 < source.length
+					&& !(source.get(index) == "*".code && source.get(index + 1) == "/".code))
+					index++;
+				index = index + 2 <= source.length ? index + 2 : source.length;
+				continue;
+			}
+			if (c == "~".code && next == "/".code) {
+				index = skipRegex(source, index + 2);
+				continue;
+			}
+			if (c == "\"".code || c == "'".code) {
+				var q = c;
+				index++;
+				var esc = false;
+				while (index < source.length) {
+					var sc = source.get(index);
+					var sn = index + 1 < source.length ? source.get(index + 1) : -1;
+					if (esc) {
+						esc = false;
+						index++;
+					} else if (sc == "\\".code) {
+						esc = true;
+						index++;
+					} else if (q == "'".code && sc == "$".code && sn == "$".code) {
+						index += 2;
+					} else if (q == "'".code && sc == "$".code && sn == "{".code) {
+						index = skipInterpolation(source, index + 2);
+					} else if (sc == q) {
+						index++;
+						break;
+					} else {
+						index++;
+					}
+				}
+				continue;
+			}
+			if (c == "{".code)
+				depth++;
+			else if (c == "}".code) {
+				depth--;
+				if (depth == 0)
+					return index + 1;
+			}
+			index++;
+		}
+		return index;
+	}
 }
 
 @:nullSafety(Strict)
@@ -292,14 +391,6 @@ private class DefineExpression {
 		this.referenced = referenced;
 		this.file = file;
 		this.baseOffset = baseOffset;
-	}
-
-	public function parse():Bool {
-		var result = parseOr();
-		skipWhitespace();
-		if (position != expression.length)
-			fail("Unexpected conditional expression input");
-		return result;
 	}
 
 	public function parsePrefix():Bool
@@ -371,6 +462,9 @@ private class DefineExpression {
 				fail("Expected ) after version value");
 			return result;
 		}
+		var first = value.charCodeAt(0) ?? -1;
+		if (!(first >= "0".code && first <= "9".code))
+			referenced.set(value, true);
 		var defined = defines.get(value);
 		return defined == null ? value : defined;
 	}

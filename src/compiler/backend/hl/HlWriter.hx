@@ -1315,6 +1315,8 @@ class HlWriter {
 
 	/** Inverse of HashLink's signed variable-width hl_read_index. */
 	function writeIndex(value:Int):Void {
+		if (value <= -0x20000000 || value >= 0x20000000)
+			throw new InternalError('HL index is out of range: $value');
 		var negative = value < 0;
 		var magnitude = negative ? -value : value;
 		if (magnitude < 0x80 && !negative) {
@@ -1322,13 +1324,11 @@ class HlWriter {
 		} else if (magnitude < 0x2000) {
 			output.writeByte(0x80 | (negative ? 0x20 : 0) | (magnitude >> 8));
 			output.writeByte(magnitude & 0xFF);
-		} else if (magnitude < 0x20000000) {
+		} else {
 			output.writeByte(0xC0 | (negative ? 0x20 : 0) | (magnitude >> 24));
 			output.writeByte((magnitude >> 16) & 0xFF);
 			output.writeByte((magnitude >> 8) & 0xFF);
 			output.writeByte(magnitude & 0xFF);
-		} else {
-			throw new InternalError('HL index is out of range: $value');
 		}
 	}
 }

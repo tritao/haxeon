@@ -151,6 +151,7 @@ class HlSymbolTable {
 		result.typeIndex = typeIndex;
 		result.objectIndices = objectIndices;
 		result.objectMethodIndices = objectMethodIndices;
+		result.classIds = classIds;
 		result.pendingTypes = pendingTypes;
 		shared = ALL;
 		result.shared = ALL;
@@ -177,6 +178,7 @@ class HlSymbolTable {
 		typeIndex = forked.typeIndex;
 		objectIndices = forked.objectIndices;
 		objectMethodIndices = forked.objectMethodIndices;
+		classIds = forked.classIds;
 		pendingTypes = forked.pendingTypes;
 		pendingEnumCaseCounts.clear();
 		shared = ALL;
@@ -281,8 +283,11 @@ class HlSymbolTable {
 		};
 
 	/** The table pools floats by their bits: a NaN is never taken for another, nor 0 for -0. */
-	public static function sameFloat(left:Float, right:Float):Bool
+	public static function sameFloat(left:Float, right:Float):Bool {
+		if (Math.isNaN(left) && Math.isNaN(right))
+			return haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right);
 		return left == right && (left != 0 || 1 / left == 1 / right);
+	}
 
 	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
 		if (left.length != right.length)
@@ -614,9 +619,8 @@ class HlSymbolTable {
 		return RUNTIME_HEADER_PREFIX + Std.string(kind);
 
 	public static function floatKey(value:Float):String {
-		var bits = haxe.io.Bytes.alloc(8);
-		bits.setDouble(0, value);
-		return bits.getInt32(0) + ":" + bits.getInt32(4);
+		var bits = haxe.io.FPHelper.doubleToI64(value);
+		return bits.low + ":" + bits.high;
 	}
 
 	public static inline final STRING_BYTES_FIELD = 0;
@@ -824,6 +828,25 @@ class HlSymbolTable {
 		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1, []));
 		typeIndices.set(keyId, index);
 		return index;
+	}
+
+	/** Length in UTF-16 code units and UTF-8 bytes in one pass, with an ASCII fast path. */
+	public static function stringLengths(value:String):{utf16:Int, utf8:Int} {
+		var ascii = true;
+		for (index in 0...value.length)
+			if (StringTools.fastCodeAt(value, index) >= 0x80) {
+				ascii = false;
+				break;
+			}
+		if (ascii)
+			return {utf16: value.length, utf8: value.length};
+		var bytes = haxe.io.Bytes.ofString(value), utf16 = 0;
+		for (index in 0...bytes.length) {
+			var byte = bytes.get(index);
+			if ((byte & 0xC0) != 0x80)
+				utf16 += byte >= 0xF0 ? 2 : 1;
+		}
+		return {utf16: utf16, utf8: bytes.length};
 	}
 
 	/** Length in UTF-16 code units, independent of the host's own String encoding. */
@@ -1156,17 +1179,19 @@ class HlSymbolTable {
 	public function internObjectFieldType(type:IrType, valueObjects:Null<SymbolMap<Bool>>,
 			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Int {
 		return switch type {
-			case Obj(name) if (valueObjects != null && {var objId = SymbolTable.known(name); !objId.isNone() && valueObjects.exists(objId);}):
-				var parameter = internType(type), key = SymbolTable.intern('packed:obj:$name');
-				var existing = typeIndices.get(key);
-				if (existing != null) existing;
-				else {
-					writable(TYPES);
-					var index = types.length;
-					types.push(Parameterized(HlType.Packed, parameter));
-					typeIndices.set(key, index);
-					index;
-				}
+			case Obj(name) if (valueObjects != null && {
+				var objId = SymbolTable.known(name);
+				!objId.isNone() && valueObjects.exists(objId);
+			}): var parameter = internType(type), key = SymbolTable.intern('packed:obj:$name');
+			var existing = typeIndices.get(key);
+			if (existing != null) existing;
+			else {
+				writable(TYPES);
+				var index = types.length;
+				types.push(Parameterized(HlType.Packed, parameter));
+				typeIndices.set(key, index);
+				index;
+			}
 			default:
 				var held = IrTypeTools.valueType(type);
 				internNarrowStorage(held, nativeLayout) ?? internType(held);

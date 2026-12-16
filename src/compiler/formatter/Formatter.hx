@@ -271,14 +271,17 @@ final class Formatter {
 					selectedLines.set(line, true);
 		}
 
-		var replacements:Array<Replacement> = [], line = 0;
-		while (line < lineCount(file)) {
+		var starts = computeLineStarts(file),
+			totalLines = starts.length,
+			replacements:Array<Replacement> = [],
+			line = 0;
+		while (line < totalLines) {
 			if (!selectedLines.exists(line)) {
 				line++;
 				continue;
 			}
 			var firstLine = line;
-			while (line + 1 < lineCount(file) && selectedLines.exists(line + 1))
+			while (line + 1 < totalLines && selectedLines.exists(line + 1))
 				line++;
 			var lastLine = line,
 				replacement = new StringBuf(),
@@ -301,8 +304,8 @@ final class Formatter {
 				}
 				firstUnit = false;
 			}
-			var startByte = lineStart(file, firstLine),
-				endByte = lineContentEnd(file, lastLine);
+			var startByte = starts[firstLine],
+				endByte = lineContentEndFrom(file, starts, lastLine);
 			replacements.push({start: startByte, end: endByte, text: replacement.toString()});
 			line++;
 		}
@@ -355,31 +358,17 @@ final class Formatter {
 		return {start: selectedStart, end: selectedEnd};
 	}
 
-	static function lineCount(file:SourceFile):Int {
-		var count = 1;
+	static function computeLineStarts(file:SourceFile):Array<Int> {
+		var starts = [0];
 		for (index in 0...file.bytes.length)
 			if (file.bytes.get(index) == "\n".code)
-				count++;
-		return count;
+				starts.push(index + 1);
+		return starts;
 	}
 
-	static function lineStart(file:SourceFile, line:Int):Int {
-		if (line <= 0)
-			return 0;
-		var current = 0;
-		for (index in 0...file.bytes.length)
-			if (file.bytes.get(index) == "\n".code) {
-				current++;
-				if (current == line)
-					return index + 1;
-			}
-		return file.bytes.length;
-	}
-
-	static function lineContentEnd(file:SourceFile, line:Int):Int {
-		var start = lineStart(file, line), end = start;
-		while (end < file.bytes.length && file.bytes.get(end) != "\n".code)
-			end++;
+	static function lineContentEndFrom(file:SourceFile, starts:Array<Int>, line:Int):Int {
+		var start = starts[line],
+			end = line + 1 < starts.length ? starts[line + 1] - 1 : file.bytes.length;
 		if (end > start && file.bytes.get(end - 1) == "\r".code)
 			end--;
 		return end;

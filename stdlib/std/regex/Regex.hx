@@ -95,7 +95,10 @@ class Regex {
 		later, so `a*` in `"baa"` matches `""`, `"aa"` and `""`.
 	**/
 	public function findAll(text:String):Array<Match> {
-		var matches:Array<Match> = [], offset = 0, end = Storage.end(text), threads = program.threads();
+		var matches:Array<Match> = [],
+			offset = 0,
+			end = Storage.end(text),
+			threads:Null<SearchThreads> = program.slotCount > 2 ? program.threads() : null;
 		while (offset <= end) {
 			var slots = searchSlots(threads, text, offset, end);
 			if (slots == null)

@@ -140,7 +140,7 @@ class HlSectionManifest {
 			lifetimeGroupOf:String->Null<String>,
 			?nonNullFields:compiler.ir.analysis.IrNonNullFields):HlSectionFingerprint {
 		var d = new WideDigest();
-		d.string("lazy-global-uses-v1"); // Older manifests recorded only shared imports and exports.
+		d.string("lazy-global-uses-v2"); // Older manifests omitted returnsNonNull/isNonNullGlobal.
 		d.string(settings);
 		d.int(program.enums.length);
 		for (e in program.enums) {
@@ -217,12 +217,15 @@ class HlSectionManifest {
 			else
 				d.int(-1);
 		}
-		// The arguments known non-null, by function: the functions that have one, in program order.
+		// The arguments and return values known non-null, by function, in program order.
 		if (nonNullFields != null)
 			for (fn in program.functions) {
-				var proven = nonNullFields.argumentsOfId(fn.symbol.symbolId());
-				if (proven.length > 0) {
+				var symId = fn.symbol.symbolId();
+				var proven = nonNullFields.argumentsOfId(symId);
+				var nonNullReturn = nonNullFields.returnsNonNullId(symId);
+				if (proven.length > 0 || nonNullReturn) {
 					d.string(fn.name);
+					d.bool(nonNullReturn);
 					d.int(proven.length);
 					for (index in proven)
 						d.int(index);
@@ -233,6 +236,8 @@ class HlSectionManifest {
 		for (sf in program.staticFields) {
 			d.string(sf.name);
 			digestType(d, sf.type);
+			d.bool(nonNullFields != null
+				&& nonNullFields.isNonNullGlobalId(compiler.core.Symbol.SymbolTable.intern(sf.name)));
 		}
 		digestNatives(d, runtimeNatives);
 		digestNatives(d, cCallNatives);

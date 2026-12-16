@@ -1,7 +1,7 @@
 package std.reactive;
 
 /** A side effect that reruns once after a source it read actually changes. */
-class Effect extends ReactiveDependencySet {
+class Effect extends ReactiveDependencySet implements Disposable {
 	final action:Void->Void;
 	var hasRun:Bool = false;
 

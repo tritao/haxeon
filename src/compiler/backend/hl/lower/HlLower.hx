@@ -681,7 +681,6 @@ class HlLower {
 				case IrType.Dyn: true;
 				default: false;
 			})): ensureNative(runtimeNatives, "__reflect_is_function", [IrType.Dyn], IrType.Bool);
-			ensureNative(runtimeNatives, "__string_from_bytes", [IrType.RawPtr, IrType.I32], IrType.Bytes);
 			case IrOpcode.PointerOffset:
 				ensureNative(runtimeNatives, "__hl_bytes_offset", [IrType.RawPtr, IrType.I32], IrType.RawPtr, "std",
 					"bytes_offset");
@@ -1232,16 +1231,18 @@ class HlLower {
 		if (extended != null && symbols.sameStringConstants(extended.tables))
 			code.constants = extended.constants;
 		else
-			for (literal in symbols.stringConstantGlobals())
+			for (literal in symbols.stringConstantGlobals()) {
+				var lengths = HlSymbolTable.stringLengths(literal.value);
 				code.constants.push({
 					global: literal.global,
 					fields: [
 						internString(literal.value),
-						internInt(HlSymbolTable.utf16Length(literal.value)),
+						internInt(lengths.utf16),
 						internInt(0),
-						internInt(HlSymbolTable.utf8ByteLength(literal.value))
+						internInt(lengths.utf8)
 					]
 				});
+			}
 		if (live != null) {
 			live.entries = entries;
 			live.serial = serial;
@@ -2524,35 +2525,43 @@ class HlLower {
 		var nullValues = compiler.ir.IrPassScratch.filledBools(scratch.nullValues, valueLimit, false);
 		var hasPointerOffsets = false;
 		hasFoldedAddresses = false;
+		var uses = compiler.ir.IrPassScratch.filledInts(scratch.uses, valueLimit, 0);
+		var catchValues = compiler.ir.IrPassScratch.filledInts(scratch.catchValues, nextLabel, -1);
+		viewedArrays.clear();
+		definedViews.clear();
+		hasViewedArrays = false;
+		var valueArrayRead = body.mayContain(IrOpcode.Call)
+			? compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id : -1;
 		for (index in 0...body.argumentCount())
 			defineRegister(body.argument(index), registers, registerTypes);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
-			while (row >= 0 && row != terminator) {
-				var output = body.output(row);
-				if (output.exists())
-					defineRegister(output, registers, registerTypes);
-				switch body.opcode(row) {
-					case IrOpcode.ConstNull:
-						nullValues[output] = true;
-					case IrOpcode.PointerOffset:
-						hasPointerOffsets = true;
-					default:
+			while (row >= 0) {
+				for (operand in 0...body.operandCount(row))
+					uses[body.operand(row, operand)]++;
+				if (row != terminator) {
+					var output = body.output(row);
+					if (output.exists())
+						defineRegister(output, registers, registerTypes);
+					switch body.opcode(row) {
+						case IrOpcode.ConstNull:
+							nullValues[output] = true;
+						case IrOpcode.PointerOffset:
+							hasPointerOffsets = true;
+						case IrOpcode.Catch:
+							catchValues[body.blockId(block)] = output;
+						case IrOpcode.Call if (valueArrayRead >= 0 && body.aux(row) == valueArrayRead
+							&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null):
+							viewedArrays.set(body.operand(row, 0), true);
+							hasViewedArrays = true;
+						default:
+					}
 				}
 				row = body.nextRow(row);
 			}
 		}
 		var scalarOptionals = scratch.scalarLocals;
 		scalarOptionals.reset(body, view, allocateRegister);
-		var uses = compiler.ir.IrPassScratch.filledInts(scratch.uses, valueLimit, 0);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				for (operand in 0...body.operandCount(row))
-					uses[body.operand(row, operand)]++;
-				row = body.nextRow(row);
-			}
-		}
 		if (hasPointerOffsets)
 			foldPointerOffsets(uses);
 		// An array boxed only to be cast back to an array, as a coercion between array types does, is the same HashLink array
@@ -2567,22 +2576,6 @@ class HlLower {
 					if (HlLoweringDecisions.isArrayRecast(body, row, uses)) {
 						arrayRecasts[body.output(body.nextRow(row))] = body.operand(row, 0);
 						unboxedArrays.add(body.output(row));
-					}
-					row = body.nextRow(row);
-				}
-			}
-		var catchValues = compiler.ir.IrPassScratch.filledInts(scratch.catchValues, nextLabel, -1);
-		if (body.mayContain(IrOpcode.Phi) || body.mayContain(IrOpcode.Catch))
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block), terminator = body.terminatorRow(block);
-				while (row >= 0 && row != terminator) {
-					switch body.opcode(row) {
-						case IrOpcode.Phi:
-							defineRegister(body.output(row), registers, registerTypes);
-						case IrOpcode.Catch:
-							catchValues[body.blockId(block)] = body.output(row);
-							defineRegister(body.output(row), registers, registerTypes);
-						default:
 					}
 					row = body.nextRow(row);
 				}
@@ -2614,25 +2607,7 @@ class HlLower {
 				}
 			}
 		}
-		// The array values read inline get their value array view where they are defined (`defineValueArrayView`).
-		viewedArrays.clear();
-		definedViews.clear();
-		hasViewedArrays = false;
 		arrayBounds.startFunction(body, graph);
-		if (body.mayContain(IrOpcode.Call)) {
-			var valueArrayRead = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.Call && body.aux(row) == valueArrayRead
-						&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null) {
-						viewedArrays.set(body.operand(row, 0), true);
-						hasViewedArrays = true;
-					}
-					row = body.nextRow(row);
-				}
-			}
-		}
 		var instructions = scratch.hlBody, debugLocations = scratch.debugLocations;
 		instructions.reset();
 		debugLocations.truncate(0);
@@ -4265,33 +4240,33 @@ class HlLower {
 			compiler.ir.IrPassScratch.filledInts(scratch.moveTarget, nextLabel, -1);
 			return;
 		}
-		var size = 0, total = 0;
-		for (block in 0...body.blockCount()) {
-			if (body.blockId(block) >= size)
-				size = body.blockId(block) + 1;
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Phi)
-					for (input in 0...body.operandCount(row))
-						if (body.auxInt(row, input) >= size)
-							size = body.auxInt(row, input) + 1;
-				row = body.nextRow(row);
-			}
-		}
+		var size = nextLabel, total = 0;
+		var phiRows:Array<Int> = [];
 		var starts = compiler.ir.IrPassScratch.filledInts(scratch.moveStart, size, 0),
 			counts = compiler.ir.IrPassScratch.filledInts(scratch.moveCount, size, 0),
 			targets = compiler.ir.IrPassScratch.filledInts(scratch.moveTarget, size, -1);
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block), row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Phi)
+				if (body.opcode(row) == IrOpcode.Phi) {
+					phiRows.push(row);
 					for (input in 0...body.operandCount(row)) {
 						var from = body.auxInt(row, input);
+						if (from >= size) {
+							size = from + 1;
+							while (starts.length < size)
+								starts.push(0);
+							while (counts.length < size)
+								counts.push(0);
+							while (targets.length < size)
+								targets.push(-1);
+						}
 						counts[from]++;
 						total++;
 						var target = targets[from];
 						targets[from] = target == -1 || target == id ? id : -2;
 					}
+				}
 				row = body.nextRow(row);
 			}
 		}
@@ -4303,19 +4278,13 @@ class HlLower {
 		}
 		var destinations = compiler.ir.IrPassScratch.filledInts(scratch.moveDestinations, total, -1),
 			sources = compiler.ir.IrPassScratch.filledInts(scratch.moveSources, total, -1);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Phi)
-					for (input in 0...body.operandCount(row)) {
-						var from = body.auxInt(row, input), at = starts[from] + counts[from];
-						destinations[at] = body.output(row);
-						sources[at] = body.operand(row, input);
-						counts[from]++;
-					}
-				row = body.nextRow(row);
+		for (row in phiRows)
+			for (input in 0...body.operandCount(row)) {
+				var from = body.auxInt(row, input), at = starts[from] + counts[from];
+				destinations[at] = body.output(row);
+				sources[at] = body.operand(row, input);
+				counts[from]++;
 			}
-		}
 	}
 
 	/** Whether the edge `from` to `to` has phi moves. */
@@ -5156,8 +5125,11 @@ class HlLower {
 			|| object.isValue
 			|| object.nativeLayout != null
 			|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
-			|| {var id = SymbolTable.known(object.name); !id.isNone() && nativeVisible.exists(id);})
-			return 0;
+			|| {
+				var id = SymbolTable.known(object.name);
+				!id.isNone() && nativeVisible.exists(id);
+			})
+				return 0;
 		for (field in object.fields)
 			if (field.nativeLayout != null)
 				return 0;
