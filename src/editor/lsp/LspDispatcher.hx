@@ -84,7 +84,7 @@ class LspDispatcher {
 				|| method == "workspace/didChangeWorkspaceFolders";
 		// A request on the document the running background pass is currently analysing waits for it instead of cancelling
 		// it and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen
-		// of text that already matches what the compiler holds in memory does not (`LspProtocol.opensUnchangedDocument`)
+		// of text that already matches what the editor holds of the file does not (`LspProtocol.opensUnchangedDocument`)
 		// and does not bump `debounceGeneration` when diagnostics are already pending.
 		var joinedBackground = foregroundRequest && protocol.joinsBackgroundAnalysis(parsed),
 			cancels = changesDocument ? !unchangedOpen : !joinedBackground;

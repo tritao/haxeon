@@ -84,7 +84,13 @@ Open items from the architecture plan's typer and service steps
     program's own modules in the session's models; after an overlaid request a
     model is kept while its module's text, typing and every name it read are
     unchanged, so only the modules a buffer changed or moved a read of are
-    indexed again (and only the overlaid ones lexed again): measure memory and
+    indexed again (and only the overlaid ones lexed again). The editor's own
+    compiler is given the workspace only when it answers a request no session
+    serves (`editor.lsp.EditorSources`, `LspProtocol.localService`), and the
+    syntax-only features read the document's text alone
+    (`compiler.service.SyntaxFeatures`), so while a session serves it loads and
+    analyses nothing. Left: the `LanguageService` is still made at start, with
+    any base cache it loads; make it on first use too. Measure memory and
     latency with an editor and a check open on `app`.
 
 ### Structure after the memory work

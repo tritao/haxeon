@@ -22,8 +22,10 @@ import sys.thread.Thread;
  * session's view of the disk: each request takes the overlays it is sent, answers what they type to, and leaves the session reading
  * the files, so a check or query after it reads what is on disk, a restarted session reads a query store holding none of the
  * overlays, and the language server finds the session only through a link no older than the project's manifest, falling back to its
- * own compiler when none serves. The semantic models a query reads are made in the session for the modules it reads, never in a
- * check, and never on the session's modules (`compiler.semantic.EditorModels`).
+ * own compiler when none serves. That compiler is given the workspace and the buffers only then: while the session serves, it
+ * loads and analyses no module, and folding, selection ranges, formatting and document links read the buffer alone. The semantic
+ * models a query reads are made in the session for the modules it reads, never in a check, and never on the session's modules
+ * (`compiler.semantic.EditorModels`).
  */
 private typedef Answer = {
 	final files:Map<String, Array<ServedDiagnostic>>;
@@ -143,6 +145,25 @@ class LspCheckSessionMain {
 		'/** Reads the tool. */',
 		'function twice():Int',
 		'	return Tool.answer() * 2;',
+		''
+	];
+
+	/**
+	 * A document of the project that only a buffer holds, which the check's program has not loaded: `twice` is declared only here,
+	 * and `broken` does not type.
+	 */
+	static final EXTRA = [
+		'package app;',
+		'',
+		'function extra():Int',
+		'	return twice(21);',
+		'',
+		'/** Twice `value`. */',
+		'function twice(value:Int):Int',
+		'	return value * 2;',
+		'',
+		'function broken():String',
+		'	return extra();',
 		''
 	];
 
@@ -768,6 +789,7 @@ class LspCheckSessionMain {
 		var protocol = openProject(app, true),
 			configuration = protocol.project.configurations[0],
 			linkPath = configuration.checkSession;
+		expectLocalModules("a language server that has only found its project", protocol, false);
 		expect(linkPath != null, "a project with an entry names where its check session is linked");
 		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
 		expect(CompilerClient.checkSessionPath(Path.directory(Path.directory(linkPath))) == linkPath,
@@ -789,20 +811,27 @@ class LspCheckSessionMain {
 		expectPublishedError("the served analysis", published, uri, unsaved, "String");
 		expectEditorFeatures("the language server with an unsaved buffer", protocol, uri, unsaved, util, true);
 		expectRenameRefused("the language server with an unsaved error", protocol, uri, unsaved, true);
+		expectSyntaxFeatures("the language server", protocol, uri, unsaved, util);
 		expectStatus("a check while the editor holds an unsaved error", request(statePath, Compile(check)), 0);
 		expectUnclosedStringFix("the language server", protocol, uri, 3, unsaved, true);
 		expectStatus("a check while the editor holds an unclosed string", request(statePath, Compile(check)), 0);
+		// The session answered every request: the editor's own compiler never loaded, let alone analysed, a module.
+		expectLocalModules("a language server whose check session answers", protocol, false);
+		outsideTheProgram(protocol, mainFile);
 
 		// With `--no-server` the same edit is reported by the editor's own compiler.
 		var local = openProject(app, false);
+		expectLocalModules("--no-server before a request", local, false);
 		open(local, uri, MAIN.join("\n"));
 		local.analyzePendingDiagnostics();
+		expectLocalModules("--no-server", local, true);
 		expectEditorFeatures("--no-server with the saved text", local, uri, MAIN, util, false);
 		expectWorkspaceFeatures("--no-server with the saved text", local, uri, 1, util, false);
 		expectPublishedError("the editor's own analysis", change(local, uri, 2, unsaved.join("\n")), uri, unsaved,
 			"String");
 		expect(!served(local), "--no-server analyses in the editor's own compiler");
 		expectEditorFeatures("--no-server", local, uri, unsaved, util, false);
+		expectSyntaxFeatures("--no-server", local, uri, unsaved, util);
 		expectRenameRefused("--no-server with an unsaved error", local, uri, unsaved, false);
 		expectUnclosedStringFix("--no-server", local, uri, 3, unsaved, false);
 
@@ -1110,6 +1139,93 @@ class LspCheckSessionMain {
 		expect([for (item in reports) if (item.uri == uri && item.kind == "full" && item.version == version) item]
 			.length == 1,
 			'$label: the workspace diagnostics report the open document, got ${Json.stringify(report)}');
+	}
+
+	/**
+	 * Whether the editor's own compiler of `protocol` holds modules with a source file and was configured (`loaded`), or neither: it
+	 * is given the workspace only when it answers a request no check session serves (`LspProtocol.localService`).
+	 */
+	static function expectLocalModules(label:String, protocol:LspProtocol, loaded:Bool):Void {
+		var names = [for (name => state in protocol.service.compiler.modules) if (state.isSourceFile()) name];
+		expect((names.length > 0) == loaded && (protocol.appliedConfigurationId != null) == loaded,
+			'$label: the editor\'s own compiler holds ${names.length} modules${loaded ? ", expected some" : ""}: ${names.join(", ")}');
+	}
+
+	/**
+	 * A document of the project that only an unsaved buffer holds is outside the check's program: the session answers neither its
+	 * diagnostics nor its queries, so the editor's own compiler is given the workspace and the buffers then, and answers of the
+	 * buffer's text. Closing it leaves the rest served as before.
+	 */
+	static function outsideTheProgram(protocol:LspProtocol, mainFile:String):Void {
+		var extra = Path.join([Path.directory(mainFile), "Extra.hx"]), extraUri = FileUri.fromPath(extra);
+		open(protocol, extraUri, EXTRA.join("\n"));
+		expectPublishedError("a document outside the program", protocol.analyzePendingDiagnostics(), extraUri, EXTRA,
+			"return extra");
+		expect(!served(protocol, "app.Extra"), "a document outside the check's program is analysed by the editor");
+		expectLocalModules("a language server answering a document outside the program", protocol, true);
+		var state = protocol.service.compiler.modules.get("app.Extra");
+		expect(state != null && state.source.text == EXTRA.join("\n"),
+			"the editor's own compiler is given the buffer's text of a document outside the program");
+		var line = lineOf(EXTRA, "twice(21)"),
+			hover:Dynamic = ask("a document outside the program", protocol, "textDocument/hover", 230, {
+				textDocument: {uri: extraUri},
+				position: {line: line, character: EXTRA[line].indexOf("twice") + 2}
+			}, false);
+		expect(hover != null && Std.string(hover.contents.value).indexOf("twice(value:Int)") >= 0
+			&& Std.string(hover.contents.value).indexOf("Twice") >= 0,
+			'the hover of a function only the buffer declares, got ${Json.stringify(hover)}');
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didClose",
+			params: {textDocument: {uri: extraUri}}
+		}));
+	}
+
+	/**
+	 * Folding, selection ranges, formatting and document links of the open document `uri`, which holds `lines`: answered of the
+	 * buffer's text alone, by no compiler, whether a session serves the typed queries or not.
+	 */
+	static function expectSyntaxFeatures(label:String, protocol:LspProtocol, uri:String, lines:Array<String>,
+			util:String):Void {
+		function answer(method:String, id:Int, params:Dynamic):Dynamic {
+			var answers = protocol.handle(Json.stringify({
+				jsonrpc: "2.0",
+				id: id,
+				method: method,
+				params: params
+			}));
+			expect(answers.length == 1, '$label: $method answered ${answers.length} messages');
+			var answer:Dynamic = Json.parse(answers[0]);
+			expect(answer.error == null, '$label: $method failed: ${Json.stringify(answer.error)}');
+			return answer.result;
+		}
+		var mainLine = lineOf(lines, "function main"),
+			folds:Array<Dynamic> = answer("textDocument/foldingRange", 240, {textDocument: {uri: uri}});
+		expect([for (fold in folds) if (fold.startLine == mainLine && fold.kind == "region") fold].length == 1,
+			'$label: the body of main folds, got ${Json.stringify(folds)}');
+		var countLine = lineOf(lines, "var count"),
+			selections:Array<Dynamic> = answer("textDocument/selectionRange", 241, {
+				textDocument: {uri: uri},
+				positions: [{line: countLine, character: lines[countLine].indexOf("count") + 2}]
+			}),
+			depth = 0,
+			selection:Dynamic = selections[0];
+		while (selection != null) {
+			depth++;
+			selection = selection.parent;
+		}
+		expect(selections.length == 1 && selections[0].range.start.line == countLine && depth >= 4,
+			'$label: a selection grows from the name through the body and the function to the file, got ${Json.stringify(selections)}');
+		var edits:Array<Dynamic> = answer("textDocument/formatting", 242, {
+			textDocument: {uri: uri},
+			options: {tabSize: 4, insertSpaces: false}
+		});
+		expect(edits.length == 0, '$label: the formatted buffer needs no edit, got ${Json.stringify(edits)}');
+		var importLine = lineOf(lines, "import app.Util"),
+			links:Array<Dynamic> = answer("textDocument/documentLink", 243, {textDocument: {uri: uri}});
+		expect(links.length == 1 && links[0].target == FileUri.fromPath(util)
+			&& links[0].range.start.line == importLine,
+			'$label: the import links to its module, got ${Json.stringify(links)}');
 	}
 
 	/** A rename while the open document `uri` holds `lines`, which do not type, fails as content modified. */

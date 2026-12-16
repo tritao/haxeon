@@ -19,6 +19,7 @@ import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.typing.TypingFailure;
+import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import haxe.io.Path;
@@ -80,6 +81,9 @@ typedef TypedLintReport = {
 class TypedLint {
 	/** The language service the files are typed through (`service`), made on first use: a session's lint has its compiler. */
 	var languageService:Null<LanguageService> = null;
+
+	/** The sources of the projects the workspace found, which the language service is given before it types (`service`). */
+	final sources = new EditorSources();
 
 	/**
 	 * The compiler of the server session a lint reads (`findInSession`), whose spans name their files on disk; null for a lint
@@ -144,6 +148,7 @@ class TypedLint {
 			made.recordsLambdaTrailingValues = rule == "function-lambda";
 			languageService = made;
 		}
+		sources.flush(made);
 		return made;
 	}
 
@@ -399,8 +404,8 @@ class TypedLint {
 				scope = "default";
 				configPath = null;
 			} else {
-				workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
-				var refreshed = workspace.refresh(path, service(), false);
+				workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+				var refreshed = workspace.refresh(path, sources, false);
 				if (refreshed == null)
 					continue;
 				module = ModulePath.fromFile(refreshed);
@@ -463,8 +468,8 @@ class TypedLint {
 
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
-		workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
-		var compilerPath = workspace.refresh(path, service(), false);
+		workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+		var compilerPath = workspace.refresh(path, sources, false);
 		if (compilerPath == null)
 			return false;
 		var configuration = workspace.configurationFor(path),
@@ -510,8 +515,8 @@ class TypedLint {
 	function findUnreachable(paths:Array<String>):Bool {
 		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
 		for (path in paths) {
-			workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
-			workspace.refresh(path, service(), false);
+			workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+			workspace.refresh(path, sources, false);
 			for (configuration in workspace.configurationsOwning(path))
 				if (!ids.exists(configuration.id)) {
 					ids.set(configuration.id, true);

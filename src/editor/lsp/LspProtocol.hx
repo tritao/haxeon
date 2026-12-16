@@ -18,6 +18,7 @@ import compiler.driver.CompilerServerProtocol.ServedToken;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.TextEdit;
+import compiler.service.SyntaxFeatures;
 import editor.ProfilerService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
@@ -54,9 +55,18 @@ private typedef ActionEdit = {
 	final newText:String;
 }
 
+/** A module's diagnostics as a pass found them, in a check session or in the editor's own compiler. */
+private typedef AnalysedModule = {
+	final name:String;
+
+	/** The module's compiler path (`ProjectWorkspace.compilerPath`). */
+	final path:String;
+
+	final diagnostics:Array<Diagnostic>;
+}
+
 private typedef MultiConfigAnalysis = {
-	final states:Map<String, compiler.modules.ModuleState>;
-	final diagnostics:Map<String, Array<Diagnostic>>;
+	final modules:Map<String, AnalysedModule>;
 	final remaining:Array<String>;
 	final cancelled:Bool;
 
@@ -107,7 +117,25 @@ class LspProtocol {
 		"defaultLibrary"
 	];
 
+	/**
+	 * The editor's own compiler, which answers what no check session serves. Its configuration and sources are given to it only
+	 * when it answers (`localService`): while a session serves every request it loads and analyses nothing.
+	 */
 	final service:LanguageService;
+
+	/** The workspace's sources and the open documents' text, which the editor's compiler is given when it answers (`localService`). */
+	final sources = new EditorSources();
+
+	/**
+	 * The configuration the editor's compiler is to answer in, given to it when it next answers (`localService`): null for the
+	 * default one. `configurationPending` until it is.
+	 */
+	var localConfiguration:Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> = null;
+
+	var configurationPending = true;
+
+	/** The id of the configuration the editor's compiler was last given ("" the default one), null before it answered at all. */
+	var appliedConfigurationId:Null<String> = null;
 
 	/** The check sessions the diagnostics are analysed in, and the queries answered in, when one serves a configuration (`CheckSessions`). */
 	final checkSessions:CheckSessions;
@@ -334,9 +362,9 @@ class LspProtocol {
 		return Paths.key(path);
 
 	/**
-		Whether parsed notification `request` opens a document with the text the compiler already holds in memory for that file,
-		as an editor reopening its last session does: the sources the background pass types are the same, so it is not an edit,
-		and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
+		Whether parsed notification `request` opens a document with the text the editor already holds for that file
+		(`EditorSources.loadedText`), as an editor reopening its last session does: the sources the background pass types are the
+		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	**/
 	public function opensUnchangedDocument(request:Dynamic):Bool {
 		if (request == null || Reflect.field(request, "method") != "textDocument/didOpen")
@@ -350,7 +378,7 @@ class LspProtocol {
 		if (!(rawUri is String) || !(rawText is String))
 			return false;
 		var path = FileUri.toPath(cast rawUri),
-			loaded = service.loadedSource(path);
+			loaded = sources.loadedText(path);
 		return loaded != null && loaded == (cast rawText:String);
 	}
 
@@ -386,8 +414,7 @@ class LspProtocol {
 		lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
 		if (analysed.cancelled)
 			return [];
-		return generation == analysisGeneration ? diagnosticNotifications(generation, analysed.states,
-			analysed.diagnostics) : [];
+		return generation == analysisGeneration ? diagnosticNotifications(generation, analysed.modules) : [];
 	}
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
@@ -396,7 +423,7 @@ class LspProtocol {
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
-		project.initialize(params, service);
+		project.initialize(params, sources);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
@@ -428,12 +455,10 @@ class LspProtocol {
 		var configuration = project.configurationFor(configurationSource ?? "");
 		if (configuration != null)
 			configure(configuration);
-		else if (activeConfigurationId != null) {
-			activeConfigurationId = null;
-			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
-		}
+		else if (activeConfigurationId != null)
+			configureDefault();
 		analysisGeneration++;
-		for (module in service.knownModules())
+		for (module in knownModules())
 			pendingDiagnosticTargets.set(module, true);
 		clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
@@ -541,33 +566,39 @@ class LspProtocol {
 			return [];
 		if (opening) {
 			openDocumentPaths.set(document.path, true);
-			project.includeDocument(document.path, document.source, service, path -> documents.forPath(path) != null);
+			project.includeDocument(document.path, document.source, sources, path -> documents.forPath(path) != null);
 		}
 		var path = activateConfiguration(document.path);
 		if (opening)
 			pruneUnusedConfigurations();
-		var changed = !opening || !service.hasUnchangedSource(path, document.source, document.path),
-			generation = changed ? ++analysisGeneration : analysisGeneration;
-		var changedModule = ModulePath.fromFile(path),
-			previousState = service.compiler.modules.get(changedModule),
+		var changed = !opening || !sources.holds(path, document.source, document.path),
+			generation = changed ? ++analysisGeneration : analysisGeneration,
+			changedModule = ModulePath.fromFile(path);
+		if (deferDiagnostics) {
+			sources.update(path, document.source, document.path);
+			// The dependents the editor's compilers know, which are none until one analysed: a session analyses the document alone.
+			pendingDiagnosticTargets.set(changedModule, true);
+			for (target in service.dependentModulesAcrossConfigurations(changedModule))
+				pendingDiagnosticTargets.set(target, true);
+			return [];
+		}
+		// Diagnostics not deferred are the editor's own compiler's, analysed as the document changes.
+		var local = localService(),
+			previousState = local.compiler.modules.get(changedModule),
 			hadPreviousDiagnostics = previousState != null && previousState.diagnostics.length > 0;
-		service.update(path, document.source, document.path);
-		var targets = service.compiler.dependentModules(changedModule);
+		sources.update(path, document.source, document.path);
+		local = localService();
+		var targets = local.compiler.dependentModules(changedModule);
 		if (targets.length == 0)
 			targets.push(changedModule);
 		else if (targets.indexOf(changedModule) < 0)
 			targets.unshift(changedModule);
-		if (deferDiagnostics) {
-			for (target in targets)
-				pendingDiagnosticTargets.set(target, true);
-			return [];
-		}
 		var bodyOnlyClean = false;
 		if (!opening && changed) {
 			try {
-				service.analyze(changedModule);
-				var currentState = service.compiler.modules.get(changedModule);
-				bodyOnlyClean = service.lastAnalysisBodyOnly && !hadPreviousDiagnostics
+				local.analyze(changedModule);
+				var currentState = local.compiler.modules.get(changedModule);
+				bodyOnlyClean = local.lastAnalysisBodyOnly && !hadPreviousDiagnostics
 					&& currentState != null && currentState.diagnostics.length == 0;
 			} catch (_:CompileError) {}
 		}
@@ -575,13 +606,13 @@ class LspProtocol {
 			if (target == changedModule && !opening && changed)
 				continue;
 			if (bodyOnlyClean) {
-				var depState = service.compiler.modules.get(target);
+				var depState = local.compiler.modules.get(target);
 				if (depState != null && depState.ast != null && depState.lastGoodRevision == depState.revision
 					&& depState.diagnostics.length == 0)
 					continue;
 			}
 			try
-				service.analyze(target)
+				local.analyze(target)
 			catch (_:CompileError) {}
 		}
 		return generation == analysisGeneration ? diagnosticNotifications(generation) : [];
@@ -597,7 +628,7 @@ class LspProtocol {
 		clearPullDiagnosticSnapshot(uri);
 		documents.close(uri);
 		openDocumentPaths.remove(document.path);
-		var restored = project.restore(document.path, service);
+		var restored = project.restore(document.path, sources);
 		if (configurationSource == document.path)
 			configurationSource = null;
 		var currentId = activeConfigurationId;
@@ -610,7 +641,7 @@ class LspProtocol {
 			return result;
 		}
 		var generation = ++analysisGeneration;
-		if (targets.length == 0 && service.sourcePhysicalPath(module) != null)
+		if (targets.length == 0 && sourcePhysicalPath(module) != null)
 			targets.push(module);
 		if (deferDiagnostics) {
 			for (target in targets)
@@ -619,7 +650,7 @@ class LspProtocol {
 		} else {
 			var analysed = analyzeTargetsByConfiguration(targets);
 			if (generation == analysisGeneration)
-				for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
+				for (message in diagnosticNotifications(generation, analysed.modules))
 					result.push(message);
 		}
 		return result;
@@ -642,18 +673,18 @@ class LspProtocol {
 				compilerPath = project.compilerPath(path),
 				module = ModulePath.fromFile(compilerPath);
 			if (!open) {
-				for (dependent in service.compiler.dependentModules(module))
+				for (dependent in service.dependentModulesAcrossConfigurations(module))
 					targets.set(dependent, true);
 				mutated = true;
 			}
-			project.refresh(path, service, open);
-			if (!open && service.sourcePhysicalPath(module) != null)
+			project.refresh(path, sources, open);
+			if (!open && sourcePhysicalPath(module) != null)
 				targets.set(module, true);
 		}
 		if (configurationChanged) {
-			project.reload(service, path -> documents.forPath(path) != null, activeConfigurationId);
+			project.reload(sources, path -> documents.forPath(path) != null, activeConfigurationId);
 			revalidateActiveConfiguration();
-			for (module in service.knownModules())
+			for (module in knownModules())
 				targets.set(module, true);
 			mutated = true;
 		}
@@ -666,8 +697,7 @@ class LspProtocol {
 			return refreshRequests();
 		}
 		var analysed = analyzeTargetsByConfiguration([for (target in targets.keys()) target]);
-		var result = generation == analysisGeneration ? diagnosticNotifications(generation, analysed.states,
-			analysed.diagnostics) : [];
+		var result = generation == analysisGeneration ? diagnosticNotifications(generation, analysed.modules) : [];
 		for (message in refreshRequests())
 			result.push(message);
 		return result;
@@ -678,20 +708,20 @@ class LspProtocol {
 			added = workspaceFolderUris(required(event, "added")),
 			removed = workspaceFolderUris(required(event, "removed")),
 			previousUris:Map<String, Bool> = [];
-		for (module in service.knownModules()) {
-			var physical = service.sourcePhysicalPath(module);
+		for (module in knownModules()) {
+			var physical = sourcePhysicalPath(module);
 			if (physical != null)
 				previousUris.set(documents.uri(project.diskPath(physical)), true);
 		}
-		project.changeWorkspaceFolders(added, removed, service, path -> documents.forPath(path) != null,
+		project.changeWorkspaceFolders(added, removed, sources, path -> documents.forPath(path) != null,
 			activeConfigurationId);
 		revalidateActiveConfiguration();
 		clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
 		var currentUris:Map<String, Bool> = [],
-			targets = service.knownModules();
+			targets = knownModules();
 		for (module in targets) {
-			var physical = service.sourcePhysicalPath(module);
+			var physical = sourcePhysicalPath(module);
 			if (physical != null)
 				currentUris.set(documents.uri(project.diskPath(physical)), true);
 		}
@@ -712,7 +742,7 @@ class LspProtocol {
 		}
 		var analysed = analyzeTargetsByConfiguration(targets);
 		if (generation == analysisGeneration)
-			for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
+			for (message in diagnosticNotifications(generation, analysed.modules))
 				result.push(message);
 		for (message in refreshRequests())
 			result.push(message);
@@ -720,13 +750,38 @@ class LspProtocol {
 	}
 
 	function configurationForModule(module:String):Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> {
+		var physical = sourcePhysicalPath(module);
+		return project.configurationFor(physical == null ? "" : project.diskPath(physical), activeConfigurationId);
+	}
+
+	/**
+	 * The modules with a source: the workspace's and the open documents' (`sources`), and, once the editor's own compiler answered,
+	 * those its analyses loaded (the standard library's).
+	 */
+	function knownModules():Array<String> {
+		var known = sources.modules();
+		if (appliedConfigurationId == null)
+			return known;
+		var seen = [for (module in known) module => true];
+		for (module in service.knownModules())
+			if (!seen.exists(module))
+				known.push(module);
+		known.sort(Reflect.compare);
+		return known;
+	}
+
+	/** The file on disk of `module`: its source's, else the one the editor's compiler loaded it from; null for none. */
+	function sourcePhysicalPath(module:String):Null<String>
+		return sources.physicalPathOf(module)
+			?? (appliedConfigurationId == null ? null : service.sourcePhysicalPath(module));
+
+	/** The source of `module` in the editor's text: its source's (`sources`), else the editor's compiler's; null for none. */
+	function sourceOf(module:String):Null<SourceFile> {
+		var known = sources.sourceOf(module);
+		if (known != null || appliedConfigurationId == null)
+			return known;
 		var state = service.compiler.modules.get(module);
-		if (state != null)
-			return project.configurationFor(project.diskPath(state.source.path), activeConfigurationId);
-		var physical = service.sourcePhysicalPath(module);
-		if (physical != null)
-			return project.configurationFor(project.diskPath(physical), activeConfigurationId);
-		return project.configurationFor("", activeConfigurationId);
+		return state == null || !state.isSourceFile() ? null : state.source;
 	}
 
 	/**
@@ -758,25 +813,27 @@ class LspProtocol {
 		}
 		var active = savedConfigurationId ?? "";
 		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : Reflect.compare(left, right));
-		var states:Map<String, compiler.modules.ModuleState> = [],
-			diagnosticsByModule:Map<String, Array<Diagnostic>> = [],
+		var modules:Map<String, AnalysedModule> = [],
 			remaining:Array<String> = [],
 			cancelled = false,
 			servedCount = 0,
 			analysedHere = 0;
+		// What the editor's compiler holds once it analysed a group: the group's targets, and the modules no earlier group gave.
 		function snapshotCurrent(groupTargets:Map<String, Bool>):Void {
 			for (name => state in service.compiler.modules) {
 				if (!state.isSourceFile())
 					continue;
-				if (!states.exists(name) || groupTargets.exists(name)) {
-					states.set(name, state);
+				if (!modules.exists(name) || groupTargets.exists(name)) {
 					var diskPath = project.diskPath(state.source.path),
 						open = documents.forPath(diskPath),
 						served = servedDiagnostics.get(servedKey(activeConfigurationId, name));
-					diagnosticsByModule.set(name,
-						served != null ? served : open == null
-						? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
-						: service.moduleDiagnostics(state));
+					modules.set(name, {
+						name: name,
+						path: state.source.path,
+						diagnostics: served != null ? served : open == null
+							? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
+							: service.moduleDiagnostics(state)
+					});
 				}
 			}
 		}
@@ -786,10 +843,8 @@ class LspProtocol {
 			var saved = savedConfiguration;
 			if (saved != null)
 				configure(saved);
-			else {
-				activeConfigurationId = null;
-				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
-			}
+			else
+				configureDefault();
 		}
 		function collectRemaining(groupIndex:Int, targetIndex:Int):Void {
 			for (gi in groupIndex...order.length) {
@@ -814,12 +869,10 @@ class LspProtocol {
 				if (configuration != null) {
 					if (activeConfigurationId != configuration.id)
 						configure(configuration);
-				} else if (activeConfigurationId != null) {
-					activeConfigurationId = null;
-					service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
-				}
+				} else if (activeConfigurationId != null)
+					configureDefault();
 				if (configuration != null) {
-					var served = analyzeInCheckSession(configuration, group, states, diagnosticsByModule, token);
+					var served = analyzeInCheckSession(configuration, group, modules, token);
 					if (token != null)
 						token.check();
 					var before = group.length;
@@ -828,17 +881,19 @@ class LspProtocol {
 					groups.set(key, group);
 				}
 				var groupTargets:Map<String, Bool> = [], yielded = false;
+				// Only what no session served makes the editor's own compiler answer, given its configuration and sources first.
+				var local = group.length == 0 ? null : localService();
 				targetIndex = 0;
-				while (targetIndex < group.length) {
+				while (local != null && targetIndex < group.length) {
 					if (token != null)
 						token.check();
 					var target = group[targetIndex];
 					analysedHere++;
 					groupTargets.set(target, true);
 					servedDiagnostics.remove(servedKey(activeConfigurationId, target));
-					if (!skipCached || service.cachedAnalysisOutcome(target) == null) {
+					if (!skipCached || local.cachedAnalysisOutcome(target) == null) {
 						if (trackBackground) {
-							var state = service.compiler.modules.get(target),
+							var state = local.compiler.modules.get(target),
 								targetPath = state == null
 									? null : comparablePath(state.source.physicalPath ?? state.source.path);
 							diagnosticMutex.acquire();
@@ -846,7 +901,7 @@ class LspProtocol {
 							diagnosticMutex.release();
 						}
 						try
-							service.analyze(target, token)
+							local.analyze(target, token)
 						catch (cancel:CancellationError) {
 							if (trackBackground) {
 								diagnosticMutex.acquire();
@@ -875,7 +930,8 @@ class LspProtocol {
 						}
 					}
 				}
-				snapshotCurrent(groupTargets);
+				if (local != null)
+					snapshotCurrent(groupTargets);
 				if (yielded)
 					break;
 				groupIndex++;
@@ -894,8 +950,7 @@ class LspProtocol {
 		restoreConfiguration();
 		pruneUnusedConfigurations();
 		return {
-			states: states,
-			diagnostics: diagnosticsByModule,
+			modules: modules,
 			remaining: remaining,
 			cancelled: cancelled,
 			served: servedCount,
@@ -910,31 +965,34 @@ class LspProtocol {
 	 * drops the pass.
 	 */
 	function analyzeInCheckSession(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration,
-			targets:Array<String>,
-			states:Map<String, compiler.modules.ModuleState>,
-			diagnostics:Map<String, Array<Diagnostic>>, ?token:CancellationToken):Map<String, Bool> {
-		var served:Map<String, Bool> = [], files:Array<String> = [], targetByFile:Map<String, String> = [];
+			targets:Array<String>, modules:Map<String, AnalysedModule>, ?token:CancellationToken):Map<String, Bool> {
+		var served:Map<String, Bool> = [],
+			files:Array<String> = [],
+			targetByFile:Map<String, String> = [],
+			sourceByTarget:Map<String, SourceFile> = [];
 		for (target in targets) {
-			var state = service.compiler.modules.get(target);
-			if (state == null || !state.isSourceFile())
+			var source = sourceOf(target);
+			if (source == null)
 				continue;
-			var file = project.diskPath(state.source.path);
+			var file = project.diskPath(source.path);
 			if (!haxe.io.Path.isAbsolute(file) || targetByFile.exists(file))
 				continue;
 			files.push(file);
 			targetByFile.set(file, target);
+			sourceByTarget.set(target, source);
 		}
 		var answer = checkSessions.analyze(configuration, files, openOverlays(configuration), token);
 		if (answer == null)
 			return served;
 		for (file => found in answer) {
-			var target = targetByFile.get(file),
-				state = target == null ? null : service.compiler.modules.get(target);
-			if (target == null || state == null)
+			var known = targetByFile.get(file);
+			if (known == null)
 				continue;
-			var shown = CheckSessions.diagnostics(state.source, found);
-			states.set(target, state);
-			diagnostics.set(target, shown);
+			var target:String = known, source = sourceByTarget.get(target);
+			if (source == null)
+				continue;
+			var shown = CheckSessions.diagnostics(source, found);
+			modules.set(target, {name: target, path: source.path, diagnostics: shown});
 			servedDiagnostics.set(servedKey(configuration.id, target), shown);
 			served.set(target, true);
 		}
@@ -1046,47 +1104,49 @@ class LspProtocol {
 	static inline function servedKey(configuration:Null<String>, module:String):String
 		return (configuration ?? "") + "\n" + module;
 
-	/** Each module's state from `analysed`, and the active compiler's for the modules analysis added (the standard library's). */
-	function analysedStates(?analysed:Map<String, compiler.modules.ModuleState>):Array<compiler.modules.ModuleState> {
-		if (analysed == null)
-			return [for (state in service.compiler.modules) state];
-		var states = [for (state in analysed) state];
+	/**
+	 * Each module of `analysed`, and the editor's compiler's for the modules its analysis added (the standard library's) while it
+	 * answers in the active configuration.
+	 */
+	function analysedModules(?analysed:Map<String, AnalysedModule>):Array<AnalysedModule> {
+		var modules = analysed == null ? [] : [for (module in analysed) module];
+		if (appliedConfigurationId != (activeConfigurationId ?? ""))
+			return modules;
 		for (name => state in service.compiler.modules)
-			if (!analysed.exists(name))
-				states.push(state);
-		return states;
+			if (state.isSourceFile() && (analysed == null || !analysed.exists(name))) {
+				// An open document also shows what its package requires documented; checking every module of a large
+				// package on each analysis would cost more than the editor can spend.
+				var open = documents.forPath(project.diskPath(state.source.path));
+				modules.push({
+					name: name,
+					path: state.source.path,
+					diagnostics: open == null ? state.diagnostics : service.moduleDiagnostics(state)
+				});
+			}
+		return modules;
 	}
 
-	function diagnosticNotifications(generation:Int, ?analysed:Map<String, compiler.modules.ModuleState>,
-			?analysedDiagnostics:Map<String, Array<Diagnostic>>):Array<String> {
+	function diagnosticNotifications(generation:Int, ?analysed:Map<String, AnalysedModule>):Array<String> {
 		var pending:Array<{uri:String, path:String, fingerprint:String, message:String}> = [],
-			candidates:Array<compiler.modules.ModuleState> = [];
-		for (state in analysedStates(analysed)) {
+			candidates:Array<AnalysedModule> = [];
+		for (module in analysedModules(analysed)) {
 			if (generation != analysisGeneration)
 				return [];
-			if (!state.isSourceFile())
-				continue;
-			var snapshotted = analysedDiagnostics == null ? null : analysedDiagnostics.get(state.name),
-				hasDiagnostics = snapshotted != null ? snapshotted.length > 0 : state.diagnostics.length > 0;
-			if (!hasDiagnostics && !publishedNonEmptyPaths.exists(state.source.path)) {
-				var diskPath = project.diskPath(state.source.path);
+			if (module.diagnostics.length == 0 && !publishedNonEmptyPaths.exists(module.path)) {
+				var diskPath = project.diskPath(module.path);
 				if (documents.forPath(diskPath) == null)
 					continue;
 			}
-			candidates.push(state);
+			candidates.push(module);
 		}
-		candidates.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
-		for (state in candidates) {
+		candidates.sort((left, right) -> Reflect.compare(left.path, right.path));
+		for (module in candidates) {
 			if (generation != analysisGeneration)
 				return [];
-			var diskPath = project.diskPath(state.source.path),
+			var diskPath = project.diskPath(module.path),
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
-				// An open document also shows what its package requires documented; checking every module of a large
-				// package on each analysis would cost more than the editor can spend.
-				snapshotted = analysedDiagnostics == null ? null : analysedDiagnostics.get(state.name),
-				diagnostics = snapshotted != null ? snapshotted
-					: (open == null ? state.diagnostics : service.moduleDiagnostics(state)),
+				diagnostics = module.diagnostics,
 				fingerprint = diagnosticFingerprint(diagnostics),
 				published = publishedDiagnostics.get(uri);
 			if (published == fingerprint)
@@ -1103,7 +1163,7 @@ class LspProtocol {
 				Reflect.setField(params, "version", open.version);
 			pending.push({
 				uri: uri,
-				path: state.source.path,
+				path: module.path,
 				fingerprint: fingerprint,
 				message: notification("textDocument/publishDiagnostics", params)
 			});
@@ -1144,12 +1204,13 @@ class LspProtocol {
 		ensureAnalyzed(document, token);
 		token.check();
 		var path = compilerPath(document),
-			state = service.compiler.modules.get(ModulePath.fromFile(path));
+			local = localService(),
+			state = local.compiler.modules.get(ModulePath.fromFile(path));
 		if (state == null || state.source.text != document.source)
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
 		// What the background pass publishes for an open document, as a session's pull answers it too.
 		return diagnosticReport(document.uri, document.version, diagnosticContext(document.path),
-			service.moduleDiagnostics(state), cast previous);
+			local.moduleDiagnostics(state), cast previous);
 	}
 
 	function workspaceDiagnostic(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1163,21 +1224,18 @@ class LspProtocol {
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
 		// The modules of a configuration whose check session runs are analysed there, as the background diagnostics are.
-		var analysed = analyzeTargetsByConfiguration(service.knownModules(), token, false, false),
-			states = analysedStates(analysed.states);
+		var analysed = analyzeTargetsByConfiguration(knownModules(), token, false, false),
+			modules = analysedModules(analysed.modules);
 		lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
-		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
-			project.diskPath(right.source.path)));
+		modules.sort((left, right) -> Reflect.compare(project.diskPath(left.path), project.diskPath(right.path)));
 		var items:Array<Dynamic> = [];
-		for (state in states) {
+		for (module in modules) {
 			token.check();
-			if (!state.isSourceFile())
-				continue;
-			var diskPath = project.diskPath(state.source.path),
+			var diskPath = project.diskPath(module.path),
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
 				version:Null<Int> = open == null ? null : open.version,
-				diagnostics = analysed.diagnostics.get(state.name) ?? state.diagnostics,
+				diagnostics = module.diagnostics,
 				report:Dynamic = diagnosticReport(uri, version, diagnosticContext(diskPath), diagnostics,
 					previous.get(uri));
 			Reflect.setField(report, "uri", uri);
@@ -1229,7 +1287,7 @@ class LspProtocol {
 				}];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		return [for (symbol in service.documentSymbols(compilerPath(document)))
+		return [for (symbol in localService().documentSymbols(compilerPath(document)))
 			{
 				name: symbol.name,
 				kind: symbolKind(symbol.kind),
@@ -1254,7 +1312,7 @@ class LspProtocol {
 					tags: symbol.deprecated ? [1] : null,
 					location: servedLocationJson(symbol.range)
 				}];
-		return [for (symbol in service.workspaceSymbols(query, token))
+		return [for (symbol in localService().workspaceSymbols(query, token))
 			{
 				name: symbol.name,
 				kind: symbolKind(symbol.kind),
@@ -1271,7 +1329,7 @@ class LspProtocol {
 			identity = requiredString(data, "identity"),
 			revision = requiredInt(data, "revision");
 		token.check();
-		var symbol = service.resolveWorkspaceSymbol(identity, revision);
+		var symbol = localService().resolveWorkspaceSymbol(identity, revision);
 		if (symbol == null)
 			throw new LspRequestError(-32801, "Workspace symbol no longer matches its source revision");
 		Reflect.setField(item, "location", {
@@ -1303,7 +1361,7 @@ class LspProtocol {
 					result;
 				}]};
 		ensureAnalyzed(document, token);
-		var completion = service.completeResult(compilerPath(document), offset, token, deferDiagnostics);
+		var completion = localService().completeResult(compilerPath(document), offset, token, deferDiagnostics);
 		return {isIncomplete: completion.isIncomplete,
 			items: [for (item in completion.items) {
 				var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
@@ -1350,7 +1408,8 @@ class LspProtocol {
 		if (importPath != null && !(importPath is String))
 			throw new LspRequestError(-32602, "Invalid completion import path");
 		token.check();
-		var resolved = service.resolveCompletion(compilerPath(document), identity, revision, cast importPath);
+		var path = compilerPath(document),
+			resolved = localService().resolveCompletion(path, identity, revision, cast importPath);
 		if (resolved == null)
 			throw new LspRequestError(-32801, "Completion item no longer matches the current document version");
 		Reflect.setField(item, "detail", resolved.detail);
@@ -1373,7 +1432,7 @@ class LspProtocol {
 				}];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		return [for (highlight in service.documentHighlights(compilerPath(document), offset, token))
+		return [for (highlight in localService().documentHighlights(compilerPath(document), offset, token))
 			{
 				range: document.range(highlight.span.start, highlight.span.end), kind: highlight.write ? 3 : 2
 			}];
@@ -1426,7 +1485,8 @@ class LspProtocol {
 			return encodeSemanticTokens(document, served.tokens ?? [], token);
 		ensureAnalyzed(document, token);
 		requireNavigationSyntax(document);
-		return encodeSemanticTokens(document, [for (semantic in service.semanticTokens(compilerPath(document), token))
+		return encodeSemanticTokens(document,
+			[for (semantic in localService().semanticTokens(compilerPath(document), token))
 			{
 				start: semantic.span.start,
 				end: semantic.span.end,
@@ -1469,7 +1529,8 @@ class LspProtocol {
 					range: servedRangeJson(edit.range),
 					newText: edit.text
 				}])];
-		return [for (action in service.codeActions(compilerPath(document), start, end))
+		var path = compilerPath(document);
+		return [for (action in localService().codeActions(path, start, end))
 			codeActionJson(action.title, action.preferred, action.diagnostic,
 			[for (edit in action.edits) codeActionEdit(edit)])];
 	}
@@ -1531,7 +1592,7 @@ class LspProtocol {
 				inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		return [for (hint in service.inlayHints(compilerPath(document), start, end, token))
+		return [for (hint in localService().inlayHints(compilerPath(document), start, end, token))
 			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
 	}
 
@@ -1554,7 +1615,7 @@ class LspProtocol {
 			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var item = service.prepareCallHierarchy(compilerPath(document), offset);
+		var item = localService().prepareCallHierarchy(compilerPath(document), offset);
 		return item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)];
 	}
 
@@ -1577,9 +1638,10 @@ class LspProtocol {
 				}];
 		}
 		var revision = requiredInt(data, "revision");
-		if (!service.isCallHierarchyCurrent(identity, revision))
+		var local = localService();
+		if (!local.isCallHierarchyCurrent(identity, revision))
 			throw new LspRequestError(-32801, "Call hierarchy item no longer matches its source revision");
-		var relations = incoming ? service.incomingCalls(identity, revision, token) : service.outgoingCalls(identity,
+		var relations = incoming ? local.incomingCalls(identity, revision, token) : local.outgoingCalls(identity,
 			revision, token);
 		relations = [for (relation in relations) if (!placeholderPath(relation.item.path)) relation];
 		return incoming ? [for (relation in relations)
@@ -1618,7 +1680,7 @@ class LspProtocol {
 			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var item = service.prepareTypeHierarchy(compilerPath(document), offset);
+		var item = localService().prepareTypeHierarchy(compilerPath(document), offset);
 		return item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)];
 	}
 
@@ -1634,9 +1696,10 @@ class LspProtocol {
 			return [for (related in served.types ?? []) servedHierarchyItemJson(related, origin)];
 		}
 		var revision = requiredInt(data, "revision");
-		if (!service.isTypeHierarchyCurrent(identity, revision))
+		var local = localService();
+		if (!local.isTypeHierarchyCurrent(identity, revision))
 			throw new LspRequestError(-32801, "Type hierarchy item no longer matches its source revision");
-		var related = supertypes ? service.typeSupertypes(identity, revision, token) : service.typeSubtypes(identity,
+		var related = supertypes ? local.typeSupertypes(identity, revision, token) : local.typeSubtypes(identity,
 			revision, token);
 		return [for (entry in related) if (!placeholderPath(entry.path)) typeHierarchyItem(entry)];
 	}
@@ -1688,12 +1751,22 @@ class LspProtocol {
 		};
 	}
 
+	/**
+	 * The defines `document`'s configuration compiles it with, which decide its conditional compilation for the features that read
+	 * only its syntax (`SyntaxFeatures`): those answer of the document's text alone, so no compiler, a session's or the editor's,
+	 * loads or analyses anything for them.
+	 */
+	function syntaxDefines(document:LspDocument):Map<String, String> {
+		var configuration = project.configurationFor(document.path, activeConfigurationId),
+			defines = configuration == null
+				? compiler.backend.BackendTargets.defines("hl") : configuration.defines.copy();
+		return [for (define in defines) define => "1"];
+	}
+
 	function foldingRanges(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request);
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
 		var result:Array<Dynamic> = [];
-		for (fold in service.foldingRanges(compilerPath(document))) {
+		for (fold in SyntaxFeatures.foldingRanges(document.snapshot, syntaxDefines(document))) {
 			token.check();
 			var start:Dynamic = document.position(fold.span.start),
 				end:Dynamic = document.position(fold.span.end);
@@ -1721,8 +1794,8 @@ class LspProtocol {
 			start = document.offset(requiredInt(startPosition, "line"), requiredInt(startPosition, "character"));
 			end = document.offset(requiredInt(endPosition, "line"), requiredInt(endPosition, "character"));
 		}
-		var path = compilerPath(document),
-			edits = service.format(path, start, end, new compiler.formatter.ProjectFormat().forFile(path));
+		var edits = SyntaxFeatures.format(project.compilerPath(document.path), document.snapshot, start, end,
+			new compiler.formatter.ProjectFormat().forFile(document.path));
 		return [for (edit in edits)
 			{
 				range: document.range(edit.span.start, edit.span.end), newText: edit.replacement
@@ -1733,14 +1806,12 @@ class LspProtocol {
 		var document = document(request),
 			positions:Array<Dynamic> = cast required(required(request, "params"), "positions"),
 			offsets = [];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
 		for (position in positions) {
 			token.check();
 			offsets.push(positionOffset(document, position));
 		}
 		return [
-			for (spans in service.selectionRanges(compilerPath(document), offsets))
+			for (spans in SyntaxFeatures.selectionRanges(document.snapshot, syntaxDefines(document), offsets))
 				selectionRange(document, spans)
 		];
 	}
@@ -1759,14 +1830,26 @@ class LspProtocol {
 
 	function documentLinks(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request);
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		return [for (link in service.documentLinks(compilerPath(document), token))
+		return [for (link in SyntaxFeatures.documentLinks(document.snapshot, syntaxDefines(document), linkedModuleFile,
+			token))
 			{
 				range: document.range(link.span.start, link.span.end),
 				target: documents.uri(project.diskPath(link.targetPath)),
 				tooltip: link.tooltip
 			}];
+	}
+
+	/**
+	 * The file an import of `module` opens: a workspace module's or an open document's (`sources`), else the standard library's,
+	 * so a link needs no compiler to have loaded it.
+	 */
+	function linkedModuleFile(module:String):Null<String> {
+		var path = sources.pathOf(module);
+		if (path != null)
+			return path;
+		var standard = haxe.io.Path.join([sys.FileSystem.absolutePath(service.stdlib)].concat(module.split(".")))
+			+ ".hx";
+		return sys.FileSystem.exists(standard) ? standard : null;
 	}
 
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1777,10 +1860,11 @@ class LspProtocol {
 			return hoverJson(served.hover, served.documentation);
 		ensureAnalyzed(document, token);
 		var path = compilerPath(document),
-			value = service.hover(path, offset),
-			documentation = service.hoverDocumentation(path, offset);
+			local = localService(),
+			value = local.hover(path, offset),
+			documentation = local.hoverDocumentation(path, offset);
 		if (value == null)
-			value = service.importHover(path, offset);
+			value = local.importHover(path, offset);
 		return hoverJson(value, documentation == null ? null : documentation.markdown);
 	}
 
@@ -1799,7 +1883,7 @@ class LspProtocol {
 		if (served != null)
 			return signatureHelpJson(served.signature);
 		ensureAnalyzed(document, token);
-		var value = service.signatureHelp(compilerPath(document), offset);
+		var value = localService().signatureHelp(compilerPath(document), offset);
 		return signatureHelpJson(value == null ? null : {
 			label: value.label,
 			parameters: value.parameters,
@@ -1842,18 +1926,19 @@ class LspProtocol {
 			return range == null ? null : servedLocationJson(range);
 		}
 		var path = compilerPath(document);
-		if (!service.isCurrent(path)) {
-			var fastImport = service.importDefinition(path, offset);
+		if (!localService().isCurrent(path)) {
+			var fastImport = localService().importDefinition(path, offset);
 			if (fastImport != null && fastImport.stale != true && !placeholderPath(fastImport.path))
 				return locationJson(fastImport.path, fastImport.span.start, fastImport.span.end, fastImport.span.file);
 		}
 		ensureAnalyzed(document, token);
-		var location = service.definition(path, offset);
+		var local = localService(),
+			location = local.definition(path, offset);
 		if (location == null || location.stale == true)
-			location = service.importDefinition(path, offset);
+			location = local.importDefinition(path, offset);
 		if (location == null) {
 			requireNavigationSyntax(document);
-			if (!service.isCurrent(path) && foregroundAnalysisFailure != null)
+			if (!local.isCurrent(path) && foregroundAnalysisFailure != null)
 				throw new LspRequestError(-32801,
 					"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
 			return null;
@@ -1872,8 +1957,9 @@ class LspProtocol {
 		}
 		ensureAnalyzed(document, token);
 		requireNavigationSyntax(document);
-		var location = service.typeDefinition(compilerPath(document), offset, token);
-		if (location == null && !service.isCurrent(compilerPath(document)) && foregroundAnalysisFailure != null)
+		var location = localService().typeDefinition(compilerPath(document), offset, token);
+		if (location == null && !localService().isCurrent(compilerPath(document))
+			&& foregroundAnalysisFailure != null)
 			throw new LspRequestError(-32801,
 				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
 		return location == null || location.stale == true
@@ -1892,7 +1978,7 @@ class LspProtocol {
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		return [
-			for (location in service.implementations(compilerPath(document), offset, token))
+			for (location in localService().implementations(compilerPath(document), offset, token))
 				if (!placeholderPath(location.path))
 				locationJson(location.path, location.span.start, location.span.end, location.span.file)
 		];
@@ -1906,7 +1992,7 @@ class LspProtocol {
 			return [for (range in served.locations ?? []) servedLocationJson(range)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var locations = service.references(compilerPath(document), offset, token);
+		var locations = localService().references(compilerPath(document), offset, token);
 		return [
 			for (location in locations)
 				if (!placeholderPath(location.path))
@@ -1918,10 +2004,11 @@ class LspProtocol {
 		foregroundAnalysisFailure = null;
 		lastForegroundAnalysisMs = 0;
 		var path = compilerPath(document),
-			module = ModulePath.fromFile(path);
-		if (service.isCurrent(path))
+			module = ModulePath.fromFile(path),
+			local = localService();
+		if (local.isCurrent(path))
 			return;
-		switch service.cachedAnalysisOutcome(module) {
+		switch local.cachedAnalysisOutcome(module) {
 			case Succeeded:
 				return;
 			case Failed(message):
@@ -1933,7 +2020,7 @@ class LspProtocol {
 		if (deferDiagnostics)
 			token.check();
 		try
-			service.analyze(module, token)
+			local.analyze(module, token)
 		catch (cancelled:CancellationError)
 			throw cancelled
 		catch (error:CompileError) {
@@ -1945,10 +2032,11 @@ class LspProtocol {
 	}
 
 	public function indexWorkspaceSymbolsChunk(limit:Int):Bool
-		return service.indexWorkspaceSymbolsChunk(limit);
+		return localService().indexWorkspaceSymbolsChunk(limit);
 
+	/** Whether the editor's own compiler's workspace symbols are to be indexed: once it answers, of the sources it holds. */
 	public function workspaceSymbolsIndexNeedsWork():Bool
-		return service.workspaceSymbolsIndexNeedsWork();
+		return appliedConfigurationId != null && service.workspaceSymbolsIndexNeedsWork();
 
 	function cancellable(id:Dynamic, query:CancellationToken->Dynamic):Array<String> {
 		var token = new CancellationToken(), key = requestKey(id);
@@ -2006,7 +2094,7 @@ class LspProtocol {
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		requireResolved(document);
-		var target = service.renameTarget(compilerPath(document), offset);
+		var target = localService().renameTarget(compilerPath(document), offset);
 		return target == null ? null : {
 			range: document.range(target.span.start, target.span.end),
 			placeholder: target.name
@@ -2029,7 +2117,7 @@ class LspProtocol {
 		requireCurrent(document);
 		requireResolved(document);
 		var edits:Array<ActionEdit> = [];
-		for (edit in service.rename(compilerPath(document), offset, newName, token)) {
+		for (edit in localService().rename(compilerPath(document), offset, newName, token)) {
 			if (edit.stale == true)
 				throw new LspRequestError(-32801, "Rename result is based on stale source");
 			edits.push(codeActionEdit(edit));
@@ -2055,9 +2143,9 @@ class LspProtocol {
 	}
 
 	function closedSourceForPath(path:String, diskPath:String):SourceFile {
-		var state = service.compiler.moduleForPath(path);
+		var local = localService(), state = local.compiler.moduleForPath(path);
 		if (state == null && diskPath != path)
-			state = service.compiler.moduleForPath(diskPath);
+			state = local.compiler.moduleForPath(diskPath);
 		if (state == null)
 			throw new InternalError('Unknown source path: $path');
 		return state.source;
@@ -2070,13 +2158,14 @@ class LspProtocol {
 		return documents.get(documentUri(request));
 
 	function requireNavigationSyntax(document:LspDocument):Void {
-		var path = compilerPath(document);
-		if (!service.isCurrent(path) && !service.hasCurrentSyntax(path))
+		var path = compilerPath(document), local = localService();
+		if (!local.isCurrent(path) && !local.hasCurrentSyntax(path))
 			requireCurrent(document);
 	}
 
 	function requireCurrent(document:LspDocument):Void {
-		if (!service.isCurrent(compilerPath(document)))
+		var path = compilerPath(document);
+		if (!localService().isCurrent(path))
 			throw new LspRequestError(-32801,
 				foregroundAnalysisFailure == null
 				? "Language analysis has not produced current type information for this file"
@@ -2090,19 +2179,20 @@ class LspProtocol {
 	**/
 	function requireResolved(document:LspDocument):Void {
 		var currentName = ModulePath.fromFile(compilerPath(document)),
-			current = service.compiler.modules.get(currentName);
+			modules = localService().compiler.modules,
+			current = modules.get(currentName);
 		if (current != null)
 			for (diagnostic in current.diagnostics)
 				if (diagnostic.unresolvedName != null)
 					throw new LspRequestError(-32801,
 						"Rename needs every name of this file resolved: " + diagnostic.format());
 		var others = [
-			for (name => state in service.compiler.modules)
+			for (name => state in modules)
 				if (name != currentName && state.isSourceFile()) name
 		];
 		others.sort(Reflect.compare);
 		for (name in others) {
-			var state = service.compiler.modules.get(name);
+			var state = modules.get(name);
 			if (state != null)
 				for (diagnostic in state.diagnostics)
 					if (diagnostic.unresolvedName != null)
@@ -2130,10 +2220,8 @@ class LspProtocol {
 		}
 		if (configuration != null)
 			configure(configuration);
-		else {
-			activeConfigurationId = null;
-			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
-		}
+		else
+			configureDefault();
 	}
 
 	function compilerPath(document:LspDocument):String
@@ -2144,10 +2232,8 @@ class LspProtocol {
 		var configuration = project.configurationFor(path, activeConfigurationId);
 		if (configuration != null)
 			configure(configuration);
-		else {
-			activeConfigurationId = null;
-			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
-		}
+		else
+			configureDefault();
 		return project.compilerPath(path);
 	}
 
@@ -2165,17 +2251,50 @@ class LspProtocol {
 		service.pruneInactiveConfigurations(key -> keep.exists(key));
 	}
 
+	/** Makes `configuration` the active one, which the editor's compiler answers in from its next answer (`localService`). */
 	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
 		activeConfigurationId = configuration.id;
-		var scope = project.sourceScopeOf(configuration);
-		for (openPath in openDocumentPaths.keys())
-			if (project.configurationFor(openPath, configuration.id) == configuration && scope.indexOf(openPath) < 0)
-				scope.push(openPath);
-		scope.sort(Reflect.compare);
-		service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
-			configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
-			configuration.documentedPackage, configuration.warnings.copy(), configuration.escapingClosures.copy(),
-			scope, [for (dir in configuration.buildCacheDirectories) dir]);
+		localConfiguration = configuration;
+		configurationPending = true;
+	}
+
+	/** Makes the default configuration (no project's) the active one, as `configure` does a project's. */
+	function configureDefault():Void {
+		activeConfigurationId = null;
+		localConfiguration = null;
+		configurationPending = true;
+	}
+
+	/**
+	 * The editor's own compiler, about to answer: given the active configuration, with the open documents of that configuration in
+	 * its scope, and the sources that changed since it last answered (`EditorSources.flush`). Until a request needs it, it holds
+	 * nothing: what a check session serves never comes here.
+	 */
+	function localService():LanguageService {
+		if (configurationPending) {
+			configurationPending = false;
+			var configuration = localConfiguration;
+			if (configuration == null) {
+				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+				appliedConfigurationId = "";
+			} else {
+				var scope = project.sourceScopeOf(configuration);
+				for (openPath in openDocumentPaths.keys()) {
+					var owner = project.configurationFor(openPath, configuration.id);
+					if (owner != null && owner.id == configuration.id && scope.indexOf(openPath) < 0)
+						scope.push(openPath);
+				}
+				scope.sort(Reflect.compare);
+				service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
+					configuration.ffi, configuration.ffiIdentity, configuration.nullSafety.copy(),
+					configuration.sourcePackages.copy(), configuration.documentedPackage, configuration.warnings.copy(),
+					configuration.escapingClosures.copy(), scope,
+					[for (dir in configuration.buildCacheDirectories) dir]);
+				appliedConfigurationId = configuration.id;
+			}
+		}
+		sources.flush(service);
+		return service;
 	}
 
 	static function documentUri(request:Dynamic):String

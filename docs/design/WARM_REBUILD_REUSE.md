@@ -230,7 +230,10 @@ background diagnostics and those pulled for a document or the workspace (`Compil
 reads one file's typing (`Query`: hover, completion, definitions and type definitions, document symbols, signature help,
 highlights, semantic tokens, code actions, inlay hints), and every query that reads the program (references, implementations,
 rename, workspace symbols, call and type hierarchies), found through `<build>/.haxeon/check-session.json`
-(`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them.
+(`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them: it is given the workspace's sources, the open
+documents' text and the active configuration only when it answers a request (`LspProtocol.localService`); until then those are
+kept in `editor.lsp.EditorSources`, from which the session's files and overlays are sent. While a session serves every request,
+that compiler loads and analyses no module.
 
 - **Overlays:** unsaved buffers are the session's text only while the request runs (`CompilerSession.withOverlays`): the text
   read from disk is put back whether it succeeded or threw, a query store a build left owed is written before the first overlay
@@ -277,9 +280,12 @@ rename, workspace symbols, call and type hierarchies), found through `<build>/.h
   connection, and the server drops the request unserved (`CompilerServer.requesterGone`). A query is not a compile: no
   collection follows it.
 - **Fallback:** `haxeon lsp --no-server`, no linked server, a link older than the project's manifest, a server that is gone,
-  and a file the session's program has not loaded are answered by the editor's own compilers, as are the features that read
-  only syntax (folding, selection ranges, formatting, document links). A workspace diagnostics pull analyses in the editor's
-  compilers the modules no session served.
+  and a file the session's program has not loaded are answered by the editor's own compilers, which are given what changed since
+  they last answered right before they do. A workspace diagnostics pull analyses in the editor's compilers the modules no session
+  served.
+- **Syntax alone:** folding, selection ranges, formatting and document links read the open document's text, lexed (and parsed,
+  for selections) with its configuration's defines (`compiler.service.SyntaxFeatures`): no compiler, the session's or the
+  editor's, loads anything for them. A document link opens a workspace module or a standard library file.
 
 ## Demand from retained code
 

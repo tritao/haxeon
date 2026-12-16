@@ -271,6 +271,16 @@ library (no entry) is served, and the language server links a library that requi
 The editor's own compiler, under `--no-server`, reports the same: its analyses of such a package skip the one-module fast path
 (`AnalysisRequest.describesDeclarations`), which kept the declarations of the text before, and their doc comments with them.
 
+Sixth step (2026-12-16): the editor's own compiler is given the workspace only when it answers. The language server keeps the
+workspace's sources and the open documents' text in `editor.lsp.EditorSources` and hands what changed to its `LanguageService`,
+with the active configuration, right before that service answers (`LspProtocol.localService`): a request no session serves (a
+file outside the session's program, a session that is gone, a link older than the manifest, `--no-server`). The session gets the
+files and overlays from `EditorSources` alone, so while a session serves every request the editor's compiler loads, parses and
+analyses no module, and creates no per-configuration compiler. Folding, selection ranges, formatting and document links read
+the open document's text alone (`compiler.service.SyntaxFeatures`), with its configuration's defines for conditional compilation,
+and never reach a compiler. This is the memory decision 9 was after on the editor's side; the language service object itself is
+still made at start (with any base cache it loads), and is the part left.
+
 ### 10. Incremental equals fresh, enforced
 
 The invariant stays absolute: an incremental result equals a fresh compile, byte for byte for module output.

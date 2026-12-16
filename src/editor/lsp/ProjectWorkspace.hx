@@ -12,7 +12,6 @@ import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
 import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
-import compiler.service.LanguageService;
 import haxe.Json;
 import haxe.ds.ReadOnlyArray;
 import haxe.io.Path;
@@ -166,13 +165,13 @@ class ProjectWorkspace {
 
 	public function new() {}
 
-	public function initialize(params:Dynamic, service:LanguageService):Void {
+	public function initialize(params:Dynamic, sources:EditorSources):Void {
 		for (root in workspaceRoots(params))
 			workspaceRootPaths.push(root);
-		discover(service, _ -> false);
+		discover(sources, _ -> false);
 	}
 
-	public function changeWorkspaceFolders(added:Array<String>, removed:Array<String>, service:LanguageService,
+	public function changeWorkspaceFolders(added:Array<String>, removed:Array<String>, sources:EditorSources,
 			isOpen:String->Bool, ?currentConfigurationId:String):Void {
 		for (uri in removed) {
 			var root = uriPath(uri);
@@ -184,10 +183,10 @@ class ProjectWorkspace {
 				workspaceRootPaths.push(root);
 		}
 		workspaceRootPaths.sort(Reflect.compare);
-		reload(service, isOpen, currentConfigurationId);
+		reload(sources, isOpen, currentConfigurationId);
 	}
 
-	public function reload(service:LanguageService, isOpen:String->Bool, ?currentConfigurationId:String):Void {
+	public function reload(sources:EditorSources, isOpen:String->Bool, ?currentConfigurationId:String):Void {
 		var previous:Map<String, {disk:String, compiler:String}> = [];
 		for (pathKey => compilerPath in compilerPathByDisk) {
 			var disk = diskPathByCompiler.get(compilerPath) ?? pathKey;
@@ -217,7 +216,7 @@ class ProjectWorkspace {
 				compilerPathByDisk.set(pathKey, entry.compiler);
 				diskPathByCompiler.set(entry.compiler, entry.disk);
 			}
-		discover(service, isOpen);
+		discover(sources, isOpen);
 		for (pathKey in [for (path in detachedConfigurations.keys()) path])
 			if (workspaceOwns(pathKey))
 				detachedConfigurations.remove(pathKey);
@@ -233,11 +232,11 @@ class ProjectWorkspace {
 			if (!diskSources.exists(pathKey) && !isOpen(entry.disk)) {
 				var replacement = diskPathByCompiler.get(entry.compiler);
 				if (replacement == null || Paths.equals(replacement, entry.disk))
-					service.remove(entry.compiler);
+					sources.remove(entry.compiler);
 			}
 	}
 
-	public function refresh(path:String, service:LanguageService, open:Bool):Null<String> {
+	public function refresh(path:String, sources:EditorSources, open:Bool):Null<String> {
 		var normalized = normalize(path),
 			key = Paths.key(normalized),
 			compilerPath = compilerPath(normalized);
@@ -247,11 +246,11 @@ class ProjectWorkspace {
 			compilerPathByDisk.set(key, compilerPath);
 			diskPathByCompiler.set(compilerPath, normalized);
 			if (!open)
-				service.update(compilerPath, source, normalized);
+				sources.update(compilerPath, source, normalized);
 		} else {
 			diskSources.remove(key);
 			if (!open)
-				service.remove(compilerPath);
+				sources.remove(compilerPath);
 		}
 		return compilerPath;
 	}
@@ -375,7 +374,7 @@ class ProjectWorkspace {
 	public static function pathFromUri(uri:String):String
 		return uriPath(uri);
 
-	function discover(service:LanguageService, isOpen:String->Bool):Void {
+	function discover(sources:EditorSources, isOpen:String->Bool):Void {
 		var configFiles:Array<String> = [],
 			configuredRoots:Map<String, Bool> = [];
 		for (root in workspaceRootPaths) {
@@ -422,7 +421,7 @@ class ProjectWorkspace {
 				sourceRoots.push(root);
 		syncSourceRootKeys();
 		for (root in sourceRoots)
-			loadSources(root, service, isOpen);
+			loadSources(root, sources, isOpen);
 	}
 
 	/**
@@ -468,7 +467,7 @@ class ProjectWorkspace {
 	 * Loads the configuration nearest the document at `path`, whose text is `source`, and, when the document is in that project's
 	 * directory but no source root holds it, the root its package declaration implies (`documentRoots`).
 	 */
-	public function includeDocument(path:String, source:String, service:LanguageService, isOpen:String->Bool):Void {
+	public function includeDocument(path:String, source:String, sources:EditorSources, isOpen:String->Bool):Void {
 		var nearest = nearestConfigurations(Path.directory(normalize(path)));
 		for (file in nearest) {
 			var known = false;
@@ -481,7 +480,7 @@ class ProjectWorkspace {
 				var configuration = parseConfiguration(file);
 				documentConfigurations.set(file, true);
 				configurations.push(configuration);
-				addSourceRoots(configuration.classPaths, service, isOpen);
+				addSourceRoots(configuration.classPaths, sources, isOpen);
 			} catch (failure:Dynamic) {
 				errors.push('$file: ${Std.string(failure)}');
 			}
@@ -494,17 +493,17 @@ class ProjectWorkspace {
 		if (root == null || !contains(Path.directory(nearest[0]), root) || !FileSystem.isDirectory(root))
 			return;
 		documentRoots.set(root, nearest[0]);
-		addSourceRoots([root], service, isOpen);
+		addSourceRoots([root], sources, isOpen);
 	}
 
 	/** Adds `roots` as source roots and loads their sources, once all are known: a file goes to the deepest root holding it. */
-	function addSourceRoots(roots:ReadOnlyArray<String>, service:LanguageService, isOpen:String->Bool):Void {
+	function addSourceRoots(roots:ReadOnlyArray<String>, sources:EditorSources, isOpen:String->Bool):Void {
 		for (root in roots)
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
 		syncSourceRootKeys();
 		for (root in roots)
-			loadSources(root, service, isOpen);
+			loadSources(root, sources, isOpen);
 	}
 
 	function syncSourceRootKeys():Void {
@@ -538,15 +537,15 @@ class ProjectWorkspace {
 		return [];
 	}
 
-	public function restore(path:String, service:LanguageService):Bool {
+	public function restore(path:String, sources:EditorSources):Bool {
 		var normalized = normalize(path),
 			key = Paths.key(normalized),
 			source = diskSources.get(key);
 		if (source != null) {
-			service.update(compilerPath(path), source, normalized);
+			sources.update(compilerPath(path), source, normalized);
 			return true;
 		} else if (compilerPathByDisk.exists(key)) {
-			service.remove(compilerPath(path));
+			sources.remove(compilerPath(path));
 			detachedConfigurations.remove(key);
 			return true;
 		}
@@ -812,7 +811,7 @@ class ProjectWorkspace {
 		}
 	}
 
-	function loadSources(root:String, service:LanguageService, isOpen:String->Bool):Void {
+	function loadSources(root:String, sources:EditorSources, isOpen:String->Bool):Void {
 		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root)) {
 			errors.push('Source root does not exist: $root');
 			return;
@@ -850,13 +849,13 @@ class ProjectWorkspace {
 					var previous = compilerPathByDisk.get(pathKey);
 					if (previous != null && previous != compilerPath) {
 						diskPathByCompiler.remove(previous);
-						service.remove(previous);
+						sources.remove(previous);
 					}
 					diskSources.set(pathKey, source);
 					compilerPathByDisk.set(pathKey, compilerPath);
 					diskPathByCompiler.set(compilerPath, path);
 					if (!isOpen(path))
-						service.update(compilerPath, source, path);
+						sources.update(compilerPath, source, path);
 					loaded++;
 				}
 			}

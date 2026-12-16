@@ -2078,6 +2078,10 @@ class LspProtocolMain {
 					]
 				}
 			}));
+			// The editor's compiler is given the active configuration and the sources only when it answers.
+			if (service.compiler.modules.exists("AppA"))
+				throw "the editor's compiler loaded sources before it answered";
+			@:privateAccess protocol.localService();
 			if (service.compiler.modules.exists("AppB"))
 				throw "proj-a compiler was polluted with proj-b sources";
 			if (protocol.project.configurationFor("") != null)
@@ -2091,6 +2095,7 @@ class LspProtocolMain {
 			var uris = [for (item in cast(wsDiag.result.items, Array<Dynamic>)) Std.string(item.uri)];
 			if (uris.indexOf(FileUri.fromPath(pathA)) < 0 || uris.indexOf(FileUri.fromPath(pathB)) < 0)
 				throw "multi-config workspace/diagnostic omitted a project's module: " + uris;
+			@:privateAccess protocol.localService();
 			if (!service.compiler.modules.exists("AppA") || service.compiler.modules.exists("AppB"))
 				throw "multi-config workspace/diagnostic did not restore the user's active configuration";
 		} catch (failure:Dynamic) {

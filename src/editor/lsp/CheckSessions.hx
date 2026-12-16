@@ -25,10 +25,12 @@ import sys.FileSystem;
  * (`compiler.semantic.EditorModels`): a check makes none. Only a server that runs is reached, through the link its last check left
  * (`CompilerClient.checkSessionLink`): the language server never starts one.
  *
- * The editor's own compiler still answers the features that only read syntax (folding, selection ranges, formatting, document
- * links), what a session does not serve (a file outside its program, a cancelled request), and everything under
- * `haxeon lsp --no-server`. What a session refuses to answer (a rename of a program that does not type, a hierarchy item it no
- * longer knows) the editor reports as refused instead. The check of a package that requires its documentation has the session
+ * The editor's own compiler answers what a session does not serve (a file outside its program, a cancelled request), and
+ * everything under `haxeon lsp --no-server`; it is given the workspace and the open documents only then
+ * (`LspProtocol.localService`), so while a session serves it holds nothing. The features that only read syntax (folding,
+ * selection ranges, formatting, document links) need neither: they read the document's text (`compiler.service.SyntaxFeatures`).
+ * What a session refuses to answer (a rename of a program that does not type, a hierarchy item it no longer knows) the editor
+ * reports as refused instead. The check of a package that requires its documentation has the session
  * report its missing documentation too, as the check does.
  */
 @:nullSafety(Strict)

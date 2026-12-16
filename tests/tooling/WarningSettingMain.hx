@@ -1,14 +1,14 @@
 import build.BuildEnvironment;
 import build.BuildIntent;
 import build.BuildPlanner;
+import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
+import build.PlanLowerer;
 import build.TargetLayout;
 import build.execution.ExecutionPlan;
-import build.LoweringContext;
-import build.PlanLowerer;
 import compiler.CompileOptions;
 import compiler.WarningRule;
-import compiler.service.LanguageService;
+import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
 import portable.io.FileTree;
@@ -99,8 +99,8 @@ class WarningSettingMain {
 			"the compile request passes the rules: " + flags.join(" "));
 		expect(CompileOptions.fromArguments(flags).warnings.length == 4, "the compiler reads the flags back");
 		// The editor's compiler gets the project's rules, so it reports what the build reports.
-		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
-		workspace.initialize({rootUri: "file://" + app}, service);
+		var workspace = new ProjectWorkspace();
+		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
 		var configuration = workspace.configurationFor(Path.join([app, "src", "Main.hx"]));
 		expect(configuration != null && spell(configuration.warnings.copy()) == spell(inputs.warnings([])),
 			"the language server's configuration has the build's rules");

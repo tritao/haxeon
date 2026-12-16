@@ -1,14 +1,16 @@
 import build.BuildEnvironment;
 import build.BuildIntent;
 import build.BuildPlanner;
+import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
+import build.PlanLowerer;
 import build.TargetLayout;
 import build.execution.ExecutionPlan;
-import build.LoweringContext;
-import build.PlanLowerer;
+import cli.HaxeArguments;
 import compiler.CompileOptions;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.service.LanguageService;
+import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
 import portable.io.FileTree;
@@ -17,7 +19,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import sys.FileSystem;
 import sys.io.File;
-import cli.HaxeArguments;
 
 /**
  * A project's `nullSafety` setting: read from haxeon.toml and haxeon.json, made into rules on each package's own paths, passed to
@@ -109,7 +110,7 @@ class NullSafetySettingMain {
 			"a self-hosted compile, by the bootstrap compiler, passes the same rules");
 		// The editor's compiler gets the same rules, so it reports what the build reports.
 		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
-		workspace.initialize({rootUri: "file://" + app}, service);
+		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
 		var configuration = Needed.present(workspace.configurationFor(Path.join([app, "src", "Main.hx"])),
 			"the language server's configuration of the build");
 		expect([for (rule in configuration.nullSafety) rule.argument()].join(" ") == rules.join(" "),
