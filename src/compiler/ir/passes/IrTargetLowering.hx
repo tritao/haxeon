@@ -408,8 +408,13 @@ private class IrTargetBodyLowering {
 
 	/** A concatenation of N parts: concatenations of up to eight from the first part on where the runtime has them, else pairs. */
 	function lowerConcat(block:Int, row:Int):Void {
-		var count = body.operandCount(row),
-			parts = [for (index in 0...count) body.operand(row, index)],
+		var count = body.operandCount(row);
+		// A single native call already has the right operands in order. Keep its row and definition.
+		if (profile.nativeStringFastPaths && count <= IrTargetLowering.MAX_CONCAT_PARTS) {
+			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.STRING_CONCAT + count));
+			return;
+		}
+		var parts = [for (index in 0...count) body.operand(row, index)],
 			most = profile.nativeStringFastPaths ? IrTargetLowering.MAX_CONCAT_PARTS - 1 : 1,
 			joined = parts[0],
 			index = 1,

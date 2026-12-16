@@ -685,8 +685,40 @@ class IrBodyMain {
 		}
 	}
 
+	/** A native concat that fits a single call keeps its row. Longer and portable calls still split. */
+	static function concatLowering():Void {
+		for (profile in [compiler.ir.pipeline.TargetProfile.hashLink, compiler.ir.pipeline.TargetProfile.wasm]) {
+			for (count in [2, 3, 8, 9]) {
+				nextId = 0;
+				var parts = [for (i in 0...count) value("part" + i, Bytes)], out = value("out", Bytes);
+				var fn = built("main", parts, Bytes, [
+					{id: 0, rows: [call(out, "__string_concat", parts), returns(out)]}
+				]);
+				var original = fn.freezeBody(), program = new IrProgram("main");
+				program.functions = [fn];
+				var pass = new compiler.ir.passes.IrTargetLowering(profile, compiler.ir.IrProgramIndex.of(program),
+					false);
+				var lowered = pass.transform(fn, 0, new compiler.ir.reuse.IrFactReader(pass, null, null)).body;
+				var row = lowered.definingRow(IrValueId.of(out.id));
+				var single = profile.nativeStringFastPaths && count <= 8;
+				var target = single && count > 2 ? "__string_concat" + count : "__string_concat";
+				expect(lowered.symbol(row).name == target && lowered.layoutDifference() == null,
+					"concat target and layout");
+				if (single) {
+					expect(lowered.rowLimit() == original.rowLimit() && lowered.operandCount(row) == count,
+						"reuse concat row");
+					for (i in 0...count)
+						expect(lowered.operand(row, i) == IrValueId.of(parts[i].id), "concat operand order");
+				} else
+					expect(lowered.operandCount(row) == 2, "pairwise concat tail");
+				expect(original.symbol(original.firstRow(0)).name == "__string_concat", "preserve frozen concat");
+			}
+		}
+	}
+
 	static function bodyPasses():Void {
 		sharedConstantFolding();
+		concatLowering();
 		nextId = 0;
 		var condition = value("condition", Bool),
 			x = value("x", I32),
