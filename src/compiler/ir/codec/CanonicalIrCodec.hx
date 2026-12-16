@@ -24,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 38;
+	public static inline final VERSION:Int = 39;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -346,6 +346,7 @@ class CanonicalIrCodec {
 		output.writeByte(nullableResult == null ? 0 : 1);
 		if (nullableResult != null)
 			IrTypeCodec.writeType(output, nullableResult, 0);
+		writeStrings(output, object.optionalFields ?? []);
 	}
 
 	static function writeObjects(output:BytesOutput, objects:Array<IrObject>):Void {
@@ -402,7 +403,8 @@ class CanonicalIrCodec {
 			var boxedValue = readNullableString(input, limit),
 				inlineEnum = readNullableString(input, limit),
 				optionalComponents = readNullableString(input, limit),
-				nullableResult = readByteBool(input) ? IrTypeCodec.readType(input, limit, 0) : null;
+				nullableResult = readByteBool(input) ? IrTypeCodec.readType(input, limit, 0) : null,
+				optionalFields = readStrings(input, limit);
 			result.push({
 				name: name,
 				isValue: isValue,
@@ -414,7 +416,8 @@ class CanonicalIrCodec {
 				boxedValue: boxedValue,
 				inlineEnum: inlineEnum,
 				optionalComponents: optionalComponents,
-				nullableResult: nullableResult
+				nullableResult: nullableResult,
+				optionalFields: optionalFields.length == 0 ? null : optionalFields
 			});
 		}
 		return result;

@@ -215,6 +215,12 @@ typedef IrObject = {
 	 * pair), or null for ordinary objects.
 	 */
 	@:optional final nullableResult:Null<IrType>;
+
+	/**
+	 * The optional fields of a structure's record, by name, or null for any other object. Reflection and printing treat one that
+	 * holds null as absent, as Haxe treats an optional field that was never written.
+	 */
+	@:optional final optionalFields:Null<Array<String>>;
 }
 
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
@@ -253,7 +259,8 @@ class IrObjectTools {
 		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
 			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
 			|| left.fields.length != right.fields.length
-			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout))
+			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout)
+			|| !sameOptionalFields(left.optionalFields, right.optionalFields))
 			return false;
 		for (index in 0...left.fields.length) {
 			var a = left.fields[index], b = right.fields[index];
@@ -277,6 +284,10 @@ class IrObjectTools {
 		return left == null || right == null ? left == right : left.offset == right.offset && left.size == right.size
 			&& left.alignment == right.alignment && left.signed == right.signed
 			&& left.inlineRecord == right.inlineRecord;
+
+	/** Whether two objects name the same optional fields (`IrObject.optionalFields`), none and an empty list alike. */
+	public static function sameOptionalFields(left:Null<Array<String>>, right:Null<Array<String>>):Bool
+		return sameNames(left ?? [], right ?? []);
 
 	/** Whether two lists of names are equal. */
 	public static function sameNames(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {

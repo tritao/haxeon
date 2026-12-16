@@ -304,7 +304,8 @@ class IrProgramInitializers {
 
 	/**
 	 * The `__string` method of an anonymous structure type: `{a : 1, b : x}`, its fields in layout order (as Reflect.fields lists
-	 * them), each as Std.string converts it, as Haxe prints a structure. It is a runtime method only, with no `toString` field, so
+	 * them), each as Std.string converts it, as Haxe prints a structure. An optional field that holds null is left out, as
+	 * Reflect.fields leaves it out (`IrObjectReflection.absent`). It is a runtime method only, with no `toString` field, so
 	 * Haxe code and Reflect do not see it; every backend's printer calls it as it calls a class's toString, and reachability keeps
 	 * it only for structures that are created while something converts values to strings. Only for a compile with the
 	 * `__std_string` intrinsic, as `structureObject` gives them (see `FrontendCompilation.printsStructures`).
@@ -318,14 +319,40 @@ class IrProgramInitializers {
 			return new TypedExpression(TStringLiteral(value), TString, span);
 		function join(left:TypedExpression, right:TypedExpression):TypedExpression
 			return new TypedExpression(TAdd(left, right), TString, span);
+		function dynamicValue(field:compiler.types.Type.AnonymousField):TypedExpression
+			return new TypedExpression(TToDynamic(new TypedExpression(TField(self, field.name), field.type, span)),
+				TDynamic, span);
+		function present(field:compiler.types.Type.AnonymousField):TypedExpression {
+			var literal = new TypedExpression(TNullLiteral, TDynamic, span),
+				nothing = new TypedExpression(TToDynamic(literal), TDynamic, span),
+				absent = new TypedExpression(TEqual(dynamicValue(field), nothing), TBool, span);
+			return new TypedExpression(TNot(absent), TBool, span);
+		}
+		function either(condition:TypedExpression, whenTrue:TypedExpression, whenFalse:TypedExpression):TypedExpression
+			return new TypedExpression(TConditional(condition, whenTrue, whenFalse), TString, span);
+		// Whether a field before this one is always printed; else the optional fields before it, any of which may be.
+		var printedBefore = false, optionalBefore:Array<compiler.types.Type.AnonymousField> = [];
+		function labelled(label:String):TypedExpression {
+			if (printedBefore)
+				return text(", " + label);
+			if (optionalBefore.length == 0)
+				return text(label);
+			var anyPrinted = present(optionalBefore[0]);
+			for (index in 1...optionalBefore.length)
+				anyPrinted = new TypedExpression(TOr(anyPrinted, present(optionalBefore[index])), TBool, span);
+			return either(anyPrinted, text(", " + label), text(label));
+		}
 		var line = text("{");
-		for (index in 0...anonymous.fields.length) {
-			var field = anonymous.fields[index],
-				value = new TypedExpression(TField(self, field.name), field.type, span);
-			line = join(line, text((index > 0 ? ", " : "") + field.name + " : "));
-			line = join(line, new TypedExpression(TCall("__std_string", [
-				new TypedExpression(TToDynamic(value), TDynamic, span)
-			]), TString, span));
+		for (field in anonymous.fields) {
+			var value = new TypedExpression(TCall("__std_string", [dynamicValue(field)]), TString, span),
+				item = join(labelled(field.name + " : "), value);
+			if (field.optional) {
+				line = join(line, either(present(field), item, text("")));
+				optionalBefore.push(field);
+			} else {
+				line = join(line, item);
+				printedBefore = true;
+			}
 		}
 		var body = compiler.types.TypedBody.encode([TReturn(join(line, text("}")), span)]);
 		try {

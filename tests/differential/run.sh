@@ -446,6 +446,8 @@ in_background run_case structure-function-fields 0
 in_background run_compile_failure structure-function-field-rebind
 in_background run_case structure-property-fields 0
 in_background run_compile_failure structure-property-field-write
+# An optional field a literal never wrote is absent from reflection and printing (docs/design/STRUCTURE_VALUES.md, slice 7).
+in_background run_case structure-literal-optional-absent 0
 # A class or interface instance as a structure is a view of the same object (docs/design/STRUCTURE_VALUES.md, slice 4).
 in_background run_case structure-from-class 0
 in_background run_case structure-from-interface 0

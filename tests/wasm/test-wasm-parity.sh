@@ -29,6 +29,7 @@ inline_cases=(
 	catch-enum
 	structure-key-identity
 	structure-views
+	structure-optional-absent
 	inline-enum-canonical-flat
 	q3-enum-observers
 	q3-nullary-enum-string

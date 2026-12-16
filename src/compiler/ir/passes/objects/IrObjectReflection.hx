@@ -6,13 +6,14 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
-import compiler.ir.IrObjectTable;
-import compiler.ir.IrProgramIndex;
 import compiler.ir.IrInstructions;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -26,6 +27,9 @@ private typedef ReflectedLayout = {
 
 	/** The scalar of each field stored as a flag and a payload, by its name. */
 	final split:Map<String, IrType>;
+
+	/** The optional fields of a structure's record that can hold null, by name: reflection lists one only while it holds a value. */
+	final optional:Map<String, Bool>;
 
 	final methods:Array<{name:String, functionName:String, type:IrType}>;
 	final payload:Null<String>;
@@ -89,7 +93,8 @@ class IrObjectReflection {
 		// and the walk was told at least that.
 		function verify(native:IrNative, used:Array<ReflectedLayout>, start:Int):Void
 			if (checking)
-				checkHelpers(native.symbol, used, functions.slice(start), objectsByName(), facts.observableFieldBitsById);
+				checkHelpers(native.symbol, used, functions.slice(start), objectsByName(),
+					facts.observableFieldBitsById);
 		var remaining:Array<IrNative> = [],
 			layouts:Null<Array<ReflectedLayout>> = null;
 		for (native in natives) {
@@ -107,10 +112,15 @@ class IrObjectReflection {
 				default: false;
 			};
 			var checkNonNull = native.symbol == "__reflect_set_field" || native.symbol == "__reflect_delete_field";
-			if (isHashLinkReflection(native.symbol) && hasSpecialFields(objects, projectValues, checkNonNull)) {
+			var listsFields = switch native.symbol {
+				case "__reflect_has_field", "__reflect_field_count", "__reflect_field_name": true;
+				default: false;
+			};
+			if (isHashLinkReflection(native.symbol)
+				&& hasSpecialFields(objects, projectValues, checkNonNull, listsFields)) {
 				if (layouts == null)
 					layouts = layoutsOf(facts, objects, reflectable, functions, layoutsByName);
-				var affected = affectedLayouts(layouts, objects, projectValues, checkNonNull);
+				var affected = affectedLayouts(layouts, objects, projectValues, checkNonNull, listsFields);
 				if (affected.length > 0) {
 					var fallback = OPTIONAL_PREFIX + native.name;
 					remaining.push({
@@ -179,7 +189,7 @@ class IrObjectReflection {
 			layout.observable ? "observable" : ""
 		];
 		for (field in layout.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}${field.nonNull == true ? " non-null" : ""}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}${field.nonNull == true ? " non-null" : ""}${layout.optional.exists(field.name) ? " optional" : ""}');
 		for (method in layout.methods)
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
@@ -410,10 +420,15 @@ class IrObjectReflection {
 			default: false;
 		};
 
-	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, checkNonNull:Bool):Bool {
+	/**
+	 * Whether HashLink's runtime reflection would show some object other than as Haxe does. With `listsFields` (the natives that
+	 * list or test fields), a structure's record with optional fields is one: the runtime lists every field it stores.
+	 */
+	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, checkNonNull:Bool,
+			listsFields:Bool):Bool {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		for (object in objects) {
-			if (object.boxedValue != null)
+			if (object.boxedValue != null || (listsFields && object.optionalFields != null))
 				return true;
 			for (field in object.fields)
 				if (field.name == "$haxeonObservableState" || (checkNonNull && field.nonNull == true)
@@ -435,10 +450,11 @@ class IrObjectReflection {
 		};
 
 	static function affectedLayouts(layouts:Array<ReflectedLayout>, objects:Array<IrObject>,
-			projectValues:Bool, checkNonNull:Bool):Array<ReflectedLayout> {
+			projectValues:Bool, checkNonNull:Bool, listsFields:Bool):Array<ReflectedLayout> {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		return [for (layout in layouts) {
-			var affected = layout.payload != null || layout.observable;
+			var affected = layout.payload != null || layout.observable
+				|| (listsFields && layout.optional.iterator().hasNext());
 			for (field in layout.fields)
 				if ((checkNonNull && field.nonNull == true)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
@@ -473,8 +489,12 @@ class IrObjectReflection {
 								writeField(inner, entry, result, field, readField(inner, entry, source, field));
 						inner.returnValue(inner.toDyn(result));
 					};
-				case "__reflect_has_field": (inner, entry, _, args) -> {
-						forEachField(inner, args[0], entry, _ -> inner.returnValue(inner.constBool(true)));
+				case "__reflect_has_field": (inner, entry, target, args) -> {
+						forEachField(inner, args[0], entry, field -> {
+							var isAbsent = absent(inner, entry, logicalObject(inner, entry, target), field);
+							inner.returnValue(isAbsent == null ? inner.constBool(true) : inner.equal(isAbsent,
+								inner.constBool(false)));
+						});
 						inner.returnValue(inner.constBool(false));
 					};
 				case "__reflect_set_field": (inner, entry, target, args) -> {
@@ -528,11 +548,17 @@ class IrObjectReflection {
 			// Observable by the one definition the walk uses too (`isObservableClass`): the class or one it extends, or a box's payload.
 			var observable = isObservableClass(byName, payload == null ? name : payload);
 			var fieldOwners = fieldOwnersOf(byName, object);
-			var split:Map<String, IrType> = [];
-			for (owner in fieldOwners)
+			var split:Map<String, IrType> = [], optional:Map<String, Bool> = [];
+			for (owner in fieldOwners) {
+				var optionalNames = owner.optionalFields ?? [];
 				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
-					if (field.name != "$haxeonObservableState")
+					if (field.name != "$haxeonObservableState") {
 						fields.push(field);
+						if (optionalNames.indexOf(field.name) >= 0
+							&& (split.exists(field.name) || holdsNull(IrTypeTools.valueType(field.type), byName)))
+							optional.set(field.name, true);
+					}
+			}
 			var methods:Map<String, {name:String, functionName:String, type:IrType}> = [];
 			for (owner in chain)
 				for (method in owner.methods) {
@@ -549,22 +575,18 @@ class IrObjectReflection {
 				}
 			var sortedMethods = [for (method in methods) method];
 			sortedMethods.sort((a, b) -> Reflect.compare(a.name, b.name));
-			result.push({
-				layout: {
-					name: name,
-					isValue: object.isValue,
-					fields: fields,
-					split: split,
-					methods: sortedMethods,
-					payload: payload,
-					observable: observable,
-					observableBits: {
-						var cid = compiler.core.Symbol.SymbolTable.known(name);
-						cid.isNone() ? null : facts.observableFieldBitsById.get(cid);
-					}
-				},
-				depth: chain.length
-			});
+			result.push({layout: {name: name,
+				isValue: object.isValue,
+				fields: fields,
+				split: split,
+				optional: optional,
+				methods: sortedMethods,
+				payload: payload,
+				observable: observable,
+				observableBits: {var cid = compiler.core.Symbol.SymbolTable.known(name);
+			cid.isNone() ? null : facts.observableFieldBitsById.get(cid);
+			}},
+				depth: chain.length});
 		}
 		result.sort((left, right) -> right.depth - left.depth);
 		for (entry in result)
@@ -739,16 +761,56 @@ class IrObjectReflection {
 		return perLayout(native, layouts, functions, derived, Bytes, [{name: "index", type: I32}], fieldNameBody,
 			builder -> builder.constNull(Bytes));
 
-	static function fieldNameBody(builder:IrBuilder, layout:ReflectedLayout, _:IrValue, arguments:Array<IrValue>):Void {
+	/** The name of the field at `index`, or null for an optional field that holds null, which `Reflect.fields` then leaves out. */
+	static function fieldNameBody(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue,
+			arguments:Array<IrValue>):Void {
 		for (position in 0...layout.fields.length) {
-			var matched = builder.createBlock(), next = builder.createBlock();
+			var field = layout.fields[position], matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.equal(arguments[0], builder.constInt(position)), matched, next);
 			builder.select(matched);
-			builder.returnValue(builder.constString(layout.fields[position].name));
+			var isAbsent = absent(builder, layout, logicalObject(builder, layout, typed), field);
+			if (isAbsent != null) {
+				var hidden = builder.createBlock(), shown = builder.createBlock();
+				builder.branch(isAbsent, hidden, shown);
+				builder.select(hidden);
+				builder.returnValue(builder.constNull(Bytes));
+				builder.select(shown);
+			}
+			builder.returnValue(builder.constString(field.name));
 			builder.select(next);
 		}
 		builder.returnValue(builder.constNull(Bytes));
 	}
+
+	/**
+	 * Whether `field` of `object` is an optional field of a structure's record that holds null, which reflection and printing
+	 * treat as absent, as Haxe treats an optional field never written; null for a field that is never absent. A split field is
+	 * absent when its flag is clear.
+	 */
+	static function absent(builder:IrBuilder, layout:ReflectedLayout, object:IrValue,
+			field:IrObjectField):Null<IrValue> {
+		if (!layout.optional.exists(field.name))
+			return null;
+		if (layout.split.exists(field.name))
+			return builder.equal(builder.fieldGet(object, IrInlineValueLayout.fieldSlot(field.name, true), Bool),
+				builder.constBool(false));
+		var type = IrTypeTools.valueType(field.type);
+		return builder.equal(builder.fieldGet(object, field.name, type), builder.constNull(type));
+	}
+
+	/**
+	 * Whether a field stored as `type` can hold null: a reference or a payload-free enum's tag (whose zero is null), not a scalar
+	 * or a value stored inline.
+	 */
+	static function holdsNull(type:IrType, objects:IrObjectTable):Bool
+		return switch type {
+			case Obj(name):
+				var object = objects.get(name);
+				object == null || !object.isValue;
+			case Nullable(_), Dyn, SharedRef, Bytes, Structure(_), Virtual(_), Function(_, _), Array(_), Iterator(_),
+				Enum(_), EnumTag(_): true;
+			default: false;
+		};
 
 	/** One function per layout for a native the backend dispatches itself; returns their names, in layout order. */
 	static function tableLayoutFunctions(native:IrNative, layouts:Array<ReflectedLayout>,

@@ -1,6 +1,6 @@
 # Structure values: open anonymous types and width subtyping (design note)
 
-Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done. Slices 4a (structure keys by identity) and 4 (relations: structure, class and interface values as views of one object) have landed, see "As built (slice 4a)" and "As built (slice 4)"; accessor (`get`, `set`) fields in structures are left open.
+Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done. Slices 4a (structure keys by identity) and 4 (relations: structure, class and interface values as views of one object) have landed, see "As built (slice 4a)" and "As built (slice 4)"; accessor (`get`, `set`) fields in structures are left open. Slice 7 (reflection and printing leave out an optional field that holds null, decision 4) has landed, see "As built (slice 7)".
 Architecture plan step 2.6 (`../reports/2026-11-architecture-review.md`), approved as a step by the user on 2026-11-18;
 this note is its design.
 Follows 2.3 (type variables) and runs beside 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)), with
@@ -431,6 +431,42 @@ there). Differential fixtures: `structure-width-var`, `structure-depth`, `struct
 which were known divergences; rejected by both: `structure-var-int-float`, `structure-var-child-parent`,
 `structure-contravariance`, `structure-final-to-read-only`, `structure-class-private-field`, `structure-class-property`,
 `structure-method-for-var`. Each builds byte-identically with `--reverse-typing-order`.
+
+### As built (slice 7)
+
+Decision 4: an optional field of a structure that holds null is absent to reflection and printing, as an optional field a
+literal never wrote is in Haxe.
+
+- A structure's record lists its optional fields, `IrObject.optionalFields` (`IrProgramDeclarations.structureObject`). The
+  record's name already depends on which fields are optional, so one record has one list. The list is part of the canonical
+  encoding (`CanonicalIrCodec` version 39; the query store, which keeps objects by that encoding, version 66), of
+  `IrDeclarationEquality.sameObject` and of `IrObjectTools.sameShape`. It names logical fields, so it holds when a later stage
+  stores a nullable scalar as a flag and a payload.
+- Reflection (`IrObjectReflection`). The field count stays the number of fields; `__reflect_field_name` names an optional
+  field that holds null as null, which `Reflect.fields` already skips (as it skips the second slot of a split field), and
+  `__reflect_has_field` answers false for it. `absent` tests a split field's flag and compares any other field with null; an
+  optional field stored as a scalar or an inline value cannot hold null and is never absent (`holdsNull`; a payload-free
+  enum's tag holds null as zero). On Wasm32 and Wasm GC this is in the per-layout helpers, which every program that reflects
+  has. HashLink's runtime lists every field it stores, so on HashLink a record with optional fields joins the layouts whose
+  has-field, count and name natives are generated (`hasSpecialFields`, `affectedLayouts`); every other object keeps the
+  runtime's path. `Reflect.field` already read null, and `Reflect.copy` copies the null.
+- Printing (`IrProgramInitializers.anonymousString`, the record's `__string` method, which `Std.string`, interpolation and
+  `trace` call). An optional field is printed only when it does not hold null. The separator before a field is constant when a
+  required field comes before it; otherwise it is printed when any optional field before it was.
+- What follows from reflection: `haxe.Json.stringify` leaves the field out, as Haxe does. A class's variables are always
+  listed, also through a structure that makes them optional, as in Haxe.
+- The difference decision 4 accepts: a field explicitly set to null (`p.b = null`) is absent too, where Haxe lists and prints a
+  field once it was written. Field order is unchanged and is not part of this slice: a record's fields are in name order, where
+  Haxe on HashLink has an order of its own (fields written after the literal come after its fields, in the order they were
+  written).
+
+Tests: the differential fixture `structure-literal-optional-absent` (`Reflect.fields`, `hasField` and `field`, `Std.string`,
+interpolation and concatenation, a written zero and `false`, a copy, `haxe.Json.stringify`, an open literal that gains the field
+and has it written through the view, arrays and nested structures, a class seen through an optional field), which writes no
+null and writes fields in name order. `tests/programs/structure-optional-absent.hx` covers every kind of field storage (a
+nullable `Int`, `Float` and `Bool`, a `String`, a class, a structure, an array, an enum's tag, a function), a field set back to
+null, a required field that holds null, separators after absent leading fields, an empty structure and `trace`, on HashLink,
+Wasm32 and Wasm GC, in development and release builds, with and without inlining.
 
 ### Relations
 

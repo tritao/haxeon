@@ -287,10 +287,12 @@ class IrProgramDeclarations {
 
 	/**
 	 * The object of structure `anonymous`, its fields in its order. With `printsStructures` (a compile that has the `__std_string`
-	 * intrinsic) it has the `__string` method `anonymousString` generates.
+	 * intrinsic) it has the `__string` method `anonymousString` generates. Its optional fields are listed, for reflection to hide
+	 * one that holds null.
 	 */
 	public static function structureObject(generator:IrGenerator, anonymous:compiler.types.TypedAst.TypedAnonymous,
-			printsStructures:Bool, abiTarget:String):IrObject
+			printsStructures:Bool, abiTarget:String):IrObject {
+		var optional = [for (field in anonymous.fields) if (field.optional) field.name];
 		return {
 			name: anonymous.name,
 			isValue: false,
@@ -304,8 +306,10 @@ class IrProgramDeclarations {
 					name: "__string",
 					functionName: compiler.ir.IrSymbol
 						.of(IrProgramInitializers.anonymousStringName(anonymous.name))
-				}] : []
+				}] : [],
+			optionalFields: optional.length == 0 ? null : optional
 		};
+	}
 
 	/** Reuse field data when the target and canonical layouts have the same physical representation. */
 	public static function matchesCanonicalLayout(classDecl:compiler.types.TypedAst.TypedClass, target:String):Bool {

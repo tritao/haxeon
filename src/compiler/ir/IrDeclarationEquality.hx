@@ -17,6 +17,7 @@ class IrDeclarationEquality {
 		if (a.name != b.name || a.isValue != b.isValue || a.base != b.base
 			|| !IrObjectTools.sameRole(a, b)
 			|| !sameNativeLayout(a.nativeLayout, b.nativeLayout) || !sameNames(a.interfaces, b.interfaces)
+			|| !IrObjectTools.sameOptionalFields(a.optionalFields, b.optionalFields)
 			|| a.fields.length != b.fields.length || a.methods.length != b.methods.length)
 			return false;
 		for (index in 0...a.fields.length) {

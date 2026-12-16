@@ -849,7 +849,9 @@ Anonymous structures and their typedefs are reference types: `==` compares ident
 neither `Equatable` nor `Hashable`, so `Equality.equals`, `Hashing.hash`, `Set` and a value bound reject them, and a
 struct or enum cannot synthesize either capability over a structure field or payload. A `Map` keyed by a structure is
 an `ObjectMap`, as one keyed by a class is: two equal structures are two keys. Value equality and hashing come from a
-declared struct (`STRUCTURE_VALUES.md`, decision 5). Equality on cyclic data is unsupported.
+declared struct (`STRUCTURE_VALUES.md`, decision 5). Equality on cyclic data is unsupported. Reflection and printing see
+a structure's object; an optional field of a structure that holds null is absent to them, as in Haxe (decision 4), while a
+struct's fields, nullable or not, are always listed.
 
 A handwritten `equals(other:T):Bool` on a `Hashable` type requires a handwritten `hash():Int`. The compiler cannot
 infer which distinctions the custom equality ignores, so a hash synthesized from all fields could give unequal hashes

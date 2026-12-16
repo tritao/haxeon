@@ -646,6 +646,7 @@ inline-enum-canonical-flat	42
 equality-array-conformance	42
 structure-key-identity	42
 structure-views	42
+structure-optional-absent	42
 equality-self-hosting-guard	42
 enum-abstract-typedef	42
 enum-abstract-exhaustive	42

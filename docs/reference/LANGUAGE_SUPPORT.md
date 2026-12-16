@@ -478,6 +478,11 @@ always the same object, never a copy:
 - A class or interface stands for a structure through its public variables, inherited ones included, and its methods,
   which stand only for `function` fields (`Field f is method but should be var` otherwise). A private field or a
   `(get, set)` property is an error, as in Haxe.
+- An optional field that holds null is absent, as an optional field a literal never wrote is in Haxe: after
+  `var p:{a:Int, ?b:Int} = {a: 1};`, `Reflect.fields(p)` is `["a"]`, `Reflect.hasField(p, "b")` is false, and `Std.string`,
+  string interpolation, `trace` and `haxe.Json.stringify` leave `b` out (`{a : 1}`). Once written, zero and `false` included,
+  it is listed and printed. A required field that holds null is listed, and so is a class's variable, also through a
+  structure that makes it optional. A structure prints its fields in name order.
 
 On HashLink, an in-capacity typed array push and in-range `Bytes.get`/`set` use inline instructions. Growth and
 out-of-range byte access use the existing runtime functions. Reference pushes retain the managed write barrier.
@@ -606,6 +611,10 @@ value stays null), and a warning can point out a surprising case.
   code that relies on Haxe's read, write `i < a.length ? a[i] : null` or a small helper (`array-read-out-of-range`).
 
 Different from Haxe on purpose:
+
+- An optional structure field explicitly set to null (`p.b = null`) is absent to reflection and printing, as one never
+  written is. Haxe lists and prints a field once it was written, null or not; telling the two apart would cost a flag per
+  optional field, set on every write, for reflection alone.
 
 - The file invoked by `haxeon script.hx` or `haxeon run script.hx` can use top-level statements as an implicit
   `main`. This applies only to the script file. Imported modules and project sources use the ordinary Haxe
