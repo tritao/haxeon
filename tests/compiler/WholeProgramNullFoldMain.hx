@@ -44,7 +44,28 @@ class WholeProgramNullFoldMain {
 			throw "unstable full edge summary";
 	}
 
+	/** Folding the source changes the last write to the target, which needs another round. */
+	static function checkCascade(frozen:Bool):Void {
+		var b = new IrBuilder();
+		b.globalSet("target", b.globalGet("source", Dyn));
+		b.returnValue(b.globalGet("target", Dyn));
+		var fn = b.finish("main", Dyn, Ordinary);
+		if (frozen)
+			fn.encodedBody().freeze(false);
+		var program = new IrProgram("main");
+		program.functions = [fn];
+		program.staticFields = [{name: "source", type: Dyn}, {name: "target", type: Dyn}];
+		var store = new WrittenQueryKind<SymbolMap<IrNullFoldFacts>>("cascade", true);
+		IrWholeProgramNullFold.run(program, null, new IrPassScratch(), true, new IrNullFoldCache(store));
+		var body = program.functions[0].encodedBody();
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.GlobalGet)
+				throw "stopped before the newly null write reached its reader";
+	}
+
 	static function main():Void {
+		checkCascade(true);
+		checkCascade(false);
 		checkEdges();
 		var b = new IrBuilder();
 		b.returnValue(b.globalGet("hook", Dyn));
@@ -66,7 +87,6 @@ class WholeProgramNullFoldMain {
 				if (known)
 					program.staticFields = [{name: "hook", type: Dyn}];
 				var use = warm ? cache : null;
-				IrWholeProgramNullFold.prunePreservingMethodDeclarations(program, ["install"], use);
 				var changed = IrWholeProgramNullFold.run(program, ["install"], new IrPassScratch(), true, use);
 				if (changed != (known && !writes))
 					throw "stale global write or declaration";

@@ -40,6 +40,20 @@ class IrNullFoldFacts {
 		this.opaque = opaque;
 	}
 
+	static function sameSymbols(a:ReadOnlyArray<SymbolId>, b:ReadOnlyArray<SymbolId>):Bool {
+		if (a.length != b.length)
+			return false;
+		for (i in 0...a.length)
+			if (a[i] != b[i])
+				return false;
+		return true;
+	}
+
+	/** Everything a rewrite can change for other functions, including method declaration retention. */
+	public function sameContributions(other:IrNullFoldFacts):Bool
+		return opaque == other.opaque && sameSymbols(globals, other.globals) && sameSymbols(fields, other.fields)
+			&& sameSymbols(methods, other.methods) && IrBodyEdges.same(edges(), other.edges());
+
 	/** One-shot builds walk directly and never need to materialize edges. */
 	public function edges():IrBodyEdges {
 		var result = walk;
@@ -94,6 +108,7 @@ class IrWholeProgramNullFold {
 
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
 			freezeEdited:Bool, ?cache:IrNullFoldCache):Bool {
+		prunePreservingMethodDeclarations(program, exportedFunctions, cache);
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
@@ -128,6 +143,8 @@ class IrWholeProgramNullFold {
 			}
 
 			// 2. Fold provably-null GlobalGet / FieldGet reads and simplify affected functions.
+			// A fresh walk is necessary unless every edited input has an immutable before-image.
+			var stable = cache != null;
 			var foldedFunctions = 0;
 			var foldedReads = 0;
 			for (i in 0...program.functions.length) {
@@ -142,6 +159,7 @@ class IrWholeProgramNullFold {
 					excludedObjects))
 					continue;
 
+				stable = stable && body.frozen;
 				var edited = body.forEditing(scratch.bodyBuilder);
 				var folded = foldReadsInBody(edited, checkGlobals, checkFields, knownGlobals, writtenGlobals,
 					writtenFields, excludedObjects);
@@ -154,6 +172,12 @@ class IrWholeProgramNullFold {
 				if (freezeEdited)
 					edited.freeze(false);
 				program.functions[i] = IrFunction.ofOwnedBody(edited, fn);
+				if (stable) {
+					var after = collect(edited);
+					stable = inputs[i].sameContributions(after)
+						&& !hasFoldableRead(after, true, !hasOpaqueFieldWrite, knownGlobals, writtenGlobals,
+						writtenFields, excludedObjects);
+				}
 				foldedFunctions++;
 				foldedReads += folded;
 			}
@@ -166,6 +190,13 @@ class IrWholeProgramNullFold {
 
 			changedAny = true;
 			program.index = null;
+			// The initial prune already established reachability. With the same edges and writes,
+			// unchanged readers see the same answers, and every changed reader was checked above.
+			if (stable) {
+				if (stats)
+					Sys.println('null-fold iter=$iter: folded=$foldedReads in $foldedFunctions funcs, stable');
+				break;
+			}
 			var before = program.functions.length;
 			prunePreservingMethodDeclarations(program, exportedFunctions, cache);
 			if (stats)
@@ -178,7 +209,7 @@ class IrWholeProgramNullFold {
 	 * Prunes unreachable functions while preserving declaration-only method table entries referenced by reachable
 	 * `MethodCall`s on uninstantiated base classes (matching `IrEntryPrune`'s verifier invariant).
 	 */
-	public static function prunePreservingMethodDeclarations(program:IrProgram,
+	static function prunePreservingMethodDeclarations(program:IrProgram,
 			exportedFunctions:Null<Array<String>>, ?cache:IrNullFoldCache):Void {
 		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
 			cache == null ? null : cache.edges);

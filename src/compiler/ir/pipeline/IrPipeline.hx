@@ -1275,8 +1275,6 @@ class IrPipeline {
 		var memos = context.stageMemos;
 		var cache = memos == null || memos.checks ? null
 			: new compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldCache(memos.nullFoldCache);
-		compiler.ir.passes.cleanup.IrWholeProgramNullFold.prunePreservingMethodDeclarations(program,
-			context.exportedFunctions, cache);
 		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
 			context.passScratch, context.stageMemos == null, cache);
 		return program;
