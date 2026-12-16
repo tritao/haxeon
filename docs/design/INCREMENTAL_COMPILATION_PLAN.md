@@ -12,6 +12,25 @@ Run `GenericEditMain` with 100 and 1000 callers, 200 generic declarations and si
 change retyped all 100 and 1000 respectively. These counts establish invalidation behavior.
 Track cold allocation and application latency separately before claiming an end-to-end speedup.
 
+## Long-session checkpoint
+
+[GenericChurnMain](../../benchmarks/query-stages/GENERIC_EDITS.md#repeated-specialization-removal)
+exercises the last root for each of two specializations. At both `9fa38abe0` and `dc223ce55`,
+500 cycles matched fresh bytes on every edit. Between edits 100 and 2,000, the post-collection
+counts stayed at 103 module states and 208 IR functions. Source files grew from 361 to 2,261
+on both revisions. Live memory rose by about 1.2 MiB in each run.
+
+Keep the memory investigation open. `Compiler.retireSources` can release text and bytes while
+`SourceFileTable` still holds the file and its declaration metadata for packed spans. Any change
+to that lifetime must preserve diagnostics from older results, generated views and rollback.
+Test distinct edits as well as undo cycles before claiming a bound on retained memory.
+
+The live AOT UI guard also remains open. On the pinned app at `e0c2d4173aa1`, the full
+watch and growth sequence retained 279.3 MiB on the parent and 279.2 MiB on the candidate,
+both above the 278.3 MiB ceiling. Preserve the preceding watch history when comparing runs.
+Alternating Audio Lab builds produced identical Wasm for the same sources on both compilers.
+A quiet runner is still needed for a latency verdict.
+
 ## Design
 
 Keep the session query database. Give each generated specialization an explicit way to rebuild from

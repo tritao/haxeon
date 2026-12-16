@@ -61,3 +61,27 @@ measurements in the job summary. The check requires one shared specialization on
 all 100 callers on the cold build and signature change, and zero callers on each body edit.
 Wall time and GC counters are informational. Omit `--check-counts` when comparing historical
 compiler revisions that predate independent specialization rebuilding.
+
+## Repeated specialization removal
+
+`GenericChurnMain` runs one plain compiler session through four versions of the same caller.
+The reachable specializations of `Lib.pick` change from none to Int, both Int and String,
+String alone, and back to none. Inlining is disabled so the definitions remain observable.
+Each edit checks the exact count and compares HashLink bytes with a separate fresh build
+of the same source. The program fails on either mismatch.
+
+```sh
+export HAXEON_SDK="$PWD/out/sdk"
+mkdir -p out/bench
+out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericChurnMain \
+  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --output=out/bench/generic-churn.hl benchmarks/query-stages/GenericChurnMain.hx
+out/sdk/bin/hl out/bench/generic-churn.hl 500 2>out/bench/churn.log
+HL_GC_CENSUS_PAGES_ONLY=1 out/sdk/bin/hl out/bench/generic-churn.hl 500 --check-reuse 2>out/bench/churn-checked.log
+```
+
+The argument is a cycle count, defaulting to 500 (2,000 edits). The optional flag enables
+reuse checks and IR verification in the warm compiler. Each heap census collects first.
+Compare `churn-100` with `churn-2000` after both roots have disappeared. Inspect the live bytes
+and the type counts for `SourceFile`, `ModuleState` and `IrFunction` in the full census.
+The pages-only run omits type counts. Timing includes collection and cannot establish edit latency.
