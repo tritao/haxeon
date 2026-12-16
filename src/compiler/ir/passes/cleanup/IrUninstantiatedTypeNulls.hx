@@ -11,27 +11,38 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
 
 /**
- * Folds `x == null` / `x != null` branches for enums that no reachable function in the pruned program can ever
- * instantiate. Because enums are sealed (no subclasses), if no reachable code executes `MakeEnum`, casts from
- * `Dynamic`, receives the enum from a native/extern boundary, or accepts it through an entry/exported signature,
- * every value of type `Null<E>` is guaranteed to be `null` at runtime.
+ * Folds `x == null` / `x != null` branches for enums and reference classes that no reachable function in the program
+ * can ever instantiate.
  *
- * Folding those branches removes dead optional-feature subtrees (such as `Button` -> `Icon`/`IconData` when
- * `IconName` is never constructed) so backend reachability drops them without widget-level workarounds.
+ * - Enums are sealed (no subclasses), so if no reachable code executes `MakeEnum`, casts from `Dynamic`, receives the
+ *   enum across a native/extern boundary, or accepts it through an entry/exported signature, every value of that enum
+ *   type is guaranteed to be `null` at runtime.
+ * - Reference classes (`!obj.isValue && obj.nativeLayout == null`) follow the same rule with superclass propagation:
+ *   marking a class created also marks every transitive superclass created, so a base class is folded only when neither
+ *   it nor any subclass can be instantiated.
+ *
+ * Runs right before `entry-prune` using `dispatch-walk`'s reached function set so `entry-prune` immediately drops
+ * dead optional-feature subtrees (such as `Button` -> `Icon`/`IconData` or unused UI overlays/helpers) and their
+ * metadata across all targets.
  */
 @:nullSafety(Strict)
-class IrUninstantiatedEnumNulls extends IrFunctionPass {
-	static inline final ENUM_CREATED = 0;
+class IrUninstantiatedTypeNulls extends IrFunctionPass {
+	static inline final TYPE_CREATED = 0;
 
-	var createdEnums:Map<String, Bool> = [];
-	var allEnumsCreated = false;
+	var createdTypes:Map<String, Bool> = [];
+	var parentOf:Map<String, String> = [];
+	var foldableClasses:Map<String, Bool> = [];
+	var allTypesCreated = false;
 
 	final scratch:IrPassScratch;
 	final reached:Null<compiler.core.Symbol.SymbolMap<Bool>>;
+	final objects:Array<IrObject>;
 
-	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>) {
+	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
+			objects:Array<IrObject>) {
 		this.scratch = scratch;
 		this.reached = reached;
+		this.objects = objects;
 	}
 
 	override public function parallel():Bool
@@ -42,6 +53,11 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 
 	override public function makesRequests():Bool
 		return false;
+
+	static inline function isReflectionCreate(callee:String):Bool
+		return StringTools.startsWith(callee, "__reflect_create")
+			|| StringTools.startsWith(callee, "__type_create")
+			|| StringTools.startsWith(callee, "Type.create");
 
 	override public function summarize(fn:IrFunction):Int {
 		var hash = 0;
@@ -55,7 +71,7 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 		}
 		function noteType(type:IrType):Void
 			switch type {
-				case Enum(name), EnumTag(name):
+				case Enum(name), EnumTag(name), Obj(name):
 					mixName(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					noteType(inner);
@@ -73,15 +89,19 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 			switch body.opcode(row) {
 				case IrOpcode.MakeEnum:
 					mixName(body.symbol(row).name);
+				case IrOpcode.NewObject:
+					mixName(body.symbol(row).name);
+					var out = body.output(row);
+					if (out.exists())
+						noteType(body.valueType(out));
 				case IrOpcode.SafeCast | IrOpcode.ExactCast | IrOpcode.CNativeCall | IrOpcode.TypeValue
-					| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit:
+					| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit | IrOpcode.MemoryLoad:
 					var out = body.output(row);
 					if (out.exists())
 						noteType(body.valueType(out));
 				case IrOpcode.Call:
 					var callee = body.symbol(row).name;
-					if (StringTools.startsWith(callee, "__reflect_create_enum")
-						|| StringTools.startsWith(callee, "__enum_"))
+					if (isReflectionCreate(callee) || StringTools.startsWith(callee, "__enum_"))
 						mixName("*");
 					var out = body.output(row);
 					if (out.exists())
@@ -92,12 +112,27 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		createdEnums = [];
-		allEnumsCreated = false;
+		createdTypes = [];
+		parentOf = [];
+		foldableClasses = [];
+		allTypesCreated = false;
+		for (obj in objects) {
+			if (obj.base != null)
+				parentOf.set(obj.name, obj.base);
+			if (!obj.isValue && obj.nativeLayout == null)
+				foldableClasses.set(obj.name, true);
+		}
+		function markCreated(name:String):Void {
+			var cur:Null<String> = name;
+			while (cur != null && !createdTypes.exists(cur)) {
+				createdTypes.set(cur, true);
+				cur = parentOf.get(cur);
+			}
+		}
 		function markType(type:IrType):Void
 			switch type {
-				case Enum(name), EnumTag(name):
-					createdEnums.set(name, true);
+				case Enum(name), EnumTag(name), Obj(name):
+					markCreated(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					markType(inner);
 				case Function(args, res):
@@ -119,20 +154,25 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 			for (row in body.rows())
 				switch body.opcode(row) {
 					case IrOpcode.MakeEnum:
-						createdEnums.set(body.symbol(row).name, true);
+						markCreated(body.symbol(row).name);
+					case IrOpcode.NewObject:
+						markCreated(body.symbol(row).name);
+						var out = body.output(row);
+						if (out.exists())
+							markType(body.valueType(out));
 					case IrOpcode.SafeCast | IrOpcode.ExactCast | IrOpcode.CNativeCall | IrOpcode.TypeValue
-						| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit:
+						| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit | IrOpcode.MemoryLoad:
 						var out = body.output(row);
 						if (out.exists())
 							markType(body.valueType(out));
 					case IrOpcode.Call:
 						var callee = body.symbol(row).name;
-						if (StringTools.startsWith(callee, "__reflect_create_enum")) {
-							allEnumsCreated = true;
+						if (isReflectionCreate(callee)) {
+							allTypesCreated = true;
 							return;
 						}
 						// Any call to an external/native function (absent from the program's defined functions)
-						// could return an enum value.
+						// could return an instance of the enum or class.
 						if (names.find(callee) == null) {
 							var out = body.output(row);
 							if (out.exists())
@@ -144,7 +184,7 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int
-		return allEnumsCreated || createdEnums.exists(key) ? 1 : 0;
+		return allTypesCreated || createdTypes.exists(key) ? 1 : 0;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody(), found = false;
@@ -183,7 +223,7 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
 
-	static function folded(body:IrBody, block:Int, reader:IrFactReader):Int {
+	function folded(body:IrBody, block:Int, reader:IrFactReader):Int {
 		var terminator = body.terminatorRow(block);
 		if (terminator < 0 || body.opcode(terminator) != IrOpcode.Branch)
 			return -1;
@@ -191,26 +231,27 @@ class IrUninstantiatedEnumNulls extends IrFunctionPass {
 		return value == -1 ? -1 : body.successor(terminator, value == 1 ? 0 : 1);
 	}
 
-	static function uninstantiatedEnumName(type:IrType):Null<String>
+	function uninstantiatedTypeName(type:IrType):Null<String>
 		return switch type {
 			case Enum(name) | EnumTag(name) | Nullable(Enum(name)) | Nullable(EnumTag(name)): name;
+			case Obj(name): foldableClasses.exists(name) ? name : null;
 			default: null;
 		};
 
-	static function isGuaranteedNull(body:IrBody, value:IrValueId, reader:IrFactReader):Bool {
+	function isGuaranteedNull(body:IrBody, value:IrValueId, reader:IrFactReader):Bool {
 		var row = body.definingRow(value);
 		if (row >= 0 && body.opcode(row) == IrOpcode.ConstNull)
 			return true;
-		var enumName = uninstantiatedEnumName(body.valueType(value));
-		return enumName != null && reader.read(ENUM_CREATED, enumName) == 0;
+		var typeName = uninstantiatedTypeName(body.valueType(value));
+		return typeName != null && reader.read(TYPE_CREATED, typeName) == 0;
 	}
 
 	/**
-	 * Evaluates Bool values whose result is known because every value of an uninstantiated enum type is `null`.
-	 * Walks through `Equal` and trivial/uniform `Phi` nodes so `lowerNullableEnumEqualityFlags`'s join block
-	 * folds as soon as its non-null predecessor is removed.
+	 * Evaluates Bool values whose result is known because every value of an uninstantiated enum or reference class
+	 * type is `null`. Walks through `Equal` and trivial/uniform `Phi` nodes so `lowerNullableEnumEqualityFlags`'s
+	 * join block folds as soon as its non-null predecessor is removed.
 	 */
-	static function knownBool(body:IrBody, value:IrValueId, reader:IrFactReader, depth:Int):Int {
+	function knownBool(body:IrBody, value:IrValueId, reader:IrFactReader, depth:Int):Int {
 		if (depth > 4)
 			return -1;
 		var row = body.definingRow(value);
