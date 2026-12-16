@@ -20,9 +20,11 @@ class ClangVtableLayouts {
 			current:Null<String> = null,
 			entries:Array<VtableEntry> = [],
 			pendingAdjustment = 0;
+		final vtable = ~/^VTable indices for '([^']+)' \([0-9]+ entries\)\./,
+			adjustment = ~/this adjustment:\s*(-?[0-9]+)/,
+			entry = ~/^\s*([0-9]+) \|\s+.*\s+([A-Za-z_][A-Za-z0-9_:~]*)\([^)]*\)/;
 		for (rawLine in text.split("\n")) {
-			var line = StringTools.endsWith(rawLine, "\r") ? rawLine.substring(0, rawLine.length - 1) : rawLine,
-				vtable = ~/^VTable indices for '([^']+)' \([0-9]+ entries\)\./;
+			var line = StringTools.endsWith(rawLine, "\r") ? rawLine.substring(0, rawLine.length - 1) : rawLine;
 			if (vtable.match(line)) {
 				if (current != null) {
 					var ownerName:String = current;
@@ -36,12 +38,10 @@ class ClangVtableLayouts {
 			if (current == null)
 				continue;
 			var currentOwner:String = current;
-			var adjustment = ~/this adjustment:\s*(-?[0-9]+)/;
 			if (adjustment.match(line)) {
 				pendingAdjustment = Std.parseInt(adjustment.matched(1)) ?? 0;
 				continue;
 			}
-			var entry = ~/^\s*([0-9]+) \|\s+.*\s+([A-Za-z_][A-Za-z0-9_:~]*)\([^)]*\)/;
 			if (entry.match(line)) {
 				var method = entry.matched(2),
 					separator = method.lastIndexOf("::"),

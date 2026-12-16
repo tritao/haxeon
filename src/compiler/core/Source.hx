@@ -187,7 +187,7 @@ class SourceFile {
 			lastEnd = -1;
 		for (index in order) {
 			var start = starts[index], end = ends[index];
-			if (start < lastEnd || start < 0 || end < start || end > bytes.length)
+			if (start < lastEnd || start < 0 || end < start || end > byteLength)
 				continue;
 			var id = SourceAnchor.of(path, keys[index]).id;
 			indices.set(id, ids.length);
@@ -424,7 +424,7 @@ class SourceFile {
 	 * two edits of one file apart for cache keys; `contentHash` alone (32 bits) is not.
 	 */
 	public function strongHash():String
-		return StringTools.hex(hash, 8) + StringTools.hex(secondHash, 8) + "-" + bytes.length;
+		return StringTools.hex(hash, 8) + StringTools.hex(secondHash, 8) + "-" + byteLength;
 
 	/** Stable FNV-1a identity of the UTF-8 source snapshot used for compilation. */
 	public function contentHash():Int

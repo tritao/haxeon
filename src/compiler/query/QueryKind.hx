@@ -563,6 +563,7 @@ class QueryKind<V> extends QueryKindBase {
 		if (memoAt(key) == null)
 			return;
 		memos[key] = null;
+		markValueless(key, false);
 		database.inputChanged();
 	}
 
@@ -581,6 +582,7 @@ class QueryKind<V> extends QueryKindBase {
 			var memo = memos[key];
 			if (memo != null && memo.verifiedAt < since) {
 				memos[key] = null;
+				markValueless(key, false);
 				dropped++;
 			}
 		}
@@ -591,8 +593,10 @@ class QueryKind<V> extends QueryKindBase {
 		if (compute != null)
 			for (key in 0...memos.length) {
 				var memo = memos[key];
-				if (memo != null && memo.computedAt > since)
+				if (memo != null && memo.computedAt > since) {
 					memos[key] = null;
+					markValueless(key, false);
+				}
 			}
 	}
 
@@ -717,5 +721,6 @@ class QueryKind<V> extends QueryKindBase {
 		if (key >= memos.length)
 			memos.resize(key + 1);
 		memos[key] = memo;
+		markValueless(key, false);
 	}
 }

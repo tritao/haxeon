@@ -126,9 +126,8 @@ class CommandBuffer {
 		header(6, 16 + data.length);
 		word(slot);
 		word(data.length);
-		require(data.length);
-		for (index in 0...data.length)
-			bytes.set(length + index, data.get(index));
+		if (data.length > 0)
+			bytes.blit(length, data, 0, data.length);
 		length += data.length;
 	}
 
@@ -298,8 +297,8 @@ class CommandBuffer {
 		while (capacity < length + count)
 			capacity *= 2;
 		var grown = Bytes.alloc(capacity);
-		for (index in 0...length)
-			grown.set(index, bytes.get(index));
+		if (length > 0)
+			grown.blit(0, bytes, 0, length);
 		bytes = grown;
 	}
 }

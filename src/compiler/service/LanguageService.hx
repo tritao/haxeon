@@ -259,7 +259,10 @@ class LanguageService {
 			if (key == activeConfiguration || keep(key))
 				continue;
 			configurationOrder.splice(index, 1);
+			var evictedCompiler = configurationCompilers.get(key);
 			configurationCompilers.remove(key);
+			if (evictedCompiler != null && evictedCompiler != compiler)
+				evictedCompiler.retireSources();
 			configurationScopes.remove(key);
 			analysisOutcomes.remove(key);
 		}
@@ -609,6 +612,7 @@ class LanguageService {
 						if (warm.storeLoaded) {
 							warm.analysisOnly = analysisOnly;
 							replayScopedSources(warm, null);
+							compiler.retireSources();
 							selected = warm;
 						} else
 							selected = compiler;
@@ -635,11 +639,17 @@ class LanguageService {
 			while (configurationOrder.length > limit) {
 				var evicted = configurationOrder.shift();
 				if (evicted != null) {
+					var evictedCompiler = configurationCompilers.get(evicted);
 					configurationCompilers.remove(evicted);
+					if (evictedCompiler != null && evictedCompiler != compiler)
+						evictedCompiler.retireSources();
 					configurationScopes.remove(evicted);
 					analysisOutcomes.remove(evicted);
 				}
 			}
+			apiBuilder = null;
+			apiBuilderProgram = null;
+			apiBuilderDeclarations = null;
 		} else if (!sameScope) {
 			configurationScopes.set(key, nextScope);
 			replayScopedSources(compiler, nextScope);

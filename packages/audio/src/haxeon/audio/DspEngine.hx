@@ -323,8 +323,6 @@ class DspEngine implements Disposable {
 				failure = error;
 			}
 		}
-		if (failure != null)
-			throw failure;
 		for (index in 0...instruments.length) {
 			var instrument = instruments[instruments.length - 1 - index];
 			try {
@@ -334,11 +332,11 @@ class DspEngine implements Disposable {
 					failure = error;
 			}
 		}
-		if (failure != null)
-			throw failure;
 		instruments.truncate(0);
 		var status = owned.close();
 		disposed = true;
+		if (failure != null)
+			throw failure;
 		if (status != null && status != NativeResult.Ok)
 			throw NativeKitStatus.failure(status, "audio.dsp.engine.dispose", NativeKit.nk_last_error());
 	}

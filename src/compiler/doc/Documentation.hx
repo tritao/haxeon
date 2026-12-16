@@ -139,20 +139,21 @@ class DocumentationTools {
 		};
 	}
 
+	static final API_TAG_PATTERN = ~/^@([a-z]+)(?:[ \t]+(.*))?$/;
+	static final API_PARAM_PATTERN = ~/^([^ \t]+)(?:[ \t]+(.*))?$/;
+
 	/** Keeps prose and tags separate for renderers; editor Markdown retains its current presentation. */
 	public static function forApi(documentation:Documentation):ApiModel.ApiDocumentation {
 		var body:Array<String> = [],
-			tags:Array<{name:String, parameter:Null<String>, text:String}> = [],
-			pattern = ~/^@([a-z]+)(?:[ \t]+(.*))?$/,
-			parameterPattern = ~/^([^ \t]+)(?:[ \t]+(.*))?$/;
+			tags:Array<{name:String, parameter:Null<String>, text:String}> = [];
 		for (line in documentation.lines) {
-			if (pattern.match(line)) {
-				var name = pattern.matched(1), value = pattern.matched(2) ?? "", parameter = null;
+			if (API_TAG_PATTERN.match(line)) {
+				var name = API_TAG_PATTERN.matched(1), value = API_TAG_PATTERN.matched(2) ?? "", parameter = null;
 				switch name {
 					case "param":
-						if (parameterPattern.match(value)) {
-							parameter = parameterPattern.matched(1);
-							value = parameterPattern.matched(2) ?? "";
+						if (API_PARAM_PATTERN.match(value)) {
+							parameter = API_PARAM_PATTERN.matched(1);
+							value = API_PARAM_PATTERN.matched(2) ?? "";
 						}
 					case "returns": name = "return";
 					case "exception": name = "throws";

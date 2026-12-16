@@ -209,11 +209,11 @@ private:
                 if (comma != nullptr && std::strstr(source.uri, ";base64,") != nullptr) {
                     const std::string encoded(comma + 1);
                     size_t size = encoded.size() / 4 * 3;
-                    if (!encoded.empty() && encoded.back() == '=') --size;
-                    if (encoded.size() > 1 && encoded[encoded.size() - 2] == '=') --size;
+                    if (encoded.size() >= 4 && size > 0 && encoded.back() == '=') --size;
+                    if (encoded.size() >= 4 && size > 0 && encoded[encoded.size() - 2] == '=') --size;
                     cgltf_options options = {};
                     void *decoded = nullptr;
-                    if (cgltf_load_buffer_base64(&options, size, encoded.c_str(), &decoded) == cgltf_result_success) {
+                    if (size > 0 && cgltf_load_buffer_base64(&options, size, encoded.c_str(), &decoded) == cgltf_result_success) {
                         pixels = stbi_load_from_memory(static_cast<const stbi_uc *>(decoded),
                             static_cast<int>(size), &width, &height, &channels, 4);
                         std::free(decoded);
@@ -534,7 +534,8 @@ private:
             if (!keys.empty() && time <= keys.back().first) continue;
             if (step && !keys.empty()) {
                 const float hold = time - std::min(1e-4f, (time - keys.back().first) * 0.5f);
-                keys.push_back({hold, keys.back().second});
+                if (hold > keys.back().first && hold < time)
+                    keys.push_back({hold, keys.back().second});
             }
             keys.push_back({time, value(k)});
         }

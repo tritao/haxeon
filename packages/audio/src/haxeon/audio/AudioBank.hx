@@ -149,10 +149,10 @@ class AudioBank implements Disposable {
 			}
 			entry = entries.pop();
 		}
-		if (failure != null)
-			throw failure;
 		subscription.dispose();
 		disposed = true;
+		if (failure != null)
+			throw failure;
 	}
 
 	/** Whether it has been disposed. */

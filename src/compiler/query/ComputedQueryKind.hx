@@ -699,21 +699,29 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			position = at,
 			last = position + 1 + pool[position];
 		position++;
-		while (position < last) {
-			var read = pool[position++], kind = kinds[QueryRead.kind(read)], target = QueryRead.key(read);
-			var change = kind.changeIfVerified(target, revision);
-			if (change < 0) {
-				if (!called) {
-					called = true;
-					database.enter(index, slot, false);
-					verifying++;
+		try {
+			while (position < last) {
+				var read = pool[position++], kind = kinds[QueryRead.kind(read)], target = QueryRead.key(read);
+				var change = kind.changeIfVerified(target, revision);
+				if (change < 0) {
+					if (!called) {
+						called = true;
+						database.enter(index, slot, false);
+						verifying++;
+					}
+					change = kind.changedAt(database, target);
 				}
-				change = kind.changedAt(database, target);
+				if (change > verified) {
+					held = false;
+					break;
+				}
 			}
-			if (change > verified) {
-				held = false;
-				break;
+		} catch (error:haxe.Exception) {
+			if (called) {
+				verifying--;
+				database.leave();
 			}
+			throw error;
 		}
 		if (called) {
 			verifying--;

@@ -192,8 +192,14 @@ class Parallel {
 			return;
 		}
 		poolBusy = true;
-		while (pool.length < workerCount)
-			pool.push(new PoolWorker());
+		try {
+			while (pool.length < workerCount)
+				pool.push(new PoolWorker());
+		} catch (error:Dynamic) {
+			poolBusy = false;
+			poolLock.release();
+			throw error;
+		}
 		poolLock.release();
 		var finished = new Lock();
 		for (i in 0...workerCount) {
@@ -234,10 +240,17 @@ class Parallel {
 		pool.truncate(0);
 		poolLock.release();
 		var ended = new Lock();
-		for (worker in stopping)
-			worker.stop(ended);
-		for (worker in stopping)
-			worker.awaitEnd(ended);
+		try {
+			for (worker in stopping)
+				worker.stop(ended);
+			for (worker in stopping)
+				worker.awaitEnd(ended);
+		} catch (error:Dynamic) {
+			poolLock.acquire();
+			poolBusy = false;
+			poolLock.release();
+			throw error;
+		}
 		poolLock.acquire();
 		poolBusy = false;
 		poolLock.release();

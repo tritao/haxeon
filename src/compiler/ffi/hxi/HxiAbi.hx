@@ -71,7 +71,7 @@ class HxiAbi {
 		var architecture = switch this.target {
 			case "portable-abi64": "portable64";
 			case "portable-abi32": "portable32";
-			default: target.split("-")[0];
+			default: this.target.split("-")[0];
 		};
 		pointerBits = switch architecture {
 			case "i386" | "i486" | "i586" | "i686" | "x86" | "arm" | "armv7" | "wasm32": 32;
@@ -240,10 +240,21 @@ class HxiAbi {
 				}
 		};
 
-	function pointerLike(type:HxiType):Bool
+	function pointerLike(type:HxiType, ?visited:Map<String, Bool>):Bool
 		return switch type {
 			case Pointer(_), Primitive("utf8"): true;
-			case Nullable(element) | Const(element): pointerLike(element);
+			case Nullable(element) | Const(element): pointerLike(element, visited);
+			case Named(name):
+				var seen = visited ?? [];
+				if (seen.exists(name)) false;
+				else {
+					seen.set(name, true);
+					switch declarations.get(name) {
+						case Callback(_, _, _, _, _): true;
+						case Alias(_, target, _): pointerLike(target, seen);
+						case _: false;
+					}
+				}
 			case _: false;
 		};
 
@@ -283,7 +294,10 @@ class HxiAbi {
 	public function semanticDeclarations():Map<String, HxiDeclaration>
 		return declarations.copy();
 
-	public function classify(type:HxiType, allowVoid:Bool = false):HxiAbiValue {
+	public function classify(type:HxiType, allowVoid:Bool = false):HxiAbiValue
+		return classifyInner(type, allowVoid, null);
+
+	function classifyInner(type:HxiType, allowVoid:Bool, visiting:Null<Map<String, Bool>>):HxiAbiValue {
 		var key = typeKey(type),
 			cache = allowVoid ? voidClassifications : classifications,
 			cached = cache.get(key);
@@ -298,34 +312,43 @@ class HxiAbi {
 			case Primitive(name): classifyPrimitive(name);
 			case Pointer(element): PointerValue(pointerBits, false, opaquePointee(element), structurePointee(element));
 			case Nullable(element):
-				switch classify(element, allowVoid) {
+				switch classifyInner(element, allowVoid, visiting) {
 					case PointerValue(bits, _, opaquePointee, structure): PointerValue(bits, true, opaquePointee,
 						structure);
 					case CallbackValue(name, arguments, result, _): CallbackValue(name, arguments, result, true);
 					case Utf8Value(_): Utf8Value(true);
 					case _: throw new InternalError("Nullable ABI value must be a pointer");
 				}
-			case Const(element): classify(element, allowVoid);
+			case Const(element): classifyInner(element, allowVoid, visiting);
 			case Array(_, _): throw new InternalError("C arrays cannot be passed by value");
 			case Named(name):
 				var declaration = declarations.get(name);
 				if (declaration == null)
 					throw new InternalError('Unknown HXI type "$name"');
 				switch declaration {
-					case Alias(_, target, _): classify(target, allowVoid);
+					case Alias(_, target, _): classifyInner(target, allowVoid, visiting);
 					case Handle(handleName, representation, _, _):
-						switch classify(representation, allowVoid) {
+						switch classifyInner(representation, allowVoid, visiting) {
 							case IntegerValue(32, Unsigned): HandleValue(handleName);
 							case _: throw new InternalError('Handle HXI type "$name" requires an unsigned 32-bit representation');
 						}
 					case Enumeration(_, representation, _, _, _):
-						switch classify(representation, allowVoid) {
+						switch classifyInner(representation, allowVoid, visiting) {
 							case IntegerValue(bits, sign): EnumerationValue(name, bits, sign);
 							case _: throw new InternalError('Enum HXI type "$name" does not have an integer representation');
 						}
 					case Callback(_, parameters, result, _, _):
-						CallbackValue(name, [for (parameter in parameters) classify(parameter.type)],
-							classify(result, true), false);
+						var active = visiting ?? [];
+						if (active.exists(name))
+							CallbackValue(name, [], VoidValue, false);
+						else {
+							active.set(name, true);
+							var cb = CallbackValue(name,
+								[for (parameter in parameters) classifyInner(parameter.type, false, active)],
+								classifyInner(result, true, active), false);
+							active.remove(name);
+							cb;
+						}
 					case Structure(_, _, _):
 						var record = structLayout(name);
 						AggregateValue(name, record.size, record.align);
@@ -333,7 +356,8 @@ class HxiAbi {
 					case _: throw new InternalError('HXI declaration "$name" is not a type');
 				}
 		};
-		cache.set(key, result);
+		if (visiting == null)
+			cache.set(key, result);
 		return result;
 	}
 

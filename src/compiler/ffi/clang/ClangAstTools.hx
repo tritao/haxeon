@@ -211,7 +211,13 @@ class ClangAstTools {
 			tokenLength:Dynamic = field(end, "tokLen");
 		if (start == null || finish == null)
 			return "";
-		var source = File.getContent(stringField(begin, "file") ?? defaultFile);
-		return source.substring(start, finish + (tokenLength == null ? 1 : tokenLength));
+		var file = sourceFile(stringField(begin, "file") ?? defaultFile),
+			first:Int = start,
+			last:Int = finish + (tokenLength == null ? 1 : (tokenLength:Int));
+		if (first < 0)
+			first = 0;
+		if (last > file.bytes.length)
+			last = file.bytes.length;
+		return last > first ? file.slice(first, last) : "";
 	}
 }

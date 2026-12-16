@@ -59,9 +59,10 @@ class ApiModelBuilder {
 	 * the source root of `roots` that holds it.
 	 */
 	public static function build(semantic:SemanticProgram, modules:Map<String, ModuleState>, roots:Array<String>,
-			described:Array<String>, ?packages:SourcePackages, ?standardLibrary:String):ApiModel
+			described:Array<String>, ?packages:SourcePackages, ?standardLibrary:String,
+			onlyDescribed:Bool = false):ApiModel
 		return new ApiModelBuilder(semantic, modules, roots, packages ?? new SourcePackages([]),
-			standardLibrary).model(described);
+			standardLibrary).model(described, onlyDescribed);
 
 	function new(semantic:SemanticProgram, states:Map<String, ModuleState>, roots:Array<String>,
 			packages:SourcePackages, standardLibrary:Null<String>) {
@@ -75,10 +76,15 @@ class ApiModelBuilder {
 		this.packages = packages;
 	}
 
-	function model(described:Array<String>):ApiModel {
+	function model(described:Array<String>, onlyDescribed:Bool = false):ApiModel {
 		var types:Array<ApiDeclaration> = [],
 			program = semantic.program,
-			modules = new Map<String, ApiModule>();
+			modules = new Map<String, ApiModule>(),
+			filter:Null<Map<String, Bool>> = onlyDescribed ? [for (name in described) name => true] : null;
+		function keep(span:SourceSpan):Bool {
+			var allowed = filter;
+			return allowed == null || allowed.exists(moduleName(span));
+		}
 		function moduleOf(span:SourceSpan):Array<ApiMember> {
 			var path = moduleName(span), module = modules.get(path);
 			if (module == null) {
@@ -89,6 +95,8 @@ class ApiModelBuilder {
 			return module.members;
 		}
 		for (decl in program.classes) {
+			if (!keep(decl.span))
+				continue;
 			// A module's own variables are stored as the statics of a hidden class (`ModuleFields`): they are the module's.
 			if (decl.name == ModuleFields.storageName(moduleName(decl.span))) {
 				var members = moduleOf(decl.span);
@@ -101,19 +109,21 @@ class ApiModelBuilder {
 				types.push(described);
 		}
 		for (decl in program.interfaces)
-			if (decl.visibility != AstVisibility.Private)
+			if (decl.visibility != AstVisibility.Private && keep(decl.span))
 				types.push(interfaceDeclaration(decl));
 		for (decl in program.aliases)
-			if (decl.visibility != AstVisibility.Private)
+			if (decl.visibility != AstVisibility.Private && keep(decl.span))
 				types.push(aliasDeclaration(decl));
 		for (decl in program.enums)
-			if (decl.visibility != AstVisibility.Private)
+			if (decl.visibility != AstVisibility.Private && keep(decl.span))
 				types.push(enumDeclaration(decl));
 		for (decl in program.abstracts)
-			if (decl.visibility != AstVisibility.Private)
+			if (decl.visibility != AstVisibility.Private && keep(decl.span))
 				types.push(abstractDeclaration(decl));
 		// A module's functions are named after it (`pack.Mod.f`); none can be private.
 		for (fn in program.functions) {
+			if (!keep(fn.span))
+				continue;
 			var module = moduleName(fn.span),
 				prefix = module + ".",
 				name = StringTools.startsWith(fn.name, prefix) ? fn.name.substr(prefix.length) : fn.name,
@@ -492,11 +502,15 @@ class ApiModelBuilder {
 	 * has no comment of its own: as Javadoc looks, the interfaces `owner` implements (each with its own bases) before its
 	 * superclass chain. Null for a member that declares something new.
 	 */
-	function overridden(owner:String, name:String):Null<String> {
+	function overridden(owner:String, name:String, ?visited:Map<String, Bool>):Null<String> {
+		var seen = visited ?? [owner => true];
 		for (supertype in directSupertypes(owner)) {
+			if (seen.exists(supertype))
+				continue;
+			seen.set(supertype, true);
 			if (declares(supertype, name))
 				return supertype;
-			var found = overridden(supertype, name);
+			var found = overridden(supertype, name, seen);
 			if (found != null)
 				return found;
 		}
@@ -519,7 +533,9 @@ class ApiModelBuilder {
 	 */
 	function inheritedComment(supertype:String, name:String):Null<{from:String, documentation:Documentation}> {
 		var current:Null<String> = supertype;
-		while (current != null) {
+		var seen:Map<String, Bool> = [];
+		while (current != null && !seen.exists(current)) {
+			seen.set(current, true);
 			var declared = instanceMember(current, name);
 			var doc = declared == null ? null : commentAt(declared.span, declared.metadata);
 			if (doc != null && doc.lines.length > 0)
@@ -596,12 +612,16 @@ class ApiModelBuilder {
 
 	function inheritedVisibility(owner:String, name:String):Bool {
 		var decl = semantic.declarations.classes.get(owner);
+		var seen:Map<String, Bool> = [owner => true];
 		while (decl != null && decl.base != null) {
 			var path = switch semantic.declarations.resolve(decl.base, decl.span,
 				parametersIn(decl.name, decl.typeParameters)) {
 					case TInstance(_, path, _): path;
 					default: break;
 				};
+			if (seen.exists(path.name))
+				break;
+			seen.set(path.name, true);
 			decl = semantic.declarations.classes.get(path.name);
 			var methods = semantic.signaturesByOwner.get(path.name),
 				method = methods == null ? null : methods.get(name);

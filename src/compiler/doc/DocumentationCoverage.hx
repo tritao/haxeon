@@ -49,7 +49,7 @@ class DocumentationCoverage {
 			if (diagnostic.severity == Error)
 				return [];
 		var model = ApiModelBuilder.build(semantic, compiler.modules, [], [state.name],
-			new compiler.SourcePackages(compiler.options.sourcePackages));
+			new compiler.SourcePackages(compiler.options.sourcePackages), null, true);
 		return [for (diagnostic in missing(model)) if (diagnostic.span.file.origin == state.source) diagnostic];
 	}
 

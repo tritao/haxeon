@@ -55,18 +55,9 @@ class Image implements Disposable {
 			throw BindingError.invalidArgument("Image.fromRgba8",
 				"GPU RGBA8 image dimensions or pixel storage are invalid");
 		renderer.ensureResourceOperation();
-		var madeBuilder = NativeKitGpu.nkgpu_image_begin(renderer.nativeHandle(), width, height);
-		GpuResult.check(madeBuilder.status, "image.begin");
-		var builder = madeBuilder.out_builder;
-		for (y in 0...height)
-			for (x in 0...width) {
-				var offset = (y * width + x) * 4;
-				GpuResult.check(NativeKitGpu.nkgpu_image_write_rgba8(builder, x, y, pixels.get(offset),
-					pixels.get(offset + 1),
-					pixels.get(offset + 2), pixels.get(offset + 3)), "image.writePixel");
-			}
-		var made = NativeKitGpu.nkgpu_image_end(builder);
-		GpuResult.check(made.status, "image.end");
+		var made = NativeKitGpu.nkgpu_image_create(renderer.nativeHandle(), width, height,
+			haxeon.gpu.Enums.ImageFormat.Rgba8, pixels, pixels.length, 0);
+		GpuResult.check(made.status, "image.create");
 		return new Image(renderer, made.out_image, width, height);
 	}
 

@@ -219,14 +219,26 @@ ak_result ak_asset_read_joint_weights(ak_asset_handle handle, uint32_t index, ui
     const auto asset = assets().find(handle.id);
     if (!asset) return AK_ERROR_INVALID_HANDLE;
     if (index >= asset->primitives.size()) return AK_ERROR_INVALID_ARGUMENT;
+    if (!size) return AK_ERROR_INVALID_ARGUMENT;
     const auto &weights = asset->primitives[index].joint_weights;
-    std::vector<float> expanded;
-    expanded.reserve(weights.size() / 3 * 4);
-    for (size_t i = 0; i < weights.size(); i += 3) {
-        expanded.insert(expanded.end(), {weights[i], weights[i + 1], weights[i + 2],
-            1.0f - weights[i] - weights[i + 1] - weights[i + 2]});
+    const uint32_t required = static_cast<uint32_t>((weights.size() / 3 * 4) * sizeof(float));
+    if (!data) {
+        *size = required;
+        return AK_OK;
     }
-    return writeBuffer(expanded, data, size);
+    if (*size < required) {
+        *size = required;
+        return AK_ERROR_BUFFER_TOO_SMALL;
+    }
+    auto *out = reinterpret_cast<float *>(data);
+    for (size_t i = 0; i < weights.size(); i += 3) {
+        *out++ = weights[i];
+        *out++ = weights[i + 1];
+        *out++ = weights[i + 2];
+        *out++ = 1.0f - weights[i] - weights[i + 1] - weights[i + 2];
+    }
+    *size = required;
+    return AK_OK;
 }
 
 ak_result ak_asset_read_skin_joints(ak_asset_handle handle, uint32_t index, uint8_t *data, uint32_t *size) {
@@ -324,7 +336,7 @@ ak_result ak_instance_set_layer(ak_instance_handle handle, uint32_t layer, int32
     const auto instance = instances().find(handle.id);
     if (!instance) return AK_ERROR_INVALID_HANDLE;
     if (layer >= AK_MAX_LAYERS || clip >= static_cast<int32_t>(instance->asset().clips.size())
-        || !(time == time) || !(weight == weight))
+        || !std::isfinite(time) || !std::isfinite(weight))
         return AK_ERROR_INVALID_ARGUMENT;
     instance->layers[layer] = {clip, time, weight, loop != 0};
     return AK_OK;
@@ -449,11 +461,7 @@ ak_result ak_instance_read_normals(ak_instance_handle handle, uint32_t primitive
 ak_result ak_instance_read_joint_matrices(ak_instance_handle handle, uint8_t *data, uint32_t *size) {
     const auto instance = instances().find(handle.id);
     if (!instance) return AK_ERROR_INVALID_HANDLE;
-    const size_t joints = instance->asset().joints.size();
-    std::vector<float> matrices(joints * 16);
-    for (size_t joint = 0; joint < joints; ++joint)
-        std::memcpy(matrices.data() + joint * 16, instance->jointMatrix(static_cast<int>(joint)), 16 * sizeof(float));
-    return writeBuffer(matrices, data, size);
+    return writeBuffer(instance->sceneModels(), data, size);
 }
 
 ak_result ak_instance_read_skin_matrices(ak_instance_handle handle, uint32_t index, uint8_t *data, uint32_t *size) {
@@ -461,21 +469,31 @@ ak_result ak_instance_read_skin_matrices(ak_instance_handle handle, uint32_t ind
     if (!instance) return AK_ERROR_INVALID_HANDLE;
     const auto &asset = instance->asset();
     if (index >= asset.primitives.size()) return AK_ERROR_INVALID_ARGUMENT;
+    if (!size) return AK_ERROR_INVALID_ARGUMENT;
     const auto &primitive = asset.primitives[index];
-    std::vector<animkit::Matrix> matrices;
-    auto model = [&](int joint) {
-        animkit::Matrix value;
-        std::memcpy(value.data(), instance->jointMatrix(joint), sizeof(value));
-        return value;
-    };
-    if (primitive.skin < 0) matrices.push_back(model(primitive.node_joint));
-    else {
-        const auto &skin = asset.skins[primitive.skin];
-        matrices.reserve(skin.joints.size());
-        for (size_t i = 0; i < skin.joints.size(); ++i)
-            matrices.push_back(animkit::multiply(model(skin.joints[i]), skin.inverse_bind[i]));
+    const size_t count = primitive.skin < 0 ? 1 : asset.skins[primitive.skin].joints.size();
+    const uint32_t required = static_cast<uint32_t>(count * sizeof(animkit::Matrix));
+    if (!data) {
+        *size = required;
+        return AK_OK;
     }
-    return writeBuffer(matrices, data, size);
+    if (*size < required) {
+        *size = required;
+        return AK_ERROR_BUFFER_TOO_SMALL;
+    }
+    auto *out = reinterpret_cast<animkit::Matrix *>(data);
+    if (primitive.skin < 0) {
+        std::memcpy(out[0].data(), instance->jointMatrix(primitive.node_joint), sizeof(animkit::Matrix));
+    } else {
+        const auto &skin = asset.skins[primitive.skin];
+        for (size_t i = 0; i < skin.joints.size(); ++i) {
+            animkit::Matrix m;
+            std::memcpy(m.data(), instance->jointMatrix(skin.joints[i]), sizeof(m));
+            out[i] = animkit::multiply(m, skin.inverse_bind[i]);
+        }
+    }
+    *size = required;
+    return AK_OK;
 }
 
 ak_result ak_instance_get_bounds(ak_instance_handle handle, ak_bounds *out_bounds) {

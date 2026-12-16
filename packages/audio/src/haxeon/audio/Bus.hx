@@ -271,13 +271,29 @@ class Bus implements Disposable {
 	public function dispose():Void {
 		if (disposed)
 			return;
-		for (send in sends) send.dispose();
+		var failure:Dynamic = null;
+		for (send in sends) {
+			try {
+				send.dispose();
+			} catch (error:Dynamic) {
+				if (failure == null)
+					failure = error;
+			}
+		}
 		sends.truncate(0);
-		for (effect in effects)
-			effect.dispose();
+		for (effect in effects) {
+			try {
+				effect.dispose();
+			} catch (error:Dynamic) {
+				if (failure == null)
+					failure = error;
+			}
+		}
 		effects.truncate(0);
 		var status = owned.close();
 		disposed = true;
+		if (failure != null)
+			throw failure;
 		if (status != null && status != Result.Ok)
 			throw NativeKitStatus.failure(status, "audio.bus.dispose", NativeKit.nk_last_error());
 	}

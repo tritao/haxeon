@@ -38,17 +38,20 @@ class AudioEmitter implements Disposable {
 	public function play(?overrides:AudioPlayOptions):Null<Voice> {
 		ensureLive();
 		reapDisposedVoices();
-		var voice = cue.play(overrides);
+		var merged = new AudioPlayOptions();
+		if (overrides != null) {
+			merged.volume = overrides.volume;
+			merged.pitch = overrides.pitch;
+			merged.priority = overrides.priority;
+		}
+		merged.position = overrides != null && overrides.position != null ? overrides.position : position;
+		merged.direction = overrides != null && overrides.direction != null ? overrides.direction : direction;
+		merged.velocity = overrides != null && overrides.velocity != null ? overrides.velocity : velocity;
+		var voice = cue.play(merged);
 		if (voice == null)
 			return null;
-		try {
-			applyTransform(voice, overrides);
-			voices.push(voice);
-			return voice;
-		} catch (error:Dynamic) {
-			cue.stop(voice);
-			throw error;
-		}
+		voices.push(voice);
+		return voice;
 	}
 
 	/** Updates the world or listener-relative position for all active voices. */

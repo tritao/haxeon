@@ -354,43 +354,46 @@ class SourceAnchors {
 	function find(anchor:Int):Int {
 		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK;
 		lock.acquire();
-		var oChunks = offsetChunks, oChunk = oChunks != null && ci < oChunks.length ? oChunks[ci] : null;
-		if (oChunk != null && oChunk[slot] >= 0) {
-			var cached = oChunk[slot];
+		try {
+			var oChunks = offsetChunks, oChunk = oChunks != null && ci < oChunks.length ? oChunks[ci] : null;
+			if (oChunk != null && oChunk[slot] >= 0) {
+				var cached = oChunk[slot];
+				lock.release();
+				return cached;
+			}
+			var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
+			var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;
+			if (file != null && index != SourceFile.NO_ANCHOR) {
+				offset = file.anchorOffset(index);
+				line = file.anchorLine(index);
+				hash = file.contentHash();
+				if (known != null)
+					known.record(anchor, offset, line, hash);
+			} else if (known != null && known.knows(anchor)) {
+				offset = known.offset(anchor);
+				line = known.line(anchor);
+				hash = known.hash(anchor);
+				fromHistory.push(anchor);
+			} else if (!sourceless && (file != null || entry.key != "")) {
+				throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
+			}
+			own(ci);
+			var lTable = lineChunks, hTable = hashChunks, oTable = offsetChunks;
+			var l = lTable == null ? null : lTable[ci],
+				h = hTable == null ? null : hTable[ci],
+				o = oTable == null ? null : oTable[ci];
+			if (l == null || h == null || o == null) {
+				throw new InternalError('No table chunk for source anchor $anchor');
+			}
+			l[slot] = line;
+			h[slot] = hash;
+			o[slot] = offset;
 			lock.release();
-			return cached;
-		}
-		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
-		var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;
-		if (file != null && index != SourceFile.NO_ANCHOR) {
-			offset = file.anchorOffset(index);
-			line = file.anchorLine(index);
-			hash = file.contentHash();
-			if (known != null)
-				known.record(anchor, offset, line, hash);
-		} else if (known != null && known.knows(anchor)) {
-			offset = known.offset(anchor);
-			line = known.line(anchor);
-			hash = known.hash(anchor);
-			fromHistory.push(anchor);
-		} else if (!sourceless && (file != null || entry.key != "")) {
+			return offset;
+		} catch (error:Dynamic) {
 			lock.release();
-			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
+			throw error;
 		}
-		own(ci);
-		var lTable = lineChunks, hTable = hashChunks, oTable = offsetChunks;
-		var l = lTable == null ? null : lTable[ci],
-			h = hTable == null ? null : hTable[ci],
-			o = oTable == null ? null : oTable[ci];
-		if (l == null || h == null || o == null) {
-			lock.release();
-			throw new InternalError('No table chunk for source anchor $anchor');
-		}
-		l[slot] = line;
-		h[slot] = hash;
-		o[slot] = offset;
-		lock.release();
-		return offset;
 	}
 }
 

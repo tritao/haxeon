@@ -409,7 +409,7 @@ class AnalysisTransaction {
 				canonicalTargets.push({target: target, canonical: canonical});
 			}
 
-			var typingSession = new TypingSession(context.natives.signatures(), snapshot.genericSpecializations,
+			var typingSession = new TypingSession(context.natives.signatures(), snapshot.genericSpecializations.copy(),
 				context.nativeLayoutTarget());
 			typingSession.recordsLambdaTrailingValues = context.options.lambdaTrailingValues;
 			typingSession.nullSafety.rules = context.options.nullSafety;
@@ -475,13 +475,21 @@ class AnalysisTransaction {
 						if (target.bodyChanged)
 							retypedNames.push(target.canonicalName);
 						// Replace old lambdas originating from this function, then store new ones.
+						var existingUnit = writable.units.all.get(typedFn.name);
+						var keptKeyPaths = existingUnit != null ? existingUnit.keyPathUses : null;
+						var keptOpened = existingUnit != null ? existingUnit.openedStructures : null;
+						var keptEnums = existingUnit != null ? existingUnit.enumSpecializations : null;
 						removeOwnedLambdas(writable, target.canonicalName);
-						writable.units.setTyped(typedFn.name, typedFn, writable.revision, null);
+						writable.units.setTyped(typedFn.name, typedFn, writable.revision, keptKeyPaths, keptOpened,
+							keptEnums);
+						if (target.bodyChanged || existingUnit == null || existingUnit.ir == null)
+							writable.units.setIrPending(typedFn.name, true);
 						var generatedCount = unitOut.closureConversion.generatedFunctionCount();
 						for (gi in 0...generatedCount) {
 							var gen = unitOut.closureConversion.generatedFunction(gi);
 							typedFunctions.push(gen);
 							writable.units.setTyped(gen.name, gen, writable.revision, null);
+							writable.units.setIrPending(gen.name, true);
 						}
 						// Update warnings for this function + its lambdas.
 						var fnWarnings:Array<Diagnostic> = [];

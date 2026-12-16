@@ -52,16 +52,10 @@ class Buffer implements Disposable {
 		if (values == null || values.length == 0 || values.length > 536870911)
 			throw BindingError.invalidArgument("Buffer.vertexFloats",
 				"GPU vertex buffer requires a non-empty, bounded float array");
-		renderer.ensureResourceOperation();
-		var madeBuilder = NativeKitGpu.nkgpu_buffer_begin_kind(renderer.nativeHandle(), values.length * 4,
-			BufferUsage.Vertex);
-		GpuResult.check(madeBuilder.status, "buffer.beginVertex");
+		var data = Bytes.alloc(values.length * 4);
 		for (index in 0...values.length)
-			GpuResult.check(NativeKitGpu.nkgpu_buffer_write_f32(madeBuilder.out_builder, index * 4, values[index]),
-				"buffer.writeFloat");
-		var made = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
-		GpuResult.check(made.status, "buffer.endVertex");
-		return new Buffer(renderer, made.out_buffer);
+			data.setFloat(index * 4, values[index]);
+		return fromBytes(renderer, data);
 	}
 
 	/** An immutable index buffer holding `values` as 16-bit indices. */
@@ -73,9 +67,16 @@ class Buffer implements Disposable {
 		var madeBuilder = NativeKitGpu.nkgpu_buffer_begin_kind(renderer.nativeHandle(), values.length * 2,
 			BufferUsage.Index);
 		GpuResult.check(madeBuilder.status, "buffer.beginIndex");
-		for (index in 0...values.length)
-			GpuResult.check(NativeKitGpu.nkgpu_buffer_write_u16(madeBuilder.out_builder, index * 2, values[index]),
-				"buffer.writeIndex");
+		try {
+			for (index in 0...values.length)
+				GpuResult.check(NativeKitGpu.nkgpu_buffer_write_u16(madeBuilder.out_builder, index * 2, values[index]),
+					"buffer.writeIndex");
+		} catch (error:Dynamic) {
+			var abandoned = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
+			if (abandoned.status == GpuStatus.Ok)
+				NativeKitGpu.nkgpu_buffer_destroy(renderer.nativeHandle(), abandoned.out_buffer);
+			throw error;
+		}
 		var made = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
 		GpuResult.check(made.status, "buffer.endIndex");
 		return new Buffer(renderer, made.out_buffer);

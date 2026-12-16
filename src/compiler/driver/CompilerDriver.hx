@@ -363,8 +363,20 @@ class CompilerDriver {
 		var report = progress == null ? (message:String) -> {} : progress,
 			progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
-		var compilerSession = session == null ? new CompilerSession() : session,
-			compiler = compilerSession.prepare(request, report),
+		var compilerSession = session == null ? new CompilerSession() : session;
+		try {
+			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
+		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
+			if (!compilerSession.discardUnreadableStore(report, error.message))
+				throw error;
+			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
+		}
+	}
+
+	static function checkWithSession(request:CompilerRequest, @:escaping report:String->Void,
+			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
+			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
+		var compiler = compilerSession.prepare(request, report),
 			apiJsonOutput = request.apiJsonOutput;
 		// A description covers every source it was given, not only what an entry reaches: each loaded module but the standard
 		// library's is typed as a root, or each of the standard library's when it is what is described. Without an entry, those

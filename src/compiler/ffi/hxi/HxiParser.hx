@@ -605,8 +605,8 @@ class HxiParser {
 
 	function expect(text:String):HxiToken {
 		if (text == ">" && check(">>")) {
-			var combined = advance();
-			tokens.insert(position, {text: ">", span: combined.span});
+			var combined = tokens[position];
+			tokens[position] = {text: ">", span: combined.span};
 			return {text: ">", span: combined.span};
 		}
 		if (!check(text))

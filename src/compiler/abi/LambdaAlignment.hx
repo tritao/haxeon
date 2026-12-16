@@ -89,6 +89,8 @@ class LambdaAlignment {
 			return {steps: steps, renamed: renamed, refused: names};
 		var current = [for (name => print in previous) name => print], before = groups(current);
 		var beforePlaces = places == null ? null : [for (name => place in places.before) name => place],
+			beforePlaceIndex = beforePlaces == null ? null : indexPlacesByGroup(beforePlaces),
+			afterPlaceIndex = places == null ? null : indexPlacesByGroup(places.after),
 			lineMaps:Map<String, Map<Int, Int>> = [];
 		for (group in names) {
 			var old = before.get(group), now = after.get(group);
@@ -100,10 +102,13 @@ class LambdaAlignment {
 				continue;
 			}
 			var follow:Null<Int->Null<Int>> = null;
-			if (beforePlaces != null && places != null) {
+			if (beforePlaces != null && places != null && beforePlaceIndex != null && afterPlaceIndex != null) {
 				final known:Map<String, String> = beforePlaces;
 				final given:LambdaPlaces = places;
-				follow = (ordinal:Int) -> followEdit(group, known, given, lineMaps, ordinal);
+				final beforeGroupPlaces = beforePlaceIndex.get(group);
+				final afterGroupPlaces = afterPlaceIndex.get(group);
+				follow = (ordinal:Int) -> followEdit(group, known, given, beforeGroupPlaces, afterGroupPlaces,
+					lineMaps, ordinal);
 			}
 			var aligned = alignGroup(old, now, follow);
 			if (aligned == null) {
@@ -118,11 +123,42 @@ class LambdaAlignment {
 			renamed.push(group);
 			current = step.keys(current);
 			before = groups(current);
-			if (beforePlaces != null)
+			if (beforePlaces != null) {
 				beforePlaces = step.keys(beforePlaces);
+				beforePlaceIndex = indexPlacesByGroup(beforePlaces);
+			}
 		}
 		refused.sort(Reflect.compare);
 		return {steps: steps, renamed: renamed, refused: refused};
+	}
+
+	static function indexPlacesByGroup(places:Map<String, String>):Map<String, Array<{
+		ordinal:Int,
+		path:String,
+		line:Int,
+		offset:Int
+	}>> {
+		var result:Map<String, Array<{ordinal:Int, path:String, line:Int, offset:Int}>> = [];
+		for (name => text in places) {
+			if (!PositionalName.is(name))
+				continue;
+			var parsed = PositionalName.parsePlace(text);
+			if (parsed == null)
+				continue;
+			var group = PositionalName.group(name);
+			var list = result.get(group);
+			if (list == null) {
+				list = [];
+				result.set(group, list);
+			}
+			list.push({
+				ordinal: PositionalName.ordinal(name),
+				path: parsed.path,
+				line: parsed.line,
+				offset: parsed.offset
+			});
+		}
+		return result;
 	}
 
 	/**
@@ -131,6 +167,8 @@ class LambdaAlignment {
 	 * start on one line they keep their order. Null when the diff does not carry the line over or no lambda starts there.
 	 */
 	static function followEdit(group:String, beforePlaces:Map<String, String>, places:LambdaPlaces,
+			beforeGroup:Null<Array<{ordinal:Int, path:String, line:Int, offset:Int}>>,
+			afterGroup:Null<Array<{ordinal:Int, path:String, line:Int, offset:Int}>>,
 			lineMaps:Map<String, Map<Int, Int>>,
 			ordinal:Int):Null<Int> {
 		var from = PositionalName.parsePlace(beforePlaces.get(member(group, ordinal)));
@@ -150,20 +188,15 @@ class LambdaAlignment {
 			return null;
 		// Its rank among the group's lambdas starting on its old line picks it out among those on the new line.
 		var rank = 0;
-		for (name => text in beforePlaces) {
-			var other = PositionalName.parsePlace(text);
-			if (other != null && PositionalName.is(name) && PositionalName.group(name) == group
-				&& other.path == from.path && other.line == from.line
-				&& other.offset < from.offset)
-				rank++;
-		}
+		if (beforeGroup != null)
+			for (other in beforeGroup)
+				if (other.path == from.path && other.line == from.line && other.offset < from.offset)
+					rank++;
 		var candidates:Array<{ordinal:Int, offset:Int}> = [];
-		for (name => text in places.after) {
-			var other = PositionalName.parsePlace(text);
-			if (other != null && PositionalName.is(name) && PositionalName.group(name) == group
-				&& other.path == from.path && other.line == line)
-				candidates.push({ordinal: PositionalName.ordinal(name), offset: other.offset});
-		}
+		if (afterGroup != null)
+			for (other in afterGroup)
+				if (other.path == from.path && other.line == line)
+					candidates.push({ordinal: other.ordinal, offset: other.offset});
 		candidates.sort((a, b) -> a.offset - b.offset);
 		return rank < candidates.length ? candidates[rank].ordinal : null;
 	}

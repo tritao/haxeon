@@ -452,7 +452,12 @@ class CompilationUnitSession {
 	}
 
 	static function targetProfileKey(request:CompilerRequest):String
-		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain");
+		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain")
+			+ (request.importMemory ? ":im" : "") + (request.sharedMemory == true ? ":sm" : "")
+			+ ":mb=" + request.memoryBase
+			+ (request.memoryContract != null ? ":mc=" + request.memoryContract : "")
+			+ (request.wasmMemoryStats ? ":wms" : "") + (request.wasmGcAllocationCount ? ":wgac" : "")
+			+ (request.wasmGcStress ? ":wgs" : "") + (request.wasmRuntimeNeutral ? ":wrn" : "");
 
 	static function stdlibOptionsKey(request:CompilerRequest):String {
 		var sortedDefines = request.defines.copy();

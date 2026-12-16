@@ -224,13 +224,17 @@ class LanguageServiceCompletion {
 			|| kind == "function";
 
 	public static function addInstanceMembers(service:LanguageService, type:CompilerType, prefix:String,
-			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
+			result:Array<CompletionItem>, seen:Map<String, Bool>, ?visitedClasses:Map<String, Bool>):Void {
 		switch type {
 			case TNullable(element):
-				addInstanceMembers(service, element, prefix, result, seen);
+				addInstanceMembers(service, element, prefix, result, seen, visitedClasses);
 			case TInstance(Class, declaration, _):
 				var name = declaration.name,
+					visited = visitedClasses ?? [],
 					found = false;
+				if (visited.exists(name))
+					return;
+				visited.set(name, true);
 				function inspectClassState(state:ModuleState):Void {
 					var ast = LanguageService.effectiveAst(state);
 					if (ast != null)
@@ -243,7 +247,7 @@ class LanguageServiceCompletion {
 								if (classDecl.base != null)
 									addInstanceMembers(service, TInstance(Class,
 										DeclarationId.of(ModuleCanonicalizer.astTypeName(classDecl.base)),
-										[]), prefix, result, seen);
+										[]), prefix, result, seen, visited);
 							}
 				}
 				var direct = service.compiler.modules.get(name);

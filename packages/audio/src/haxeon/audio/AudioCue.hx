@@ -139,11 +139,20 @@ class AudioCue implements Disposable {
 
 		var reusable = takeAvailable(selectedVariant);
 		if (reusable == null && maxVoices > 0 && voices.length >= maxVoices) {
-			if (overflow == AudioCueOverflow.Drop)
-				return null;
-			reusable = stealOldest(selectedVariant);
-			if (reusable == null && maxVoices > 0 && voices.length >= maxVoices)
-				return null;
+			if (available.length > 0) {
+				var evicted = available.shift();
+				if (evicted != null) {
+					removeVoice(evicted);
+					if (!evicted.isDisposed())
+						evicted.dispose();
+				}
+			} else {
+				if (overflow == AudioCueOverflow.Drop)
+					return null;
+				reusable = stealOldest(selectedVariant);
+				if (reusable == null && maxVoices > 0 && voices.length >= maxVoices)
+					return null;
+			}
 		}
 		var reused = reusable != null;
 		var voice:Voice;

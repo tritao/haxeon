@@ -71,6 +71,7 @@ public:
     bool evaluate(bool skin = true);
 
     const float *jointMatrix(int joint) const { return scene_models_[joint].data(); }
+    const std::vector<Matrix> &sceneModels() const { return scene_models_; }
     const std::vector<float> &positions(size_t primitive) const { return outputs_[primitive].positions; }
     const std::vector<float> &normals(size_t primitive) const { return outputs_[primitive].normals; }
     void bounds(float minimum[3], float maximum[3]) const;
