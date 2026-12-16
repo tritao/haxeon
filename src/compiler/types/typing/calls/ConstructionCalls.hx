@@ -21,8 +21,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.AbstractConstructorNormalizer;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.DeclarationIndex;
 import compiler.semantic.SemanticSignature;
@@ -454,7 +452,7 @@ class ConstructionCalls {
 				span);
 			if (!session.relations.satisfiesConstraint(actual, expected)) {
 				var detail = session.relations.constraintFailure(actual, expected);
-				fail(session.relations.recursiveCapabilityFailure(actual, expected)
+				fail(session.relations.structureCapabilityFailure(actual, expected)
 					? DiagnosticCode.CONFORMANCE : DiagnosticCode.TYPE_CONSTRAINT,
 					'Type argument for "${constraint.parameter}" on "$name" does not satisfy constraint "${SemanticSignature.type(expected)}"'
 					+ (detail == null ? "" : ': $detail'),

@@ -177,7 +177,7 @@ enum-tag-storage
 enum-unused-lane-payload
 enum-value-map
 enum-value-match
-equality-anonymous-conformance
+structure-key-identity
 equality-array-conformance
 equality-self-hosting-guard
 ereg-patterns

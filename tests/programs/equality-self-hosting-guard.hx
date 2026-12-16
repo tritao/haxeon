@@ -2,6 +2,17 @@ import haxeon.Equality;
 
 typedef GuardRecord = {x:Int, y:Int};
 
+/** A structure compares by identity only; value equality comes from a declared value type. */
+struct GuardPoint implements Equatable {
+	public final x:Int;
+	public final y:Int;
+
+	public function new(x:Int, y:Int) {
+		this.x = x;
+		this.y = y;
+	}
+}
+
 abstract GuardId(Int) {
 	public inline function new(value:Int) this = value;
 }
@@ -12,17 +23,15 @@ function main():Int {
 		y: 1
 	},
 		second:GuardRecord = {x: 0, y: 1},
-		different:GuardRecord = {x: 1, y: 0},
 		alias:GuardRecord = first;
 	var dynamicFirst:Dynamic = first,
 		dynamicSecond:Dynamic = second,
-		dynamicDifferent:Dynamic = different,
 		dynamicAlias:Dynamic = alias;
 	if (first == second || first != alias || dynamicFirst == dynamicSecond || dynamicFirst != dynamicAlias)
 		return 1;
-	if (!Equality.equals(first, second))
+	if (!Equality.equals(new GuardPoint(0, 1), new GuardPoint(0, 1)))
 		return 2;
-	if (Equality.equals(first, different))
+	if (Equality.equals(new GuardPoint(0, 1), new GuardPoint(1, 0)))
 		return 3;
 	var left:Array<Int> = [1, 2],
 		right:Array<Int> = [1, 2],

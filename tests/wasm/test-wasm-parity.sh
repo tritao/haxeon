@@ -27,7 +27,7 @@ inline_cases=(
 	equality-array-conformance
 	stdlib-fphelper
 	catch-enum
-	equality-anonymous-conformance
+	structure-key-identity
 	inline-enum-canonical-flat
 	q3-enum-observers
 	q3-nullary-enum-string

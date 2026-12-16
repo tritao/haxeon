@@ -80,7 +80,8 @@ class HashGenerator {
 		builder.release();
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated hash helper "$name"')];
+		return [for (name in names) generated.get(name)
+			?? throw new InternalError('Missing generated hash helper "$name"')];
 	}
 
 	static function hashFunction(session:TypingSession, req:EqualityRequest, b:TypedBodyBuilder):TypedFunction {
@@ -120,22 +121,6 @@ class HashGenerator {
 				request(session, element, req.span);
 				b.pushStmt(b.emitIfSingle(absent, b.emitReturnId(b.emitIntLiteral(0, TInt, span), span), span));
 				b.pushStmt(b.emitReturnId(call(b, element, present, span), span));
-			case TAnonymous(_, fields):
-				var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
-					absent = b.emitBinary(KEqual, valueId, nil, TBool, span),
-					hashName = new TypedLocal("$anonymousHash");
-				b.pushStmt(b.emitIfSingle(absent, b.emitReturnId(b.emitIntLiteral(0, TInt, span), span), span));
-				b.pushStmt(b.emitVarId(hashName, b.emitIntLiteral(17, TInt, span), span));
-				for (field in fields) {
-					var fieldValue = b.emitField(valueId, field.name, field.type, span);
-					request(session, field.type, req.span);
-					var running = b.emitLocal(hashName, TInt, span),
-						mixed = b.emitBinary(KAdd,
-							b.emitBinary(KMul, running, b.emitIntLiteral(31, TInt, span), TInt, span),
-							call(b, field.type, fieldValue, span), TInt, span);
-					b.pushStmt(b.emitAssignId(hashName, mixed, span));
-				}
-				b.pushStmt(b.emitReturnId(b.emitLocal(hashName, TInt, span), span));
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = session.enumDecls.getById(name.symbol);
 				if (declaration == null)

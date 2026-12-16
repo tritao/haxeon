@@ -10,7 +10,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -133,11 +132,6 @@ class ValueEqualityGenerator {
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				if (needsHelper(session, element))
 					collect(session, element, root, requests, seen);
-			case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
-				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
-				for (field in fields)
-					if (needsHelper(session, field.type))
-						collect(session, field.type, root, requests, seen);
 			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 			case TInstance(NominalKind.Class, className, _)
@@ -164,7 +158,6 @@ class ValueEqualityGenerator {
 			case TNullable(element): DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
 				|| DeclaredConformance.usesEquality(session, element);
 			case TArray(element): DeclaredConformance.supportsEquality(session, element);
-			case TAnonymous(_, _): DeclaredConformance.supportsEquality(session, type);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE);
 			case TInstance(NominalKind.Interface, _, _): DeclaredConformance.isEquatableInterface(session, type);
@@ -239,21 +232,6 @@ class ValueEqualityGenerator {
 						loopStart = b.commitStmts(loopMark);
 					b.pushStmt(b.emitWhileId(b.emitBinary(KLess, index, leftLength, TBool, span), loopStart, loopCount,
 						span));
-					b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
-				case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
-					var nil = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span),
-						leftAbsent = b.emitBinary(KEqual, leftId, nil, TBool, span),
-						rightAbsent = b.emitBinary(KEqual, rightId, nil, TBool, span);
-					b.pushStmt(b.emitIfSingle(leftAbsent, b.emitReturnId(rightAbsent, span), span));
-					b.pushStmt(b.emitIfSingle(rightAbsent, b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span),
-						span));
-					for (field in fields) {
-						var leftField = b.emitField(leftId, field.name, field.type, span),
-							rightField = b.emitField(rightId, field.name, field.type, span),
-							comparison = compareValue(session, typer, b, leftField, rightField, field.type, span);
-						b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, comparison, TBool, span),
-							b.emitReturnId(b.emitBoolLiteral(false, TBool, span), span), span));
-					}
 					b.pushStmt(b.emitReturnId(b.emitBoolLiteral(true, TBool, span), span));
 				case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session,
 					type)):

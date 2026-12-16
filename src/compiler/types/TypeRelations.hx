@@ -387,194 +387,6 @@ class TypeRelations {
 		};
 	}
 
-	/** Check whether a type occurs inside another type's arguments without expanding nominal declarations. */
-	static function isProperTypeSubterm(needle:CompilerType, haystack:CompilerType):Bool {
-		var children:Array<CompilerType> = switch haystack {
-			case TInstance(_, _, arguments) | TAbstract(_, arguments, _): arguments;
-			case TArray(element) | TNullable(element) | TIterator(element): [element];
-			case TMap(key, value): [key, value];
-			case TKeyPath(root, value, _): [root, value];
-			case TFunction(arguments, result, _): arguments.concat([result]);
-			default: [];
-		};
-		for (child in children)
-			if (equals(needle, child) || isProperTypeSubterm(needle, child))
-				return true;
-		return false;
-	}
-
-	/** Stop an expanding generic recursion when each old argument is embedded in its replacement. */
-	static function typeArgumentsExpand(previous:CompilerType, current:CompilerType):Bool {
-		return switch [previous, current] {
-			case [TInstance(oldKind, oldName, oldArgs), TInstance(newKind, newName, newArgs)]
-				if (oldKind == newKind && oldName == newName && oldArgs.length == newArgs.length):
-				var expands = true;
-				for (i in 0...oldArgs.length)
-					if (!equals(oldArgs[i], newArgs[i]) && !isProperTypeSubterm(oldArgs[i], newArgs[i])) {
-						expands = false;
-						break;
-					}
-				expands;
-			default: false;
-		};
-	}
-
-	static function requiredDepth(depths:Map<String, Int>, key:String):Int {
-		var depth = depths.get(key);
-		if (depth == null)
-			throw new InternalError('Missing recursion depth "$key"');
-		return depth;
-	}
-
-	/** Find the field closing a recursion through an anonymous structure. */
-	public function recursiveAnonymousField(type:CompilerType, visiting:Map<String, Int>, field:Null<String>,
-			anonymousDepth:Int = 0,
-			nominalTypes:Null<Map<String, CompilerType>> = null):Null<String> {
-		if (nominalTypes == null)
-			nominalTypes = [];
-		return switch type {
-			case TNullable(element) | TArray(element): recursiveAnonymousField(element, visiting, field, anonymousDepth,
-				nominalTypes);
-			case TAnonymous(name, fields):
-				var key = "anonymous:" + name;
-				if (visiting.exists(key)) field;
-				else {
-					visiting.set(key, anonymousDepth);
-					var found:Null<String> = null;
-					for (entry in fields) {
-						found = recursiveAnonymousField(entry.type, visiting, entry.name, anonymousDepth + 1,
-							nominalTypes);
-						if (found != null)
-							break;
-					}
-					visiting.remove(key);
-					found;
-				}
-			case TInstance(NominalKind.Class, name, arguments) if (isStruct(type)):
-				var declaration = declarations.classes.getById(name.symbol);
-				var key = "struct:" + name,
-					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type),
-					priorType = nominalTypes.get(key);
-				if (declaration == null) null;
-				else if (visiting.exists(exactKey)) anonymousDepth > requiredDepth(visiting,
-					exactKey) ? field : null;
-				else if (priorType != null
-					&& typeArgumentsExpand(priorType, type)) anonymousDepth > requiredDepth(visiting, key)
-					? field : null;
-				else {
-					var priorDepth = visiting.get(key);
-					visiting.set(key, anonymousDepth);
-					nominalTypes.set(key, type);
-					visiting.set(exactKey, anonymousDepth);
-					var substitutions:Map<String, CompilerType> = [];
-					for (index in 0...declaration.typeParameters.length) {
-						var parameter = declaration.typeParameters[index],
-							argument = index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
-								parameter);
-						substitutions.set(parameter, argument);
-						substitutions.set(name.name + "." + parameter, argument);
-					}
-					var found:Null<String> = declaration.base == null
-						? null : recursiveAnonymousField(declarations.resolve(declaration.base,
-						declaration.span, substitutions), visiting, field, anonymousDepth, nominalTypes);
-					if (found == null)
-						for (entry in declaration.fields)
-							if (!entry.isStatic && StructProperties.hasStorage(entry)) {
-								var fieldType = declarations.types.fieldType(name.name, entry, substitutions);
-								found = recursiveAnonymousField(fieldType, visiting, entry.name, anonymousDepth,
-									nominalTypes);
-								if (found != null)
-									break;
-							}
-					visiting.remove(exactKey);
-					if (priorDepth == null || priorType == null) {
-						visiting.remove(key);
-						nominalTypes.remove(key);
-					} else {
-						visiting.set(key, priorDepth);
-						nominalTypes.set(key, priorType);
-					}
-					found;
-				}
-			case TInstance(NominalKind.Enum, name, arguments):
-				var declaration = declarations.enums.getById(name.symbol);
-				var key = "enum:" + name.name,
-					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type),
-					priorType = nominalTypes.get(key);
-				if (declaration == null) null;
-				else if (visiting.exists(exactKey)) anonymousDepth > requiredDepth(visiting,
-					exactKey) ? field : null;
-				else if (priorType != null
-					&& typeArgumentsExpand(priorType, type)) anonymousDepth > requiredDepth(visiting, key)
-					? field : null;
-				else {
-					var priorDepth = visiting.get(key);
-					visiting.set(key, anonymousDepth);
-					nominalTypes.set(key, type);
-					visiting.set(exactKey, anonymousDepth);
-					var substitutions:Map<String, CompilerType> = [];
-					for (index in 0...declaration.typeParameters.length) {
-						var parameter = declaration.typeParameters[index],
-							argument = index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
-								parameter);
-						substitutions.set(parameter, argument);
-						substitutions.set(name.name + "." + parameter, argument);
-					}
-					var found:Null<String> = null;
-					for (constructor in declaration.cases) {
-						for (parameter in constructor.params) {
-							found = recursiveAnonymousField(declarations.resolve(parameter.type, parameter.span,
-								substitutions), visiting,
-								parameter.name == null ? "payload" : parameter.name, anonymousDepth, nominalTypes);
-							if (found != null)
-								break;
-						}
-						if (found != null)
-							break;
-					}
-					visiting.remove(exactKey);
-					if (priorDepth == null || priorType == null) {
-						visiting.remove(key);
-						nominalTypes.remove(key);
-					} else {
-						visiting.set(key, priorDepth);
-						nominalTypes.set(key, priorType);
-					}
-					found;
-				}
-			default: null;
-		};
-	}
-
-	/** Check each field of a non-recursive anonymous structure. */
-	function structuralCapability(actual:CompilerType, expected:CompilerType, visiting:Map<String, Bool>):Bool {
-		return switch actual {
-			case TAnonymous(name, fields):
-				if (visiting.exists(name)) {
-					switch expected {
-						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.HASHABLE): false;
-						default: true;
-					}
-				} else {
-					visiting.set(name, true);
-					var valid = true;
-					for (field in fields)
-						if (!structuralCapability(field.type, expected, visiting)) {
-							valid = false;
-							break;
-						}
-					visiting.remove(name);
-					valid;
-				}
-			case TNullable(element): structuralCapability(element, expected, visiting);
-			case TArray(element): (switch expected {
-					case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
-					default: false;
-				}) && structuralCapability(element, expected, visiting);
-			default: satisfiesConstraint(actual, expected);
-		};
-	}
-
 	/** Struct conformance in a generic constraint selects the specialized implementation. */
 	public function satisfiesConstraint(actual:CompilerType, expected:CompilerType):Bool {
 		actual = Monomorphs.follow(actual);
@@ -600,13 +412,13 @@ class TypeRelations {
 				|| name == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
-		// An order is declared or written field by field: a structure's fields, an array and a key path have none.
+		// An order is declared or written field by field: an array and a key path have none.
 		var ordered = switch expected {
 			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
 		if (ordered && (switch actual {
-			case TAnonymous(_, _) | TArray(_) | TKeyPath(_, _, _): true;
+			case TArray(_) | TKeyPath(_, _, _): true;
 			default: false;
 		}))
 			return false;
@@ -626,15 +438,6 @@ class TypeRelations {
 		}
 		if (StructProperties.isConstraintType(expected))
 			return StructProperties.satisfies(declarations, actual, representationConstraintName(expected));
-		if (valueCapability && (switch actual {
-			case TAnonymous(_, _): true;
-			case TInstance(NominalKind.Class, _, _) | TInstance(NominalKind.Enum, _, _): switch expected {
-					case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.HASHABLE): true;
-					default: false;
-				};
-			default: false;
-		}) && recursiveAnonymousField(actual, [], null) != null)
-			return false;
 		if (valueCapability)
 			switch actual {
 				case TInstance(NominalKind.Class, _, _) if (!isStruct(actual)):
@@ -654,7 +457,9 @@ class TypeRelations {
 				case TNullable(element):
 					return satisfiesConstraint(element, expected);
 				case TAnonymous(_, _):
-					return structuralCapability(actual, expected, []);
+					// A structure is a reference and compares by identity, as in Haxe: value equality and hashing come
+					// only from a declared value type.
+					return false;
 				case TArray(element):
 					return (switch expected {
 						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
@@ -719,10 +524,8 @@ class TypeRelations {
 				return '${compiler.semantic.SemanticSignature.display(actual)} is no enum';
 			case _:
 		}
-		if (recursiveCapabilityFailure(actual, expected)) {
-			var recursive = recursiveAnonymousField(actual, [], null);
-			return 'recursive field "$recursive"; use a struct or class with explicit equals';
-		}
+		if (structureCapabilityFailure(actual, expected))
+			return 'a structure compares by identity; use a struct that implements ${compiler.semantic.SemanticSignature.display(expected)}';
 		if (!StructProperties.isConstraintType(expected)
 			|| StructProperties.satisfies(declarations, actual, representationConstraintName(expected)))
 			return null;
@@ -735,15 +538,24 @@ class TypeRelations {
 			: 'field "$fieldPath" is not $property';
 	}
 
-	public function recursiveCapabilityFailure(actual:CompilerType, expected:CompilerType):Bool {
+	/** Whether `actual` misses a value capability (`expected`) because it is a structure, which has none (`isStructure`). */
+	public function structureCapabilityFailure(actual:CompilerType, expected:CompilerType):Bool {
 		var capability = switch expected {
 			case TInstance(NominalKind.Interface, name,
 				_) if (name == DeclarationId.EQUATABLE || name == DeclarationId.HASHABLE
 				|| name == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
-		return capability && recursiveAnonymousField(actual, [], null) != null;
+		return capability && isStructure(actual);
 	}
+
+	/** Whether `type` is a structure, or a nullable or plain abstract one: a reference with identity equality only. */
+	public static function isStructure(type:CompilerType):Bool
+		return switch Monomorphs.follow(type) {
+			case TNullable(element) | TAbstract(_, _, element): isStructure(element);
+			case TAnonymous(_, _): true;
+			default: false;
+		};
 
 	static function representationConstraintName(type:CompilerType):String
 		return switch type {

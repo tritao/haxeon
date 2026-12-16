@@ -196,8 +196,8 @@ The current subset includes:
   Not yet: a map or an array passed where a `KeyValueIterable` is expected.
 - Arrays and compiler-owned primitive, string, and reference array operations
 - `Map` keyed by `String`, `Int`, an enum, or a struct that conforms to `Hashable`, holding primitive, reference or
-  value-class values. A class or interface cannot be a key (classes cannot conform to `Hashable`), so there is no
-  identity-keyed map like Haxe's `ObjectMap`.
+  value-class values. A class, interface or anonymous structure key is compared by identity, as in Haxe: the map is an
+  `ObjectMap`.
 - Haxe's map classes: `haxe.ds.StringMap`, `haxe.ds.IntMap` and `haxe.ds.ObjectMap`, with `haxe.Constraints.IMap` and
   `haxe.iterators.MapKeyValueIterator`. `StringMap` and `IntMap` are written in Haxe over `std.collections.HashMap`, one
   class per value type, so `Int`, `Float`, `Bool` and struct values are stored unboxed. Unlike Haxe, they are classes of
@@ -577,8 +577,6 @@ value stays null), and a warning can point out a surprising case.
 - References are null-safe: a field of a `Null<T>` is read only where a null check proves it present (`E1005`), and a
   `Null<F>` function is not called. Haxe reads through and throws "Null access" when the program runs. In a body the null-safety
   checker checks (above), these are its findings instead.
-- Map keys must be `Hashable` (above). The rule stays for structs, but Haxe's identity-keyed maps (`ObjectMap`, a class
-  instance as key) have no Haxeon equivalent yet; one is planned.
 - A statement after a `try` whose every branch returns is accepted, as in Haxe, with the warning `W1007`; other unreachable
   statements are `E1012`.
 - A duplicate switch case is `E1020` ("Duplicate switch case"); Haxe warns that the case is unused and compiles. This

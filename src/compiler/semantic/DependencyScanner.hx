@@ -811,11 +811,15 @@ class DependencyScanner {
 			case _:
 		}
 
-	/** Only a nominal reference key can select ObjectMap. Generic constructors scan without excluding their parameters. */
+	/**
+	 * Only a nominal reference key or a structure, which compares by identity, can select ObjectMap. Generic constructors scan
+	 * without excluding their parameters.
+	 */
 	public static function mayUseObjectMap(key:AstType, ?parameters:Array<String>):Bool
 		return switch key {
 			case NamedType(name), AppliedType(name, _):
 				name != "Int" && name != "String" && (parameters == null || parameters.indexOf(name) < 0);
+			case AnonymousType(_): true;
 			default: false;
 		};
 

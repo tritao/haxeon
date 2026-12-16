@@ -1,228 +1,69 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 
-/** A structural capability requires every anonymous field to have it. */
+/**
+ * A structure is a reference and compares by identity, as in Haxe: it conforms to neither `Equatable` nor `Hashable`, so value
+ * equality and hashing come only from a declared value type. A map keyed by a structure is an identity map.
+ */
 class AnonymousConformanceMain {
+	static inline final IDENTITY_HINT = "a structure compares by identity";
+
 	static function main():Void {
-		rejected('class Ref { public function new() {} } function main():Int { var a = {x:new Ref()}; var b = {x:new Ref()}; return haxeon.Equality.equals(a,b) ? 1 : 0; }',
+		rejected('typedef Pair = {x:Int, y:Int}; function main():Int { var a:Pair = {x:0, y:1}; return haxeon.Equality.equals(a, a) ? 1 : 0; }',
+			"does not conform to Equatable");
+		rejected('function main():Int return haxeon.Hashing.hash({x:1});', "does not conform to Hashable");
+		rejected('function main():Int return haxeon.Hashing.hash(({x:1} : Null<{x:Int}>));',
+			"does not conform to Hashable");
+		rejected('function hashable<T:Hashable>(value:T):Int return 0; function main():Int return hashable({x:1});',
+			"does not satisfy constraint");
+		rejected('function main():Int { var set = new std.collections.Set<{x:Int}>(); return set.size(); }',
+			"does not satisfy constraint");
+		rejected('function main():Int return std.collections.Set.of([{x:1}]).size();', "does not satisfy constraint");
+		// Hashable implies Equatable, which a structure payload already lacks.
+		rejectedPayload('enum Key implements Hashable { Point(at:{x:Int}); } function main():Int return 0;',
 			"Equatable");
-		rejected('class Ref { public function new() {} } function main():Int return haxeon.Hashing.hash({x:new Ref()});',
-			"Hashable");
-		rejected('function main():Int { var f = function(x:Int):Int return x; var a = {callback:f}; return haxeon.Equality.equals(a,a) ? 1 : 0; }',
+		rejectedPayload('enum Key implements Equatable { Point(at:{x:Int}); } function main():Int return 0;',
 			"Equatable");
-		rejected('function main():Int return haxeon.Hashing.hash({values:[1,2]});', "Hashable");
-		rejectedRecursiveHash('return haxeon.Hashing.hash(c);');
-		rejectedRecursiveHash('var map:Map<Chain, Int> = []; map.set(c, 1); return 0;');
-		rejectedMutualRecursiveHash();
-		rejectedNestedRecursiveHash();
-		rejectedStructRecursiveHash();
-		rejectedCustomStructRecursiveHash();
-		rejectedEnumRecursiveHash();
-		rejectedRecursiveEquality();
-		rejectedGenericRecursiveHash();
-		rejectedNominalGenericRecursiveHash();
-		rejectedNestedGenericRecursiveHash();
-		rejectedChangedGenericRecursiveHash();
-		acceptFiniteNestedGeneric();
-		rejectedNonrecursiveAnonymousHash();
-		Sys.println("PASS: anonymous equality and hashing reject nonconforming fields");
+		rejectedPayload('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; } function main():Int return haxeon.Hashing.hash(new Key({x:1}));',
+			"Equatable");
+		// A structure key compiles to an identity map, which needs no conformance of the key.
+		accepted('typedef Pair = {x:Int, y:Int}; function main():Int { var a:Pair = {x:0, y:1}; var map:Map<Pair, Int> = [a => 1]; return map.exists({x:0, y:1}) ? 1 : 0; }');
+		accepted('function main():Int { var map = new Map<{x:Int}, String>(); map.set({x:1}, "a"); var count = 0; for (_ in map.keys()) count++; return count; }');
+		// A handwritten hash of a struct may read a structure field: only synthesis needs the field's conformance.
+		accepted('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; public function equals(other:Key):Bool return at.x == other.at.x; public function hash():Int return at.x; } function main():Int return haxeon.Hashing.hash(new Key({x:1}));');
+		Sys.println("PASS: structures conform to neither Equatable nor Hashable, and key identity maps");
 	}
 
-	static function rejectedNonrecursiveAnonymousHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'enum Link implements Hashable { End; Next(node:Link); } typedef Record = {link:Link, values:Array<Int>}; function main():Int { var value:Record = {link:End, values:[]}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf("recursive field") >= 0)
-			throw 'Expected nonrecursive Hashable error, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedRecursiveHash(operation:String):Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'typedef Chain = {value:Int, next:Null<Chain>}; function main():Int { var c:Chain = {value:1, next:null}; '
-			+ operation + ' }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0)
-			throw 'Expected recursive field next in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedRecursiveEquality():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'typedef Chain = {value:Int, next:Null<Chain>}; function main():Int { var c:Chain = {value:1, next:null}; return haxeon.Equality.equals(c,c) ? 1 : 0; }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0
-			|| diagnostic.diagnostic.message.indexOf("explicit equals") < 0)
-			throw 'Expected recursive Equatable error, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedMutualRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'typedef Left = {right:Null<Right>}; typedef Right = {left:Null<Left>}; function main():Int { var v:Left = {right:null}; return haxeon.Hashing.hash(v); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "left"') < 0)
-			throw 'Expected recursive field left in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedNestedRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'typedef Chain = {next:Null<Chain>}; typedef Wrapper = {chain:Chain}; function main():Int { var v:Wrapper = {chain:{next:null}}; return haxeon.Hashing.hash(v); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0)
-			throw 'Expected recursive field next in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedStructRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; } typedef Node = {link:Null<Link>}; function main():Int { var value:Node = {link:null}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('field "node"') < 0)
-			throw 'Expected recursive field node in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedGenericRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'typedef Chain = {next:Null<Chain>}; function hashable<T:Hashable>(value:T):Int return 0; function main():Int { var value:Chain = {next:null}; return hashable(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0)
-			throw 'Expected Hashable generic constraint error, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedNominalGenericRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; } typedef Node = {link:Null<Link>}; function hashable<T:Hashable>(value:T):Int return 0; function main():Int return hashable(new Link(null));');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null || diagnostic.diagnostic.code != "E1025")
-			throw 'Expected recursive nominal conformance error, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedNestedGenericRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'enum Box<T> implements Hashable { Boxed(value:T); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Chain = {next:Null<Chain>}; typedef Outer = {box:Box<Box<Chain>>}; function main():Int { var value:Outer = {box:Boxed(Boxed({next:null}))}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0)
-			throw 'Expected recursive field next through nested generic enum, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedChangedGenericRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'enum Box<T> implements Hashable { End; Item(value:T); Next(value:Box<Chain>); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Chain = {next:Null<Chain>}; typedef Outer = {box:Box<Int>}; function main():Int { var value:Outer = {box:End}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "next"') < 0)
-			throw 'Expected recursive field next after changing generic argument, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function acceptFiniteNestedGeneric():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'enum Box<T> implements Hashable { Boxed(value:T); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Inner = {box:Box<Int>}; typedef Outer = {box:Box<Inner>}; function main():Int { var value:Outer = {box:Boxed({box:Boxed(1)})}; return haxeon.Hashing.hash(value); }');
-		compiler.compile("Main");
-	}
-
-	static function rejectedCustomStructRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; public function equals(other:Link):Bool return true; public function hash():Int return 0; } typedef Node = {link:Null<Link>}; function main():Int { var value:Node = {link:null}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf('recursive field "node"') < 0)
-			throw 'Expected recursive field node in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejectedEnumRecursiveHash():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Main.hx",
-			'enum Link implements Hashable { End; Next(node:Null<Node>); } typedef Node = {link:Link}; function main():Int { var value:Node = {link:End}; return haxeon.Hashing.hash(value); }');
-		var diagnostic:Null<CompileError> = null;
-		try
-			compiler.compile("Main")
-		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
-			|| diagnostic.diagnostic.message.indexOf("node") < 0)
-			throw 'Expected recursive field node in E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
-	}
-
-	static function rejected(source:String, capability:String):Void {
+	static function diagnosticOf(source:String):Null<CompileError> {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
-		var diagnostic:Null<CompileError> = null;
 		try
 			compiler.compile("Main")
 		catch (error:CompileError)
-			diagnostic = error;
-		if (diagnostic == null
-			|| diagnostic.diagnostic.code != "E1025"
+			return error;
+		return null;
+	}
+
+	/** `source` fails with E1025 naming `expected`, and with the identity hint. */
+	static function rejected(source:String, expected:String):Void {
+		var diagnostic = diagnosticOf(source);
+		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
+			|| diagnostic.diagnostic.message.indexOf(expected) < 0
+			|| diagnostic.diagnostic.message.indexOf(IDENTITY_HINT) < 0)
+			throw 'Expected E1025 "$expected" with "$IDENTITY_HINT" for $source, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
+	}
+
+	/** `source` declares a value type whose synthesized `capability` meets a structure field or payload. */
+	static function rejectedPayload(source:String, capability:String):Void {
+		var diagnostic = diagnosticOf(source);
+		if (diagnostic == null || diagnostic.diagnostic.code != "E1025"
 			|| diagnostic.diagnostic.message.indexOf('does not conform to $capability') < 0)
-			throw 'Expected E1025 does not conform to $capability, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
+			throw 'Expected E1025 does not conform to $capability for $source, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
+	}
+
+	static function accepted(source:String):Void {
+		var diagnostic = diagnosticOf(source);
+		if (diagnostic != null)
+			throw 'Expected $source to compile, got ${diagnostic.diagnostic.message}';
 	}
 }

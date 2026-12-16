@@ -19,8 +19,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.Monomorphs;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.core.StdlibNames;
@@ -164,7 +162,8 @@ class GenericInstantiation {
 			receiverId = call.hasReceiver ? argumentIds[0] : TypedExprId.NONE,
 			receiverType = receiverId == TypedExprId.NONE ? null : b.exprTypeAt(receiverId),
 			semanticArgumentIds = call.hasReceiver ? argumentIds.slice(1) : argumentIds,
-			abstractDeclaration = receiverType == null || owner == null ? null : session.declarations.abstracts.get(owner),
+			abstractDeclaration = receiverType == null
+				|| owner == null ? null : session.declarations.abstracts.get(owner),
 			ownerLayout = receiverType == null
 				|| owner == null ? null : session.representation.ownerLayout(receiverType, owner),
 			genericCall = session.representation.resolveGenericCallId(b, fn, call.substitutions, semanticArgumentIds,
@@ -308,7 +307,7 @@ class GenericInstantiation {
 			expected = session.declarations.resolve(constraint.type, constraint.span, substitutions);
 		if (!session.relations.satisfiesConstraint(actual, expected)) {
 			var detail = session.relations.constraintFailure(actual, expected);
-			fail(session.relations.recursiveCapabilityFailure(actual, expected)
+			fail(session.relations.structureCapabilityFailure(actual, expected)
 				? DiagnosticCode.CONFORMANCE : DiagnosticCode.TYPE_CONSTRAINT,
 				'Type argument for "${constraint.parameter}" does not satisfy constraint "${SemanticSignature.type(expected)}"'
 				+ (detail == null ? "" : ': $detail'), span);

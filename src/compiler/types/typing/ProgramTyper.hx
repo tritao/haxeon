@@ -2356,11 +2356,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					hasHash = true;
 					if (!hashable)
 						BodyTyper.fail(DiagnosticCode.CONFORMANCE,
-							session.relations.recursiveAnonymousField(type, [],
-							null) == null ? 'Enum "${declaration.name}" must declare Hashable to define hash'
-							: DeclaredConformance.capabilityError(session,
-							type, StdlibNames.HASHABLE),
-							method.span);
+							'Enum "${declaration.name}" must declare Hashable to define hash', method.span);
 					if (method.isStatic
 						|| method.arguments.length != 0
 						|| (method.typeParameters != null && method.typeParameters.length > 0)
@@ -3770,7 +3766,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var b = bodyTyper.bodyBuilder;
 		b.begin();
 		var rootMark = b.markStmts(),
-			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType;
+			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className),
+				[]) : receiverType;
 		for (field in fields) {
 			var initializer = field.initializer;
 			if (initializer == null) {
@@ -3791,7 +3788,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var b = bodyTyper.bodyBuilder;
 		b.begin();
 		var rootMark = b.markStmts(),
-			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType;
+			receiver = receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className),
+				[]) : receiverType;
 		for (field in fields) {
 			var initializer = field.initializer;
 			if (initializer == null) {

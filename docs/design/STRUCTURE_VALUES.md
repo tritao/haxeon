@@ -1,6 +1,6 @@
 # Structure values: open anonymous types and width subtyping (design note)
 
-Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done.
+Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done. Slice 4a (structure keys by identity) has landed, see "As built (slice 4a)".
 Architecture plan step 2.6 (`../reports/2026-11-architecture-review.md`), approved as a step by the user on 2026-11-18;
 this note is its design.
 Follows 2.3 (type variables) and runs beside 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)), with
@@ -65,7 +65,7 @@ the step's tests (slice 4); "copy" means Haxeon accepts but the view is a separa
 | interface to `{function f():Int;}` or (interface `var x`) to `{x:Int}` | ok; identity holds | parse error |
 | `Dynamic` to `{a:Int}`, then `s.a = 3` | `d.a` is 3; `s == d` true (an alias) | copy: `d.a` is 1 |
 | two equal literals `==`; one object through two typedef names | false; true | false; true |
-| a structure as a `Map` key, looked up with an equal fresh literal | not found (identity) | found (structural `Hashable`, `STRUCTS.md`) |
+| a structure as a `Map` key, looked up with an equal fresh literal | not found (identity) | not found (identity, slice 4a) |
 | `Reflect.fields`, `hasField`, `trace` of a narrowed view of `{a:1, b:2}` | `[a,b]`, true, `{a : 1, b : 2}` | (copy) `[a]`, false, `{a : 1}` |
 | `var p:{x:Int, ?y:Int} = {x:1}`: `Reflect.fields(p)`, `trace(p)` | `[x]`, `{x : 1}` | `[x,y]`, `{x : 1, y : null}` |
 | a gained optional field written through the view (`d.optional = true`) | the object gets the field: `[name,optional]` | E1002 earlier |
@@ -101,8 +101,8 @@ Haxeon takes every rule above, with one departure, which keeps a program's types
    `{name : String} has no field optional; the structure comes from a literal in "Main.make", which closed its type; annotate the result of "Main.make"`.
    See decision 3.
 
-A structure used as a `Map` key compares by identity, as in Haxe (decision 5). Today's structural hashing of structures
-(`STRUCTS.md`) is removed by slice 4a.
+A structure used as a `Map` key compares by identity, as in Haxe (decision 5). Slice 4a removed the structural hashing of
+structures (`STRUCTS.md`); see "As built (slice 4a)".
 
 Everything else is Haxe's, including width subtyping of var fields, which is unsound in Haxe too (a narrower value
 written into an `Array<{a:Int}>` that aliases an `Array<{a:Int, b:Int}>` is later read through the wider type). A read
@@ -356,6 +356,25 @@ The census also found escapes of a provisional name that slice 5 shipped with, s
 structure is now open: a generic specialization's type arguments and the helpers named after a type (equality, hash,
 enum methods and adapters, wire codecs) close the structures they reach (`f9a9c84e5`). The self-compile is
 byte-identical to slice 5's (frozen sources), and typing allocates 47.44M objects against 48.41M with the pass.
+
+### As built (slice 4a)
+
+A structure conforms to neither `Equatable` nor `Hashable` (`TypeRelations.satisfiesConstraint`); `==` on one was already
+a reference compare (`DeclaredConformance.usesIdentityEquality`, slice 2a). A `Map` keyed by a structure is an
+`ObjectMap`, as one keyed by a class is (`TypingSession.mapOwner`), and the dependency scanner loads `ObjectMap` for a
+structure key written in place (`DependencyScanner.mayUseObjectMap`). `Set<T:Hashable>`, `Equality.equals`,
+`Hashing.hash`, a value bound and a synthesized `Equatable` or `Hashable` with a structure field or payload reject it
+with `E1025`, which says that a structure compares by identity and names a struct as the way to value equality.
+`HashGenerator` and `ValueEqualityGenerator` lose their structure arms, and `TypeRelations` loses the walk that found
+recursion through a structure (`recursiveAnonymousField`, `structuralCapability`): a structure field no longer conforms,
+so no recursion through one can reach synthesis.
+
+The census, a build of every source with structures conforming to neither capability (the self-build of `src/`; every
+file of `packages/`, `stdlib/`, `lib/portable` and `benchmarks/` typed by the `unbound-local` lint; the test driver's
+equality, map and structure cases), found no user outside the tests. Two tests had asserted the structural rule:
+`tests/programs/equality-anonymous-conformance.hx`, replaced by `structure-key-identity.hx` (identity keys for
+structures, value keys for a struct, on HashLink, Wasm32 and Wasm GC), and `equality-self-hosting-guard.hx`, whose value
+comparison moved to a struct. `AnonymousConformanceMain` now checks the rejections and that structure-keyed maps compile.
 
 ### Relations
 

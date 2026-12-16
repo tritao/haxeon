@@ -1738,7 +1738,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * The class a map of `key` to `value` is an instance of: `HashMap` for a key it hashes (`RuntimeType.isBuiltinMapKey`, or a
-	 * `Hashable`, which a payload enum key must be), `ObjectMap` for a class key compared by identity, else null.
+	 * `Hashable`, which a payload enum key must be), `ObjectMap` for a class or structure key compared by identity, else null.
 	 */
 	public function mapOwner(key:CompilerType, value:CompilerType):Null<String> {
 		var hashable = DeclaredConformance.has(this, key, StdlibNames.HASHABLE);
@@ -1749,6 +1749,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return switch key {
 			case TInstance(NominalKind.Class | NominalKind.Interface, _, _) if (!relations.isStruct(key)):
 				StdlibNames.OBJECT_MAP;
+			case TAnonymous(_, _): StdlibNames.OBJECT_MAP;
 			default: null;
 		};
 	}

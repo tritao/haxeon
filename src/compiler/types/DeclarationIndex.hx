@@ -1296,7 +1296,7 @@ class DeclarationIndex {
 				expected = resolve(constraint.type, constraint.span, substitutions);
 			if (actual == null || !relations.satisfiesConstraint(actual, expected)) {
 				var detail = actual == null ? null : relations.constraintFailure(actual, expected);
-				if (actual != null && relations.recursiveCapabilityFailure(actual, expected))
+				if (actual != null && relations.structureCapabilityFailure(actual, expected))
 					throw new CompileError(new Diagnostic(DiagnosticCode.CONFORMANCE,
 						'Type argument for "${constraint.parameter}" does not satisfy constraint: $detail', span));
 				fail('Type argument for "${constraint.parameter}" on "$name" does not satisfy constraint "${compiler.semantic.SemanticSignature.type(expected)}"'

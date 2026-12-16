@@ -18,6 +18,9 @@ Structs that do not conform to `Equatable` cannot be compared with `==` or `!=`.
 always compare by identity, and so do interface references, unless the interface extends `Equatable`. Only structs and
 enums implement such an interface, and two of its values are equal when they are of one dynamic type and that type's
 `==` holds; a struct field or array element of the interface type compares the same way in synthesized equality.
+Anonymous structures and their typedefs are references too: `==` compares identity, as in Haxe, and they conform to
+neither `Equatable` nor `Hashable`. A `Map` keyed by a structure therefore compares keys by identity, so a fresh literal
+equal to a key does not find its entry; declare a struct for a key compared by value.
 Explicit class methods named `equals` or `hash` do not change these rules. Generic value-capability bounds reject class
 type arguments, and interface type arguments except
 that an interface extending `Equatable` satisfies `Equatable` (not `Hashable`: hashing has no such dispatch). Nullable conforming values compare absent values with absence and otherwise use their element's

@@ -1,16 +1,16 @@
 package compiler.types.typing;
 
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
+import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
+import compiler.runtime.RuntimeType;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.core.Source.SourceSpan;
-import compiler.runtime.RuntimeType;
-import compiler.types.TypedAst;
-import compiler.core.StdlibNames;
-import compiler.types.typing.generators.ValueEqualityGenerator;
-import compiler.types.typing.generators.HashGenerator;
+import compiler.types.TypeRelations;
 import compiler.types.typing.enums.EnumEqualityGenerator;
+import compiler.types.typing.generators.HashGenerator;
+import compiler.types.typing.generators.ValueEqualityGenerator;
 
 /** Queries declared value capabilities using the same inheritance graph as interface bounds. */
 @:nullSafety(Strict)
@@ -75,7 +75,6 @@ class DeclaredConformance {
 			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperatorById(name)
 				&& usesEquality(session, representation);
 			case TArray(element): supportsEquality(session, element);
-			case TAnonymous(_, _): hasId(session, type, DeclarationId.EQUATABLE);
 			case TNullable(element): usesEquality(session, element);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& hasId(session, type, DeclarationId.EQUATABLE);
@@ -91,7 +90,6 @@ class DeclaredConformance {
 				&& supportsEquality(session, representation);
 			case TNullable(element): supportsEquality(session, element);
 			case TArray(element): supportsEquality(session, element);
-			case TAnonymous(_, _): hasId(session, type, DeclarationId.EQUATABLE);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& hasId(session, type, DeclarationId.EQUATABLE);
 			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): hasId(session, type, DeclarationId.EQUATABLE);
@@ -131,7 +129,6 @@ class DeclaredConformance {
 			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperatorById(name)
 				&& supportsHash(session, representation);
 			case TNullable(element): supportsHash(session, element);
-			case TAnonymous(_, _): hasId(session, type, DeclarationId.HASHABLE);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& hasId(session, type, DeclarationId.HASHABLE);
 			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): hasId(session, type, DeclarationId.HASHABLE);
@@ -157,10 +154,9 @@ class DeclaredConformance {
 		var custom = customEqualityName(session, type);
 		if (custom != null)
 			return 'Type "${compiler.semantic.SemanticSignature.display(type)}" does not conform to $capability (abstract "$custom" has a custom == operator)';
-		var field = session.relations.recursiveAnonymousField(type, [], null);
 		var message = 'Type "${compiler.semantic.SemanticSignature.display(type)}" does not conform to $capability';
-		return field == null
-			? message : message + ' (recursive field "$field"; use a struct or class with explicit equals)';
+		return TypeRelations.isStructure(type)
+			? message + ' (a structure compares by identity; use a struct that implements $capability)' : message;
 	}
 
 	/**

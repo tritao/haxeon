@@ -19,8 +19,8 @@ function main():Int {
 ## Keyed by value
 
 `HashMap<K, V>` and `Set<T>` compare their keys by value, through `Hashable`: two equal keys are one key, so a struct
-works as a key as a `String` or an `Int` does (see [STRUCTURAL_EQUALITY.md](STRUCTURAL_EQUALITY.md)). A class does not
-conform; its instances are compared by identity, which `Map` keys by.
+works as a key as a `String` or an `Int` does (see [STRUCTURAL_EQUALITY.md](STRUCTURAL_EQUALITY.md)). A class or an
+anonymous structure does not conform; its values are compared by identity, which `Map` keys by.
 
 | `HashMap<K, V>` | `Set<T>` |
 | --- | --- |
