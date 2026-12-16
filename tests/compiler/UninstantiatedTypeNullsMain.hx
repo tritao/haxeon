@@ -114,9 +114,9 @@ class UninstantiatedTypeNullsMain {
 
 		var pass = new IrUninstantiatedTypeNulls(new IrPassScratch(), reached, objects, interfaces);
 		var summaries = [for (fn in functions) pass.summarize(fn)];
-		var index = new IrFunctionIndex(functions);
+		var index = new IrFunctionIndex("uninstantiated-type-nulls", functions);
 		pass.prepare(functions, summaries, index);
-		var reader = new IrFactReader((kind, key) -> pass.fact(kind, key));
+		var reader = new IrFactReader(pass, null, null);
 
 		var outUnusedEnum = pass.transform(checkUnusedEnum, summaries[2], reader),
 			outUsedEnum = pass.transform(checkUsedEnum, summaries[3], reader),
