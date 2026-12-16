@@ -71,4 +71,12 @@ static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
 #endif
 #endif
 
+#if defined(__GNUC__)
+#define hlc_atomic_load(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define hlc_atomic_store(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+#else
+#define hlc_atomic_load(p) (*(p))
+#define hlc_atomic_store(p, v) (*(p) = (v))
+#endif
+
 #endif

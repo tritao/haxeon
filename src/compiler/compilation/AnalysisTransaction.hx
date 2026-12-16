@@ -196,7 +196,7 @@ class AnalysisTransaction {
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());
 			for (name => diagnostics in failedDiagnostics) {
-				var state = compiler.modules.get(name);
+				var state = compiler.writableModule(name);
 				if (state != null)
 					state.diagnostics = diagnostics;
 			}
@@ -231,7 +231,7 @@ class AnalysisTransaction {
 	 *    back cleanly to the full frontend pass.
 	 */
 	function tryFastAnalysis(snapshot:SessionState, startedAt:Float):Null<AnalysisResult> {
-		if (lowers || !indexSemantics || requireEntry || describesDeclarations)
+		if (lowers || !indexSemantics || requireEntry || describesDeclarations || readsBodies)
 			return null;
 		if (compiler.options.checkReuse || compiler.options.reverseTypingOrder || compiler.options.lambdaTrailingValues)
 			return null;
@@ -288,17 +288,21 @@ class AnalysisTransaction {
 	}
 
 	function tryNoOpFastPath(snapshot:SessionState, programNames:ProgramNames, startedAt:Float):Null<AnalysisResult> {
-		// Ensure requested entry/roots have current semantic models and no released build-cache units.
+		// Ensure requested entry/roots (and any requested indexed body modules) have current semantic models and no released build-cache units.
 		var checkModules = [entryModule];
 		for (root in roots)
 			checkModules.push(root);
+		var requestedBodies = indexedBodyModules;
+		if (requestedBodies != null)
+			for (name in requestedBodies.keys())
+				checkModules.push(name);
 		for (name in checkModules) {
 			var state = snapshot.modules.get(name);
 			if (state == null || state.semanticModel == null || state.diagnostics.length > 0)
 				return null;
 			if (hasReleasedUnits(state))
 				return null;
-			if (indexedBodyModules == null && state.hasUnindexedBodies())
+			if ((requestedBodies == null || requestedBodies.exists(name)) && state.hasUnindexedBodies())
 				return null;
 		}
 		if (PeakProbe.on())
@@ -569,7 +573,7 @@ class AnalysisTransaction {
 					liveState.recoveredTokens = writable.tokens;
 					liveState.recoveredSemanticModel = newModel;
 				}
-				throw new CompileError(recoveredErrors[0], recoveredErrors);
+				throw new CompileError(recoveredErrors[0], recoveredErrors.slice(1));
 			}
 			writable.diagnostics = allDiagnostics;
 		} else {

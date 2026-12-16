@@ -29,7 +29,8 @@ class CompilationTransaction {
 		compiler.publication.beforeCompile();
 		var snapshot = compiler.state;
 		var snapshotDoneAt = Sys.time() * 1000.0;
-		var inPlace = !compiler.options.keepSession && !compiler.livePatching;
+		var inPlace = !compiler.options.keepSession && !compiler.livePatching && startingBackend == null
+			&& !compiler.publication.status().tracking;
 		var candidate = inPlace ? snapshot : snapshot.copyForCandidate(startingBackend);
 		var rollback:Map<String, compiler.modules.ModuleState> = inPlace ? [] : snapshot.modules;
 		try {
@@ -56,7 +57,7 @@ class CompilationTransaction {
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());
 			for (name => diagnostics in failedDiagnostics) {
-				var module = compiler.modules.get(name);
+				var module = compiler.writableModule(name);
 				if (module != null)
 					module.diagnostics = diagnostics;
 			}

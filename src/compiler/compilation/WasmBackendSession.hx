@@ -14,7 +14,6 @@ import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
-import haxe.Json;
 import haxe.io.Bytes;
 
 /**
@@ -71,8 +70,28 @@ class WasmBackendSession implements BackendSession {
 		};
 	}
 
-	public function environmentKey(context:CompilationContext):String
-		return "wasm:" + Json.stringify(options(context));
+	public function environmentKey(context:CompilationContext):String {
+		var opts = options(context);
+		return "wasm:" + Std.string(opts.target)
+			+ "|dn=" + (opts.debugNames ? "1" : "0")
+			+ "|dm=" + (opts.developmentMetadata == true ? "1" : "0")
+			+ "|im=" + (opts.importMemory == true ? "1" : "0")
+			+ "|sm=" + (opts.sharedMemory == true ? "1" : "0")
+			+ "|mb=" + (opts.memoryBase == null ? "" : Std.string(opts.memoryBase))
+			+ "|mc=" + (opts.memoryContract == null ? "" : Std.string(opts.memoryContract))
+			+ "|ms=" + (opts.wasmMemoryStats == true ? "1" : "0")
+			+ "|ac=" + (opts.wasmGcAllocationCount == true ? "1" : "0")
+			+ "|gs=" + (opts.wasmGcStress == true ? "1" : "0")
+			+ "|rn=" + (opts.wasmRuntimeNeutral == true ? "1" : "0")
+			+ "|le=" + (opts.wasmLegacyExceptions == true ? "1" : "0")
+			+ "|hs=" + (opts.wasmHostStacks == true ? "1" : "0")
+			+ "|cr=" + (opts.checkReuse == true ? "1" : "0")
+			+ "|ic=" + (opts.irCensus == true ? "1" : "0")
+			+ "|ex=" + (opts.exports == null ? "" : opts.exports.join(","))
+			+ "|sl=" + (opts.standardLibrary ?? "")
+			+ "|opt=" + context.options.key()
+			+ "|src=" + (opts.sources != null ? context.sourcesKey() : "");
+	}
 
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {

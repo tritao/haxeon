@@ -16,6 +16,7 @@ import std.bytes.Bytes;
 	shared NativeKit event pump: nothing here blocks, polls or owns a thread.
 **/
 class NativeKitHttpTransport implements HttpTransport {
+	final events:EventPump;
 	final client:HttpClient;
 
 	/**
@@ -23,6 +24,7 @@ class NativeKitHttpTransport implements HttpTransport {
 		`NativeKitException` where the platform has no HTTP client.
 	**/
 	public function new(events:EventPump, allowHttp:Bool = false) {
+		this.events = events;
 		client = switch HttpClient.create(events, allowHttp) {
 			case Ok(created): created;
 			case Err(error): throw new NativeKitException(error, "NativeKitHttpTransport.new", 0);
@@ -31,20 +33,17 @@ class NativeKitHttpTransport implements HttpTransport {
 
 	/** Posts `request` and streams the response to `sink`; the result cancels the request. */
 	public function postStream(request:HttpStreamRequest, sink:HttpStreamSink):Cancelable {
-		if (client.isDisposed()) {
-			sink.fail("The HTTP transport is closed");
-			return new NativeKitStreamRequest(null, sink);
-		}
-		var outgoing = new HttpRequest(HttpMethod.Post, request.url);
-		for (field in request.headers)
-			outgoing.header(field.name, field.value);
-		outgoing.body = Bytes.ofString(request.body);
-		outgoing.streaming = true;
+		if (client.isDisposed())
+			return NativeKitStreamRequest.deferredFailure(events, sink, "The HTTP transport is closed");
 		try {
+			var outgoing = new HttpRequest(HttpMethod.Post, request.url);
+			for (field in request.headers)
+				outgoing.header(field.name, field.value);
+			outgoing.body = Bytes.ofString(request.body);
+			outgoing.streaming = true;
 			return new NativeKitStreamRequest(client.send(outgoing), sink);
 		} catch (error:Dynamic) {
-			sink.fail("Could not start the HTTP request: " + error);
-			return new NativeKitStreamRequest(null, sink);
+			return NativeKitStreamRequest.deferredFailure(events, sink, "Could not start the HTTP request: " + error);
 		}
 	}
 

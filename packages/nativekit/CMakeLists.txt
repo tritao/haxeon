@@ -32,6 +32,8 @@ if(PROJECT_IS_TOP_LEVEL)
 # Written by the nativekit package's build: NativeKit as it was built in this directory, for the packages built on it.
 set(NK_BUILD_SHARED @NK_BUILD_SHARED@)
 set(NK_ENABLE_NO_EXCEPTIONS @NK_ENABLE_NO_EXCEPTIONS@)
+set(NK_ENABLE_SANITIZERS @NK_ENABLE_SANITIZERS@)
+set(NK_AUDIO_WEB_WORKLETS @NK_AUDIO_WEB_WORKLETS@)
 include("${CMAKE_CURRENT_LIST_DIR}/NativeKitTargets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/NativeKitGpuTargets.cmake")
 include("@CMAKE_CURRENT_SOURCE_DIR@/cmake/NativeKitPackage.cmake")

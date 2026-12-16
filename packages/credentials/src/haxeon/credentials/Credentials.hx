@@ -16,8 +16,8 @@ class Credentials {
 	public static function set(service:String, account:String, secret:Bytes):Result<Void, NativeKitError> {
 		if (secret == null || secret.length == 0)
 			throw BindingError.invalidArgument("Credentials.set", "A credential secret must hold at least one byte");
-		return NativeKitStatus.result(NativeKitCredentials.nk_credentials_set(service, account, secret),
-			"credentials.set",
+		var status = NativeKitCredentials.nk_credentials_set(service, account, secret);
+		return status == NativeResult.Ok ? Ok() : NativeKitStatus.result(status, "credentials.set",
 			NativeKitCredentials.nk_credentials_last_error());
 	}
 
@@ -44,6 +44,8 @@ class Credentials {
 		}
 		if (status == NativeResult.ErrorNotFound)
 			return Ok(null);
+		if (status == NativeResult.Ok)
+			return Ok(secret);
 		return NativeKitStatus.made(status, "credentials.get", NativeKitCredentials.nk_credentials_last_error(),
 			() -> (secret:Null<Bytes>));
 	}
@@ -55,8 +57,9 @@ class Credentials {
 		return get(service, account, false);
 
 	/** Deletes the secret for `service` and `account`; `NotFound` when there is none. */
-	public static function delete(service:String, account:String):Result<Void, NativeKitError>
-		return NativeKitStatus.result(NativeKitCredentials.nk_credentials_delete(service, account),
-			"credentials.delete",
+	public static function delete(service:String, account:String):Result<Void, NativeKitError> {
+		var status = NativeKitCredentials.nk_credentials_delete(service, account);
+		return status == NativeResult.Ok ? Ok() : NativeKitStatus.result(status, "credentials.delete",
 			NativeKitCredentials.nk_credentials_last_error());
+	}
 }

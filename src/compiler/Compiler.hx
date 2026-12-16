@@ -383,7 +383,7 @@ class Compiler {
 		if (value.scriptModule != options.scriptModule) {
 			// Both modules need to be parsed again when their grammar changes.
 			for (name in [options.scriptModule, value.scriptModule]) {
-				var module = name == null ? null : modules.get(name);
+				var module = name == null ? null : writableModule(name);
 				if (module != null)
 					module.render(module.source);
 			}
@@ -392,6 +392,7 @@ class Compiler {
 	}
 
 	final graph = new ModuleGraph();
+	var graphDirty = false;
 	var sourceLoader = new ModuleSourceLoader();
 	final moduleId:Bytes;
 
@@ -410,6 +411,7 @@ class Compiler {
 	/** The input revision (`BuildInputs`) the cached result was built at. */
 	var cachedCompileRevision = -1;
 	var cachedCompileEntry:Null<String>;
+	var cachedCompileSettings = "";
 	var cachedCompileResult:Null<CompileResult>;
 
 	/** Whether the store this compiler was made with was loaded: one of another identity or version is not (`QueryDatabase.load`). */
@@ -683,7 +685,7 @@ class Compiler {
 		if (hashLink == null)
 			throw new InternalError("Compacting a module is a HashLink operation");
 		var result = new CompilationTransaction(this, entryModule, null, hashLink.compacting()).run();
-		rememberCompile(entryModule, result);
+		rememberCompile(entryModule, true, result);
 		return result;
 	}
 
@@ -716,7 +718,11 @@ class Compiler {
 		var file = new SourceFile(path, source, isStandardLibrarySource, physicalPath);
 		var state:ModuleState;
 		if (current != null) {
-			state = current;
+			state = publication.oldestSnapshot() != null ? {
+				var copy = current.copy();
+				modules.set(name, copy);
+				copy;
+			} : current;
 			state.update(file);
 		} else {
 			state = new ModuleState(name, file);
@@ -734,9 +740,12 @@ class Compiler {
 		if (state == null)
 			throw new InternalError('Cannot refresh unloaded module "$name"');
 		if (state.loadedText != source) {
-			state.update(new SourceFile(state.source.path, source, state.source.isStandardLibrarySource,
-				state.source.physicalPath));
-			this.state.inputs.setSource(name, state.source);
+			var target = writableModule(name);
+			if (target == null)
+				return;
+			target.update(new SourceFile(target.source.path, source, target.source.isStandardLibrarySource,
+				target.source.physicalPath));
+			this.state.inputs.setSource(name, target.source);
 		}
 	}
 
@@ -756,7 +765,7 @@ class Compiler {
 		modules.remove(name);
 		state.moduleSetChanges.push(name);
 		state.declarationOwners.release(name);
-		graph.rebuild(modules);
+		graphDirty = true;
 		state.inputs.removeSource(name);
 		return true;
 	}
@@ -802,9 +811,12 @@ class Compiler {
 						affected = true;
 						break;
 					}
-			if (affected)
-				module.render(new SourceFile(module.source.path, module.source.text,
-					module.source.isStandardLibrarySource, module.source.physicalPath));
+			if (affected) {
+				var target = writableModule(module.name);
+				if (target != null)
+					target.render(new SourceFile(target.source.path, target.source.text,
+						target.source.isStandardLibrarySource, target.source.physicalPath));
+			}
 		}
 		state.inputs.setConfiguration(identity, scopeIdentity);
 		state.inputs.setTarget(isWasmTarget()
@@ -818,8 +830,13 @@ class Compiler {
 		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
 	}
 
-	public function dependentModules(module:String):Array<String>
+	public function dependentModules(module:String):Array<String> {
+		if (graphDirty) {
+			graph.rebuild(modules);
+			graphDirty = false;
+		}
 		return graph.dependents(module);
+	}
 
 	/**
 	 * Whether an unsaved edit types: the frontend runs on a copy of the state with the edit, and the copy is dropped, so this
@@ -1015,12 +1032,24 @@ class Compiler {
 
 	static inline final SHIFTED_IDS = 7;
 
+	/** Returns a writable `ModuleState` for `name`, copying first when publication snapshots may still reference it. */
+	@:allow(compiler.compilation)
+	function writableModule(name:String):Null<ModuleState> {
+		var current = modules.get(name);
+		if (current == null)
+			return null;
+		if (publication.oldestSnapshot() != null) {
+			var copy = current.copy();
+			modules.set(name, copy);
+			return copy;
+		}
+		return current;
+	}
+
 	/** Sets what a build reads as its inputs now: the lists given a part at a time, and the embedded texts as their files hold them. */
 	function refreshInputs():Void {
 		state.inputs.settle();
 		for (module in modules) {
-			if (module.ast == null)
-				continue;
 			for (input in module.embeddedInputs)
 				if (compiler.core.EmbeddedText.changed(input)) {
 					// What the parse read is the input: its files as they are now, which the next parse reads.
@@ -1028,8 +1057,10 @@ class Compiler {
 						for (read in module.embeddedInputs)
 							read.path + "=" + compiler.core.EmbeddedText.currentDigest(read.path)
 					].join("\n"));
-					module.render(new SourceFile(module.source.path, module.source.text,
-						module.source.isStandardLibrarySource, module.source.physicalPath));
+					var target = writableModule(module.name);
+					if (target != null)
+						target.render(new SourceFile(target.source.path, target.source.text,
+							target.source.isStandardLibrarySource, target.source.physicalPath));
 					break;
 				}
 		}
@@ -1048,13 +1079,16 @@ class Compiler {
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;
 		refreshInputs();
-		var cached = cachedCompileResult, cachedEntry = cachedCompileEntry;
+		var cached = cachedCompileResult,
+			cachedEntry = cachedCompileEntry,
+			settings = compileCacheKey(entryModule, indexSemantics ?? true);
 		if (!publication.status().tracking
 			&& !options.checkReuse
 			&& cached != null
 			&& cachedCompileRevision == state.queries.inputRevision
 			&& cachedEntry != null
-			&& cachedEntry == entryModule) {
+			&& cachedEntry == entryModule
+			&& cachedCompileSettings == settings) {
 			if (token != null)
 				token.check();
 			if (Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null)
@@ -1152,18 +1186,26 @@ class Compiler {
 					}};
 		}
 		var result = new CompilationTransaction(this, entryModule, token, null, indexSemantics).run();
-		rememberCompile(entryModule, result);
+		rememberCompile(entryModule, indexSemantics ?? true, result);
 		return result;
+	}
+
+	function compileCacheKey(entryModule:String, indexSemantics:Bool):String {
+		var backendKey = backendOptions == null ? "" : Std.string(backendOptions);
+		return entryModule + "\n" + rootModules.join(",") + "\n" + (livePatching ? "1" : "0") + "\n"
+			+ (developmentMetadata ? "1" : "0") + "\n" + liveFieldReserve + "\n" + (indexSemantics ? "1" : "0")
+			+ "\n" + backendKey;
 	}
 
 	/**
 	 * Keeps `result` for a compile of the same inputs (`compile`). A compiler that tracks publications never takes it, as each of
 	 * its builds is a publication, so it keeps none: the result's IR and module are the build's.
 	 */
-	function rememberCompile(entryModule:String, result:CompileResult):Void {
+	function rememberCompile(entryModule:String, indexSemantics:Bool, result:CompileResult):Void {
 		var tracking = publication.status().tracking;
 		cachedCompileRevision = state.queries.inputRevision;
 		cachedCompileEntry = tracking ? null : entryModule;
+		cachedCompileSettings = tracking ? "" : compileCacheKey(entryModule, indexSemantics);
 		cachedCompileResult = tracking ? null : result;
 	}
 
@@ -1171,6 +1213,7 @@ class Compiler {
 	function restore(snapshot:SessionState):Void {
 		state = snapshot;
 		state.undoUntaken();
+		graphDirty = true;
 	}
 
 	/**
@@ -1190,7 +1233,7 @@ class Compiler {
 			? state.committed : candidate.committed;
 		candidate.queries.keepRollbackTo(keepTo);
 		state = candidate;
-		graph.rebuild(modules);
+		graphDirty = true;
 		var held = heldSourcesNow();
 		for (file in heldSources.keys())
 			if (!held.exists(file))

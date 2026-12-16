@@ -196,7 +196,7 @@ class EventPump {
 	 * From any thread: runs `action` on the thread that polls, at its next poll, waking a `wait` in progress. A file
 	 * watch delivers its changes this way.
 	 */
-	internal function post(@:escaping action:Void->Void):Void {
+	public function post(@:escaping action:Void->Void):Void {
 		postedGuard.acquire();
 		posted.push(action);
 		postedGuard.release();

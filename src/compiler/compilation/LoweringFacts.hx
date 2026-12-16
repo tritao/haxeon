@@ -1,8 +1,8 @@
 package compiler.compilation;
 
-import compiler.ir.gen.IrGenerator.LoweringReads;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.gen.IrGenerator.LoweringReads;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -42,9 +42,6 @@ class LoweringFacts {
 	 */
 	public var changedAt(default, null) = 0;
 
-	/** The owner aliases the owner facts were last put from (`publish`): the same map puts nothing again. */
-	var publishedAliases:Null<Map<String, String>> = null;
-
 	public function new(queries:QueryDatabase, keys:compiler.query.QueryStore.QueryKeyIdentity) {
 		var symbolName = (id:Int) -> IrSymbol.at(id).name;
 		openness = queries.register(new ComputedQueryKind<String>("structure-openness", (left, right) -> left == right,
@@ -76,14 +73,11 @@ class LoweringFacts {
 				changed = true;
 		}
 		var aliases = facts.genericOwnerAliases;
-		if (aliases != publishedAliases) {
-			publishedAliases = aliases;
-			for (slot in 0...owners.capacity()) {
-				var key = owners.keyOf(slot);
-				if (key >= 0 && owners.kept(key) != null
-					&& put(owners, queries, key, aliases.get(IrSymbol.at(key).name) ?? NO_OWNER))
-					changed = true;
-			}
+		for (slot in 0...owners.capacity()) {
+			var key = owners.keyOf(slot);
+			if (key >= 0 && owners.kept(key) != null
+				&& put(owners, queries, key, aliases.get(IrSymbol.at(key).name) ?? NO_OWNER))
+				changed = true;
 		}
 		if (changed)
 			changedAt = queries.revision;

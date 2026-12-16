@@ -6,7 +6,7 @@ dependency and build the package for the host target. The native module uses
 the platform credential service; it does not store app state or fall back to
 files.
 
-Linux builds require the `libsecret-1` development package. The package's
+On Linux, the native module loads `libsecret-1.so.0` dynamically at runtime (no build-time `libsecret-1` development headers are required). The package's
 `tests/haxeon.json` project exercises binary store, read, and delete through
 the Haxe and NativeKit boundaries:
 

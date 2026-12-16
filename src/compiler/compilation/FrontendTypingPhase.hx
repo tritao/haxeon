@@ -415,7 +415,9 @@ class FrontendTypingPhase {
 					defaults: selectedDefaults(build),
 					keepCheckedBodies: build.indexSemantics || context.readsBodies,
 					unitLintFacts: context.session != null,
-					repairedSyntax: repairedSyntax(build)
+					repairedSyntax: repairedSyntax(build),
+					previousSpecialization: previousSpecialization(context.session),
+					invalidated: semanticAssembly.invalidated
 				}) catch (error:Dynamic) {
 					semantic.declarations.bindTolerated(null, null);
 					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
@@ -425,6 +427,7 @@ class FrontendTypingPhase {
 				semantic.declarations.bindTolerated(null, null);
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				typedNew = typedResult.program;
+				build.typingDoneAt = now();
 				build.typedNew = typedNew;
 				context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
@@ -480,14 +483,29 @@ class FrontendTypingPhase {
 			context.moduleAnalyzer.suggestImports(error.diagnostics);
 			// Typing recovers from a failed body and goes on, so the error can carry one diagnostic per failed body: each goes to
 			// the module of its file.
-			for (diagnostic in error.diagnostics)
-				for (name in names) {
+			var byPath:Map<String, Array<String>> = [];
+			for (name in names) {
+				var state = context.state.modules.get(name);
+				if (state == null)
+					continue;
+				var list = byPath.get(state.source.path);
+				if (list == null) {
+					list = [];
+					byPath.set(state.source.path, list);
+				}
+				list.push(name);
+			}
+			for (diagnostic in error.diagnostics) {
+				var matching = byPath.get(diagnostic.span.file.path);
+				if (matching == null)
+					continue;
+				for (name in matching) {
 					var state = context.state.modules.get(name);
 					// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
-					if (state != null && state.source.path == diagnostic.span.file.path
-						&& state.diagnostics.indexOf(diagnostic) < 0)
+					if (state != null && state.diagnostics.indexOf(diagnostic) < 0)
 						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
 				}
+			}
 			if (build.indexSemantics && (error is TypingFailure)) {
 				var failure:TypingFailure = cast error;
 				indexRecoveredTyping(build, failure);

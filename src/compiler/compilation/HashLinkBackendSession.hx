@@ -285,25 +285,6 @@ class HashLinkBackendSession implements BackendSession {
 		}
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
 			context.livePatching ? dispatched : null, context.state.rehydrationBaseline);
-		if (plainBuild && !context.options.checkReuse) {
-			candidateAssembler.releaseAfterPlainAssembly(queries != null);
-			if (!context.options.keepIr) {
-				assemblyIr.functions = [];
-				assemblyIr.objects = [];
-				assemblyIr.enums = [];
-				assemblyIr.interfaces = [];
-				assemblyIr.staticFields = [];
-				assemblyIr.index = null;
-				assemblyIr.nonNullFields = null;
-				ir.functions = [];
-				ir.objects = [];
-				ir.enums = [];
-				ir.interfaces = [];
-				ir.staticFields = [];
-				ir.index = null;
-				ir.nonNullFields = null;
-			}
-		}
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)
@@ -332,6 +313,25 @@ class HashLinkBackendSession implements BackendSession {
 				candidateAssembler = fallback;
 				manifestPlan = null;
 				snapshotCache = attachSourceSnapshots(context, assembly.module, null, snapshotCache);
+			}
+		}
+		if (plainBuild && !context.options.checkReuse) {
+			candidateAssembler.releaseAfterPlainAssembly(queries != null);
+			if (!context.options.keepIr) {
+				assemblyIr.functions = [];
+				assemblyIr.objects = [];
+				assemblyIr.enums = [];
+				assemblyIr.interfaces = [];
+				assemblyIr.staticFields = [];
+				assemblyIr.index = null;
+				assemblyIr.nonNullFields = null;
+				ir.functions = [];
+				ir.objects = [];
+				ir.enums = [];
+				ir.interfaces = [];
+				ir.staticFields = [];
+				ir.index = null;
+				ir.nonNullFields = null;
 			}
 		}
 		if (manifestPlan == null || manifestPlan.dirtyCount > 0)

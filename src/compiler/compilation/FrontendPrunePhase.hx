@@ -9,7 +9,7 @@ import compiler.semantic.LambdaName;
 
 /** The last settled prune of a module, kept in `SessionState.modulePrunes` by module id. */
 typedef ModulePruneRecord = {
-	var prunedIn:Int;
+	final prunedIn:Int;
 	final parseVersion:Int;
 	final unitsVersion:Int;
 	final kept:Null<Array<String>>;
@@ -198,8 +198,12 @@ class FrontendPrunePhase {
 			for (name in kept)
 				owners.set(name, state.name);
 		}
-		record.prunedIn = count;
-		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, record);
+		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, {
+			prunedIn: count,
+			parseVersion: record.parseVersion,
+			unitsVersion: record.unitsVersion,
+			kept: record.kept
+		});
 		return true;
 	}
 

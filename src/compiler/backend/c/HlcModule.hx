@@ -246,16 +246,17 @@ class HlcModule {
 	public static function quote(text:String):String {
 		var buffer = new StringBuf();
 		buffer.addChar('"'.code);
-		for (index in 0...text.length) {
-			var code = StringTools.fastCodeAt(text, index);
-			if (code == '"'.code || code == "\\".code) {
+		var bytes = haxe.io.Bytes.ofString(text);
+		for (index in 0...bytes.length) {
+			var byte = bytes.get(index);
+			if (byte == '"'.code || byte == "\\".code) {
 				buffer.addChar("\\".code);
-				buffer.addChar(code);
-			} else if (code < 32 || code > 126)
-				buffer.add("\\" + StringTools.hex(code >> 6 & 7) + StringTools.hex(code >> 3 & 7)
-					+ StringTools.hex(code & 7));
+				buffer.addChar(byte);
+			} else if (byte < 32 || byte > 126)
+				buffer.add("\\" + StringTools.hex((byte >> 6) & 3) + StringTools.hex((byte >> 3) & 7)
+					+ StringTools.hex(byte & 7));
 			else
-				buffer.addChar(code);
+				buffer.addChar(byte);
 		}
 		buffer.addChar('"'.code);
 		return buffer.toString();
@@ -574,7 +575,7 @@ class HlcModule {
 			if (slot != null && !native[slot])
 				functions.push(fn);
 		}
-		functions.sort((a, b) -> slotOf(a.name) - slotOf(b.name));
+		functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
 		var defined:Map<Int, Bool> = [];
 		var bodies = [for (fn in functions) fn.encodedBody()];
 		// Everything the functions use is interned first, in slot order, so the names are settled before any C is written and
@@ -935,14 +936,12 @@ class HlcModule {
 			taken.set(SymbolTable.intern(name.toLowerCase()), true);
 			names.set(SymbolTable.intern(path), name + ".c");
 		}
-		return [
-			for (path in paths) {
-				var name = names.get(SymbolTable.intern(path));
-				if (name == null)
-					throw new InternalError('C backend: missing file name for $path');
-				name;
-			}
-		];
+		return [for (path in paths) {
+			var name = names.get(SymbolTable.intern(path));
+			if (name == null)
+				throw new InternalError('C backend: missing file name for $path');
+			name;
+		}];
 	}
 
 	/**
@@ -957,7 +956,16 @@ class HlcModule {
 			buffer.add("#define HLC_INLINE_ALLOCATION\n");
 		// the generated code's stores are a family of write barriers of their own (gc_write.h)
 		buffer.add('#define HL_GC_WRITE_FAMILY "aot"\n');
-		buffer.add("#include <hlc_prelude.h>\n\n");
+		buffer.add("#include <hlc_prelude.h>\n");
+		buffer.add("#ifndef hlc_atomic_load\n");
+		buffer.add("#if defined(__GNUC__)\n");
+		buffer.add("#define hlc_atomic_load(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)\n");
+		buffer.add("#define hlc_atomic_store(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)\n");
+		buffer.add("#else\n");
+		buffer.add("#define hlc_atomic_load(p) (*(p))\n");
+		buffer.add("#define hlc_atomic_store(p, v) (*(p) = (v))\n");
+		buffer.add("#endif\n");
+		buffer.add("#endif\n\n");
 		// Branch hints for inline fast paths and noreturn on hl_jit_null_field_access so null-check error paths stay cold
 		// and the C compiler can propagate non-nullness past field checks.
 		buffer.add("#if defined(__GNUC__)\n");
@@ -1028,11 +1036,11 @@ class HlcModule {
 	function withDeclarationsInto(text:String, names:HlcUsage, include = true, readOnlyFields = true):String {
 		var calls = new StringBuf();
 		var natives = sorted(names.natives, slot -> {
-				var name = nativeNames[slot];
-				if (name == null)
-					throw new InternalError('C backend: missing native name for slot $slot');
-				name;
-			}),
+			var name = nativeNames[slot];
+			if (name == null)
+				throw new InternalError('C backend: missing native name for slot $slot');
+			name;
+		}),
 			functions = sorted(names.functions, slot -> cNames[slot]);
 		for (slot in natives)
 			nativeDeclarationInto(slot, calls, names);
@@ -1084,10 +1092,12 @@ class HlcModule {
 		buffer.add("static hl_type *hlc_value_array_header_t, *hlc_value_array_forward_t;\n");
 		buffer.add("static inline vbyte *hlc_value_array_view( void *header, int *stride ) {\n");
 		buffer.add("\thl_type *t = header ? ((vdynamic*)header)->t : &hlt_void;\n\tvbyte *a;\n");
-		buffer.add('\tif( !hlc_value_array_header_t ) hlc_value_array_header_t = (hl_type*)$header();\n');
-		buffer.add("\tif( t == hlc_value_array_header_t ) a = (vbyte*)header;\n\telse {\n");
-		buffer.add('\t\tif( !hlc_value_array_forward_t ) hlc_value_array_forward_t = (hl_type*)$forward();\n');
-		buffer.add('\t\tif( t != hlc_value_array_forward_t ) return NULL;\n');
+		buffer.add('\thl_type *ht = hlc_atomic_load(&hlc_value_array_header_t);\n');
+		buffer.add('\tif( !ht ) { ht = (hl_type*)$header(); hlc_atomic_store(&hlc_value_array_header_t, ht); }\n');
+		buffer.add("\tif( t == ht ) a = (vbyte*)header;\n\telse {\n");
+		buffer.add('\t\thl_type *ft = hlc_atomic_load(&hlc_value_array_forward_t);\n');
+		buffer.add('\t\tif( !ft ) { ft = (hl_type*)$forward(); hlc_atomic_store(&hlc_value_array_forward_t, ft); }\n');
+		buffer.add('\t\tif( t != ft ) return NULL;\n');
 		buffer.add('\t\ta = *(vbyte**)((vbyte*)header + ${compiler.backend.hl.lower.HlLoweringDecisions.ARRAY_DATA_OFFSET});\n\t}\n');
 		buffer.add('\tif( a ) *stride = (int)(*(unsigned int*)(a + ${compiler.backend.hl.lower.HlLoweringDecisions.VALUE_ARRAY_STRIDE_OFFSET}) >> 3);\n');
 		buffer.add("\treturn a;\n}\n\n");

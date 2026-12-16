@@ -5,11 +5,11 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.query.StoredBackendUnits;
 import compiler.query.WideDigest;
 import haxe.io.Bytes;
@@ -93,7 +93,26 @@ class HlcUnitCache {
 		d.string(interfaceKey == null ? "" : interfaceKey);
 		d.bytes(IrBodyCodec.encode(fn));
 		var sources = module.code.sources, seenAnchors:Map<Int, Bool> = [];
+		var reachable = [for (_ in 0...body.blockCount()) false];
+		var pending = [0];
+		while (true) {
+			var block = pending.pop() ?? break;
+			if (reachable[block])
+				continue;
+			reachable[block] = true;
+			var terminator = body.terminatorRow(block), scan = body.firstRow(block);
+			while (scan >= 0 && scan != terminator) {
+				if (body.opcode(scan) == IrOpcode.BeginTry)
+					pending.push(body.blockIndex(body.auxInt(scan, 0)));
+				scan = body.nextRow(scan);
+			}
+			if (terminator >= 0)
+				for (index in 0...body.successorCount(terminator))
+					pending.push(body.blockIndex(body.successor(terminator, index)));
+		}
 		for (block in 0...body.blockCount()) {
+			if (!reachable[block])
+				continue;
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var pos = body.position(row);
@@ -117,6 +136,34 @@ class HlcUnitCache {
 						digestGlobal(module.symbols
 							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
 							.name)), d);
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						digestGlobal(module.lookupStringConstant(compiler.ir.passes.objects.IrStructureAccess
+							.fieldName(body,
+							row)), d);
+						var helperId = compiler.core.Symbol.SymbolTable
+							.known(compiler.ir.passes.objects.IrStructureAccess.helper(body,
+							row));
+						if (!helperId.isNone()) {
+							var helperSlot = module.slots.get(helperId);
+							if (helperSlot != null)
+								digestSlotRef(helperSlot, d);
+						}
+					case IrOpcode.CallClosure:
+						switch body.valueType(body.operand(row, 0)) {
+							case Dyn:
+								digestGlobal(module.lookupStringConstant(HlLoweringDecisions.CALL_ERROR), d);
+							default:
+						}
+					case IrOpcode.MethodCall:
+						var direct = module.valueMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+						if (direct != null) {
+							var directId = compiler.core.Symbol.SymbolTable.known(direct);
+							if (!directId.isNone()) {
+								var directSlot = module.slots.get(directId);
+								if (directSlot != null)
+									digestSlotRef(directSlot, d);
+							}
+						}
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						var targetSlot = module.slots.get(body.symbol(row).symbolId());
 						if (targetSlot != null)
@@ -373,12 +420,12 @@ class HlcUnitCache {
 				d.int(2);
 				d.int(kind);
 				d.int(flavor);
-			case EnumTag(name, values):
+			case EnumTag(boxedType, cacheGlobals):
 				d.int(3);
-				d.string(strings[name]);
-				d.int(values.length);
-				for (value in values)
-					d.string(strings[value]);
+				d.int(boxedType);
+				d.int(cacheGlobals.length);
+				for (global in cacheGlobals)
+					digestGlobal(global, d);
 			case Parameterized(kind, parameter):
 				d.int(4);
 				d.int(kind);

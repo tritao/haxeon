@@ -319,6 +319,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	override function undoAfter(commit:Int):Void {
+		restoredInBuild = [];
+		restoredDeclarationsInBuild = false;
+	}
+
 	/**
 	 * Whether the loaded store's `ProgramNames` alias universe and entry module match this build, so unchanged restored
 	 * modules already have current declaration prints (`DeclarationFacts.prints`, ADR 0025, F5.3).

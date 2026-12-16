@@ -125,6 +125,9 @@ class HttpExchange {
 	function end(outcome:Result<HttpResponse, NativeKitError>):Void {
 		var open = stream;
 		stream = null;
+		dataHandler = null;
+		progressHandler = null;
+		scratch = null;
 		if (open != null)
 			NativeKitNet.nk_http_stream_close(open);
 		forget(this);
