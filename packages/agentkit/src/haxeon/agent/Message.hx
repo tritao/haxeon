@@ -50,11 +50,12 @@ class Message {
 				case Text(text):
 					JsonWriter.object([JsonWriter.stringField("type", "text"), JsonWriter.stringField("text", text)]);
 				case ToolUse(id, name, inputJson):
+					var validInput = JsonObject.parse(inputJson);
 					JsonWriter.object([
 						JsonWriter.stringField("type", "tool_use"),
 						JsonWriter.stringField("id", id),
 						JsonWriter.stringField("name", name),
-						JsonWriter.field("input", inputJson == "" ? "{}" : inputJson)
+						JsonWriter.field("input", validInput == null ? "{}" : validInput.toString())
 					]);
 				case ToolOutput(id, content, isError):
 					JsonWriter.object([
@@ -75,8 +76,11 @@ class Message {
 		var roleName = json.string("role");
 		if (roleName != "user" && roleName != "assistant")
 			return null;
+		var items = json.strictObjects("content");
+		if (items == null)
+			return null;
 		var blocks:Array<ContentBlock> = [];
-		for (item in json.objects("content")) {
+		for (item in items) {
 			switch item.string("type") {
 				case "text":
 					blocks.push(Text(item.string("text")));

@@ -967,13 +967,16 @@ HL_PRIM vstring *HL_NAME(__array_join_bytes)( varray *array, vstring *separator 
 	vstring **values = hl_aptr(array,vstring*);
 	int separators = array->size > 0 ? array->size - 1 : 0;
 	int separator_units = realtime_text_units(separator);
-	int units = separator_units * separators, length = realtime_text_length(separator) * separators;
+	int64_t units64 = (int64_t)separator_units * (int64_t)separators;
+	int64_t length64 = (int64_t)realtime_text_length(separator) * (int64_t)separators;
 	for( int i = 0; i < array->size; i++ ) {
-		units += realtime_text_units(values[i]);
-		length += realtime_text_length(values[i]);
+		units64 += realtime_text_units(values[i]);
+		length64 += realtime_text_length(values[i]);
 	}
+	if( units64 >= 0x7FFFFFFF || length64 >= 0x7FFFFFFF )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	realtime_unit *output;
-	vstring *result = realtime_string_alloc(units,length,&output);
+	vstring *result = realtime_string_alloc((int)units64,(int)length64,&output);
 	int offset = 0;
 	for( int i = 0; i < array->size; i++ ) {
 		if( i > 0 && separator_units > 0 ) {

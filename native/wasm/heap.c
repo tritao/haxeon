@@ -123,6 +123,8 @@ static void collect(hx_heap *heap, uint32_t size) {
 
 /** Returns a zeroed payload of at least `requested` bytes. */
 __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_heap *heap, uint32_t requested) {
+	if (requested > 0x7FFFFFFFu - HEADER_SIZE - 7u)
+		__builtin_trap();
 	uint32_t payload = (requested + 7u) & ~7u, size = payload + HEADER_SIZE, block_size = size;
 	if (heap->flags & FLAG_STATS) {
 		heap->allocation_count++;
@@ -141,7 +143,7 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 		heap->budget -= (int32_t)size;
 	uint32_t block = take_free(heap, size, &block_size);
 	// Collection on memory pressure is mandatory even before the budget runs out.
-	if (block == 0 && !collected && memory_bytes() < heap->heap_top + size) {
+	if (block == 0 && !collected && (memory_bytes() < heap->heap_top || memory_bytes() - heap->heap_top < size)) {
 		collect(heap, size);
 		block = take_free(heap, size, &block_size);
 	}
@@ -151,6 +153,8 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 	else {
 		block = heap->heap_top;
 		block_size = size;
+		if (size > 0xFFFF0000u - block)
+			__builtin_trap();
 		uint32_t end = block + size;
 		if (memory_bytes() < end && __builtin_wasm_memory_grow(0, (end + 65535u) / 65536u - __builtin_wasm_memory_size(0)) == (__SIZE_TYPE__)-1)
 			__builtin_trap();

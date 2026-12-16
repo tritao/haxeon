@@ -65,10 +65,11 @@ class WatchRun {
 			baseline = snapshot(project, null, instrument),
 			logPath = output + ".watch.log",
 			profile = startProfile(profiling),
-			process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner,
-				gcConcurrentMark, color),
+			process:Null<Process> = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile,
+				runner, gcConcurrentMark, color),
 			logOffset = 0,
-			result = 0;
+			result = 0,
+			lastFullScan = Sys.time();
 		var watched = watchedDirectories(project, baseline), watcher = openWatcher(watched, project);
 		if (verbosity.atLeast(Verbosity.Detailed))
 			Sys.println(formatLine(color, DIM, watcher == null
@@ -87,7 +88,7 @@ class WatchRun {
 				// The compiler worker would otherwise exit during a long pause, and the next edit would compile cold.
 				if (session != null)
 					session.keepWorkersAlive();
-				var status = process.exitCode(false);
+				var status = process != null ? process.exitCode(false) : null;
 				if (status != null) {
 					result = status;
 					break;
@@ -99,8 +100,10 @@ class WatchRun {
 						.writeString(formatLine(color, YELLOW,
 						'the profiler stopped while the app was running (status $recorderStatus); stopping the app. See ${profile.recorderLog()}')
 						+ "\n");
-					kill(process);
-					process.exitCode();
+					if (process != null) {
+						kill(process);
+						process.exitCode();
+					}
 					result = 1;
 					break;
 				}
@@ -109,11 +112,21 @@ class WatchRun {
 				if (watcher != null && notified)
 					saved = coalesce(watcher, saved);
 				var coalescedAt = timings ? Sys.time() : 0.0;
-				// After a notification only the paths it named are compared again (`refresh`); a poll, or a notification that
-				// may have lost changes, compares everything.
-				var observed = notified ? refresh(project, baseline, saved, instrument) : null;
-				if (observed == null)
+				// After a notification only the paths it named are compared again (`refresh`); without notifications, run a
+				// backup full scan only every BACKUP_POLL_SECONDS when an OS watcher is active.
+				var observed:Null<Map<String, String>> = null;
+				if (notified) {
+					observed = refresh(project, baseline, saved, instrument);
+					if (observed == null) {
+						observed = snapshot(project, null, instrument);
+						lastFullScan = Sys.time();
+					}
+				} else if (watcher == null || Sys.time() - lastFullScan >= BACKUP_POLL_SECONDS) {
 					observed = snapshot(project, null, instrument);
+					lastFullScan = Sys.time();
+				} else {
+					observed = baseline;
+				}
 				var scannedAt = timings ? Sys.time() : 0.0;
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
@@ -192,14 +205,17 @@ class WatchRun {
 					continue;
 				}
 				logOffset = printLog(logPath, logOffset);
-				var exited = process.exitCode(false);
+				var exited = process != null ? process.exitCode(false) : null;
 				if (exited != null) {
 					result = exited;
 					break;
 				}
-				kill(process);
-				process.exitCode();
-				process.close();
+				if (process != null) {
+					kill(process);
+					process.exitCode();
+					process.close();
+					process = null;
+				}
 				finishProfile(profile, color);
 				profile = startProfile(profiling);
 				WatchEvents.emit(events, "reload", build, null, null, null, null, "restarting the app");
@@ -210,7 +226,8 @@ class WatchRun {
 		} catch (error:haxe.Exception) {
 			if (watcher != null)
 				watcher.close();
-			stop(process);
+			if (process != null)
+				stop(process);
 			finishProfile(profile, color);
 			printLog(logPath, logOffset);
 			throw error;
@@ -219,7 +236,8 @@ class WatchRun {
 			watcher.close();
 		if (session != null)
 			session.runIdleWork();
-		process.close();
+		if (process != null)
+			process.close();
 		finishProfile(profile, color);
 		printLog(logPath, logOffset);
 		return result;
@@ -227,6 +245,9 @@ class WatchRun {
 
 	/** Polling interval, which is also the longest an unwatched change waits to be noticed. */
 	public static inline final POLL_SECONDS = 0.35;
+
+	/** Backup full-project scan interval while an OS file watcher is active. */
+	static inline final BACKUP_POLL_SECONDS = 5.0;
 
 	/** A save counts as finished once no notification has arrived for this long. */
 	static inline final COALESCE_SECONDS = 0.03;
@@ -403,14 +424,16 @@ class WatchRun {
 		var windowsCommand = commandArguments.map(windowsQuote).join(" ") + " > " + windowsQuote(logPath) + " 2>&1";
 		releaseLog(logPath);
 		var previous = Sys.getCwd();
+		var process:Null<Process> = null;
 		try {
 			Sys.setCwd(cwd);
 			if (profile != null)
 				profile.keepBytecode(output);
-			var process = Sys.systemName() == "Windows" ? new Process(windowsCommand) : new Process("/bin/sh", [
+			var started = Sys.systemName() == "Windows" ? new Process(windowsCommand) : new Process("/bin/sh", [
 				"-c",
 				command
 			]);
+			process = started;
 			Sys.setCwd(previous);
 			// The app waits on its diagnostics port until the recorder attaches.
 			if (profile != null)
@@ -420,9 +443,11 @@ class WatchRun {
 			// Tools that read the watch's output from a file wait for this line, and an app that prints nothing would leave
 			// it in the buffer.
 			Sys.stdout().flush();
-			return process;
-		} catch (error:haxe.Exception) {
+			return started;
+		} catch (error:Dynamic) {
 			Sys.setCwd(previous);
+			if (process != null)
+				stop(process);
 			throw error;
 		}
 	}
@@ -444,7 +469,7 @@ class WatchRun {
 			input.seek(offset, sys.io.FileSeek.SeekBegin);
 			Sys.stdout().writeString(input.readString(size - offset));
 			Sys.stdout().flush();
-		} catch (error:haxe.Exception) {
+		} catch (error:Dynamic) {
 			input.close();
 			throw error;
 		}
@@ -515,8 +540,19 @@ class WatchRun {
 				case Rescan: return null;
 			}
 		var known:Map<String, String> = [];
-		for (path in before.keys())
-			known.set(normalize(path), path);
+		var knownDirs:Map<String, Bool> = [];
+		for (path in before.keys()) {
+			var norm = normalize(path);
+			known.set(norm, path);
+			var slash = norm.lastIndexOf("/");
+			while (slash > 0) {
+				var dir = norm.substr(0, slash);
+				if (knownDirs.exists(dir))
+					break;
+				knownDirs.set(dir, true);
+				slash = dir.lastIndexOf("/");
+			}
+		}
 		var sources:Array<String> = [], shaders:Array<String> = [], declared:Map<String, Bool> = [];
 		for (item in project.packages.packages) {
 			for (root in item.sourceRoots)
@@ -558,10 +594,8 @@ class WatchRun {
 			}
 			if (stat == null) {
 				// A directory that held listed files went away (deleted, or renamed: its new name is reported as added).
-				var prefix = key + "/";
-				for (other in known.keys())
-					if (StringTools.startsWith(other, prefix))
-						return null;
+				if (knownDirs.exists(key))
+					return null;
 				continue;
 			}
 			// Match `collect()`'s case-sensitive extension check against the actual path rather than lowercased `key`.

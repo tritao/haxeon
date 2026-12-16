@@ -171,21 +171,31 @@ class AgentKitTests {
 			]).toJson();
 		var parsed = JsonObject.parse(schema);
 		check(parsed != null && parsed.string("type") == "object", "schema is an object");
-		var properties = parsed.object("properties");
-		check(properties.object("limit").string("type") == "integer", "integer property");
-		check(properties.object("mode").strings("enum").join(",") == "a,b", "enum choices");
-		check(parsed.strings("required").join(",") == "path",
-			"only path is required: " + parsed.strings("required").join(","));
+		if (parsed != null) {
+			var properties = parsed.object("properties");
+			check(properties != null, "schema has properties");
+			if (properties != null) {
+				var limit = properties.object("limit");
+				var mode = properties.object("mode");
+				check(limit != null && limit.string("type") == "integer", "integer property");
+				check(mode != null && mode.strings("enum").join(",") == "a,b", "enum choices");
+			}
+			check(parsed.strings("required").join(",") == "path",
+				"only path is required: " + parsed.strings("required").join(","));
+		}
 
 		var message = new Message(Assistant, [
 			Text("hi \"there\"\n"),
 			ToolUse("t1", "echo", "{\"text\":\"x\"}"),
 			ToolOutput("t1", "r", true)
 		]);
-		var restored = Message.fromJson(JsonObject.parse(message.toJson()));
+		var messageJson = JsonObject.parse(message.toJson());
+		var restored = messageJson == null ? null : Message.fromJson(messageJson);
 		check(restored != null && restored.toJson() == message.toJson(), "message round trip");
-		check(restored.text() == "hi \"there\"\n", "text escapes survive");
-		check(restored.toolUses().length == 1 && restored.toolUses()[0].name == "echo", "tool uses extracted");
+		if (restored != null) {
+			check(restored.text() == "hi \"there\"\n", "text escapes survive");
+			check(restored.toolUses().length == 1 && restored.toolUses()[0].name == "echo", "tool uses extracted");
+		}
 		check(JsonObject.parse("[1]") == null && JsonObject.parse("nope") == null && JsonObject.parse("3") == null,
 			"non-objects rejected");
 	}
@@ -349,13 +359,17 @@ class AgentKitTests {
 		var request = new ModelRequest("claude-x", "be brief", [Message.user("hi")],
 			[new ToolSpec(tool.name, tool.description, tool.schema.toJson())], 512);
 		var body = JsonObject.parse(AnthropicProvider.body(request));
-		check(body.string("model") == "claude-x" && body.int("max_tokens") == 512 && body.bool("stream"),
-			"body basics");
-		check(body.string("system") == "be brief", "system prompt");
-		check(body.objects("messages")[0].string("role") == "user", "messages present");
-		var tools = body.objects("tools");
-		check(tools.length == 1 && tools[0].object("input_schema").string("type") == "object",
-			"tool schema embedded as an object");
+		check(body != null, "body is json object");
+		if (body != null) {
+			check(body.string("model") == "claude-x" && body.int("max_tokens") == 512 && body.bool("stream"),
+				"body basics");
+			check(body.string("system") == "be brief", "system prompt");
+			check(body.objects("messages")[0].string("role") == "user", "messages present");
+			var tools = body.objects("tools");
+			var inputSchema = tools.length == 1 ? tools[0].object("input_schema") : null;
+			check(inputSchema != null && inputSchema.string("type") == "object",
+				"tool schema embedded as an object");
+		}
 	}
 
 	static function reasonName(reason:Null<StopReason>):String

@@ -323,7 +323,10 @@ class CompilerServer {
 					if (PeakProbe.on())
 						Sys.stderr().writeString("store request-done mapped "
 							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
-					if (!once)
+					if (built != null && Sys.getEnv("HAXEON_COMPILER_CENSUS") != null
+						&& CompilerMemoryCensus.run(session))
+						running = false;
+					if (!once && running)
 						ProcessMemory.betweenRequests();
 				}
 				if (activity)
@@ -472,8 +475,6 @@ class CompilerServer {
 			throw failure;
 		}
 		CompilerMemoryLog.record(request.output, session);
-		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") != null)
-			sys.thread.Thread.create(() -> CompilerMemoryCensus.run(session));
 		// A check builds nothing: what it can publish is its API description (`--api-json`).
 		if (request.noOutput) {
 			var description = request.apiJsonOutput;

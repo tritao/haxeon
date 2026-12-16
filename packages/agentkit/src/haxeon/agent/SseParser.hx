@@ -16,14 +16,28 @@ internal class SseParser {
 		this.onEvent = onEvent;
 
 	public function feed(chunk:Bytes):Void {
-		for (index in 0...chunk.length) {
-			var byte = chunk.get(index);
-			if (byte == 10) {
-				line(takeLine());
-			} else {
-				pending.addByte(byte);
-				pendingLength++;
+		var start = 0;
+		var length = chunk.length;
+		for (index in 0...length) {
+			if (chunk.get(index) == 10) {
+				if (pendingLength == 0) {
+					var sliceLength = index - start;
+					if (sliceLength > 0 && chunk.get(index - 1) == 13)
+						sliceLength--;
+					line(sliceLength == 0 ? "" : chunk.getString(start, sliceLength));
+				} else {
+					if (index > start) {
+						pending.addBytes(chunk, start, index - start);
+						pendingLength += index - start;
+					}
+					line(takeLine());
+				}
+				start = index + 1;
 			}
+		}
+		if (start < length) {
+			pending.addBytes(chunk, start, length - start);
+			pendingLength += length - start;
 		}
 	}
 
@@ -38,8 +52,10 @@ internal class SseParser {
 		var bytes = pending.getBytes();
 		pending = new BytesBuffer();
 		pendingLength = 0;
-		var text = bytes.toString();
-		return text.endsWith("\r") ? text.substr(0, text.length - 1) : text;
+		var length = bytes.length;
+		if (length > 0 && bytes.get(length - 1) == 13)
+			length--;
+		return length == 0 ? "" : bytes.getString(0, length);
 	}
 
 	function line(text:String):Void {

@@ -1770,15 +1770,23 @@ class HaxeonCli {
 		return 0;
 	}
 
-	static function pumpProcessOutput(input:haxe.io.Input, output:haxe.io.Output, done:sys.thread.Lock):Void {
+	static function pumpProcessOutput(input:haxe.io.Input, output:haxe.io.Output, outputLock:sys.thread.Mutex,
+			done:sys.thread.Lock):Void {
 		sys.thread.Thread.create(() -> {
 			portable.CurrentThread.setName("haxeon.cli.pump");
 			try {
 				var bytes = haxe.io.Bytes.alloc(8192),
 					count = input.readBytes(bytes, 0, bytes.length);
 				while (count > 0) {
-					output.writeBytes(bytes, 0, count);
-					output.flush();
+					outputLock.acquire();
+					try {
+						output.writeBytes(bytes, 0, count);
+						output.flush();
+					} catch (error:Dynamic) {
+						outputLock.release();
+						throw error;
+					}
+					outputLock.release();
 					count = input.readBytes(bytes, 0, bytes.length);
 				}
 			} catch (_:Dynamic) {}
@@ -1802,6 +1810,8 @@ class HaxeonCli {
 			throw new InternalError('HashLink is missing: $runtime (run scripts/build-native.sh)');
 		var profile = new ProfileCapture(profiler, capture, processName, sources),
 			done = new sys.thread.Lock(),
+			stdoutLock = new sys.thread.Mutex(),
+			stderrLock = new sys.thread.Mutex(),
 			readers = 0;
 		profile.keepBytecode(output);
 		var vmArguments = profile.runtimeArguments();
@@ -1809,23 +1819,31 @@ class HaxeonCli {
 			vmArguments = vmArguments.concat(["--gc-concurrent-mark"]);
 		var app = new sys.io.Process(runtime, vmArguments.concat([output]).concat(runtimeArguments));
 		Sys.println('Profiling $output -> $capture (diagnostics port ${profile.port})');
-		var profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
+		var profilerProcess:sys.io.Process;
+		try {
+			profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
+		} catch (error:Dynamic) {
+			app.kill();
+			ProcessStatus.wait(app);
+			app.close();
+			throw error;
+		}
 		// Start both processes before creating reader threads. Forking a second
 		// process from the eval runtime while those threads are active can stall.
-		pumpProcessOutput(app.stdout, Sys.stdout(), done);
-		pumpProcessOutput(app.stderr, Sys.stderr(), done);
+		pumpProcessOutput(app.stdout, Sys.stdout(), stdoutLock, done);
+		pumpProcessOutput(app.stderr, Sys.stderr(), stderrLock, done);
 		readers += 2;
-		pumpProcessOutput(profilerProcess.stdout, Sys.stdout(), done);
-		pumpProcessOutput(profilerProcess.stderr, Sys.stderr(), done);
+		pumpProcessOutput(profilerProcess.stdout, Sys.stdout(), stdoutLock, done);
+		pumpProcessOutput(profilerProcess.stderr, Sys.stderr(), stderrLock, done);
 		readers += 2;
 		var profilerStatus = profilerProcess.exitCode();
-		profilerProcess.close();
 		if (profilerStatus != 0)
 			app.kill();
 		var runtimeStatus = ProcessStatus.wait(app);
-		app.close();
 		for (_ in 0...readers)
 			done.wait();
+		profilerProcess.close();
+		app.close();
 		Sys.stdout().flush();
 		Sys.stderr().flush();
 		if (profilerStatus != 0)

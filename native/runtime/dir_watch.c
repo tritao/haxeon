@@ -8,13 +8,26 @@
 typedef struct {
 	void (*finalize)( void * );
 	realtime_watch *watch;
+	hl_mutex *lock;
 } realtime_watcher;
+
+static void realtime_watcher_close( realtime_watcher *watcher ) {
+	if( watcher == NULL ) return;
+	realtime_watch *watch = NULL;
+	if( watcher->lock != NULL ) hl_mutex_acquire(watcher->lock);
+	watch = watcher->watch;
+	watcher->watch = NULL;
+	if( watcher->lock != NULL ) hl_mutex_release(watcher->lock);
+	if( watch != NULL ) realtime_watch_destroy(watch);
+}
 
 static void realtime_watcher_finalize( void *value ) {
 	realtime_watcher *watcher = (realtime_watcher *)value;
-	realtime_watch *watch = watcher->watch;
-	watcher->watch = NULL;
-	if( watch != NULL ) realtime_watch_destroy(watch);
+	realtime_watcher_close(watcher);
+	if( watcher->lock != NULL ) {
+		hl_mutex_free(watcher->lock);
+		watcher->lock = NULL;
+	}
 }
 
 /* A watcher with nothing added, or null where the platform has no backend. */
@@ -24,6 +37,7 @@ HL_PRIM realtime_watcher *HL_NAME(__watch_open)( void ) {
 	realtime_watcher *watcher = (realtime_watcher *)hl_gc_alloc_finalizer(sizeof(realtime_watcher));
 	watcher->finalize = realtime_watcher_finalize;
 	watcher->watch = watch;
+	watcher->lock = hl_mutex_alloc(false);
 	return watcher;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_watcher),__watch_open,_NO_ARG);
@@ -86,12 +100,15 @@ DEFINE_PRIM(_STRING,__watch_change_path,_ABSTRACT(realtime_watcher) _I32);
 
 /* From any thread: makes a wait in progress, or the next one, return. */
 HL_PRIM void HL_NAME(__watch_wake)( realtime_watcher *watcher ) {
+	if( watcher == NULL ) return;
+	if( watcher->lock != NULL ) hl_mutex_acquire(watcher->lock);
 	realtime_watch *watch = watcher->watch;
 	if( watch != NULL ) realtime_watch_wake(watch);
+	if( watcher->lock != NULL ) hl_mutex_release(watcher->lock);
 }
 DEFINE_PRIM(_VOID,__watch_wake,_ABSTRACT(realtime_watcher));
 
 HL_PRIM void HL_NAME(__watch_close)( realtime_watcher *watcher ) {
-	realtime_watcher_finalize(watcher);
+	realtime_watcher_close(watcher);
 }
 DEFINE_PRIM(_VOID,__watch_close,_ABSTRACT(realtime_watcher));

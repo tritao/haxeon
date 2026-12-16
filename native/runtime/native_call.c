@@ -26,7 +26,7 @@ enum haxeon_native_type {
 /* A loaded native library, shared by the calls into it while any holds a reference. */
 typedef struct haxeon_native_control {
 	void *handle;
-	int references;
+	_Atomic int references;
 } haxeon_native_control;
 
 typedef struct haxeon_native_library {
@@ -167,8 +167,7 @@ static void haxeon_native_unload( void *handle ) {
 
 static void haxeon_native_release_control( haxeon_native_control *control ) {
 	if( control == NULL ) return;
-	control->references--;
-	if( control->references == 0 ) {
+	if( atomic_fetch_sub_explicit(&control->references, 1, memory_order_acq_rel) == 1 ) {
 		haxeon_native_unload(control->handle);
 		control->handle = NULL;
 		free(control);
@@ -476,6 +475,10 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 		haxeon_native_callback_zero(callback,output);
 		return;
 	}
+	// The native code calling back may be in a blocking call: all GC allocations and Haxe code must run outside blocking mode.
+	hl_thread_info *thread = hl_get_thread();
+	int blocked = thread == NULL ? 0 : thread->gc_blocking;
+	for( int level = 0; level < blocked; level++ ) hl_blocking(false);
 	vdynamic *arguments[HAXEON_NATIVE_MAX_ARGUMENTS];
 	bool valid = true;
 	for( int index = 0; index < callback->argument_count; index++ )
@@ -488,15 +491,10 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 			string_failure ? "Native callback received invalid UTF-8 or NULL for a non-null string" : "Native callback received a pointer that violates its HXI contract");
 		for( int index = 0; index < callback->argument_count; index++ ) haxeon_native_callback_invalidate(arguments[index]);
 		haxeon_native_callback_zero(callback,output);
-		return;
+		goto done;
 	}
 	bool raised = false;
-	// The native code calling back may be in a blocking call: Haxe code runs outside blocking mode.
-	hl_thread_info *thread = hl_get_thread();
-	int blocked = thread == NULL ? 0 : thread->gc_blocking;
-	for( int level = 0; level < blocked; level++ ) hl_blocking(false);
 	vdynamic *result = hl_dyn_call_safe(callback->closure,arguments,callback->argument_count,&raised);
-	for( int level = 0; level < blocked; level++ ) hl_blocking(true);
 	if( callback->result_code == HAXEON_NATIVE_AGGREGATE && !raised && result != NULL ) {
 		if( result->t == NULL || result->t->kind != HABSTRACT || strcmp(hl_to_utf8(result->t->abs_name),"realtime_bytes") != 0 ) {
 			haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_AGGREGATE_CONTRACT,"Native callback returned a value that violates its HXI aggregate contract");
@@ -537,10 +535,10 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 		const char *message = result == NULL ? "Haxe callback raised an exception" : hl_to_utf8(hl_to_string(result));
 		haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_EXCEPTION,message);
 	}
-	if( callback->result_code == HAXEON_NATIVE_VOID ) return;
-	if( raised || result == NULL ) { haxeon_native_callback_zero(callback,output); return; }
+	if( callback->result_code == HAXEON_NATIVE_VOID ) goto done;
+	if( raised || result == NULL ) { haxeon_native_callback_zero(callback,output); goto done; }
 	if( callback->result_code == HAXEON_NATIVE_AGGREGATE || callback->result_code == HAXEON_NATIVE_UTF8
-		|| callback->result_code == HAXEON_NATIVE_UTF8_NULLABLE ) return;
+		|| callback->result_code == HAXEON_NATIVE_UTF8_NULLABLE ) goto done;
 	switch( callback->result_code ) {
 	case HAXEON_NATIVE_I8: *(int8_t *)output = (int8_t)result->v.i; break;
 	case HAXEON_NATIVE_U8: *(uint8_t *)output = (uint8_t)result->v.i; break;
@@ -552,6 +550,8 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 	case HAXEON_NATIVE_F64: *(double *)output = result->v.d; break;
 	default: haxeon_native_callback_zero(callback,output); break;
 	}
+done:
+	for( int level = 0; level < blocked; level++ ) hl_blocking(true);
 }
 
 static char *haxeon_native_library_path( const char *name ) {
@@ -647,7 +647,7 @@ HL_PRIM haxeon_native_library *HL_NAME(native_open)( vbyte *path_bytes, int path
 		return NULL;
 	}
 	control->handle = handle;
-	control->references = 1;
+	atomic_init(&control->references, 1);
 	haxeon_native_library *library = (haxeon_native_library *)hl_gc_alloc_finalizer(sizeof(haxeon_native_library));
 	library->finalize = haxeon_native_library_finalize;
 	library->control = control;
@@ -714,7 +714,7 @@ HL_PRIM haxeon_native_function *HL_NAME(native_resolve)( haxeon_native_library *
 		return NULL;
 	}
 	function->control = library->control;
-	function->control->references++;
+	atomic_fetch_add_explicit(&function->control->references, 1, memory_order_relaxed);
 	haxeon_native_error[0] = 0;
 	return function;
 }
@@ -938,7 +938,7 @@ HL_PRIM haxeon_native_callback *HL_NAME(native_callback_from_pointer)( realtime_
 	haxeon_native_callback *callback = haxeon_native_callback_prepare(signature_bytes,pointer_sizes,pointer_nullable);
 	callback->code = pointer->value;
 	callback->control = pointer->control;
-	if( callback->control != NULL ) callback->control->references++;
+	if( callback->control != NULL ) atomic_fetch_add_explicit(&callback->control->references, 1, memory_order_relaxed);
 	return callback;
 }
 DEFINE_PRIM(_ABSTRACT(native_callback),native_callback_from_pointer,_ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _ABSTRACT(native_pointer));
@@ -1010,17 +1010,20 @@ DEFINE_PRIM(_I32,native_callback_error_kind,_ABSTRACT(native_callback));
 
 HL_PRIM realtime_bytes *HL_NAME(native_callback_take_error)( haxeon_native_callback *callback ) {
 	if( callback == NULL ) return NULL;
+	char copy[sizeof(callback->error)];
+	int length = 0;
 	while( atomic_flag_test_and_set_explicit(&callback->error_lock,memory_order_acquire) ) {}
 	if( callback->error_kind == HAXEON_CALLBACK_ERROR_NONE ) {
 		atomic_flag_clear_explicit(&callback->error_lock,memory_order_release);
 		return NULL;
 	}
-	int length = (int)strlen(callback->error);
-	realtime_bytes *result = realtime_bytes_make(length);
-	if( length > 0 ) memcpy(result->data,callback->error,(size_t)length);
+	length = (int)strlen(callback->error);
+	if( length > 0 ) memcpy(copy,callback->error,(size_t)length);
 	callback->error_kind = HAXEON_CALLBACK_ERROR_NONE;
 	callback->error[0] = 0;
 	atomic_flag_clear_explicit(&callback->error_lock,memory_order_release);
+	realtime_bytes *result = realtime_bytes_make(length);
+	if( length > 0 ) memcpy(result->data,copy,(size_t)length);
 	return result;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_callback_take_error,_ABSTRACT(native_callback));
@@ -1091,7 +1094,7 @@ static haxeon_native_pointer *haxeon_native_pointer_wrap_owned( void *value, hax
 	pointer->value = value;
 	pointer->release = release;
 	pointer->control = entry->function->control;
-	pointer->control->references++;
+	atomic_fetch_add_explicit(&pointer->control->references, 1, memory_order_relaxed);
 	return pointer;
 }
 
@@ -1417,7 +1420,7 @@ static haxeon_native_pointer *haxeon_native_pointer_invoke( vbyte *library, vbyt
 		pointer->finalize = haxeon_native_pointer_finalize;
 		pointer->value = result->v.bytes;
 		pointer->control = entry->function->control;
-		pointer->control->references++;
+		atomic_fetch_add_explicit(&pointer->control->references, 1, memory_order_relaxed);
 	} else
 		hl_error("Ordinary C pointer result has no ownership policy");
 	free(ownership_text);

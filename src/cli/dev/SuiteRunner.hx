@@ -1,6 +1,7 @@
 package cli.dev;
 
 import build.execution.ProcessStatus;
+import cli.dev.SuiteManifest.Suite;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -12,7 +13,6 @@ import sys.io.Process;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
-import cli.dev.SuiteManifest.Suite;
 
 typedef SuiteRunOptions = {
 	final mode:String;
@@ -169,7 +169,9 @@ class SuiteRunner {
 		for (pin in pins) {
 			var existing = Sys.getEnv(pin.variable);
 			if (existing != null && existing != "" && FileSystem.exists(existing)) {
+				mutex.acquire();
 				resolved.set(pin.variable, existing);
+				mutex.release();
 				done.release();
 				continue;
 			}
@@ -200,6 +202,7 @@ class SuiteRunner {
 		Sys.putEnv("HAXEON_NATIVE_READY", "1");
 		// The suites that require Wasmtime run the one found here, wherever it was found.
 		var wasmtime = wasmtimePath();
+		haveWasmtime = wasmtime != null;
 		if (wasmtime != null)
 			Sys.putEnv("WASMTIME", wasmtime);
 		return true;
@@ -209,8 +212,15 @@ class SuiteRunner {
 		var lane = {lock: new Lock(), results: []};
 		console('${prefix()}lane ${members[0].lane}, in the background: ${members.map(suite -> suite.name).join(" ")}');
 		Thread.create(() -> {
-			for (suite in members)
-				lane.results.push(runOne(suite, false));
+			try {
+				for (suite in members)
+					lane.results.push(runOne(suite, false));
+			} catch (error:Dynamic) {
+				summaryMutex.acquire();
+				failed = true;
+				summaryMutex.release();
+				console('${prefix()}lane ${members[0].lane} failed: $error');
+			}
 			lane.lock.release();
 		});
 		return lane;
@@ -226,13 +236,20 @@ class SuiteRunner {
 		console('${prefix()}pool ${members[0].pool}, $workers at a time: ${members.map(suite -> suite.name).join(" ")}');
 		for (_ in 0...workers)
 			Thread.create(() -> {
-				while (true) {
-					mutex.acquire();
-					var index = next++;
-					mutex.release();
-					if (index >= members.length)
-						break;
-					results[index] = runOne(members[index], false);
+				try {
+					while (true) {
+						mutex.acquire();
+						var index = next++;
+						mutex.release();
+						if (index >= members.length)
+							break;
+						results[index] = runOne(members[index], false);
+					}
+				} catch (error:Dynamic) {
+					summaryMutex.acquire();
+					failed = true;
+					summaryMutex.release();
+					console('${prefix()}pool ${members[0].pool} worker failed: $error');
 				}
 				done.release();
 			});
@@ -270,8 +287,11 @@ class SuiteRunner {
 		appendLine(log, timing);
 		if (stream)
 			console(timing);
-		if (status != 0)
+		if (status != 0) {
+			summaryMutex.acquire();
 			failed = true;
+			summaryMutex.release();
+		}
 		var line = '${suite.name}: exit $status, $seconds s',
 			driver = lastLine(log, "Test driver: ");
 		if (driver != null)
@@ -318,8 +338,10 @@ class SuiteRunner {
 		};
 		launchMutex.release();
 		process.stdin.close();
-		var output = File.write(log), buffer = Bytes.alloc(16384);
+		var output:Null<sys.io.FileOutput> = null, buffer = Bytes.alloc(16384);
+		var failure:Dynamic = null;
 		try {
+			output = File.write(log);
 			while (true) {
 				var count = process.stdout.readBytes(buffer, 0, buffer.length);
 				if (count <= 0)
@@ -327,15 +349,25 @@ class SuiteRunner {
 				output.writeBytes(buffer, 0, count);
 				if (stream) {
 					consoleMutex.acquire();
-					Sys.stdout().writeBytes(buffer, 0, count);
-					Sys.stdout().flush();
+					try {
+						Sys.stdout().writeBytes(buffer, 0, count);
+						Sys.stdout().flush();
+					} catch (error:Dynamic) {
+						consoleMutex.release();
+						throw error;
+					}
 					consoleMutex.release();
 				}
 			}
-		} catch (_:haxe.io.Eof) {}
-		output.close();
+		} catch (_:haxe.io.Eof) {} catch (error:Dynamic) {
+			failure = error;
+		}
+		if (output != null)
+			output.close();
 		var status = ProcessStatus.wait(process);
 		process.close();
+		if (failure != null)
+			throw failure;
 		return status;
 	}
 

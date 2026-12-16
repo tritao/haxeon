@@ -1,5 +1,7 @@
 package haxeon.agent;
 
+import std.text.StringBuilder;
+
 /**
 	Headless agent loop: model, tool calls, tool results, repeat. The host owns
 	the UI, the tools and the policy. All callbacks and events arrive on the
@@ -40,7 +42,10 @@ class Agent {
 		history.push(Message.user(text));
 		run++;
 		turn = 0;
+		var token = run;
 		emit(RunStarted);
+		if (token != run)
+			return true;
 		startTurn();
 		return true;
 	}
@@ -94,10 +99,18 @@ class Agent {
 		}
 		turn++;
 		state = Streaming;
+		var currentRun = run;
+		var currentTurn = turn;
 		emit(TurnStarted(turn));
+		if (currentRun != run || currentTurn != turn || state != Streaming)
+			return;
 		var specs = [for (tool in options.tools) new ToolSpec(tool.name, tool.description, tool.schema.toJson())];
 		var request = new ModelRequest(model, options.system, history.copy(), specs, options.maxTokens);
-		inflight = options.provider.start(request, new TurnSink(run, turnText, turnCompleted, turnFailed));
+		var handle = options.provider.start(request, new TurnSink(currentRun, turnText, turnCompleted, turnFailed));
+		if (currentRun == run && currentTurn == turn && state == Streaming)
+			inflight = handle;
+		else if (handle != null)
+			handle.cancel();
 	}
 
 	function turnText(token:Int, delta:String):Void {
@@ -124,6 +137,8 @@ class Agent {
 			var message = new Message(Assistant, blocks);
 			history.push(message);
 			emit(MessageCompleted(message));
+			if (token != run)
+				return;
 		}
 		if (calls.length == 0) {
 			end(reason);
@@ -172,6 +187,8 @@ class Agent {
 		}
 		state = RunningTool;
 		emit(ToolStarted(call));
+		if (token != run)
+			return;
 		var completed = false;
 		var done = function(result:ToolResult):Void {
 			if (completed || token != run)
@@ -189,6 +206,8 @@ class Agent {
 		var call = current.calls[current.next++];
 		current.results.push(ToolOutput(call.id, result.content, result.isError));
 		emit(ToolCompleted(call, result));
+		if (token != run)
+			return;
 		nextCall(current, token);
 	}
 
@@ -213,8 +232,11 @@ class Agent {
 		var root = JsonObject.parse(json);
 		if (root == null || root.int("version") != 1)
 			return false;
+		var items = root.strictObjects("messages");
+		if (items == null)
+			return false;
 		var restored:Array<Message> = [];
-		for (item in root.objects("messages")) {
+		for (item in items) {
 			var message = Message.fromJson(item);
 			if (message == null)
 				return false;
@@ -242,7 +264,7 @@ private class TurnSink implements ModelSink {
 	final onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void;
 	final onFail:(token:Int, message:String) -> Void;
 	final calls:Array<ToolCall> = [];
-	var buffer = "";
+	final buffer = new StringBuilder();
 
 	public function new(token:Int, @:escaping onText:(token:Int, delta:String) -> Void,
 			@:escaping onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void,
@@ -254,7 +276,7 @@ private class TurnSink implements ModelSink {
 	}
 
 	public function text(delta:String):Void {
-		buffer += delta;
+		buffer.append(delta);
 		onText(token, delta);
 	}
 
@@ -262,7 +284,7 @@ private class TurnSink implements ModelSink {
 		calls.push(call);
 
 	public function complete(reason:StopReason):Void
-		onComplete(token, buffer, calls, reason);
+		onComplete(token, buffer.toString(), calls, reason);
 
 	public function fail(message:String):Void
 		onFail(token, message);

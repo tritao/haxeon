@@ -14,20 +14,26 @@ class FileStamp {
 
 	/** The stamp of the file at `path`, or null when there is none. */
 	public static function read(path:String):Null<Bytes> {
-		var stamp = Bytes.alloc(BYTES);
 		#if (haxeon && hl)
+		var stamp = Bytes.alloc(BYTES);
 		// Haxeon strings already own terminated UTF-8. Stock HashLink needs an encoded path.
 		return nativeString(path, stamp.getData()) ? stamp : null;
 		#elseif hl
+		var stamp = Bytes.alloc(BYTES);
 		var text = Bytes.ofString(path), name = Bytes.alloc(text.length + 1);
 		name.blit(0, text, 0, text.length);
 		name.set(text.length, 0);
 		return native(name.getData(), stamp.getData()) ? stamp : null;
 		#else
-		if (!sys.FileSystem.exists(path))
+		var stat;
+		try {
+			stat = sys.FileSystem.stat(path);
+		} catch (_:Dynamic) {
 			return null;
-		var stat = sys.FileSystem.stat(path);
+		}
+		var stamp = Bytes.alloc(BYTES);
 		stamp.setInt32(0, stat.size);
+		stamp.setInt32(4, 0);
 		stamp.setDouble(8, stat.mtime.getTime());
 		stamp.setDouble(16, stat.ctime.getTime());
 		stamp.setInt32(24, stat.ino);

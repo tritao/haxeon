@@ -1,6 +1,7 @@
 package haxeon.agent;
 
 import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 /** Anthropic Messages API over a host-supplied streaming transport. */
 class AnthropicProvider implements ModelProvider {
@@ -68,7 +69,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 	var stopReason:Null<StopReason>;
 	var toolId = "";
 	var toolName = "";
-	var toolJson = "";
+	var toolJson = new StringBuilder();
 	var inTool = false;
 
 	public function new(sink:ModelSink) {
@@ -86,8 +87,10 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 		if (finished)
 			return;
 		finished = true;
-		if (transportRequest != null)
-			transportRequest.cancel();
+		var request = transportRequest;
+		transportRequest = null;
+		if (request != null)
+			request.cancel();
 	}
 
 	public function headers(status:Int):Void
@@ -123,6 +126,10 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 		if (finished)
 			return;
 		finished = true;
+		var request = transportRequest;
+		transportRequest = null;
+		if (request != null)
+			request.cancel();
 		sink.fail(message);
 	}
 
@@ -146,7 +153,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 					inTool = true;
 					toolId = block.string("id");
 					toolName = block.string("name");
-					toolJson = "";
+					toolJson = new StringBuilder();
 				} else {
 					inTool = false;
 				}
@@ -158,13 +165,14 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 					case "text_delta":
 						sink.text(delta.string("text"));
 					case "input_json_delta":
-						toolJson += delta.string("partial_json");
+						toolJson.append(delta.string("partial_json"));
 					default:
 				}
 			case "content_block_stop":
 				if (inTool) {
 					inTool = false;
-					sink.toolUse(new ToolCall(toolId, toolName, toolJson == "" ? "{}" : toolJson));
+					var json = toolJson.toString();
+					sink.toolUse(new ToolCall(toolId, toolName, json == "" ? "{}" : json));
 				}
 			case "message_delta":
 				var delta = event.object("delta");

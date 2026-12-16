@@ -201,6 +201,8 @@ static vstring *realtime_string_wrap( realtime_unit *data, int byte_len, int utf
 }
 
 vstring *realtime_string_alloc( int units, int length, realtime_unit **data ) {
+	if( units < 0 || units >= 0x7FFFFFFF )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	realtime_unit *output = (realtime_unit *)hl_alloc_bytes(units + 1);
 	output[units] = 0;
 	if( data != NULL ) *data = output;
@@ -344,8 +346,12 @@ DEFINE_PRIM(_STRING,__string_byte_slice,_STRING _I32 _I32);
 HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 	int left_bytes = realtime_text_units(left);
 	int right_bytes = realtime_text_units(right);
-	int total_bytes = left_bytes + right_bytes;
-	int total_utf16 = realtime_text_length(left) + realtime_text_length(right);
+	int64_t total_bytes64 = (int64_t)left_bytes + (int64_t)right_bytes;
+	int64_t total_utf16_64 = (int64_t)realtime_text_length(left) + (int64_t)realtime_text_length(right);
+	if( total_bytes64 >= 0x7FFFFFFF || total_utf16_64 >= 0x7FFFFFFF )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
+	int total_bytes = (int)total_bytes64;
+	int total_utf16 = (int)total_utf16_64;
 	realtime_unit *output;
 	vstring *result = realtime_string_alloc(total_bytes, total_utf16, &output);
 	if( left_bytes > 0 )
@@ -358,13 +364,15 @@ DEFINE_PRIM(_STRING,__string_concat,_STRING _STRING);
 
 /* Concatenates `count` strings with a single allocation. NULL operands are written as "null", like __string_concat. */
 static vstring *realtime_string_concat_many( vstring **parts, int count ) {
-	int total_bytes = 0, total_utf16 = 0;
+	int64_t total_bytes64 = 0, total_utf16_64 = 0;
 	for( int index = 0; index < count; index++ ) {
-		total_bytes += realtime_text_units(parts[index]);
-		total_utf16 += realtime_text_length(parts[index]);
+		total_bytes64 += realtime_text_units(parts[index]);
+		total_utf16_64 += realtime_text_length(parts[index]);
 	}
+	if( total_bytes64 >= 0x7FFFFFFF || total_utf16_64 >= 0x7FFFFFFF )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	realtime_unit *output;
-	vstring *result = realtime_string_alloc(total_bytes, total_utf16, &output);
+	vstring *result = realtime_string_alloc((int)total_bytes64, (int)total_utf16_64, &output);
 	for( int index = 0; index < count; index++ ) {
 		int bytes = realtime_text_units(parts[index]);
 		if( bytes > 0 ) {
@@ -442,9 +450,9 @@ HL_PRIM void HL_NAME(__string_buffer_add_char)( realtime_string_buffer *buffer, 
 			units = 2;
 		} else {
 			int offset = (int)((unsigned int)code - 0x10000u);
-			int hi = (offset >> 10) + 0xD800;
+			int hi = ((offset >> 10) & 1023) + 0xD800;
 			int lo = (offset & 1023) + 0xDC00;
-			vbyte pair_buf[6];
+			vbyte pair_buf[8];
 			int b0 = realtime_utf8_encode_cp(hi, pair_buf);
 			int b1 = realtime_utf8_encode_cp(lo, pair_buf + b0);
 			int total = b0 + b1;
@@ -965,8 +973,8 @@ HL_PRIM vstring *HL_NAME(__string_from_char_code)( int code ) {
 	if( code >= 0x10000 )
 		return realtime_single_char_string(code);
 	int offset = (int)((unsigned int)code - 0x10000u);
-	vbyte pair_buf[6];
-	int b0 = realtime_utf8_encode_cp((offset >> 10) + 0xD800, pair_buf);
+	vbyte pair_buf[8];
+	int b0 = realtime_utf8_encode_cp(((offset >> 10) & 1023) + 0xD800, pair_buf);
 	int b1 = realtime_utf8_encode_cp((offset & 1023) + 0xDC00, pair_buf + b0);
 	return realtime_string_copy_utf8(pair_buf, b0 + b1, 2);
 }
@@ -1106,11 +1114,13 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 	if( sub_bytes == 0 ) {
 		if( value_utf16 <= 1 ) return realtime_string_copy_utf8(text, value_bytes, value_utf16);
 		if( value_bytes == value_utf16 ) {
-			int matches = value_utf16 - 1;
-			int out_bytes = value_bytes + matches * by_bytes;
-			int out_utf16 = value_utf16 + matches * by_utf16;
+			int64_t matches = (int64_t)(value_utf16 - 1);
+			int64_t out_bytes64 = (int64_t)value_bytes + matches * (int64_t)by_bytes;
+			int64_t out_utf16_64 = (int64_t)value_utf16 + matches * (int64_t)by_utf16;
+			if( out_bytes64 >= 0x7FFFFFFF || out_utf16_64 >= 0x7FFFFFFF )
+				hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 			realtime_unit *output;
-			vstring *result = realtime_string_alloc(out_bytes, out_utf16, &output);
+			vstring *result = realtime_string_alloc((int)out_bytes64, (int)out_utf16_64, &output);
 			int out_pos = 0;
 			for( int i = 0; i < value_bytes; i++ ) {
 				if( i > 0 && by_bytes > 0 ) {
@@ -1136,10 +1146,12 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 		} else
 			offset++;
 	}
-	int out_bytes = value_bytes + matches * (by_bytes - sub_bytes);
-	int out_utf16 = value_utf16 + matches * (by_utf16 - sub_utf16);
+	int64_t out_bytes64 = (int64_t)value_bytes + (int64_t)matches * ((int64_t)by_bytes - (int64_t)sub_bytes);
+	int64_t out_utf16_64 = (int64_t)value_utf16 + (int64_t)matches * ((int64_t)by_utf16 - (int64_t)sub_utf16);
+	if( out_bytes64 < 0 || out_bytes64 >= 0x7FFFFFFF || out_utf16_64 < 0 || out_utf16_64 >= 0x7FFFFFFF )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	realtime_unit *output;
-	vstring *result = realtime_string_alloc(out_bytes, out_utf16, &output);
+	vstring *result = realtime_string_alloc((int)out_bytes64, (int)out_utf16_64, &output);
 	int source_offset = 0, output_offset = 0;
 	while( source_offset < value_bytes ) {
 		if( source_offset <= value_bytes - sub_bytes

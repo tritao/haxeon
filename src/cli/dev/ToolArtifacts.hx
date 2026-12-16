@@ -165,7 +165,9 @@ class ToolArtifacts {
 		arguments.push(source);
 		var status = runForwardingToStderr(HashLinkPath.executable(HaxeonSdk.ofCheckout(home)), arguments);
 		if (status == 0 && FileSystem.exists(built) && !FileSystem.exists(output))
-			FileSystem.rename(built, output); // Else another caller built the same inputs meanwhile; its file is equivalent.
+			try
+				FileSystem.rename(built, output)
+			catch (_:Dynamic) {} // Another caller may have built and moved the equivalent output meanwhile.
 		removeTree(work);
 		if (status != 0 || !FileSystem.exists(output))
 			throw new InternalError('Building ${request.main} with Haxeon failed (exit $status)');
@@ -186,31 +188,46 @@ class ToolArtifacts {
 	static function runForwardingToStderr(command:String, arguments:Array<String>):Int {
 		var process = new Process(command, arguments);
 		#if (target.threaded && !eval)
-		var done = new sys.thread.Lock();
+		var done = new sys.thread.Lock(),
+			stderrLock = new sys.thread.Mutex();
 		sys.thread.Thread.create(() -> {
-			copyTo(process.stdout, Sys.stderr());
+			try
+				copyTo(process.stdout, Sys.stderr(), stderrLock)
+			catch (_:Dynamic) {}
 			done.release();
 		});
-		copyTo(process.stderr, Sys.stderr());
+		try
+			copyTo(process.stderr, Sys.stderr(), stderrLock)
+		catch (_:Dynamic) {}
 		done.wait();
 		#else
-		copyTo(process.stdout, Sys.stderr());
-		copyTo(process.stderr, Sys.stderr());
+		copyTo(process.stdout, Sys.stderr(), null);
+		copyTo(process.stderr, Sys.stderr(), null);
 		#end
 		var status = ProcessStatus.wait(process);
 		process.close();
 		return status;
 	}
 
-	static function copyTo(input:haxe.io.Input, output:haxe.io.Output):Void {
+	static function copyTo(input:haxe.io.Input, output:haxe.io.Output, lock:Null<sys.thread.Mutex>):Void {
 		var buffer = Bytes.alloc(8192);
 		try {
 			while (true) {
 				var count = input.readBytes(buffer, 0, buffer.length);
 				if (count <= 0)
 					break;
-				output.writeBytes(buffer, 0, count);
-				output.flush();
+				if (lock != null)
+					lock.acquire();
+				try {
+					output.writeBytes(buffer, 0, count);
+					output.flush();
+				} catch (error:Dynamic) {
+					if (lock != null)
+						lock.release();
+					throw error;
+				}
+				if (lock != null)
+					lock.release();
 			}
 		} catch (_:haxe.io.Eof) {}
 	}

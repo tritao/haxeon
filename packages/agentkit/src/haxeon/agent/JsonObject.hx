@@ -63,6 +63,20 @@ class JsonObject {
 		return items == null ? [] : [for (item in items) if (item.asObject() != null) new JsonObject(item)];
 	}
 
+	/** Elements of array field `name` as objects, or null when missing, not an array, or any element is not an object. */
+	public function strictObjects(name:String):Null<Array<JsonObject>> {
+		var field = value.field(name), items = field == null ? null : field.asList();
+		if (items == null)
+			return null;
+		var out:Array<JsonObject> = [];
+		for (item in items) {
+			if (item.asObject() == null)
+				return null;
+			out.push(new JsonObject(item));
+		}
+		return out;
+	}
+
 	/** The string elements of array field `name`; other elements are skipped. */
 	public function strings(name:String):Array<String> {
 		var field = value.field(name), items = field == null ? null : field.asList();

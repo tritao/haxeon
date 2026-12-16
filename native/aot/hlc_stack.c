@@ -123,13 +123,28 @@ static uchar *hlc_frame_name( int slot, const char *file, int line, uchar *out, 
 	if( size <= 0 ) return NULL;
 	// `size` counts the terminator, which hl_from_utf8 writes after its `outLen` characters: a name longer than the buffer is
 	// cut, not written past it.
-	if( qualified ) pos += hl_from_utf8(out, size - 1, qualified);
-	else if( f->obj ) pos += usprintf(out, size, USTR("%s.%s"), f->obj->name, f->field.name);
-	else pos += usprintf(out, size, USTR("fun$%d"), f->findex);
-	if( file ) {
-		pos += usprintf(out + pos, size - pos, USTR("("));
-		pos += hl_from_utf8(out + pos, size - pos - 1, file);
-		pos += usprintf(out + pos, size - pos, USTR(":%d)"), line);
+	int written = 0;
+	if( qualified ) written = hl_from_utf8(out, size - 1, qualified);
+	else if( f->obj ) written = usprintf(out, size, USTR("%s.%s"), f->obj->name, f->field.name);
+	else written = usprintf(out, size, USTR("fun$%d"), f->findex);
+	if( written < 0 || written >= size ) {
+		pos = size - 1;
+		out[pos] = 0;
+	} else {
+		pos = written;
+	}
+	if( file && pos < size - 1 ) {
+		written = usprintf(out + pos, size - pos, USTR("("));
+		pos = (written < 0 || pos + written >= size) ? size - 1 : pos + written;
+		if( pos < size - 1 ) {
+			written = hl_from_utf8(out + pos, size - pos - 1, file);
+			pos = (written < 0 || pos + written >= size) ? size - 1 : pos + written;
+		}
+		if( pos < size - 1 ) {
+			written = usprintf(out + pos, size - pos, USTR(":%d)"), line);
+			pos = (written < 0 || pos + written >= size) ? size - 1 : pos + written;
+		}
+		out[pos] = 0;
 	}
 	*outSize = pos;
 	return out;

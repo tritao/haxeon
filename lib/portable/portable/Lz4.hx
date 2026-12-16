@@ -75,6 +75,11 @@ class Lz4 {
 		var end = position + length;
 		if (position < 0 || length < 0 || size < 0 || length > bytes.length - position)
 			throw new Exception("Invalid LZ4 block");
+		if (length == 0) {
+			if (size != 0)
+				throw new Exception("Truncated LZ4 block");
+			return Bytes.alloc(0);
+		}
 		var output = Bytes.alloc(size), at = position, written = 0;
 		while (true) {
 			if (at >= end)
@@ -86,6 +91,8 @@ class Lz4 {
 					if (at >= end)
 						throw new Exception("Truncated LZ4 block");
 					next = bytes.get(at++);
+					if (literals > (end - at) - next || literals > (size - written) - next)
+						throw new Exception("Invalid LZ4 literals");
 					literals += next;
 				}
 			}
@@ -109,6 +116,8 @@ class Lz4 {
 					if (at >= end)
 						throw new Exception("Truncated LZ4 block");
 					next = bytes.get(at++);
+					if (match > (size - written) - next)
+						throw new Exception("Invalid LZ4 match");
 					match += next;
 				}
 			}

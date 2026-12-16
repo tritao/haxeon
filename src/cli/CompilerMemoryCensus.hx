@@ -22,23 +22,23 @@ class CompilerMemoryCensus {
 	@:processWide("a diagnostic run is one build and one census per process")
 	static var builds = 0;
 
-	public static function run(session:CompilerSession):Void {
+	public static function run(session:CompilerSession):Bool {
 		#if hl
 		var directory = Sys.getEnv("HAXEON_COMPILER_CENSUS"),
 			tool = Sys.getEnv("HAXEON_COMPILER_CENSUS_TOOL");
 		if (directory == null || tool == null || done)
-			return;
+			return false;
 		// HAXEON_COMPILER_CENSUS_BUILD=<n> takes the census after the n-th build of the worker (default the first), to see an edited state.
 		builds++;
 		var wanted = Sys.getEnv("HAXEON_COMPILER_CENSUS_BUILD");
 		if (builds < (wanted == null ? 1 : Std.parseInt(wanted) ?? 1))
-			return;
+			return false;
 		done = true;
 		FileSystem.createDirectory(directory);
 		@:privateAccess {
 			var activeCompiler:Null<Compiler> = session.compiler;
 			if (activeCompiler == null)
-				return;
+				return false;
 			var compiler:Compiler = activeCompiler;
 			var steps:Array<{name:String, release:() -> Void}> = [{name: "baseline", release: () -> {}
 			},
@@ -146,13 +146,19 @@ class CompilerMemoryCensus {
 				var dump = directory + "/step.dump",
 					tally = directory + "/step-" + index + ".tsv";
 				Collector.writeHeapDump(dump);
-				Sys.command("sh", ["-c", tool + " " + dump + " > " + tally]);
+				Sys.command("sh", ["-c", quote(tool) + " " + quote(dump) + " > " + quote(tally)]);
 				FileSystem.deleteFile(dump);
 				report.writeString(index + "\t" + steps[index].name + "\n");
 				report.flush();
 			}
 			report.close();
 		}
+		return true;
+		#else
+		return false;
 		#end
 	}
+
+	static function quote(value:String):String
+		return "'" + value.split("'").join("'\\''") + "'";
 }

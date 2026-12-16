@@ -192,7 +192,7 @@ class AndroidWatch {
 			var status = socket.input.readInt32(), revision = socket.input.readInt32();
 			socket.close();
 			return {status: status, revision: revision};
-		} catch (error:haxe.Exception) {
+		} catch (error:Dynamic) {
 			socket.close();
 			throw error;
 		}

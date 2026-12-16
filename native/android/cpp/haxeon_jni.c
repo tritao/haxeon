@@ -320,6 +320,10 @@ Java_org_haxeon_android_MainActivity_nativeDispose(JNIEnv *env, jclass clazz) {
         runtime_module = NULL;
         runtime_entry_id = -1;
         hl_runtime_failed_retirements_retry();
+        if (registered) {
+            hl_unregister_thread();
+            registered = false;
+        }
         hl_global_free();
         runtime_initialized = false;
         __android_log_print(ANDROID_LOG_INFO, HAXEON_LOG_TAG, "released HashLink runtime");
