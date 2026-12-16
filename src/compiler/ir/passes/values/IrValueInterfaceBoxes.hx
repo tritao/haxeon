@@ -485,7 +485,10 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 					result: fn.result
 				});
 		}
-		var methodNames = [for (methodName in contracts.keys()) methodName];
+		// The entry prune drops a method nothing dispatches from the value's table (`IrEntryPrune`), as from a class's: the box
+		// leaves its contract out too, as the class's own interface table does.
+		var declared:Map<String, Bool> = [for (method in value.methods) method.name => true];
+		var methodNames = [for (methodName in contracts.keys()) if (declared.exists(methodName)) methodName];
 		methodNames.sort(Reflect.compare);
 		return [for (methodName in methodNames) {
 			var found = contracts.get(methodName);
