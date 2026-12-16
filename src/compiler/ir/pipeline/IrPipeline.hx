@@ -31,6 +31,7 @@ import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.objects.IrOverrideBridges;
 import compiler.ir.IrProviders;
+import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrReachability.IrReachabilityReport;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarClosures;
@@ -144,6 +145,7 @@ class IrPipeline {
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
+		new IrStage("post-inline-prune", postInlinePrune).when(prunesPostInline),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).when(prunesBindings),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
@@ -254,6 +256,9 @@ class IrPipeline {
 
 	static function closesEnumTags(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.developmentMetadata && !context.livePatching;
+
+	static function prunesPostInline(program:IrProgram, context:IrPipelineContext):Bool
+		return context.pruneFromEntry && !context.livePatching;
 
 	/** Whether escape SRoA prunes the debug bindings of what it removes, so a binding does not keep an allocation. */
 	static function prunesBindings(program:IrProgram, context:IrPipelineContext):Bool
@@ -1256,6 +1261,21 @@ class IrPipeline {
 			if (unfrozen != null)
 				throw new InternalError('--check-reuse: the inliner keeps $unfrozen with a body that is not frozen');
 		}
+		return program;
+	}
+
+	/**
+	 * Drops functions that became unreachable after `IrInliner` inlined all of their call sites (such as optional-field,
+	 * flags, value-constructor, and optional-scalar forwarding helpers), so `IrFreshArgumentClones`, `IrPostInlineCleanup`,
+	 * and `IrVerifyStage` only process live functions.
+	 */
+	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram {
+		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint,
+			context.exportedFunctions, false);
+		var before = program.functions.length;
+		IrReachability.prune(program, walk.reachable);
+		if (program.functions.length != before)
+			program.index = null;
 		return program;
 	}
 
