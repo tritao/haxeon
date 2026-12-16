@@ -178,6 +178,7 @@ class CompilationUnitReuseMain {
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
+			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
@@ -627,6 +628,63 @@ class CompilationUnitReuseMain {
 			"editing mathlib must still reuse unchanged cached units (stdlib / corelib)");
 		assert(File.getBytes(outAppTwoEditedUncached).compare(File.getBytes(outAppTwoEditedCached)) == 0,
 			"edited package build with --unit-cache must be byte-identical to --unit-cache=off");
+	}
+
+	static function testParallelMultiPackageDiscoveryDeterminism(workDir:String):Void {
+		var alphaDir = Path.join([workDir, "alpha"]);
+		var betaDir = Path.join([workDir, "beta"]);
+		var gammaDir = Path.join([workDir, "gamma"]);
+		var deltaDir = Path.join([workDir, "delta"]);
+		FileSystem.createDirectory(workDir);
+		for (dir in [alphaDir, betaDir, gammaDir, deltaDir])
+			FileSystem.createDirectory(dir);
+
+		File.saveContent(Path.join([alphaDir, "Core.hx"]),
+			"package alpha;\nclass Core {\n\tpublic static function base(x:Int):Int return x + 1;\n}\n");
+		File.saveContent(Path.join([betaDir, "Left.hx"]),
+			"package beta;\nimport alpha.Core;\nclass Left {\n\tpublic static function f(x:Int):Int return Core.base(x) * 2;\n}\n");
+		File.saveContent(Path.join([gammaDir, "Right.hx"]),
+			"package gamma;\nimport alpha.Core;\nclass Right {\n\tpublic static function g(x:Int):Int return Core.base(x) + 3;\n}\n");
+		var topPath = Path.join([deltaDir, "Top.hx"]);
+		File.saveContent(topPath,
+			"package delta;\nimport beta.Left;\nimport gamma.Right;\nclass Top {\n\tpublic static function run(x:Int):Int return Left.f(x) + Right.g(x);\n}\n");
+
+		// Scramble input flags to verify parallel scanning + topological sorting are 100% deterministic.
+		var req = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--package-root=delta=$deltaDir',
+			'--package-root=gamma=$gammaDir',
+			'--package-root=beta=$betaDir',
+			'--package-root=alpha=$alphaDir',
+			'--dependency-root=$deltaDir',
+			'--dependency-root=$gammaDir',
+			'--dependency-root=$betaDir',
+			'--dependency-root=$alphaDir',
+			"--entry=delta.Top",
+			topPath
+		]);
+
+		var seq = CompilationUnitSession.discoverDependencyPackages(req, 1);
+		assert(seq.length == 4, 'expected 4 discovered packages, got ${seq.length}');
+		var seqNames = [for (u in seq) u.unitName].join(",");
+		assert(seqNames == "alpha,beta,gamma,delta",
+			'expected deterministic topological order alpha,beta,gamma,delta, got $seqNames');
+
+		for (round in 0...4) {
+			var par = CompilationUnitSession.discoverDependencyPackages(req, 4);
+			assert(par.length == seq.length,
+				'parallel discovery round $round length mismatch (${par.length} vs ${seq.length})');
+			for (i in 0...seq.length) {
+				assert(par[i].unitName == seq[i].unitName,
+					'parallel discovery round $round unit[$i] mismatch: ${par[i].unitName} vs ${seq[i].unitName}');
+				assert(par[i].sourceDigest.equals(seq[i].sourceDigest),
+					'parallel discovery round $round sourceDigest mismatch for ${seq[i].unitName}');
+				assert(par[i].moduleNames.join(",") == seq[i].moduleNames.join(","),
+					'parallel discovery round $round moduleNames mismatch for ${seq[i].unitName}');
+				assert(par[i].dependencies.join(",") == seq[i].dependencies.join(","),
+					'parallel discovery round $round dependencies mismatch for ${seq[i].unitName}');
+			}
+		}
 	}
 
 	static function testBuildLayerUnitCacheFlags(workDir:String):Void {

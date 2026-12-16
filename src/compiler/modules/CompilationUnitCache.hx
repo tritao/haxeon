@@ -9,6 +9,15 @@ import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
+private typedef PruneEntry = {
+	final unitDir:String;
+	final fileName:String;
+	final path:String;
+	final mtime:Float;
+	final size:Int;
+	final protected:Bool;
+}
+
 /**
  * Content-addressed on-disk cache for compilation unit artifacts (ADR 0005 §3).
  *
@@ -186,6 +195,121 @@ class CompilationUnitCache {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return false;
 		return try {
+			FileSystem.deleteFile(path);
+			true;
+		} catch (_:Dynamic) false;
+	}
+
+	/**
+	 * Enforces bounded disk usage across `<cacheRoot>` by evicting the oldest `.hxcu` artifacts:
+	 * 1. Per-unit cap: keeps at most `maxEntriesPerUnit` artifacts in each unit directory (oldest by
+	 *    `mtime`, with ascending filename tie-break for determinism).
+	 * 2. Global byte cap: evicts the oldest remaining artifacts across all units until total size is
+	 *    at most `maxTotalBytes`.
+	 *
+	 * Artifacts matching `keepKeys` (by cache-key hex, `"<unitDir>/<keyHex>"`, filename, or full path)
+	 * are never deleted. Missing or concurrently-removed files are silently ignored so parallel builds
+	 * never fail on eviction. Returns the number of `.hxcu` files removed.
+	 */
+	public function prune(maxEntriesPerUnit:Int = 4, maxTotalBytes:Int = 512 * 1024 * 1024,
+			?keepKeys:Map<String, Bool>):Int {
+		if (cacheRoot == "" || !FileSystem.exists(cacheRoot) || !FileSystem.isDirectory(cacheRoot))
+			return 0;
+
+		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:Dynamic) null;
+		if (unitDirs == null)
+			return 0;
+		unitDirs.sort(Reflect.compare);
+
+		var removed = 0;
+		var remaining:Array<PruneEntry> = [];
+		var totalBytes = 0.0;
+
+		for (unitDir in unitDirs) {
+			var dirPath = Path.join([cacheRoot, unitDir]);
+			var isDir = try FileSystem.exists(dirPath) && FileSystem.isDirectory(dirPath) catch (_:Dynamic) false;
+			if (!isDir)
+				continue;
+
+			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:Dynamic) null;
+			if (files == null)
+				continue;
+			var unitEntries:Array<PruneEntry> = [];
+			for (fileName in files) {
+				if (!StringTools.endsWith(fileName, FILE_EXTENSION))
+					continue;
+				var fullPath = Path.join([dirPath, fileName]);
+				var stat:Null<sys.FileStat> = try {
+					if (FileSystem.isDirectory(fullPath)) null else FileSystem.stat(fullPath);
+				} catch (_:Dynamic) null;
+				if (stat == null)
+					continue;
+				unitEntries.push({
+					unitDir: unitDir,
+					fileName: fileName,
+					path: fullPath,
+					mtime: stat.mtime.getTime(),
+					size: stat.size,
+					protected: isProtectedKey(keepKeys, unitDir, fileName, fullPath)
+				});
+			}
+
+			if (unitEntries.length == 0)
+				continue;
+
+			unitEntries.sort(comparePruneEntries);
+
+			var unitCount = unitEntries.length;
+			for (entry in unitEntries) {
+				if (maxEntriesPerUnit >= 0 && unitCount > maxEntriesPerUnit && !entry.protected) {
+					if (tryDeleteFile(entry.path))
+						removed++;
+					unitCount--;
+					continue;
+				}
+				remaining.push(entry);
+				totalBytes += entry.size;
+			}
+		}
+
+		if (maxTotalBytes >= 0 && totalBytes > maxTotalBytes) {
+			remaining.sort(comparePruneEntries);
+			for (entry in remaining) {
+				if (totalBytes <= maxTotalBytes)
+					break;
+				if (entry.protected)
+					continue;
+				if (tryDeleteFile(entry.path))
+					removed++;
+				totalBytes -= entry.size;
+			}
+		}
+
+		return removed;
+	}
+
+	static function isProtectedKey(keepKeys:Null<Map<String, Bool>>, unitDir:String, fileName:String,
+			fullPath:String):Bool {
+		if (keepKeys == null)
+			return false;
+		var keyHex = fileName.substr(0, fileName.length - FILE_EXTENSION.length);
+		return keepKeys.exists(keyHex) || keepKeys.exists(unitDir + "/" + keyHex) || keepKeys.exists(fileName)
+			|| keepKeys.exists(fullPath);
+	}
+
+	static function comparePruneEntries(left:PruneEntry, right:PruneEntry):Int {
+		if (left.mtime != right.mtime)
+			return left.mtime < right.mtime ? -1 : 1;
+		var unitCmp = Reflect.compare(left.unitDir, right.unitDir);
+		if (unitCmp != 0)
+			return unitCmp;
+		return Reflect.compare(left.fileName, right.fileName);
+	}
+
+	static function tryDeleteFile(path:String):Bool {
+		return try {
+			if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+				return false;
 			FileSystem.deleteFile(path);
 			true;
 		} catch (_:Dynamic) false;

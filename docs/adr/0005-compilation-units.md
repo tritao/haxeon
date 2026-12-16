@@ -4,12 +4,22 @@ Date: 2026-11-11
 
 ## Status
 
-Proposed. Nothing here is implemented.
+Partially implemented (Migration Steps 1–3 landed; Steps 4–5 remaining).
+
+- **Step 1 (landed):** versioned `.hxcu` artifact format (`CompilationUnitArtifact`), deterministic binary codec
+  (`CompilationUnitCodec`), content-addressed disk cache (`CompilationUnitCache`) with atomic writes and bounded
+  eviction (`prune`), and round-trip/determinism tests (`CompilationUnitArtifactMain`).
+- **Step 2 (landed):** `stdlib` compilation unit capture/loading (`CompilationUnitBuilder`, `CompilationUnitLoader`,
+  `CompilationUnitSession`), `--unit-cache=<dir|off>` driver integration, and byte-identical reuse tests
+  (`CompilationUnitReuseMain`).
+- **Step 3 (landed):** multi-package dependency units (`--package-root` / `--dependency-root` discovery with parallel
+  per-package source digesting, deterministic topological ordering, composite `_bundle` multi-unit seed, `haxeon build`
+  default `--unit-cache` / `HAXEON_UNIT_CACHE`, and bounded post-save cache eviction).
+- **Steps 4–5 (remaining):** parallel compilation of independent units and CI/shared remote cache distribution.
 
 It turns ADR 0003 §11 ("separate compilation by package") into a design. Its prerequisites are ADR 0003 M2 (passes as a
 summary plus a local rewrite), M3 (structured identities), M4 (one dependency engine, per-module visibility) and §13
-(explicit providers, reachability first). The format choices below are meant to shape that work, so they are recorded
-before it starts.
+(explicit providers, reachability first).
 
 ## Context
 
@@ -117,14 +127,19 @@ Unit boundaries change nothing for the live host.
 
 ## Migration
 
-1. After §13 and M2: specify the artifact format and the link step in detail, and write a reader and a writer with
-   round-trip tests.
-2. **First unit: the stdlib.** It is the most stable package and every program uses it. Gate: a program built from the
-   cached stdlib artifact produces the same output as a program built from source. Measure cold build time and memory with
-   and without it.
-3. The library packages (nativekit, cadkit, machinekit, ...) as units.
-4. Parallel compilation of independent units. This needs the allocator work, because HashLink allocation takes a lock.
-5. The cache shared through CI.
+1. **[Landed]** Specify the `.hxcu` artifact format, deterministic binary codec (`CompilationUnitCodec`), and
+   content-addressed cache (`CompilationUnitCache`, including bounded `prune` eviction) with round-trip and determinism
+   tests (`CompilationUnitArtifactMain`).
+2. **[Landed]** **First unit: the stdlib.** Capture and reuse the `stdlib` unit across fresh sessions via
+   `--unit-cache=<dir|off>` (`CompilationUnitBuilder`, `CompilationUnitLoader`, `CompilationUnitSession`), verified
+   byte-identical to uncached builds in `CompilationUnitReuseMain`.
+3. **[Landed]** **Library packages as units.** Discover `--package-root` / `--dependency-root` packages (with parallel
+   per-package source digesting and deterministic topological ordering), persist per-package `.hxcu` units plus a
+   composite `_bundle` seed, wire default `--unit-cache` / `HAXEON_UNIT_CACHE` in `haxeon build`, and enforce bounded
+   cache eviction after saves.
+4. **[Remaining]** Parallel compilation of independent units. This needs the allocator work, because HashLink
+   allocation takes a lock.
+5. **[Remaining]** The cache shared through CI.
 
 ## Consequences
 

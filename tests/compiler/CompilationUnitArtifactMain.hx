@@ -28,6 +28,7 @@ class CompilationUnitArtifactMain {
 		testByteForByteDeterminism();
 		testInterfaceDigestStability();
 		testCacheStoreLoadAndResilience();
+		testCachePrune();
 		trace("ok: compilation unit artifact tests passed");
 	}
 
@@ -216,6 +217,155 @@ class CompilationUnitArtifactMain {
 		}
 		if (FileSystem.exists(tmpRoot))
 			FileTree.remove(tmpRoot);
+	}
+
+	static function testCachePrune():Void {
+		var tmpRoot = Path.join([
+			Sys.getEnv("TMPDIR") ?? "/tmp",
+			'haxeon-cua-prune-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		]);
+		try {
+			// 1. Missing directory and empty directory are safe no-ops.
+			var missingCache = new CompilationUnitCache(Path.join([tmpRoot, "does-not-exist"]));
+			assert(missingCache.prune() == 0, "prune on missing directory must return 0");
+
+			FileSystem.createDirectory(tmpRoot);
+			var emptyDir = Path.join([tmpRoot, "empty"]);
+			FileSystem.createDirectory(emptyDir);
+			assert(new CompilationUnitCache(emptyDir).prune() == 0, "prune on empty directory must return 0");
+
+			// 2. Per-unit cap with deterministic (mtime, filename) eviction.
+			var perUnitCache = new CompilationUnitCache(Path.join([tmpRoot, "per-unit"]));
+			var pkgAArtifacts:Array<CompilationUnitArtifact> = [];
+			for (i in 0...5) {
+				var art = buildUnitVariant("pkgA", 'v$i', 64);
+				perUnitCache.store(art);
+				pkgAArtifacts.push(art);
+			}
+			var pkgBArtifacts:Array<CompilationUnitArtifact> = [];
+			for (i in 0...2) {
+				var art = buildUnitVariant("pkgB", 'b$i', 64);
+				perUnitCache.store(art);
+				pkgBArtifacts.push(art);
+			}
+
+			var pkgAOrdered = pkgAArtifacts.copy();
+			pkgAOrdered.sort((left, right) -> {
+				var leftPath = perUnitCache.artifactPath("pkgA", left.header.cacheKey);
+				var rightPath = perUnitCache.artifactPath("pkgA", right.header.cacheKey);
+				var leftMtime = FileSystem.stat(leftPath).mtime.getTime();
+				var rightMtime = FileSystem.stat(rightPath).mtime.getTime();
+				if (leftMtime != rightMtime)
+					return leftMtime < rightMtime ? -1 : 1;
+				return Reflect.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
+			});
+
+			var removedPerUnit = perUnitCache.prune(2, 512 * 1024 * 1024);
+			assert(removedPerUnit == 3, 'expected 3 evicted artifacts for per-unit cap, got $removedPerUnit');
+			for (i in 0...3)
+				assert(!perUnitCache.exists("pkgA", pkgAOrdered[i].header.cacheKey),
+					'oldest pkgA artifact #$i must be evicted');
+			for (i in 3...5)
+				assert(perUnitCache.exists("pkgA", pkgAOrdered[i].header.cacheKey),
+					'newest pkgA artifact #$i must survive per-unit prune');
+			for (art in pkgBArtifacts)
+				assert(perUnitCache.exists("pkgB", art.header.cacheKey),
+					"pkgB artifacts under cap must not be evicted");
+
+			// 3. keepKeys protection (raw hex key and unit/keyHex) under both per-unit and byte caps.
+			var keepCache = new CompilationUnitCache(Path.join([tmpRoot, "keep-keys"]));
+			var pkgCArtifacts:Array<CompilationUnitArtifact> = [];
+			for (i in 0...4) {
+				var art = buildUnitVariant("pkgC", 'c$i', 64);
+				keepCache.store(art);
+				pkgCArtifacts.push(art);
+			}
+			var pkgCOrdered = pkgCArtifacts.copy();
+			pkgCOrdered.sort((left, right) -> {
+				var leftPath = keepCache.artifactPath("pkgC", left.header.cacheKey);
+				var rightPath = keepCache.artifactPath("pkgC", right.header.cacheKey);
+				var leftMtime = FileSystem.stat(leftPath).mtime.getTime();
+				var rightMtime = FileSystem.stat(rightPath).mtime.getTime();
+				if (leftMtime != rightMtime)
+					return leftMtime < rightMtime ? -1 : 1;
+				return Reflect.compare(left.header.cacheKey.toHex(), right.header.cacheKey.toHex());
+			});
+			var keepKeys:Map<String, Bool> = [];
+			keepKeys.set(pkgCOrdered[0].header.cacheKey.toHex(), true);
+			keepKeys.set("pkgC/" + pkgCOrdered[1].header.cacheKey.toHex(), true);
+
+			var removedWithKeep = keepCache.prune(1, 512 * 1024 * 1024, keepKeys);
+			assert(removedWithKeep == 2, 'expected 2 unprotected artifacts evicted, got $removedWithKeep');
+			assert(keepCache.exists("pkgC", pkgCOrdered[0].header.cacheKey),
+				"protected key (raw hex) must never be evicted");
+			assert(keepCache.exists("pkgC", pkgCOrdered[1].header.cacheKey),
+				"protected key (unit/hex) must never be evicted");
+			assert(!keepCache.exists("pkgC", pkgCOrdered[2].header.cacheKey)
+				&& !keepCache.exists("pkgC", pkgCOrdered[3].header.cacheKey),
+				"unprotected excess artifacts must be evicted");
+
+			// Even with maxTotalBytes = 1, protected keys must still survive.
+			var removedProtectedUnderByteCap = keepCache.prune(10, 1, keepKeys);
+			assert(removedProtectedUnderByteCap == 0,
+				'protected keys must not be evicted under tight byte cap (removed $removedProtectedUnderByteCap)');
+			assert(keepCache.exists("pkgC", pkgCOrdered[0].header.cacheKey)
+				&& keepCache.exists("pkgC", pkgCOrdered[1].header.cacheKey),
+				"both protected keys must survive global byte cap");
+
+			// 4. Global maxTotalBytes cap across multiple units.
+			var byteCache = new CompilationUnitCache(Path.join([tmpRoot, "byte-cap"]));
+			var allArts:Array<CompilationUnitArtifact> = [];
+			var sizes:Array<Int> = [];
+			for (u in ["unit1", "unit2"]) {
+				for (i in 0...2) {
+					var art = buildUnitVariant(u, 'payload-$u-$i', 512);
+					var path = byteCache.store(art);
+					allArts.push(art);
+					sizes.push(FileSystem.stat(path).size);
+				}
+			}
+			var singleSize = sizes[0];
+			var byteBudget = singleSize * 2 + 16;
+			var removedByBytes = byteCache.prune(10, byteBudget);
+			assert(removedByBytes == 2, 'expected 2 artifacts evicted for byte cap, got $removedByBytes');
+			var remainingBytes = 0;
+			var remainingCount = 0;
+			for (art in allArts) {
+				var p = byteCache.artifactPath(art.header.unitName, art.header.cacheKey);
+				if (FileSystem.exists(p)) {
+					remainingCount++;
+					remainingBytes += FileSystem.stat(p).size;
+					assert(byteCache.load(art.header.unitName, art.header.cacheKey) != null,
+						"surviving artifact after byte-cap prune must load cleanly");
+				}
+			}
+			assert(remainingCount == 2 && remainingBytes <= byteBudget,
+				'expected 2 remaining artifacts within budget $byteBudget, got $remainingCount ($remainingBytes bytes)');
+		} catch (error:Dynamic) {
+			if (FileSystem.exists(tmpRoot))
+				FileTree.remove(tmpRoot);
+			throw error;
+		}
+		if (FileSystem.exists(tmpRoot))
+			FileTree.remove(tmpRoot);
+	}
+
+	static function buildUnitVariant(unitName:String, tag:String, payloadBytes:Int):CompilationUnitArtifact {
+		var payload = Bytes.alloc(payloadBytes);
+		for (i in 0...payloadBytes)
+			payload.set(i, (i + tag.length) & 0xFF);
+		var mod:ExportedModuleInterface = {
+			moduleName: unitName + ".Mod",
+			outlineDigest: UnitDigest.ofString(unitName + ".outline." + tag),
+			declarationDigests: [{name: unitName + ".Mod.run", digest: UnitDigest.ofString(tag)}],
+			signatures: [{name: unitName + ".Mod.run", signature: "() -> Int"}],
+			outlineBytes: Bytes.ofString("outline:" + unitName + ":" + tag)
+		};
+		var iface = new CompilationUnitInterface([mod], [], [], []);
+		var impl = new CompilationUnitImplementation([{name: unitName + ".Mod.run", bytes: payload}], []);
+		var tables = new CompilationUnitTables([], [], [], []);
+		return CompilationUnitArtifact.create(unitName, "0.1.0", "hl-64", "O2",
+			UnitDigest.ofString(unitName + ":" + tag), [], iface, impl, tables);
 	}
 
 	static function buildStdUnit(implBody:String, addSignature:String):CompilationUnitArtifact {

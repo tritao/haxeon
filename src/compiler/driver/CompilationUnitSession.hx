@@ -1,11 +1,13 @@
 package compiler.driver;
 
 import compiler.Compiler;
+import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.modules.CompilationUnitArtifact;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.modules.CompilationUnitBuilder;
+import compiler.modules.CompilationUnitBuilder.PackageUnitScan;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
@@ -31,6 +33,9 @@ typedef DependencyPackageUnit = {
  */
 @:nullSafety(Strict)
 class CompilationUnitSession {
+	public static inline final DEFAULT_MAX_ENTRIES_PER_UNIT = 4;
+	public static inline final DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+
 	static inline final STDLIB_UNIT_NAME = "stdlib";
 	static inline final FFI_DIGEST_DOMAIN = "HXCU-FFI-V1";
 
@@ -100,6 +105,7 @@ class CompilationUnitSession {
 			var unitArtifacts:Array<CompilationUnitArtifact> = [];
 			var unitFilters:Array<ModuleState->Bool> = [];
 			var interfaceDigests:Map<String, UnitDigest> = [];
+			var keepKeys:Map<String, Bool> = [];
 
 			// 1. Standard library unit.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
@@ -120,6 +126,7 @@ class CompilationUnitSession {
 			unitArtifacts.push(stdArtifact);
 			unitFilters.push(stdFilter);
 			interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
+			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
 
 			// 2. Dependency package units in deterministic topological order.
 			var packages = discoverDependencyPackages(request);
@@ -147,6 +154,7 @@ class CompilationUnitSession {
 				unitArtifacts.push(pkgArtifact);
 				unitFilters.push(pkg.moduleFilter);
 				interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+				keepKeys.set(pkgArtifact.header.cacheKey.toHex(), true);
 			}
 
 			// 3. Composite multi-unit bundle seed for restoring all matched units together in one load.
@@ -158,6 +166,7 @@ class CompilationUnitSession {
 				];
 				var bundleKey = CompilationUnitCache.computeKey(CompilationUnitLoader.BUNDLE_UNIT_NAME,
 					compilerVersion, targetProfile, pkgOpts, bundleDigest, bundleDeps);
+				keepKeys.set(bundleKey.toHex(), true);
 				if (!cache.exists(CompilationUnitLoader.BUNDLE_UNIT_NAME, bundleKey)) {
 					CompilationUnitBuilder.captureAndStore(cache, active.state, {
 						unitName: CompilationUnitLoader.BUNDLE_UNIT_NAME,
@@ -170,15 +179,20 @@ class CompilationUnitSession {
 					});
 				}
 			}
+
+			// 4. Enforce bounded disk cache size while protecting all keys used or saved in this build.
+			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
 		} catch (_:Dynamic) {}
 	}
 
 	/**
 	 * Discovers all dependency package units from `request.packageRoots` and `request.dependencyRoots`,
-	 * computes each unit's deterministic `sourceDigest` and inter-package dependencies, and returns them
-	 * in deterministic topological order (dependencies before dependents, alphabetical tie-breaking).
+	 * computes each unit's deterministic `sourceDigest` and inter-package dependencies (scanning
+	 * independent package roots in parallel when 2+ units are present), and returns them in
+	 * deterministic topological order (dependencies before dependents, alphabetical tie-breaking).
 	 */
-	public static function discoverDependencyPackages(request:CompilerRequest):Array<DependencyPackageUnit> {
+	public static function discoverDependencyPackages(request:CompilerRequest,
+			?threads:Int):Array<DependencyPackageUnit> {
 		if (request.dependencyRoots.length == 0)
 			return [];
 		var depRootSet:Map<String, Bool> = [];
@@ -228,22 +242,48 @@ class CompilationUnitSession {
 			return [];
 		unitNames.sort(Reflect.compare);
 
-		var candidatePackages:Map<String, Bool> = [for (name in unitNames) name => true];
-		var byName:Map<String, DependencyPackageUnit> = [];
+		var tasks:Array<{name:String, roots:Array<String>, packagePrefix:Null<String>}> = [];
 		for (name in unitNames) {
 			var entry = rawUnits.get(name);
-			if (entry == null)
+			if (entry != null)
+				tasks.push({name: name, roots: entry.roots, packagePrefix: entry.packagePrefix});
+		}
+
+		var scans:Array<Null<PackageUnitScan>> = [for (_ in 0...tasks.length) null];
+		var resolvedThreads = threads != null ? threads : (tasks.length >= 2
+			? Parallel.configuredThreads("HAXEON_UNIT_THREADS") : 1);
+		if (tasks.length >= 2 && resolvedThreads > 1) {
+			Parallel.forEachWith(tasks.length, resolvedThreads, () -> {
+				var candidates:Map<String, Bool> = [];
+				for (name in unitNames)
+					candidates.set(name, true);
+				candidates;
+			}, (index, candidates) -> {
+				var task = tasks[index];
+				scans[index] = CompilationUnitBuilder.scanPackageUnit(task.roots, task.packagePrefix, candidates);
+			}, 1);
+		} else {
+			var candidates:Map<String, Bool> = [for (name in unitNames) name => true];
+			for (index in 0...tasks.length) {
+				var task = tasks[index];
+				scans[index] = CompilationUnitBuilder.scanPackageUnit(task.roots, task.packagePrefix, candidates);
+			}
+		}
+
+		var byName:Map<String, DependencyPackageUnit> = [];
+		for (index in 0...tasks.length) {
+			var task = tasks[index];
+			var scan = scans[index];
+			if (scan == null || scan.moduleNames.length == 0)
 				continue;
-			var scan = CompilationUnitBuilder.scanPackageUnit(entry.roots, entry.packagePrefix, candidatePackages);
-			if (scan.moduleNames.length == 0)
-				continue;
+			var name = task.name;
 			var deps = [for (dep in scan.dependencies) if (dep != name) dep];
-			var prefix = entry.packagePrefix;
+			var prefix = task.packagePrefix;
 			var filter = prefix != null ? CompilationUnitBuilder.packagePrefixFilter(prefix)
 				: CompilationUnitBuilder.moduleNamesFilter(scan.moduleNames);
 			byName.set(name, {
 				unitName: name,
-				roots: entry.roots,
+				roots: task.roots,
 				packagePrefix: prefix,
 				sourceDigest: scan.sourceDigest,
 				moduleNames: scan.moduleNames,

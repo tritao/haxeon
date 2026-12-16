@@ -199,10 +199,13 @@ Design debt and levers left once the peak work lands:
   passes already get lock-free `SymbolId`s via `IrTypeIds.symbolId`).
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
   passes, HL lowering/relocation, and `DigestStore` are parallelized; Migration
-  Step 1 (`CompilationUnitArtifact`, deterministic `CompilationUnitCodec`,
-  content-addressed `CompilationUnitCache`, and round-trip/determinism tests)
-  is landed. Left: Migration Steps 2–5 (wiring `stdlib` and library packages
-  into unit-artifact build/link).
+  Steps 1–3 are landed (`.hxcu` `CompilationUnitArtifact`, deterministic
+  `CompilationUnitCodec`, content-addressed `CompilationUnitCache` with bounded
+  `prune` eviction, `stdlib` unit capture/reuse, multi-package
+  `--package-root`/`--dependency-root` discovery with parallel per-package
+  digesting and composite `_bundle` seed, `haxeon build` default `--unit-cache`
+  / `HAXEON_UNIT_CACHE`, and round-trip/reuse tests). Left: Migration Steps 4–5
+  (parallel compilation of independent units and CI cache sharing).
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
