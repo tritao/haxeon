@@ -145,7 +145,7 @@ class IrEnumTagStorage {
 		var accepted = unbox.createBlock(), rejected = unbox.createBlock();
 		unbox.branch(unbox.call("__std_is_exact_type", [input, unbox.typeValue(Enum(name))], Bool), accepted, rejected);
 		unbox.select(rejected);
-		unbox.throwValue(unbox.toDyn(unbox.constString('Invalid cast to $name')));
+		unbox.throwValue(unbox.toDyn(unbox.constString("Invalid cast")));
 		unbox.select(accepted);
 		var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
 		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));

@@ -264,7 +264,7 @@ class AppRunner {
 		var bundledModule = Path.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			File.copy(module, bundledModule);
-		if (release && targetName == "wasm32")
+		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root);
 		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
 			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
@@ -396,6 +396,7 @@ class AppRunner {
 			"--enable-multivalue",
 			"--enable-reference-types",
 			"--enable-exception-handling",
+			"--enable-gc",
 			"--merge-similar-functions",
 			"--strip-debug",
 			modulePath,

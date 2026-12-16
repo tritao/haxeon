@@ -99,10 +99,16 @@ class DecorationChain {
 	public static function empty():DecorationChain
 		return new DecorationChain();
 
+	/** Registered on demand by `DecorationChain.of` so apps without decorations tree-shake interpolation. */
+	@:allow(haxeon.ui.style.StyleProperty)
+	static var interpolator:Null<(DecorationChain, DecorationChain, Float) -> DecorationChain> = null;
+
 	/** A chain of `decorations`. Throws when one is null. */
 	public static function of(decorations:Array<Decoration>):DecorationChain {
-		if (decorations != null && decorations.length > 0)
+		if (decorations != null && decorations.length > 0) {
 			haxeon.ui.core.CustomPaintCache.enable();
+			if (interpolator == null) interpolator = interpolate;
+		}
 		return new DecorationChain(decorations);
 	}
 

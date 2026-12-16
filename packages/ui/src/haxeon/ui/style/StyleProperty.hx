@@ -354,11 +354,21 @@ class StyleProperty {
 		NumberValue, "shadowSpread", 0.0,
 		false,
 		StyleImpact.Paint, floatInterpolate);
+	static function decorationInterpolate(from:DecorationChain, to:DecorationChain, amount:Float):DecorationChain {
+		var fn = DecorationChain.interpolator;
+		return fn != null ? fn(from, to, amount) : (amount < 0.5 ? from : to);
+	}
+
+	static function effectInterpolate(from:EffectChain, to:EffectChain, amount:Float):EffectChain {
+		var fn = EffectChain.interpolator;
+		return fn != null ? fn(from, to, amount) : (amount < 0.5 ? from : to);
+	}
+
 	/** Ordered post-layout geometry and image decorations. */
 	public static final Decorations:StyleTypedProperty<DecorationChain> =
 		new StyleInterpolatedProperty(StyleSlot.Decorations, DecorationsValue, "decorations",
 		DecorationChain.empty(), false, StyleImpact.Paint,
-		DecorationChain.interpolate);
+		decorationInterpolate);
 
 	/** How opaque the box and its children are, from 0 to 1, applied as one layer. */
 	public static final Opacity:StyleTypedProperty<Float> = new StyleInterpolatedProperty(StyleSlot.Opacity,
@@ -368,12 +378,12 @@ class StyleProperty {
 	public static final Effects:StyleTypedProperty<EffectChain> = new StyleInterpolatedProperty(StyleSlot.Effects,
 		EffectsValue, "effects",
 		EffectChain.empty(), false, StyleImpact.Composite,
-		EffectChain.interpolate);
+		effectInterpolate);
 	/** Ordered filters applied to the already-rendered backdrop behind this node. */
 	public static final BackdropEffects:StyleTypedProperty<EffectChain> =
 		new StyleInterpolatedProperty(StyleSlot.BackdropEffects, EffectsValue, "backdropEffects",
 		EffectChain.empty(), false, StyleImpact.Composite,
-		EffectChain.interpolate);
+		effectInterpolate);
 	/** Source-alpha mask applied during isolated-layer composition. */
 	public static final Mask:StyleTypedProperty<Null<Mask>> = new StyleTypedProperty<Null<Mask>>(StyleSlot.Mask,
 		MaskValue, "mask",

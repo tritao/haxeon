@@ -209,7 +209,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 						var typeVal = cursor.value("type", TypeRef);
 						cursor.emit(IrOpcode.TypeValue, typeVal, edited.typeId(req.checked), []);
 						var msg = cursor.value("message", Bytes);
-						cursor.emit(IrOpcode.ConstString, msg, edited.addString('Invalid cast to ${req.name}'), []);
+						cursor.emit(IrOpcode.ConstString, msg, edited.addString("Invalid cast"), []);
 						cursor.emit(IrOpcode.Call, cursor.value("check", Void), IrSymbol.of(CHECK_NULLABLE).id,
 							[edited.operand(row, 0), typeVal, msg]);
 					} else {
@@ -330,7 +330,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		var functions = known;
 		if (functions == null) throw new InternalError("Checked casts made a helper before indexing the program");
 		if (functions.exists(name)) return name;
-		var checked = request.checked, label = request.name, allowNull = request.allowNull;
+		var checked = request.checked, allowNull = request.allowNull;
 		function make(reader:IrFactReader):IrFunction {
 			reader.read(DECLARATION, castObject(type));
 			var builder = new IrBuilder(),
@@ -349,7 +349,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			builder.select(accepted);
 			builder.returnValue(builder.safeCast(input, type));
 			builder.select(rejected);
-			IrRuntimeFailure.fail(builder, IrRuntimeFailure.INVALID_CAST, 'Invalid cast to $label');
+			IrRuntimeFailure.fail(builder, IrRuntimeFailure.INVALID_CAST, "Invalid cast");
 			return builder.finish(name, type, Provider(type, ProviderOperation.CheckedCast));
 		}
 		generated.push(IrFunctionStages.derived(stage, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder,

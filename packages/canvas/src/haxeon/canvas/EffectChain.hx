@@ -22,9 +22,16 @@ class EffectChain {
 	public static function empty():EffectChain
 		return new EffectChain();
 
+	/** Registered on demand by `EffectChain.of` so apps without effects tree-shake interpolation. */
+	@:allow(haxeon.ui.style.StyleProperty)
+	static var interpolator:Null<(EffectChain, EffectChain, Float) -> EffectChain> = null;
+
 	/** A chain of `effects`. Throws when one is null. */
-	public static function of(effects:Array<VisualEffect>):EffectChain
+	public static function of(effects:Array<VisualEffect>):EffectChain {
+		if (effects != null && effects.length > 0 && interpolator == null)
+			interpolator = interpolate;
 		return new EffectChain(effects);
+	}
 
 	/** A chain of the same effects. */
 	public function copy():EffectChain
