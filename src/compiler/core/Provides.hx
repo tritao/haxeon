@@ -22,6 +22,8 @@ enum abstract ProviderOperation(String) to String {
 	var EnumTagUnbox = "enum-tag-unbox";
 	var DynamicDispatch = "dynamic-dispatch";
 	var KeyPath = "keypath";
+	/** A key path literal's function or one of its accessors: shared by every use of the path, whichever module. */
+	var KeyPathLiteral = "keypath-literal";
 	var TypedDispatchEntry = "typed-dispatch-entry";
 	var InterfaceCall = "interface-call";
 	var ClassCall = "class-call";
@@ -106,7 +108,8 @@ class ProviderOperations {
 			|| base == ProviderOperation.Wire
 			|| base == ProviderOperation.Json
 			|| base == ProviderOperation.RawEnum
-			|| base == ProviderOperation.Flags;
+			|| base == ProviderOperation.Flags
+			|| base == ProviderOperation.KeyPathLiteral;
 	}
 
 	/** An operation with a further word that tells apart the helpers of one family for a type: `custom-method:hash`, `wire:value-encode`. */

@@ -1200,7 +1200,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			ownerSpecializations: ownerSpecializations,
 			inferredSignatures: inferredSignatures,
 			checkedBodies: checkedBodies,
-			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
 			openedStructures: session.programOutput.records.openedStructuresByUnit(),
 			enumSpecializations: session.programOutput.records.enumSpecializationsByUnit(),
 			lintUnits: session.recordsUnitLintFacts ? session.programOutput.records.lintFacts().byUnit() : [],

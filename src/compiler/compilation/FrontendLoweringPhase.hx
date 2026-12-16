@@ -130,7 +130,6 @@ class FrontendLoweringPhase {
 		// Nothing reads typing reads, signatures, or per-unit records past lowering on a one-shot build.
 		build.reads = null;
 		build.inferredSignatures = [];
-		build.keyPathUses = [];
 		build.typedUnits = [];
 		build.anonymousUnits = [];
 		var doneSample = AllocationMeter.sample();
@@ -155,7 +154,6 @@ class FrontendLoweringPhase {
 			owners = build.semanticAssembly.owners,
 			generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
-			keyPathUses = build.keyPathUses,
 			openedStructures = build.openedStructures,
 			enumSpecializations = build.enumSpecializations,
 			retyped = build.retyped,
@@ -262,7 +260,6 @@ class FrontendLoweringPhase {
 				continue;
 			var wasTyped = unit == null || unit.typed != fn || typedUnits.exists(fn.name)
 				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
-				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
 				// Kept only while the function waits for its IR: lowered, its IR names them.
 				enumRecord = lowerToIr ? null : wasTyped ? enumSpecializations.get(fn.name)
@@ -283,7 +280,7 @@ class FrontendLoweringPhase {
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
 			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
-				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord
+				&& unit.openedStructures == openedRecord
 				&& unit.enumSpecializations == enumRecord && !factsChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
@@ -291,7 +288,7 @@ class FrontendLoweringPhase {
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.units.typed(fn.name);
-			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord, openedRecord, enumRecord);
+			state.units.setTyped(fn.name, fn, state.revision, openedRecord, enumRecord);
 			// A function the database holds without its body (`releasedReaches`) keeps the facts it was typed with.
 			if (keepsLintFacts && wasTyped && fn.releasedReaches == null)
 				state.units.setLintFacts(fn.name, lintFactsOf(fn, lintUnits.get(fn.name)));
@@ -357,7 +354,6 @@ class FrontendLoweringPhase {
 		publishUnitReads(build);
 		publishStructures(build);
 		publishOpenedStructures(build);
-		publishInitializerKeyPathUses(build);
 		publishLintFacts(build);
 		// What a next build decides what to redo by: a compile that keeps no session has no next build.
 		var scope = context.session;
@@ -488,30 +484,6 @@ class FrontendLoweringPhase {
 			var existing = state.units.get(unit);
 			if (existing != null && existing.openedStructures != null)
 				context.state.writableState(module, build.rollbackModules).units.setOpenedStructures(unit, null);
-		}
-	}
-
-	/**
-	 * Records the key path literals of units `publishFunctions` does not visit (field initializers), so the prune keeps their
-	 * helpers (`FrontendPrunePhase.pruneUnusedKeyPathHelpers`). A unit typed again gives its own; one typed with none drops what
-	 * it had.
-	 */
-	static function publishInitializerKeyPathUses(build:FrontendBuild):Void {
-		var context = build.context,
-			owners = build.semanticAssembly.owners,
-			uses = build.keyPathUses;
-		for (unit in build.typedUnits.keys()) {
-			if (build.typedByName.exists(unit))
-				continue;
-			var literals = uses.get(unit),
-				module = unitModule(build, unit, owners),
-				state = module == null ? null : context.state.modules.get(module);
-			if (module == null || state == null)
-				continue;
-			var existing = state.units.get(unit);
-			if (literals == null && (existing == null || existing.keyPathUses == null))
-				continue;
-			context.state.writableState(module, build.rollbackModules).units.setKeyPathUses(unit, literals);
 		}
 	}
 

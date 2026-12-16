@@ -535,15 +535,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState):Void {
 		var typed = unit.typed;
 		if (typed != null) {
-			module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
+			module.units.setTyped(unit.name, typed, module.revision, unit.openedStructures);
 			module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
 			module.units.setMade(unit.name, unit.made);
-		} else {
-			if (unit.openedStructures != null)
-				module.units.setOpenedStructures(unit.name, unit.openedStructures);
-			if (unit.keyPathUses != null)
-				module.units.setKeyPathUses(unit.name, unit.keyPathUses);
-		}
+		} else if (unit.openedStructures != null)
+			module.units.setOpenedStructures(unit.name, unit.openedStructures);
 		if (unit.lintFacts != null)
 			module.units.setLintFacts(unit.name, unit.lintFacts);
 		if (unit.typedBody)
@@ -602,7 +598,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			else if (unit.ir != null && typed != null && !unit.irPending && specialization(name))
 				specializations.push(name);
 			else if (unit.ir != null && typed != null || unit.typedBody || unit.openedStructures != null
-				|| unit.lintFacts != null || unit.keyPathUses != null)
+				|| unit.lintFacts != null)
 				names.push(name);
 		}
 		names.sort(Reflect.compare);
@@ -631,14 +627,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				writer.texts(keys);
 			}
 			writeLintFacts(output, writer, unit.lintFacts);
-			// Key path uses are kept without a typed function too: a field initializer's (`publishInitializerKeyPathUses`).
-			var uses = unit.keyPathUses;
-			output.flag(uses != null);
-			if (uses != null) {
-				var keys = [for (key in uses.keys()) key];
-				keys.sort(Reflect.compare);
-				writer.texts(keys);
-			}
 			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
 			output.flag(typed != null);
 			if (typed == null)
@@ -796,11 +784,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var typedBody = input.flag(), irPending = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var lintFacts = readLintFacts(input, reader, name);
-			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			if (!input.flag()) {
 				if (generatedOnly)
 					break;
-				var unit = new RestoredUnit(name, typedBody, null, uses, opened, null);
+				var unit = new RestoredUnit(name, typedBody, null, opened, null);
 				unit.irPending = irPending;
 				unit.lintFacts = lintFacts;
 				units.push(unit);
@@ -812,7 +799,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];
-			var unit = new RestoredUnit(name, typedBody, typed, uses, opened, made.length == 0 ? null : made);
+			var unit = new RestoredUnit(name, typedBody, typed, opened, made.length == 0 ? null : made);
 			unit.irPending = irPending;
 			unit.recorded = recorded;
 			unit.lintFacts = lintFacts;
@@ -967,7 +954,6 @@ private class RestoredUnit {
 	public final name:String;
 	public final typedBody:Bool;
 	public final typed:Null<TypedFunction>;
-	public final keyPathUses:Null<Map<String, Bool>>;
 	public final openedStructures:Null<Map<String, Bool>>;
 	public final made:Null<Array<IrObject>>;
 
@@ -980,12 +966,11 @@ private class RestoredUnit {
 	/** Whether the unit was checked without lowering (`haxeon check --no-output`) and still needs IR on a lowering build. */
 	public var irPending = false;
 
-	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>, keyPathUses:Null<Map<String, Bool>>,
+	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>,
 			openedStructures:Null<Map<String, Bool>>, made:Null<Array<IrObject>>) {
 		this.name = name;
 		this.typedBody = typedBody;
 		this.typed = typed;
-		this.keyPathUses = keyPathUses;
 		this.openedStructures = openedStructures;
 		this.made = made;
 	}

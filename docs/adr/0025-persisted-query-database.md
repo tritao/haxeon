@@ -773,7 +773,7 @@ generated type name marks. The previous `SemanticProgram` and the declared param
 
 - the source text's hashes;
 - the static-extension key;
-- the units, as released headers with their typed-body flag, key path uses and made objects;
+- the units, as released headers with their typed-body flag and made objects;
 - the products kept beside the units: inferred signatures, declaration type digests, warnings, body references and
   structures.
 

@@ -105,9 +105,6 @@ class UnitRecords {
 	 */
 	var anonymousUnits:Null<Map<String, UnitAnonymousUses>> = null;
 
-	/** The key path literals (`$keypath.literal:...`) each body uses. */
-	var keyPathUses:Null<Map<String, UnitAnswers>> = null;
-
 	/** The structure shapes each body opens (ADR 0040): converted from Dynamic or another type. */
 	var openedStructures:Null<Map<String, UnitAnswers>> = null;
 
@@ -120,10 +117,9 @@ class UnitRecords {
 
 	/** Whether no records or lint facts were added to this unit. */
 	public function isEmpty():Bool {
-		var units = anonymousUnits, keyPaths = keyPathUses, lintFacts = lint;
+		var units = anonymousUnits, lintFacts = lint;
 		return Maps.isEmpty(typedUnits)
 			&& (units == null || Maps.isEmpty(units))
-			&& (keyPaths == null || Maps.isEmpty(keyPaths))
 			&& (lintFacts == null || lintFacts.isEmpty());
 	}
 
@@ -136,9 +132,6 @@ class UnitRecords {
 	}
 
 	/** Each record by unit, its answers as a map: the shapes the build publishes. */
-	public function keyPathUsesByUnit():Map<String, Map<String, Bool>>
-		return answersByUnit(keyPathUses);
-
 	public function openedStructuresByUnit():Map<String, Map<String, Bool>>
 		return answersByUnit(openedStructures);
 
@@ -231,13 +224,6 @@ class UnitRecords {
 		uses.types.set(name, fields);
 	}
 
-	public function recordKeyPathUse(user:String, literal:String):Void {
-		var records = keyPathUses;
-		if (records == null)
-			keyPathUses = records = [];
-		mark(records, user, literal);
-	}
-
 	public function recordOpenedStructure(unit:String, shape:String):Void {
 		var records = openedStructures;
 		if (records == null)
@@ -262,11 +248,6 @@ class UnitRecords {
 		for (unit in typedUnits.keys())
 			target.typedUnits.set(unit, true);
 		mergeLintFactsInto(target);
-		var keyPaths = keyPathUses;
-		if (keyPaths != null)
-			for (caller => record in keyPaths)
-				for (literal in record.answers.keys())
-					target.recordKeyPathUse(caller, literal);
 		var opened = openedStructures;
 		if (opened != null)
 			for (unit => record in opened)
@@ -280,17 +261,12 @@ class UnitRecords {
 	}
 
 	/**
-	 * Adds to `target` the key path uses, opened structures and enum specializations of a body typed once (`GenericBody`), each unit's renamed by
+	 * Adds to `target` the opened structures and enum specializations of a body typed once (`GenericBody`), each unit's renamed by
 	 * `rename` for the function made from it, and its lint facts. Its anonymous types are recorded where they are used again
 	 * (`TypingOutput.replayInto`).
 	 */
 	public function replayInto(target:UnitRecords, rename:String->String):Void {
 		mergeRenamedLintFactsInto(target, rename);
-		var keyPaths = keyPathUses;
-		if (keyPaths != null)
-			for (caller => record in keyPaths)
-				for (literal in record.answers.keys())
-					target.recordKeyPathUse(rename(caller), literal);
 		var opened = openedStructures;
 		if (opened != null)
 			for (unit => record in opened)

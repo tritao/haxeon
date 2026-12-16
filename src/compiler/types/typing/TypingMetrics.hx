@@ -36,9 +36,6 @@ typedef MeasuredTypedProgram = {
 		var target:String;
 	}>;
 
-	/** The key path literals each freshly typed function uses, by function name. */
-	final keyPathUses:Map<String, Map<String, Bool>>;
-
 	/** The structure shapes each freshly typed function opens (ADR 0040), by function name. */
 	final openedStructures:Map<String, Map<String, Bool>>;
 

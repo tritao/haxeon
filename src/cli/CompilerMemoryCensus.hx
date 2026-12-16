@@ -95,7 +95,6 @@ class CompilerMemoryCensus {
 						record.bodyReferences = [];
 						record.structures = null;
 					}
-					state.units.clearKeyPathUses();
 				}
 			},
 				{name: "IR functions of modules",

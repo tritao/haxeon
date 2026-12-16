@@ -82,7 +82,6 @@ class FrontendPrunePhase {
 		}
 		if (fresh != null)
 			checkPrune(build, fresh);
-		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules, build.semanticAssembly.owners);
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
@@ -649,59 +648,6 @@ class FrontendPrunePhase {
 				facts.removeUnit(unit);
 			ModuleStructures.set(null, state, cached, null);
 		}
-
-	/**
-	 * A key path literal helper, and the read and write accessors made with it, stay only while a function that stays in the
-	 * program, or a field initializer its class still declares, uses the literal. The helper is shared and recorded under one origin (the root's constructor), so the origin alone
-	 * would keep it after its last user is edited away or removed.
-	 */
-	static function pruneUnusedKeyPathHelpers(context:CompilationContext, names:Array<String>,
-			rollbackModules:Map<String, ModuleState>, owners:Map<String, String>):Void {
-		var anyHelpers = false;
-		for (name in names) {
-			var state = context.state.modules.get(name);
-			if (state != null && state.units.anyKeyPathHelpers()) {
-				anyHelpers = true;
-				break;
-			}
-		}
-		if (!anyHelpers)
-			return;
-		var used:Map<String, Bool> = [];
-		for (name in names) {
-			var state = context.state.modules.get(name);
-			if (state != null && state.units.anyKeyPathUses())
-				for (unitName => unit in state.units.all) {
-					var literals = unit.keyPathUses;
-					// A field initializer's uses count while its class still declares it.
-					if (literals != null && (unit.typed != null || ModuleStructures.declared(state, unitName, owners)))
-						for (literal in literals.keys())
-							used.set(literal, true);
-				}
-		}
-		for (name in names) {
-			var state = context.state.modules.get(name);
-			if (state == null || !state.units.anyKeyPathHelpers())
-				continue;
-			var unused = [
-				for (cached => unit in state.units.all)
-					if (unit.typed != null
-					&& StringTools.startsWith(cached, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX)
-					&& !used.exists(keyPathLiteralOf(cached))) cached
-			];
-			if (unused.length > 0)
-				removeCachedFunctions(context.state, context.state.writableState(name, rollbackModules), unused);
-		}
-	}
-
-	/** The literal a helper belongs to: a literal's own name ends in its access kind, an accessor adds one more (`:read` or `:write`). */
-	static function keyPathLiteralOf(helper:String):String {
-		var accessor = StringTools.endsWith(helper, ":read") || StringTools.endsWith(helper, ":write");
-		if (!accessor)
-			return helper;
-		var base = helper.substr(0, helper.lastIndexOf(":"));
-		return StringTools.endsWith(base, ":read") || StringTools.endsWith(base, ":write") ? base : helper;
-	}
 
 	static inline function checkCancelled(token:Null<CancellationToken>):Void
 		if (token != null)

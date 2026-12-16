@@ -174,7 +174,6 @@ class FrontendBuild {
 		var functionName:String;
 		var target:String;
 	}> = [];
-	public var keyPathUses:Map<String, Map<String, Bool>> = [];
 	public var openedStructures:Map<String, Map<String, Bool>> = [];
 	public var enumSpecializations:Map<String, Map<String, Bool>> = [];
 
@@ -788,7 +787,6 @@ class FrontendCompilation {
 			build.currentSpecializedOwners = [];
 			build.memberDemands = null;
 			build.touchedModules = [];
-			build.keyPathUses = [];
 			build.openedStructures = [];
 			build.enumSpecializations = [];
 			build.loweringFactsChanged = false;

@@ -23,7 +23,8 @@ class IrScalarAbiEligibility {
 						ProviderOperation.InlineEnumHelper,
 						ProviderOperation.TypedDispatchEntry, ProviderOperation.InterfaceUnbox,
 						ProviderOperation.MethodReference,
-						ProviderOperation.KeyPath, ProviderOperation.OptionalBox, ProviderOperation.OptionalUnbox,
+						ProviderOperation.KeyPath, ProviderOperation.KeyPathLiteral, ProviderOperation.OptionalBox,
+						ProviderOperation.OptionalUnbox,
 						ProviderOperation.DynamicDispatch, ProviderOperation.OptionalCopy,
 						// An interface's or a class's method entry: its arms call the implementations directly, so values cross it
 						// by lanes.

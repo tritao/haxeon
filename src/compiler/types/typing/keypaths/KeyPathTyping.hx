@@ -12,7 +12,6 @@ import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.PropertyWriteRules;
@@ -36,7 +35,6 @@ typedef KeyPathDefinition = {
 	final rootWriteback:Bool;
 	final writeError:Null<String>;
 	final span:SourceSpan;
-	final origin:String;
 }
 
 /** Resolves declaration identities and capabilities before any path can become a value. */
@@ -62,7 +60,8 @@ class KeyPathTyping {
 			default: null;
 		};
 
-	public static function literalId(session:TypingSession, b:TypedBodyBuilder, parsedRoot:AstType, suffix:Array<String>,
+	public static function literalId(session:TypingSession, b:TypedBodyBuilder, parsedRoot:AstType,
+			suffix:Array<String>,
 			span:SourceSpan):TypedExprId {
 		var path = resolveLiteral(session, parsedRoot, suffix, span, false);
 		return defineId(session, b, path.root, path.value, path.fields, true, span);
@@ -151,10 +150,6 @@ class KeyPathTyping {
 			+ [for (entry in fields) entry.declaration.name + "." + entry.field.name].join("/")
 			+ (writable ? ":write" : ":read"),
 			name = LITERAL_PREFIX + identity;
-		var origin = switch root {
-			case TInstance(NominalKind.Class, owner, _) if (session.hasSignature(owner + ".new")): owner + ".new";
-			default: session.currentContext.functionName;
-		};
 		session.keyPaths.setDefinition(name, {
 			name: name,
 			root: root,
@@ -167,10 +162,14 @@ class KeyPathTyping {
 			// (the last one typed would win) or a declaration (it moves when text above it changes, while a build that does not type
 			// the path again keeps the old place). It is compiler-owned code: a generated span in the first field's file, at a fixed offset.
 			span: fields.length > 0 ? compiler.core.Source.SourceSpan.generatedIn(fields[0].field.span.file, 0, 0,
-				"key-path") : span,
-			origin: origin
+				"key-path") : span
 		});
-		session.output.records.recordKeyPathUse(session.currentContext.name, name);
+		// The literal's function and its accessors are shared helpers of the root: a use reads them, so they stay while a unit
+		// that stays uses the path, a specialization of a generic body included.
+		session.useSharedUnit(name);
+		session.useSharedUnit(name + ":read");
+		if (writable)
+			session.useSharedUnit(name + ":write");
 		return b.emitCallIds(name, 0, 0, TKeyPath(root, value, writable), span);
 	}
 

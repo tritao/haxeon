@@ -27,9 +27,6 @@ class ModuleUnit {
 	 */
 	public var typedBody(get, never):Bool;
 
-	/** The key path literals the typed function uses, or null for none: a literal's helpers stay only while one is used. */
-	public var keyPathUses(default, null):Null<Map<String, Bool>> = null;
-
 	/** The structure shapes this typed unit opens (ADR 0040), or null for none. */
 	public var openedStructures(default, null):Null<Map<String, Bool>> = null;
 
@@ -86,13 +83,12 @@ class ModuleUnit {
 
 	function empty():Bool
 		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
-			&& keyPathUses == null && openedStructures == null && enumSpecializations == null && lintFacts == null;
+			&& openedStructures == null && enumSpecializations == null && lintFacts == null;
 
 	function copy():ModuleUnit {
 		var result = new ModuleUnit();
 		result.typed = typed;
 		result.bits = bits;
-		result.keyPathUses = keyPathUses == null ? null : keyPathUses.copy();
 		result.openedStructures = openedStructures == null ? null : openedStructures.copy();
 		result.enumSpecializations = enumSpecializations;
 		result.lintFacts = lintFacts;
@@ -121,21 +117,18 @@ class ModuleUnits {
 	/** How many units wait for their IR (`ModuleUnit.irPending`). */
 	var pendingCount = 0;
 
-	/** How many units made objects (`ModuleUnit.made`), and how many use key path literals: few do, and a build reads them all. */
+	/** How many units made objects (`ModuleUnit.made`): few do, and a build reads them all. */
 	var madeCount = 0;
-
-	var keyPathCount = 0;
 
 	var openedStructuresCount = 0;
 
 	/** How many units hold lint facts (`ModuleUnit.lintFacts`): few do, and every analysis of a session reads them. */
 	var lintFactsCount = 0;
 
-	/** How many units are generated helpers (`FunctionOriginKind.Helper`), shared provider helpers, or key-path literal helpers. */
+	/** How many units are generated helpers (`FunctionOriginKind.Helper`), and how many shared provider helpers. */
 	var helperCount = 0;
 
 	var sharedHelperCount = 0;
-	var keyPathHelperCount = 0;
 
 	/** Incremented whenever a unit's typed function or IR is added, replaced or removed. */
 	public var version(default, null) = 0;
@@ -202,10 +195,6 @@ class ModuleUnits {
 	public inline function anyMade():Bool
 		return madeCount > 0;
 
-	/** Whether a unit uses key path literals. */
-	public inline function anyKeyPathUses():Bool
-		return keyPathCount > 0;
-
 	/** Whether a unit opens any structure shape. */
 	public inline function anyOpenedStructures():Bool
 		return openedStructuresCount > 0;
@@ -225,10 +214,6 @@ class ModuleUnits {
 	/** Whether a unit is a shared provider helper (`ProviderOperations.sharedAcrossModules`). */
 	public inline function anySharedHelpers():Bool
 		return sharedHelperCount > 0;
-
-	/** Whether a unit is a key path literal helper (`KeyPathTyping.LITERAL_PREFIX`). */
-	public inline function anyKeyPathHelpers():Bool
-		return keyPathHelperCount > 0;
 
 	/** The names of the units that wait for their IR, sorted. */
 	public function pendingNames():Array<String> {
@@ -284,20 +269,6 @@ class ModuleUnits {
 		if (opened == null)
 			release(name, unit);
 	}
-	/**
-	 * Gives `name`, a unit no function holds (a field initializer), the key path literals it uses, or none when null: the
-	 * literals' helpers stay while it does.
-	 */
-	public function setKeyPathUses(name:String, uses:Null<Map<String, Bool>>):Void {
-		var unit = uses != null ? writable(name) : units.get(name);
-		if (unit == null)
-			return;
-		keyPathCount += (uses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
-		unit.keyPathUses = uses;
-		if (uses == null)
-			release(name, unit);
-	}
-
 	/** Gives `name` the lint facts its typing recorded, or none when null (an array the unit owns from here on). */
 	public function setLintFacts(name:String, facts:Null<Array<LintFact>>):Void {
 		var unit = facts != null ? writable(name) : units.get(name);
@@ -319,24 +290,20 @@ class ModuleUnits {
 	}
 
 	/**
-	 * The typed function of `name`, typed at module revision `revision`, with the key path literals it uses, the structure shapes it
-	 * opens and, while it waits for its IR, the enum specializations its typing made.
+	 * The typed function of `name`, typed at module revision `revision`, with the structure shapes it opens and, while it waits
+	 * for its IR, the enum specializations its typing made.
 	 */
-	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>,
-			?openedStructures:Null<Map<String, Bool>>, ?enumSpecializations:Null<Map<String, Bool>>):Void {
+	public function setTyped(name:String, fn:TypedFunction, revision:Int, ?openedStructures:Null<Map<String, Bool>>,
+			?enumSpecializations:Null<Map<String, Bool>>):Void {
 		var unit = writable(name);
 		var previous = unit.typed;
 		if (previous != fn) {
 			helperCount += (isHelper(fn) ? 1 : 0) - (isHelper(previous) ? 1 : 0);
 			sharedHelperCount += (isSharedHelper(fn) ? 1 : 0) - (isSharedHelper(previous) ? 1 : 0);
-			if (previous == null && isKeyPathHelper(name))
-				keyPathHelperCount++;
 			version++;
 		}
 		unit.typed = fn;
 		unit.setTypedAt(revision);
-		keyPathCount += (keyPathUses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
-		unit.keyPathUses = keyPathUses;
 		openedStructuresCount += (openedStructures != null ? 1 : 0) - (unit.openedStructures != null ? 1 : 0);
 		unit.openedStructures = openedStructures;
 		if (unit.enumSpecializations != enumSpecializations)
@@ -400,16 +367,11 @@ class ModuleUnits {
 				helperCount--;
 			if (isSharedHelper(previous))
 				sharedHelperCount--;
-			if (isKeyPathHelper(name))
-				keyPathHelperCount--;
 		}
 		if (previous != null || unit.ir != null)
 			version++;
 		unit.typed = null;
 		unit.setTypedAt(0);
-		if (unit.keyPathUses != null)
-			keyPathCount--;
-		unit.keyPathUses = null;
 		if (unit.openedStructures != null)
 			openedStructuresCount--;
 		unit.openedStructures = null;
@@ -430,7 +392,7 @@ class ModuleUnits {
 
 	/**
 	 * Lets go of every unit's typed function and the objects it made, for a compile that keeps no session: what the module
-	 * records of its units (typed bodies, revisions, key path uses) stays.
+	 * records of its units (typed bodies, revisions) stays.
 	 */
 	public function releaseTyped():Void
 		each(unit -> {
@@ -447,9 +409,6 @@ class ModuleUnits {
 	public function clearTypedBodies():Void
 		each(unit -> unit.setTypedBody(false));
 
-	public function clearKeyPathUses():Void
-		each(unit -> unit.keyPathUses = null);
-
 	/** Lets go of every unit's IR. Which units wait for theirs stays. */
 	public function releaseIr():Void
 		each(unit -> unit.ir = null);
@@ -465,12 +424,10 @@ class ModuleUnits {
 		var emptied:Array<String> = [];
 		pendingCount = 0;
 		madeCount = 0;
-		keyPathCount = 0;
 		openedStructuresCount = 0;
 		lintFactsCount = 0;
 		helperCount = 0;
 		sharedHelperCount = 0;
-		keyPathHelperCount = 0;
 		version++;
 		for (name => unit in units) {
 			change(unit);
@@ -488,8 +445,6 @@ class ModuleUnits {
 			pendingCount++;
 		if (unit.made != null)
 			madeCount++;
-		if (unit.keyPathUses != null)
-			keyPathCount++;
 		if (unit.openedStructures != null)
 			openedStructuresCount++;
 		if (unit.lintFacts != null)
@@ -500,13 +455,8 @@ class ModuleUnits {
 				helperCount++;
 			if (isSharedHelper(fn))
 				sharedHelperCount++;
-			if (isKeyPathHelper(name))
-				keyPathHelperCount++;
 		}
 	}
-
-	static inline function isKeyPathHelper(name:String):Bool
-		return StringTools.startsWith(name, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX);
 
 	static function isHelper(fn:Null<TypedFunction>):Bool
 		return fn != null && fn.originKind == FunctionOriginKind.Helper;
@@ -523,12 +473,10 @@ class ModuleUnits {
 			result.units.set(name, unit.copy());
 		result.pendingCount = pendingCount;
 		result.madeCount = madeCount;
-		result.keyPathCount = keyPathCount;
 		result.openedStructuresCount = openedStructuresCount;
 		result.lintFactsCount = lintFactsCount;
 		result.helperCount = helperCount;
 		result.sharedHelperCount = sharedHelperCount;
-		result.keyPathHelperCount = keyPathHelperCount;
 		result.version = version;
 		result.stamp = stamp;
 		return result;

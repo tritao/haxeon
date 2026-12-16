@@ -237,7 +237,6 @@ class FrontendTypingPhase {
 					finalizationMs: 0.0
 				},
 				runtimeDependencies: [],
-				keyPathUses: [],
 				openedStructures: [],
 				enumSpecializations: [],
 				typedUnits: [],
@@ -445,7 +444,6 @@ class FrontendTypingPhase {
 			build.typerMetrics = typedResult.metrics;
 			var runtimeDependencies = typedResult.runtimeDependencies;
 			build.runtimeDependencies = runtimeDependencies;
-			build.keyPathUses = typedResult.keyPathUses;
 			build.openedStructures = typedResult.openedStructures;
 			build.enumSpecializations = typedResult.enumSpecializations;
 			build.typedUnits = typedResult.typedUnits;

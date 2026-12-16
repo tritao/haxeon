@@ -73,7 +73,8 @@ class ModuleFunctionEdges {
 		compiler.types.typing.generators.FlagsGenerator.PREFIX,
 		compiler.types.typing.enums.RawEnumGenerator.PREFIX,
 		compiler.types.typing.generators.WireCodecGenerator.WIRE_PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX
+		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX,
+		compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX
 	];
 
 	public static function sharedName(name:String):Bool {

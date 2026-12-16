@@ -465,12 +465,11 @@ class AnalysisTransaction {
 							retypedNames.push(target.canonicalName);
 						// Replace old lambdas originating from this function, then store new ones.
 						var existingUnit = writable.units.all.get(typedFn.name);
-						var keptKeyPaths = existingUnit != null ? existingUnit.keyPathUses : null;
 						var keptOpened = existingUnit != null ? existingUnit.openedStructures : null;
 						var keptEnums = existingUnit != null ? existingUnit.enumSpecializations : null;
 						var existingIr = existingUnit != null ? existingUnit.ir : null;
 						removeOwnedLambdas(writable, target.canonicalName);
-						writable.units.setTyped(typedFn.name, typedFn, writable.revision, keptKeyPaths, keptOpened,
+						writable.units.setTyped(typedFn.name, typedFn, writable.revision, keptOpened,
 							keptEnums);
 						if (target.bodyChanged || existingIr == null)
 							writable.units.setIrPending(typedFn.name, true);
@@ -478,7 +477,7 @@ class AnalysisTransaction {
 						for (gi in 0...generatedCount) {
 							var gen = unitOut.closureConversion.generatedFunction(gi);
 							typedFunctions.push(gen);
-							writable.units.setTyped(gen.name, gen, writable.revision, null);
+							writable.units.setTyped(gen.name, gen, writable.revision);
 							writable.units.setIrPending(gen.name, true);
 						}
 						// Update warnings for this function + its lambdas.

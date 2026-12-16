@@ -360,7 +360,7 @@ class SessionState {
 	/**
 	 * Releases what the frontend recorded of the modules and the facts once it has assembled the IR tables, governed by
 	 * `BuildRetentionPolicy.releaseTypedAfterTables`: the facts the typed units' reads name, and each module's build-scoped
-	 * dependencies, key path uses, loaded text and canonical constructor/generated-function lists. Every build makes these as it
+	 * dependencies, loaded text and canonical constructor/generated-function lists. Every build makes these as it
 	 * goes; what only a next build reads (`ModuleSessionRecord`, `SessionScope`) is never written without a session, so it has
 	 * none of that to release. Changes the modules in place, as `releaseRetained` does.
 	 */
@@ -368,7 +368,6 @@ class SessionState {
 		declarationFacts.clear();
 		releasePurity();
 		for (state in modules) {
-			state.units.clearKeyPathUses();
 			state.releaseLoadedText();
 			state.canonicalConstructors = [];
 			state.canonicalGeneratedFunctions = [];

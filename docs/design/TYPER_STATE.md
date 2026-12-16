@@ -269,7 +269,7 @@ each kept where its unit is:
   object (a kept specialization). Keeping every function's uses added 1.8 MB of live data; a version that kept them in a kind of
   the database by symbol, whose columns run to the largest symbol id, with one entry per native, cost the UI app's server 0.4 MB.
 - **A unit's structures** (`ModuleStructures`, `ModuleState.structures`): what each unit met while it was typed or registered
-  (`UnitRecords`), published with the unit's module as the key path uses are (`publishStructures`): a unit typed again gives its
+  (`UnitRecords`), published with the unit's module (`publishStructures`): a unit typed again gives its
   own, one only registered adds to what it had, and a module is written only when what it keeps changes; a function the prune
   removes takes its record with it. A generic owner's specialization keeps the structures of its members, and of what was made for
   them (their lambdas, their helpers), itself: a kept one merges its output again and registers its methods' kept uses, so its
@@ -419,7 +419,8 @@ a generic enum method moved between modules, and an interface's variable removed
 The two edge parts that most modules leave empty (the prune's helper edges and retention's entries) are now one shared empty map,
 as the generated helpers already were, which more than pays for the prune's record in the session's live data.
 
-Not built: `pruneUnusedKeyPathHelpers` still reads every module's key path uses and functions (about 2 ms).
+Since gone: `pruneUnusedKeyPathHelpers`, which read every module's key path uses and functions. Key path helpers are shared
+helpers of their root that the units using the path read (`FactAspect.Unit`), kept as other shared helpers are.
 
 Lines in `src/`: 73 deleted and 446 added (the check mode's fresh prune and comparisons about 80 of them).
 

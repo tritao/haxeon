@@ -1,6 +1,8 @@
 package compiler.types.typing.keypaths;
 
 import compiler.core.InternalError;
+import compiler.core.Provides.ProviderOperation;
+import compiler.core.Provides.ProviderOperations;
 import compiler.core.Source.SourceSpan;
 import compiler.core.TextDigest;
 import compiler.semantic.SemanticSignature;
@@ -58,8 +60,8 @@ class KeyPathRuntime {
 		pending.sort(Reflect.compare);
 		for (name in pending) {
 			emitted.set(name, true);
-			var definition = session.keyPaths.definitions.get(name);
-			if (definition == null) throw new InternalError('Missing key path definition "$name"');
+			final definition:KeyPathDefinition = session.keyPaths.definitions.get(name)
+				?? throw new InternalError('Missing key path definition "$name"');
 			var span = definition.span,
 				pathType = TKeyPath(definition.root, definition.value, definition.writable),
 				cacheName = cacheOwner(definition),
@@ -192,7 +194,24 @@ class KeyPathRuntime {
 		return value.exprKindAt(root) == KNullableWrap && value.exprKindAt(value.exprArg0At(root)) == KNullLiteral;
 	}
 
+	/**
+	 * Helper `name` as the last build made it, or made as a unit of its own (`TypingSession.typeHelper`) that reads the fields along
+	 * the path: a record keeps it a unit of the program while a use reads it, and an edit to a field on the path makes it again.
+	 */
 	function fn(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
+			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {
+		var kept = session.keptHelper(name, definition.span);
+		if (kept != null)
+			return kept;
+		return session.typeHelper(name, () -> {
+			for (entry in definition.fields)
+				session.readMember(compiler.semantic.DeclarationFacts.FactAspect.ClassField, entry.declaration.name,
+					entry.field.name);
+			return make(b, name, definition, arguments, result, emitBody);
+		}, true);
+	}
+
+	function make(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
 			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {
 		b.begin();
 		var rootMark = b.markStmts();
@@ -203,9 +222,10 @@ class KeyPathRuntime {
 		return {
 			name: name,
 			role: ProviderFunction(definition.root,
-				compiler.core.Provides.ProviderOperations.detailed(compiler.core.Provides.ProviderOperation.KeyPath,
-				name)),
-			origin: definition.origin,
+				ProviderOperations.detailed(ProviderOperation.KeyPathLiteral, name)),
+			// Made for every use of the path, not for one function: a shared helper of the root's declaration, which stays while
+			// something that stays uses it (`ModuleFunctionEdges.stillCalled`).
+			origin: compiler.types.typing.HelperRequests.subjectOrigin(definition.root),
 			originKind: Helper,
 			owner: null,
 			isStatic: true,
