@@ -205,17 +205,26 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * the memos computed after revision `since`, with their values. Dense key tables and uniform revisions/empty reads are packed
 	 * into a single tag word per memo.
 	 */
-	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void
+		writeSlots(output, since, null);
+
+	/** Use the sparse key encoding to preserve the slot numbers referenced by other memos. */
+	public function snapshotKeys(@:escaping include:Int->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
+		return {kind: this, write: output -> writeSlots(output, 0, include)};
+
+	function writeSlots(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, include:Null<Int->Bool>):Void {
 		ensureLoaded();
 		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
 		if (identity == null || codec == null && fingerprint == null)
 			return;
-		var allPresent = true;
-		for (slot in 0...given)
-			if (keys[slot] < 0 || verifiedAt[slot] == 0) {
-				allPresent = false;
-				break;
-			}
+		var allPresent = include == null;
+		if (allPresent) {
+			for (slot in 0...given)
+				if (keys[slot] < 0 || verifiedAt[slot] == 0) {
+					allPresent = false;
+					break;
+				}
+		}
 		output.int(allPresent ? ~given : given);
 		var written = [];
 		if (allPresent) {
@@ -227,7 +236,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		} else {
 			for (slot in 0...given) {
 				var key = keys[slot];
-				if (key < 0 || verifiedAt[slot] == 0)
+				if (key < 0 || verifiedAt[slot] == 0 || (include != null && !include(key)))
 					output.int(0);
 				else {
 					output.int(1);

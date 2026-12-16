@@ -172,6 +172,9 @@ class ModulePrintTables {
 	public function register():Void
 		database.register(kind);
 
+	public function snapshotSection():compiler.query.QueryDatabase.QuerySnapshotSection
+		return {kind: kind};
+
 	static function internModule(moduleIds:Map<String, Int>, moduleNames:Array<String>, name:String):Int {
 		var known = moduleIds.get(name);
 		if (known != null)

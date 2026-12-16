@@ -120,40 +120,30 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
 			include:ModuleState->Bool):portable.io.SegmentedBytes {
-		var prevModules = modules;
-		var prevDeclarations = declarations;
-		var prevCapturedDeclarations = capturedDeclarations;
-		var prevFacts = facts;
-		var prevWritten = written;
-		var prevWrittenDeclarations = writtenDeclarations;
-		try {
-			var subset:Map<String, ModuleState> = [];
-			for (name => mod in state.modules)
-				if (include(mod))
-					subset.set(name, mod);
-			modules = subset;
-			declarations = state.typedDeclarations;
-			facts = state.declarationFacts;
-			capturedDeclarations = StoredDeclarations.of(declarations, state);
-			written = [];
-			writtenDeclarations = null;
-			var segment = state.queries.snapshot(storeIdentity).segments;
-			modules = prevModules;
-			declarations = prevDeclarations;
-			capturedDeclarations = prevCapturedDeclarations;
-			facts = prevFacts;
-			written = prevWritten;
-			writtenDeclarations = prevWrittenDeclarations;
-			return segment;
-		} catch (error:Dynamic) {
-			modules = prevModules;
-			declarations = prevDeclarations;
-			capturedDeclarations = prevCapturedDeclarations;
-			facts = prevFacts;
-			written = prevWritten;
-			writtenDeclarations = prevWrittenDeclarations;
-			throw error;
-		}
+		var unit = new StoredModules(), subset:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [];
+		for (name => mod in state.modules)
+			if (include(mod)) {
+				subset.set(name, mod);
+				for (symbol => entry in mod.units.all)
+					if (entry.ir != null && !entry.irPending && entry.typed != null)
+						functions.set(IrSymbol.of(symbol).id, true);
+			}
+		unit.modules = subset;
+		unit.declarations = state.typedDeclarations;
+		unit.facts = state.declarationFacts;
+		unit.capturedDeclarations = StoredDeclarations.of(unit.declarations, state);
+		// Module records depend on declaration facts and the IR of their typed functions. Generation
+		// reads structure openness and owner aliases. Pipeline and backend results belong to the project.
+		return state.queries.snapshot(storeIdentity, [
+			{kind: state.declarationFacts},
+			state.declarationFacts.prints.snapshotSection(),
+			{kind: state.loweringFacts.openness},
+			{kind: state.loweringFacts.owners},
+			// Restored declarations omit initializer bodies. Their boot IR is shared across modules.
+			state.irGeneration.snapshotKeys(key -> functions.exists(key)
+				|| IrSymbol.at(key).hasFlag(IrSymbol.FLAG_BOOT_INIT)),
+			{kind: this, write: output -> unit.save(output, 0)}
+		]).segments;
 	}
 
 	/** The digest of what `write` writes (`QueryStoreWriter.digesting`). */

@@ -3,6 +3,12 @@ package compiler.query;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
+/** One kind in an independent snapshot. A projection uses the same wire format as the full kind. */
+typedef QuerySnapshotSection = {
+	final kind:QueryKindBase;
+	final ?write:compiler.query.QueryStore.QueryStoreWriter->Void;
+}
+
 /**
  * A session's query results (ADR 0003 decision 1, `docs/design/QUERY_ENGINE.md`). Inputs are set from outside; derived
  * queries are computed on demand, recording every query they read. At a new revision a result is reused when nothing it
@@ -223,12 +229,14 @@ class QueryDatabase {
 	}
 
 	/**
-	 * Export a standalone snapshot. A whole write resets shared object numbering and consumes dirty
+	 * Export the supplied kinds and their object tables. Include the kinds that resolve their reads.
+	 * A whole write resets shared object numbering and consumes dirty
 	 * markers, so even a failed export invalidates the baseline for the project's next delta.
 	 */
-	public function snapshot(identity:String):compiler.query.QueryStore.QueryStoreSegment {
+	public function snapshot(identity:String,
+			sections:Array<QuerySnapshotSection>):compiler.query.QueryStore.QueryStoreSegment {
 		var output = new compiler.query.QueryStore.QueryStoreWriter();
-		write(output, identity, true);
+		write(output, identity, true, sections);
 		return output.finish([revision, inputRevision]);
 	}
 
@@ -241,7 +249,8 @@ class QueryDatabase {
 	}
 
 	/** Write the body. Only a completed project save establishes a new baseline. */
-	function write(output:compiler.query.QueryStore.QueryStoreWriter, identity:String, whole:Bool):Void {
+	function write(output:compiler.query.QueryStore.QueryStoreWriter, identity:String, whole:Bool,
+			?sections:Array<QuerySnapshotSection>):Void {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
 		if (!readsComplete)
@@ -250,7 +259,8 @@ class QueryDatabase {
 		if (!whole && savedAt == 0)
 			throw new compiler.core.InternalError("a query store delta requires a saved baseline");
 		flushLazyLoads();
-		var persisted = [for (kind in kinds) if (kind.persists()) kind],
+		var persisted = sections == null
+			? [for (kind in kinds) if (kind.persists()) kind] : [for (section in sections) section.kind],
 			since = whole ? 0 : savedAt;
 		savedAt = 0;
 		if (whole)
@@ -258,11 +268,16 @@ class QueryDatabase {
 				table.restart();
 		output.text(identity);
 		output.int(persisted.length);
-		for (kind in persisted) {
+		for (i in 0...persisted.length) {
+			var kind = persisted[i];
 			output.text(kind.kindName);
 			output.int(kind.index);
 			var start = output.beginSection();
-			kind.save(output, since);
+			var project = sections == null ? null : sections[i].write;
+			if (project == null)
+				kind.save(output, since);
+			else
+				project(output);
 			output.endSection(start);
 		}
 		// After the kinds: their values number the objects they hold. A load reads the tables before the memos.

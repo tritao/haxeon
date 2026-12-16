@@ -324,6 +324,26 @@ class CompilationUnitReuseMain {
 			throw new InternalError("CompilationUnitReuseMain failed: fresh session must hit mylib compilation unit cache");
 		var warm = new Compiler("stdlib", null, null, loadedV1.stored);
 		warm.livePatching = false;
+		assert(warm.storeLoaded, "package snapshot must load");
+		assert(warm.sessionScope.storedPipelineSnapshot.snapshot() == null,
+			"a reusable package must not seed the application pipeline");
+		var included = 0, excluded = 0;
+		for (name => module in cold.state.modules)
+			if (name == "Main" || StringTools.startsWith(name, "mylib."))
+				for (symbol => entry in module.units.all) {
+					if (entry.ir == null || entry.typed == null || entry.irPending)
+						continue;
+					var key = compiler.ir.IrSymbol.of(symbol).id;
+					if (name == "Main") {
+						assert(warm.state.irGeneration.kept(key) == null,
+							'application IR leaked into package: $symbol');
+						excluded++;
+					} else {
+						assert(warm.state.irGeneration.kept(key) != null, 'missing package IR: $symbol');
+						included++;
+					}
+				}
+		assert(included > 0 && excluded > 0, "exercise both package and application functions");
 		warm.addSourceRoot(pkgRoot, true);
 		warm.update("Main.hx", PKG_MAIN_V1);
 		var warmResult = warm.compile("Main", null, false);
