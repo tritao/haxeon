@@ -148,6 +148,8 @@ class TestCatalog {
 		"BackendUnitCacheRestartMain",
 		"HlcLeafOptMain",
 		"StoredModulesRestartMain",
+		"CompilationUnitArtifactMain",
+		"CompilationUnitReuseMain",
 		"MultiEditRestartReplayMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
