@@ -13,11 +13,13 @@ import haxeon.ui.settings.SettingDefinition;
  */
 class SettingsRegistry {
 	final byPath:Map<String, SettingDefinition>;
+	final prefixes:Map<String, String>;
 	final ordered:Array<SettingDefinition>;
 
 	/** An empty registry. */
 	public function new() {
 		byPath = new Map();
+		prefixes = new Map();
 		ordered = [];
 	}
 
@@ -34,15 +36,24 @@ class SettingsRegistry {
 			throw "Setting definition cannot be null";
 		var existing = byPath.get(definition.path);
 		if (existing != null) {
-			if (!sameType(existing.type, definition.type)
+			if (existing.type != definition.type
 				|| !PropertyValue.same(existing.defaultValue, definition.defaultValue))
 				throw 'Setting "${definition.path}" is already defined with a different type or default';
 			return existing;
 		}
-		for (other in ordered)
-			if (other.path.startsWith(definition.path + "/")
-				|| definition.path.startsWith(other.path + "/"))
-				throw 'Setting "${definition.path}" cannot share a path prefix with "${other.path}"';
+		var child = prefixes.get(definition.path);
+		if (child != null)
+			throw 'Setting "${definition.path}" cannot share a path prefix with "$child"';
+		var parts = definition.path.split("/");
+		if (parts.length > 1) {
+			var prefix = parts[0];
+			for (i in 1...parts.length) {
+				if (byPath.exists(prefix))
+					throw 'Setting "${definition.path}" cannot share a path prefix with "$prefix"';
+				if (!prefixes.exists(prefix)) prefixes.set(prefix, definition.path);
+				prefix += "/" + parts[i];
+			}
+		}
 		byPath.set(definition.path, definition);
 		ordered.push(definition);
 		return definition;
@@ -72,12 +83,4 @@ class SettingsRegistry {
 	/** Whether a path is the prefix itself or lies below it, segment-wise. */
 	public static function covers(prefix:String, path:String):Bool
 		return prefix == null || prefix.isEmpty() || path == prefix || path.startsWith(prefix + "/");
-
-	static function sameType(first:PropertyType, second:PropertyType):Bool
-		return switch ([first, second]) {
-			case [PropertyType.Bool, PropertyType.Bool] | [PropertyType.Int, PropertyType.Int]
-				| [PropertyType.Float, PropertyType.Float] | [PropertyType.Text, PropertyType.Text]
-				| [PropertyType.Enum, PropertyType.Enum]: true;
-			default: false;
-		};
 }

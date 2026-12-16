@@ -126,6 +126,8 @@ class PropertyDescriptor {
 			default: null;
 		};
 		if (number != null) {
+			if (!number.isFinite())
+				return "Value must be finite";
 			if (minimum != null && number < minimum)
 				return "Value is below the minimum";
 			if (maximum != null && number > maximum)

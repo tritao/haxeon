@@ -8,7 +8,9 @@ import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import std.bytes.Bytes;
+import std.fs.FileHandle;
 import std.fs.Files;
+import std.fs.OpenMode;
 import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
@@ -57,7 +59,7 @@ internal class DesktopWindowSetup {
 	/** Applies the size limits, icons and placement to the new `window`, shows it and gives `context` its hooks. */
 	public function apply(window:WindowHandle, context:DesktopUiHostContext):Void {
 		this.window = window;
-		applySizeLimits(1.0);
+		applySizeLimits(context.zoom);
 		var icons = options.icons;
 		if (icons != null) {
 			var pixels = Bytes.alloc(icons.byteCount);
@@ -106,11 +108,9 @@ internal class DesktopWindowSetup {
 		context.windowPlacement = currentPlacement;
 	}
 
-	/** Keeps the minimum size and custom title bar current: call it with each event the host receives. */
+	/** Keeps the custom title bar current: call it with each event the host receives. */
 	public function observe(event:haxeon.platform.event.PlatformEvent, context:DesktopUiHostContext):Void {
 		switch event {
-			case WindowScaleChanged(source, scale) if (source.rawValue == window.rawValue):
-				applySizeLimits(scale);
 			case WindowStateChanged(source, flags) if (source.rawValue == window.rawValue):
 				var controls = context.windowControls;
 				if (controls != null) controls.observe(flags);
@@ -132,9 +132,9 @@ internal class DesktopWindowSetup {
 		return current;
 	}
 
-	/** The minimum size in logical pixels, as physical ones at `zoom`, growing the window if it is smaller. */
-	function applySizeLimits(zoom:Float):Void {
-		if (options.minimumWidth == 0 && options.minimumHeight == 0) return;
+	/** The minimum size in logical pixels, scaled by `zoom`, growing the window if it is smaller. */
+	public function applySizeLimits(zoom:Float):Void {
+		if (window.rawValue == 0 || (options.minimumWidth == 0 && options.minimumHeight == 0)) return;
 		var minimumWidth = (options.minimumWidth * zoom).ceil().toInt(),
 			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
 		var limits = new WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
@@ -195,13 +195,13 @@ internal class DesktopWindowSetup {
  * metadata, every native event, a failure with the app's diagnostic state, and a stop with the exit code.
  */
 internal class EventRecording {
-	final path:String;
+	final handle:FileHandle;
 	final subscription:EventSubscription;
 	var failed = false;
 	var stopped = false;
 
-	function new(path:String, subscription:EventSubscription) {
-		this.path = path;
+	function new(handle:FileHandle, subscription:EventSubscription) {
+		this.handle = handle;
 		this.subscription = subscription;
 	}
 
@@ -216,20 +216,26 @@ internal class EventRecording {
 			case Err(error): throw 'Event recording directory failed: $error';
 		}
 		println("recording events in " + path);
-		switch Files.write(path, Bytes.ofString(Json.print(record("start", [
+		var handle = switch FileHandle.open(path, OpenMode.Write) {
+			case Ok(opened): opened;
+			case Err(error): throw 'Event recording failed: $error';
+		};
+		switch handle.write(Bytes.ofString(Json.print(record("start", [
 			new JsonField("width", Integer(width)),
 			new JsonField("height", Integer(height)),
 			new JsonField("metadata", diagnostics.recordMetadata ?? JsonValue.Null)
 		])) + "\n")) {
 			case Ok(_):
-			case Err(error): throw 'Event recording failed: $error';
+			case Err(error):
+				handle.dispose();
+				throw 'Event recording failed: $error';
 		}
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {
 			var current = recording;
 			if (current != null) current.line(record("event", [new JsonField("event", Text('$value'))]));
 		});
-		recording = new EventRecording(path, subscription);
+		recording = new EventRecording(handle, subscription);
 		return recording;
 	}
 
@@ -253,15 +259,18 @@ internal class EventRecording {
 		stopped = true;
 		subscription.dispose();
 		line(record("stop", [new JsonField("exitCode", Integer(exitCode))]));
+		handle.dispose();
 	}
 
 	function line(value:JsonValue):Void
-		_ = Files.append(path, Bytes.ofString(Json.print(value) + "\n"));
+		_ = handle.write(Bytes.ofString(Json.print(value) + "\n"));
 
 	/** A line of `kind`, stamped with the time, then `fields`. */
-	static function record(kind:String, fields:Array<JsonField>):JsonValue
-		return Object(JsonObject.of([new JsonField("kind", Text(kind)),
-			new JsonField("at", Number(now()))].concat(fields)));
+	static function record(kind:String, fields:Array<JsonField>):JsonValue {
+		var all:Array<JsonField> = [new JsonField("kind", Text(kind)), new JsonField("at", Number(now()))];
+		for (field in fields) all.push(field);
+		return Object(JsonObject.of(all));
+	}
 
 	static function now():Float
 		return Clock.unixTime();

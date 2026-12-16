@@ -64,7 +64,6 @@ class PropertyEditor implements View implements Observable {
 		}
 		return cached;
 	}
-	static var nextGeneration:Int = 0;
 
 	/** Identifies the editor among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
@@ -77,7 +76,6 @@ class PropertyEditor implements View implements Observable {
 
 	/** Which control edits each kind of value, including the application's own. */
 	public final registry:PropertyEditorRegistry;
-	final generation:Int;
 
 	/** Counts the edits started and finished, so a host can tell when the editor's state changed. */
 	@:unobservable public var revision(default, null):Int;
@@ -94,8 +92,6 @@ class PropertyEditor implements View implements Observable {
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry) {
 		if (key == null || key.isEmpty()) throw "Property editors require a stable key";
-		nextGeneration++;
-		generation = nextGeneration;
 		this.key = key;
 		this.descriptors = descriptors == null ? [] : descriptors.copy();
 		rows = new Map();
@@ -170,6 +166,8 @@ class PropertyEditor implements View implements Observable {
 
 	/** Sets the property back to its default, through the document like an edit. */
 	public function resetValue(context:BuildContext, descriptor:PropertyDescriptor):Void {
+		var row = rowState(descriptor);
+		if (!options.enabled || descriptor.readOnly || row.pending != null) return;
 		var reset = descriptor.reset;
 		if (reset == null) {
 			var fallback = descriptor.defaultValue;
@@ -177,7 +175,6 @@ class PropertyEditor implements View implements Observable {
 			return;
 		}
 		reset();
-		var row = rowState(descriptor);
 		row.draft = null;
 		row.error = null;
 		revision++;
@@ -250,12 +247,18 @@ class PropertyEditor implements View implements Observable {
 		var editorKey = "editor:" + descriptor.id;
 		var writable = options.enabled && !descriptor.readOnly && rowState(descriptor).pending == null;
 		if (isMixed(value)) {
-			if (descriptor.type == PropertyType.Bool
-				|| descriptor.type == PropertyType.Enum) return mixedChoice(context,
-				descriptor,
-				editorKey,
-				writable);
-			return textField(context, descriptor, value, editorKey, writable);
+			switch (descriptor.type) {
+				case PropertyType.Custom(typeId):
+					var extension = registry.get(typeId);
+					return extension == null ? new Text("No editor for " + typeId) : extension.build(editorKey,
+						descriptor, value, context, writable, next -> {
+							applyValue(context, descriptor, next);
+						});
+				case PropertyType.Bool | PropertyType.Enum:
+					return mixedChoice(context, descriptor, editorKey, writable);
+				default:
+					return textField(context, descriptor, value, editorKey, writable);
+			}
 		}
 		var result:View;
 		switch (descriptor.type) {
@@ -343,12 +346,13 @@ class PropertyEditor implements View implements Observable {
 			value,
 			editorKey,
 			writable);
-		var step = descriptor.step == null ? 0.01 : descriptor.step;
+		var step = descriptor.step == null ? (descriptor.type == PropertyType.Int ? 1.0 : 0.01) : descriptor.step;
+		var coalesceKey = "slider:" + descriptor.id;
 		var slider = new Slider(editorKey + ":slider",
 			accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step, next -> {
 				if (descriptor.type == PropertyType.Int) applyValue(context, descriptor,
-					PropertyValue.Int(next.toInt()));
-				else applyValue(context, descriptor, PropertyValue.Float(next));
+					PropertyValue.Int(next.round().toInt()), coalesceKey);
+				else applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
 			}, GrowInputStyle, enabled: writable);
 		return new Row(editorKey + ":numeric",
 			[

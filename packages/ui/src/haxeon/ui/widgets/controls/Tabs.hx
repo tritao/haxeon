@@ -354,46 +354,22 @@ class Tabs implements View {
 		row.add(buttonNode);
 		var hover = context.lazyState(context.id("tab-close-hover:" + tabKey),
 			() -> new Signal(false)).value;
-		var slotStyle = new LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
-		var slot = context.createNode(context.rootId("tab-close-slot:" + tabKey), LayoutVisualKind.Box, slotStyle);
-		slot.hitTestSelf = true;
-		var closeStyle = new LayoutStyle {
-			width = LayoutAxis.fixed(24),
-			height = LayoutAxis.fixed(24),
-			padding = new Insets(4, 4, 4, 4)
-		};
-		var close = new Button("",
-			closeStyle,
-			key: "tab-close:" + tabKey,
-			enabled: item.enabled,
-			variant: ButtonVariant.Navigation,
-			classes: ["tab-close"],
-			leadingIcon: haxeon.ui.icons.IconName.Close,
-			iconSize: 14,
-			accessibilityLabel: "Close " + item.label,
-			onClickEvent: event -> {
-				event.stopPropagation();
-				if (event.kind == UiEventKind.Activate || event.button == 0) closeTab(latest(), tabKey);
-			});
-		var closeModifier = new RootModifier();
-		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());
-		closeModifier.on(UiEventKind.PointerUp, event -> event.stopPropagation());
-		// Built from the hover and focus signals, which the handlers only set: the rerun they cause shows or hides it.
-		closeModifier.visible = hover.value || focused.value;
-		trackFocus(closeModifier, focused);
-		var closeNode = context.build(close, closeModifier);
+		var slot = context.build(new TabCloseSlot("tab-close-slot:" + tabKey, tabKey, item.label, item.enabled, hover,
+			focused, latest));
 		row.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(row.id)) hover.value = true;
 		});
 		row.onTargetBubble(UiEventKind.HoverLeave, event -> {
 			if (event.target.equals(row.id)) hover.value = false;
 		});
-		slot.add(closeNode);
 		row.add(slot);
 		return row;
 	}
 
-	static function trackFocus(modifier:RootModifier, focused:Signal<Bool>):Void {
+	internal static function closeTabFromSlot(tabs:Tabs, tabKey:String):Void
+		closeTab(tabs, tabKey);
+
+	internal static function trackFocus(modifier:RootModifier, focused:Signal<Bool>):Void {
 		modifier.on(UiEventKind.Focus, _ -> focused.value = true, UiEventPhase.Capture);
 		modifier.on(UiEventKind.Blur, _ -> focused.value = false, UiEventPhase.Capture);
 	}
@@ -580,4 +556,69 @@ enum TabsSelectionMode {
 	Local;
 	/** The caller's selectedKey is authoritative on every build. */
 	Controlled;
+}
+
+private class TabCloseSlot implements View {
+	final key:String;
+	final tabKey:String;
+	final label:String;
+	final enabled:Bool;
+	final hover:Signal<Bool>;
+	final focused:Signal<Bool>;
+	final latest:Void->Tabs;
+
+	public function new(key:String, tabKey:String, label:String, enabled:Bool, hover:Signal<Bool>,
+			focused:Signal<Bool>, @:escaping latest:Void->Tabs) {
+		this.key = key;
+		this.tabKey = tabKey;
+		this.label = label;
+		this.enabled = enabled;
+		this.hover = hover;
+		this.focused = focused;
+		this.latest = latest;
+	}
+
+	public function scopeKey():Null<String> return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is TabCloseSlot)) return false;
+		var other:TabCloseSlot = cast previous;
+		return key == other.key && tabKey == other.tabKey && label == other.label && enabled == other.enabled
+			&& hover == other.hover && focused == other.focused;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var slotStyle = new LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
+		var slot = context.createNode(context.rootId("tab-close-slot"), LayoutVisualKind.Box, slotStyle);
+		slot.hitTestSelf = true;
+		var closeStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(24),
+			height = LayoutAxis.fixed(24),
+			padding = new Insets(4, 4, 4, 4)
+		};
+		var latestSlot = context.latestOf(this);
+		var close = new Button("",
+			closeStyle,
+			key: "tab-close:" + tabKey,
+			enabled:,
+			variant: ButtonVariant.Navigation,
+			classes: ["tab-close"],
+			leadingIcon: haxeon.ui.icons.IconName.Close,
+			iconSize: 14,
+			accessibilityLabel: "Close " + label,
+			onClickEvent: event -> {
+				event.stopPropagation();
+				if (event.kind == UiEventKind.Activate || event.button == 0) {
+					var current = latestSlot();
+					Tabs.closeTabFromSlot(current.latest(), current.tabKey);
+				}
+			});
+		var closeModifier = new RootModifier();
+		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());
+		closeModifier.on(UiEventKind.PointerUp, event -> event.stopPropagation());
+		closeModifier.visible = hover.value || focused.value;
+		Tabs.trackFocus(closeModifier, focused);
+		slot.add(context.build(close, closeModifier));
+		return slot;
+	}
 }

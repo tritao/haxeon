@@ -65,22 +65,47 @@ class SettingsCatalog {
 		var text = filter == null ? "" : filter.trim().toLowerCase();
 		if (text.isEmpty())
 			return showAdvanced || !definition.advanced;
+		return matchesWords(definition, text.split(" "));
+	}
+
+	static function matchesWords(definition:SettingDefinition, words:Array<String>):Bool {
 		var haystack =
 			(definition.label + " " + definition.path + " " + definition.path.split("/").join(" ").split("_").join(" ")
 			+ " " + (definition.tooltip == null ? "" : definition.tooltip)).toLowerCase();
-		for (word in text.split(" "))
+		for (word in words)
 			if (!haystack.contains(word)) return false;
 		return true;
+	}
+
+	function allowedByPaths(path:String, pathSet:Null<Map<String, Bool>>):Bool
+		return pathSet == null || pathSet.exists(path);
+
+	function buildPathSet():Null<Map<String, Bool>> {
+		var paths = onlyPaths;
+		if (paths == null) return null;
+		var set:Map<String, Bool> = new Map();
+		for (p in paths) set.set(p, true);
+		return set;
 	}
 
 	/** Categories that hold a visible setting, in definition order. */
 	public function categories(filter:String, showAdvanced:Bool, modifiedOnly:Bool = false):Array<String> {
 		var result:Array<String> = [];
+		var seen:Map<String, Bool> = new Map();
+		var text = filter == null ? "" : filter.trim().toLowerCase();
+		var words = text.isEmpty() ? null : text.split(" ");
+		var pathSet = buildPathSet();
 		for (definition in store.registry.all()) {
+			if (definition.internal || !allowedByPaths(definition.path, pathSet)) continue;
+			if (words == null) {
+				if (!showAdvanced && definition.advanced) continue;
+			} else if (!matchesWords(definition, words)) continue;
+			if (modifiedOnly && store.isDefault(definition.path)) continue;
 			var category = categoryOf(definition);
-			if ((onlyPaths == null || onlyPaths.indexOf(definition.path) >= 0) && visible(definition, filter,
-				showAdvanced) && (!modifiedOnly || !store.isDefault(definition.path)) && result.indexOf(category) < 0)
+			if (!seen.exists(category)) {
+				seen.set(category, true);
 				result.push(category);
+			}
 		}
 		return result;
 	}
@@ -88,9 +113,15 @@ class SettingsCatalog {
 	/** Counts share the result rows' filter, Advanced, and override rules. */
 	public function categoryCounts(filter:String, showAdvanced:Bool, modifiedOnly:Bool = false):Map<String, Int> {
 		var counts:Map<String, Int> = new Map();
+		var text = filter == null ? "" : filter.trim().toLowerCase();
+		var words = text.isEmpty() ? null : text.split(" ");
+		var pathSet = buildPathSet();
 		for (definition in store.registry.all()) {
-			if ((onlyPaths != null && onlyPaths.indexOf(definition.path) < 0) || !visible(definition, filter,
-				showAdvanced) || (modifiedOnly && store.isDefault(definition.path))) continue;
+			if (definition.internal || !allowedByPaths(definition.path, pathSet)) continue;
+			if (words == null) {
+				if (!showAdvanced && definition.advanced) continue;
+			} else if (!matchesWords(definition, words)) continue;
+			if (modifiedOnly && store.isDefault(definition.path)) continue;
 			var category = categoryOf(definition), previous = counts.get(category);
 			counts.set(category, previous == null ? 1 : previous + 1);
 		}

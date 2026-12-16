@@ -117,10 +117,7 @@ class Select<T> implements View {
 			var setActive = (index:Int) -> {
 				var current:Int = activeState.value;
 				if (isEnabledIndex(index)) {
-					if (index != current) {
-						activeState.update(index);
-						if (!context.updateInPlace) activeState.update(index);
-					}
+					if (index != current) activeState.update(index);
 				}
 			};
 			var focusOption = (index:Int) -> {

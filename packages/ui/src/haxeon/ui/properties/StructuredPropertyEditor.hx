@@ -53,7 +53,31 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	public function typeId():String return id;
 	public function same(a:Dynamic, b:Dynamic):Bool {
 		var first = json(a), second = json(b);
-		return first != null && second != null ? Json.print(first) == Json.print(second) : a == b;
+		return first != null && second != null ? jsonEquals(first, second) : a == b;
+	}
+
+	static function jsonEquals(first:JsonValue, second:JsonValue):Bool {
+		return switch ([first, second]) {
+			case [Null, Null]: true;
+			case [Bool(a), Bool(b)]: a == b;
+			case [Integer(a), Integer(b)]: a == b;
+			case [Number(a), Number(b)]: a == b;
+			case [Integer(a), Number(b)]: a.toFloat() == b;
+			case [Number(a), Integer(b)]: a == b.toFloat();
+			case [Text(a), Text(b)]: a == b;
+			case [List(a), List(b)]:
+				if (a.length != b.length) return false;
+				for (index in 0...a.length) if (!jsonEquals(a[index], b[index])) return false;
+				true;
+			case [Object(a), Object(b)]:
+				if (a.length != b.length) return false;
+				for (index in 0...a.length) {
+					var fa = a.fieldAt(index), fb = b.fieldAt(index);
+					if (fa.name != fb.name || !jsonEquals(fa.value, fb.value)) return false;
+				}
+				true;
+			default: false;
+		};
 	}
 	public function display(value:Dynamic):String {
 		var tree = json(value);
@@ -78,6 +102,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		return null;
 	}
 	/** The payload as a JSON tree, or null when it is not one. */
+	static function isAllDigits(text:String):Bool {
+		if (text.isEmpty()) return false;
+		for (cp in text.codePoints()) if (cp < 48 || cp > 57) return false;
+		return true;
+	}
+
 	static function json(value:Dynamic):Null<JsonValue> return value is JsonValue ? value : null;
 	function validRoot(value:JsonValue):Bool return record ? value.asObject() != null : value.asList() != null;
 	static function style():LayoutStyle {
@@ -206,13 +236,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					changed();
 				}, compact ? new LayoutStyle() : style(), label, enabled:, onSubmit: text -> {
 				drafts.set(draftKey, new StructuredDraft(path, text));
-				changed();
 				commit();
 			});
 			if (inlineField) return field;
 			var displayLabel = compact && component != null ? component : label;
 			if (!compact
-				&& path.length > 0 && !~/^[0-9]+$/.match(path[path.length - 1])) displayLabel = path[path.length - 1];
+				&& path.length > 0 && !isAllDigits(path[path.length - 1])) displayLabel = path[path.length - 1];
 			return new Column("leaf:" + address,
 				[
 					new KeyedView("label", new Text(displayLabel)),
@@ -366,9 +395,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				enabled: enabled && local.dirty,
 				accessibilityLabel: "Apply " + descriptor.label);
 			var revert = new Button("Revert", onClick: () -> {
-				local = new StructuredPropertyDrafts(base, committed);
-				if (retainDrafts) retainedDrafts.set(descriptor.id, local);
-				draftState.update(local);
+				local.reset(base, committed);
 				draftRevision.update(draftRevision.value + 1);
 				if (onDraftChanged != null) onDraftChanged();
 			}, key: "revert", enabled: enabled && local.dirty,

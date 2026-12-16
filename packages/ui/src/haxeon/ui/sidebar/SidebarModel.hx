@@ -96,7 +96,7 @@ class SidebarModel {
 	/** Lists or hides the destination `id`. Returns whether it changed. */
 	public function setModeVisible(id:String, value:Bool):Bool {
 		var mode = find(id);
-		if (mode == null) return false;
+		if (mode == null || mode.visible == value) return false;
 		mode.visible = value;
 		savedVisible.set(id, value);
 		var selected = selected();
@@ -117,7 +117,9 @@ class SidebarModel {
 		modes.insert(index, mode);
 		if (index == from) return false;
 		var order = [for (each in modes) each.id];
-		for (saved in savedOrder) if (find(saved) == null) order.push(saved);
+		var present:Map<String, Bool> = new Map();
+		for (each in modes) present.set(each.id, true);
+		for (saved in savedOrder) if (!present.exists(saved)) order.push(saved);
 		savedOrder = order;
 		onChange();
 		return true;
@@ -142,12 +144,14 @@ class SidebarModel {
 	function arrange():Void {
 		modes.sort(defaultOrder);
 		if (savedOrder.length == 0) return;
+		var rank:Map<String, Int> = new Map();
+		for (i in 0...savedOrder.length) if (!rank.exists(savedOrder[i])) rank.set(savedOrder[i], i);
 		var slots:Array<Int> = [], placed:Array<SidebarMode> = [];
-		for (i in 0...modes.length) if (savedOrder.indexOf(modes[i].id) >= 0) {
+		for (i in 0...modes.length) if (rank.exists(modes[i].id)) {
 			slots.push(i);
 			placed.push(modes[i]);
 		}
-		placed.sort((a, b) -> savedOrder.indexOf(a.id) - savedOrder.indexOf(b.id));
+		placed.sort((a, b) -> (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
 		for (i in 0...slots.length) modes[slots[i]] = placed[i];
 	}
 
@@ -162,8 +166,12 @@ class SidebarModel {
 	public var customDestinations(get, never):Bool;
 	function get_customDestinations():Bool {
 		if (savedOrder.length > 0) return true;
-		for (mode in modes) if (!mode.visible) return true;
-		for (id in savedVisible.keys()) if (find(id) == null && savedVisible.get(id) == false) return true;
+		var present:Map<String, Bool> = new Map();
+		for (mode in modes) {
+			if (!mode.visible) return true;
+			present.set(mode.id, true);
+		}
+		for (id => shown in savedVisible) if (!present.exists(id) && !shown) return true;
 		return false;
 	}
 	/** The user's own destination choices alone, which destinations show and their order, without the selection, width

@@ -21,10 +21,10 @@ import haxeon.ui.style.StyleState;
  * Horizontal value slider with Haxe-owned pointer, keyboard, and semantic behavior. It draws only its track and thumb:
  * show a visible label, usually with the value, beside it.
  *
- * The caller owns the value: an edit sets this instance's observable `value`, which reruns the slider's scope at once,
+ * The caller owns the value: an edit updates the slider's adopted state, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements View implements Observable {
+class Slider implements View {
 	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 

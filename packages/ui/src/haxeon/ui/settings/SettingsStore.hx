@@ -255,8 +255,13 @@ class SettingsStore implements Observable {
 		var file = this.file;
 		if (file == null || !FileSystem.exists(file))
 			return;
-		// A damaged file only resets these conveniences; the next save replaces it.
-		var raw = switch Json.parse(File.getContent(file)) {
+		// A damaged or unreadable file only resets these conveniences; the next save replaces it.
+		var content:String;
+		try content = File.getContent(file) catch (error:Dynamic) {
+			lastError = 'Could not read settings from "$file": $error';
+			return;
+		}
+		var raw = switch Json.parse(content) {
 			case Ok(value): value;
 			case Err(error):
 				lastError = 'Could not read settings from "$file": $error';

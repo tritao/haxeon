@@ -10,7 +10,6 @@ import haxeon.ui.core.AdoptedValue;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -206,8 +205,8 @@ class SplitView implements View {
 					numericMaximum = maximumExtent
 				};
 				divider.semantics = dividerSemantics;
-				var dragState:State<SplitDragState> = context.state(divider.id, new SplitDragState());
-				installDividerHandlers(divider, horizontal, dragState, pane);
+				var drag = context.lazyState(divider.id, () -> new SplitDragState()).value;
+				installDividerHandlers(divider, horizontal, drag, pane);
 				if (dividerHairline) {
 					// A zero-sized flow anchor marks the shared pane edge. Only the
 					// absolute hit target overlaps the panes; no resize gutter is reserved.
@@ -245,20 +244,17 @@ class SplitView implements View {
 		});
 	}
 
-	function installDividerHandlers(divider:RenderNode, horizontal:Bool, dragState:State<SplitDragState>,
+	function installDividerHandlers(divider:RenderNode, horizontal:Bool, drag:SplitDragState,
 			pane:SplitPane):Void {
 		divider.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			if (event.button != 0) return;
-			var drag = dragState.value;
 			event.capturePointer();
 			drag.dragging = true;
 			drag.startPointer = horizontal ? event.x : event.y;
 			drag.startExtent = pane.collapsed.value ? minimumExtent : bounded(pane.extent.value);
-			dragState.update(drag);
 			event.preventDefault();
 		});
 		divider.on(UiEventKind.PointerMove, (event:UiEvent) -> {
-			var drag = dragState.value;
 			if (!drag.dragging) return;
 			var pointer = horizontal ? event.x : event.y;
 			var delta = pointer - drag.startPointer;
@@ -290,16 +286,8 @@ class SplitView implements View {
 		divider.on(UiEventKind.AccessibilityDecrement, event -> {
 			updateExtent(pane, pane.extent.value - keyboardStep() * actionGranularity(event), true);
 		});
-		divider.on(UiEventKind.PointerUp, _ -> {
-			var drag = dragState.value;
-			drag.dragging = false;
-			dragState.update(drag);
-		});
-		divider.on(UiEventKind.PointerCancel, _ -> {
-			var drag = dragState.value;
-			drag.dragging = false;
-			dragState.update(drag);
-		});
+		divider.on(UiEventKind.PointerUp, _ -> drag.dragging = false);
+		divider.on(UiEventKind.PointerCancel, _ -> drag.dragging = false);
 	}
 
 	/** Moves the pane to `next`, shown at once, and tells the caller. */

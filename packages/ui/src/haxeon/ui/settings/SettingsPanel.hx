@@ -94,7 +94,10 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		refresh();
 		var saved = store.getState(key + ":category");
 		var savedCategory = saved == null ? null : saved.asText();
-		if (savedCategory != null) select(savedCategory);
+		if (savedCategory != null) {
+			var target = treeModel.categoryFor(savedCategory);
+			if (target != null) selectedCategory = target;
+		}
 		unsubscribeStore = store.onChanged("", _ -> refresh());
 	}
 

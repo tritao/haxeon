@@ -167,50 +167,68 @@ internal class ScriptedInput {
 
 	/** Dispatch one due event; the host drains overdue input before requesting the next frame. */
 	public function tick(now:Float, pump:EventPump, window:WindowHandle,
-			checkpoint:String->Void, before:Float->Void, after:Float->Void):Bool {
+			?checkpoint:Null<String->Void>, ?before:Null<Float->Void>, ?after:Null<Float->Void>,
+			?onBack:Null<Void->Void>):Bool {
 		if (origin < 0 || complete || now < deadline(index)) return false;
 		scheduledAt = deadline(index);
 		var source = new Handle(window.rawValue);
-		var values:Array<PlatformEvent> = switch events[index++].event {
+		switch events[index++].event {
 			case Checkpoint(label):
-				checkpoint(label);
+				if (checkpoint != null) checkpoint(label);
 				return true;
 			case BackRequest:
-				before(scheduledAt);
+				if (before != null) before(scheduledAt);
 				var backStarted = Instant.now();
-				var handler = backHandler;
+				var handler:Null<Void->Void> = onBack != null ? onBack : backHandler;
 				if (handler != null) handler();
-				after(backStarted.elapsed());
+				if (after != null) after(backStarted.elapsed());
 				delivered++;
 				return true;
 			case ResizeTo(width, height):
-				before(scheduledAt);
+				if (before != null) before(scheduledAt);
 				var resizeStarted = Instant.now();
 				resize(window, width, height);
-				after(resizeStarted.elapsed());
+				if (after != null) after(resizeStarted.elapsed());
 				delivered++;
 				return true;
-			case PointerTo(x, y): [PointerMove(source, x, y)];
-			case Button(down, x, y): [PointerButton(source, NativeKitTypes.PointerButton.Left,
-				down ? InputAction.Press : InputAction.Release, NativeKitTypes.Modifiers.empty(), x, y)];
-			case ScrollBy(dx, dy): [PointerScroll(source, dx, dy)];
+			case PointerTo(x, y):
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				pump.dispatch(PointerMove(source, x, y));
+				if (after != null) after(started.elapsed());
+			case Button(down, x, y):
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				pump.dispatch(PointerButton(source, NativeKitTypes.PointerButton.Left,
+					down ? InputAction.Press : InputAction.Release, NativeKitTypes.Modifiers.empty(), x, y));
+				if (after != null) after(started.elapsed());
+			case ScrollBy(dx, dy):
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				pump.dispatch(PointerScroll(source, dx, dy));
+				if (after != null) after(started.elapsed());
 			case TouchAt(action, x, y, id):
 				var pressure = action == NativeKitTypes.TouchAction.End || action == NativeKitTypes.TouchAction.Cancel
 					? 0.0 : 1.0;
-				[PlatformEvent.Touch(source, id, action, NativeKitTypes.TouchTool.Finger,
-					NativeKitTypes.Modifiers.empty(), x, y, pressure, 0.0, 0.0)];
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				pump.dispatch(PlatformEvent.Touch(source, id, action, NativeKitTypes.TouchTool.Finger,
+					NativeKitTypes.Modifiers.empty(), x, y, pressure, 0.0, 0.0));
+				if (after != null) after(started.elapsed());
 			case Keystroke(key, modifiers):
 				var nativeKey = NativeKitTypes.NativeKitTypesEnumDecoders.decodeKey(key);
-				[
-					Key(source, nativeKey, 0, InputAction.Press, NativeKitTypes.Modifiers.fromRaw(modifiers)),
-					Key(source, nativeKey, 0, InputAction.Release, NativeKitTypes.Modifiers.fromRaw(modifiers))
-				];
-			case TypeText(text): [for (codepoint in text.codePoints()) TextInput(source, codepoint)];
-		};
-		before(scheduledAt);
-		var started = Instant.now();
-		for (value in values) pump.dispatch(value);
-		after(started.elapsed());
+				var mods = NativeKitTypes.Modifiers.fromRaw(modifiers);
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				pump.dispatch(Key(source, nativeKey, 0, InputAction.Press, mods));
+				pump.dispatch(Key(source, nativeKey, 0, InputAction.Release, mods));
+				if (after != null) after(started.elapsed());
+			case TypeText(text):
+				if (before != null) before(scheduledAt);
+				var started = Instant.now();
+				for (codepoint in text.codePoints()) pump.dispatch(TextInput(source, codepoint));
+				if (after != null) after(started.elapsed());
+		}
 		delivered++;
 		return true;
 	}

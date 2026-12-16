@@ -171,6 +171,7 @@ class HostDiagnostics {
 						case _: return Err(InvalidValue("--capture-seconds", value, "a number of seconds, 0 or more"));
 					}
 				case "--input-script":
+					if (value.isEmpty()) return Err(InvalidValue("--input-script", value, "a file path"));
 					result.inputScriptPath = value;
 				case "--frame-gc":
 					result.frameCollection = switch value {

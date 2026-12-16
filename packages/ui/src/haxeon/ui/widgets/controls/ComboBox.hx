@@ -157,10 +157,7 @@ class ComboBox<T> implements View {
 			var setActive = (index:Int) -> {
 				if (contains(filteredIndices, index)) {
 					var current:Int = activeState.value;
-					if (index != current) {
-						activeState.update(index);
-						if (!context.updateInPlace) activeState.update(index);
-					}
+					if (index != current) activeState.update(index);
 				}
 			};
 			var focusOption = (index:Int) -> {
@@ -218,7 +215,7 @@ class ComboBox<T> implements View {
 				query = next == null ? "" : next;
 				queryState.update(query);
 				if (hasQueryChangeHandler) onQueryChange(query);
-				open();
+				if (enabled && openState.value != true) openState.update(true);
 			}, inputStyle, placeholder, enabled:, classes: ["combo-trigger"],
 				semanticRole: AccessibilityRole.ComboBox,
 				semanticActions: AccessibilityAction.SetValue | AccessibilityAction.SetSelection | (isOpen

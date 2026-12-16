@@ -136,18 +136,17 @@ class ShortcutsPanel implements View implements Observable {
 	/** Visible command IDs by group, groups in order of their first command. */
 	public function groups():Array<ShortcutGroup> {
 		var result:Array<ShortcutGroup> = [];
+		var byName:Map<String, ShortcutGroup> = new Map();
 		var text = filter.trim().toLowerCase();
 		for (id in bindings.commands.ids()) {
-			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.contains(text)
+			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.toLowerCase().contains(text)
 				&& !shortcutText(id).toLowerCase().contains(text))
 				continue;
 			var name = groupOf(id);
-			var group:Null<ShortcutGroup> = null;
-			for (existing in result)
-				if (existing.name == name)
-					group = existing;
+			var group = byName.get(name);
 			if (group == null) {
 				group = new ShortcutGroup(name);
+				byName.set(name, group);
 				result.push(group);
 			}
 			group.ids.push(id);

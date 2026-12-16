@@ -1,16 +1,15 @@
 package haxeon.ui.host;
 
-import std.bytes.Bytes;
 import haxeon.gpu.SurfaceOptions;
 import haxeon.platform.App;
 import haxeon.platform.AppLaunch;
 import haxeon.platform.BindingError;
 import haxeon.platform.FrameLimit;
 import haxeon.platform.FrameTick;
-import std.async.Future;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
 import haxeon.platform.NativeKitStatus;
+import haxeon.platform.PlatformClock;
 import haxeon.platform.Runtime;
 import haxeon.platform.RuntimeOptions;
 import haxeon.platform.Surface;
@@ -19,11 +18,12 @@ import haxeon.platform.WindowOptions;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.resource.Resource;
 import haxeon.ui.FontCollection;
+import haxeon.ui.core.UiDiagnostics;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiHostOptions;
-import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import haxeon.ui.host.UiHostRuntime;
+import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.ResourceFlags;
@@ -31,8 +31,8 @@ import nativekit.ffi.NativeKitTypes.ResourceValue;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
-import haxeon.platform.PlatformClock;
-import haxeon.ui.core.UiDiagnostics;
+import std.async.Future;
+import std.bytes.Bytes;
 
 #if !wasm
 import haxeon.ui.host.DesktopWindowSetup.EventRecording;
@@ -144,8 +144,13 @@ internal class HostedUiApp implements App {
 		}
 		context = new DesktopUiHostContext(runtime, fonts, window, surface.nativeHandle(),
 			() -> ui.stop(), surface.requestFrame);
-		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), options.width,
-			options.height);
+		#if !wasm
+		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
+			logicalHeight, windowSetup.applySizeLimits);
+		#else
+		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
+			logicalHeight);
+		#end
 		#if !wasm
 		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable,
 			options.collectorMode);
@@ -169,7 +174,7 @@ internal class HostedUiApp implements App {
 		#if !wasm
 		windowSetup.apply(context.window, context);
 		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
-		recording = EventRecording.start(hostDiagnostics, options.width, options.height, runtime.events);
+		recording = EventRecording.start(hostDiagnostics, logicalWidth, logicalHeight, runtime.events);
 		// A capture counts only the frames the recorder can write.
 		frameLimit = new FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),
 			recorder.enabled ? () -> contentReady : null);
@@ -244,8 +249,8 @@ internal class HostedUiApp implements App {
 			if (animations != null) animations.beginHostWaitScope();
 			defer if (animations != null) skippedFrameRequest = animations.endHostWaitScope();
 			rendered = ui.render(tick.timeSeconds, false, acquired);
+			recorder.submitted(rendered);
 		}
-		recorder.submitted(rendered);
 		recorder.endRender();
 		#else
 		var rendered = ui.render(tick.timeSeconds, false, acquired);
@@ -290,7 +295,9 @@ internal class HostedUiApp implements App {
 
 	function poll():Float {
 		var onPoll = context.onPoll;
-		if (onPoll != null) onPoll();
+		if (onPoll != null && ui.isActive()) {
+			try onPoll() catch (error:Dynamic) ui.fail(UiHostStage.Frame, error);
+		}
 		var now = PlatformClock.now();
 		#if !wasm
 		if (capturePending) {
@@ -302,19 +309,23 @@ internal class HostedUiApp implements App {
 		var nextInput:Null<Float> = null;
 		var activeScript = script;
 		if (activeScript != null) {
-			var active = ScriptedInput.backHandler;
-			defer ScriptedInput.backHandler = active;
-			ScriptedInput.backHandler = context.handleBack;
-			while (activeScript.tick(now, context.events, context.window, label -> {}, at -> {},
-				seconds -> {})) {}
+			while (activeScript.tick(now, context.events, context.window, null, null, null, context.handleBack)) {}
 			nextInput = activeScript.secondsUntilNext(now);
 		}
 		if (recorder.elapsed() && (script == null || script.complete)) surface.requestFrame();
 		#else
 		var nextInput:Null<Float> = null;
 		#end
-		if ((animationAt >= 0.0 && now >= animationAt) || (caretAt >= 0.0 && now >= caretAt))
-			surface.requestFrame();
+		var frameDue = false;
+		if (animationAt >= 0.0 && now >= animationAt) {
+			animationAt = -1.0;
+			frameDue = true;
+		}
+		if (caretAt >= 0.0 && now >= caretAt) {
+			caretAt = -1.0;
+			frameDue = true;
+		}
+		if (frameDue) surface.requestFrame();
 		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
 			: animationAt.max(caretAt);
 		var interval = context.pollIntervalSeconds;
@@ -391,7 +402,11 @@ internal class HostedUiApp implements App {
 	}
 	#end
 
+	var disposed = false;
+
 	public function dispose():Void {
+		if (disposed) return;
+		disposed = true;
 		defer fonts.dispose();
 		defer if (ui != null) ui.dispose();
 		defer for (load in loads)
