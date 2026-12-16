@@ -56,6 +56,14 @@ class VisualEffect {
 	public function toString():String
 		return describe();
 
+	/** Returns a 4x5 color matrix if this effect is a color-matrix operation, or null otherwise. */
+	internal function colorMatrixOrNull():Null<Array<Float>>
+		return null;
+
+	/** Encodes this normalized effect directly into `buffer` without downcast switches. */
+	internal function writeTo(buffer:haxeon.ui.CanvasCommandBuffer):Void
+		throw "Effect chain normalization left an unsupported operation";
+
 	/** `value` when it is finite; otherwise throws `message`. Concrete effects check their parameters with it. */
 	public static function requireFinite(value:Float, message:String):Float {
 		if (!value.isFinite())
@@ -144,6 +152,9 @@ class BlurEffect extends VisualEffect {
 
 	override public function describe():String
 		return 'blur($sigma)';
+
+	override internal function writeTo(buffer:haxeon.ui.CanvasCommandBuffer):Void
+		buffer.writeBlurEffect(sigma);
 }
 
 /** Multiplicative color adjustment by one factor: brightness, contrast or saturation. */
@@ -196,6 +207,13 @@ class ColorFactorEffect extends VisualEffect {
 			case EffectKind.Contrast: 'contrast($factor)';
 			default: 'saturate($factor)';
 		};
+
+	override internal function colorMatrixOrNull():Null<Array<Float>>
+		return switch kind {
+			case EffectKind.Brightness: EffectChain.brightnessMatrix(factor);
+			case EffectKind.Contrast: EffectChain.contrastMatrix(factor);
+			default: EffectChain.saturateMatrix(factor);
+		};
 }
 
 /** Hue rotation in degrees. */
@@ -229,6 +247,9 @@ class HueRotateEffect extends VisualEffect {
 
 	override public function describe():String
 		return 'hue-rotate($degrees)';
+
+	override internal function colorMatrixOrNull():Null<Array<Float>>
+		return EffectChain.hueRotateMatrix(degrees);
 }
 
 /** Four-channel color matrix in row-major 4x5 form. */
@@ -289,6 +310,12 @@ class ColorMatrixEffect extends VisualEffect {
 			values.push('$value');
 		return 'color-matrix(' + values.join(",") + ')';
 	}
+
+	override internal function colorMatrixOrNull():Null<Array<Float>>
+		return matrix.copy();
+
+	override internal function writeTo(buffer:haxeon.ui.CanvasCommandBuffer):Void
+		buffer.writeColorMatrixEffect(matrix);
 }
 
 /** Subtree alpha shadow; distinct from the lightweight ShadowDecoration. */
@@ -343,4 +370,7 @@ class DropShadowEffect extends VisualEffect {
 	override public function describe():String
 		return 'drop-shadow($offsetX,$offsetY,$sigma,' + color.red + ',' + color.green + ',' + color.blue + ','
 			+ color.alpha + ')';
+
+	override internal function writeTo(buffer:haxeon.ui.CanvasCommandBuffer):Void
+		buffer.writeDropShadowEffect(sigma, offsetX, offsetY, color);
 }

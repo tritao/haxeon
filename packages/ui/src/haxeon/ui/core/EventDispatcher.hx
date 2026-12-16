@@ -18,7 +18,7 @@ class EventDispatcher {
 	final focus:FocusManager;
 	final interactionStates:InteractionStateStore;
 	var commandRegistry:Null<CommandRegistry>;
-	var commandContext:CommandContext;
+	var commandContext:Null<CommandContext>;
 	var hoverPaths:Map<Int, Array<RenderNode>>;
 	final pointerLocations:Array<PointerLocation>;
 	final pressedIds:Map<Int, WidgetId>;
@@ -49,7 +49,7 @@ class EventDispatcher {
 		this.focus = focus;
 		this.interactionStates = interactionStates == null ? new InteractionStateStore() : interactionStates;
 		this.commandRegistry = commandRegistry;
-		this.commandContext = commandContext == null ? new CommandContext() : commandContext;
+		this.commandContext = commandContext;
 		root = null;
 		hoverPaths = new Map();
 		pointerLocations = [];
@@ -69,8 +69,7 @@ class EventDispatcher {
 	public function setCommandRegistry(registry:Null<CommandRegistry>):Void commandRegistry = registry;
 
 	/** Updates the context passed to command shortcuts. */
-	public function setCommandContext(context:Null<CommandContext>):Void commandContext = context == null
-		? new CommandContext() : context;
+	public function setCommandContext(context:Null<CommandContext>):Void commandContext = context;
 
 	/** Installs the current resolved-scene geometric picker. */
 	public function setHitTestProvider(provider:Null<Float->Float->Array<RenderNode>>):Void hitTestProvider = provider;
@@ -424,12 +423,18 @@ class EventDispatcher {
 			path:Array<RenderNode>,
 			repeated:Bool = false,
 			?shortcutFilter:String->Bool):Bool {
-		if (commandRegistry == null) return false;
+		var registry = commandRegistry;
+		if (registry == null) return false;
 		var scopes:Array<String> = [];
 		for (entry in path) if (entry.commandScope != null) scopes.push(entry.commandScope);
-		lastCommandResult = commandRegistry.dispatchContextInScopes(key,
+		var invocation = commandContext;
+		if (invocation == null) {
+			invocation = new CommandContext();
+			commandContext = invocation;
+		}
+		lastCommandResult = registry.dispatchContextInScopes(key,
 			modifiers,
-			commandContext,
+			invocation,
 			scopes,
 			repeated,
 			shortcutFilter);

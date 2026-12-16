@@ -55,18 +55,44 @@ class BuildContext implements Disposable {
 	/** Each widget's hovered, pressed and focused states, which its style selects on. */
 	public final interactionStates:InteractionStateStore;
 
+	var _commands:Null<CommandRegistry>;
+	internal var onCommandsCreated:Null<CommandRegistry->Void> = null;
+
 	/** Application commands available to command-bound widgets. */
-	public final commands:CommandRegistry;
+	public var commands(get, never):CommandRegistry;
+
+	function get_commands():CommandRegistry {
+		var registry = _commands;
+		if (registry == null) {
+			registry = new CommandRegistry();
+			_commands = registry;
+			if (onCommandsCreated != null) onCommandsCreated(registry);
+		}
+		return registry;
+	}
+
+	internal function attachCommands(registry:CommandRegistry):Void
+		_commands = registry;
 
 	/** Invocation context shared by command-bound widgets in this frame. */
-	final commandContextState:CommandContextState = new CommandContextState();
+	var _commandContextState:Null<CommandContextState> = null;
 
-	final commandFlagEntries:Array<{registry:CommandRegistry, id:String, value:Derived<Int>}> = [];
+	var commandFlagEntries:Null<Array<{registry:CommandRegistry, id:String, value:Derived<Int>}>> = null;
+
+	function ensureCommandContextState():CommandContextState {
+		var state = _commandContextState;
+		if (state == null) {
+			state = new CommandContextState();
+			state.value = new CommandContext();
+			_commandContextState = state;
+		}
+		return state;
+	}
 
 	/** What commands act on now: the current document and selection. */
 	public var commandContext(get, never):CommandContext;
 
-	function get_commandContext():CommandContext return commandContextState.value;
+	function get_commandContext():CommandContext return ensureCommandContextState().value;
 
 	/**
 	 * Resolves a widget's computed style from the theme, the style sheet and its own style; a widget calls it while it
@@ -172,8 +198,7 @@ class BuildContext implements Disposable {
 		this.gestures = gestures == null ? new GestureArena() : gestures;
 		this.animations = animations == null ? new AnimationScheduler() : animations;
 		this.interactionStates = interactionStates == null ? new InteractionStateStore() : interactionStates;
-		this.commands = commands == null ? new CommandRegistry() : commands;
-		commandContextState.value = new CommandContext();
+		this._commands = commands;
 		this.styleResolver = new StyleResolver(this.animations);
 		this.environment = new StyleEnvironment();
 		this.theme = theme == null ? new Theme() : theme;
@@ -196,25 +221,34 @@ class BuildContext implements Disposable {
 	}
 
 	/** Updates the context passed to command-bound widgets. */
-	public function setCommandContext(context:Null<CommandContext>):Void commandContextState.value = context == null
+	public function setCommandContext(context:Null<CommandContext>):Void ensureCommandContextState().value = context
+		== null
 		? new CommandContext() : context;
 
 	/** Command presentation changes only when its enabled or checked result changes. */
 	public function commandFlags(registry:CommandRegistry, id:String):Int {
-		for (entry in commandFlagEntries) if (entry.registry == registry && entry.id == id) return entry.value.value;
+		var entries = commandFlagEntries;
+		if (entries == null) {
+			entries = [];
+			commandFlagEntries = entries;
+		}
+		for (entry in entries) if (entry.registry == registry && entry.id == id) return entry.value.value;
+		var contextState = ensureCommandContextState();
 		var value = new Derived(() -> {
 			var command = registry.get(id);
 			if (command == null) return -1;
-			var invocation = commandContextState.value;
+			var invocation = contextState.value;
 			return (command.isEnabled(invocation) ? 1 : 0) | (command.isChecked(invocation) ? 2 : 0);
 		});
-		commandFlagEntries.push({registry: registry, id: id, value: value});
+		entries.push({registry: registry, id: id, value: value});
 		return value.value;
 	}
 
 	function clearCommandFlags():Void {
-		for (entry in commandFlagEntries) entry.value.dispose();
-		commandFlagEntries.truncate(0);
+		var entries = commandFlagEntries;
+		if (entries == null) return;
+		for (entry in entries) entry.value.dispose();
+		entries.truncate(0);
 	}
 
 	/** Replaces the palette used by subsequently built widgets. */

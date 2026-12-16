@@ -145,68 +145,55 @@ internal class CanvasCommandBuffer {
 		word(foreground.length);
 		word(backdrop.length);
 		for (effect in foreground)
-			writeEffect(effect);
+			effect.writeTo(this);
 		for (effect in backdrop)
-			writeEffect(effect);
+			effect.writeTo(this);
 	}
 
-	/**
-	 * The one UI choice with no single native counterpart: effects include operations normalization removes before they
-	 * reach the native compositor.
-	 */
-	static function nativeEffectKind(value:EffectKind):NativeKitUI.UiEffectKind {
-		return switch value {
-			case EffectKind.Blur: NativeKitUI.UiEffectKind.Blur;
-			case EffectKind.DropShadow: NativeKitUI.UiEffectKind.DropShadow;
-			case EffectKind.Custom: NativeKitUI.UiEffectKind.Custom;
-			case EffectKind.ColorMatrix: NativeKitUI.UiEffectKind.ColorMatrix;
-			case EffectKind.Brightness | EffectKind.Contrast | EffectKind.Saturate | EffectKind.HueRotate:
-				throw "Effect chain normalization left an unsupported operation";
-		};
+	internal function writeBlurEffect(sigma:Float):Void {
+		word(NativeKitUI.UiEffectKind.Blur.rawValue);
+		float(sigma);
+		for (_ in 1...20)
+			float(0.0);
+		writeEmptyCustom();
 	}
 
-	function writeEffect(value:VisualEffect):Void {
-		var matrix:Array<Float> = [];
-		for (_ in 0...20)
-			matrix.push(0.0);
-		var kind = nativeEffectKind(value.kind);
-		switch value.kind {
-			case EffectKind.Blur:
-				var blur:BlurEffect = cast value;
-				matrix[0] = blur.sigma;
-			case EffectKind.DropShadow:
-				var shadow:DropShadowEffect = cast value;
-				matrix[0] = shadow.sigma;
-				matrix[2] = shadow.offsetX;
-				matrix[3] = shadow.offsetY;
-				matrix[4] = shadow.color.red;
-				matrix[5] = shadow.color.green;
-				matrix[6] = shadow.color.blue;
-				matrix[7] = shadow.color.alpha;
-			case EffectKind.Custom: {}
-			case EffectKind.ColorMatrix:
-				var colorMatrix:ColorMatrixEffect = cast value;
-				matrix = colorMatrix.matrix.copy();
-			case EffectKind.Brightness | EffectKind.Contrast | EffectKind.Saturate | EffectKind.HueRotate:
-				throw "Effect chain normalization left an unsupported operation";
-		}
-		word(kind.rawValue);
+	internal function writeDropShadowEffect(sigma:Float, offsetX:Float, offsetY:Float, color:Color):Void {
+		word(NativeKitUI.UiEffectKind.DropShadow.rawValue);
+		float(sigma);
+		float(0.0);
+		float(offsetX);
+		float(offsetY);
+		float(color.red);
+		float(color.green);
+		float(color.blue);
+		float(color.alpha);
+		for (_ in 8...20)
+			float(0.0);
+		writeEmptyCustom();
+	}
+
+	internal function writeColorMatrixEffect(matrix:Array<Float>):Void {
+		word(NativeKitUI.UiEffectKind.ColorMatrix.rawValue);
 		for (component in matrix)
 			float(component);
-		if (kind == NativeKitUI.UiEffectKind.Custom) {
-			var custom:CustomEffect = cast value;
-			word(custom.definition.id);
-			word(custom.components.length);
-			word(1);
-			word(1);
-			float(custom.definition.overflow.left);
-			float(custom.definition.overflow.top);
-			float(custom.definition.overflow.right);
-			float(custom.definition.overflow.bottom);
-			for (index in 0...NativeKitUIConstants.NKUI_CUSTOM_EFFECT_PARAMETER_COMPONENTS)
-				float(index < custom.components.length ? custom.components[index] : 0.0);
-		} else
-			writeEmptyCustom();
+		writeEmptyCustom();
+	}
+
+	internal function writeCustomEffect(id:Int, overflow:haxeon.ui.style.InkOverflow, components:Array<Float>):Void {
+		word(NativeKitUI.UiEffectKind.Custom.rawValue);
+		for (_ in 0...20)
+			float(0.0);
+		word(id);
+		word(components.length);
+		word(1);
+		word(1);
+		float(overflow.left);
+		float(overflow.top);
+		float(overflow.right);
+		float(overflow.bottom);
+		for (index in 0...NativeKitUIConstants.NKUI_CUSTOM_EFFECT_PARAMETER_COMPONENTS)
+			float(index < components.length ? components[index] : 0.0);
 	}
 
 	function writeEmptyCustom():Void {

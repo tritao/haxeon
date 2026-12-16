@@ -80,8 +80,8 @@ class EffectChain {
 		var result:Array<VisualEffect> = [];
 		var matrix:Null<Array<Float>> = null;
 		for (effect in effects) {
-			if (isMatrixEffect(effect)) {
-				var next = matrixFor(effect);
+			var next = effect.colorMatrixOrNull();
+			if (next != null) {
 				matrix = matrix == null ? next : multiply(next, matrix);
 				continue;
 			}
@@ -103,59 +103,12 @@ class EffectChain {
 	public function colorMatrix():Array<Float> {
 		var result = identityMatrix();
 		for (effect in effects) {
-			var next:Array<Float> = switch effect.kind {
-				case EffectKind.Brightness:
-					var value:ColorFactorEffect = cast effect;
-					brightnessMatrix(value.factor);
-				case EffectKind.Contrast:
-					var value:ColorFactorEffect = cast effect;
-					contrastMatrix(value.factor);
-				case EffectKind.Saturate:
-					var value:ColorFactorEffect = cast effect;
-					saturateMatrix(value.factor);
-				case EffectKind.HueRotate:
-					var value:HueRotateEffect = cast effect;
-					hueRotateMatrix(value.degrees);
-				case EffectKind.ColorMatrix:
-					var value:ColorMatrixEffect = cast effect;
-					value.matrix.copy();
-				case EffectKind.Blur | EffectKind.DropShadow:
-					throw "This effect is not supported by the color-matrix pass";
-				default:
-					throw "Unknown effect kind";
-			};
+			var next = effect.colorMatrixOrNull();
+			if (next == null)
+				throw "This effect is not supported by the color-matrix pass";
 			result = multiply(next, result);
 		}
 		return result;
-	}
-
-	static function isMatrixEffect(effect:VisualEffect):Bool
-		return switch effect.kind {
-			case EffectKind.Brightness | EffectKind.Contrast | EffectKind.Saturate | EffectKind.HueRotate
-				| EffectKind.ColorMatrix: true;
-			default: false;
-		};
-
-	static function matrixFor(effect:VisualEffect):Array<Float> {
-		switch effect.kind {
-			case EffectKind.Brightness:
-				var value:ColorFactorEffect = cast effect;
-				return brightnessMatrix(value.factor);
-			case EffectKind.Contrast:
-				var value:ColorFactorEffect = cast effect;
-				return contrastMatrix(value.factor);
-			case EffectKind.Saturate:
-				var value:ColorFactorEffect = cast effect;
-				return saturateMatrix(value.factor);
-			case EffectKind.HueRotate:
-				var value:HueRotateEffect = cast effect;
-				return hueRotateMatrix(value.degrees);
-			case EffectKind.ColorMatrix:
-				var value:ColorMatrixEffect = cast effect;
-				return value.matrix.copy();
-			default:
-				throw "VisualEffect is not a color-matrix operation";
-		}
 	}
 
 	static function identityMatrix():Array<Float> {
@@ -166,7 +119,7 @@ class EffectChain {
 		return result;
 	}
 
-	static function brightnessMatrix(factor:Float):Array<Float>
+	internal static function brightnessMatrix(factor:Float):Array<Float>
 		return [
 			factor,
 			0.0,
@@ -190,7 +143,7 @@ class EffectChain {
 			0.0
 		];
 
-	static function contrastMatrix(factor:Float):Array<Float> {
+	internal static function contrastMatrix(factor:Float):Array<Float> {
 		var bias = 0.5 * (1.0 - factor);
 		return [
 			factor,
@@ -216,7 +169,7 @@ class EffectChain {
 		];
 	}
 
-	static function saturateMatrix(factor:Float):Array<Float> {
+	internal static function saturateMatrix(factor:Float):Array<Float> {
 		var red = 0.2126;
 		var green = 0.7152;
 		var blue = 0.0722;
@@ -245,7 +198,7 @@ class EffectChain {
 		];
 	}
 
-	static function hueRotateMatrix(degrees:Float):Array<Float> {
+	internal static function hueRotateMatrix(degrees:Float):Array<Float> {
 		var radians = degrees * Float.PI / 180.0;
 		var cosine = radians.cos();
 		var sine = radians.sin();

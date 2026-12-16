@@ -81,11 +81,37 @@ class UiContext implements Disposable {
 		return value;
 	}
 
+	var _commands:Null<CommandRegistry> = null;
+
 	/** Application commands and shortcut scopes owned by this UI context. */
-	public final commands:CommandRegistry;
+	public var commands(get, never):CommandRegistry;
+
+	function get_commands():CommandRegistry {
+		var registry = _commands;
+		if (registry == null) {
+			registry = new CommandRegistry();
+			_commands = registry;
+			buildContext.attachCommands(registry);
+			events.setCommandRegistry(registry);
+		}
+		return registry;
+	}
+
+	var _commandContext:Null<CommandContext> = null;
 
 	/** Current document/selection context used by command-bound UI. */
-	public var commandContext(default, null):CommandContext;
+	public var commandContext(get, never):CommandContext;
+
+	function get_commandContext():CommandContext {
+		var current = _commandContext;
+		if (current == null) {
+			current = new CommandContext();
+			_commandContext = current;
+			buildContext.setCommandContext(current);
+			events.setCommandContext(current);
+		}
+		return current;
+	}
 
 	/** The render tree of the last frame built, or null before the first. */
 	public var root(get, never):Null<RenderNode>;
@@ -218,8 +244,6 @@ class UiContext implements Disposable {
 		gestures = new GestureArena();
 		animations = new AnimationScheduler();
 		interactionStates = new InteractionStateStore();
-		commands = new CommandRegistry();
-		commandContext = new CommandContext();
 		buildContext = new BuildContext(stateStore,
 			fonts,
 			textInput,
@@ -229,12 +253,15 @@ class UiContext implements Disposable {
 			animations,
 			null,
 			interactionStates,
-			commands);
+			null);
 		comparisonFrame = new TreeDiffFrame(buildContext);
-		buildContext.setCommandContext(commandContext);
 		if (fonts != null) this.session.setFonts(fonts);
 		focus = new FocusManager();
-		events = new EventDispatcher(focus, interactionStates, commands, commandContext);
+		events = new EventDispatcher(focus, interactionStates, null, null);
+		buildContext.onCommandsCreated = registry -> {
+			_commands = registry;
+			events.setCommandRegistry(registry);
+		};
 		onAnimationFrameRequested = null;
 		submittingView = null;
 		hitTestIds = [];
@@ -293,9 +320,10 @@ class UiContext implements Disposable {
 
 	/** Sets the active document/selection context for contextual commands. */
 	public function setCommandContext(context:Null<CommandContext>):Void {
-		commandContext = context == null ? new CommandContext() : context;
-		buildContext.setCommandContext(commandContext);
-		events.setCommandContext(commandContext);
+		var current = context == null ? new CommandContext() : context;
+		_commandContext = current;
+		buildContext.setCommandContext(current);
+		events.setCommandContext(current);
 	}
 
 	/** Sets fonts for text-aware widgets and the native layout session. */

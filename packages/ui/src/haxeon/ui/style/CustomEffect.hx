@@ -69,6 +69,9 @@ class CustomEffect extends VisualEffect {
 			values.push(parameter.describe());
 		return 'custom(${definition.describe()}: ' + values.join(",") + ')';
 	}
+
+	override internal function writeTo(buffer:haxeon.ui.CanvasCommandBuffer):Void
+		buffer.writeCustomEffect(definition.id, definition.overflow, components);
 }
 
 /**
