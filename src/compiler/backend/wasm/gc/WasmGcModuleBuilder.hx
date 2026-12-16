@@ -241,7 +241,7 @@ class WasmGcModuleBuilder {
 				init: representation.values.zeroValue(IrTypeTools.valueType(field.type))
 			});
 		}
-		var closureTypes = collectGcClosureTypes(module, plan, program);
+		var closureTypes = collectGcClosureTypes(module, plan, program, reachable);
 		addGcClosureThunks(module, plan, functions, program, reachable);
 		var closureAdapters = WasmGcClosureAdapters.reserve(module, plan, functions, program, reachable);
 		var tableSlots = WasmModuleSupport.buildTableSlots(module, functions);
@@ -1353,10 +1353,16 @@ class WasmGcModuleBuilder {
 		throw new InternalError('Wasm GC byte result references missing length import "$symbol"');
 	}
 
-	static function collectGcClosureTypes(module:WasmModule, plan:WasmGcTypePlan,
-			program:IrProgram):Map<Int, WasmClosureTypes> {
+	/**
+	 * The closure types the reached functions call and make. Only those: the type plan holds the types of the reached
+	 * functions alone, and an unreached one is not emitted.
+	 */
+	static function collectGcClosureTypes(module:WasmModule, plan:WasmGcTypePlan, program:IrProgram,
+			reachable:SymbolMap<Bool>):Map<Int, WasmClosureTypes> {
 		var result:Map<Int, WasmClosureTypes> = [];
 		for (fn in program.functions) {
+			if (!reachable.exists(fn.symbol.symbolId()))
+				continue;
 			var body = fn.encodedBody();
 			for (row in body.rows())
 				switch body.opcode(row) {
