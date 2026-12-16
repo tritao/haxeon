@@ -15,6 +15,10 @@ internal class NativeEvent {
 	/** The payload of every event without one: it is never written. */
 	static final EMPTY = std.bytes.Bytes.alloc(0);
 
+	/** Lazy HTTP event decoder installed when `HttpClient` is created, so offline apps prune the HTTP stack. */
+	@:allow(haxeon.platform.http.HttpClient)
+	static var httpDecoder:Null<NativeEvent->Delivery> = null;
+
 	final event:Event;
 	public var kind(default, null):EventKind = EventKind.None;
 	public var source(default, null):Handle;
@@ -75,8 +79,11 @@ internal class NativeEvent {
 	/** Decodes the held event, without releasing it. */
 	public function decode():Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
-			|| kind == EventKind.HttpProgress)
-			return HttpEventDecoder.decode(this);
+			|| kind == EventKind.HttpProgress) {
+			var decoder = httpDecoder;
+			if (decoder != null)
+				return decoder(this);
+		}
 		return decodeSnapshot(snapshot());
 	}
 

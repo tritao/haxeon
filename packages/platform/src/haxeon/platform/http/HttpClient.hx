@@ -4,6 +4,8 @@ import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.event.HttpEventDecoder;
+import haxeon.platform.event.NativeEvent;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitNet;
 import nativekit.ffi.NativeKitNetConstants;
@@ -32,6 +34,7 @@ class HttpClient implements Disposable {
 	public static function create(events:EventPump, allowHttp:Bool = false):Result<HttpClient, NativeKitError> {
 		if (events == null)
 			throw BindingError.invalidArgument("HttpClient.create", "An HTTP client answers through an event pump");
+		NativeEvent.httpDecoder = HttpEventDecoder.decode;
 		var options = new HttpClientOptions();
 		if (allowHttp)
 			options.set_flags(NativeKitNetConstants.NK_HTTP_CLIENT_ALLOW_HTTP);

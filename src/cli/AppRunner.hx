@@ -247,25 +247,25 @@ class AppRunner {
 			targetName = target.toString(),
 			bundle = Path.join([buildDirectory(project, platform), targetName]),
 			binary = webNativeDirectory(project);
-		if (host != null && builtByRunner(project, host)) {
-			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, module)) + "\n");
-			if (ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet) != 0)
-				throw new UsageError('Building the web app\'s native host in $binary failed');
-		} else
-			writeFragment(project, app, home, platform, module);
 		FileSystem.createDirectory(bundle);
 		for (entry in FileSystem.readDirectory(runner))
 			// The host's CMake project and runner metadata are not part of the page.
 			if (entry != "CMakeLists.txt" && !StringTools.startsWith(entry, ".haxeon-runner-"))
 				copy(Path.join([runner, entry]), Path.join([bundle, entry]), project);
 		File.copy(Path.join([home, "platforms", "web", "haxeon-host.js"]), Path.join([bundle, "haxeon-host.js"]));
-		if (host != null)
-			copy(host, Path.join([bundle, "host"]), project);
 		var bundledModule = Path.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			File.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
+		if (host != null && builtByRunner(project, host)) {
+			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, bundledModule)) + "\n");
+			if (ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet) != 0)
+				throw new UsageError('Building the web app\'s native host in $binary failed');
+		} else
+			writeFragment(project, app, home, platform, module);
+		if (host != null)
+			copy(host, Path.join([bundle, "host"]), project);
 		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
 			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
 		return Path.join([bundle, "index.html"]);
