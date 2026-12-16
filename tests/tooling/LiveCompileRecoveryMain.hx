@@ -31,7 +31,7 @@ class LiveCompileRecoveryMain {
 				switch CompilerServerProtocol.readResponse(socket.input) {
 					case Status(code):
 						status = code;
-					case Message(_) | Diagnostics(_) | FileDiagnostics(_, _):
+					case Message(_) | Diagnostics(_) | FileDiagnostics(_, _) | QueryAnswer(_):
 				}
 			socket.close();
 			return status;
