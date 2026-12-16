@@ -1,7 +1,10 @@
 package compiler.backend.wasm.gc;
 
+import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.core.InternalError;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -711,9 +714,30 @@ class WasmGcStrings {
 			var base = bases.get(name);
 			return base == null || !bases.exists(base) ? 0 : depth(base) + 1;
 		}
+		var constructed:Map<String, Bool> = [], reflectsClasses = false;
+		for (fn in program.functions) {
+			if (!gc.functions.exists(fn.name))
+				continue;
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.NewObject, IrOpcode.ValueInit:
+						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
+							case Obj(name): constructed.set(name, true);
+							default:
+						}
+					case IrOpcode.Call, IrOpcode.CNativeCall:
+						var sym = body.symbol(row).name;
+						if (sym == "__type_class_create" || sym == "__type_class_create_empty")
+							reflectsClasses = true;
+					default:
+				}
+		}
 		var classes = [
 			for (object in program.objects)
-				if (!object.isValue && plan.hasObjectType(object.name)) object.name
+				if (!object.isValue && plan.hasObjectType(object.name)
+				&& !WasmLinearRuntime.isSyntheticRuntimeObject(object)
+				&& (reflectsClasses || constructed.exists(object.name))) object.name
 		];
 		classes.sort((left, right) -> depth(right) - depth(left));
 		// Appended in place: the chain has an arm per class, so rebuilding the array each time is quadratic.

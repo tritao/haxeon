@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.text;
 
-import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Insets;
@@ -42,6 +41,7 @@ private class TextInputState {
 	public var contentOriginX:Float = 0.0;
 	public var contentOriginY:Float = 0.0;
 	public var contentWidth:Float = 0.0;
+	public var contentHeight:Float = 0.0;
 
 	public function new(initial:String) {
 		text = initial;
@@ -261,64 +261,102 @@ class TextInput implements View {
 			var paintColor = showPlaceholder ? placeholderColor : fgColor;
 
 			var fonts = context.fonts;
-			if (fonts != null) state.ensureLayout(fonts, shownText, resolved.textStyle, paragraph, paintColor,
-				showPlaceholder);
+			var textLayout:Null<TextLayout> = fonts != null
+				? state.ensureLayout(fonts, shownText, resolved.textStyle, paragraph, paintColor, showPlaceholder)
+				: null;
 
-			var paintStyleBox = new LayoutStyle();
-			paintStyleBox.width = LayoutAxis.stretch();
-			paintStyleBox.height = LayoutAxis.stretch();
-			paintStyleBox.clipToParent = true;
-			var paintNode = context.createNode(context.rootId("paint"), LayoutVisualKind.Custom, paintStyleBox);
-			paintNode.hitTestSelf = false;
-			var paintKey = state.text + "|" + state.anchor + "|" + state.caret + "|" + (focused ? "1" : "0") + "|"
-				+ state.scrollX + "|" + (showPlaceholder ? "p" : "t");
-			paintNode.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {
-				state.contentOriginX = geometry.x;
-				state.contentOriginY = geometry.y;
-				state.contentWidth = geometry.width;
-				var activeFonts = fonts;
-				if (activeFonts == null || geometry.width <= 0.0 || geometry.height <= 0.0) return;
-				var textLayout = state.ensureLayout(activeFonts, shownText, resolved.textStyle, paragraph, paintColor,
-					showPlaceholder);
-				var metrics = textLayout.measure();
-				var textY = (geometry.height - metrics.height) * 0.5;
-				if (textY < 0.0) textY = 0.0;
+			var viewportStyle = new LayoutStyle();
+			viewportStyle.width = LayoutAxis.stretch();
+			viewportStyle.height = LayoutAxis.stretch();
+			viewportStyle.clipToParent = true;
+			viewportStyle.clipHorizontal = true;
+			viewportStyle.clipVertical = true;
+			var viewportNode = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, viewportStyle);
+			viewportNode.hitTestSelf = false;
 
-				var caretRect:Null<Rect> = null;
-				if (focused && !showPlaceholder) {
-					var caret = textLayout.caret(new TextPosition(state.caret, 0));
-					var caretX = caret.x;
-					if (caretX - state.scrollX > geometry.width - 2.0)
-						state.scrollX = caretX - geometry.width + 2.0;
+			var metrics = textLayout != null ? textLayout.measure() : null;
+			var textHeight = metrics != null && metrics.height > 0.0 ? metrics.height : resolved.textStyle.fontSize;
+			var textY = state.contentHeight > textHeight ? (state.contentHeight - textHeight) * 0.5 : 0.0;
+
+			var caretRect:Null<Rect> = null;
+			if (focused && !showPlaceholder && textLayout != null) {
+				var caret = textLayout.caret(new TextPosition(state.caret, 0));
+				var caretX = caret.x;
+				if (state.contentWidth > 2.0) {
+					if (caretX - state.scrollX > state.contentWidth - 2.0)
+						state.scrollX = caretX - state.contentWidth + 2.0;
 					else if (caretX - state.scrollX < 0.0)
 						state.scrollX = caretX;
 					if (state.scrollX < 0.0) state.scrollX = 0.0;
-					var caretHeight = caret.ascender + caret.descender;
-					if (caretHeight <= 0.0) caretHeight = metrics.height > 0.0
-						? metrics.height : resolved.textStyle.fontSize;
-					caretRect = new Rect(caretX - state.scrollX, textY + caret.y, 1.5, caretHeight);
+				}
+				var caretHeight = caret.ascender + caret.descender;
+				if (caretHeight <= 0.0) caretHeight = textHeight;
+				caretRect = new Rect(caretX - state.scrollX, textY + caret.y, 1.5, caretHeight);
+			}
+
+			if (focused && state.hasSelection() && !showPlaceholder && textLayout != null) {
+				var rects = textLayout.selectionRects(new TextPosition(state.selectionStart(), 0),
+					new TextPosition(state.selectionEnd(), 0));
+				for (i in 0...rects.length) {
+					var r = rects[i];
+					if (r.width <= 0.0 || r.height <= 0.0) continue;
+					var selStyle = new LayoutStyle();
+					selStyle.positioning = LayoutPositioning.Absolute;
+					selStyle.positionX = r.x - state.scrollX;
+					selStyle.positionY = textY + r.y;
+					selStyle.width = LayoutAxis.fixed(r.width);
+					selStyle.height = LayoutAxis.fixed(r.height);
+					selStyle.background = selectionColor;
+					var selNode = context.createNode(context.rootId("sel-" + i), LayoutVisualKind.Box, selStyle);
+					selNode.hitTestSelf = false;
+					viewportNode.add(selNode);
+				}
+			}
+
+			if (!shownText.isEmpty()) {
+				var textBoxStyle = new LayoutStyle();
+				textBoxStyle.positioning = LayoutPositioning.Absolute;
+				textBoxStyle.positionX = -state.scrollX;
+				textBoxStyle.positionY = textY;
+				textBoxStyle.width = LayoutAxis.fit();
+				textBoxStyle.height = LayoutAxis.fit();
+				var textNode = context.createNode(context.rootId("text"), LayoutVisualKind.Text, textBoxStyle);
+				textNode.text = shownText;
+				textNode.textColor = paintColor;
+				textNode.textStyle = resolved.textStyle;
+				textNode.paragraphStyle = paragraph;
+				textNode.hitTestSelf = false;
+				viewportNode.add(textNode);
+			}
+
+			if (caretRect != null && caretRect.width > 0.0 && caretRect.height > 0.0) {
+				var caretStyle = new LayoutStyle();
+				caretStyle.positioning = LayoutPositioning.Absolute;
+				caretStyle.positionX = caretRect.x;
+				caretStyle.positionY = caretRect.y;
+				caretStyle.width = LayoutAxis.fixed(caretRect.width);
+				caretStyle.height = LayoutAxis.fixed(caretRect.height);
+				caretStyle.background = accent;
+				var caretNode = context.createNode(context.rootId("caret"), LayoutVisualKind.Box, caretStyle);
+				caretNode.hitTestSelf = false;
+				viewportNode.add(caretNode);
+			}
+
+			var capturedCaret = caretRect;
+			viewportNode.onResolved((geometry:ResolvedLayoutItem) -> {
+				var sizeChanged = state.contentWidth != geometry.width || state.contentHeight != geometry.height;
+				state.contentOriginX = geometry.x;
+				state.contentOriginY = geometry.y;
+				state.contentWidth = geometry.width;
+				state.contentHeight = geometry.height;
+				var caret = capturedCaret;
+				if (caret != null)
 					context.textInput.publishCaret(id,
-						new Rect(geometry.x + caretRect.x, geometry.y + caretRect.y, caretRect.width,
-						caretRect.height));
-				}
-
-				if (focused && state.hasSelection() && !showPlaceholder) {
-					var rects = textLayout.selectionRects(new TextPosition(state.selectionStart(), 0),
-						new TextPosition(state.selectionEnd(), 0));
-					for (i in 0...rects.length) {
-						var r = rects[i];
-						canvas.fillRectIfPositive(new Rect(r.x - state.scrollX, textY + r.y, r.width, r.height),
-							selectionColor);
-					}
-				}
-
-				if (!shownText.isEmpty())
-					canvas.drawText(textLayout, -state.scrollX, textY);
-
-				if (caretRect != null)
-					canvas.fillRectIfPositive(caretRect, accent);
-			}, paintKey);
-			root.add(paintNode);
+						new Rect(geometry.x + caret.x, geometry.y + caret.y, caret.width, caret.height));
+				if (sizeChanged && geometry.width > 0.0 && geometry.height > 0.0)
+					state.bump();
+			});
+			root.add(viewportNode);
 
 			var onChangeCb = onChange;
 			var onSubmitCb = onSubmit;
