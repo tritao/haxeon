@@ -14,6 +14,7 @@ class DeclarationChangesMain {
 	static function main():Void {
 		sharedReadsAcrossRollback();
 		refreshedReadsAfterRestart();
+		projectedUnitReads();
 		enumShapeChanges();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
@@ -41,6 +42,30 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** A package may depend on a cycle of helpers owned by another module. */
+	static function projectedUnitReads():Void {
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var at = facts.beginBuild(false),
+			root = facts.id(Unit, "Lib.run"),
+			first = facts.id(Unit, "Shared.first"),
+			second = facts.id(Unit, "Shared.second"),
+			unused = facts.id(Unit, "Shared.unused");
+		facts.recordUnit(root, new UnitReads(at, [first], "Lib"));
+		facts.recordUnit(first, new UnitReads(at, [second], "Shared"));
+		facts.recordUnit(second, new UnitReads(at, [first], "Shared"));
+		facts.recordUnit(unused, new UnitReads(at, [], "Shared"));
+		database.commit();
+		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib")]).bytes();
+		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
+		if (!next.load("selected", [bytes]))
+			throw new InternalError("failed to restore selected unit reads");
+		for (name in ["Lib.run", "Shared.first", "Shared.second"])
+			if (restored.unitRecord(restored.existing(Unit, name)) == null)
+				throw new InternalError('missing reachable unit record $name');
+		if (restored.unitRecord(restored.existing(Unit, "Shared.unused")) != null || facts.unitRecord(unused) == null)
+			throw new InternalError("projection must exclude unrelated records and preserve the live database");
 	}
 
 	/** Rechecking a producer can leave its read set unchanged while advancing the revision it validated. */

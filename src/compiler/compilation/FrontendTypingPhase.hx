@@ -12,6 +12,7 @@ import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
 import compiler.ir.IrSymbol;
+import compiler.ir.pipeline.IrProgramInitializers;
 import compiler.ir.gen.IrGenerator;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
@@ -638,7 +639,7 @@ class FrontendTypingPhase {
 	public static function hasMissingDynamicMethodCount(state:SessionState, count:Int):Bool {
 		var generation = state.irGeneration;
 		for (idx in 0...count)
-			if (generation.kept(IrSymbol.of("__init$method" + idx).id) == null)
+			if (generation.kept(IrSymbol.of(IrProgramInitializers.METHOD + idx).id) == null)
 				return true;
 		return false;
 	}
@@ -651,16 +652,17 @@ class FrontendTypingPhase {
 			for (field in cls.fields)
 				if (field.isStatic && !field.isInline && TypedAstTools.hasStrippedInitializer(field)) {
 					if (field.isDynamicMethod == true) {
-						if (generation.kept(IrSymbol.of("__init$method" + methodIndex).id) == null)
+						if (generation.kept(IrSymbol.of(IrProgramInitializers.METHOD + methodIndex).id) == null)
 							return true;
 						methodIndex++;
 					} else {
 						if (!checkedPart) {
 							checkedPart = true;
-							if (generation.kept(IrSymbol.of("__init$part0").id) == null)
+							if (generation.kept(IrSymbol.of(IrProgramInitializers.PART + "0").id) == null)
 								return true;
 						}
-						if (generation.kept(IrSymbol.of("__init$probe:" + cls.name + "." + field.name).id) == null)
+						if (generation.kept(IrSymbol.of(IrProgramInitializers.PROBE + cls.name + "." + field.name).id)
+							== null)
 							return true;
 					}
 				}

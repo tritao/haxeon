@@ -1,22 +1,72 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
-import compiler.core.Symbol.SymbolMap;
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import compiler.ir.gen.IrGenerator;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
-import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedStatement;
+
+/** Boot functions required to restore the stripped initializers of a set of modules. */
+@:nullSafety(Strict)
+class UnitInitializers {
+	final probes:Map<String, Bool> = [];
+	final outside:Map<String, Bool> = [];
+	var parts = false;
+	var methods = false;
+
+	public function new(declarations:Null<compiler.types.TypedDeclarations>) {
+		if (declarations != null)
+			for (cls in declarations.classes)
+				for (field in cls.fields)
+					if (initialized(field)) {
+						outside.set(cls.name, true);
+						break;
+					}
+	}
+
+	static inline function initialized(field:compiler.types.TypedAst.TypedField):Bool
+		return field.isStatic && !field.isInline && TypedAstTools.hasInitializer(field);
+
+	public function include(classes:Array<compiler.types.TypedAst.TypedClass>):Void {
+		for (cls in classes) {
+			outside.remove(cls.name);
+			for (field in cls.fields)
+				if (initialized(field)) {
+					if (field.isDynamicMethod == true)
+						methods = true;
+					else {
+						parts = true;
+						probes.set(IrProgramInitializers.PROBE + cls.name + "." + field.name, true);
+					}
+				}
+		}
+	}
+
+	/** Field probes have stable names. Parts and method bindings use program-wide positions, so
+	 * omit them when another module contributes initializers. The frontend then regenerates them. */
+	public function needs(symbol:compiler.ir.IrSymbol):Bool {
+		if (!symbol.hasFlag(compiler.ir.IrSymbol.FLAG_BOOT_INIT))
+			return false;
+		var name = symbol.name;
+		if (probes.exists(name))
+			return true;
+		return compiler.core.Maps.isEmpty(outside)
+			&& ((parts && StringTools.startsWith(name, IrProgramInitializers.PART))
+			|| (methods && StringTools.startsWith(name, IrProgramInitializers.METHOD)));
+	}
+}
 
 /**
  * Synthesizes compiler-generated IR functions for static initialization (`__init`), live field
@@ -24,6 +74,10 @@ import compiler.types.TypedAst.TypedStatement;
  */
 @:nullSafety(Strict)
 class IrProgramInitializers {
+	public static inline final PROBE = "__init$probe:";
+	public static inline final PART = "__init$part";
+	public static inline final METHOD = "__init$method";
+
 	/** Where the generated `__string` methods are: one file for all, as the table of files keeps every file a span names. */
 	static final generatedSpan = new SourceSpan(new SourceFile("<generated>", ""), 0, 0);
 
@@ -73,10 +127,11 @@ class IrProgramInitializers {
 		var probes = new SymbolMap<IrFunction>();
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && TypedAstTools.hasInitializer(field)) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true
+					&& TypedAstTools.hasInitializer(field)) {
 					var global = classDecl.name + "." + field.name;
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
-					var probe = "__init$probe:" + global;
+					var probe = PROBE + global;
 					probes.set(SymbolTable.intern(global), made(probe, [field],
 						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
 				}
@@ -121,13 +176,14 @@ class IrProgramInitializers {
 		for (classDecl in classes)
 			for (field in classDecl.fields)
 				if (field.isStatic && field.isDynamicMethod == true && TypedAstTools.hasInitializer(field)) {
-					var name = "__init$method" + functions.length;
+					var name = METHOD + functions.length;
 					functions.push(made(name, [field],
 						() -> initializerFunction(generator, name, [assign(classDecl, field)], field.span)));
 				}
 		for (classDecl in classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && TypedAstTools.hasInitializer(field)) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true
+					&& TypedAstTools.hasInitializer(field)) {
 					spans.push(field.span);
 					owners.push(classDecl);
 					fields.push(field);
@@ -155,7 +211,7 @@ class IrProgramInitializers {
 		for (offset in 0...Std.int((fields.length + 7) / 8)) {
 			var start = offset * 8,
 				end = start + 8 < fields.length ? start + 8 : fields.length,
-				name = "__init$part" + offset;
+				name = PART + offset;
 			functions.push(made(name, fields.slice(start, end),
 				() -> initializerFunction(generator, name,
 				[for (index in start...end) assign(owners[index], fields[index])],

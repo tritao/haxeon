@@ -862,13 +862,45 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return writtenSince(since);
 	}
 
+	/** Keep the unit records of the selected modules and the records their reads reach, including
+	 * shared specializations. The declaration prints still reference the complete fact key table. */
+	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
+		return {kind: this, write: output -> writeFacts(output, 0, selectedRecords(include))};
+
+	function selectedRecords(include:String->Bool):Array<Int> {
+		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
+		function visit(id:Int):Void {
+			if (seen.get(id) == 0) {
+				seen.set(id, 1);
+				pending.push(id);
+			}
+		}
+		for (id in records) {
+			var record = unitRecord(id);
+			if (record != null && include(record.module))
+				visit(id);
+		}
+		var next = 0;
+		while (next < pending.length) {
+			var reads = readsOf(pending[next++]);
+			if (reads != null)
+				for (read in reads)
+					if (compiler.query.QueryKind.QueryRead.kind(read) == index)
+						visit(compiler.query.QueryKind.QueryRead.key(read));
+		}
+		return [for (id in records) if (seen.get(id) != 0) id];
+	}
+
 	/**
 	 * Writes every fact's name, then each fact whose print or dependencies changed after revision `since`, then the units' records
 	 * set, dropped or undone after it (all of them for a whole store, `RecordedQueryKind.storedSince`): a restarted session keeps a
 	 * unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from
 	 * would have. The modules' prints are a kind of their own (`prints`).
 	 */
-	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void
+		writeFacts(output, since, storedSince(since));
+
+	function writeFacts(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>):Void {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
@@ -886,7 +918,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			if (through != null)
 				output.ints(through, 0, through.length);
 		}
-		var records = storedSince(since), types = new compiler.types.CompilerTypeCodec.CompilerTypeWriter(output);
+		var types = new compiler.types.CompilerTypeCodec.CompilerTypeWriter(output);
 		output.count(records.length);
 		for (id in records) {
 			output.int(id);

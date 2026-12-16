@@ -6,6 +6,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Source.SourceFile;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.IrSymbol;
+import compiler.ir.pipeline.IrProgramInitializers.UnitInitializers;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
@@ -120,6 +121,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
 			include:ModuleState->Bool):portable.io.SegmentedBytes {
+		var boot = new UnitInitializers(state.typedDeclarations);
 		var unit = new StoredModules(), subset:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [];
 		for (name => mod in state.modules)
 			if (include(mod)) {
@@ -135,14 +137,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		// Module records depend on declaration facts and the IR of their typed functions. Generation
 		// reads structure openness and owner aliases. Pipeline and backend results belong to the project.
 		return state.queries.snapshot(storeIdentity, [
-			{kind: state.declarationFacts},
+			state.declarationFacts.snapshotModules(name -> subset.exists(name)),
 			state.declarationFacts.prints.snapshotSection(),
 			{kind: state.loweringFacts.openness},
 			{kind: state.loweringFacts.owners},
-			// Restored declarations omit initializer bodies. Their boot IR is shared across modules.
-			state.irGeneration.snapshotKeys(key -> functions.exists(key)
-				|| IrSymbol.at(key).hasFlag(IrSymbol.FLAG_BOOT_INIT)),
-			{kind: this, write: output -> unit.save(output, 0)}
+			// Collect required initializers from the actual headers written before selecting generated IR.
+			{kind: this, write: output -> unit.writeModules(output, 0, boot)},
+			state.irGeneration.snapshotKeys(key -> functions.exists(key) || boot.needs(IrSymbol.at(key)))
 		]).segments;
 	}
 
@@ -205,7 +206,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return false;
 	}
 
-	override function save(output:QueryStoreWriter, since:Int):Void {
+	override function save(output:QueryStoreWriter, since:Int):Void
+		writeModules(output, since, null);
+
+	function writeModules(output:QueryStoreWriter, since:Int, boot:Null<UnitInitializers>):Void {
 		var current = modules ?? new Map<String, ModuleState>();
 		if (since == 0)
 			written.clear();
@@ -224,7 +228,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			final moduleState = state;
 			output.text(name);
 			output.flag(true);
-			var digest = writeRecord(output, () -> writeModule(output, held, moduleState, facts, declarations));
+			var digest = writeRecord(output, () -> writeModule(output, held, moduleState, facts, declarations, boot));
 			written.set(name, new WrittenRecord(moduleState, digest));
 		}
 		for (name in removed) {
@@ -234,6 +238,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 		var declared = capturedDeclarations ?? StoredDeclarations.of(declarations, null),
 			writes = since == 0 || !declarationsWritten(declared);
+		if (boot != null && writes)
+			boot.include(declared.classes);
 		output.flag(writes);
 		if (writes)
 			writtenDeclarations = new WrittenRecord(declared,
@@ -530,7 +536,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
 			facts:Null<compiler.semantic.DeclarationFacts>,
-			declarations:Null<TypedDeclarations>):Void {
+			declarations:Null<TypedDeclarations>, ?boot:UnitInitializers):Void {
 		var writer = new ModuleRecordWriter(output, held);
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
@@ -666,6 +672,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			state.outline, declarations);
 		if (moduleDeclarations == null)
 			moduleDeclarations = state.typedDeclarations;
+		if (boot != null && moduleDeclarations != null)
+			boot.include(moduleDeclarations.classes);
 		// Separate writer so anonymous-type back-references do not depend on whether `units` were restored or freshly typed.
 		StoredModuleCodec.writeModuleDeclarations(new ModuleRecordWriter(output, held), moduleDeclarations);
 		var anchors = state.source.anchorDeclarations();

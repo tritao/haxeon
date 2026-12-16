@@ -176,6 +176,7 @@ class CompilationUnitReuseMain {
 		try {
 			testUnitExportBetweenProjectSaves(Path.join([tmpRoot, "both-stores"]));
 			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
+			testInitializerOwnership(Path.join([tmpRoot, "initializers"]));
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
@@ -276,6 +277,55 @@ class CompilationUnitReuseMain {
 			optionsKey, stdDigest, []) == null, "corrupted .hxcu must return null cleanly");
 	}
 
+	static function testInitializerOwnership(root:String):Void {
+		FileSystem.createDirectory(Path.join([root, "lib"]));
+		File.saveContent(Path.join([root, "lib", "Settings.hx"]),
+			"package lib; class Settings { public static var packageValue:Int = 20 + 1; }");
+		function app(value:Int):String
+			return 'import lib.Settings; class Local { public static var appValue:Int = $value + 1; } '
+				+ "function main():Int return Settings.packageValue + Local.appValue;";
+		var cold = new Compiler("stdlib");
+		cold.livePatching = false;
+		cold.addSourceRoot(root, true);
+		cold.update("Main.hx", app(10));
+		cold.compile("Main", null, false);
+		var artifact = CompilationUnitBuilder.capture(cold.state, {
+			unitName: "lib", compilerVersion: COMPILER_VERSION, targetProfileKey: TARGET_PROFILE,
+			optionsKey: cold.options.key(), dependencyInterfaces: [],
+			moduleFilter: CompilationUnitBuilder.packagePrefixFilter("lib")
+		});
+		var stored = CompilationUnitLoader.toStoredQueries(artifact, true);
+		assert(stored != null, "expected package snapshot");
+		var warm = new Compiler("stdlib", null, null, stored);
+		assert(warm.storeLoaded, "initializer snapshot must load");
+		var types = cold.state.typedDeclarations;
+		var checked = 0;
+		if (types != null)
+			for (cls in types.classes)
+				for (field in cls.fields)
+					if (field.name == "packageValue" || field.name == "appValue") {
+						var name = "__init$probe:" + cls.name + "." + field.name;
+						var key = compiler.ir.IrSymbol.of(name).id;
+						assert(cold.state.irGeneration.kept(key) != null, 'missing source probe $name');
+						assert((warm.state.irGeneration.kept(key) != null) == (field.name == "packageValue"),
+							'wrong initializer ownership for $name');
+						checked++;
+					}
+		assert(checked == 2, "exercise both application and package probes");
+		var part = compiler.ir.IrSymbol.of("__init$part0").id;
+		assert(cold.state.irGeneration.kept(part) != null && warm.state.irGeneration.kept(part) == null,
+			"the package must not keep mixed initialization code");
+		var fresh = new Compiler("stdlib");
+		for (session in [warm, fresh]) {
+			session.livePatching = false;
+			session.addSourceRoot(root, true);
+			session.update("Main.hx", app(20));
+		}
+		var result = warm.compile("Main", null, false);
+		assert(sameBytes(result, fresh.compile("Main", null, false)),
+			"changed application initializer after package reuse");
+	}
+
 	static function testPackageUnitReuseAndInvalidation(workDir:String):Void {
 		var pkgRoot = Path.join([workDir, "deps"]);
 		var mylibDir = Path.join([pkgRoot, "mylib"]);
@@ -327,6 +377,10 @@ class CompilationUnitReuseMain {
 		assert(warm.storeLoaded, "package snapshot must load");
 		assert(warm.sessionScope.storedPipelineSnapshot.snapshot() == null,
 			"a reusable package must not seed the application pipeline");
+		var loadedFacts = warm.state.declarationFacts;
+		assert(cold.state.declarationFacts.unitCandidates("Main").length > 0, "source must have application reads");
+		assert(loadedFacts.unitCandidates("Main").length == 0, "application reads leaked into the package");
+		assert(loadedFacts.unitCandidates("mylib.MathUtil").length > 0, "package reads must survive export");
 		var included = 0, excluded = 0;
 		for (name => module in cold.state.modules)
 			if (name == "Main" || StringTools.startsWith(name, "mylib."))
@@ -790,7 +844,7 @@ class CompilationUnitReuseMain {
 			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 
 	static function runIr(result:compiler.Compiler.CompileResult):Int
-		return new IrInterpreter(result.ir).run("main");
+		return new IrInterpreter(result.ir).run("Main.main");
 
 	static function assert(condition:Bool, message:String):Void {
 		if (!condition)
