@@ -278,13 +278,16 @@ class IrDevirtualizationMain {
 		expect(runEntry(program) == 38, "expected 19 + 19 == 38");
 	}
 
-	/** 3. Double call on same nullable param: only 1 $receiver:check emitted (second elided by IrNonNullFacts). */
+	/** 3. A check-free call followed by two calls on the same nullable parameter: only 1 $receiver:check emitted (second elided by IrNonNullFacts). */
 	static function testDoubleCallSingleCheck():Void {
 		var b = new IrBuilder();
 		var p = b.argument("p", Obj("Leaf"));
+		var local = b.newObject("Leaf");
+		b.fieldSet(local, "v", b.constInt(3));
+		var first = b.methodCall(local, "get", [], I32);
 		var a = b.methodCall(p, "get", [], I32);
 		var c = b.methodCall(p, "inc", [b.constInt(1)], I32);
-		b.returnValue(b.add(a, c));
+		b.returnValue(b.add(first, b.add(a, c)));
 		var fn = b.finish("doubleCall", I32, Ordinary);
 
 		b = new IrBuilder();
@@ -299,9 +302,9 @@ class IrDevirtualizationMain {
 
 		var stats = countOps(findFn(program, "doubleCall"));
 		expect(stats.methodCalls == 0, "expected 0 MethodCalls in doubleCall");
-		expect(stats.directCalls == 2, "expected 2 direct Calls in doubleCall");
+		expect(stats.directCalls == 3, "expected 3 direct Calls in doubleCall");
 		expect(stats.receiverChecks == 1, "expected only 1 $receiver:check for 2 calls on same receiver");
-		expect(runEntry(program) == 21, "expected 10 + 11 == 21");
+		expect(runEntry(program) == 24, "expected 3 + 10 + 11 == 24");
 	}
 
 	/** 4. Non-overridden base method devirtualized; polymorphic overridden method preserved. */

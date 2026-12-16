@@ -354,7 +354,6 @@ class IrDevirtualization extends IrFunctionPass {
 			var block = devirt.blocks[i];
 			var row = devirt.rows[i];
 			var recv = IrValueId.of(devirt.receivers[i]);
-			var targetSym = devirt.targetSymbols[i];
 			var flags = devirt.flags[i];
 			var nonNullFromDef = (flags & DevirtScratch.FLAG_NON_NULL) != 0;
 			var origMethod = (flags & DevirtScratch.FLAG_ORIG_METHOD) != 0;
@@ -395,7 +394,6 @@ class IrDevirtualization extends IrFunctionPass {
 			}
 			if ((recv:Int) != (edited.operand(row, 0):Int))
 				edited.setOperand(row, 0, recv);
-			edited.setOperation(row, IrOpcode.Call, targetSym);
 			if (statsEnabled) {
 				if ((flags & DevirtScratch.FLAG_CAST_RECEIVER) != 0)
 					devirtInterfaceMonomorphic++;
@@ -407,6 +405,11 @@ class IrDevirtualization extends IrFunctionPass {
 					devirtMonomorphic++;
 			}
 		}
+
+		// Commit call targets after inserting receiver checks and casts. An earlier check-free call
+		// would otherwise detach a shared body at exact size before a later insertion grows it.
+		for (i in 0...count)
+			edited.setOperation(devirt.rows[i], IrOpcode.Call, devirt.targetSymbols[i]);
 
 		exact.release();
 		if (needsNonNullAnalysis)
