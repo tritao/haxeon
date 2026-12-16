@@ -28,12 +28,13 @@ class Canvas {
 	var wavyCache:Null<WavyUnderlineCache> = null;
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
-	public function new(capacity:Int = 4096) {commands = new CanvasCommandBuffer(capacity);
-	state = new CanvasState();
-	saved = [];
-	savedDepth = 0;
-	openLayers = 0;
-	transientResources = [];
+	public function new(capacity:Int = 4096) {
+		commands = new CanvasCommandBuffer(capacity);
+		state = new CanvasState();
+		saved = [];
+		savedDepth = 0;
+		openLayers = 0;
+		transientResources = [];
 	}
 
 	/** Clears the recorded commands and the state, for the next paint. */
@@ -495,16 +496,17 @@ private class CanvasState {
 	public var composite:CompositeMode;
 	public var clip:Null<Rect>;
 
-	public function new() {a = 1.0;
-	b = 0.0;
-	c = 0.0;
-	d = 1.0;
-	tx = 0.0;
-	ty = 0.0;
-	alpha = 1.0;
-	paint = null;
-	composite = CompositeMode.SourceOver;
-	clip = null;
+	public function new() {
+		a = 1.0;
+		b = 0.0;
+		c = 0.0;
+		d = 1.0;
+		tx = 0.0;
+		ty = 0.0;
+		alpha = 1.0;
+		paint = null;
+		composite = CompositeMode.SourceOver;
+		clip = null;
 	}
 
 	public function reset():Void {
@@ -564,12 +566,11 @@ private class WavyUnderlineCache {
 	static inline final MAX_WAVES = 512;
 	static inline final MAX_PAINTS = 64;
 
-	final waves:Map<Int, WavePathEntry> = [];
+	final waves:IntNodeMap<WavePathEntry> = new IntNodeMap(16);
 	var waveHead:Null<WavePathEntry> = null;
 	var waveTail:Null<WavePathEntry> = null;
 	var waveCount = 0;
 
-	final paints:Map<Color, WavePaintEntry> = [];
 	var paintHead:Null<WavePaintEntry> = null;
 	var paintTail:Null<WavePaintEntry> = null;
 	var paintCount = 0;
@@ -598,10 +599,14 @@ private class WavyUnderlineCache {
 	}
 
 	public function paint(color:Color, transient:Array<NativeKitUIResource>):Paint {
-		var cached = paints.get(color);
-		if (cached != null) {
-			touchPaint(cached);
-			return cached.paint;
+		var cached = paintHead;
+		while (cached != null) {
+			var k = cached.key;
+			if (k.red == color.red && k.green == color.green && k.blue == color.blue && k.alpha == color.alpha) {
+				touchPaint(cached);
+				return cached.paint;
+			}
+			cached = cached.next;
 		}
 		var created:Paint = SolidPaint.create(color);
 		if (paintCount >= MAX_PAINTS)
@@ -612,7 +617,6 @@ private class WavyUnderlineCache {
 		if (head != null) head.prev = entry;
 		else paintTail = entry;
 		paintHead = entry;
-		paints.set(color, entry);
 		paintCount++;
 		return created;
 	}
@@ -633,7 +637,6 @@ private class WavyUnderlineCache {
 		var paint = paintHead;
 		paintHead = null;
 		paintTail = null;
-		paints.clear();
 		paintCount = 0;
 		while (paint != null) {
 			var next = paint.next;
@@ -698,7 +701,6 @@ private class WavyUnderlineCache {
 		else paintHead = null;
 		victim.prev = null;
 		victim.next = null;
-		paints.remove(victim.key);
 		paintCount--;
 		if (!victim.paint.isDisposed())
 			transient.push(victim.paint);

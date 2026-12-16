@@ -7,11 +7,11 @@ package std.async;
  * already settled.
  */
 class Future<T> {
-	var outcome:Null<Outcome<T>>;
 	var cancellation:Null<Void->Void>;
 	var detach:Null<Void->Void>;
 	var cancellationRequested:Bool = false;
 	final callbacks:Array<Outcome<T>->Void> = [];
+	var outcome:Null<Outcome<T>>;
 
 	@:allow(std.async.Promise)
 	private function new() {}

@@ -381,6 +381,7 @@ class AppRunner {
 			"--enable-multivalue",
 			"--enable-reference-types",
 			"--enable-exception-handling",
+			"--merge-similar-functions",
 			"--strip-debug",
 			modulePath,
 			"-o",
