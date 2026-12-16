@@ -73,6 +73,11 @@ internal struct LayoutSceneNode {
 	public var radiusBottomRight:Float32;
 	public var borderColor:LayoutSceneColor;
 	public var borderWidth:Float32;
+	public var shadowColor:LayoutSceneColor;
+	public var shadowOffsetX:Float32;
+	public var shadowOffsetY:Float32;
+	public var shadowBlurSigma:Float32;
+	public var shadowSpread:Float32;
 	public var textOffset:Int;
 	public var textLength:Int;
 	public var textColor:LayoutSceneColor;
@@ -116,7 +121,7 @@ internal class LayoutSceneStore {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
-			|| offsetof<LayoutSceneNode>("transform") != 168 || offsetof<LayoutSceneNode>("clipSource") != 252)
+			|| offsetof<LayoutSceneNode>("transform") != 200 || offsetof<LayoutSceneNode>("clipSource") != 284)
 			throw "The scene store's records do not match nativekit_ui_layout.h";
 		this.session = session;
 		header = RawPtr.nullPtr();
@@ -423,6 +428,36 @@ internal class LayoutTransaction {
 			record.ref.borderColor.blue = 0.0;
 			record.ref.borderColor.alpha = 0.0;
 			record.ref.borderWidth = 0.0;
+		}
+		var shadow = computed != null ? node.nativeShadowDecoration() : null;
+		if (computed != null && shadow != null) {
+			var sColor = shadow.color == null
+				? computed.getColor(haxeon.ui.style.StyleProperty.ShadowColor) : shadow.color;
+			var sX:Float = shadow.offsetX == null
+				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowOffsetX) : shadow.offsetX;
+			var sY:Float = shadow.offsetY == null
+				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowOffsetY) : shadow.offsetY;
+			var sBlur:Float = shadow.blurRadius == null
+				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowBlur) : shadow.blurRadius;
+			var sSpread:Float = shadow.spread == null
+				? computed.getNumber(haxeon.ui.style.StyleProperty.ShadowSpread) : shadow.spread;
+			record.ref.shadowColor.red = cast sColor.red;
+			record.ref.shadowColor.green = cast sColor.green;
+			record.ref.shadowColor.blue = cast sColor.blue;
+			record.ref.shadowColor.alpha = cast sColor.alpha;
+			record.ref.shadowOffsetX = cast sX;
+			record.ref.shadowOffsetY = cast sY;
+			record.ref.shadowBlurSigma = cast(sBlur > 0.0 ? sBlur * 0.5 : 0.0);
+			record.ref.shadowSpread = cast sSpread;
+		} else {
+			record.ref.shadowColor.red = 0.0;
+			record.ref.shadowColor.green = 0.0;
+			record.ref.shadowColor.blue = 0.0;
+			record.ref.shadowColor.alpha = 0.0;
+			record.ref.shadowOffsetX = 0.0;
+			record.ref.shadowOffsetY = 0.0;
+			record.ref.shadowBlurSigma = 0.0;
+			record.ref.shadowSpread = 0.0;
 		}
 		record.ref.textOffset = textOffset;
 		record.ref.textLength = textLength;

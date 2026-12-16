@@ -1295,10 +1295,8 @@ class RenderNode {
 		var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 		var style = computedStyle;
 		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
-		if (style != null
-			&& styleDecorations != null) for (decoration in styleDecorations.decorations) decoration.paint(canvas,
-			item,
-			style);
+		if (style != null && styleDecorations != null && nativeShadowDecoration() == null)
+			for (decoration in styleDecorations.decorations) decoration.paint(canvas, item, style);
 		var decoList = decorations;
 		if (decoList != null && decoList.length > 0) {
 			var decorationStyle = style == null ? ComputedStyle.empty() : style;
@@ -1371,7 +1369,21 @@ class RenderNode {
 	function hasStyleDecorations():Bool {
 		if (computedStyle == null) return false;
 		var value = computedStyle.getDecorationsReadOnly();
-		return value != null && value.decorations.length > 0;
+		return value != null && value.decorations.length > 0 && nativeShadowDecoration() == null;
+	}
+
+	/**
+	 * When a node's only style decoration is a single `ShadowDecoration`, native layout paints it directly via
+	 * `RenderCommandKind::BoxShadow` (avoiding `CustomPaintCache` / `DisplayList`).
+	 */
+	@:allow(haxeon.ui
+		.LayoutTransaction) function nativeShadowDecoration():Null<haxeon.ui.style.Decoration.ShadowDecoration> {
+		var style = computedStyle;
+		if (style == null) return null;
+		var chain = style.getDecorationsReadOnly();
+		if (chain == null || chain.decorations.length != 1) return null;
+		var first = chain.decorations[0];
+		return first.kind == DecorationKind.Shadow ? cast first : null;
 	}
 
 	/**

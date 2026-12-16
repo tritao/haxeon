@@ -17,13 +17,14 @@ namespace {
 
 static_assert(sizeof(nkui_layout_scene_header) == 64 && alignof(nkui_layout_scene_header) == 4,
               "the scene store header is sixteen words on every target");
-static_assert(sizeof(nkui_layout_scene_node) == 256 && alignof(nkui_layout_scene_node) == 4 &&
+static_assert(sizeof(nkui_layout_scene_node) == 288 && alignof(nkui_layout_scene_node) == 4 &&
                   offsetof(nkui_layout_scene_node, background) == 60 &&
                   offsetof(nkui_layout_scene_node, border_color) == 92 &&
-                  offsetof(nkui_layout_scene_node, text_color) == 120 &&
-                  offsetof(nkui_layout_scene_node, transform) == 168 &&
-                  offsetof(nkui_layout_scene_node, placed) == 228 &&
-                  offsetof(nkui_layout_scene_node, clip_source) == 252,
+                  offsetof(nkui_layout_scene_node, shadow_color) == 112 &&
+                  offsetof(nkui_layout_scene_node, text_color) == 152 &&
+                  offsetof(nkui_layout_scene_node, transform) == 200 &&
+                  offsetof(nkui_layout_scene_node, placed) == 260 &&
+                  offsetof(nkui_layout_scene_node, clip_source) == 284,
               "a scene record is four-byte fields only, laid out alike on every target");
 
 using SceneStore = LayoutSessionState::SceneStore;
@@ -143,10 +144,12 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
         !std::isfinite(determinant) || std::abs(determinant) < 0.000001f)
         return false;
     if (!valid_color(record.background) || !valid_color(record.border_color) ||
-        !valid_color(record.text_color) ||
+        !valid_color(record.shadow_color) || !valid_color(record.text_color) ||
         !all_finite(record.radius_top_left, record.radius_top_right, record.radius_bottom_left,
                     record.radius_bottom_right) ||
-        !std::isfinite(record.border_width) || record.border_width < 0.0f ||
+        !all_finite(record.border_width, record.shadow_offset_x, record.shadow_offset_y,
+                    record.shadow_blur_sigma, record.shadow_spread) ||
+        record.border_width < 0.0f || record.shadow_blur_sigma < 0.0f ||
         record.radius_top_left < 0.0f || record.radius_top_right < 0.0f || record.radius_bottom_left < 0.0f ||
         record.radius_bottom_right < 0.0f)
         return false;
@@ -184,6 +187,12 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     style.border_color = {record.border_color.red, record.border_color.green,
                           record.border_color.blue, record.border_color.alpha};
     style.border_width = record.border_width;
+    style.shadow_color = {record.shadow_color.red, record.shadow_color.green,
+                          record.shadow_color.blue, record.shadow_color.alpha};
+    style.shadow_offset_x = record.shadow_offset_x;
+    style.shadow_offset_y = record.shadow_offset_y;
+    style.shadow_blur_sigma = record.shadow_blur_sigma;
+    style.shadow_spread = record.shadow_spread;
     style.visible = (record.flags & NKUI_LAYOUT_NODE_VISIBLE) != 0;
     style.transform = {transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty};
     style.transform_origin_x = record.transform_origin_x;

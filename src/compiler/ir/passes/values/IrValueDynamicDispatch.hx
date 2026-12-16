@@ -309,35 +309,50 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			group.push(request);
 		}
 		var ids = [for (id in byId.keys()) id];
-		var actual = builder.call("__dynamic_object_type_id", [left], I32), fallback = builder.createBlock();
+		var actual = builder.call("__dynamic_object_type_id", [left], I32),
+			fallback = builder.createBlock(),
+			returnFalse = builder.createBlock(),
+			nonEquatable:Null<compiler.ir.IrBlockId> = null;
 		IrTypeHashDispatch.emit(builder, actual, ids, id -> {
 			// Every id is one of byId's.
 			for (request in byId.get(id) ?? []) {
 				var type = request.type,
 					matched = builder.createBlock(),
 					next = builder.createBlock(),
-					same = builder.createBlock(),
-					different = builder.createBlock(),
 					equality = request.equality;
 				builder.branch(builder.call("__std_is_exact_type", [left, builder.typeValue(type)], Bool), matched,
 					next);
 				builder.select(matched);
-				builder.branch(builder.call("__std_is_exact_type", [right, builder.typeValue(type)], Bool), same,
-					different);
-				builder.select(different);
-				builder.returnValue(builder.constBool(false));
-				builder.select(same);
-				if (equality != null) builder.returnValue(builder.call(equality, [
-					builder.safeCast(left, type),
-					builder.safeCast(right, type)
-				], Bool));
-				else if (declaredEquatable(type))
+				if (equality != null) {
+					var same = builder.createBlock();
+					builder.branch(builder.call("__std_is_exact_type", [right, builder.typeValue(type)], Bool), same,
+						returnFalse);
+					builder.select(same);
+					builder.returnValue(builder.call(equality, [
+						builder.safeCast(left, type),
+						builder.safeCast(right, type)
+					], Bool));
+				} else if (declaredEquatable(type)) {
 					throw new InternalError('internal error: struct "${Std.string(type)}" declares Equatable but has no reached equality provider');
-				else builder.throwValue(builder.toDyn(builder.constString("Struct value does not conform to Equatable")));
+				} else {
+					var failBlock = nonEquatable;
+					if (failBlock == null) {
+						failBlock = builder.createBlock();
+						nonEquatable = failBlock;
+					}
+					builder.branch(builder.call("__std_is_exact_type", [right, builder.typeValue(type)], Bool),
+						failBlock, returnFalse);
+				}
 				builder.select(next);
 			}
 			builder.jump(fallback);
 		}, fallback);
+		builder.select(returnFalse);
+		builder.returnValue(builder.constBool(false));
+		if (nonEquatable != null) {
+			builder.select(nonEquatable);
+			builder.throwValue(builder.toDyn(builder.constString("Struct value does not conform to Equatable")));
+		}
 		builder.select(fallback);
 		builder.returnValue(builder.call("__dynamic_equal", [left, right], Bool));
 		return builder.finish(EQUAL, Bool, GeneratedHelper);

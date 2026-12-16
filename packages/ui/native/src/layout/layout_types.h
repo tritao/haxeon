@@ -120,6 +120,11 @@ struct LayoutStyle {
     float radius_bottom_right = 0.0f;
     LayoutColor border_color{};
     float border_width = 0.0f;
+    LayoutColor shadow_color{};
+    float shadow_offset_x = 0.0f;
+    float shadow_offset_y = 0.0f;
+    float shadow_blur_sigma = 0.0f;
+    float shadow_spread = 0.0f;
     bool clip_horizontal = false;
     bool clip_vertical = false;
     bool visible = true;

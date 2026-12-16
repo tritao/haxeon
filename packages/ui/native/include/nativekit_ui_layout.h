@@ -128,6 +128,11 @@ typedef struct nkui_layout_scene_node {
     float radius_bottom_right;
     nkui_color border_color;
     float border_width;
+    nkui_color shadow_color;
+    float shadow_offset_x;
+    float shadow_offset_y;
+    float shadow_blur_sigma;
+    float shadow_spread;
     /** Its UTF-8 text: `text_length` bytes at `text_offset` in the store's text region. */
     uint32_t text_offset;
     uint32_t text_length;

@@ -33,6 +33,7 @@ enum class PrimitiveKind : uint8_t {
     Rectangle = 1,
     Border = 2,
     Text = 3,
+    BoxShadow = 4,
     Custom = 6,
 };
 
@@ -506,9 +507,22 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 transform_layout(compose_transform(root.world_to_cache, transform_array(scene.world(member))));
             if ((record.style.background.alpha > 0.0f ||
                  (record.style.border_width > 0.0f && record.style.border_color.alpha > 0.0f) ||
+                 record.style.shadow_color.alpha > 0.0f ||
                  record.visual_kind == LayoutVisualKind::Custom) &&
-                finite_rect(record.placement.bounds))
-                root.bounds = union_bounds(root.bounds, transform_bounds(record.placement.bounds, to_cache));
+                finite_rect(record.placement.bounds)) {
+                auto paint_bounds = record.placement.bounds;
+                if (record.style.shadow_color.alpha > 0.0f) {
+                    const float outset = std::max(0.0f, record.style.shadow_spread) +
+                                         3.0f * record.style.shadow_blur_sigma;
+                    const LayoutRect shadow_bounds{
+                        paint_bounds.x + record.style.shadow_offset_x - outset,
+                        paint_bounds.y + record.style.shadow_offset_y - outset,
+                        std::max(0.0f, paint_bounds.width + 2.0f * outset),
+                        std::max(0.0f, paint_bounds.height + 2.0f * outset)};
+                    paint_bounds = union_bounds(paint_bounds, shadow_bounds);
+                }
+                root.bounds = union_bounds(root.bounds, transform_bounds(paint_bounds, to_cache));
+            }
             if (member.text)
                 for (const auto &line : member.text->lines)
                     if (line.text_length && finite_rect(line_bounds(record, line)))
@@ -1239,6 +1253,43 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 command.transform[4] -= anchor_at[0];
                 command.transform[5] -= anchor_at[1];
             };
+
+            if (record.style.shadow_color.alpha > 0.0f) {
+                Primitive primitive = node_primitive(PrimitiveKind::BoxShadow, record, draw);
+                primitive.color = record.style.shadow_color;
+                primitive.radius_top_left = record.style.radius_top_left;
+                primitive.radius_top_right = record.style.radius_top_right;
+                primitive.radius_bottom_left = record.style.radius_bottom_left;
+                primitive.radius_bottom_right = record.style.radius_bottom_right;
+                if (!finite_rect(primitive.bounds) || !valid_color(primitive.color) || !valid_radii(primitive))
+                    return fail(error, record.id, "layout shadow primitive is invalid");
+                const auto &box = primitive.bounds;
+                if (box.width > 0.0f && box.height > 0.0f) {
+                    RenderCommand command;
+                    command.kind = RenderCommandKind::BoxShadow;
+                    command.x = box.x;
+                    command.y = box.y;
+                    command.width = box.width;
+                    command.height = box.height;
+                    command.box_shadow.offset_x = record.style.shadow_offset_x;
+                    command.box_shadow.offset_y = record.style.shadow_offset_y;
+                    command.box_shadow.blur_sigma = record.style.shadow_blur_sigma;
+                    command.box_shadow.spread = record.style.shadow_spread;
+                    command.box_shadow.radii = {
+                        record.style.radius_top_left, record.style.radius_top_right,
+                        record.style.radius_bottom_right, record.style.radius_bottom_left};
+                    command.box_shadow.color = {
+                        primitive.color.red, primitive.color.green,
+                        primitive.color.blue, primitive.color.alpha};
+                    command.content_generation =
+                        primitive_content_generation(primitive, nullptr, 0, pixel_scale);
+                    if (retained)
+                        command.retained_node_id = record.id;
+                    command.transform = device;
+                    place(command);
+                    compiled->commands.push_back(std::move(command));
+                }
+            }
 
             if (record.style.background.alpha > 0.0f) {
                 Primitive primitive = node_primitive(PrimitiveKind::Rectangle, record, draw);
