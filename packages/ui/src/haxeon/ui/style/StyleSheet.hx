@@ -34,6 +34,7 @@ class StyleSheet {
 	final referencedIds:Map<String, Bool> = new Map();
 	var hasKeyRules:Bool = false;
 	var hasIdRules:Bool = false;
+	var ownStates:Null<StateRuleIndex> = null;
 
 	/** An empty sheet named `name`. */
 	public function new(?name:String) {
@@ -75,7 +76,26 @@ class StyleSheet {
 	public function readTokens(tokens:haxeon.ui.theme.ThemeTokens):Void {
 		for (rule in rules)
 			for (declaration in rule.declarations)
-				declaration.readTokens(tokens);
+				declaration.readTokens(tokens, null);
+	}
+
+	/** `readTokens`, giving the values the rules take from `tokens` in rule order, or null when they take none. */
+	internal function tokenValues(tokens:haxeon.ui.theme.ThemeTokens):Null<Array<Float>> {
+		var values:Array<Float> = [];
+		for (rule in rules)
+			for (declaration in rule.declarations)
+				declaration.readTokens(tokens, values);
+		return values.length == 0 ? null : values;
+	}
+
+	/** Which states this sheet's rules select a widget on, for a sheet scoped to a subtree. */
+	internal function stateIndex():StateRuleIndex {
+		var index = ownStates;
+		if (index == null) {
+			index = new StateRuleIndex();
+			ownStates = index;
+		}
+		return index;
 	}
 
 	/** Whether it has no rules and no transitions. */
@@ -357,7 +377,7 @@ class StyleSelector {
 	}
 }
 
-/** Which states the rules of a theme sheet and an application sheet select a widget on, indexed by widget type. */
+/** Which states the rules of a theme sheet and an application sheet, or of one sheet alone, select a widget on, indexed by widget type. */
 internal class StateRuleIndex {
 	/** The style revision the types were collected at. */
 	var revision:Int = -1;
@@ -374,7 +394,8 @@ internal class StateRuleIndex {
 	public var selected(default, null):StyleState = StyleState.empty();
 
 	/** Select the states for inspection, returning only the ones that can change the resolved values. */
-	public function dependencies(theme:StyleSheet, application:StyleSheet, revision:Int, type:String, key:Null<String>,
+	public function dependencies(theme:StyleSheet, application:Null<StyleSheet>, revision:Int, type:String,
+			key:Null<String>,
 			id:Null<String>, classes:Array<String>, ownsBackground:Bool):StyleState {
 		// Most types no stateful rule names: answered from the types the current sheets name, without matching.
 		if (this.revision != revision) {
@@ -382,7 +403,7 @@ internal class StateRuleIndex {
 			types.clear();
 			anyType = 0;
 			collect(theme);
-			collect(application);
+			if (application != null) collect(application);
 		}
 		var entry = types.get(type);
 		if (entry == null && anyType == 0) {
@@ -412,7 +433,7 @@ internal class StateRuleIndex {
 		}
 		selected = StyleState.empty();
 		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, ownsBackground)
-			| sheetStates(application, type, key, id, classes, ownsBackground));
+			| (application == null ? 0 : sheetStates(application, type, key, id, classes, ownsBackground)));
 	}
 
 	function collect(sheet:StyleSheet):Void {

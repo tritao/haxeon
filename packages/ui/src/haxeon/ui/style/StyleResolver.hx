@@ -17,7 +17,7 @@ import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.widgets.layout.Padding;
 
-/** Deterministic framework/inheritance/theme/application/state/local cascade. */
+/** Deterministic framework/inheritance/theme/application/scoped/state/local cascade. */
 internal class StyleResolver {
 	/** The most computed styles a resolver keeps: two generations of half this each. */
 	public static inline var MaxCacheEntries:Int = 8192;
@@ -173,18 +173,19 @@ internal class StyleResolver {
 
 	public function resolve(target:StyleTarget, ?parent:ComputedStyle,
 			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
-			?environment:StyleEnvironment, ?localTextColor:Color):ComputedStyle {
+			?environment:StyleEnvironment, ?localTextColor:Color, ?scoped:StyleScope):ComputedStyle {
 		if (target == null)
 			throw "Style resolution requires a target";
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(target.key, target.id, theme, application);
+		var useIdentity = identityMatters(target.key, target.id, theme, application, scoped);
 		var selectorHash = useIdentity ? target.selectorHash : target.unkeyedHash;
 		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, target.states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+		if (scoped != null) cacheFingerprint = mix(cacheFingerprint, scoped.hash);
 
 		var youngBucket = youngCache.get(cacheFingerprint);
 		if (youngBucket != null) {
@@ -196,6 +197,7 @@ internal class StyleResolver {
 					: matchesUnkeyed(entry.target, target.widgetType, target.classes))
 					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
 					: entry.hasLocal && local.assigned == entry.local.assigned
 					&& sameLayoutStyle(local, entry.local))) {
@@ -207,7 +209,7 @@ internal class StyleResolver {
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
 					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
-						environment, localTextColor);
+						environment, localTextColor, scoped);
 				}
 			}
 		}
@@ -221,6 +223,7 @@ internal class StyleResolver {
 						: matchesUnkeyed(entry.target, target.widgetType, target.classes))
 						&& entry.states == target.states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
 						: entry.hasLocal && local.assigned == entry.local.assigned
 						&& sameLayoutStyle(local, entry.local))) {
@@ -238,7 +241,7 @@ internal class StyleResolver {
 			}
 		}
 		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
-			localTextColor);
+			localTextColor, scoped);
 	}
 
 	/**
@@ -246,11 +249,11 @@ internal class StyleResolver {
 	 */
 	public function resolveIdentity(identity:StyleIdentity, states:StyleState, ?parent:ComputedStyle,
 			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
-			?environment:StyleEnvironment, ?localTextColor:Color):ComputedStyle {
+			?environment:StyleEnvironment, ?localTextColor:Color, ?scoped:StyleScope):ComputedStyle {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
+		var useIdentity = identityMatters(identity.key, identity.id, theme, application, scoped);
 		var selectorHash = useIdentity
 			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
 			: unkeyedHash(identity.type, identity.classes);
@@ -258,6 +261,7 @@ internal class StyleResolver {
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+		if (scoped != null) cacheFingerprint = mix(cacheFingerprint, scoped.hash);
 
 		var youngBucket = youngCache.get(cacheFingerprint);
 		if (youngBucket != null) {
@@ -270,6 +274,7 @@ internal class StyleResolver {
 					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
 					: entry.hasLocal && local.assigned == entry.local.assigned
 					&& sameLayoutStyle(local, entry.local))) {
@@ -282,7 +287,7 @@ internal class StyleResolver {
 					youngCacheCount--;
 					var target = StyleTarget.ofIdentity(identity, states);
 					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
-						environment, localTextColor);
+						environment, localTextColor, scoped);
 				}
 			}
 		}
@@ -297,6 +302,7 @@ internal class StyleResolver {
 						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
 						: entry.hasLocal && local.assigned == entry.local.assigned
 						&& sameLayoutStyle(local, entry.local))) {
@@ -315,7 +321,7 @@ internal class StyleResolver {
 		}
 		var target = StyleTarget.ofIdentity(identity, states);
 		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
-			localTextColor);
+			localTextColor, scoped);
 	}
 
 	/**
@@ -324,11 +330,11 @@ internal class StyleResolver {
 	 */
 	internal function resolveIdentityLocal(identity:StyleIdentity, states:StyleState, parent:Null<ComputedStyle>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:LayoutStyle,
-			environment:Null<StyleEnvironment>, ?localTextColor:Color):ComputedStyle {
+			environment:Null<StyleEnvironment>, ?localTextColor:Color, ?scoped:StyleScope):ComputedStyle {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
+		var useIdentity = identityMatters(identity.key, identity.id, theme, application, scoped);
 		var selectorHash = useIdentity
 			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
 			: unkeyedHash(identity.type, identity.classes);
@@ -337,6 +343,7 @@ internal class StyleResolver {
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+		if (scoped != null) cacheFingerprint = mix(cacheFingerprint, scoped.hash);
 
 		var youngBucket = youngCache.get(cacheFingerprint);
 		if (youngBucket != null) {
@@ -349,6 +356,7 @@ internal class StyleResolver {
 					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 					&& (!hasLocal ? !entry.hasLocal
 					: entry.hasLocal && local.assigned == entry.local.assigned
 					&& sameLayoutStyle(local, entry.local))) {
@@ -361,7 +369,7 @@ internal class StyleResolver {
 					youngCacheCount--;
 					var target = StyleTarget.ofIdentity(identity, states);
 					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
-						environment, localTextColor);
+						environment, localTextColor, scoped);
 				}
 			}
 		}
@@ -376,6 +384,7 @@ internal class StyleResolver {
 						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
 						&& (!hasLocal ? !entry.hasLocal
 						: entry.hasLocal && local.assigned == entry.local.assigned
 						&& sameLayoutStyle(local, entry.local))) {
@@ -394,12 +403,12 @@ internal class StyleResolver {
 		}
 		var target = StyleTarget.ofIdentity(identity, states);
 		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
-			localTextColor);
+			localTextColor, scoped);
 	}
 
 	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, identityKeyed:Bool, parent:Null<ComputedStyle>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:Null<LayoutStyle>,
-			environment:Null<StyleEnvironment>, localTextColor:Null<Color>):ComputedStyle {
+			environment:Null<StyleEnvironment>, localTextColor:Null<Color>, scoped:Null<StyleScope>):ComputedStyle {
 		cacheMissCount++;
 
 		var result = defaultStyle.edit();
@@ -412,17 +421,19 @@ internal class StyleResolver {
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
+		applyScoped(result, target, scoped, false, environment, false);
 		var ownsBackground = StyleRule.assignsBackground(local);
 		applySheet(result, target, theme, true, "theme-state", environment, ownsBackground);
 		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
+		applyScoped(result, target, scoped, true, environment, ownsBackground);
 		applyLocal(result, local);
-		var transitions = applyTransitions(result, target, theme, application);
+		var transitions = applyTransitions(result, target, theme, application, scoped);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
 		var style = result.build();
 		// A style caught mid-animation depends on scheduler time and is not kept.
 		if (transitions == null || transitions.settled) {
 			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
-				identityKeyed);
+				identityKeyed, scoped);
 			if (local != null && local.assigned != 0) entry.keepLocal(local);
 			storeEntry(cacheFingerprint, entry);
 		}
@@ -479,6 +490,12 @@ internal class StyleResolver {
 
 	/** Whether `key` or `id` can affect resolution under the current sheets and transitions. */
 	inline function identityMatters(key:Null<String>, id:Null<String>,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>, scoped:Null<StyleScope>):Bool {
+		return if (scoped == null) sheetIdentityMatters(key, id, theme, application)
+			else sheetIdentityMatters(key, id, theme, application) || scopedIdentityMatters(key, id, scoped);
+	}
+
+	inline function sheetIdentityMatters(key:Null<String>, id:Null<String>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Bool {
 		if (hasTransitions) return true;
 		if (!hasIdentityRules) return false;
@@ -487,6 +504,12 @@ internal class StyleResolver {
 		if (id != null && ((theme != null && theme.referencesId(id))
 			|| (application != null && application.referencesId(id)))) return true;
 		return false;
+	}
+
+	function scopedIdentityMatters(key:Null<String>, id:Null<String>, scoped:StyleScope):Bool {
+		if (scheduler != null && scoped.hasTransitions) return true;
+		if (!scoped.hasIdentityRules) return false;
+		return (key != null && scoped.referencesKey(key)) || (id != null && scoped.referencesId(id));
 	}
 
 	static inline function unkeyedHash(widgetType:String, classes:Array<String>):Int {
@@ -721,6 +744,15 @@ internal class StyleResolver {
 
 
 
+	/** Applies the scoped sheets, outermost first, so a nearer scope's rules win. */
+	function applyScoped(result:StyleBuilder, target:StyleTarget, scoped:Null<StyleScope>, stateRules:Bool,
+			environment:Null<StyleEnvironment>, ownsBackground:Bool):Void {
+		if (scoped == null) return;
+		applyScoped(result, target, scoped.outer, stateRules, environment, ownsBackground);
+		applySheet(result, target, scoped.sheet, stateRules, stateRules ? "scoped-state" : "scoped", environment,
+			ownsBackground);
+	}
+
 	function applySheet(result:StyleBuilder, target:StyleTarget, sheet:Null<StyleSheet>,
 			stateRules:Bool, layer:String, environment:Null<StyleEnvironment>, ownsBackground:Bool = false):Void {
 		if (sheet == null || sheet.isEmpty())
@@ -880,30 +912,46 @@ internal class StyleResolver {
 	 * Returns the transition keys and target values the result depends on, or null when it depends on none.
 	 */
 	function applyTransitions(result:StyleBuilder, target:StyleTarget,
-			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
+			theme:Null<StyleSheet>, application:Null<StyleSheet>,
+			scoped:Null<StyleScope>):Null<StyleResolverTransitions> {
 		var fn = StyleTransition.applier;
-		return fn == null ? null : fn(this, result, target, theme, application);
+		return fn == null ? null : fn(this, result, target, theme, application, scoped);
 	}
 
+	/** Applies each property's transition from the nearest sheet that gives one: a scope's, the application's, the theme's. */
 	@:allow(haxeon.ui.style.StyleTransition)
 	function applyTransitionsImpl(result:StyleBuilder, target:StyleTarget,
-			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
+			theme:Null<StyleSheet>, application:Null<StyleSheet>,
+			scoped:Null<StyleScope>):Null<StyleResolverTransitions> {
 		if (scheduler == null) return null;
-		var hasTheme = theme != null && theme.transitions.length > 0;
-		var hasApp = application != null && application.transitions.length > 0;
-		if (!hasTheme && !hasApp) return null;
 		var applied:Null<StyleResolverTransitions> = null;
-		if (hasApp && application != null) {
+		var scope = scoped;
+		while (scope != null) {
+			for (transition in scope.sheet.transitions)
+				if (!nearerTransition(transition.property, scoped, scope, null))
+					applied = applyOneTransition(result, target, transition, applied);
+			scope = scope.outer;
+		}
+		if (application != null)
 			for (transition in application.transitions)
-				applied = applyOneTransition(result, target, transition, applied);
-		}
-		if (hasTheme && theme != null) {
-			for (transition in theme.transitions) {
-				if (hasApp && application != null && application.transitionFor(transition.property) != null) continue;
-				applied = applyOneTransition(result, target, transition, applied);
-			}
-		}
+				if (!nearerTransition(transition.property, scoped, null, null))
+					applied = applyOneTransition(result, target, transition, applied);
+		if (theme != null)
+			for (transition in theme.transitions)
+				if (!nearerTransition(transition.property, scoped, null, application))
+					applied = applyOneTransition(result, target, transition, applied);
 		return applied;
+	}
+
+	/** Whether a scope nearer than `stop`, or `application` when given, has its own transition for `property`. */
+	static function nearerTransition(property:StylePropertyBase, scoped:Null<StyleScope>, stop:Null<StyleScope>,
+			application:Null<StyleSheet>):Bool {
+		var scope = scoped;
+		while (scope != null && scope != stop) {
+			if (scope.sheet.transitionFor(property) != null) return true;
+			scope = scope.outer;
+		}
+		return application != null && application.transitionFor(property) != null;
 	}
 
 	function applyOneTransition(result:StyleBuilder, target:StyleTarget, transition:StyleTransition,
@@ -991,13 +1039,17 @@ internal class StyleResolverCacheEntry {
 	public final transitions:Null<StyleResolverTransitions>;
 	/** Whether this entry was cached with key/ID sensitivity. */
 	public final identityKeyed:Bool;
+	/** The scoped sheets it was resolved under, or null for none. */
+	public final scoped:Null<StyleScope>;
 	public var hasLocal(default, null):Bool = false;
 	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
 	public var local(default, null):LayoutStyle = new LayoutStyle();
 
 	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
-			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool = false) {
+			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool = false,
+			?scoped:StyleScope) {
 		this.target = target;
+		this.scoped = scoped;
 		this.states = states;
 		this.parent = parent;
 		this.style = style;
@@ -1016,7 +1068,7 @@ internal class StyleResolverCacheEntry {
 class StyleTransition {
 	/** Lazy applier installed when any `StyleTransition` is created, so apps without transitions prune animation code. */
 	@:allow(haxeon.ui.style.StyleResolver)
-	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleResolverTransitions>>
+	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleScope>->Null<StyleResolverTransitions>>
 		= null;
 
 	/** The property animated. */
@@ -1037,8 +1089,8 @@ class StyleTransition {
 		this.duration = duration;
 		this.easing = easing;
 		if (applier == null)
-			applier = (resolver, result, target, theme, application) -> resolver.applyTransitionsImpl(result, target,
-				theme, application);
+			applier = (resolver, result, target, theme, application, scoped) -> resolver.applyTransitionsImpl(result,
+				target, theme, application, scoped);
 	}
 }
 

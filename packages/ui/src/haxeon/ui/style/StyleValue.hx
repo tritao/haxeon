@@ -42,9 +42,12 @@ class StyleValue {
 	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		throw "Style declarations require a concrete value kind";
 
-	/* Reads the theme tokens the declaration refers to, so what tracks the read sees them change. */
+	/*
+	 * Reads the theme tokens the declaration refers to, so what tracks the read sees them change, and adds their values
+	 * to `values` when given.
+	 */
 	@:allow(haxeon.ui.style.StyleSheet)
-	function readTokens(tokens:ThemeTokens):Void {}
+	function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {}
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */
 	public function inspect():Dynamic
@@ -610,7 +613,15 @@ private class StyleColorTokenValue extends StyleValue {
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setColor(cast property, token.get(style.themeTokens()), source);
-	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var color = token.get(tokens);
+		if (values != null) {
+			values.push(color.red);
+			values.push(color.green);
+			values.push(color.blue);
+			values.push(color.alpha);
+		}
+	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleColorTokenValue)
@@ -625,7 +636,10 @@ private class StyleNumberTokenValue extends StyleValue {
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setNumber(cast property, token.get(style.themeTokens()), source);
-	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var number = token.get(tokens);
+		if (values != null) values.push(number);
+	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleNumberTokenValue)
@@ -640,7 +654,15 @@ private class StyleInsetsTokenValue extends StyleValue {
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setInsets(cast property, token.get(style.themeTokens()), source);
-	override function readTokens(tokens:ThemeTokens):Void token.get(tokens);
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var insets = token.get(tokens);
+		if (values != null) {
+			values.push(insets.left);
+			values.push(insets.top);
+			values.push(insets.right);
+			values.push(insets.bottom);
+		}
+	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsTokenValue)

@@ -4,7 +4,7 @@ Date: 2026-12-16
 
 ## Status
 
-Accepted. Landing in the steps below, one push each.
+Accepted. Implemented in the steps below.
 
 ## Context
 
@@ -79,9 +79,15 @@ properties. Five things in its shape cost more than they should.
    hashing and the cache compare one list fewer. Naming any static of a class makes that class's static initialisers part
    of the program, so a theme that names a widget's class costs that widget's statics even in an app that never builds it;
    rules beside their widgets (decision 2) end that for the theme.
-5. **A sheet may be scoped to a subtree.** A container can attach a `StyleSheet` that applies to its descendants,
-   layered between the application's sheet and local style, nearer scopes later. Selectors still match the node alone;
-   the resolver keys its cache by the chain of scoped sheets in effect.
+5. **A sheet may be scoped to a subtree.** `ScopedStyleSheet(sheet, child)` (or `BuildContext.withStyleSheet`) applies
+   a sheet to what its child builds, layered after the application's sheet and before local style, nearer scopes later;
+   its state rules come after the application's state rules, as the theme's and application's do. Selectors still match
+   the node alone. The sheets in effect form a chain (`StyleScope`) made when the container builds: it holds each sheet
+   with its revision and the values of the tokens its rules name, read then, so a token change builds the container
+   again, while a change to the sheet itself shows when the subtree next builds, as any other input does. The resolver
+   keys its cache by the chain, a kept component body is reused only under an equal chain, and state dependencies,
+   key and ID rules and transitions of scoped sheets count as the theme's and application's do; the nearest sheet that
+   animates a property gives its transition.
 
 Smaller: `StyleValue.radiusAll` and `radiusAllToken` set all four corners; the theme's own helper is gone. Grid (track)
 layout is a feature of its own and is not part of this decision.

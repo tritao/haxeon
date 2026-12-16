@@ -7,6 +7,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier.AppliedModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.StyleScope;
 import std.reactive.ReactiveDependencySet;
 
 import haxeon.ui.core.Key;
@@ -29,6 +30,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	public var capturedScope(default, null):KeyScope;
 	public var capturedParent(default, null):Null<ComputedStyle>;
+	/** The scoped sheets the body builds under. */
+	public var capturedSheets(default, null):Null<StyleScope>;
 
 	/** The style revision and viewport the body last ran with: a parent's equal description reuses it only under these. */
 	@:allow(haxeon.ui.core.BuildContext) var builtStyleRevision:Int = 0;
@@ -61,7 +64,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			context:BuildContext,
 			component:View,
 			scope:KeyScope,
-			parent:Null<ComputedStyle>) {
+			parent:Null<ComputedStyle>,
+			sheets:Null<StyleScope>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
 			|| component == null) throw "A render scope requires an identity, lifetime, context and component";
@@ -72,6 +76,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		latest = component;
 		capturedScope = scope;
 		capturedParent = parent;
+		capturedSheets = sheets;
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
@@ -270,10 +275,11 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
 	@:allow(haxeon.ui.core.BuildContext) function keep(description:View, scope:KeyScope,
-			parent:Null<ComputedStyle>):Void {
+			parent:Null<ComputedStyle>, sheets:Null<StyleScope>):Void {
 		latest = description;
 		capturedScope = scope;
 		capturedParent = parent;
+		capturedSheets = sheets;
 	}
 
 	public function dispose():Void {

@@ -497,7 +497,7 @@ class StyleSource {
 	public final selector:String;
 	/** The rule's place in its sheet, or -1 for values not from a sheet. */
 	public final rule:Int;
-	/** Which layer set it: "framework", "theme", "application", their "-state" rules, or "local". */
+	/** Which layer set it: "framework", "theme", "application", "scoped", their "-state" rules, or "local". */
 	public final layer:String;
 
 	/** A value's origin. */

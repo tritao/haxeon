@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import haxeon.ui.style.StyleScope;
 import haxeon.platform.Surface;
 import haxeon.ui.FontCollection;
 import haxeon.ui.IntIndex;
@@ -123,6 +124,9 @@ class BuildContext implements Disposable {
 
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.collections
 		.VirtualList) var styleParent:Null<ComputedStyle>;
+
+	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
+	var scopedSheets:Null<StyleScope> = null;
 
 	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
@@ -293,12 +297,25 @@ class BuildContext implements Disposable {
 		return build();
 	}
 
+	/**
+	 * Builds descendants with `sheet`'s rules over the theme's and the application's, and over those of the scopes
+	 * around this one. The sheet, and the tokens its rules name, are read now: what reads them builds again when a token
+	 * changes, and a change to the sheet itself shows when the subtree next builds.
+	 */
+	public function withStyleSheet<T>(sheet:StyleSheet, build:Void->T):T {
+		if (sheet == null || build == null) throw "A style sheet and build callback are required";
+		var previous = scopedSheets;
+		scopedSheets = new StyleScope(sheet, previous, theme.tokens);
+		defer scopedSheets = previous;
+		return build();
+	}
+
 	/** Resolves one node against the current layers, under `parent` or else the inherited style. */
 	public function resolveStyle(target:StyleTarget, local:Null<LayoutStyle>, ?localTextColor:haxeon.ui.Color,
 			?parent:ComputedStyle):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolve(target, parent != null ? parent : inheritedOrRoot(), theme.styles, styleSheet,
-			local, environment, localTextColor);
+			local, environment, localTextColor, scopedSheets);
 	}
 
 	/*
@@ -346,7 +363,8 @@ class BuildContext implements Disposable {
 		// its children still have a style parent.
 		var parent = inherit ? inheritedOrRoot() : null;
 		if (parent != null && kind == haxeon.ui.LayoutNode.LayoutVisualKind.Box && localTextColor == null
-			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)) {
+			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)
+			&& (scopedSheets == null || !scopedSheets.hasRulesForType(identity.type))) {
 			var node = createResolvedNode(id, kind, haxeon.ui.NodeStyle.of(local));
 			node.setStyleIdentity(identity);
 			node.states = interactionStates.peek(id) | authored;
@@ -368,7 +386,8 @@ class BuildContext implements Disposable {
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
-			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor);
+			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor,
+			scopedSheets);
 	}
 
 	/**
@@ -379,7 +398,7 @@ class BuildContext implements Disposable {
 			?authored:StyleState, ?localTextColor:haxeon.ui.Color):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local), parent, theme.styles,
-			styleSheet, local, environment, localTextColor);
+			styleSheet, local, environment, localTextColor, scopedSheets);
 	}
 
 	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
@@ -388,7 +407,8 @@ class BuildContext implements Disposable {
 			inherit:Bool = true):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentityLocal(identity, styleStatesLocal(id, identity, authored, local),
-			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor);
+			inherit ? inheritedOrRoot() : null, theme.styles, styleSheet, local, environment, localTextColor,
+			scopedSheets);
 	}
 
 	/**
@@ -397,11 +417,7 @@ class BuildContext implements Disposable {
 	 */
 	public function styleStates(id:WidgetId, identity:StyleIdentity, ?authored:StyleState,
 			?local:LayoutStyle):StyleState {
-		var ownsBackground = StyleRule.assignsBackground(local);
-		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
-			identity.key, identity.id, identity.classes, ownsBackground);
-		var selected = stateRules.selected;
-		var states = interactionStates.read(id, dependencies) & selected;
+		var states = selectedStates(id, identity, StyleRule.assignsBackground(local));
 		return authored == null ? states : states | authored;
 	}
 
@@ -409,11 +425,23 @@ class BuildContext implements Disposable {
 	internal function styleStatesLocal(id:WidgetId, identity:StyleIdentity, authored:StyleState,
 			local:LayoutStyle):StyleState {
 		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
+		return selectedStates(id, identity, ownsBackground) | authored;
+	}
+
+	/** The states of `id` that rules for `identity` select on, in the theme's and application's sheets and the scoped ones. */
+	function selectedStates(id:WidgetId, identity:StyleIdentity, ownsBackground:Bool):StyleState {
 		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
 			identity.key, identity.id, identity.classes, ownsBackground);
 		var selected = stateRules.selected;
-		var states = interactionStates.read(id, dependencies) & selected;
-		return states | authored;
+		var scope = scopedSheets;
+		while (scope != null) {
+			var index = scope.sheet.stateIndex();
+			dependencies |= index.dependencies(scope.sheet, null, scope.sheet.revision, identity.type, identity.key,
+				identity.id, identity.classes, ownsBackground);
+			selected |= index.selected;
+			scope = scope.outer;
+		}
+		return interactionStates.read(id, dependencies) & selected;
 	}
 
 	/**
@@ -1141,7 +1169,7 @@ class BuildContext implements Disposable {
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
 			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
-			previous.keep(component, scope, styleParent);
+			previous.keep(component, scope, styleParent, scopedSheets);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
 			if (root == null) throw "Reused render scope has no root";
@@ -1160,7 +1188,7 @@ class BuildContext implements Disposable {
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
 		}
 		var resourceId = stateStore.beginScope();
-		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent);
+		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, scopedSheets);
 		owner.parentScope = activeRenderScope;
 		addRenderScope(owner);
 		try {
@@ -1223,6 +1251,7 @@ class BuildContext implements Disposable {
 			&& previous.builtStyleRevision == styleRevision && previous.builtWidth == viewportWidth
 			&& previous.builtHeight == viewportHeight
 			&& !StyleDiff.compare(previous.capturedParent, styleParent).changed
+			&& (previous.capturedSheets == scopedSheets || StyleScope.same(previous.capturedSheets, scopedSheets))
 			&& component.inputsEqual(previous.latest);
 	}
 
@@ -1312,7 +1341,7 @@ class BuildContext implements Disposable {
 		var marker = stateStore.beginUsage();
 		var previous = activeRenderScope;
 		var previousObserved = activeObserved;
-		var previousScope = scope, previousParent = styleParent;
+		var previousScope = scope, previousParent = styleParent, previousSheets = scopedSheets;
 		var previousRoot = pendingScopeRootId;
 		var previousBuildId = activeBuildRootId, previousBuildingRoot = buildingRoot;
 		pendingScopeRootId = rootId;
@@ -1322,6 +1351,7 @@ class BuildContext implements Disposable {
 		var dependencyMark = capture.dependencyMarker();
 		scope = owner.capturedScope;
 		styleParent = owner.capturedParent;
+		scopedSheets = owner.capturedSheets;
 		activeObserved = capture;
 		activeRenderScope = owner;
 		var completed = false;
@@ -1337,6 +1367,7 @@ class BuildContext implements Disposable {
 			activeRenderScope = previous;
 			scope = previousScope;
 			styleParent = previousParent;
+			scopedSheets = previousSheets;
 			pendingScopeRootId = previousRoot;
 			activeBuildRootId = previousBuildId;
 			buildingRoot = previousBuildingRoot;
