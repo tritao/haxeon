@@ -93,6 +93,8 @@ class Thread<T> {
 	 * still be leaving the runtime; `join` waits for that too.
 	 */
 	public function wait(timeoutSeconds:Float):Bool {
+		if (timeoutSeconds.isNaN())
+			throw new Exception("a thread wait timeout cannot be NaN");
 		finished.acquire();
 		defer finished.release();
 		if (timeoutSeconds < 0) {
@@ -104,7 +106,7 @@ class Thread<T> {
 		var deadline = monotonicTime() + timeoutSeconds;
 		while (!done) {
 			var remaining = deadline - monotonicTime();
-			if (remaining <= 0)
+			if (!(remaining > 0))
 				return false;
 			finished.wait(remaining);
 		}

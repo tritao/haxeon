@@ -13,22 +13,21 @@ class MemorySink implements Sink {
 	/** Keeps `record`. */
 	public function write(record:Record):Void {
 		lock.acquire();
+		defer lock.release();
 		kept.push(record);
-		lock.release();
 	}
 
 	/** The records written so far, as a new array. */
 	public function records():Array<Record> {
 		lock.acquire();
-		var result = kept.copy();
-		lock.release();
-		return result;
+		defer lock.release();
+		return kept.copy();
 	}
 
 	/** Forgets the records written so far. */
 	public function clear():Void {
 		lock.acquire();
+		defer lock.release();
 		kept.truncate(0);
-		lock.release();
 	}
 }

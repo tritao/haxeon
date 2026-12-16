@@ -33,15 +33,13 @@ class UdpSocket implements Disposable {
 
 	/** Sends `length` bytes of `buffer` from `offset` (by default all of it) as one datagram to `to`. */
 	public function sendTo(buffer:Bytes, to:SocketAddress, offset:Int = 0, length:Int = -1):Result<Void, IoError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count);
+		var count = NetNatives.checkRangeCount(buffer, offset, length);
 		return NetNatives.sendTo(live(), buffer, offset, count, to.encode()) ? Ok() : Err(NetNatives.lastStreamError());
 	}
 
 	/** The next datagram, into `buffer` from `offset` (by default to its end), waiting for one. */
 	public function receiveFrom(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Datagram, IoError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count);
+		var count = NetNatives.checkRangeCount(buffer, offset, length);
 		var from = Bytes.alloc(NetNatives.ADDRESS);
 		var got = NetNatives.receiveFrom(live(), buffer, offset, count, from);
 		return got < 0 ? Err(NetNatives.lastStreamError()) : Ok({length: got, from: SocketAddress.decode(from)});
@@ -53,23 +51,21 @@ class UdpSocket implements Disposable {
 
 	/** Sends one datagram to the peer `connect` fixed. */
 	public function send(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Void, IoError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count);
+		var count = NetNatives.checkRangeCount(buffer, offset, length);
 		return NetNatives.send(live(), buffer, offset, count) ? Ok() : Err(NetNatives.lastStreamError());
 	}
 
 	/** The next datagram from the peer `connect` fixed: how many bytes it put in `buffer`. */
 	public function receive(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Int, IoError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count);
+		var count = NetNatives.checkRangeCount(buffer, offset, length);
 		var got = NetNatives.receive(live(), buffer, offset, count);
 		return got < 0 ? Err(NetNatives.lastStreamError()) : Ok(got);
 	}
 
 	/** How long a receive waits before it fails with `TimedOut`: `seconds`, or with 0 as long as it takes. */
 	public function setReadTimeout(seconds:Float):Result<Void, IoError> {
-		if (seconds < 0)
-			throw new Exception("a timeout cannot be negative");
+		if (seconds.isNaN() || seconds < 0)
+			throw new Exception("a timeout cannot be negative or NaN");
 		return NetNatives.setTimeout(live(), true, NetNatives.milliseconds(seconds))
 			? Ok() : Err(NetNatives.lastStreamError());
 	}

@@ -1181,7 +1181,8 @@ class LspProtocol {
 				continue;
 			// A client needs diagnostics for open documents and workspace files. Clean unopened modules
 			// that have no previous publication need no empty notification.
-			if (open == null && (diagnostics.length == 0 || !project.hasDiskSource(diskPath)))
+			var hadPublished = published != null && published.length > 0;
+			if (open == null && !hadPublished && (diagnostics.length == 0 || !project.hasDiskSource(diskPath)))
 				continue;
 			var params:Dynamic = {
 				uri: uri,
@@ -1372,7 +1373,7 @@ class LspProtocol {
 	function completion(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
-			start = identifierStart(document.source, offset),
+			start = identifierStart(document.snapshot, offset),
 			served = servedQuery(document, Completion, offset, offset, token);
 		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
 		if (served != null)
@@ -1531,7 +1532,12 @@ class LspProtocol {
 			token.check();
 			var start:Dynamic = document.position(semantic.start),
 				end:Dynamic = document.position(semantic.end);
-			appendSemanticToken(data, start.line, start.character, Std.int(end.character - start.character),
+			if (end.line != start.line)
+				continue;
+			var length = Std.int(end.character - start.character);
+			if (length <= 0 || SEMANTIC_TOKEN_TYPES.indexOf(semantic.type) < 0)
+				continue;
+			appendSemanticToken(data, start.line, start.character, length,
 				semantic.type, semantic.modifiers, previousLine,
 				previousCharacter);
 			previousLine = start.line;
@@ -1558,6 +1564,7 @@ class LspProtocol {
 					newText: edit.text
 				}])];
 		var path = compilerPath(document);
+		ensureAnalyzed(document, token);
 		return [for (action in localService().codeActions(path, start, end))
 			codeActionJson(action.title, action.preferred, action.diagnostic,
 			[for (edit in action.edits) codeActionEdit(edit)])];
@@ -1814,7 +1821,10 @@ class LspProtocol {
 		token.check();
 		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.json decides (ProjectFormat), so a file formats the
 		// same from every editor and from `haxeon fmt`. Read fresh per request, so an edit to the setting takes effect at once.
-		var document = document(request), params = required(request, "params"), start = 0, end = document.source.length;
+		var document = document(request),
+			params = required(request, "params"),
+			start = 0,
+			end = document.snapshot.byteLength;
 		if (ranged) {
 			var range = required(params, "range"),
 				startPosition = required(range, "start"),
@@ -2349,9 +2359,12 @@ class LspProtocol {
 	static function positionOffset(document:LspDocument, position:Dynamic):Int
 		return document.offset(requiredInt(position, "line"), requiredInt(position, "character"));
 
-	static function identifierStart(source:String, position:Int):Int {
+	static function identifierStart(source:SourceFile, position:Int):Int {
+		var bytes = source.bytes;
+		if (position > source.byteLength)
+			position = source.byteLength;
 		while (position > 0) {
-			var code = StringTools.fastCodeAt(source, position - 1);
+			var code = bytes.get(position - 1);
 			if (!(code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95))
 				break;
 			position--;

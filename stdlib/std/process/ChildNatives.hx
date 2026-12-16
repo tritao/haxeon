@@ -83,8 +83,11 @@ internal function lastStreamError():std.io.IoError
 	}
 
 /** Seconds as the natives take them: negative waits without limit. */
-internal function milliseconds(seconds:Float):Int
+internal function milliseconds(seconds:Float):Int {
+	if (seconds.isNaN())
+		throw new Exception("a timeout cannot be NaN");
 	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
+}
 
 @:hlNative("haxeon_runtime", "__sys_monotonic_time")
 internal extern function monotonicTime():Float;

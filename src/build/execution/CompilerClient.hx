@@ -645,6 +645,8 @@ class CompilerClient {
 		var deadline = Sys.time() + seconds, pause = 0.02;
 		while (true) {
 			try {
+				if (Sys.systemName() == "Windows" && FileSystem.exists(artifact))
+					try FileSystem.deleteFile(artifact) catch (_:Dynamic) {}
 				FileSystem.rename(built, artifact);
 				return;
 			} catch (error:Dynamic) {
@@ -887,10 +889,10 @@ class CompilerClient {
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
-		var value = primary == "" ? null : Sys.getEnv(primary);
+		var value = primary == "" ? null : ProcessRunner.environmentValue(primary);
 		if (value != null && StringTools.trim(value) != "")
 			return StringTools.trim(value);
-		value = fallback == "" ? null : Sys.getEnv(fallback);
+		value = fallback == "" ? null : ProcessRunner.environmentValue(fallback);
 		if (value != null && StringTools.trim(value) != "")
 			return StringTools.trim(value);
 		return null;
@@ -916,7 +918,7 @@ class CompilerClient {
 			case _: "LD_LIBRARY_PATH";
 		};
 		var directories = build.HashLinkPath.libraryPath(home),
-			existing = Sys.getEnv(variable);
+			existing = ProcessRunner.environmentValue(variable);
 		if (existing != null && existing.length > 0)
 			directories.push(existing);
 		var environment = new Map<String, String>();

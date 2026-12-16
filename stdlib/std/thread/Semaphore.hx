@@ -64,13 +64,15 @@ class Semaphore {
 
 	/** Takes a permit if one comes within `timeoutSeconds` (0: only one there already): whether it took one. */
 	public function tryAcquire(timeoutSeconds:Float = 0):Bool {
+		if (timeoutSeconds.isNaN())
+			throw new Exception("a semaphore timeout cannot be NaN");
 		condition.acquire();
 		defer condition.release();
 		// The clock a wait is measured on must not move with the system's time.
 		var deadline = monotonicTime() + timeoutSeconds;
 		while (permits == 0) {
 			var remaining = deadline - monotonicTime();
-			if (remaining <= 0)
+			if (!(remaining > 0))
 				return false;
 			condition.wait(remaining);
 		}

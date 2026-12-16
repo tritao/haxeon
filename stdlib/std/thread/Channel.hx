@@ -25,28 +25,33 @@ class Channel<T> {
 	/** Sends `value`, waiting while a bounded channel is full. `Closed` when the channel is closed. */
 	public function send(value:T):Result<Void, ChannelError> {
 		condition.acquire();
+		defer condition.release();
 		while (!closed && full())
 			condition.wait();
-		if (closed) {
-			condition.release();
+		if (closed)
 			return Err(Closed);
-		}
 		queue.pushBack(value);
-		condition.broadcast();
-		condition.release();
+		if (capacity == 0)
+			condition.signal();
+		else
+			condition.broadcast();
 		return Ok();
 	}
 
 	/** Sends `value` without waiting: `Full` when a bounded channel is full, `Closed` when it is closed. */
 	public function trySend(value:T):Result<Void, ChannelError> {
 		condition.acquire();
-		var answer:Result<Void, ChannelError> = if (closed) Err(Closed) else if (full()) Err(Full) else {
-			queue.pushBack(value);
+		defer condition.release();
+		if (closed)
+			return Err(Closed);
+		if (full())
+			return Err(Full);
+		queue.pushBack(value);
+		if (capacity == 0)
+			condition.signal();
+		else
 			condition.broadcast();
-			Ok();
-		};
-		condition.release();
-		return answer;
+		return Ok();
 	}
 
 	/**
@@ -54,8 +59,16 @@ class Channel<T> {
 	 * negative. `Closed` when the channel is closed and every value sent has been received.
 	 */
 	public function receive(timeoutSeconds:Float = -1):Result<T, ChannelError> {
+		if (timeoutSeconds.isNaN())
+			throw new Exception("a channel timeout cannot be NaN");
+		if (timeoutSeconds == 0)
+			return switch tryReceive() {
+				case Err(Empty): Err(TimedOut);
+				case other: other;
+			};
 		var deadline = timeoutSeconds < 0 ? null : Instant.now().after(timeoutSeconds);
 		condition.acquire();
+		defer condition.release();
 		while (queue.isEmpty() && !closed) {
 			if (deadline == null) {
 				condition.wait();
@@ -63,36 +76,34 @@ class Channel<T> {
 			}
 			// A wait can end early or spuriously: the time left is taken again each time round.
 			var left = deadline.secondsSince(Instant.now());
-			if (left <= 0) {
-				condition.release();
+			if (!(left > 0))
 				return Err(TimedOut);
-			}
 			condition.wait(left);
 		}
 		var answer:Result<T, ChannelError> = queue.isEmpty() ? Err(Closed) : Ok(cast queue.popFront());
-		condition.broadcast();
-		condition.release();
+		if (capacity > 0 && answer.isOk())
+			condition.broadcast();
 		return answer;
 	}
 
 	/** The next value without waiting: `Empty` when none is waiting, `Closed` when the channel is closed and drained. */
 	public function tryReceive():Result<T, ChannelError> {
 		condition.acquire();
+		defer condition.release();
 		var answer:Result<T, ChannelError> = if (!queue.isEmpty()) Ok(cast queue.popFront()) else if (closed)
 			Err(Closed)
 			else Err(Empty);
-		if (answer.isOk())
+		if (capacity > 0 && answer.isOk())
 			condition.broadcast();
-		condition.release();
 		return answer;
 	}
 
 	/** Closes the channel, waking every waiting thread: no more is sent, and what was sent can still be received. */
 	public function close():Void {
 		condition.acquire();
+		defer condition.release();
 		closed = true;
 		condition.broadcast();
-		condition.release();
 	}
 
 	/** How many values wait to be received. */

@@ -568,8 +568,15 @@ DEFINE_PRIM(_STRING,__net_host_name,_NO_ARG);
 /* The next connection to a listener, waiting for one, or null. */
 HL_PRIM realtime_net_socket *HL_NAME(__net_accept)( realtime_net_socket *listener ) {
 	realtime_net_fd fd = realtime_net_live(listener);
+	realtime_net_fd accepted;
 	hl_blocking(true);
-	realtime_net_fd accepted = accept(fd,NULL,NULL);
+	do {
+		accepted = accept(fd,NULL,NULL);
+	} while( accepted == REALTIME_NET_INVALID
+#if !defined(_WIN32)
+		&& errno == EINTR
+#endif
+	);
 	hl_blocking(false);
 	if( accepted == REALTIME_NET_INVALID ) { realtime_net_fail(); return NULL; }
 	realtime_net_no_sigpipe(accepted);
@@ -583,8 +590,15 @@ DEFINE_PRIM(_ABSTRACT(realtime_net_socket),__net_accept,_ABSTRACT(realtime_net_s
 HL_PRIM int HL_NAME(__net_receive)( realtime_net_socket *socket, realtime_bytes *buffer, int offset, int length ) {
 	realtime_net_fd fd = realtime_net_live(socket);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: receive outside the buffer");
+	int got;
 	hl_blocking(true);
-	int got = (int)recv(fd,(char *)buffer->data + offset,length,0);
+	do {
+		got = (int)recv(fd,(char *)buffer->data + offset,length,0);
+	} while( got < 0
+#if !defined(_WIN32)
+		&& errno == EINTR
+#endif
+	);
 	hl_blocking(false);
 	if( got < 0 ) { realtime_net_fail(); return -1; }
 	return got;
@@ -597,11 +611,31 @@ HL_PRIM bool HL_NAME(__net_send)( realtime_net_socket *socket, realtime_bytes *b
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: send outside the buffer");
 	bool sent = true;
 	hl_blocking(true);
-	while( length > 0 ) {
-		int count = (int)send(fd,(const char *)buffer->data + offset,length,REALTIME_NET_SEND_FLAGS);
-		if( count < 0 ) { sent = realtime_net_fail(); break; }
-		offset += count;
-		length -= count;
+	if( length == 0 ) {
+		int count;
+		do {
+			count = (int)send(fd,(const char *)buffer->data + offset,0,REALTIME_NET_SEND_FLAGS);
+		} while( count < 0
+#if !defined(_WIN32)
+			&& errno == EINTR
+#endif
+		);
+		if( count < 0 ) sent = realtime_net_fail();
+	} else {
+		while( length > 0 ) {
+			int count;
+			do {
+				count = (int)send(fd,(const char *)buffer->data + offset,length,REALTIME_NET_SEND_FLAGS);
+			} while( count < 0
+#if !defined(_WIN32)
+				&& errno == EINTR
+#endif
+			);
+			if( count < 0 ) { sent = realtime_net_fail(); break; }
+			if( count == 0 ) { sent = realtime_net_fail_kind(REALTIME_IO_CLOSED,0); break; }
+			offset += count;
+			length -= count;
+		}
 	}
 	hl_blocking(false);
 	return sent;
@@ -616,9 +650,16 @@ HL_PRIM bool HL_NAME(__net_send_to)( realtime_net_socket *socket, realtime_bytes
 	struct sockaddr_storage target;
 	socklen_t size = realtime_net_sockaddr(address,&target);
 	if( size == 0 ) return realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0);
+	int count;
 	hl_blocking(true);
-	int count = (int)sendto(fd,(const char *)buffer->data + offset,length,REALTIME_NET_SEND_FLAGS,
-		(struct sockaddr *)&target,size);
+	do {
+		count = (int)sendto(fd,(const char *)buffer->data + offset,length,REALTIME_NET_SEND_FLAGS,
+			(struct sockaddr *)&target,size);
+	} while( count < 0
+#if !defined(_WIN32)
+		&& errno == EINTR
+#endif
+	);
 	hl_blocking(false);
 	return count >= 0 || realtime_net_fail();
 }
@@ -631,9 +672,17 @@ HL_PRIM int HL_NAME(__net_receive_from)( realtime_net_socket *socket, realtime_b
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: receive outside the buffer");
 	if( from == NULL || from->length < REALTIME_NET_ADDRESS ) hl_error("std.net: a malformed address");
 	struct sockaddr_storage sender;
-	socklen_t size = sizeof(sender);
+	socklen_t size;
+	int got;
 	hl_blocking(true);
-	int got = (int)recvfrom(fd,(char *)buffer->data + offset,length,0,(struct sockaddr *)&sender,&size);
+	do {
+		size = sizeof(sender);
+		got = (int)recvfrom(fd,(char *)buffer->data + offset,length,0,(struct sockaddr *)&sender,&size);
+	} while( got < 0
+#if !defined(_WIN32)
+		&& errno == EINTR
+#endif
+	);
 	hl_blocking(false);
 	if( got < 0 ) { realtime_net_fail(); return -1; }
 	realtime_net_write_address((struct sockaddr *)&sender,from->data);

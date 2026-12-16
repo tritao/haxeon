@@ -533,7 +533,7 @@ class ProcessRunner {
 		for (key in oldEnvironment.keys()) {
 			var previous = oldEnvironment.get(key);
 			try
-				Sys.putEnv(key, previous == null ? "" : previous)
+				Sys.putEnv(key, cast previous)
 			catch (_:Dynamic) {}
 		}
 		restoreDirectory(previousDirectory);
@@ -586,7 +586,10 @@ class ProcessRunner {
 		Directories.ensure(parent);
 		while (true) {
 			waveCounter++;
-			var candidate = Path.join([parent, 'wave-${Std.int(Date.now().getTime())}-$waveCounter']);
+			var candidate = Path.join([
+				parent,
+				'wave-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}-$waveCounter'
+			]);
 			if (FileSystem.exists(candidate))
 				continue;
 			try {

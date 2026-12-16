@@ -157,8 +157,6 @@ class LanguageServiceProtocol {
 					throw new InternalError('Unknown language-service method "$method"');
 			}
 			token.check();
-			finishRequest(requestKey);
-			return Json.stringify({id: id, ok: true, result: result});
 		} catch (_:CancellationError) {
 			finishRequest(requestKey);
 			return failure(id, "E_CANCELLED", "Request cancelled");
@@ -169,6 +167,8 @@ class LanguageServiceProtocol {
 			finishRequest(requestKey);
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, Std.string(error));
 		}
+		finishRequest(requestKey);
+		return Json.stringify({id: id, ok: true, result: result});
 	}
 
 	function finishRequest(requestKey:String):Void {

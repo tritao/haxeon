@@ -1,8 +1,11 @@
 #define HL_GC_WRITE_FAMILY "runtime/system"
 #include "runtime.h"
+#include <stdatomic.h>
+#if !defined(_WIN32)
+#include <pthread.h>
+#endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
-#include <pthread.h>
 #include <sys/qos.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <sys/syscall.h>
@@ -48,12 +51,50 @@ HL_PRIM double HL_NAME(__sys_monotonic_time)( void ) {
 DEFINE_PRIM(_F64,__sys_monotonic_time,_NO_ARG);
 
 /* A thread std.thread.Thread starts: it runs `run` registered with the collector, then leaves the collector's threads before
-   it posts `exited`. Whoever waits for `exited` knows no collection will scan the thread's stack again; a thread the runtime
-   starts itself only says it finished once it has left. */
+   it signals `exit`. Because `exit` lives on the C heap with an atomic refcount (2: one for the exiting thread, one for the
+   GC handle's finalizer), fire-and-forget threads never UAF if their handle is collected before exit. */
+typedef struct {
+	bool done;
+	_Atomic int references;
+#if defined(_WIN32)
+	HANDLE event;
+#else
+	pthread_mutex_t mutex;
+	pthread_cond_t cond;
+#endif
+} realtime_thread_exit;
+
+typedef struct {
+	void (*finalize)( void * );
+	realtime_thread_exit *exit;
+} realtime_thread_exit_handle;
+
+static void realtime_thread_exit_release( realtime_thread_exit *exit ) {
+	if( exit == NULL )
+		return;
+	if( atomic_fetch_sub_explicit(&exit->references, 1, memory_order_acq_rel) == 1 ) {
+#if defined(_WIN32)
+		CloseHandle(exit->event);
+#else
+		pthread_cond_destroy(&exit->cond);
+		pthread_mutex_destroy(&exit->mutex);
+#endif
+		free(exit);
+	}
+}
+
+static void realtime_thread_exit_finalize( void *ptr ) {
+	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)ptr;
+	if( handle->exit != NULL ) {
+		realtime_thread_exit_release(handle->exit);
+		handle->exit = NULL;
+	}
+}
+
 typedef struct {
 	vclosure *run;
 	hl_semaphore *started;
-	hl_semaphore *exited;
+	realtime_thread_exit *exit;
 } realtime_thread_start;
 
 static void realtime_thread_entry( realtime_thread_start *given ) {
@@ -66,26 +107,72 @@ static void realtime_thread_entry( realtime_thread_start *given ) {
 	vdynamic *exception = hl_dyn_call_safe(start.run,NULL,0,&failed);
 	if( failed )
 		hl_print_uncaught_exception(exception);
-	/* The caller keeps the semaphore alive until it has waited on it, so posting it needs no registration. */
-	hl_semaphore *exited = start.exited;
+	realtime_thread_exit *exit = start.exit;
 	hl_unregister_thread();
-	hl_semaphore_release(exited);
+#if defined(_WIN32)
+	exit->done = true;
+	SetEvent(exit->event);
+#else
+	pthread_mutex_lock(&exit->mutex);
+	exit->done = true;
+	pthread_cond_broadcast(&exit->cond);
+	pthread_mutex_unlock(&exit->mutex);
+#endif
+	realtime_thread_exit_release(exit);
 }
 
-/* Starts a thread running `run`, once it is registered with the collector; the semaphore __sys_thread_await_exit waits on. */
+/* Starts a thread running `run`, once it is registered with the collector; the handle __sys_thread_await_exit waits on. */
 HL_PRIM hl_semaphore *HL_NAME(__sys_thread_spawn)( vclosure *run ) {
-	realtime_thread_start start = { run, hl_semaphore_alloc(0), hl_semaphore_alloc(0) };
-	if( hl_thread_start(realtime_thread_entry,&start,false) == NULL )
+	realtime_thread_exit *exit = (realtime_thread_exit *)calloc(1, sizeof(realtime_thread_exit));
+	if( exit == NULL )
+		hl_error("Could not allocate thread exit state");
+	atomic_init(&exit->references, 2);
+#if defined(_WIN32)
+	exit->event = CreateEvent(NULL, TRUE, FALSE, NULL);
+	if( exit->event == NULL ) {
+		free(exit);
+		hl_error("Could not create thread exit event");
+	}
+#else
+	if( pthread_mutex_init(&exit->mutex, NULL) != 0 ) {
+		free(exit);
+		hl_error("Could not create thread exit mutex");
+	}
+	if( pthread_cond_init(&exit->cond, NULL) != 0 ) {
+		pthread_mutex_destroy(&exit->mutex);
+		free(exit);
+		hl_error("Could not create thread exit condition");
+	}
+#endif
+	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)hl_gc_alloc_finalizer(sizeof(realtime_thread_exit_handle));
+	handle->finalize = realtime_thread_exit_finalize;
+	handle->exit = exit;
+	realtime_thread_start start = { run, hl_semaphore_alloc(0), exit };
+	if( hl_thread_start(realtime_thread_entry,&start,false) == NULL ) {
+		realtime_thread_exit_release(exit);
 		hl_error("Could not start a thread");
+	}
 	hl_semaphore_acquire(start.started);
-	return start.exited;
+	return (hl_semaphore *)handle;
 }
 DEFINE_PRIM(_ABSTRACT(hl_semaphore),__sys_thread_spawn,_FUN(_VOID,_NO_ARG));
 
 /* Waits until the thread __sys_thread_spawn started has left the collector's threads. */
 HL_PRIM void HL_NAME(__sys_thread_await_exit)( hl_semaphore *exited ) {
-	hl_semaphore_acquire(exited);
-	hl_semaphore_release(exited);
+	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)exited;
+	if( handle == NULL || handle->exit == NULL )
+		return;
+	realtime_thread_exit *exit = handle->exit;
+	hl_blocking(true);
+#if defined(_WIN32)
+	WaitForSingleObject(exit->event, INFINITE);
+#else
+	pthread_mutex_lock(&exit->mutex);
+	while( !exit->done )
+		pthread_cond_wait(&exit->cond, &exit->mutex);
+	pthread_mutex_unlock(&exit->mutex);
+#endif
+	hl_blocking(false);
 }
 DEFINE_PRIM(_VOID,__sys_thread_await_exit,_ABSTRACT(hl_semaphore));
 

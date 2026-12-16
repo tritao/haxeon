@@ -10,6 +10,9 @@ import std.time.DateTime;
 class Logger {
 	static var defaultSink:Null<Sink>;
 	static var defaultLevel = Level.Info;
+	#if !wasm
+	static final defaultLock = new std.thread.Mutex();
+	#end
 
 	/** The name records are written under. */
 	public final name:String;
@@ -25,8 +28,13 @@ class Logger {
 	}
 
 	/** The sink loggers made without one write to: from the start, a `TextSink` on the standard error. */
-	public static function setDefaultSink(sink:Sink):Void
+	public static function setDefaultSink(sink:Sink):Void {
+		#if !wasm
+		defaultLock.acquire();
+		defer defaultLock.release();
+		#end
 		defaultSink = sink;
+	}
 
 	/** The level of loggers made without one: from the start, `Info`. */
 	public static function setDefaultLevel(level:Level):Void
@@ -72,10 +80,17 @@ class Logger {
 		if (own != null)
 			return own;
 		var shared = defaultSink;
-		if (shared == null) {
-			shared = new TextSink();
-			defaultSink = shared;
-		}
-		return shared;
+		if (shared != null)
+			return shared;
+		#if !wasm
+		defaultLock.acquire();
+		defer defaultLock.release();
+		shared = defaultSink;
+		if (shared != null)
+			return shared;
+		#end
+		var created:Sink = new TextSink();
+		defaultSink = created;
+		return created;
 	}
 }

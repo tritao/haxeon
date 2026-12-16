@@ -26,14 +26,18 @@ function digest(input:Bytes):Bytes {
 /** The same digest computed in Haxe on every target, to check `digest` against and to measure. */
 function portableDigest(input:Bytes):Bytes {
 	var length = input.length;
-	var padded = ((length + 9 + 63) >> 6) << 6;
-	var bytes = Bytes.alloc(padded);
-	bytes.blit(0, input, 0, length);
-	bytes.set(length, 0x80);
+	var fullBlocks = length >>> 6;
+	var remainder = length & 63;
+	var tailBlocks = remainder >= 56 ? 2 : 1;
+	var tailLength = tailBlocks << 6;
+	var tail = Bytes.alloc(tailLength);
+	if (remainder > 0)
+		tail.blit(0, input, fullBlocks << 6, remainder);
+	tail.set(remainder, 0x80);
 	var bitLengthHigh = length >>> 29, bitLengthLow = length << 3;
 	for (offset in 0...4) {
-		bytes.set(padded - 8 + offset, (bitLengthHigh >>> (24 - offset * 8)) & 255);
-		bytes.set(padded - 4 + offset, (bitLengthLow >>> (24 - offset * 8)) & 255);
+		tail.set(tailLength - 8 + offset, (bitLengthHigh >>> (24 - offset * 8)) & 255);
+		tail.set(tailLength - 4 + offset, (bitLengthLow >>> (24 - offset * 8)) & 255);
 	}
 	var state:Array<Int> = [
 		0x6a09e667,
@@ -46,12 +50,14 @@ function portableDigest(input:Bytes):Bytes {
 		0x5be0cd19
 	];
 	var words:Array<Int> = [for (_ in 0...64) 0];
-	for (block in 0...(padded >> 6)) {
-		var base = block << 6;
+	var totalBlocks = fullBlocks + tailBlocks;
+	for (block in 0...totalBlocks) {
+		var source = block < fullBlocks ? input : tail;
+		var base = block < fullBlocks ? (block << 6) : ((block - fullBlocks) << 6);
 		for (index in 0...16) {
 			var offset = base + (index << 2);
-			words[index] = (bytes.get(offset) << 24) | (bytes.get(offset + 1) << 16)
-				| (bytes.get(offset + 2) << 8) | bytes.get(offset + 3);
+			words[index] = (source.get(offset) << 24) | (source.get(offset + 1) << 16)
+				| (source.get(offset + 2) << 8) | source.get(offset + 3);
 		}
 		for (index in 16...64) {
 			var a = words[index - 15], b = words[index - 2];

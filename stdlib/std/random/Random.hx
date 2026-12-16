@@ -63,7 +63,8 @@ class Random {
 	public function range(min:Int, max:Int):Int {
 		if (min > max)
 			throw new Exception('the minimum $min is more than the maximum $max');
-		return min + (float() * (max - min + 1.0)).toInt();
+		var span:Float = (max:Float) - (min:Float) + 1.0;
+		return ((min:Float) + (float() * span).floor()).toInt();
 	}
 
 	/** `true` or `false`, each half the time. */

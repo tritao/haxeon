@@ -129,8 +129,21 @@ internal function lastStreamError():IoError
 	}
 
 /** Seconds as the natives take them: negative waits without limit. */
-internal function milliseconds(seconds:Float):Int
+internal function milliseconds(seconds:Float):Int {
+	if (seconds.isNaN())
+		throw new Exception("a timeout cannot be NaN");
 	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
+}
+
+/** Validates `offset`/`length` (with `-1` meaning to the end of `buffer`) and returns the byte count. */
+internal function checkRangeCount(buffer:Bytes, offset:Int, length:Int):Int {
+	if (buffer == null)
+		throw new Exception("the range is outside the buffer");
+	var count = length == -1 ? buffer.length - offset : length;
+	if (offset < 0 || count < 0 || offset > buffer.length - count)
+		throw new Exception("the range is outside the buffer");
+	return count;
+}
 
 /** Throws unless the range is inside `buffer`: a misuse. */
 internal function checkRange(buffer:Bytes, offset:Int, length:Int):Void

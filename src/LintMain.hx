@@ -20,6 +20,10 @@ class LintMain {
 		var fix = arguments.length > 0 && arguments[0] == "--fix";
 		if (fix)
 			arguments.shift();
+		if (arguments.length == 0) {
+			Sys.stderr().writeString("Usage: haxeon lint [--stdlib=PATH] [--fix] RULE FILE...\n");
+			return 1;
+		}
 		return cli.TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib, fix);
 	}
 }

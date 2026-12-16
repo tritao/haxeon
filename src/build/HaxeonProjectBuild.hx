@@ -2,13 +2,13 @@ package build;
 
 import build.BuildEnvironment.BuildProfile;
 import build.BuildScope;
+import build.LoweringContext;
+import build.PlanLowerer;
 import build.execution.ActionFingerprint;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
-import build.LoweringContext;
-import build.PlanLowerer;
 import build.native.NativeCache;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
@@ -260,7 +260,8 @@ class HaxeonProjectBuild {
 				case Compiler(_, _, _, _, _):
 					var dependencies = action.dependencies.filter(ShaderProvider.owns);
 					actions.push(new ExecutionAction(action.id, dependencies, action.inputs, action.outputs,
-						action.description, action.action, false, action.alwaysRun));
+						action.description, action.action, false, action.alwaysRun, action.jobserverClient,
+						action.directoryOutputs, action.shareable, action.sharedLock, action.contentInputs));
 				case Process(_, _, _, _) if (ShaderProvider.owns(action.id)):
 					actions.push(action);
 				case Process(_, _, _, _):

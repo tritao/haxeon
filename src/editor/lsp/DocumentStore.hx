@@ -44,8 +44,10 @@ class LspDocument {
 	public function applyChanges(version:Int, changes:Array<Dynamic>):Bool {
 		if (version <= this.version)
 			return false;
-		if (changes.length == 0)
-			throw new InternalError("LSP document change batch is empty");
+		if (changes.length == 0) {
+			this.version = version;
+			return true;
+		}
 		var candidate = source;
 		for (change in changes) {
 			var text = stringField(change, "text"),

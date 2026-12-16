@@ -124,8 +124,6 @@ class LspDispatcher {
 		debounceWake.release();
 		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
-		while (interactive.length + background.length >= capacity)
-			available.wait();
 		interactive.push({
 			message: "",
 			diagnostics: false,
@@ -141,73 +139,75 @@ class LspDispatcher {
 	}
 
 	function run():Void {
-		while (true) {
-			// A request whose analysis overflowed the stack answered with an error; the next one must find the guard page back.
-			portable.CurrentThread.recoverStackOverflow();
-			var task = dequeue();
-			if (task.stop)
-				break;
-			if (task.diagnostics) {
-				if (task.generation == currentDebounceGeneration()) {
-					for (response in protocol.analyzePendingDiagnostics())
-						emit(response);
-					var reschedule = false;
-					available.acquire();
-					if (task.generation == debounceGeneration) {
-						if (!finished && protocol.hasPendingDiagnostics())
-							reschedule = true;
-						else
-							diagnosticsPending = false;
-					}
-					available.broadcast();
-					available.release();
-					if (reschedule)
-						scheduleDiagnostics();
-				}
-				if (protocol.workspaceSymbolsIndexNeedsWork())
-					scheduleWorkspaceIndexFromWorker();
-			} else if (task.workspaceIndex) {
-				if (protocol.indexWorkspaceSymbolsChunk(4))
-					enqueueWorkspaceIndexContinuation({
-						message: "",
-						diagnostics: false,
-						workspaceIndex: true,
-						stop: false,
-						generation: 0
-					});
-				else {
-					available.acquire();
-					workspaceIndexScheduled = false;
-					available.release();
-				}
-			} else {
-				var started = Sys.time(),
-					responses = task.parsed != null
-						? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
-				for (response in responses)
-					emit(response);
-				var method = task.method;
-				if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
-					emit(Json.stringify({
-						jsonrpc: "2.0",
-						method: "$/haxeon/requestTiming",
-						params: {
-							id: task.requestId,
-							method: method,
-							queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
-							analysisMs: protocol.lastForegroundAnalysisMs,
-							executionMs: (Sys.time() - started) * 1000
-						}
-					}));
-				}
-				if (protocol.shouldExit())
+		try {
+			while (true) {
+				// A request whose analysis overflowed the stack answered with an error; the next one must find the guard page back.
+				portable.CurrentThread.recoverStackOverflow();
+				var task = dequeue();
+				if (task.stop)
 					break;
-				if (protocol.hasPendingDiagnostics())
-					scheduleDiagnosticsIfIdle();
-				if (protocol.workspaceSymbolsIndexNeedsWork())
-					scheduleWorkspaceIndexFromWorker();
+				if (task.diagnostics) {
+					if (task.generation == currentDebounceGeneration()) {
+						for (response in protocol.analyzePendingDiagnostics())
+							emit(response);
+						var reschedule = false;
+						available.acquire();
+						if (task.generation == debounceGeneration) {
+							if (!finished && protocol.hasPendingDiagnostics())
+								reschedule = true;
+							else
+								diagnosticsPending = false;
+						}
+						available.broadcast();
+						available.release();
+						if (reschedule)
+							scheduleDiagnostics();
+					}
+					if (protocol.workspaceSymbolsIndexNeedsWork())
+						scheduleWorkspaceIndexFromWorker();
+				} else if (task.workspaceIndex) {
+					if (protocol.indexWorkspaceSymbolsChunk(4))
+						enqueueWorkspaceIndexContinuation({
+							message: "",
+							diagnostics: false,
+							workspaceIndex: true,
+							stop: false,
+							generation: 0
+						});
+					else {
+						available.acquire();
+						workspaceIndexScheduled = false;
+						available.release();
+					}
+				} else {
+					var started = Sys.time(),
+						responses = task.parsed != null
+							? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
+					for (response in responses)
+						emit(response);
+					var method = task.method;
+					if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
+						emit(Json.stringify({
+							jsonrpc: "2.0",
+							method: "$/haxeon/requestTiming",
+							params: {
+								id: task.requestId,
+								method: method,
+								queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
+								analysisMs: protocol.lastForegroundAnalysisMs,
+								executionMs: (Sys.time() - started) * 1000
+							}
+						}));
+					}
+					if (protocol.shouldExit())
+						break;
+					if (protocol.hasPendingDiagnostics())
+						scheduleDiagnosticsIfIdle();
+					if (protocol.workspaceSymbolsIndexNeedsWork())
+						scheduleWorkspaceIndexFromWorker();
+				}
 			}
-		}
+		} catch (_:Dynamic) {}
 		stopped.release();
 	}
 

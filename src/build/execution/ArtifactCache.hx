@@ -45,13 +45,17 @@ class ArtifactCache {
 		var temporary:Array<String> = [];
 		try {
 			for (index in 0...action.outputs.length) {
-				var cached = manifest.outputs[index],
-					source = Path.join([directory, cached.file]);
+				var cached = manifest.outputs[index];
+				if (cached.file == null || cached.file.length == 0 || cached.file == "." || cached.file == ".."
+					|| cached.file.indexOf("/") >= 0 || cached.file.indexOf("\\") >= 0)
+					throw new InternalError("invalid cached output path");
+				var source = Path.join([directory, cached.file]);
 				if (!FileSystem.exists(source)
 					|| FileSystem.isDirectory(source)
 					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
-				var temp = action.outputs[index] + '.haxeon-cache-${Std.int(Date.now().getTime())}-$index';
+				var temp = action.outputs[index]
+					+ '.haxeon-cache-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}-$index';
 				Directories.ensure(Path.directory(temp));
 				File.copy(source, temp);
 				temporary.push(temp);
@@ -82,7 +86,10 @@ class ArtifactCache {
 			manifestPath = Path.join([directory, "manifest.json"]);
 		if (FileSystem.exists(manifestPath))
 			return;
-		var temporary = Path.join([cacheRoot, '.artifact-${key}-${Std.int(Date.now().getTime())}']);
+		var temporary = Path.join([
+			cacheRoot,
+			'.artifact-${key}-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}'
+		]);
 		try {
 			Directories.ensure(temporary);
 			var outputs:Array<CachedOutput> = [];

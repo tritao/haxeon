@@ -548,6 +548,8 @@ class Executor implements ExecutionBackend {
 			&& isUpToDate(action, fingerprint, dependencyFingerprints))
 			return new ActionResult(action.id, 0, true, false, fingerprint);
 		try {
+			if (isCacheable(action))
+				ActionFingerprint.forget(environment.buildRoot, action);
 			ensureOutputDirectories(action);
 			var status = switch action.action {
 				case Process(command, arguments, cwd, variables):

@@ -816,12 +816,20 @@ class ProjectWorkspace {
 			errors.push('Source root does not exist: $root');
 			return;
 		}
-		var pending = [root], loaded = 0, presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root)));
+		var pending = [root],
+			loaded = 0,
+			presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root))),
+			visitedDirs:Map<String, Bool> = [];
 		while (pending.length > 0 && loaded < 10000) {
 			var directory = pending.pop();
 			if (directory == null)
 				break;
-			var names = FileSystem.readDirectory(directory);
+			var canonicalDir = try Paths.key(normalize(FileSystem.fullPath(directory))) catch (_:Dynamic)
+				Paths.key(normalize(directory));
+			if (visitedDirs.exists(canonicalDir))
+				continue;
+			visitedDirs.set(canonicalDir, true);
+			var names = try FileSystem.readDirectory(directory) catch (_:Dynamic) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = normalize(Path.join([directory, name])),
@@ -833,14 +841,15 @@ class ProjectWorkspace {
 					|| (presumeOutputs && (name == "build" || name == "out")
 					&& !declaredSourceDirectories.exists(pathKey)))
 					continue;
-				if (FileSystem.isDirectory(path))
+				var isDir = try FileSystem.isDirectory(path) catch (_:Dynamic) continue;
+				if (isDir)
 					pending.push(path);
 				else if (StringTools.endsWith(name, ".hx")) {
 					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
-					var source = FileVersion.readSource(path),
-						compilerPath = modulePath(root, path);
+					var source = try FileVersion.readSource(path) catch (_:Dynamic) continue;
+					var compilerPath = modulePath(root, path);
 					var existing = diskPathByCompiler.get(compilerPath);
 					if (existing != null && !Paths.equals(existing, path)) {
 						errors.push('Conflicting module identity $compilerPath: $existing and $path');

@@ -43,13 +43,18 @@ class HlpcCapture {
 	public function close(complete:Bool = true):Void {
 		if (closed)
 			return;
-		if (complete) {
-			var payload = Bytes.alloc(16);
-			put64(payload, 0, frames);
-			put64(payload, 8, bytes);
-			writeRecord(TYPE_COMPLETE, payload);
-		}
 		closed = true;
+		try {
+			if (complete) {
+				var payload = Bytes.alloc(16);
+				put64(payload, 0, frames);
+				put64(payload, 8, bytes);
+				writeRecord(TYPE_COMPLETE, payload);
+			}
+		} catch (error:Dynamic) {
+			try output.close() catch (_:Dynamic) {}
+			throw error;
+		}
 		output.close();
 	}
 

@@ -21,6 +21,8 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	public function acquire(source:PackageSource, ownerRoot:String, packageId:PackageId):AcquiredSource
 		return switch source {
 			case PackageSource.Haxelib(name, version):
+				validatePathSegment(name, "Haxelib package name");
+				validatePathSegment(version, "Haxelib version");
 				var destination = Path.join([cacheRoot, name, version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(name, version, destination, packageId);
@@ -32,6 +34,12 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 				throw new InternalError('Package "$packageId" source ${PackageSourceTools.describe(source)} is not supported by the Haxelib acquirer');
 		};
 
+	static function validatePathSegment(value:String, label:String):Void {
+		if (value == null || value.length == 0 || value == "." || value == ".."
+			|| value.indexOf("/") >= 0 || value.indexOf("\\") >= 0)
+			throw new InternalError('Invalid $label "$value"');
+	}
+
 	function publishArchive(name:String, version:String, destination:String, packageId:PackageId):Void {
 		var archive = Path.join([archiveRoot, '$name-$version.zip']);
 		if (!FileSystem.exists(archive))
@@ -39,7 +47,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
 		ensureDirectory(Path.directory(destination));
-		var temporary = destination + '.extract-${Std.int(Date.now().getTime())}';
+		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
 		ensureDirectory(temporary);
@@ -70,7 +78,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse $haxelibPath: ${Std.string(error)}');
 		}
-		if (!Reflect.isObject(raw) || (raw is Array))
+		if (!Reflect.isObject(raw) || (raw is Array) || (raw is String))
 			throw new InternalError('$haxelibPath must contain a JSON object');
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
 			if (hasNonEmptyValue(raw, field))
@@ -83,7 +91,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			dependencies:Dynamic = {},
 			rawDependencies:Dynamic = Reflect.field(raw, "dependencies");
 		if (rawDependencies != null) {
-			if (!Reflect.isObject(rawDependencies) || (rawDependencies is Array))
+			if (!Reflect.isObject(rawDependencies) || (rawDependencies is Array) || (rawDependencies is String))
 				throw new InternalError('$haxelibPath "dependencies" must be an object');
 			for (dependencyName in Reflect.fields(rawDependencies)) {
 				var dependencyVersion:Dynamic = Reflect.field(rawDependencies, dependencyName);

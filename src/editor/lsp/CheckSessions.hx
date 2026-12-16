@@ -98,7 +98,7 @@ class CheckSessions {
 	 * for an open document, and the file's on disk otherwise. A span past the text's end is clamped to it.
 	 */
 	public static function diagnostics(source:SourceFile, served:Array<ServedDiagnostic>):Array<Diagnostic> {
-		var length = source.text.length;
+		var length = source.byteLength;
 		return [for (diagnostic in served) {
 			var start = clamp(diagnostic.start, length), end = clamp(diagnostic.end, length);
 			var code:DiagnosticCode = cast diagnostic.code;

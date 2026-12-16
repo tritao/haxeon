@@ -469,14 +469,21 @@ class ProfilerSession {
 		if (state != Running)
 			return;
 		var activeCapture = new HlpcCapture(path, client.hello.processId, sampleRate, sources);
-		capture = activeCapture;
-		if (sessionFrame != null)
-			activeCapture.frame(sessionFrame);
-		activeCapture.metadata(client.metadataBytes());
-		if (clockFrame != null)
-			activeCapture.frame(clockFrame);
-		if (threadsFrame != null)
-			activeCapture.frame(threadsFrame);
+		try {
+			if (sessionFrame != null)
+				activeCapture.frame(sessionFrame);
+			activeCapture.metadata(client.metadataBytes());
+			if (clockFrame != null)
+				activeCapture.frame(clockFrame);
+			if (threadsFrame != null)
+				activeCapture.frame(threadsFrame);
+			capture = activeCapture;
+		} catch (error:Dynamic) {
+			try activeCapture.close(false) catch (_:Dynamic) {}
+			capture = null;
+			capturePath = null;
+			throw error;
+		}
 	}
 
 	/** Closes the capture. It is complete only if its session ended while it was recording. */

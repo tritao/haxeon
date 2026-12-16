@@ -55,16 +55,22 @@ class Expect {
 		action();
 		#else
 		std.memory.Collector.startCensus(0);
+		var stopped = false;
+		defer {
+			if (!stopped)
+				std.memory.Collector.stopCensus();
+			std.memory.Collector.resetCensus();
+		}
 		var before = std.memory.Collector.allocatedBytes();
 		action();
 		var allocated = std.memory.Collector.allocatedBytes() - before;
 		std.memory.Collector.stopCensus();
+		stopped = true;
 		if (allocated != 0) {
 			var census = 'build/$name-census.json';
 			std.memory.Collector.writeCensus(census);
 			TestRun.record('$name allocated $allocated bytes; what it allocated, by type, is in $census', location);
 		}
-		std.memory.Collector.resetCensus();
 		#end
 	}
 

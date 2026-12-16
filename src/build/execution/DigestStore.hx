@@ -189,7 +189,7 @@ class DigestStore {
 				var entry = kept.entry, key = kept.key;
 				text.add(entry.digest);
 				text.add("\t");
-				text.add(Std.string(Math.fround(entry.hashedAt * 1000.0)));
+				text.add(haxe.Int64.toStr(haxe.Int64.fromFloat(Math.fround(entry.hashedAt * 1000.0))));
 				text.add("\t");
 				text.add(entry.signature);
 				text.add("\t");
@@ -205,6 +205,8 @@ class DigestStore {
 		try {
 			Directories.ensure(Path.directory(path));
 			File.saveContent(temporary, text.toString());
+			if (Sys.systemName() == "Windows" && FileSystem.exists(path))
+				try FileSystem.deleteFile(path) catch (_:Dynamic) {}
 			FileSystem.rename(temporary, path);
 		} catch (_:Dynamic) {
 			try

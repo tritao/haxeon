@@ -51,8 +51,14 @@ class HldiClient {
 		hello = new HldiHello(0, 0, 0, 0);
 		socket = new Socket();
 		socket.setTimeout(timeoutSeconds);
-		socket.connect(new Host(host), port);
-		var bytes = readExact(16);
+		var bytes:Bytes;
+		try {
+			socket.connect(new Host(host), port);
+			bytes = readExact(16);
+		} catch (error:Dynamic) {
+			close();
+			throw error;
+		}
 		if (bytes.getString(0, 4) != "HLDI") {
 			close();
 			throw new InternalError("Endpoint did not send an HLDI greeting");

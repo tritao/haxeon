@@ -24,8 +24,10 @@ class TextSink implements Sink {
 	public function write(record:Record):Void {
 		var text = line(record) + "\n";
 		lock.acquire();
-		_ = output.writeText(text);
-		lock.release();
+		defer lock.release();
+		try {
+			_ = output.writeText(text);
+		} catch (_:Dynamic) {}
 	}
 
 	/** The line `record` is written as, without its newline. */

@@ -59,6 +59,8 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 					checksum = release.checksum;
 				if (checksum == null)
 					throw new InternalError('Registry release "$name@${release.version}" is missing a checksum');
+				validatePathSegment(name, "registry package name");
+				validatePathSegment(release.version, "registry version");
 				var destination = Path.join([registryDirectory, name, release.version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(registryDirectory, name, release.version, checksum, destination, packageId);
@@ -107,7 +109,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		if (Sha256.make(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
 		ensureDirectory(Path.directory(destination));
-		var temporary = destination + '.extract-${Std.int(Date.now().getTime())}';
+		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		ensureDirectory(temporary);
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
@@ -117,10 +119,16 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var sourceRoot = findManifestRoot(temporary);
 		if (sourceRoot == null)
 			throw new InternalError('Registry release "$packageId" does not contain ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME}');
+		File.saveContent(Path.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
 		FileSystem.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
-			FileSystem.deleteDirectory(temporary);
-		File.saveContent(Path.join([destination, ".haxeon-checksum"]), checksum + "\n");
+			try FileSystem.deleteDirectory(temporary) catch (_:Dynamic) {}
+	}
+
+	static function validatePathSegment(value:String, label:String):Void {
+		if (value == null || value.length == 0 || value == "." || value == ".."
+			|| value.indexOf("/") >= 0 || value.indexOf("\\") >= 0)
+			throw new InternalError('Invalid $label "$value"');
 	}
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {

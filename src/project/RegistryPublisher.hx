@@ -240,13 +240,17 @@ class RegistryPublisher {
 	}
 
 	static function isExactVersion(value:String):Bool {
-		if (value.length == 0 || value.indexOf(".") < 0 || value.indexOf("<") >= 0 || value.indexOf(">") >= 0
-			|| value.indexOf("^") >= 0
-			|| value.indexOf("~") >= 0 || value.indexOf("*") >= 0 || value.indexOf(" ") >= 0 || value.indexOf(",") >= 0)
+		if (value.length == 0 || value.indexOf(".") < 0)
 			return false;
-		for (part in value.split("."))
-			if (part.length == 0 || Std.parseInt(part) == null)
+		for (part in value.split(".")) {
+			if (part.length == 0)
 				return false;
+			for (index in 0...part.length) {
+				var code = part.charCodeAt(index);
+				if (code == null || code < 48 || code > 57)
+					return false;
+			}
+		}
 		return true;
 	}
 

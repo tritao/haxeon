@@ -38,11 +38,13 @@ class GitSourceAcquirer implements SourceAcquirer {
 		};
 
 	function resolveRevision(url:String, rev:String):String {
+		validateGitArg(url, "URL");
+		validateGitArg(rev, "revision");
 		if (isSha(rev))
 			return rev;
 		if (offline)
 			throw new InternalError('Git dependency $url@$rev is not locked to a commit; run "haxeon install" to write haxeon.lock');
-		var result = ProcessRunner.capture("git", ["ls-remote", url, rev]);
+		var result = ProcessRunner.capture("git", ["ls-remote", "--", url, rev]);
 		if (result.status != 0)
 			throw new InternalError('Could not resolve Git dependency $url@$rev: ${StringTools.trim(result.output)}');
 		for (line in result.output.split("\n")) {
@@ -64,11 +66,14 @@ class GitSourceAcquirer implements SourceAcquirer {
 		// The checkout is named by a 64-character hash under the cache, and with Git's own object paths under it that passes
 		// Windows' 260-character limit from a moderately deep cache ("Filename too long"). core.longpaths, set in the new
 		// repository before it fetches, lets Git for Windows write longer paths; other Gits ignore it.
+		validateGitArg(url, "URL");
+		validateGitArg(revision, "revision");
 		var cloneStatus = ProcessRunner.run("git", [
 			"clone",
 			"-c",
 			"core.longpaths=true",
 			"--no-checkout",
+			"--",
 			url,
 			temporary
 		], parent,
@@ -85,6 +90,11 @@ class GitSourceAcquirer implements SourceAcquirer {
 		var result = ProcessRunner.capture("git", ["-C", destination, "rev-parse", "HEAD"]);
 		if (result.status != 0 || StringTools.trim(result.output) != revision)
 			throw new InternalError('Cached Git source for "$packageId" is not immutable at $revision');
+	}
+
+	static function validateGitArg(value:String, label:String):Void {
+		if (value == null || value.length == 0 || StringTools.startsWith(value, "-"))
+			throw new InternalError('Invalid Git $label "$value"');
 	}
 
 	static function isSha(value:String):Bool {

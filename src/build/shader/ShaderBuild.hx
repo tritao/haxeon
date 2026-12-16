@@ -233,8 +233,18 @@ class ShaderBuild {
 			return;
 		Directories.ensure(Path.directory(path));
 		var temporary = unique(path);
-		File.saveContent(temporary, text);
-		FileSystem.rename(temporary, path);
+		try {
+			File.saveContent(temporary, text);
+			if (Sys.systemName() == "Windows" && FileSystem.exists(path))
+				try FileSystem.deleteFile(path) catch (_:Dynamic) {}
+			FileSystem.rename(temporary, path);
+		} catch (error:Dynamic) {
+			try
+				if (FileSystem.exists(temporary))
+					FileSystem.deleteFile(temporary)
+			catch (_:Dynamic) {}
+			throw error;
+		}
 	}
 
 	static function lines(values:Array<String>):String {

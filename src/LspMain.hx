@@ -46,9 +46,14 @@ class LspMain {
 			dispatcher = new LspDispatcher(protocol, response -> {
 				var bytes = Bytes.ofString(escapeControlCharacters(response));
 				outputMutex.acquire();
-				output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
-				output.write(bytes);
-				output.flush();
+				try {
+					output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
+					output.write(bytes);
+					output.flush();
+				} catch (error:Dynamic) {
+					outputMutex.release();
+					throw error;
+				}
 				outputMutex.release();
 			});
 		while (true) {
@@ -66,7 +71,11 @@ class LspMain {
 			}
 			if (contentLength < 0)
 				continue;
-			var message = input.readString(contentLength);
+			var message:String;
+			try
+				message = input.readString(contentLength)
+			catch (_:Eof)
+				break;
 			if (dispatcher.dispatch(message))
 				break;
 		}

@@ -29,6 +29,11 @@ class TestRun {
 			throw new Exception("a Wasm module has one thread, which cannot watch a test's time");
 		#else
 		var watchdog = timeoutSeconds > 0.0 ? new Watchdog(timeoutSeconds) : null;
+		defer {
+			failures = null;
+			if (watchdog != null)
+				watchdog.stop();
+		}
 		#end
 		for (test in tests) {
 			if (!filter.isEmpty() && test.name.find(filter) == null)
@@ -43,6 +48,8 @@ class TestRun {
 				test.run();
 			} catch (thrown:Exception) {
 				recorded.push(new Failure('threw ${thrown.details()}', null));
+			} catch (thrown:Dynamic) {
+				recorded.push(new Failure('threw $thrown', null));
 			}
 			#if !wasm
 			if (watchdog != null)
@@ -62,10 +69,6 @@ class TestRun {
 			}
 			print(text);
 		}
-		#if !wasm
-		if (watchdog != null)
-			watchdog.stop();
-		#end
 		println('$passed passed, $failed failed');
 		return failed == 0 ? 0 : 1;
 	}

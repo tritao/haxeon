@@ -174,42 +174,47 @@ class ProfilerService {
 		} : snapshot(session.snapshot());
 
 	function run():Void {
-		while (true) {
-			wake.wait(pollIntervalSeconds);
-			var message:Dynamic = null,
-				changes:Array<Dynamic> = [],
-				output = emitter;
-			mutex.acquire();
-			if (stopping) {
+		try {
+			while (true) {
+				mutex.acquire();
+				var interval = pollIntervalSeconds;
 				mutex.release();
-				break;
-			}
-			// The session this pass polls, held under the lock, so a disconnect does not change it halfway.
-			var current = session;
-			if (current != null && current.state == Running)
-				try {
-					current.poll();
-					message = snapshot(current.snapshot(), true);
-					while (emittedMetadataChanges < current.metadataChanges.length) {
-						var change = current.metadataChanges[emittedMetadataChanges++];
-						changes.push({
-							timestamp: change.timestamp,
-							moduleId: change.moduleId,
-							oldRevision: change.oldRevision,
-							newRevision: change.newRevision
-						});
-					}
-				} catch (error:Dynamic) {
-					message = snapshot(current.snapshot(), true);
-					Reflect.setField(message, "error", Std.string(error));
+				wake.wait(interval);
+				var message:Dynamic = null,
+					changes:Array<Dynamic> = [];
+				mutex.acquire();
+				if (stopping) {
+					mutex.release();
+					break;
 				}
-			mutex.release();
-			if (message != null && output != null) {
-				output({method: "haxeon/profilerSnapshot", params: message});
-				for (change in changes)
-					output({method: "haxeon/profilerMetadataChanged", params: change});
+				var output = emitter;
+				// The session this pass polls, held under the lock, so a disconnect does not change it halfway.
+				var current = session;
+				if (current != null && current.state == Running)
+					try {
+						current.poll();
+						message = snapshot(current.snapshot(), true);
+						while (emittedMetadataChanges < current.metadataChanges.length) {
+							var change = current.metadataChanges[emittedMetadataChanges++];
+							changes.push({
+								timestamp: change.timestamp,
+								moduleId: change.moduleId,
+								oldRevision: change.oldRevision,
+								newRevision: change.newRevision
+							});
+						}
+					} catch (error:Dynamic) {
+						message = snapshot(current.snapshot(), true);
+						Reflect.setField(message, "error", Std.string(error));
+					}
+				mutex.release();
+				if (message != null && output != null) {
+					output({method: "haxeon/profilerSnapshot", params: message});
+					for (change in changes)
+						output({method: "haxeon/profilerMetadataChanged", params: change});
+				}
 			}
-		}
+		} catch (_:Dynamic) {}
 		stopped.release();
 	}
 

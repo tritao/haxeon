@@ -437,10 +437,10 @@ class PackageManifest {
 
 	public static function parse(path:String, content:String):PackageManifest {
 		var raw = decode(path, content),
-			rawVersion:Dynamic = Reflect.field(raw, "version"),
-			version = rawVersion == null ? 1 : Std.int(rawVersion);
-		if (version != 1)
+			rawVersion:Dynamic = Reflect.field(raw, "version");
+		if (rawVersion != null && (!(rawVersion is Int) || (cast rawVersion:Int) != 1))
 			throw new InternalError('$path has an unsupported version "$rawVersion" (the manifest format is version 1)');
+		var version = 1;
 		var packageData:Dynamic = Reflect.field(raw, "package"),
 			packageName = packageData == null
 				? Path.withoutDirectory(Path.directory(path)) : requiredString(packageData, "name", path),
@@ -456,8 +456,9 @@ class PackageManifest {
 			outputDir = optionalString(raw, "outputDir", "build", path),
 			compatibility = PackageCompatibility.parse(Reflect.field(raw, "compatibility"), path),
 			dependencies:Map<String, PackageDependency> = new Map();
-		if (packageName.length == 0)
-			throw new InternalError('$path requires a non-empty package name');
+		if (packageName.length == 0 || packageName == "." || packageName == ".."
+			|| packageName.indexOf("/") >= 0 || packageName.indexOf("\\") >= 0)
+			throw new InternalError('$path has an invalid package name "$packageName"');
 		if (sourceRoots.length == 0)
 			throw new InternalError('$path must list at least one path in "sourceRoots"');
 		for (sourceRoot in unscopedSourceRoots)

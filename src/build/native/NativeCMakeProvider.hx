@@ -52,27 +52,29 @@ class NativeCMakeProvider {
 			libraryPrefix = context.environment.target.os == TargetOs.Windows ? "" : "lib",
 			cmakeLibrary = cmake.library,
 			legacyOutput = if (shared) {
-				var root = sharedRoot ?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
+				var root = sharedRoot
+					?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
 				cmakeLibrary == null ? Path.join([root, "out", cmake.target]) : Path.join([
 					root,
 					"out",
 					libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
 				]);
 			} else if (cached) {
-				var root = sharedRoot ?? throw new InternalError('Cached CMake package "${resolvedPackage.name}" has no root');
-				cmakeLibrary == null ? Path.join([
-					root,
-					"out",
-					resolvedPackage.name + ".hdll"
-				]) : Path.join([
-					root,
-					"out",
-					libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
-				]);
-			} else {
-				cmakeLibrary == null ? layout.haxeonNativeLibraryPath(resolvedPackage.name)
-					: layout.cmakeSharedLibraryPath(resolvedPackage.name, cmakeLibrary);
-			},
+			var root = sharedRoot
+				?? throw new InternalError('Cached CMake package "${resolvedPackage.name}" has no root');
+			cmakeLibrary == null ? Path.join([
+				root,
+				"out",
+				resolvedPackage.name + ".hdll"
+			]) : Path.join([
+				root,
+				"out",
+				libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
+			]);
+		} else {
+			cmakeLibrary == null ? layout.haxeonNativeLibraryPath(resolvedPackage.name)
+				: layout.cmakeSharedLibraryPath(resolvedPackage.name, cmakeLibrary);
+		},
 			outputDirectory = Path.directory(legacyOutput),
 			outputs = cmake.libraries.length == 0 ? [legacyOutput] : [
 				for (name in cmake.libraries)
@@ -84,7 +86,10 @@ class NativeCMakeProvider {
 			],
 			runDirectory = shared ? source : resolvedPackage.root,
 			publishedDirectory = layout.packageRoot(resolvedPackage.name),
-			publishScript = Path.join([scripts, "haxeon-publish.cmake"]),
+			publishScript = Path.join([
+				scripts,
+				"haxeon-publish.cmake"
+			]),
 			publishId = publishAction(resolvedPackage.name, context),
 			configuration = context.environment.profile == BuildProfile.Debug ? "Debug" : "Release",
 			// HAXEON_NATIVE_OUTPUT_DIR and HAXEON_TARGET are offered to every project; one that does not read them is no
@@ -101,10 +106,10 @@ class NativeCMakeProvider {
 				"-DCMAKE_BUILD_TYPE="
 					+ configuration
 			].concat(cached ? publishedRunPath(context, dependencies) : [])
-				.concat(dependencyTrees.length == 0 ? [] : [
-					"-DCMAKE_PREFIX_PATH=" + [for (dependency in dependencyTrees) dependency.buildDirectory].join(";")
-				])
-				.concat(generatorArguments(context.environment.target, context.compilerHome, home, false)),
+			.concat(dependencyTrees.length == 0 ? [] : [
+				"-DCMAKE_PREFIX_PATH=" + [for (dependency in dependencyTrees) dependency.buildDirectory].join(";")
+			])
+			.concat(generatorArguments(context.environment.target, context.compilerHome, home, false)),
 			windowsNinja = ninja && context.environment.target.os == TargetOs.Windows,
 			configureId = configureAction(identity, context),
 			buildId = buildAction(identity, context),
@@ -383,7 +388,7 @@ class NativeCMakeProvider {
 					dependencies.push(dependencyRoot);
 			}
 			var windowsNinja = ninjaAvailable(context.environment.target, context.compilerHome)
-					&& context.environment.target.os == TargetOs.Windows,
+				&& context.environment.target.os == TargetOs.Windows,
 				ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), windowsNinja),
 				root = NativeCache.treeRoot(nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
@@ -654,7 +659,8 @@ class NativeCMakeProvider {
 	 */
 	public static function ninjaExecutable(home:String):String {
 		var source = build.HaxeonSdk.source(home),
-			pinned = source == null ? null : Path.join([source, ".tools", "ninja", "ninja"]);
+			binary = Sys.systemName() == "Windows" ? "ninja.exe" : "ninja",
+			pinned = source == null ? null : Path.join([source, ".tools", "ninja", binary]);
 		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";
 	}
 

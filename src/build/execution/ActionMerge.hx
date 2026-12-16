@@ -51,7 +51,8 @@ class ActionMerge {
 			union(existing.inputs, incoming.inputs, path -> path), existing.outputs, existing.description,
 			existing.action, existing.fingerprintDependencies,
 			existing.alwaysRun, existing.jobserverClient, existing.directoryOutputs,
-			existing.shareable && incoming.shareable, existing.sharedLock);
+			existing.shareable && incoming.shareable, existing.sharedLock,
+			union(existing.contentInputs, incoming.contentInputs, item -> item));
 	}
 
 	static function union<T>(left:Array<T>, right:Array<T>, key:T->String):Array<T> {

@@ -247,14 +247,14 @@ class Arena implements Disposable {
 	 * Adds a chunk with room for `byteLength` bytes: the next standard size, or exactly `byteLength` when that is more.
 	 */
 	function addChunk(byteLength:Int):Void {
-		var size = nextCapacity;
-		if (byteLength > size)
-			size = byteLength;
-		else
-			nextCapacity = grown(nextCapacity);
+		var growNext = byteLength <= nextCapacity;
+		var size = growNext ? nextCapacity : byteLength;
 		if (size > MAX_BYTES - capacity)
 			throw new Exception('an arena holds at most $MAX_BYTES bytes, and $size more would pass it');
-		chunks.push(Bytes.alloc(size));
+		var allocated = Bytes.alloc(size);
+		if (growNext)
+			nextCapacity = grown(nextCapacity);
+		chunks.push(allocated);
 		usedBefore.push(0);
 		entries.push(0);
 		capacity += size;

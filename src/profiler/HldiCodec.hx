@@ -120,8 +120,8 @@ class HldiCodec {
 							lines.push(new HldiSourceLine(jitOffset, endOffset, opcodeIndex, opcode, files[fileId],
 								line));
 						}
-					var start = Int64.add(base, Int64.ofInt(offset)),
-						end = Int64.add(start, Int64.ofInt(size));
+					var start = Int64.add(base, Int64.make(0, offset)),
+						end = Int64.add(start, Int64.make(0, size));
 					symbols.push(new HldiSymbol(moduleId, regionRevision, functionId, start, end, name, lines));
 				}
 			}
@@ -308,8 +308,10 @@ class HldiFrames {
 				case RECORD_UNWIND, RECORD_FRAME_MARK, RECORD_FRAME_IDLE, RECORD_STALL:
 					input.skip(8);
 				case RECORD_SPAN_BEGIN:
-					var units = input.u32(), encoding = input.u32();
-					input.skip(padded(units * (encoding == 1 ? 1 : 2)));
+					var units = input.u32(), encoding = input.u32(), stride = encoding == 1 ? 1 : 2;
+					if (units < 0 || units > Std.int(input.remaining() / stride))
+						throw new InternalError('Invalid HLDI span name length $units');
+					input.skip(padded(units * stride));
 				case RECORD_EVENT:
 					var id = input.u32(),
 						length = input.u32(),
@@ -318,8 +320,10 @@ class HldiFrames {
 					result.push(new HldiRecord(KIND_EVENT, 0, time, threadId, id, [], payload));
 				case RECORD_COUNTER:
 					input.skip(8);
-					var units = input.u32(), encoding = input.u32();
-					input.skip(padded(units * (encoding == 1 ? 1 : 2)));
+					var units = input.u32(), encoding = input.u32(), stride = encoding == 1 ? 1 : 2;
+					if (units < 0 || units > Std.int(input.remaining() / stride))
+						throw new InternalError('Invalid HLDI counter name length $units');
+					input.skip(padded(units * stride));
 				case RECORD_SAMPLE:
 					var sampleThread = input.u32(),
 						frames = input.u16(),
@@ -335,7 +339,7 @@ class HldiFrames {
 	}
 
 	static function padded(length:Int):Int {
-		if (length < 0)
+		if (length < 0 || length > 0x7FFFFFF8)
 			throw new InternalError('Invalid HLDI record length $length');
 		return (length + 7) & ~7;
 	}

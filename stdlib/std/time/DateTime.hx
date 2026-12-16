@@ -133,8 +133,10 @@ abstract DateTime(Float) {
 		return secondOfDay().toInt() % 60;
 
 	/** The millisecond of the second, from 0 to 999. */
-	public function millisecond():Int
-		return (((this - this.floor()) * 1000 + 0.5).floor()).toInt() % 1000;
+	public function millisecond():Int {
+		var ms = milliseconds();
+		return (ms - (ms / 1000).floor() * 1000).toInt();
+	}
 
 	/** The day of the week, ISO 8601's: 1 for Monday to 7 for Sunday. */
 	public function weekday():Int {
@@ -148,11 +150,14 @@ abstract DateTime(Float) {
 	 * 0000 or after 9999 is written with its sign, as `+10000` or `-0001`.
 	 */
 	public function toIso():String {
-		var date = civil(), seconds = secondOfDay();
+		var ms = milliseconds();
+		var totalSeconds = (ms / 1000).floor();
+		var date = civilFromDays(((totalSeconds / 86400.0).floor()).toInt());
+		var seconds = totalSeconds - (totalSeconds / 86400.0).floor() * 86400.0;
 		var text = yearText(date.year) + "-" + pad(date.month, 2) + "-" + pad(date.day,
 			2) + "T" + pad((seconds / 3600).toInt(), 2)
 			+ ":" + pad((seconds / 60).toInt() % 60, 2) + ":" + pad(seconds.toInt() % 60, 2);
-		var millis = millisecond();
+		var millis = (ms - totalSeconds * 1000).toInt();
 		return (millis == 0 ? text : text + "." + pad(millis, 3)) + "Z";
 	}
 
