@@ -100,6 +100,52 @@ class LspCheckSessionMain {
 		''
 	];
 
+	/** A library module of a package that requires its documentation, with an undocumented public function. */
+	static final UNDOCUMENTED_TOOL = [
+		'package lib;',
+		'',
+		'/** A tool. */',
+		'class Tool {',
+		'	public static function answer():Int',
+		'		return 42;',
+		'}',
+		''
+	];
+
+	static final DOCUMENTED_TOOL = [
+		'package lib;',
+		'',
+		'/** A tool. */',
+		'class Tool {',
+		'	/** The answer. */',
+		'	public static function answer():Int',
+		'		return 42;',
+		'}',
+		''
+	];
+
+	/** `UNDOCUMENTED_TOOL` with a type error, for which the module's documentation is not reported. */
+	static final BROKEN_TOOL = [
+		'package lib;',
+		'',
+		'/** A tool. */',
+		'class Tool {',
+		'	public static function answer():Int',
+		'		return "long";',
+		'}',
+		''
+	];
+
+	/** A documented module of the same library, which uses the tool. */
+	static final USES = [
+		'package lib;',
+		'',
+		'/** Reads the tool. */',
+		'function twice():Int',
+		'	return Tool.answer() * 2;',
+		''
+	];
+
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
@@ -197,6 +243,7 @@ class LspCheckSessionMain {
 		expectStatus("a check of the restored session", request(restartedPath, Compile(stored)), 0);
 
 		languageServer(app, restartedPath, stored, mainFile, manifest);
+		documentedLibrary(base);
 		Sys.println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
 	}
 
@@ -755,6 +802,110 @@ class LspCheckSessionMain {
 	}
 
 	/**
+	 * A library (no entry) whose package requires its documentation: the session of its check reports each undocumented public
+	 * declaration (E1032) as the check does, of the buffers' text, and none while the module does not type, and the language server
+	 * publishes and pulls them from that session; with `--no-server` its own compiler reports the same.
+	 */
+	static function documentedLibrary(base:String):Void {
+		var library = Path.join([base, "lib"]);
+		write(library, "haxeon.json",
+			['{"version":1,"package":{"name":"lib","documentation":"required"},"sourceRoots":["src"]}']);
+		write(library, "src/lib/Tool.hx", UNDOCUMENTED_TOOL);
+		write(library, "src/lib/Uses.hx", USES);
+		var tool = Path.join([library, "src/lib/Tool.hx"]),
+			uses = Path.join([library, "src/lib/Uses.hx"]),
+			files = [tool, uses],
+			check = [
+				"--target=hl",
+				"--no-output",
+				"--require-docs",
+				"--api-source=" + Path.join([library, "src"]),
+				"--root=" + Path.join([library, "src"]),
+				"--stdlib=" + FileSystem.absolutePath("stdlib")
+			].concat(files),
+			statePath = Path.join([base, "library.json"]);
+		start(statePath);
+		var checked = request(statePath, Compile(check));
+		expectStatus("the check of an undocumented library", checked, 1);
+		expect(checked.messages.join("\n").indexOf("E1032") >= 0,
+			'the check reports the missing documentation, got ${checked.messages.join("\n")}');
+
+		expectUndocumented("the session of the library's check", analyze(statePath, check, files, []), tool, 1);
+		expectUndocumented("the library's documented module", analyze(statePath, check, files, []), uses, 0);
+		expectUndocumented("a buffer that documents the function",
+			analyze(statePath, check, files, [overlay(tool, DOCUMENTED_TOOL)]), tool, 0);
+		var broken = analyze(statePath, check, files, [overlay(tool, BROKEN_TOOL)]);
+		expectErrorAt("a buffer of the library with a type error", broken, tool, BROKEN_TOOL, '"long"');
+		expectUndocumented("a buffer of the library with a type error", broken, tool, 0);
+		expectUndocumented("the session after the buffers", analyze(statePath, check, files, []), tool, 1);
+
+		write(library, "src/lib/Tool.hx", DOCUMENTED_TOOL);
+		expectStatus("the check of the documented library", request(statePath, Compile(check)), 0);
+		expectUndocumented("a buffer that removes the documentation",
+			analyze(statePath, check, files, [overlay(tool, UNDOCUMENTED_TOOL)]), tool, 1);
+		expectStatus("a check after a buffer that removes the documentation", request(statePath, Compile(check)), 0);
+		expectUndocumented("the documented library's session", analyze(statePath, check, files, []), tool, 0);
+
+		var protocol = openProject(library, true), linkPath = protocol.project.configurations[0].checkSession;
+		expect(linkPath != null, "a library that requires its documentation names where its check session is linked");
+		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
+		var uri = FileUri.fromPath(tool);
+		open(protocol, uri, DOCUMENTED_TOOL.join("\n"));
+		expectPublished("the language server with the documented file", protocol.analyzePendingDiagnostics(), uri, []);
+		expect(served(protocol, "lib.Tool"),
+			"a library that requires its documentation is analysed in the check's session");
+		expectPublished("the language server with a buffer that removes the documentation",
+			change(protocol, uri, 2, UNDOCUMENTED_TOOL.join("\n")), uri, ["E1032"]);
+		expect(served(protocol, "lib.Tool"), "the undocumented buffer is analysed in the check's session");
+		expectPulled("the language server", protocol, uri, ["E1032"], true);
+		expectPublished("the language server with a buffer that documents it again",
+			change(protocol, uri, 3, DOCUMENTED_TOOL.join("\n")), uri, []);
+		expectPulled("the language server with the documented buffer", protocol, uri, [], true);
+		expectStatus("a check while the editor held an undocumented buffer", request(statePath, Compile(check)), 0);
+
+		var local = openProject(library, false);
+		open(local, uri, DOCUMENTED_TOOL.join("\n"));
+		expectPublished("--no-server with the documented file", local.analyzePendingDiagnostics(), uri, []);
+		expectPublished("--no-server with a buffer that removes the documentation",
+			change(local, uri, 2, UNDOCUMENTED_TOOL.join("\n")), uri, ["E1032"]);
+		expect(!served(local, "lib.Tool"), "--no-server analyses a documented library in the editor's own compiler");
+		expectPulled("--no-server", local, uri, ["E1032"], false);
+		expectStatus("shutdown of the library's server", request(statePath, Shutdown), 0);
+	}
+
+	/** `count` missing-documentation errors (E1032) of `file` in `answer`, each naming the undocumented function. */
+	static function expectUndocumented(label:String, answer:Answer, file:String, count:Int):Void {
+		var found = [for (diagnostic in errors(answer, file)) if (diagnostic.code == "E1032") diagnostic];
+		expect(found.length == count && [
+			for (diagnostic in found) if (diagnostic.message.indexOf("Tool.answer") < 0) diagnostic
+		].length == 0,
+			'$label: expected $count E1032 in $file, got ${describe(answer)}');
+	}
+
+	/** The codes of what `published` last published for `uri`, which are `codes`. */
+	static function expectPublished(label:String, published:Array<String>, uri:String, codes:Array<String>):Void {
+		var found:Null<Array<String>> = null;
+		for (message in published) {
+			var notification:Dynamic = Json.parse(message);
+			if (notification.method == "textDocument/publishDiagnostics" && notification.params.uri == uri) {
+				var diagnostics:Array<Dynamic> = notification.params.diagnostics;
+				found = [for (diagnostic in diagnostics) Std.string(diagnostic.code)];
+			}
+		}
+		expect(found != null && found.join(",") == codes.join(","),
+			'$label: expected [${codes.join(",")}] published for $uri, got $found of $published');
+	}
+
+	/** The codes of `uri`'s pulled diagnostics, which are `codes`, answered by the check's session when `served`. */
+	static function expectPulled(label:String, protocol:LspProtocol, uri:String, codes:Array<String>,
+			served:Bool):Void {
+		var pulled:Dynamic = ask(label, protocol, "textDocument/diagnostic", 401, {textDocument: {uri: uri}}, served),
+			items:Array<Dynamic> = pulled.items;
+		expect([for (item in items) Std.string(item.code)].join(",") == codes.join(","),
+			'$label: expected [${codes.join(",")}] pulled for $uri, got ${Json.stringify(pulled)}');
+	}
+
+	/**
 	 * Hover, definition, completion, document symbols, signature help, highlights, semantic tokens, inlay hints, code actions and
 	 * pulled diagnostics of the open document `uri`, whose text is `lines`: answered by the check's session when `served`, else by
 	 * the editor's own compiler, the same either way; the completion lists the called module's members unless not
@@ -1049,10 +1200,10 @@ class LspCheckSessionMain {
 		return protocol.analyzePendingDiagnostics();
 	}
 
-	/** Whether the last pass took the main module's diagnostics from a check session. */
-	static function served(protocol:LspProtocol):Bool {
+	/** Whether the last pass took `module`'s diagnostics from a check session. */
+	static function served(protocol:LspProtocol, module = "app.Main"):Bool {
 		for (key in protocol.servedDiagnostics.keys())
-			if (StringTools.endsWith(key, "\napp.Main"))
+			if (StringTools.endsWith(key, "\n" + module))
 				return true;
 		return false;
 	}

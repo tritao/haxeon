@@ -78,9 +78,9 @@ Open items from the architecture plan's typer and service steps
     (never started by the editor), with unsaved buffers as overlays the session
     drops after each request (`CompilerSession.withOverlays`) and semantic models
     made on demand for the modules a query reads
-    (`compiler.semantic.EditorModels`). Left (ADR 0003 decision 9): documented
-    packages' diagnostics still analyse in the editor's own compilers (E1032 reads
-    a semantic program). The queries of the program index every body of the
+    (`compiler.semantic.EditorModels`); a package that requires its
+    documentation gets its E1032 from the session too (ADR 0003 decision 9, fifth
+    step). The queries of the program index every body of the
     program's own modules in the session's models again after each overlaid
     request (a model keeps its tokens while its module's text is unchanged, so
     only the overlaid modules are lexed again): measure memory and latency with

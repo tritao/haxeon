@@ -1147,8 +1147,9 @@ class LspProtocol {
 			state = service.compiler.modules.get(ModulePath.fromFile(path));
 		if (state == null || state.source.text != document.source)
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
-		return diagnosticReport(document.uri, document.version, diagnosticContext(document.path), state.diagnostics,
-			cast previous);
+		// What the background pass publishes for an open document, as a session's pull answers it too.
+		return diagnosticReport(document.uri, document.version, diagnosticContext(document.path),
+			service.moduleDiagnostics(state), cast previous);
 	}
 
 	function workspaceDiagnostic(request:Dynamic, token:CancellationToken):Dynamic {

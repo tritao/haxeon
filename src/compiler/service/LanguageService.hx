@@ -802,7 +802,8 @@ class LanguageService {
 				roots: roots,
 				tolerateUnresolved: analysisOnly,
 				indexedBodyModules: indexedBodies,
-				repairsSyntax: true
+				repairsSyntax: true,
+				describesDeclarations: documentedPackage != null
 			});
 			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
@@ -987,27 +988,22 @@ class LanguageService {
 
 	/**
 	 * The package that requires its documentation (`package.documentation`), whose files the editor checks as `haxeon check`
-	 * does; null for none.
+	 * does; null for none. Its analyses make the declarations from the text they analyse
+	 * (`AnalysisRequest.describesDeclarations`), which the missing documentation is read from.
 	 */
 	var documentedPackage:Null<String> = null;
 
 	/**
 	 * E1032 for each undocumented declaration of `state`'s API, when it is a module of the package that requires its
-	 * documentation and its typed program is current: from a description of that one module (`DocumentationCoverage`).
+	 * documentation (`DocumentationCoverage.ofModule`).
 	 */
 	function missingDocumentation(state:ModuleState):Array<Diagnostic> {
-		var semantic = compiler.state.semanticProgram, documented = documentedPackage;
-		if (documented == null || semantic == null
-			|| [for (diagnostic in state.diagnostics) if (diagnostic.severity == Error) diagnostic].length > 0)
+		var documented = documentedPackage;
+		if (documented == null
+			|| new compiler.SourcePackages(compiler.options.sourcePackages).packageOf(state.source.physicalPath)
+			!= documented)
 			return [];
-		var packages = new compiler.SourcePackages(compiler.options.sourcePackages);
-		if (packages.packageOf(state.source.physicalPath) != documented)
-			return [];
-		var model = ApiModelBuilder.build(semantic, compiler.modules, [], [state.name], packages);
-		return [
-			for (diagnostic in DocumentationCoverage.missing(model))
-				if (diagnostic.span.file.origin == state.source) diagnostic
-		];
+		return DocumentationCoverage.ofModule(compiler, state);
 	}
 
 	/** `state`'s diagnostics with each warning at its level (`Compiler.leveledWarning`), the ones turned off left out. */
@@ -1265,7 +1261,8 @@ class LanguageService {
 				compiler.analyze(state.name, token, {
 					tolerateUnresolved: analysisOnly,
 					indexedBodyModules: [state.name => true],
-					repairsSyntax: true
+					repairsSyntax: true,
+					describesDeclarations: documentedPackage != null
 				});
 			} catch (cancelled:compiler.core.CancellationError) {
 				hydratingReleasedBodies = false;
@@ -1357,7 +1354,8 @@ class LanguageService {
 						roots: releasedModules,
 						tolerateUnresolved: analysisOnly,
 						indexedBodyModules: [for (name in releasedModules) name => true],
-						repairsSyntax: true
+						repairsSyntax: true,
+						describesDeclarations: documentedPackage != null
 					});
 				} catch (cancelled:compiler.core.CancellationError) {
 					hydratingReleasedBodies = false;

@@ -262,6 +262,13 @@ rename, workspace symbols, call and type hierarchies), found through `<build>/.h
   failed typing leaves the units as they were, typed from other text, so it keeps what it typed of the failed bodies too
   (`AnalysisRequest.readsBodies`, `TypingFailure.typed` and `partial`); the models index those in their place
   (`EditorModels.recover`).
+- **Required documentation:** a check of a package that requires its documentation sends `--require-docs`, and its session's
+  analyses report E1032 for each analysed file of a module the check describes (`CompilerDriver.requiresDocumentation`), from a
+  description of that one module in the semantic program the overlaid typing made (`DocumentationCoverage.ofModule`), the same
+  description the editor's own compiler makes; a typing that fails reports its errors alone. Such a package may have no entry, so
+  an editor's analyses and queries require one only when the check names it. The editor's own compiler makes its declarations
+  from the text it analyses (`AnalysisRequest.describesDeclarations`): the one-module fast path keeps those of the text before,
+  whose doc comments and positions a description reads.
 - **A busy server:** an editor's request waits behind a build. An editor that gives up (its request cancelled) closes the
   connection, and the server drops the request unserved (`CompilerServer.requesterGone`). A query is not a compile: no
   collection follows it.

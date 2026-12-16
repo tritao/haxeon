@@ -9,11 +9,12 @@ Its diagnostics of a project's files (published, and pulled for a document or th
 typed program (hover, completion, definitions and type definitions, document and workspace symbols, signature help, highlights,
 semantic tokens, code actions, inlay hints, references, implementations, rename, and call and type hierarchies) come from the
 compile server of the project's last `haxeon check` while that server runs: the warm session the check keeps answers them, with
-the editor's unsaved text sent along for that request only, so a check or build afterwards still reads the files on disk. A
-rename is refused while the program, with that text, does not type. The language server never starts a compile server; without
-one, for a project whose manifest changed since the check, for a file outside the check's program, and for the diagnostics of a
-package that requires its documentation, it analyses in its own process. The features that read only syntax (folding, selection
-ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
+the editor's unsaved text sent along for that request only, so a check or build afterwards still reads the files on disk. For a
+package that requires its documentation (`package.documentation = "required"`), those diagnostics include each undocumented
+public declaration (E1032), as the check reports it. A rename is refused while the program, with that text, does not type. The
+language server never starts a compile server; without one, for a project whose manifest changed since the check, and for a file
+outside the check's program, it analyses in its own process, with the same diagnostics. The features that read only syntax
+(folding, selection ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
 
 ## ffi
 

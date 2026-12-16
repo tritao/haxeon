@@ -797,7 +797,7 @@ class ProjectWorkspace {
 			recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
 			inputs.escapingClosures, buildCacheDirectories,
-			recordGlobalState && inputs.entry != null
+			recordGlobalState && (inputs.entry != null || documentedPackage != null)
 			? build.execution.CompilerClient.checkSessionPath(HaxeonProjectBuild.outputDirectory(resolved,
 			false)) : null);
 	}

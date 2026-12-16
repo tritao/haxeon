@@ -263,6 +263,14 @@ diagnostics are. The editor's own compilers keep only the features that read syn
 formatting, document links) and the fallbacks above. The whole program's bodies indexed in the session's models are the memory
 the go/no-go above measures.
 
+Fifth step (2026-12-16): a package that requires its documentation is analysed in that session too. Its check sends
+`--require-docs`, so the session's `Analyze` reports E1032 for each undocumented declaration of an analysed file of a module the
+check describes (`CompilerDriver.requiresDocumentation`, `DocumentationCoverage.ofModule`), from the semantic program the
+overlaid typing made, and none while that typing fails. Its analyses keep their `requireEntry` from the check's entry, so a
+library (no entry) is served, and the language server links a library that requires its documentation as it links a program.
+The editor's own compiler, under `--no-server`, reports the same: its analyses of such a package skip the one-module fast path
+(`AnalysisRequest.describesDeclarations`), which kept the declarations of the text before, and their doc comments with them.
+
 ### 10. Incremental equals fresh, enforced
 
 The invariant stays absolute: an incremental result equals a fresh compile, byte for byte for module output.

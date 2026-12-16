@@ -75,6 +75,9 @@ class AnalysisTransaction {
 	/** The caller reads the typed bodies itself (`AnalysisRequest.readsBodies`). */
 	final readsBodies:Bool;
 
+	/** The caller describes the declarations from their source text (`AnalysisRequest.describesDeclarations`). */
+	final describesDeclarations:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
@@ -85,6 +88,7 @@ class AnalysisTransaction {
 		this.indexedBodyModules = request.indexedBodyModules;
 		this.repairsSyntax = request.repairsSyntax ?? false;
 		this.readsBodies = request.readsBodies ?? false;
+		this.describesDeclarations = request.describesDeclarations ?? false;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -227,7 +231,7 @@ class AnalysisTransaction {
 	 *    back cleanly to the full frontend pass.
 	 */
 	function tryFastAnalysis(snapshot:SessionState, startedAt:Float):Null<AnalysisResult> {
-		if (lowers || !indexSemantics || requireEntry)
+		if (lowers || !indexSemantics || requireEntry || describesDeclarations)
 			return null;
 		if (compiler.options.checkReuse || compiler.options.reverseTypingOrder || compiler.options.lambdaTrailingValues)
 			return null;

@@ -20,6 +20,7 @@ import compiler.backend.hl.HlWriter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.modules.ModuleReachability;
+import compiler.modules.ModuleState;
 import haxe.Json;
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
@@ -406,24 +407,48 @@ class CompilerDriver {
 	}
 
 	/**
-	 * The modules an API description covers, typed as the roots of its analysis: those loaded from `sources` (every module but
-	 * the standard library's and those with no file when it is empty). What a package keeps to itself is written `internal`, and
-	 * described so.
+	 * The modules an API description covers, typed as the roots of its analysis: those loaded from `sources` (`describedIn`). What
+	 * a package keeps to itself is written `internal`, and described so.
 	 */
 	static function describedModules(compiler:compiler.Compiler, sources:Array<String>):Array<String> {
-		var directories = [for (source in sources) Path.addTrailingSlash(absolutePath(source))],
-			result:Array<String> = [];
-		for (name => state in compiler.modules) {
-			if (state.source.isStandardLibrarySource || !state.isSourceFile())
-				continue;
-			var file = absolutePath(state.source.physicalPath);
-			if (directories.length == 0
-				|| [for (directory in directories) if (StringTools.startsWith(file, directory)) directory].length > 0)
+		var directories = sourceDirectories(sources), result:Array<String> = [];
+		for (name => state in compiler.modules)
+			if (describedIn(state, directories))
 				result.push(name);
-		}
 		result.sort(Reflect.compare);
 		return result;
 	}
+
+	/**
+	 * Whether a check of `request` holds `state`'s module to its documentation (`CompileOptions.requireDocumentation`): one of the
+	 * modules it describes, of the standard library when that is what is described.
+	 */
+	public static function requiresDocumentation(request:CompilerRequest, state:ModuleState):Bool {
+		if (!request.options.requireDocumentation)
+			return false;
+		if (request.apiStandardLibrary)
+			return state.source.isStandardLibrarySource && state.isSourceFile();
+		return describedIn(state, sourceDirectories(request.apiSources));
+	}
+
+	/**
+	 * Whether an API description of `directories` (none for every source) covers `state`'s module: one loaded from a file of them
+	 * that is not the standard library's.
+	 */
+	static function describedIn(state:ModuleState, directories:Array<String>):Bool {
+		if (state.source.isStandardLibrarySource || !state.isSourceFile())
+			return false;
+		if (directories.length == 0)
+			return true;
+		var file = absolutePath(state.source.physicalPath);
+		for (directory in directories)
+			if (StringTools.startsWith(file, directory))
+				return true;
+		return false;
+	}
+
+	static function sourceDirectories(sources:Array<String>):Array<String>
+		return [for (source in sources) Path.addTrailingSlash(absolutePath(source))];
 
 	static function absolutePath(path:String):String
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));

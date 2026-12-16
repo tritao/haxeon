@@ -1,9 +1,11 @@
 package compiler.doc;
 
+import compiler.Compiler;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.doc.ApiModel.ApiMember;
 import compiler.doc.ApiModel.ApiSource;
+import compiler.modules.ModuleState;
 
 /**
  * Whether every declaration of a package's API says what it is for: what `--require-docs` (a package's
@@ -32,6 +34,23 @@ class DocumentationCoverage {
 					if (isApi(member.source) && member.source.documentation == null)
 						result.push(error(member.source, '${memberKind(member)} "${module.path}.${member.name}"'));
 		return result;
+	}
+
+	/**
+	 * `missing` of module `state`'s API alone, in its own file, as `compiler`'s last analysis typed it: what an editor shows for one
+	 * module of a package that requires its documentation. None while the module has errors or no analysis kept a semantic
+	 * program, as its declarations may not be what was typed.
+	 */
+	public static function ofModule(compiler:Compiler, state:ModuleState):Array<Diagnostic> {
+		var semantic = compiler.state.semanticProgram;
+		if (semantic == null)
+			return [];
+		for (diagnostic in state.diagnostics)
+			if (diagnostic.severity == Error)
+				return [];
+		var model = ApiModelBuilder.build(semantic, compiler.modules, [], [state.name],
+			new compiler.SourcePackages(compiler.options.sourcePackages));
+		return [for (diagnostic in missing(model)) if (diagnostic.span.file.origin == state.source) diagnostic];
 	}
 
 	static function isApi(source:ApiSource):Bool

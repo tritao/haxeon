@@ -28,8 +28,8 @@ import sys.FileSystem;
  * The editor's own compiler still answers the features that only read syntax (folding, selection ranges, formatting, document
  * links), what a session does not serve (a file outside its program, a cancelled request), and everything under
  * `haxeon lsp --no-server`. What a session refuses to answer (a rename of a program that does not type, a hierarchy item it no
- * longer knows) the editor reports as refused instead. A configuration whose package requires its documentation has its
- * diagnostics analysed in the editor, as the missing-documentation diagnostics read a semantic program.
+ * longer knows) the editor reports as refused instead. The check of a package that requires its documentation has the session
+ * report its missing documentation too, as the check does.
  */
 @:nullSafety(Strict)
 class CheckSessions {
@@ -41,14 +41,13 @@ class CheckSessions {
 
 	/**
 	 * The diagnostics of `files` (absolute paths) from the session of `configuration`'s check, with `overlays` as the files' text
-	 * for this analysis, by file; a file the session's program has not loaded is missing, and the editor analyses it itself. Null
-	 * when no session serves the configuration (`link`), when its package requires its documentation (the missing-documentation
-	 * diagnostics read a semantic program, which the editor makes), or when `token` was cancelled while the server had not
-	 * answered.
+	 * for this analysis, by file, with the missing documentation of a package that requires it; a file the session's program has
+	 * not loaded is missing, and the editor analyses it itself. Null when no session serves the configuration (`link`) or when
+	 * `token` was cancelled while the server had not answered.
 	 */
 	public function analyze(configuration:HaxeProjectConfiguration, files:Array<String>, overlays:Array<SourceOverlay>,
 			?token:CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
-		if (configuration.documentedPackage != null || files.length == 0)
+		if (files.length == 0)
 			return null;
 		var link = link(configuration, overlays);
 		return link == null ? null : CompilerClient.analyzeInCheckSession(link, {files: files, overlays: overlays},

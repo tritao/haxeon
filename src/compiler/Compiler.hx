@@ -270,6 +270,13 @@ typedef AnalysisRequest = {
 	 * False by default.
 	 */
 	final ?readsBodies:Bool;
+
+	/**
+	 * The caller describes the semantic program's declarations from their source text (`compiler.doc.ApiModelBuilder`: their doc
+	 * comments and positions), so the analysis makes them from the text it analyses: it does not retype one module's bodies
+	 * alone against the declarations of its text before (`AnalysisTransaction.tryFastAnalysis`). False by default.
+	 */
+	final ?describesDeclarations:Bool;
 }
 
 /**

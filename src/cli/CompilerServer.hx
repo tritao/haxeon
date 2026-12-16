@@ -9,6 +9,7 @@ import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.UsageError;
+import compiler.doc.DocumentationCoverage;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerDriver.FullModuleWrite;
@@ -25,6 +26,7 @@ import compiler.driver.ProcessMemory;
 import compiler.driver.QueryStoreFiles;
 import compiler.driver.Verbosity;
 import compiler.driver.WholeNumber;
+import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
 import portable.Collector;
@@ -550,8 +552,11 @@ class CompilerServer {
 	 * the project's check sends (the language server reads it from `build.execution.CompilerClient.checkSessionLink`). The
 	 * program is typed as the check types it, with the files' modules as roots and each module that does not parse typed as the
 	 * parser repairs it, and with the overlays in place of their files' text only while it runs (`CompilerSession.withOverlays`).
-	 * Each file of the program gets its diagnostics, which a failed typing leaves on its modules too; a file the session has not
-	 * loaded gets none, and the editor analyses it itself. Nothing is built or published, and no query store is owed for it.
+	 * Each file of the program gets its diagnostics, which a failed typing leaves on its modules too, and, when the check requires
+	 * its package's documentation, E1032 for each undocumented declaration of a module it describes, as the check reports them
+	 * (`CompilerDriver.requiresDocumentation`), from the semantic program the analysis typed with the overlays. A file the session
+	 * has not loaded gets none, and the editor analyses it itself. Nothing is built or published, and no query store is owed for
+	 * it.
 	 */
 	static function analyzeConnected(client:Socket, request:CompilerRequest, analysis:EditorAnalysis,
 			session:CompilerSession):Void {
@@ -573,7 +578,7 @@ class CompilerServer {
 			var failure:Null<CompileError> = null;
 			try
 				active.analyze(request.entry, null, {
-					requireEntry: true,
+					requireEntry: request.entry != ModuleReachability.NO_ENTRY,
 					roots: roots,
 					repairsSyntax: true,
 					indexSemantics: false
@@ -582,8 +587,12 @@ class CompilerServer {
 				failure = error;
 			for (file in analysis.files) {
 				var state = byPath.get(Paths.key(file));
-				if (state != null)
-					answers.push({file: file, diagnostics: servedDiagnostics(active, state, failure)});
+				if (state == null)
+					continue;
+				// A failed typing left the semantic program of other text: the errors are what the file shows.
+				var undocumented = failure == null && CompilerDriver.requiresDocumentation(request,
+					state) ? DocumentationCoverage.ofModule(active, state) : [];
+				answers.push({file: file, diagnostics: servedDiagnostics(active, state, failure, undocumented)});
 			}
 		});
 		for (answer in answers)
@@ -628,7 +637,7 @@ class CompilerServer {
 			if (roots.length > 0)
 				try
 					active.analyze(request.entry, null, {
-						requireEntry: true,
+						requireEntry: request.entry != ModuleReachability.NO_ENTRY,
 						roots: roots,
 						repairsSyntax: true,
 						indexSemantics: false,
@@ -659,10 +668,10 @@ class CompilerServer {
 
 	/**
 	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
-	 * (`Compiler.leveledWarning`), and those of `failure` in its file that it does not hold, once each.
+	 * (`Compiler.leveledWarning`), those of `failure` in its file that it does not hold, and `undocumented`, once each.
 	 */
-	static function servedDiagnostics(active:Compiler, state:ModuleState,
-			failure:Null<CompileError>):Array<ServedDiagnostic> {
+	static function servedDiagnostics(active:Compiler, state:ModuleState, failure:Null<CompileError>,
+			undocumented:Array<Diagnostic>):Array<ServedDiagnostic> {
 		var served:Array<ServedDiagnostic> = [], seen:Map<String, Bool> = [];
 		function add(diagnostic:Diagnostic):Void {
 			var shown = diagnostic.severity.match(Warning) ? active.leveledWarning(state, diagnostic) : diagnostic;
@@ -686,6 +695,8 @@ class CompilerServer {
 			for (diagnostic in failure.diagnostics)
 				if (Paths.equals(diagnostic.span.file.physicalPath, state.source.physicalPath))
 					add(diagnostic);
+		for (diagnostic in undocumented)
+			add(diagnostic);
 		return served;
 	}
 
