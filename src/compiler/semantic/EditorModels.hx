@@ -51,12 +51,12 @@ private class EditorModel {
 /**
  * The semantic models an editor reads, made on demand in a session whose builds make none (ADR 0003 decision 9): `haxeon check`
  * types without them (`AnalysisRequest.indexSemantics` off) and keeps no tokens, and the language server asks that session what one
- * file's typing answers (`CompilerServerProtocol.Query`: hover, completion, definitions, highlights, semantic tokens, inlay hints
- * and the rest of `EditorQueryKind`). A model is made from the session's syntax tree and typed program
- * for the module a query reads, not for the program: what the workspace scans of every module (its declarations, for name
- * resolution, members and importable symbols) is a model without tokens, and a module's typed signatures are indexed only once a
- * query asks for one. A module the query is in gets its tokens again (`full`), with its type references, and its typed bodies are
- * indexed one at a time, as a query reaches them.
+ * file's typing answers and what reads the program (`CompilerServerProtocol.Query`, `EditorQueryKind`). A model is made from the
+ * session's syntax tree and typed program for the module a query reads, not for the program: what the workspace scans of every
+ * module (its declarations, for name resolution, members and importable symbols) is a model without tokens, and a module's typed
+ * signatures are indexed only once a query asks for one. A module the query is in gets its tokens again (`full`), with its type
+ * references, and its typed bodies are indexed one at a time, as a query reaches them; a query that reads every body
+ * (references, rename, calls) makes that model for each of the program's own modules.
  *
  * The models are this cache's, never the modules' (`ModuleState.semanticModel` stays null), so a check or build after a query
  * runs as it would have without it and stores nothing of it. A model is of the syntax tree it was made from, and of the typing of

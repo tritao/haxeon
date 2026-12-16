@@ -9,7 +9,9 @@ import compiler.modules.ModulePath;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
+import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
+import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
 import compiler.driver.CompilerServerProtocol.ServedRange;
 import compiler.driver.CompilerServerProtocol.ServedSignature;
 import compiler.driver.CompilerServerProtocol.ServedToken;
@@ -45,7 +47,7 @@ private typedef DiagnosticSnapshot = {
 	final resultId:String;
 }
 
-/** An edit of a code action: its file on disk, its range as LSP's, and its text. */
+/** An edit of a code action or a rename: its file on disk, its range as LSP's, and its text. */
 private typedef ActionEdit = {
 	final path:String;
 	final range:Dynamic;
@@ -57,6 +59,11 @@ private typedef MultiConfigAnalysis = {
 	final diagnostics:Map<String, Array<Diagnostic>>;
 	final remaining:Array<String>;
 	final cancelled:Bool;
+
+	/** How many targets a check session analysed, and how many the editor's own compilers did. */
+	final served:Int;
+
+	final analysedHere:Int;
 }
 
 /** Minimal standard LSP adapter over the compiler-owned language service. */
@@ -102,10 +109,7 @@ class LspProtocol {
 
 	final service:LanguageService;
 
-	/**
-	 * The check sessions the diagnostics are analysed in, and the single-file queries answered in, when one serves a configuration
-	 * (`CheckSessions`).
-	 */
+	/** The check sessions the diagnostics are analysed in, and the queries answered in, when one serves a configuration (`CheckSessions`). */
 	final checkSessions:CheckSessions;
 
 	/**
@@ -114,7 +118,10 @@ class LspProtocol {
 	 */
 	final servedDiagnostics:Map<String, Array<Diagnostic>> = [];
 
-	/** Whether a check session answered the last single-file query or pull of a document's diagnostics (`servedQuery`, `servedPull`). */
+	/**
+	 * Whether a check session answered the last query (`servedIn`) or pull of diagnostics (`servedPull`, and every module of a
+	 * workspace pull).
+	 */
 	var lastQueryServed = false;
 
 	var configurationSource:Null<String>;
@@ -754,7 +761,9 @@ class LspProtocol {
 		var states:Map<String, compiler.modules.ModuleState> = [],
 			diagnosticsByModule:Map<String, Array<Diagnostic>> = [],
 			remaining:Array<String> = [],
-			cancelled = false;
+			cancelled = false,
+			servedCount = 0,
+			analysedHere = 0;
 		function snapshotCurrent(groupTargets:Map<String, Bool>):Void {
 			for (name => state in service.compiler.modules) {
 				if (!state.isSourceFile())
@@ -813,7 +822,9 @@ class LspProtocol {
 					var served = analyzeInCheckSession(configuration, group, states, diagnosticsByModule, token);
 					if (token != null)
 						token.check();
+					var before = group.length;
 					group = [for (target in group) if (!served.exists(target)) target];
+					servedCount += before - group.length;
 					groups.set(key, group);
 				}
 				var groupTargets:Map<String, Bool> = [], yielded = false;
@@ -822,6 +833,7 @@ class LspProtocol {
 					if (token != null)
 						token.check();
 					var target = group[targetIndex];
+					analysedHere++;
 					groupTargets.set(target, true);
 					servedDiagnostics.remove(servedKey(activeConfigurationId, target));
 					if (!skipCached || service.cachedAnalysisOutcome(target) == null) {
@@ -885,7 +897,9 @@ class LspProtocol {
 			states: states,
 			diagnostics: diagnosticsByModule,
 			remaining: remaining,
-			cancelled: cancelled
+			cancelled: cancelled,
+			served: servedCount,
+			analysedHere: analysedHere
 		};
 	}
 
@@ -939,29 +953,65 @@ class LspProtocol {
 	}
 
 	/**
-	 * `kind` at `offset` of `document` (to `end` for a range's kinds), answered in the session of its configuration's check
-	 * (`CheckSessions.query`) with the configuration's open documents as overlays: null when none answers it, and the caller answers
-	 * it here. A served query leaves the editor's own compilers as they were: its configuration is not activated
-	 * (`activateConfiguration`), nothing is analysed.
+	 * `kind` at `offset` of `document` (to `end` for a range's kinds; `text` the new name of a rename), answered in the session of
+	 * its configuration's check (`servedIn`): null when none answers it, and the caller answers it here.
 	 */
-	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:Int, end:Int,
-			token:CancellationToken):Null<EditorAnswer> {
+	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:Int, end:Int, token:CancellationToken,
+			?text:String):Null<EditorAnswer> {
 		lastQueryServed = false;
 		var configuration = project.configurationFor(document.path, activeConfigurationId);
-		if (configuration == null)
-			return null;
-		var answer = checkSessions.query(configuration, {
+		return configuration == null ? null : servedIn(configuration, {
 			kind: kind,
 			file: document.path,
 			position: offset,
 			end: end,
-			overlays: openOverlays(configuration)
+			overlays: openOverlays(configuration),
+			text: text
 		}, token);
+	}
+
+	/**
+	 * `query` answered in the session of `configuration`'s check (`CheckSessions.query`), its overlays the configuration's open
+	 * documents: null when none answers it, and the caller answers it here. A refusal (a rename of a program that does not type, a
+	 * hierarchy item that is gone) fails the request with its reason. A served query leaves the editor's own compilers as they
+	 * were: its configuration is not activated (`activateConfiguration`), nothing is analysed.
+	 */
+	function servedIn(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration, query:EditorQuery,
+			token:CancellationToken):Null<EditorAnswer> {
+		lastQueryServed = false;
+		var answer = checkSessions.query(configuration, query, token);
 		token.check();
 		if (answer == null || !answer.loaded)
 			return null;
 		lastQueryServed = true;
+		var refused = answer.refused;
+		if (refused != null)
+			throw new LspRequestError(-32801, refused);
 		return answer;
+	}
+
+	/**
+	 * A query of the program that reads no file (`EditorQueries.readsFile`: workspace symbols, and the calls or types of a hierarchy
+	 * item), answered in the session of `configuration`'s check (`servedIn`).
+	 */
+	function servedProgramQuery(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration,
+			kind:EditorQueryKind,
+			token:CancellationToken, ?text:String, ?identity:String):Null<EditorAnswer>
+		return servedIn(configuration, {
+			kind: kind,
+			file: "",
+			position: 0,
+			end: 0,
+			overlays: openOverlays(configuration),
+			text: text,
+			identity: identity
+		}, token);
+
+	/** The configuration the editor's compilers answer for now: the active one, else the project's first. */
+	function currentConfiguration():Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> {
+		var id = activeConfigurationId,
+			active = id == null ? null : project.configurationById(id);
+		return active != null ? active : project.configurations.length > 0 ? project.configurations[0] : null;
 	}
 
 	/**
@@ -1111,8 +1161,10 @@ class LspProtocol {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
+		// The modules of a configuration whose check session runs are analysed there, as the background diagnostics are.
 		var analysed = analyzeTargetsByConfiguration(service.knownModules(), token, false, false),
 			states = analysedStates(analysed.states);
+		lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
 		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
 			project.diskPath(right.source.path)));
 		var items:Array<Dynamic> = [];
@@ -1187,7 +1239,20 @@ class LspProtocol {
 	}
 
 	function workspaceSymbols(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var query = requiredString(required(request, "params"), "query");
+		lastQueryServed = false;
+		var query = requiredString(required(request, "params"), "query"),
+			configuration = currentConfiguration(),
+			served = configuration == null ? null : servedProgramQuery(configuration, WorkspaceSymbols, token, query);
+		// A served symbol has its location whole, so it is not resolved again.
+		if (served != null)
+			return [for (symbol in served.workspaceSymbols ?? [])
+				{
+					name: symbol.name,
+					kind: symbolKind(symbol.kind),
+					containerName: symbol.container,
+					tags: symbol.deprecated ? [1] : null,
+					location: servedLocationJson(symbol.range)
+				}];
 		return [for (symbol in service.workspaceSymbols(query, token))
 			{
 				name: symbol.name,
@@ -1408,7 +1473,10 @@ class LspProtocol {
 			[for (edit in action.edits) codeActionEdit(edit)])];
 	}
 
-	/** An edit of the editor's own code action, in the text of its file the editor holds: the open document's, else the disk's. */
+	/**
+	 * An edit of the editor's own code action or rename, in the text of its file the editor holds: the open document's, else the
+	 * disk's.
+	 */
 	function codeActionEdit(edit:TextEdit):ActionEdit {
 		var diskPath = project.diskPath(edit.path),
 			open = documents.forPath(diskPath),
@@ -1417,8 +1485,17 @@ class LspProtocol {
 	}
 
 	/** A quick fix of `diagnostic` whose edits (`path` on disk, `range` as LSP's) are versioned for the documents open. */
-	function codeActionJson(title:String, preferred:Bool, diagnostic:Diagnostic,
-			edits:Array<ActionEdit>):Dynamic {
+	function codeActionJson(title:String, preferred:Bool, diagnostic:Diagnostic, edits:Array<ActionEdit>):Dynamic
+		return {
+			title: title,
+			kind: "quickfix",
+			diagnostics: [diagnosticJson(diagnostic)],
+			isPreferred: preferred,
+			edit: workspaceEditJson(edits)
+		};
+
+	/** The workspace edit of `edits` (a code action's or a rename's), by file, versioned for the documents open. */
+	function workspaceEditJson(edits:Array<ActionEdit>):Dynamic {
 		var changes:Map<String, Array<Dynamic>> = [],
 			openTargets:Map<String, LspDocument> = [],
 			order:Array<String> = [];
@@ -1432,20 +1509,14 @@ class LspProtocol {
 				openTargets.set(uri, open);
 			existing.push({range: edit.range, newText: edit.newText});
 		}
-		return {
-			title: title,
-			kind: "quickfix",
-			diagnostics: [diagnosticJson(diagnostic)],
-			isPreferred: preferred,
-			edit: {documentChanges: [for (uri in order)
-				{
-					textDocument: {
-						uri: uri,
-						version: versionOf(openTargets.get(uri))
-					},
-					edits: changes.get(uri)
-				}]}
-		};
+		return {documentChanges: [for (uri in order)
+			{
+				textDocument: {
+					uri: uri,
+					version: versionOf(openTargets.get(uri))
+				},
+				edits: changes.get(uri)
+			}]};
 	}
 
 	function inlayHints(request:Dynamic, token:CancellationToken):Array<Dynamic> {
@@ -1474,18 +1545,37 @@ class LspProtocol {
 		};
 
 	function prepareCallHierarchy(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, PrepareCallHierarchy, offset, offset, token),
+			item = served == null ? null : served.item;
+		if (served != null)
+			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var item = service.prepareCallHierarchy(compilerPath(document), positionOffset(document, position(request)));
+		var item = service.prepareCallHierarchy(compilerPath(document), offset);
 		return item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)];
 	}
 
 	function callHierarchyCalls(request:Dynamic, token:CancellationToken, incoming:Bool):Array<Dynamic> {
 		var item:Dynamic = required(required(request, "params"), "item"),
 			data = required(item, "data"),
-			identity = requiredString(data, "identity"),
-			revision = requiredInt(data, "revision");
+			identity = requiredString(data, "identity");
+		lastQueryServed = false;
+		if (Reflect.hasField(data, "servedFor")) {
+			var served = servedHierarchyQuery(data, incoming ? IncomingCalls : OutgoingCalls, identity, token,
+				"Call hierarchy item no longer matches its source revision"),
+				origin = requiredString(data, "servedFor");
+			return [for (call in served.calls ?? [])
+				incoming ? {
+					from: servedHierarchyItemJson(call.item, origin),
+					fromRanges: [for (range in call.ranges) servedRangeJson(range)]
+				} : {
+					to: servedHierarchyItemJson(call.item, origin),
+					fromRanges: [for (range in call.ranges) servedRangeJson(range)]
+				}];
+		}
+		var revision = requiredInt(data, "revision");
 		if (!service.isCallHierarchyCurrent(identity, revision))
 			throw new LspRequestError(-32801, "Call hierarchy item no longer matches its source revision");
 		var relations = incoming ? service.incomingCalls(identity, revision, token) : service.outgoingCalls(identity,
@@ -1519,23 +1609,66 @@ class LspProtocol {
 	}
 
 	function prepareTypeHierarchy(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, PrepareTypeHierarchy, offset, offset, token),
+			item = served == null ? null : served.item;
+		if (served != null)
+			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var item = service.prepareTypeHierarchy(compilerPath(document), positionOffset(document, position(request)));
+		var item = service.prepareTypeHierarchy(compilerPath(document), offset);
 		return item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)];
 	}
 
 	function typeHierarchyTypes(request:Dynamic, token:CancellationToken, supertypes:Bool):Array<Dynamic> {
 		var item:Dynamic = required(required(request, "params"), "item"),
 			data = required(item, "data"),
-			identity = requiredString(data, "identity"),
-			revision = requiredInt(data, "revision");
+			identity = requiredString(data, "identity");
+		lastQueryServed = false;
+		if (Reflect.hasField(data, "servedFor")) {
+			var served = servedHierarchyQuery(data, supertypes ? Supertypes : Subtypes, identity, token,
+				"Type hierarchy item no longer matches its source revision"),
+				origin = requiredString(data, "servedFor");
+			return [for (related in served.types ?? []) servedHierarchyItemJson(related, origin)];
+		}
+		var revision = requiredInt(data, "revision");
 		if (!service.isTypeHierarchyCurrent(identity, revision))
 			throw new LspRequestError(-32801, "Type hierarchy item no longer matches its source revision");
 		var related = supertypes ? service.typeSupertypes(identity, revision, token) : service.typeSubtypes(identity,
 			revision, token);
 		return [for (entry in related) if (!placeholderPath(entry.path)) typeHierarchyItem(entry)];
+	}
+
+	/**
+	 * A hierarchy item a check session answered, whose queries go to the session of the configuration of `origin`, the document it
+	 * was prepared in (`servedFor`): its identity holds there across edits, where its revision would not.
+	 */
+	function servedHierarchyItemJson(item:ServedHierarchyItem, origin:String):Dynamic {
+		var range = servedRangeJson(item.range);
+		return {
+			name: item.name,
+			kind: symbolKind(item.kind),
+			detail: item.detail,
+			uri: documents.uri(item.range.path),
+			range: range,
+			selectionRange: range,
+			data: {identity: item.identity, servedFor: origin}
+		};
+	}
+
+	/**
+	 * `kind` of the hierarchy item a check session answered (`data`), in the session of the configuration of the document it was
+	 * prepared in. The editor's own compilers know neither the session's items nor its revisions: when no session answers now, the
+	 * item is reported as changed (`stale`), and the editor prepares it again, from them.
+	 */
+	function servedHierarchyQuery(data:Dynamic, kind:EditorQueryKind, identity:String, token:CancellationToken,
+			stale:String):EditorAnswer {
+		var configuration = project.configurationFor(requiredString(data, "servedFor"), activeConfigurationId),
+			served = configuration == null ? null : servedProgramQuery(configuration, kind, token, null, identity);
+		if (served == null)
+			throw new LspRequestError(-32801, stale);
+		return served;
 	}
 
 	function typeHierarchyItem(item:compiler.service.LanguageService.TypeHierarchyItem):Dynamic {
@@ -1729,11 +1862,16 @@ class LspProtocol {
 	}
 
 	function typeDefinition(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, TypeDefinition, offset, offset, token);
+		if (served != null) {
+			var range = served.definition;
+			return range == null ? null : servedLocationJson(range);
+		}
 		ensureAnalyzed(document, token);
 		requireNavigationSyntax(document);
-		var location = service.typeDefinition(compilerPath(document), positionOffset(document, position(request)),
-			token);
+		var location = service.typeDefinition(compilerPath(document), offset, token);
 		if (location == null && !service.isCurrent(compilerPath(document)) && foregroundAnalysisFailure != null)
 			throw new LspRequestError(-32801,
 				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
@@ -1745,22 +1883,29 @@ class LspProtocol {
 	}
 
 	function implementations(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, Implementations, offset, offset, token);
+		if (served != null)
+			return [for (range in served.locations ?? []) servedLocationJson(range)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		return [
-			for (location in service.implementations(compilerPath(document),
-				positionOffset(document, position(request)), token))
+			for (location in service.implementations(compilerPath(document), offset, token))
 				if (!placeholderPath(location.path))
 				locationJson(location.path, location.span.start, location.span.end, location.span.file)
 		];
 	}
 
 	function references(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, References, offset, offset, token);
+		if (served != null)
+			return [for (range in served.locations ?? []) servedLocationJson(range)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		var locations = service.references(compilerPath(document), positionOffset(document, position(request)), token);
+		var locations = service.references(compilerPath(document), offset, token);
 		return [
 			for (location in locations)
 				if (!placeholderPath(location.path))
@@ -1850,54 +1995,45 @@ class LspProtocol {
 		return Json.stringify(id);
 
 	function prepareRename(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, PrepareRename, offset, offset, token);
+		if (served != null) {
+			var target = served.target;
+			return target == null ? null : {range: servedRangeJson(target), placeholder: served.placeholder ?? ""};
+		}
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		requireResolved(document);
-		var offset = positionOffset(document, position(request)),
-			module = service.compiler.modules.get(ModulePath.fromFile(compilerPath(document)));
-		if (module == null)
-			return null;
-		var tokens = module.tokens;
-		for (token in tokens)
-			if (offset >= tokens.start(token) && offset <= tokens.end(token)
-				&& tokens.kind(token) == compiler.syntax.Token.TokenKind.Identifier)
-				return {range: document.range(tokens.start(token), tokens.end(token)), placeholder: tokens.text(token)};
-		return null;
+		var target = service.renameTarget(compilerPath(document), offset);
+		return target == null ? null : {
+			range: document.range(target.span.start, target.span.end),
+			placeholder: target.name
+		};
 	}
 
 	function rename(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			newName = requiredString(required(request, "params"), "newName"),
+			served = servedQuery(document, Rename, offset, offset, token, newName);
+		if (served != null)
+			return workspaceEditJson([for (edit in served.edits ?? [])
+				{
+					path: edit.range.path,
+					range: servedRangeJson(edit.range),
+					newText: edit.text
+				}]);
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		requireResolved(document);
-		var params:Dynamic = required(request, "params"),
-			edits = service.rename(compilerPath(document), positionOffset(document, position(request)),
-				requiredString(params, "newName"), token),
-			grouped:Map<String, Array<Dynamic>> = [],
-			openTargets:Map<String, LspDocument> = [];
-		for (edit in edits) {
+		var edits:Array<ActionEdit> = [];
+		for (edit in service.rename(compilerPath(document), offset, newName, token)) {
 			if (edit.stale == true)
 				throw new LspRequestError(-32801, "Rename result is based on stale source");
-			var diskPath = project.diskPath(edit.path),
-				uri = documents.uri(diskPath),
-				open = documents.forPath(diskPath),
-				target = open != null ? open.snapshot : closedSourceForPath(edit.path, diskPath),
-				existing = grouped.get(uri);
-			if (existing == null)
-				grouped.set(uri, existing = []);
-			if (open != null)
-				openTargets.set(uri, open);
-			existing.push({range: sourceRange(target, edit.span.start, edit.span.end), newText: edit.replacement});
+			edits.push(codeActionEdit(edit));
 		}
-		return {documentChanges: [for (uri => textEdits in grouped)
-			{
-				textDocument: {
-					uri: uri,
-					version: versionOf(openTargets.get(uri))
-				},
-				edits: textEdits
-			}]};
+		return workspaceEditJson(edits);
 	}
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */

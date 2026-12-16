@@ -226,9 +226,11 @@ removed from it and one renamed are changes to the program, taken as an edit is.
 ## The editor in a check's session
 
 The language server answers from the session `haxeon check` keeps while its compile server runs (ADR 0003 decision 9): its
-background and pulled diagnostics (`CompilerServerProtocol.Analyze`) and every query that reads one file's typing (`Query`:
-hover, completion, definitions, document symbols, signature help, highlights, semantic tokens, code actions, inlay hints),
-found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them.
+background diagnostics and those pulled for a document or the workspace (`CompilerServerProtocol.Analyze`), every query that
+reads one file's typing (`Query`: hover, completion, definitions and type definitions, document symbols, signature help,
+highlights, semantic tokens, code actions, inlay hints), and every query that reads the program (references, implementations,
+rename, workspace symbols, call and type hierarchies), found through `<build>/.haxeon/check-session.json`
+(`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them.
 
 - **Overlays:** unsaved buffers are the session's text only while the request runs (`CompilerSession.withOverlays`): the text
   read from disk is put back whether it succeeded or threw, a query store a build left owed is written before the first overlay
@@ -242,6 +244,16 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   (`ModuleState.semanticModel` stays null), so a check's fast paths and its query store are what they are without an editor, and
   none is made before an editor queries the session (`Compiler.enableEditorModels`). A model is kept while its module's syntax
   tree is the one it was made from; what it says of types, while the session's input revision is the one it was indexed at.
+- **Queries of the program:** one that reads the program (`EditorQueries.readsProgram`) types each of the program's own
+  modules, not only its file's. References, rename and calls read every body: their analysis types again the bodies the session
+  holds none of in each of those modules, and each gets a full model with every typed body indexed
+  (`LanguageService.indexLeftOutBodies`). The standard library's modules and packages' get none: no use of the program's
+  declarations is in them. A rename, and its preparation, are refused when that typing fails, as an unresolved name or a module
+  typed from other text would hide uses.
+- **Hierarchy items:** a served call or type hierarchy item names its symbol (`identity`) and the document it was prepared in,
+  not a revision: overlays move the session's revisions on each request. Its calls or types are asked of that document's
+  session by identity; an item that is gone, or a session that no longer answers, is reported as changed (content modified),
+  and the editor prepares the item again.
 - **The current text only:** a model indexes the functions typed at its module's current revision. The query's analysis
   types the queried module's bodies the session holds none of (a query store kept them, or no build reached them), and a
   failed typing leaves the units as they were, typed from other text, so it keeps what it typed of the failed bodies too
@@ -251,9 +263,9 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   connection, and the server drops the request unserved (`CompilerServer.requesterGone`). A query is not a compile: no
   collection follows it.
 - **Fallback:** `haxeon lsp --no-server`, no linked server, a link older than the project's manifest, a server that is gone,
-  and a file the session's program has not loaded are answered by the editor's own compilers, as are the features the session
-  does not serve: those that read every module's bodies (references, rename, implementations, call and type hierarchies,
-  workspace symbols and workspace diagnostics), type definitions, and those that read only syntax.
+  and a file the session's program has not loaded are answered by the editor's own compilers, as are the features that read
+  only syntax (folding, selection ranges, formatting, document links). A workspace diagnostics pull analyses in the editor's
+  compilers the modules no session served.
 
 ## Demand from retained code
 
@@ -296,8 +308,11 @@ build and does not recurse through the compiler’s call stack.
   edit reuses everything.
 - `tests/tooling/LspCheckSessionMain.hx`: the editor's analyses and queries (each kind, and pulled diagnostics) in a check's
   session, with saved files and with unsaved buffers that change a signature, declare a function or a local, leave a string
-  unclosed, or do not parse; a check and a query after each read the disk, queries make a full model of their own module alone
-  and leave the session's modules without models or tokens, a session restored from the query store answers, and the language
+  unclosed, or do not parse; references, rename, workspace symbols and hierarchies read the buffers across files, a rename of
+  a program that does not type is refused and a hierarchy item only a buffer declared is gone with it; a check and a query
+  after each read the disk, single-file queries make a full model of their own module alone and references one of each of the
+  program's own modules, queries leave the session's modules without models or tokens, a session restored from the query store
+  answers, and the language
   server falls back to its own compiler with `--no-server`, a stale link or a server that is gone.
 - `tests/tooling/SourceManifestChangeMain.hx`: a session stays warm when a file is added, removed, renamed, moved between
   roots or deleted under a root, and after a build such a change fails, and each build equals a new session's under
@@ -333,10 +348,10 @@ build and does not recurse through the compiler’s call stack.
   spans of a kept function, and the HashLink fork's loader (`hlpatch.c`) to swap `hl_function.debug` and its spans in place.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
-- **The editor features a check's session does not serve yet** (references, rename, implementations, call and type
-  hierarchies, workspace symbols and diagnostics) still type the project in the editor's own compilers. They read every
-  module's indexed bodies, which the session's models would make for the whole program. ADR 0003 decision 9 has the go/no-go
-  measurement.
+- **The editor's queries of the program in a check's session** (references, rename, calls) make a full model of each of the
+  program's own modules and index every typed body in it. A model's typed part follows the session's input revision, which an
+  overlay moves, so with unsaved buffers each such query lexes and indexes the program again. ADR 0003 decision 9 has the
+  go/no-go measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
   lock-free reads now), the stage driver's comparison of each input with the last run's after a stage that gives no change list

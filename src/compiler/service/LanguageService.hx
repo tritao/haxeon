@@ -1063,6 +1063,10 @@ class LanguageService {
 	public function isCallHierarchyCurrent(identity:String, revision:Int):Bool
 		return LanguageServiceNavigation.isCallHierarchyCurrent(this, identity, revision);
 
+	/** The call hierarchy item of the symbol `identity` as the modules are now, or null when it is gone or is not callable. */
+	public function callHierarchyItem(identity:String):Null<CallHierarchyItem>
+		return LanguageServiceNavigation.callHierarchyItem(this, cast identity);
+
 	public function prepareTypeHierarchy(path:String, position:Int):Null<TypeHierarchyItem>
 		return LanguageServiceNavigation.prepareTypeHierarchy(this, path, position);
 
@@ -1074,6 +1078,10 @@ class LanguageService {
 
 	public function isTypeHierarchyCurrent(identity:String, revision:Int):Bool
 		return LanguageServiceNavigation.isTypeHierarchyCurrent(this, identity, revision);
+
+	/** The type hierarchy item of the symbol `identity` as the modules are now, or null when it is gone or is not a class or interface. */
+	public function typeHierarchyItem(identity:String):Null<TypeHierarchyItem>
+		return LanguageServiceNavigation.typeHierarchyItem(this, cast identity);
 
 	public function foldingRanges(path:String):Array<FoldingRegion>
 		return LanguageServiceDocumentFeatures.foldingRanges(this, path);
@@ -1228,6 +1236,10 @@ class LanguageService {
 	public function rename(path:String, position:Int, replacement:String, ?token:CancellationToken):Array<TextEdit>
 		return LanguageServiceReferences.rename(this, path, position, replacement, token);
 
+	/** The identifier at `position` of `path` a rename changes, and its text; null where there is none. */
+	public function renameTarget(path:String, position:Int):Null<{span:SourceSpan, name:String}>
+		return LanguageServiceReferences.renameTarget(this, path, position);
+
 	/** Whether `state` still holds any unit restored from a disk build cache whose body was released. */
 	function hasReleasedUnits(state:ModuleState):Bool {
 		if (!compiler.storeLoaded)
@@ -1323,10 +1335,12 @@ class LanguageService {
 	/**
 		Indexes the typed bodies analyses left out (`AnalysisRequest.indexedBodyModules`), for a query that reads every
 		module's index: references, rename, implementations and the call hierarchy. The first such query pays what each
-		analysis saved.
+		analysis saved. Over a session (`readsSession`) the session's own analysis typed the bodies the query reads
+		(`compiler.service.EditorQueries`), and only the program's own modules are indexed: no use of the program's
+		declarations is in the standard library or a package, and their models would be made on demand for nothing.
 	**/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
-		if (!hydratingReleasedBodies) {
+		if (!hydratingReleasedBodies && !readsSession) {
 			var releasedModules:Array<String> = [];
 			for (state in compiler.modules) {
 				if (token != null)
@@ -1357,6 +1371,8 @@ class LanguageService {
 			for (state in compiler.modules) {
 				if (token != null)
 					token.check();
+				if (readsSession && !isProgramModule(state))
+					continue;
 				if (indexModuleBodies(state, token))
 					indexed = true;
 			}
@@ -1369,6 +1385,10 @@ class LanguageService {
 		if (token != null)
 			token.check();
 	}
+
+	/** Whether `state` is one of the program's own modules: a source file outside the standard library and packages. */
+	public static function isProgramModule(state:ModuleState):Bool
+		return state.isSourceFile() && !state.source.isStandardLibrarySource && !state.packageCode;
 
 	/**
 		Indexes the bodies `state`'s analysis left out, checking `token` between functions so no function is ever

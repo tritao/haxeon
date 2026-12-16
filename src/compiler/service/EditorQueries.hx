@@ -4,18 +4,24 @@ import compiler.core.Diagnostic;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
+import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedCompletionItem;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.ServedEdit;
+import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
 import compiler.driver.CompilerServerProtocol.ServedRange;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 
 /**
- * Answers an editor's queries (`CompilerServerProtocol.Query`: hover, completion, definition, document symbols, signature help,
- * highlights, semantic tokens, code actions and inlay hints) in the compiler of a build session, the one `haxeon check` keeps (ADR 0003 decision 9), with the language service's own answers
- * (`LanguageService.overSession`): the program is the session's, typed by the session's own analysis, and the semantic models the
- * answers read are made on demand (`compiler.semantic.EditorModels`), so the editor needs no compiler of its own for them.
+ * Answers an editor's queries (`CompilerServerProtocol.Query`) in the compiler of a build session, the one `haxeon check` keeps
+ * (ADR 0003 decision 9), with the language service's own answers (`LanguageService.overSession`): the program is the session's,
+ * typed by the session's own analysis, and the semantic models the answers read are made on demand
+ * (`compiler.semantic.EditorModels`), so the editor needs no compiler of its own for them. What one file's typing answers (hover,
+ * completion, definitions, symbols, signature help, highlights, semantic tokens, code actions, inlay hints) reads that file's
+ * model; what reads the program (`readsProgram`: references, implementations, rename, workspace symbols, calls and the types of a
+ * hierarchy) reads a model of each of the program's own modules, with every typed body for those that need them
+ * (`readsEveryBody`), never the standard library's or a package's.
  *
  * Spans are answered as ranges of the text the session read (the overlay's, else the file's), with editor positions, since the
  * editor may hold no copy of a declaration's file.
@@ -36,8 +42,46 @@ class EditorQueries {
 	 * typing that failed, which the modules may not hold, and whose fixes a code action offers.
 	 */
 	public function answer(session:Compiler, stdlib:String, query:EditorQuery, failed:Array<Diagnostic>):EditorAnswer {
-		var service = serviceOver(session, stdlib),
-			state = service.stateFor(query.file);
+		var service = serviceOver(session, stdlib);
+		switch query.kind {
+			case WorkspaceSymbols:
+				return {
+					loaded: true,
+					workspaceSymbols: [for (symbol in service.workspaceSymbols(query.text ?? ""))
+						if (!placeholder(symbol.path))
+						{
+							name: symbol.name,
+							kind: symbol.kind,
+							container: symbol.container,
+							deprecated: symbol.deprecated,
+							range: range(symbol.span)
+						}]
+				};
+			case IncomingCalls, OutgoingCalls:
+				var identity = query.identity ?? "", origin = service.callHierarchyItem(identity);
+				if (origin == null)
+					return {loaded: true, refused: "Call hierarchy item no longer matches its source revision"};
+				var relations = query.kind == IncomingCalls ? service.incomingCalls(identity,
+					origin.revision) : service.outgoingCalls(identity, origin.revision);
+				return {
+					loaded: true,
+					calls: [for (relation in relations)
+						if (!placeholder(relation.item.path))
+						{item: callItem(relation.item), ranges: [for (span in relation.ranges) range(span)]}]
+				};
+			case Supertypes, Subtypes:
+				var identity = query.identity ?? "", origin = service.typeHierarchyItem(identity);
+				if (origin == null)
+					return {loaded: true, refused: "Type hierarchy item no longer matches its source revision"};
+				var related = query.kind == Supertypes ? service.typeSupertypes(identity,
+					origin.revision) : service.typeSubtypes(identity, origin.revision);
+				return {
+					loaded: true,
+					types: [for (item in related) if (!placeholder(item.path)) typeItem(item)]
+				};
+			case _:
+		}
+		var state = service.stateFor(query.file);
 		if (state == null || !state.isSourceFile())
 			return {loaded: false};
 		var path = state.source.path,
@@ -58,8 +102,7 @@ class EditorQueries {
 				if (location == null || location.stale == true)
 					location = service.importDefinition(path, position);
 				var found = location == null || location.stale == true
-					|| StringTools.startsWith(location.path, ModuleReachability.PLACEHOLDER_PREFIX)
-					? null : range(location.span);
+					|| placeholder(location.path) ? null : range(location.span);
 				return {loaded: true, definition: found};
 			case Completion:
 				// The workspace's symbols as far as they are indexed (`indexWorkspace` goes on after each answer): a completion never
@@ -133,8 +176,124 @@ class EditorQueries {
 							paddingRight: hint.paddingRight
 						}]
 				};
+			case TypeDefinition:
+				var location = service.typeDefinition(path, position);
+				return {
+					loaded: true,
+					definition: location == null || location.stale == true || placeholder(location.path)
+						? null : range(location.span)
+				};
+			case References:
+				return {loaded: true, locations: locations(service.references(path, position))};
+			case Implementations:
+				return {loaded: true, locations: locations(service.implementations(path, position))};
+			case PrepareRename:
+				var refusal = renameRefusal(failed);
+				if (refusal != null)
+					return {loaded: true, refused: refusal};
+				var target = service.renameTarget(path, position);
+				return {
+					loaded: true,
+					target: target == null ? null : range(target.span),
+					placeholder: target == null ? null : target.name
+				};
+			case Rename:
+				var refusal = renameRefusal(failed);
+				if (refusal != null)
+					return {loaded: true, refused: refusal};
+				var edits = service.rename(path, position, query.text ?? "");
+				for (edit in edits)
+					if (edit.stale == true)
+						return {loaded: true, refused: "Rename result is based on stale source"};
+				return {
+					loaded: true,
+					edits: [for (edit in edits) if (!placeholder(edit.path)) {
+						range: range(edit.span),
+						text: edit.replacement
+					}]
+				};
+			case PrepareCallHierarchy:
+				var item = service.prepareCallHierarchy(path, position);
+				return {loaded: true, item: item == null || placeholder(item.path) ? null : callItem(item)};
+			case PrepareTypeHierarchy:
+				var item = service.prepareTypeHierarchy(path, position);
+				return {loaded: true, item: item == null || placeholder(item.path) ? null : typeItem(item)};
+			case WorkspaceSymbols, IncomingCalls, OutgoingCalls, Supertypes, Subtypes:
+				throw new compiler.core.InternalError("A query of the program was answered as one of a file");
 		}
 	}
+
+	/**
+	 * Whether the analysis before `kind` types the program, not only the query's file: the kinds that read every module, and
+	 * a rename's preparation, which is refused when the program does not type.
+	 */
+	public static function readsProgram(kind:EditorQueryKind):Bool
+		return switch kind {
+			case References, Implementations, PrepareRename, Rename, WorkspaceSymbols, IncomingCalls, OutgoingCalls,
+				Supertypes, Subtypes: true;
+			case _: false;
+		};
+
+	/** Whether `kind` reads the query's file and position: those of a hierarchy item and workspace symbols read neither. */
+	public static function readsFile(kind:EditorQueryKind):Bool
+		return switch kind {
+			case WorkspaceSymbols, IncomingCalls, OutgoingCalls, Supertypes, Subtypes: false;
+			case _: true;
+		};
+
+	/**
+	 * Whether `kind` reads the typed bodies of every module of the program (`LanguageService.indexLeftOutBodies`), which its
+	 * analysis types again where the session holds none (`AnalysisRequest.readsBodies`): the uses and calls it finds are in them.
+	 */
+	public static function readsEveryBody(kind:EditorQueryKind):Bool
+		return switch kind {
+			case References, Rename, IncomingCalls, OutgoingCalls: true;
+			case _: false;
+		};
+
+	/** The program's own modules in `session` (`LanguageService.isProgramModule`), sorted. */
+	public static function programModules(session:Compiler):Array<String> {
+		var names = [for (name => state in session.modules) if (LanguageService.isProgramModule(state)) name];
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	/**
+	 * Why a rename is refused: the query's typing of the program failed, and a rename must find every use, which a module typed
+	 * from other text or a name that did not resolve would hide; null when it typed.
+	 */
+	static function renameRefusal(failed:Array<Diagnostic>):Null<String> {
+		for (diagnostic in failed)
+			if (!diagnostic.severity.match(Warning))
+				return "Rename needs every name in the workspace resolved: " + diagnostic.format();
+		return null;
+	}
+
+	static function callItem(item:LanguageService.CallHierarchyItem):ServedHierarchyItem
+		return {
+			identity: item.identity,
+			name: item.name,
+			kind: item.kind,
+			detail: item.detail,
+			range: range(item.span)
+		};
+
+	static function typeItem(item:LanguageService.TypeHierarchyItem):ServedHierarchyItem
+		return {
+			identity: item.identity,
+			name: item.name,
+			kind: item.kind,
+			detail: item.detail,
+			range: range(item.span)
+		};
+
+	/** `found` as ranges, but for those in placeholder modules. */
+	static function locations(found:Array<LanguageService.SymbolLocation>):Array<ServedRange>
+		return [for (location in found) if (!placeholder(location.path)) range(location.span)];
+
+	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no editor can open. */
+	static function placeholder(path:String):Bool
+		return StringTools.startsWith(path, ModuleReachability.PLACEHOLDER_PREFIX);
 
 	/**
 	 * Indexes more of the workspace's symbols, which completion offers from other modules, after an answer was sent and before the

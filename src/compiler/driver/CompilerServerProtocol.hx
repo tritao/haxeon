@@ -101,6 +101,42 @@ enum abstract EditorQueryKind(String) to String {
 
 	/** The inlay hints from the position to the query's `end`. */
 	var InlayHints = "inlayHints";
+
+	/** Where the type of what the position names is declared. */
+	var TypeDefinition = "typeDefinition";
+
+	/** Where in the program what the position names is declared and used: every module's typed bodies are read. */
+	var References = "references";
+
+	/** The declarations in the program that implement or override what the position names. */
+	var Implementations = "implementations";
+
+	/** The name at the position a rename would change, if the program types. */
+	var PrepareRename = "prepareRename";
+
+	/** The edits that rename what the position names to the query's `text` across the program, if the program types. */
+	var Rename = "rename";
+
+	/** The program's declarations whose names contain the query's `text`; no file or position is read. */
+	var WorkspaceSymbols = "workspaceSymbols";
+
+	/** The function or method at the position, as the item of a call hierarchy. */
+	var PrepareCallHierarchy = "prepareCallHierarchy";
+
+	/** The calls in the program to the call hierarchy item `identity`; no file or position is read. */
+	var IncomingCalls = "incomingCalls";
+
+	/** The calls the call hierarchy item `identity` makes; no file or position is read. */
+	var OutgoingCalls = "outgoingCalls";
+
+	/** The class or interface at the position, as the item of a type hierarchy. */
+	var PrepareTypeHierarchy = "prepareTypeHierarchy";
+
+	/** The direct supertypes of the type hierarchy item `identity`; no file or position is read. */
+	var Supertypes = "supertypes";
+
+	/** The direct subtypes in the program of the type hierarchy item `identity`; no file or position is read. */
+	var Subtypes = "subtypes";
 }
 
 /**
@@ -116,6 +152,12 @@ typedef EditorQuery = {
 	final end:Int;
 
 	final overlays:Array<SourceOverlay>;
+
+	/** The new name of `Rename`, and what the names of `WorkspaceSymbols` contain. */
+	final ?text:String;
+
+	/** The hierarchy item of `IncomingCalls`, `OutgoingCalls`, `Supertypes` and `Subtypes`, as the session's answer named it. */
+	final ?identity:String;
 }
 
 /**
@@ -210,6 +252,36 @@ typedef ServedHint = {
 }
 
 /**
+ * A declaration of the program (`compiler.service.LanguageService.WorkspaceSymbol`): its name, its kind, the declaration it is a
+ * member of, and whether it is deprecated.
+ */
+typedef ServedWorkspaceSymbol = {
+	final name:String;
+	final kind:String;
+	final container:Null<String>;
+	final deprecated:Bool;
+	final range:ServedRange;
+}
+
+/**
+ * An item of a call or type hierarchy (`compiler.service.LanguageService.CallHierarchyItem`, `TypeHierarchyItem`). `identity` names
+ * it to the session in the queries that follow from it; it is a symbol's, so it holds across edits that keep the declaration.
+ */
+typedef ServedHierarchyItem = {
+	final identity:String;
+	final name:String;
+	final kind:String;
+	final detail:String;
+	final range:ServedRange;
+}
+
+/** The calls between a call hierarchy item and `item` (`compiler.service.LanguageService.CallHierarchyRelation`). */
+typedef ServedCall = {
+	final item:ServedHierarchyItem;
+	final ranges:Array<ServedRange>;
+}
+
+/**
  * What the session answers an editor's `Query`. `loaded` is false when its program has not loaded the file, and the editor answers
  * the query itself; otherwise the field of the query's kind holds the answer, null or empty for none, and the others are absent.
  */
@@ -246,6 +318,35 @@ typedef EditorAnswer = {
 
 	/** `InlayHints`: the range's hints. */
 	final ?hints:Array<ServedHint>;
+
+	/** `References` and `Implementations`: where in the program. */
+	final ?locations:Array<ServedRange>;
+
+	/** `PrepareRename`: the name a rename changes, and its text. */
+	final ?target:ServedRange;
+
+	final ?placeholder:String;
+
+	/** `Rename`: the edits, in every file they change. */
+	final ?edits:Array<ServedEdit>;
+
+	/**
+	 * Why the session will not answer a rename (the program does not type) or a hierarchy item's query (the item is gone), which the
+	 * editor reports instead of answering itself; null otherwise.
+	 */
+	final ?refused:String;
+
+	/** `WorkspaceSymbols`: the program's declarations that match. */
+	final ?workspaceSymbols:Array<ServedWorkspaceSymbol>;
+
+	/** `PrepareCallHierarchy` and `PrepareTypeHierarchy`: the item at the position. */
+	final ?item:ServedHierarchyItem;
+
+	/** `IncomingCalls` and `OutgoingCalls`: the calls, by the item at their other end. */
+	final ?calls:Array<ServedCall>;
+
+	/** `Supertypes` and `Subtypes`: the related types. */
+	final ?types:Array<ServedHierarchyItem>;
 }
 
 /** One request to a compile server. Each is sent on a connection of its own. */
@@ -275,10 +376,10 @@ enum CompilerServerRequest {
 	Analyze(arguments:Array<String>, analysis:EditorAnalysis);
 
 	/**
-	 * Answers an editor's query (`EditorQueryKind`: hover, completion, definition, document symbols, signature help, highlights,
-	 * semantic tokens, code actions, inlay hints) in the session a check with the compiler's own
-	 * arguments (`--no-output`) prepares, as `Analyze` analyses in it: the query's file is typed with the overlays in place of their
-	 * files' text, and the semantic models the query reads are made on demand (`compiler.semantic.EditorModels`). The answer is one
+	 * Answers an editor's query (`EditorQueryKind`: what one file's typing answers, and what reads the program's: references,
+	 * rename, workspace symbols, call and type hierarchies) in the session a check with the compiler's own arguments (`--no-output`)
+	 * prepares, as `Analyze` analyses in it: the query's file, or the program, is typed with the overlays in place of their files'
+	 * text, and the semantic models the query reads are made on demand (`compiler.semantic.EditorModels`). The answer is one
 	 * `QueryAnswer`, then status 0.
 	 */
 	Query(arguments:Array<String>, query:EditorQuery);
@@ -462,6 +563,9 @@ class CompilerServerProtocol {
 		var kind:String = given, end:Dynamic = value.end;
 		if (!(end is Int))
 			throw new InternalError("Invalid query request: no end");
+		var text:Dynamic = value.text, identity:Dynamic = value.identity;
+		if (text != null && !(text is String) || identity != null && !(identity is String))
+			throw new InternalError("Invalid query request: a text or identity is not a string");
 		return {kind: switch kind {
 			case "hover": Hover;
 			case "completion": Completion;
@@ -472,12 +576,26 @@ class CompilerServerProtocol {
 			case "semanticTokens": SemanticTokens;
 			case "codeActions": CodeActions;
 			case "inlayHints": InlayHints;
+			case "typeDefinition": TypeDefinition;
+			case "references": References;
+			case "implementations": Implementations;
+			case "prepareRename": PrepareRename;
+			case "rename": Rename;
+			case "workspaceSymbols": WorkspaceSymbols;
+			case "prepareCallHierarchy": PrepareCallHierarchy;
+			case "incomingCalls": IncomingCalls;
+			case "outgoingCalls": OutgoingCalls;
+			case "prepareTypeHierarchy": PrepareTypeHierarchy;
+			case "supertypes": Supertypes;
+			case "subtypes": Subtypes;
 			case _: throw new InternalError("Invalid query request: unknown kind " + kind);
 		},
 			file: file,
 			position: position,
 			end: end,
-			overlays: readOverlays(value.overlays)};
+			overlays: readOverlays(value.overlays),
+			text: text,
+			identity: identity};
 	}
 
 	static function readAnswer(value:Dynamic):EditorAnswer {
@@ -490,7 +608,14 @@ class CompilerServerProtocol {
 			highlights:Dynamic = value.highlights,
 			tokens:Dynamic = value.tokens,
 			actions:Dynamic = value.actions,
-			hints:Dynamic = value.hints;
+			hints:Dynamic = value.hints,
+			locations:Dynamic = value.locations,
+			target:Dynamic = value.target,
+			edits:Dynamic = value.edits,
+			workspaceSymbols:Dynamic = value.workspaceSymbols,
+			item:Dynamic = value.item,
+			calls:Dynamic = value.calls,
+			types:Dynamic = value.types;
 		return {
 			loaded: value.loaded,
 			hover: optionalString(value.hover),
@@ -519,10 +644,7 @@ class CompilerServerProtocol {
 				title: requiredString(action.title),
 				preferred: action.preferred == true,
 				diagnostic: readDiagnostic(action.diagnostic),
-				edits: [for (edit in readList(action.edits)) {
-					range: readRange(edit.range),
-					text: requiredString(edit.text)
-				}]
+				edits: [for (edit in readList(action.edits)) readEdit(edit)]
 			}],
 			hints: hints == null ? null : [for (hint in readList(hints)) {
 				position: requiredInt(hint.position),
@@ -530,8 +652,44 @@ class CompilerServerProtocol {
 				kind: requiredString(hint.kind),
 				paddingLeft: hint.paddingLeft == true,
 				paddingRight: hint.paddingRight == true
-			}]
+			}],
+			locations: locations == null ? null : [for (location in readList(locations)) readRange(location)],
+			target: target == null ? null : readRange(target),
+			placeholder: optionalString(value.placeholder),
+			edits: edits == null ? null : [for (edit in readList(edits)) readEdit(edit)],
+			refused: optionalString(value.refused),
+			workspaceSymbols: workspaceSymbols == null ? null : [for (symbol in readList(workspaceSymbols)) {
+				name: requiredString(symbol.name),
+				kind: requiredString(symbol.kind),
+				container: optionalString(symbol.container),
+				deprecated: symbol.deprecated == true,
+				range: readRange(symbol.range)
+			}],
+			item: item == null ? null : readHierarchyItem(item),
+			calls: calls == null ? null : [for (call in readList(calls)) {
+				item: readHierarchyItem(call.item),
+				ranges: [for (range in readList(call.ranges)) readRange(range)]
+			}],
+			types: types == null ? null : [for (type in readList(types)) readHierarchyItem(type)]
 		};
+	}
+
+	static function readHierarchyItem(value:Dynamic):ServedHierarchyItem {
+		if (value == null)
+			throw new InternalError("Invalid compiler response: a hierarchy item is missing");
+		return {
+			identity: requiredString(value.identity),
+			name: requiredString(value.name),
+			kind: requiredString(value.kind),
+			detail: requiredString(value.detail),
+			range: readRange(value.range)
+		};
+	}
+
+	static function readEdit(value:Dynamic):ServedEdit {
+		if (value == null)
+			throw new InternalError("Invalid compiler response: an edit is missing");
+		return {range: readRange(value.range), text: requiredString(value.text)};
 	}
 
 	static function readSignature(value:Dynamic):ServedSignature {
@@ -553,7 +711,7 @@ class CompilerServerProtocol {
 			detail: requiredString(value.detail),
 			sortText: optionalString(value.sortText),
 			insertText: optionalString(value.insertText),
-			edits: [for (edit in readList(value.edits)) {range: readRange(edit.range), text: requiredString(edit.text)}]
+			edits: [for (edit in readList(value.edits)) readEdit(edit)]
 		};
 
 	static function readRange(value:Dynamic):ServedRange {

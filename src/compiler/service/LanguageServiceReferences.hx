@@ -135,13 +135,26 @@ class LanguageServiceReferences {
 	}
 
 	static function symbolAt(service:LanguageService, path:String, position:Int):Null<String> {
+		var target = renameTarget(service, path, position);
+		return target == null ? null : target.name;
+	}
+
+	/**
+	 * The identifier at `position` of `path` and its text: its module's tokens, or, over a session, those of the model made for the
+	 * query (`LanguageService.tokensOf`).
+	 */
+	public static function renameTarget(service:LanguageService, path:String,
+			position:Int):Null<{
+				span:SourceSpan,
+				name:String
+			}> {
 		var state = service.stateFor(path);
-		var tokens = state == null ? null : LanguageService.effectiveTokens(state);
-		if (state == null || tokens == null)
+		if (state == null)
 			return null;
+		var tokens = service.tokensOf(state);
 		for (token in tokens)
 			if (tokens.kind(token) == Identifier && position >= tokens.start(token) && position <= tokens.end(token))
-				return tokens.text(token);
+				return {span: state.source.span(tokens.start(token), tokens.end(token)), name: tokens.text(token)};
 		return null;
 	}
 

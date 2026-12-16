@@ -68,23 +68,23 @@ Open items from the architecture plan's typer and service steps
 
 - **Follow-ups from completed 2026-12-13 milestones:**
   - *Generic code typed once (plan step 2.7, done):* measure typing allocation on the UI showcase.
-  - *Share compile-server session with LSP (single-file features done
-    2026-12-15):* the language server's background and pulled diagnostics
-    (`CompilerServerProtocol.Analyze`) and every request that reads one file's
-    typing (`Query`: hover, completion, definition, document symbols, signature
-    help, highlights, semantic tokens, code actions, inlay hints) run in the warm
-    session `haxeon check` keeps (`editor.lsp.CheckSessions`), found through
-    `<build>/.haxeon/check-session.json` (never started by the editor), with unsaved
-    buffers as overlays the session drops after each request
-    (`CompilerSession.withOverlays`) and semantic models made on demand for the
-    modules a query reads (`compiler.semantic.EditorModels`). Left (ADR 0003
-    decision 9): what reads every module's indexed bodies (references, rename,
-    implementations, call and type hierarchies, workspace symbols and workspace
-    diagnostics) and type definitions still analyse in the editor's own compilers;
-    documented packages' diagnostics too (E1032 reads a semantic program). Serving
-    the workspace-wide ones indexes the whole program's bodies in the session's
-    models: measure memory and latency with an editor and a check open on `app`
-    first.
+  - *Share compile-server session with LSP (every typed feature done
+    2026-12-16):* the language server's background, pulled and workspace
+    diagnostics (`CompilerServerProtocol.Analyze`) and every request that reads
+    the typed program (`Query`: one file's typing, and references,
+    implementations, rename, workspace symbols, call and type hierarchies, type
+    definitions) run in the warm session `haxeon check` keeps
+    (`editor.lsp.CheckSessions`), found through `<build>/.haxeon/check-session.json`
+    (never started by the editor), with unsaved buffers as overlays the session
+    drops after each request (`CompilerSession.withOverlays`) and semantic models
+    made on demand for the modules a query reads
+    (`compiler.semantic.EditorModels`). Left (ADR 0003 decision 9): documented
+    packages' diagnostics still analyse in the editor's own compilers (E1032 reads
+    a semantic program). The queries of the program index every body of the
+    program's own modules in the session's models, and lex them again after each
+    overlaid request: measure memory and latency with an editor and a check open
+    on `app`, then keep a model's tokens across input revisions when its module's
+    text is unchanged.
 
 ### Structure after the memory work
 

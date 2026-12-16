@@ -252,10 +252,16 @@ of the one document, as the background diagnostics are. A code action reads the 
 including those of a typing that failed, which the modules do not hold. The same invariants hold: models only on demand and
 never on the modules, overlays only for the request, and the editor's own compilers as the fallback.
 
-What is left in the editor's own compilers is what reads every module's typed bodies: references, rename, implementations,
-call and type hierarchies, workspace symbols and workspace diagnostics. Serving them would index the bodies of the whole
-program in the session's models, the memory the go/no-go above measures; type definitions, and the features that read only
-syntax (folding, selection ranges, formatting, document links), stay there too.
+Fourth step (2026-12-16): what reads the program is answered in that session too. References, implementations, rename and its
+preparation, workspace symbols, and call and type hierarchies are `Query` kinds, and so are type definitions. Their analysis
+types each of the program's own modules with the request's overlays (`EditorQueries.readsProgram`), and references, rename and
+calls index every typed body of those modules in the session's models, never of the standard library's or packages' modules.
+A rename is refused when that typing fails. A served hierarchy item names its symbol, not a revision, since overlays move the
+session's revisions on each request; the editor asks its calls and types by that identity, and prepares it again when the
+session no longer knows it. Workspace diagnostics were already an `Analyze` of each configuration's modules, as the background
+diagnostics are. The editor's own compilers keep only the features that read syntax alone (folding, selection ranges,
+formatting, document links) and the fallbacks above. The whole program's bodies indexed in the session's models are the memory
+the go/no-go above measures.
 
 ### 10. Incremental equals fresh, enforced
 

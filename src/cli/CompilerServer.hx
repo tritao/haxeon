@@ -592,8 +592,9 @@ class CompilerServer {
 
 	/**
 	 * Answers an editor's query (`Query`) in the session a check with `request` prepares, as `analyzeConnected` analyses in it: the
-	 * program is typed as the check types it, with the query's module as a root (each module that does not parse typed as the parser
-	 * repairs it) and the overlays in place only while it runs (`CompilerSession.withOverlays`), and the answer reads what that
+	 * program is typed as the check types it, with the query's module as a root, or each of the program's own modules for a query
+	 * that reads the program (`EditorQueries.readsProgram`; each module that does not parse typed as the parser repairs it), and the
+	 * overlays in place only while it runs (`CompilerSession.withOverlays`), and the answer reads what that
 	 * typing left (`compiler.service.EditorQueries`), with the semantic models it needs made on demand
 	 * (`compiler.semantic.EditorModels`): the session's own analyses make none. A failed typing still answers, from what it typed.
 	 * A file the session has not loaded is answered `loaded: false`, and the editor answers it itself.
@@ -609,17 +610,29 @@ class CompilerServer {
 			for (candidate in active.modules)
 				if (Path.isAbsolute(candidate.source.physicalPath) && Paths.key(candidate.source.physicalPath) == key)
 					state = candidate;
+			// A query of the program types each of its own modules, with the bodies of all of them for one that reads every body
+			// (references, rename, calls), else of the query's module alone.
+			var roots:Array<String> = state == null ? [] : [state.name],
+				bodies:Map<String, Bool> = state == null ? [] : [state.name => true];
+			if (compiler.service.EditorQueries.readsProgram(query.kind)
+				&& (state != null || !compiler.service.EditorQueries.readsFile(query.kind))) {
+				for (name in compiler.service.EditorQueries.programModules(active))
+					if (roots.indexOf(name) < 0)
+						roots.push(name);
+				if (compiler.service.EditorQueries.readsEveryBody(query.kind))
+					bodies = [for (name in roots) name => true];
+			}
 			// A failed typing leaves the modules as they were, typed from other text: the answer reads what it typed instead, and a
 			// code action the fixes of its diagnostics.
 			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [], failed:Array<Diagnostic> = [];
-			if (state != null)
+			if (roots.length > 0)
 				try
 					active.analyze(request.entry, null, {
 						requireEntry: true,
-						roots: [state.name],
+						roots: roots,
 						repairsSyntax: true,
 						indexSemantics: false,
-						indexedBodyModules: [state.name => true],
+						indexedBodyModules: bodies,
 						readsBodies: true
 					})
 				catch (failure:compiler.types.typing.TypingFailure) {
