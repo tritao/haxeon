@@ -215,7 +215,8 @@ class Monomorphs {
 							name: field.name,
 							type: resolveWithin(field.type, anonymous),
 							optional: field.optional,
-							isFinal: field.isFinal
+							isFinal: field.isFinal,
+							readOnly: field.readOnly
 						};
 				}
 				type;
@@ -237,7 +238,8 @@ class Monomorphs {
 							name: field.name,
 							type: resolveWithin(field.type, anonymous),
 							optional: field.optional,
-							isFinal: field.isFinal
+							isFinal: field.isFinal,
+							readOnly: field.readOnly
 						});
 					// A structure named after its fields (`Iterable<?>` resolved) is named after the resolved ones. One its own fields
 					// reach keeps its name, which they already hold.

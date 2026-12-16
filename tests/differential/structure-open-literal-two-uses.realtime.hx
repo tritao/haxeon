@@ -1,7 +1,5 @@
 // An open literal meeting two structures with different optional fields gains both, whatever their order, and a narrower use
-// does not close it (docs/design/STRUCTURE_VALUES.md). A known divergence: once a literal has met one structure its record is
-// that structure's, and standing for a structure with fewer fields waits for structure views (step 2.6, slice 4);
-// tests/differential/run.sh fails once Haxeon compiles it.
+// does not close it (docs/design/STRUCTURE_VALUES.md): the narrower use is a view of the literal's object (slice 4).
 class Main {
 	static function useA(value:{name:String, ?x:Int}):String
 		return value.name + ":" + value.x;

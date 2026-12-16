@@ -419,17 +419,25 @@ in_background run_compile_failure lazy-return-child-parent
 in_background run_compile_failure lazy-override-mismatch
 in_background run_compile_failure type-error
 in_background run_compile_failure member-initializer-access
-# Width subtyping between structures waits for structures lowered as views of one object (docs/design/STRUCTURE_VALUES.md, step 4):
-# a copy into the narrower record would break identity (`narrow == wide`). The three rejections below are Haxe's too.
-in_background run_known_divergence anonymous-width-subtyping
+# Width and depth subtyping between structures, as views of one object (docs/design/STRUCTURE_VALUES.md, slice 4): a copy into
+# the narrower record would break identity (`narrow == wide`). The rejections below are Haxe's too.
+in_background run_case anonymous-width-subtyping 0
+in_background run_case structure-width-var 0
+in_background run_case structure-depth 0
+in_background run_case structure-variance 0
+in_background run_case structure-common-fields 0
 in_background run_compile_failure anonymous-width-missing-field
 in_background run_compile_failure anonymous-width-final-to-var
 in_background run_compile_failure anonymous-width-var-to-final
+in_background run_compile_failure structure-var-int-float
+in_background run_compile_failure structure-var-child-parent
+in_background run_compile_failure structure-contravariance
+in_background run_compile_failure structure-final-to-read-only
 # An object literal's structure stays open while its unit is typed and gains the optional fields of the structures it meets
-# (docs/design/STRUCTURE_VALUES.md, slice 5). Gaining from two structures, or after a narrower use, needs width (slice 4).
+# (docs/design/STRUCTURE_VALUES.md, slice 5), also from two structures or after a narrower use (slice 4).
 in_background run_case structure-open-literal 0
 in_background run_case structure-open-literal-optional-field 0
-in_background run_known_divergence structure-open-literal-two-uses
+in_background run_case structure-open-literal-two-uses 0
 in_background run_compile_failure structure-open-literal-conflicting-field
 in_background run_compile_failure structure-open-literal-required-field
 in_background run_compile_failure structure-open-literal-returned
@@ -438,8 +446,12 @@ in_background run_case structure-function-fields 0
 in_background run_compile_failure structure-function-field-rebind
 in_background run_case structure-property-fields 0
 in_background run_compile_failure structure-property-field-write
-# A class instance as a structure waits for structures lowered as views of one object (docs/design/STRUCTURE_VALUES.md, step 4).
-in_background run_known_divergence structure-from-class
+# A class or interface instance as a structure is a view of the same object (docs/design/STRUCTURE_VALUES.md, slice 4).
+in_background run_case structure-from-class 0
+in_background run_case structure-from-interface 0
+in_background run_compile_failure structure-class-private-field
+in_background run_compile_failure structure-class-property
+in_background run_compile_failure structure-method-for-var
 in_background run_compile_failure generic-enum-constructor-mixed-arguments
 in_background run_compile_failure tuple-switch-missing-case
 # A tuple switch statement may leave values of its first decided Int or String element unmatched, as Haxe's matcher allows.

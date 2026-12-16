@@ -3810,6 +3810,9 @@ class IrBodyLowering {
 				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [source], Void);
 			return source;
 		}
+		// A structure, class or interface instance seen as a structure is the same object, retyped (STRUCTURE_VALUES.md).
+		if (target.match(Structure(_)) && source.type.match(Obj(_) | Structure(_) | Virtual(_)))
+			return builder.toVirtual(source, target);
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
 			return gen.abiBoundaryCast(builder, source, target);
 		if (target.match(Dyn | SharedRef))

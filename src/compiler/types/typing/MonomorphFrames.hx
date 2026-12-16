@@ -7,9 +7,9 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.ClosureConversion.ClosureConversionMark;
 
 /**
@@ -36,8 +36,8 @@ class OpenStructure {
 	public var closed:Null<CompilerType> = null;
 
 	/**
-	 * Whether the structure has been converted to another structure type: the value is then a record of that type's fields, so it gains
-	 * no more fields (a wider record standing for a narrower structure waits for structure views, STRUCTURE_VALUES.md slice 4).
+	 * Whether the structure has met another structure type: its required fields then stay required (`MonomorphFrames.becomesOptional`),
+	 * since the use that met it typed them so. It still gains optional fields, and a use that met it before views it as the other.
 	 */
 	public var pinned = false;
 
@@ -124,7 +124,7 @@ class FrameSettlement {
 	public final names:Map<String, String> = [];
 
 	/** The values of the provisional locals, by the local: emitted into a builder when settling rewrites the body. */
-	public final values:Map<TypedLocal, TypedBodyBuilder->TypedExprId> = [];
+	public final values:Map<TypedLocal, TypedBodyBuilder -> TypedExprId> = [];
 
 	public function new() {}
 }
@@ -308,7 +308,7 @@ class MonomorphFrames {
 	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`).
 	 */
 	public function knownValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
-			@:escaping value:CompilerType->(TypedBodyBuilder->TypedExprId)):TypedExprId {
+			@:escaping value:CompilerType-> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return value(type)(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
@@ -322,7 +322,7 @@ class MonomorphFrames {
 	 * local until then, replaced as `knownValueId`'s is; where no body is being typed it is made now.
 	 */
 	public function settledValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
-			@:escaping value:Void->(TypedBodyBuilder->TypedExprId)):TypedExprId {
+			@:escaping value:Void-> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
 		if (frames.length == 0)
 			return value()(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
@@ -381,14 +381,14 @@ class MonomorphFrames {
 	 * Adds to each open structure of the innermost body in `actual` the optional fields of the structure it meets at the same place in
 	 * `expected` that it lacks, as Haxe's unification adds them to a `Const` structure: at the top, inside a nullable, an `Array`
 	 * or another type's parameters, a structure's fields, and a function type's arguments (the other way) and result. A field it
-	 * lacks that is required is not added: the conversion reports it. Returns whether a field was added.
+	 * lacks that is required is not added: the conversion reports it. Returns whether an open structure, on either side, met another
+	 * structure: its fields may still grow after this use, which then views one as the other (STRUCTURE_VALUES.md, slice 4).
 	 */
 	public function gain(actual:CompilerType, expected:CompilerType):Bool {
 		if (openCount == 0)
 			return false;
-		var gained = gainWithin(actual, expected, []);
-		pinWithin(actual, expected, []);
-		return gained;
+		gainWithin(actual, expected, []);
+		return pinWithin(actual, expected, []);
 	}
 
 	function gainWithin(actual:CompilerType, expected:CompilerType, visiting:Array<Array<AnonymousField>>):Bool {
@@ -412,7 +412,7 @@ class MonomorphFrames {
 							replaceField(structure.fields, own, field.type);
 							gained = true;
 						}
-					} else if (field.optional && !structure.pinned) {
+					} else if (field.optional) {
 						insertField(structure.fields, field);
 						gained = true;
 					}
@@ -440,40 +440,52 @@ class MonomorphFrames {
 		};
 	}
 
-	/** Pins each open structure of `actual` that meets another structure in `expected`, and an open one it meets (`OpenStructure.pinned`). */
-	function pinWithin(actual:CompilerType, expected:CompilerType, visiting:Array<Array<AnonymousField>>):Void {
+	/**
+	 * Pins each open structure of `actual` that meets another structure in `expected`, and an open one it meets (`OpenStructure.pinned`).
+	 * Returns whether an open structure met another structure.
+	 */
+	function pinWithin(actual:CompilerType, expected:CompilerType, visiting:Array<Array<AnonymousField>>):Bool {
 		var left = Monomorphs.follow(actual), right = Monomorphs.follow(expected);
-		switch [left, right] {
+		return switch [left, right] {
 			case [TAnonymous(leftName, leftFields), TAnonymous(rightName, rightFields)]:
 				if (leftFields == rightFields || visiting.indexOf(leftFields) >= 0)
-					return;
+					return false;
 				visiting.push(leftFields);
+				var met = false;
 				for (name in [leftName, rightName])
 					if (Monomorphs.isOpenStructureName(name)) {
 						var structure = structures.get(name);
-						if (structure != null)
+						if (structure != null) {
 							structure.pinned = true;
+							met = true;
+						}
 					}
 				for (field in rightFields) {
 					var own = fieldNamed(leftFields, field.name);
-					if (own != null)
-						pinWithin(own.type, field.type, visiting);
+					if (own != null && pinWithin(own.type, field.type, visiting))
+						met = true;
 				}
+				met;
 			case [TNullable(a), TNullable(b)], [TArray(a), TArray(b)],
 				[TIterator(a), TIterator(b)]: pinWithin(a, b, visiting);
 			case [_, TNullable(b)]: pinWithin(left, b, visiting);
 			case [TMap(k1, v1), TMap(k2, v2)]:
-				pinWithin(k1, k2, visiting);
-				pinWithin(v1, v2, visiting);
+				var key = pinWithin(k1, k2, visiting);
+				pinWithin(v1, v2, visiting) || key;
 			case [TInstance(_, n1, a1), TInstance(_, n2, a2)] if (n1 == n2 && a1.length == a2.length):
+				var met = false;
 				for (index in 0...a1.length)
-					pinWithin(a1[index], a2[index], visiting);
+					if (pinWithin(a1[index], a2[index], visiting))
+						met = true;
+				met;
 			case [TFunction(a1, r1, _), TFunction(a2, r2, _)] if (a1.length == a2.length):
-				pinWithin(r1, r2, visiting);
+				var met = pinWithin(r1, r2, visiting);
 				for (index in 0...a1.length)
-					pinWithin(a2[index], a1[index], visiting);
-			default:
-		}
+					if (pinWithin(a2[index], a1[index], visiting))
+						met = true;
+				met;
+			default: false;
+		};
 	}
 
 	/**
@@ -492,7 +504,8 @@ class MonomorphFrames {
 			name: own.name,
 			type: type,
 			optional: true,
-			isFinal: own.isFinal
+			isFinal: own.isFinal,
+			readOnly: own.readOnly
 		};
 
 	/** Notes that the field `field` of the structure named `name` is read or written, if it is an open structure. */
@@ -522,7 +535,8 @@ class MonomorphFrames {
 			name: field.name,
 			type: field.type,
 			optional: true,
-			isFinal: field.isFinal
+			isFinal: field.isFinal,
+			readOnly: field.readOnly
 		});
 	}
 
@@ -633,7 +647,8 @@ class MonomorphFrames {
 				name: field.name,
 				type: type,
 				optional: field.optional,
-				isFinal: field.isFinal
+				isFinal: field.isFinal,
+				readOnly: field.readOnly
 			};
 		}
 		closing.remove(structure);

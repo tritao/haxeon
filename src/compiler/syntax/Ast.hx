@@ -130,6 +130,10 @@ typedef AstAnonymousField = {
 	final type:AstType;
 	final optional:Bool;
 	final isFinal:Bool;
+
+	/** Read-only without being `final`: `(default, null)`, `(default, never)` or a `function` field (`AnonymousField.readOnly`). */
+	final ?readOnly:Bool;
+
 	final metadata:Array<AstMetadata>;
 	final span:SourceSpan;
 }

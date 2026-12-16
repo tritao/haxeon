@@ -444,6 +444,7 @@ class ImplicitConstructors {
 						type: substitute(field.type, substitutions),
 						optional: field.optional,
 						isFinal: field.isFinal,
+						readOnly: field.readOnly,
 						metadata: field.metadata,
 						span: field.span
 					}]);

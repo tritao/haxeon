@@ -106,5 +106,14 @@ typedef AnonymousField = {
 	final name:String;
 	final type:CompilerType;
 	final optional:Bool;
+
+	/** Not written through the structure: a `final` field, a `(default, null)` or `(default, never)` one, or a `function` field. */
 	final isFinal:Bool;
+
+	/**
+	 * Set with `isFinal` for a field that is read-only without being `final`: a `(default, null)` or `(default, never)` field, or a
+	 * `function` field. Haxe keeps the two apart where structures convert: a final field stands only for a final one, a read-only
+	 * one only for one that is not final (STRUCTURE_VALUES.md, "Relations").
+	 */
+	final ?readOnly:Bool;
 }

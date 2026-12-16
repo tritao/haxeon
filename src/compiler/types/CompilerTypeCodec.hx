@@ -114,6 +114,7 @@ class CompilerTypeWriter {
 					type(field.type);
 					output.flag(field.optional);
 					output.flag(field.isFinal);
+					output.flag(field.readOnly == true);
 				}
 			case TMonomorph(cell):
 				var bound = cell.bound;
@@ -188,12 +189,13 @@ class CompilerTypeReader {
 				// Numbered before its fields are read: a field's type can be this one.
 				anonymous.push(fields);
 				for (_ in 0...input.count()) {
-					var fieldName = input.text(), fieldType = type(), optional = input.flag();
+					var fieldName = input.text(), fieldType = type(), optional = input.flag(), isFinal = input.flag();
 					fields.push({
 						name: fieldName,
 						type: fieldType,
 						optional: optional,
-						isFinal: input.flag()
+						isFinal: isFinal,
+						readOnly: input.flag()
 					});
 				}
 				TAnonymous(name, fields);

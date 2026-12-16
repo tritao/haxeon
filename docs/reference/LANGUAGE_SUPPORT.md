@@ -461,6 +461,24 @@ that holds a value of another type throws a `RuntimeError` of kind `InvalidCast`
 structure throws one of kind `NullAccess`. These conversions, dynamic object literals, and field reflection
 are tested on HashLink, Wasm32, and Wasm GC.
 
+A structure, class instance or interface value stands for a structure as Haxe's unification allows, and the result is
+always the same object, never a copy:
+
+- Width: a structure with more fields stands for one with fewer, `var` fields included. Writes through either type are
+  seen through the other, `==` compares the object, and `Reflect.fields` and `trace` show all of its fields.
+- Depth: a `final` field converts as its type does (`Int` to `Float`, a subclass to its base class); a `var` field
+  keeps its type exactly, so `{a:Int}` does not stand for `{a:Float}`. `var` and `final` never convert into each other;
+  a `var` field stands for a read-only `(default, null)` or `(default, never)` field. Optional and required fields
+  stand for each other; a field the object lacks reads as its type's default.
+- A declared structure lacks no field of the target, even an optional one (`{b:Int}` to `{b:Int, ?a:Int}` is an
+  error); an object literal's own structure gains it.
+- `Array<{a:Int, b:Int}>` stands for `Array<{a:Int}>`; function types take their arguments contravariantly and their
+  results covariantly.
+- An array literal or a conditional whose object literals differ takes the fields they share, in either order.
+- A class or interface stands for a structure through its public variables, inherited ones included, and its methods,
+  which stand only for `function` fields (`Field f is method but should be var` otherwise). A private field or a
+  `(get, set)` property is an error, as in Haxe.
+
 On HashLink, an in-capacity typed array push and in-range `Bytes.get`/`set` use inline instructions. Growth and
 out-of-range byte access use the existing runtime functions. Reference pushes retain the managed write barrier.
 
@@ -541,14 +559,8 @@ Where Haxeon differs from Haxe's checker:
 ## Not yet supported
 
 - An arrow lambda's rest parameter (`(...values:Int) -> values.length`), which Haxe also rejects.
-- Width subtyping between structures: a structure with more fields where one with fewer is expected
-  (`var arm:{final value:Int;} = item;` for an `item` with more fields) is a type mismatch. It waits for structures
-  lowered as views of one object, so the narrower value is the same object. The same holds for an object literal once it has met one
-  structure: its record is that structure's, so it gains no field from a second structure with other optional fields, nor
-  after a narrower use. A literal that meets one structure gains its optional fields,
-  as in Haxe.
-- A class or interface instance where a structure is expected (`var shape:{function area():Int;} = new Rectangle();`)
-  is a type mismatch.
+- Accessor fields in structure types (`typedef Sized = {var size(get, never):Int;}`): a parse error. Structure fields
+  take `(default, default)`, `(default, null)` and `(default, never)` access.
 - In the standard library: `haxe.ds.List`, `haxe.ds.Vector`, `Lambda.list` (it returns a `haxe.ds.List`), the file handles of `sys.io.File.read` and
   `write` (`getContent` and `saveContent` work), and the `Type` API on a class or enum held as a value (`typeof`, `getClass`,
   `getSuperClass`, `resolveClass`), with Haxe's `EnumValue` type: it needs class and enum values (`Class<T>`, `Enum<T>`), which Haxeon

@@ -17,7 +17,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -41,7 +40,8 @@ class ConversionResolver {
 
 	public function new(session:TypingSession,
 			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
-			@:escaping collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId, method:String) -> TypedExprId,
+			@:escaping collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId,
+		method:String) -> TypedExprId,
 			@:escaping withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId) {
 		this.session = session;
 		this.abstractMethodCallId = abstractMethodCallId;
@@ -289,7 +289,9 @@ class ConversionResolver {
 	 */
 	function step(actual:CompilerType, expected:CompilerType, context:String, position:Int, code:DiagnosticCode,
 			span:SourceSpan):ConversionStep {
-		session.monomorphs.gain(actual, expected);
+		var met = session.monomorphs.gain(actual, expected);
+		if (met)
+			recordOpeningsWhenClosed(actual, expected);
 		if (actual.match(TNever))
 			return AsNever;
 		// Where a type parameter is on either side, what the conversion is physically depends on what the parameter stands for:
@@ -345,6 +347,9 @@ class ConversionResolver {
 			default:
 		}
 		return switch session.relations.conversion(actual, expected) {
+			// An object literal's structure that met another may still gain fields, after which this use views it as the other: the cast
+			// is nothing if it closes to the other's fields (STRUCTURE_VALUES.md, slice 4).
+			case Identity if (met): PlainCast;
 			// Two instantiations of a generic enum are one type to the relation, two storages to the runtime.
 			case Identity: Same(isEnumInstantiationPair(actual, expected));
 			case IntToFloat: IntToFloat;
@@ -361,13 +366,15 @@ class ConversionResolver {
 			case ReferenceCast: ReferenceCast;
 			case AbstractCast: AbstractCast;
 			case UnwrapNullableDefault: NullableDefault;
+			// A view of the same object (STRUCTURE_VALUES.md): IR generation retypes it (`ToVirtual`), or casts an array of them.
+			case StructureView: PlainCast;
 			case Incompatible:
 				var closed = closedLiteralMismatch(actual, expected),
 					mismatch =
 						'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(actual)}',
-					generic = genericInstanceMismatch(actual, expected);
+					reason = genericInstanceMismatch(actual, expected) ?? structureMismatch(actual, expected);
 				throw new CompileError(new Diagnostic(code,
-					closed ?? (generic == null ? mismatch : '$mismatch; $generic'),
+					closed ?? (reason == null ? mismatch : '$mismatch; $reason'),
 					span));
 		};
 	}
@@ -743,6 +750,14 @@ class ConversionResolver {
 		return '$spelled has no field ${missing[0]}; the structure comes from a literal in "${origin.declaration}", which closed its type; annotate $annotate';
 	}
 
+	/** Why `actual` (or an array of it) does not stand for the structure `expected` (`StructureRelations.explain`), or null. */
+	function structureMismatch(actual:CompilerType, expected:CompilerType):Null<String>
+		return switch [nonNullable(actual), nonNullable(expected)] {
+			case [TArray(actualElement), TArray(expectedElement)]:
+				session.relations.structureMismatch(nonNullable(actualElement), nonNullable(expectedElement));
+			case [source, target]: session.relations.structureMismatch(source, target);
+		};
+
 	/**
 	 * Why `actual` does not convert to `expected` when it would for a class without `@:generic`: `expected` is an instance of a
 	 * `@:generic` class with a `Dynamic` argument that `actual`'s instance of the class does not have. Each instance of the class is a
@@ -921,11 +936,50 @@ class ConversionResolver {
 				for (index in 0...argsA.length)
 					walkOpenings(argsB[index], argsA[index], both);
 				walkOpenings(resA, resB, both);
+			case [TAnonymous(nameA, _), TAnonymous(nameB, fields)]
+				if (nameA != nameB && !compiler.types.Monomorphs.isOpenStructureName(nameA)):
+				viewOpenings(source, target, fields, both);
+			case [TInstance(NominalKind.Class | NominalKind.Interface, _, _), TAnonymous(_, fields)]:
+				viewOpenings(source, target, fields, both);
 			default:
 				directedOpenings(source, target);
 				if (both)
 					recordStructureOpenings(target, source);
 		}
+	}
+
+	/**
+	 * Records the structures converting `actual` to `expected` opens once the object literals' structures it reaches are closed:
+	 * until then, whether the conversion is a view of another record is not known (ADR 0040).
+	 */
+	function recordOpeningsWhenClosed(actual:CompilerType, expected:CompilerType):Void {
+		var monomorphs = session.monomorphs;
+		monomorphs.whenKnown(monomorphs.mentionsOpen(actual) ? actual : expected, () -> {
+			var closedActual = monomorphs.settled(actual), closedExpected = monomorphs.settled(expected);
+			if (monomorphs.depth() > 0
+				&& (monomorphs.mentionsOpen(closedActual) || monomorphs.mentionsOpen(closedExpected)))
+				recordOpeningsWhenClosed(closedActual, closedExpected);
+			else
+				recordStructureOpenings(closedActual, closedExpected);
+		});
+	}
+
+	/**
+	 * A view of `source` as the structure `target` (STRUCTURE_VALUES.md, slice 4) opens the target; what is written through a
+	 * writable field of the view reaches the source's field, so a field whose type differs opens the source's too.
+	 */
+	function viewOpenings(source:CompilerType, target:CompilerType,
+			targetFields:Array<compiler.types.Type.AnonymousField>,
+			both:Bool):Void {
+		directedOpenings(source, target);
+		for (field in targetFields)
+			if (!field.isFinal) {
+				var own = session.relations.structureFieldOf(source, field.name);
+				if (own != null && !TypeRelations.equals(own.type, field.type))
+					recordStructureOpenings(field.type, own.type);
+			}
+		if (both)
+			recordStructureOpenings(target, source);
 	}
 
 	/** Different representations, structural iteration protocols and casts have directional rules. */

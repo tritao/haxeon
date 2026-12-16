@@ -1275,7 +1275,8 @@ class DeclarationIndex {
 				type: field.optional ? nullable(resolveInner(field.type, field.span, resolving,
 					substitutions)) : resolveInner(field.type, field.span, resolving, substitutions),
 				optional: field.optional,
-				isFinal: field.isFinal
+				isFinal: field.isFinal,
+				readOnly: field.readOnly
 			}];
 		fields.sort((left, right) -> Reflect.compare(left.name, right.name));
 		for (i in 1...fields.length)

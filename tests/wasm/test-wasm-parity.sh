@@ -28,6 +28,7 @@ inline_cases=(
 	stdlib-fphelper
 	catch-enum
 	structure-key-identity
+	structure-views
 	inline-enum-canonical-flat
 	q3-enum-observers
 	q3-nullary-enum-string

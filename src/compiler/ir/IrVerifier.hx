@@ -2015,11 +2015,11 @@ class IrVerifier {
 				if (body.operandCount(row) != 2 || !sameType(body.valueType(body.operand(row, 1)), TypeRef))
 					throw new InternalError('IR exact type test requires an operand and a TypeRef');
 			case IrOpcode.ToVirtual:
-				switch outType {
-					case Virtual(_):
-					// A structure value is made from its exact shape's record (STRUCTURE_VALUES.md, until slice 4 converts others).
-					case Structure(name) if (sameType(body.valueType(body.operand(row, 0)), Obj(name))):
-					default: throw new InternalError('IR virtual conversion must produce an interface value, or a structure from its record');
+				switch [outType, body.valueType(body.operand(row, 0))] {
+					case [Virtual(_), _]:
+					// A structure value is an object seen as the structure: a record, another structure, a class or interface instance.
+					case [Structure(_), Obj(_) | Structure(_) | Virtual(_)]:
+					default: throw new InternalError('IR virtual conversion must produce an interface value, or a structure from an object');
 				}
 			case IrOpcode.MethodCall:
 				var methodName = body.symbol(row).name,

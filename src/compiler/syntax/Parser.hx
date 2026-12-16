@@ -4515,7 +4515,7 @@ class Parser {
 			var fields = [];
 			while (!check(TokenKind.RightBrace)) {
 				var optional = false;
-				var isFinal = false;
+				var isFinal = false, readOnly = false;
 				var metadata = parseMetadata();
 				for (entry in metadata)
 					if (entry.name == "optional")
@@ -4529,18 +4529,18 @@ class Parser {
 						isFinal = true;
 					else
 						advance();
-				// A `function` field is a method: read-only, like a final field of its function type.
+				// A `function` field is a method: read-only, as a `(default, null)` field of its function type is.
 				var method = match(TokenKind.Function);
 				if (method)
-					isFinal = true;
+					isFinal = readOnly = true;
 				var name = consume(TokenKind.Identifier);
 				var type:AstType;
 				if (method)
 					type = parseMethodFieldType();
 				else {
 					// A property field `var x(default, null):T` is read like any field; one written only by its owner or never
-					// is read-only. A structure has no accessor methods, so get, set and dynamic wait for class instances as
-					// structures (docs/design/STRUCTURE_VALUES.md, step 4).
+					// is read-only. Accessor fields (get, set, dynamic), which a read through a view would call by name, are not
+					// supported yet (docs/design/STRUCTURE_VALUES.md, "As built (slice 4)").
 					if (match(TokenKind.LeftParen)) {
 						var read = parseFieldAccess();
 						consume(TokenKind.Comma);
@@ -4549,7 +4549,7 @@ class Parser {
 						switch [read, write] {
 							case [DefaultAccess, DefaultAccess]:
 							case [DefaultAccess, NullAccess | NeverAccess]:
-								isFinal = true;
+								isFinal = readOnly = true;
 							default:
 								fail(name,
 									'Structure field "${textOf(name)}" only supports (default, default), (default, null) and (default, never) access');
@@ -4563,6 +4563,7 @@ class Parser {
 					type: type,
 					optional: optional,
 					isFinal: isFinal,
+					readOnly: readOnly ? true : null,
 					metadata: metadata,
 					span: spanBetween(name, previous())
 				});

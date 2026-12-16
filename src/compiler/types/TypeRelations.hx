@@ -30,6 +30,12 @@ enum ConversionPlan {
 	/** A nullable Int, Float, Bool or Int64 read as the plain type: null becomes the type's default (0, 0.0, false), as in Haxe. */
 	UnwrapNullableDefault;
 
+	/**
+	 * A structure, class or interface instance seen as another structure, or an array of structures as an array of another
+	 * (`StructureRelations`): the same object, retyped, never copied.
+	 */
+	StructureView;
+
 	Incompatible;
 }
 
@@ -50,9 +56,12 @@ class FieldPair {
 @:nullSafety(Strict)
 class TypeRelations {
 	final declarations:DeclarationIndex;
+	final structures:StructureRelations;
 
-	public function new(declarations:DeclarationIndex)
+	public function new(declarations:DeclarationIndex) {
 		this.declarations = declarations;
+		structures = new StructureRelations(declarations, this);
+	}
 
 	public function conversion(actual:CompilerType, expected:CompilerType):ConversionPlan {
 		actual = Monomorphs.follow(actual);
@@ -126,6 +135,12 @@ class TypeRelations {
 			return ReferenceCast;
 		return switch expected {
 			case TDynamic: ToDynamic;
+			// Past `equals`, a structure is expected of another structure or an instance, an array of structures of another.
+			case TAnonymous(_, _): StructureView;
+			case TArray(expectedElement) if (switch actual {
+				case TArray(actualElement): structureElements(actualElement, expectedElement);
+				default: false;
+			}): StructureView;
 			// Dropping a path's write grant changes its semantic type while keeping
 			// the same descriptor reference, just like a class reference upcast.
 			case TKeyPath(_, _, _): ReferenceCast;
@@ -278,7 +293,7 @@ class TypeRelations {
 						}
 					default: false;
 				}
-			case TAnonymous(_, _): anonymousReadOnlyWidening(actual, expected);
+			case TAnonymous(_, _): structures.converts(actual, expected);
 			case TNullable(expectedElement):
 				switch actual {
 					case TNull: true;
@@ -287,7 +302,7 @@ class TypeRelations {
 			case TArray(expectedElement):
 				switch actual {
 					case TArray(actualElement): equals(actualElement, expectedElement)
-						|| anonymousReadOnlyWidening(actualElement, expectedElement)
+						|| structureElements(actualElement, expectedElement)
 						|| sameNullableReference(actualElement, expectedElement);
 					default: false;
 				}
@@ -361,31 +376,31 @@ class TypeRelations {
 			default: true;
 		};
 
-	/** A mutable structural field can be viewed through the same read-only field. */
-	static function anonymousReadOnlyWidening(actual:CompilerType, expected:CompilerType):Bool {
-		return switch [actual, expected] {
-			case [TAnonymous(_, actualFields), TAnonymous(_, expectedFields)]:
-				if (actualFields.length != expectedFields.length) false;
-				else {
-					var matches = true;
-					for (target in expectedFields) {
-						var found = false;
-						for (source in actualFields)
-							if (source.name == target.name) {
-								found = source.optional == target.optional && (!source.isFinal || target.isFinal)
-									&& equals(source.type, target.type);
-								break;
-							}
-						if (!found) {
-							matches = false;
-							break;
-						}
-					}
-					matches;
-				}
+	/**
+	 * Whether an array of `actual` stands for an array of `expected`: structures that stand for each other, as one value does, or
+	 * arrays or nullables of them, as Haxe's variance in type parameters is (`Array<{a:Int, b:Int}>` for `Array<{a:Int}>`). It is
+	 * unsound, in Haxe too: a narrower value written through the view is later read through the wider type, as a field it lacks.
+	 */
+	function structureElements(actual:CompilerType, expected:CompilerType):Bool
+		return switch [Monomorphs.follow(actual), Monomorphs.follow(expected)] {
+			case [left = TAnonymous(_, _), right = TAnonymous(_, _)]:
+				StructureRelations.sameFields(left, right) || structures.converts(left, right);
+			case [TArray(actualElement), TArray(expectedElement)]: withVariance(actualElement, expectedElement);
+			case [TNullable(actualElement), TNullable(expectedElement)]: withVariance(actualElement, expectedElement);
 			default: false;
 		};
-	}
+
+	/** The same type, or one whose structures stand for the other's (`structureElements`): Haxe's `with_variance`. */
+	public function withVariance(actual:CompilerType, expected:CompilerType):Bool
+		return equals(actual, expected) || structureElements(actual, expected);
+
+	/** The field `name` of a structure, or a class's or interface's public member as one (`StructureRelations.fieldOf`), or null. */
+	public function structureFieldOf(type:CompilerType, name:String):Null<compiler.types.Type.AnonymousField>
+		return structures.fieldOf(Monomorphs.follow(type), name);
+
+	/** Why `actual` does not stand for the structure `expected` (`StructureRelations.explain`), or null. */
+	public function structureMismatch(actual:CompilerType, expected:CompilerType):Null<String>
+		return structures.explain(Monomorphs.follow(actual), Monomorphs.follow(expected));
 
 	/** Struct conformance in a generic constraint selects the specialized implementation. */
 	public function satisfiesConstraint(actual:CompilerType, expected:CompilerType):Bool {
@@ -753,6 +768,7 @@ class TypeRelations {
 				if (candidate.name == field.name) {
 					if (candidate.optional != field.optional
 						|| candidate.isFinal != field.isFinal
+						|| (candidate.readOnly == true) != (field.readOnly == true)
 						|| !equalsWithin(field.type, candidate.type, inProgress)) {
 						same = false;
 						break;

@@ -113,7 +113,8 @@ class GenericElaboration extends TypedTypeMap {
 						// generic body).
 						if (mentionsParameter(substituted)
 							|| substituted.hasReceiver
-							&& TypeRepresentation.mentionsTypeParameter(type(src.types[src.exprTypeAt(src.poolAt(callArgsStart))]))) {
+							&& TypeRepresentation.mentionsTypeParameter(type(src.types[src.exprTypeAt(src.poolAt(callArgsStart))])))
+							{
 							var newViewId = rewriteExpr(src, viewId, dst);
 							dst.emitParameterOperationIds(GenericCall(substituted), dst.commitExprIds([newViewId]), 1,
 								type(src.types[src.exprTypeAt(id)]), span);
@@ -177,9 +178,11 @@ class GenericElaboration extends TypedTypeMap {
 						}
 					default:
 						var mappedOp = switch operation {
-							case LayoutQuery(kind, queried, field): compiler.types.TypedAst.ParameterOperation.LayoutQuery(kind,
+							case LayoutQuery(kind, queried,
+								field): compiler.types.TypedAst.ParameterOperation.LayoutQuery(kind,
 								type(queried), field);
-							case BytesStruct(name, queried): compiler.types.TypedAst.ParameterOperation.BytesStruct(name,
+							case BytesStruct(name,
+								queried): compiler.types.TypedAst.ParameterOperation.BytesStruct(name,
 								type(queried));
 							default: operation;
 						};
@@ -357,7 +360,8 @@ private class ParameterSubstitution {
 				name: field.name,
 				type: within(field.type),
 				optional: field.optional,
-				isFinal: field.isFinal
+				isFinal: field.isFinal,
+				readOnly: field.readOnly
 			});
 		active.remove(entry);
 		// A structure named after its fields is named after the substituted ones, as the typer names it at those types; one its own

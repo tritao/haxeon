@@ -690,6 +690,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						writer.types.type(field.type);
 						output.flag(field.optional);
 						output.flag(field.isFinal);
+						output.flag(field.readOnly == true);
 					}
 				}
 			}
@@ -832,12 +833,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var types:Array<Array<TypedAnonymous>> = [for (_ in structureUnits)[for (_ in 0...input.count()) {
 				var structureName = input.text();
 				var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count()) {
-					var fieldName = input.text(), type = reader.types.type(), optional = input.flag();
+					var fieldName = input.text(),
+						type = reader.types.type(),
+						optional = input.flag(),
+						isFinal = input.flag();
 					{
 						name:fieldName,
 							type:type,
 							optional:optional,
-							isFinal:input.flag()
+							isFinal:isFinal,
+							readOnly:input.flag()
 					};
 				}];
 				{

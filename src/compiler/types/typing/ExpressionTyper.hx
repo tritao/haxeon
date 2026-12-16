@@ -41,16 +41,13 @@ import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.Scope;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
-import compiler.types.TypedAst.TypedSwitchExpressionCase;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations.ConversionPlan;
@@ -306,6 +303,35 @@ class ExpressionTyper {
 			default: false;
 		};
 
+	/**
+	 * Whether the object literal at `id` fits `type`, the structure joined from the array elements or the branch before it (any other
+	 * expression fits): the same fields, an optional one of `type` left out, a nested literal fitting its field's type. A literal that
+	 * fits is typed against `type`; one that does not is typed alone, and the join takes the fields both have, as Haxe's `unify_min`
+	 * does for `[{a: 1}, {a: 2, b: 3}]` (STRUCTURE_VALUES.md, slice 4).
+	 */
+	static function objectLiteralFits(body:AstBody, id:AstExprId, type:Null<CompilerType>):Bool {
+		if (type == null || body.exprKindAt(id) != KObjectLiteral)
+			return true;
+		var fields = anonymousFields(switch compiler.types.Monomorphs.follow(type) {
+			case TNullable(element): compiler.types.Monomorphs.follow(element);
+			case other: other;
+		});
+		if (fields == null)
+			return true;
+		var start = body.exprArg0At(id), count = body.exprArg1At(id), required = 0;
+		for (index in 0...count) {
+			var field = anonymousField(fields, body.strings[body.poolAt(start + index * 3)]);
+			if (field == null || !objectLiteralFits(body, body.poolAt(start + index * 3 + 1), field.type))
+				return false;
+			if (!field.optional)
+				required++;
+		}
+		for (field in fields)
+			if (!field.optional)
+				required--;
+		return required == 0;
+	}
+
 	static function isEmptyLiteralColumnar(body:AstBody, id:AstExprId):Bool
 		return switch body.exprKindAt(id) {
 			case KArrayLiteral | KMapLiteral: body.exprArg1At(id) == 0;
@@ -441,10 +467,13 @@ class ExpressionTyper {
 			if (!eft.match(TNull) && !eft.match(TNever))
 				contextualType = eft;
 		}
+		if (expectedType == null && !objectLiteralFits(body, trueExprId, contextualType))
+			contextualType = null;
 		var trueId = typeColumnarExpressionId(body, trueExprId, trueScope, contextualType),
 			trueType = b.exprTypeAt(trueId),
 			falseHasNull = containsNullLiteralColumnar(body, falseExprId),
 			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
+				&& objectLiteralFits(body, falseExprId, trueType)
 				? (falseHasNull ? CompilerTypes.nullable(trueType) : trueType) : expectedType,
 			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
 				falseScope, branchExpected),
@@ -483,8 +512,11 @@ class ExpressionTyper {
 		var elementType:Null<CompilerType> = dynamicContext ? TDynamic : expectedElement;
 		var mark = b.markExprs();
 		for (i in 0...countSrc) {
-			var elemExpected = (elementType != null && elementType.match(TNull)) ? null : elementType;
-			var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope, elemExpected);
+			var elemExpected = (elementType != null && elementType.match(TNull)) ? null : elementType,
+				elemSrc:AstExprId = body.poolAt(startSrc + i);
+			if (expectedElement == null && !objectLiteralFits(body, elemSrc, elemExpected))
+				elemExpected = null;
+			var vId = typeColumnarExpressionId(body, elemSrc, scope, elemExpected);
 			if (expectedElement == null && !dynamicContext) {
 				var vt = b.exprTypeAt(vId);
 				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
@@ -2309,7 +2341,8 @@ class ExpressionTyper {
 			case TArray(element):
 				if (valueName != null) {
 					var held = session.numberedTemporary("__haxeon_array");
-					return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
+					return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable,
+						span)],
 						ArrayComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
 						predicate, span),
@@ -2363,8 +2396,9 @@ class ExpressionTyper {
 			}
 		}
 		session.currentContext.loopDepth++;
-		var typedConditionId = predicate == null ? TypedExprId.NONE : ConversionResolver.boolValueId(
-			bodyTyper.typeExpressionId(predicate, loopScope, TBool), bodyTyper, Condition("if"));
+		var typedConditionId = predicate == null
+			? TypedExprId.NONE : ConversionResolver.boolValueId(bodyTyper.typeExpressionId(predicate, loopScope, TBool),
+			bodyTyper, Condition("if"));
 		if (typedConditionId != TypedExprId.NONE && !b.exprTypeAt(typedConditionId).match(TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Array comprehension condition must be Bool", span);
 		var valueScope = typedConditionId == TypedExprId.NONE ? loopScope : FlowAnalysis.narrowedScopeId(loopScope, b,
@@ -2374,17 +2408,17 @@ class ExpressionTyper {
 				case ArrayComprehension(_, _, _, _, _, true, _, _, _): true;
 				case _: false;
 			}) ? CompilerTypes.array(expectedElement) : expectedElement,
-			typedValueId = bodyTyper.typeExpressionId(value, valueScope, valueExpectation),
-			typedValueType = b.exprTypeAt(typedValueId),
-			isFlattenedComp = b.exprKindAt(typedValueId) == KArrayComprehension
+				typedValueId = bodyTyper.typeExpressionId(value, valueScope, valueExpectation),
+				typedValueType = b.exprTypeAt(typedValueId),
+				isFlattenedComp = b.exprKindAt(typedValueId) == KArrayComprehension
 				&& b.poolAt(b.exprAuxAt(typedValueId) + 3) != 0,
-			flattenedElement:Null<CompilerType> = isFlattenedComp ? bodyTyper.arrayElementType(typedValueType,
+				flattenedElement:Null<CompilerType> = isFlattenedComp ? bodyTyper.arrayElementType(typedValueType,
 				span) : switch value {
-				case ArrayComprehension(_, _, _, _, _, true, _, _, _): bodyTyper.arrayElementType(typedValueType, span);
-				case _: null;
-			},
+			case ArrayComprehension(_, _, _, _, _, true, _, _, _): bodyTyper.arrayElementType(typedValueType, span);
+			case _: null;
+		},
 			elementType = expectedElement == null
-				? (flattenedElement == null ? typedValueType : flattenedElement) : expectedElement;
+			? (flattenedElement == null ? typedValueType : flattenedElement) : expectedElement;
 		session.currentContext.loopDepth--;
 		if (expectedElement == null && flattenedElement == null && typedValueType.match(TNull)) {
 			var variable = session.monomorphs.create("the element type of this array of nulls", span);
@@ -2418,10 +2452,10 @@ class ExpressionTyper {
 		var valueLocal = valueName == null ? null : definedLocal(valueBinding, valueName);
 		var compId = walk == null
 			? b.emitArrayComprehensionId(keyBinding.local, null, typedIterableId, typedConditionId, typedValueId,
-				flattened, CompilerTypes.array(elementType), span)
+			flattened, CompilerTypes.array(elementType), span)
 			: b.emitArrayComprehensionId(walk.bindsKey ? keyBinding.local : null,
-				walk.bindsKey ? valueLocal : keyBinding.local, walk.mapId, typedConditionId, typedValueId, flattened,
-				CompilerTypes.array(elementType), span);
+			walk.bindsKey ? valueLocal : keyBinding.local, walk.mapId, typedConditionId, typedValueId, flattened,
+			CompilerTypes.array(elementType), span);
 		if (mapId != TypedExprId.NONE)
 			b.attachExprExtra(compId, mapId);
 		return compId;
@@ -2486,7 +2520,8 @@ class ExpressionTyper {
 			case TArray(element):
 				if (valueName != null) {
 					var held = session.numberedTemporary("__haxeon_array");
-					return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
+					return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable,
+						span)],
 						MapComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
 						predicate, span),
@@ -2522,8 +2557,9 @@ class ExpressionTyper {
 				default:
 			}
 		session.currentContext.loopDepth++;
-		var typedConditionId = predicate == null ? TypedExprId.NONE : ConversionResolver.boolValueId(
-			bodyTyper.typeExpressionId(predicate, loopScope, TBool), bodyTyper, Condition("if"));
+		var typedConditionId = predicate == null
+			? TypedExprId.NONE : ConversionResolver.boolValueId(bodyTyper.typeExpressionId(predicate, loopScope, TBool),
+			bodyTyper, Condition("if"));
 		if (typedConditionId != TypedExprId.NONE && !b.exprTypeAt(typedConditionId).match(TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Map comprehension condition must be Bool", span);
 		var entryScope = typedConditionId == TypedExprId.NONE ? loopScope : FlowAnalysis.narrowedScopeId(loopScope, b,
@@ -2550,10 +2586,10 @@ class ExpressionTyper {
 		var valueLocal = valueName == null ? null : definedLocal(valueBinding, valueName);
 		return walk == null
 			? b.emitMapComprehensionId(keyBinding.local, null, typedIterableId, typedConditionId, typedKeyId,
-				typedValueId, CompilerTypes.map(resultKey, resultValue), span)
+			typedValueId, CompilerTypes.map(resultKey, resultValue), span)
 			: b.emitMapComprehensionId(walk.bindsKey ? keyBinding.local : null,
-				walk.bindsKey ? valueLocal : keyBinding.local, walk.mapId, typedConditionId, typedKeyId, typedValueId,
-				CompilerTypes.map(resultKey, resultValue), span);
+			walk.bindsKey ? valueLocal : keyBinding.local, walk.mapId, typedConditionId, typedKeyId, typedValueId,
+			CompilerTypes.map(resultKey, resultValue), span);
 	}
 
 	function structuralComprehensionId(iterableId:TypedExprId, item:TypedLocal, conditionId:TypedExprId,
@@ -2782,8 +2818,8 @@ class ExpressionTyper {
 				resId = deferred == null ? switchCase.resultId : bodyTyper.typeColumnarExpressionId(body, deferred.id,
 					deferred.scope, resolvedResultType);
 			{
-				arms: switchCase.arms,
-				resultId: branchResultId(resId, resolvedResultType, "switch branch")
+				arms:switchCase.arms,
+					resultId:branchResultId(resId, resolvedResultType, "switch branch")
 			};
 		}];
 		if (deferredDefault != null)
@@ -2823,7 +2859,8 @@ class ExpressionTyper {
 			} else if (!BodyTyper.isEnum(typedSubjectType))
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, "Switch expression requires a default branch", span);
 		}
-		if (BodyTyper.isEnum(typedSubjectType) && typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
+		if (BodyTyper.isEnum(typedSubjectType) && typedDefaultId == TypedExprId.NONE
+			&& !seenCases.exists("$catchall")) {
 			var resolvedEnumId = BodyTyper.enumId(typedSubjectType),
 				missing:Array<String> = [],
 				coverageCases:Array<SwitchCoverageCaseId> =

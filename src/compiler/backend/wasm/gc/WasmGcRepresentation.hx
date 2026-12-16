@@ -717,7 +717,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return switch value.type {
 			case Abstract("native_pointer"): throw new InternalError("Wasm GC cannot cast a borrowed native pointer to a virtual interface");
 			case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes, Dyn, Abstract(_),
-				Virtual(_):
+				Virtual(_), Structure(_):
 				[LocalGet(valueLocal), LocalSet(destination)];
 			default:
 				throw new InternalError('Wasm GC cannot convert $value.type to a virtual interface yet');

@@ -1,6 +1,6 @@
 # Structure values: open anonymous types and width subtyping (design note)
 
-Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done. Slice 4a (structure keys by identity) has landed, see "As built (slice 4a)".
+Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done. Slices 4a (structure keys by identity) and 4 (relations: structure, class and interface values as views of one object) have landed, see "As built (slice 4a)" and "As built (slice 4)"; accessor (`get`, `set`) fields in structures are left open.
 Architecture plan step 2.6 (`../reports/2026-11-architecture-review.md`), approved as a step by the user on 2026-11-18;
 this note is its design.
 Follows 2.3 (type variables) and runs beside 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)), with
@@ -375,6 +375,62 @@ equality, map and structure cases), found no user outside the tests. Two tests h
 `tests/programs/equality-anonymous-conformance.hx`, replaced by `structure-key-identity.hx` (identity keys for
 structures, value keys for a struct, on HashLink, Wasm32 and Wasm GC), and `equality-self-hosting-guard.hx`, whose value
 comparison moved to a struct. `AnonymousConformanceMain` now checks the rejections and that structure-keyed maps compile.
+
+### As built (slice 4)
+
+One relation decides whether a value stands for a structure, `StructureRelations` (`types/StructureRelations.hx`), which
+`TypeRelations.isAssignable` and `conversion` call for any structure target. `conversion` answers `StructureView` for a
+structure, or an `Array` of structures, that is not the same type; the resolver makes it a `PlainCast`, and IR generation a
+retype (`ToVirtual` from an object, a structure or a virtual to a structure; `IrBodyLowering.lowerCastFromSource`), so the
+value stays the object it was. HashLink, Wasm32 and Wasm GC read a view through the by-name arm of slice 2a when the object
+is not the structure's own record; nothing in the backends is new beyond accepting a structure as `ToVirtual`'s source.
+
+Field by field (`StructureRelations.fieldVerdict`), as Haxe 4.3.7's `unify_anons` and `unify_field` do, which the probes
+of every rule above matched:
+
+- a field of the target the source lacks is accepted only if optional and the source is an open literal's structure,
+  which gains it; a declared structure or a class lacking one is an error;
+- a writable target field needs a writable source field of the same type, nullability aside; a structure inside it relates
+  by the same rule (Haxe's `with_variance`), and `Dynamic` on either side matches;
+- a read-only target field (`final`, `(default, null)`, `(default, never)`, `function`) is covariant, but `final` stands
+  only for `final` and a read-only field only for a non-final one (`Cannot unify final and non-final fields`);
+- a method stands for a `function` field, never for a var field of its function type; a `dynamic` method is a var;
+- a class or interface member (`memberOf`) walks the class's fields and methods and then its base with its type arguments,
+  or the interface's fields, methods and bases; it must be public (or the class extern or `@:publicFields`), a property
+  must read by default, and a generic method converts to nothing.
+
+`AnonymousField.readOnly` tells a `(default, null)`, `(default, never)` or `function` field from a `final` one, through the
+parser, the codecs, the canonical digest and `sameAnonymousFields`. Inside type parameters a structure also stands for one
+whose fields it has exactly, a writable field for a read-only one (`StructureRelations.sameFields`, Haxe's `type_eq`):
+`Parser.hx` relies on it, and it replaces `anonymousReadOnlyWidening`. `TypeRelations.withVariance` is the element rule
+for `Array` and nullables.
+
+Openings (ADR 0040): a view of a structure or of a class or interface instance opens the target shape, and a writable target
+field whose type differs from the source's opens the source's field type too, since what is written through the view lands
+there (`ConversionResolver.viewOpenings`). An object literal's open structure may still gain fields after a use that met
+another structure, which then becomes a view; `MonomorphFrames.gain` reports such a meeting and the resolver records the
+openings once the literal's structure has closed (`recordOpeningsWhenClosed`), and makes that use a `PlainCast`. Pinning a
+literal's structure no longer stops it gaining optional fields: it only keeps its required fields required.
+
+Common fields: an array literal's elements and a conditional's branches are typed against the first element or branch only
+when that object literal fits it (`ExpressionTyper.objectLiteralFits`: the same required fields, nested literals alike);
+otherwise each is typed alone and the common type is their shared fields, in either order.
+
+`Dynamic` to a structure was already a retype with no check (slice 2a); no `dynamicStructure` or E1016 structure case was
+left to delete.
+
+Left open: accessor fields in structure types (`var x(get, never):Int`), which Haxe accepts: a read through a view would call
+the object's `get_x` by name, which no backend's by-name arm does yet; the parser rejects them. `Map` variance between
+structure value types is not Haxe's rule either way and stays an error.
+
+Tests: `tests/programs/structure-views.hx` (width, final covariance, optional and required, read-only views, `Array` and
+function variance, an open literal gaining from two uses, common fields, class and interface views, `Dynamic`) on HashLink,
+Wasm32 and Wasm GC, in development and release builds (release builds have closed shapes, so a missed opening fails a cast
+there). Differential fixtures: `structure-width-var`, `structure-depth`, `structure-variance`, `structure-common-fields`,
+`structure-from-class`, `structure-from-interface`, and `anonymous-width-subtyping` and `structure-open-literal-two-uses`,
+which were known divergences; rejected by both: `structure-var-int-float`, `structure-var-child-parent`,
+`structure-contravariance`, `structure-final-to-read-only`, `structure-class-private-field`, `structure-class-property`,
+`structure-method-for-var`. Each builds byte-identically with `--reverse-typing-order`.
 
 ### Relations
 

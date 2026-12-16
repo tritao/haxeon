@@ -817,6 +817,7 @@ class CanonicalDigest {
 		astType(node.type);
 		bool(node.optional);
 		bool(node.isFinal);
+		optionalBool(node.readOnly);
 		array(node.metadata, astMetadata);
 		span(node.span);
 	}
