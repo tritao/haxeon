@@ -438,9 +438,12 @@ class IrProgramInitializers {
 				seen.set(name, true);
 			}
 		}
-		for (classDecl in classes)
-			if (!seen.exists(classDecl.name))
-				result.push(classDecl);
+		// The classes no module lists, the generic specializations, are made in the order code asks for them, which differs
+		// between a fresh build and a warm one: by name, the list a session keeps its boot functions by holds across builds.
+		var unlisted = [for (classDecl in classes) if (!seen.exists(classDecl.name)) classDecl];
+		unlisted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		for (classDecl in unlisted)
+			result.push(classDecl);
 		return result;
 	}
 }
