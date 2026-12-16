@@ -20,12 +20,10 @@ class AnimationController implements Animation {
 		return running && registration != null && registration.active;
 
 	/** Called with each new value. */
-	public var onUpdate:Float->Void;
+	public var onUpdate:Null<Float->Void>;
 
 	/** Called when a tween reaches its end. */
-	public var onComplete:Void->Void;
-	var hasUpdate:Bool;
-	var hasComplete:Bool;
+	public var onComplete:Null<Void->Void>;
 	var scheduler:Null<AnimationScheduler>;
 	final animationToken:Animation;
 	var registration:Null<AnimationHandle>;
@@ -37,10 +35,8 @@ class AnimationController implements Animation {
 			?onComplete:Void->Void) {
 		this.scheduler = scheduler;
 		registration = null;
-		this.onUpdate = onUpdate == null ? _ -> {} : onUpdate;
-		this.onComplete = onComplete == null ? () -> {} : onComplete;
-		hasUpdate = onUpdate != null;
-		hasComplete = onComplete != null;
+		this.onUpdate = onUpdate;
+		this.onComplete = onComplete;
 		value = 0.0;
 		running = false;
 		tween = null;
@@ -75,10 +71,12 @@ class AnimationController implements Animation {
 		} else {
 			cancelRegistration();
 			value = to;
-			if (hasUpdate)
-				onUpdate(value);
-			if (hasComplete)
-				onComplete();
+			var update = onUpdate;
+			if (update != null)
+				update(value);
+			var complete = onComplete;
+			if (complete != null)
+				complete();
 		}
 	}
 
@@ -94,13 +92,15 @@ class AnimationController implements Animation {
 		elapsed += deltaSeconds;
 		var completed = elapsed >= tween.duration;
 		value = completed ? tween.to : tween.valueAt(elapsed);
-		if (hasUpdate)
-			onUpdate(value);
+		var update = onUpdate;
+		if (update != null)
+			update(value);
 		if (completed) {
 			running = false;
 			cancelRegistration();
-			if (hasComplete)
-				onComplete();
+			var complete = onComplete;
+			if (complete != null)
+				complete();
 			return false;
 		}
 		return true;
@@ -218,8 +218,7 @@ class SpringController implements Animation {
 	public final tolerance:Float;
 
 	/** Called with each new position. */
-	public var onUpdate:Float->Void;
-	var hasUpdate:Bool;
+	public var onUpdate:Null<Float->Void>;
 	var scheduler:Null<AnimationScheduler>;
 	final animationToken:Animation;
 	var registration:Null<AnimationHandle>;
@@ -244,8 +243,7 @@ class SpringController implements Animation {
 		this.tolerance = tolerance;
 		this.scheduler = scheduler;
 		registration = null;
-		this.onUpdate = onUpdate == null ? _ -> {} : onUpdate;
-		hasUpdate = onUpdate != null;
+		this.onUpdate = onUpdate;
 		animationToken = this;
 	}
 
@@ -299,8 +297,9 @@ class SpringController implements Animation {
 			running = false;
 			cancelRegistration();
 		}
-		if (hasUpdate)
-			onUpdate(value);
+		var update = onUpdate;
+		if (update != null)
+			update(value);
 		return running;
 	}
 

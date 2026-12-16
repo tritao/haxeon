@@ -42,6 +42,7 @@ class Derived<T> extends ReactiveDependencySet {
 			return;
 		}
 		var hadValue = initialized;
+		var wasFailed = isFailedState();
 		beginDependencies();
 		computing = true;
 		try {
@@ -50,7 +51,7 @@ class Derived<T> extends ReactiveDependencySet {
 			var changed = !initialized || !haxeon.Equality.equals(current, next);
 			current = next;
 			initialized = true;
-			if (hadValue && changed) publishVersionChange();
+			if ((hadValue && changed) || wasFailed) publishVersionChange();
 			computing = false;
 		} catch (error:Dynamic) {
 			computing = false;

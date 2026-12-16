@@ -9,6 +9,7 @@ import haxeon.ui.animation.Animation;
  */
 class AnimationScheduler {
 	final active:Array<AnimationHandle>;
+	final advanceScratch:Array<AnimationHandle> = [];
 	internal var onFrameRequested:Null<Void->Void>;
 	var hostReadsWaitAfterFrame = false;
 	var skippedFrameRequest = false;
@@ -55,15 +56,12 @@ class AnimationScheduler {
 	public function remove(animation:Animation):Void {
 		if (animation == null || active.length == 0)
 			return;
-		var pending:Null<Array<AnimationHandle>> = null;
-		for (handle in active)
-			if (handle.matches(animation)) {
-				if (pending == null) pending = [];
-				pending.push(handle);
-			}
-		if (pending != null)
-			for (handle in pending)
-				removeHandle(handle);
+		var i = active.length - 1;
+		while (i >= 0) {
+			var handle = active[i];
+			if (handle.matches(animation)) removeHandle(handle);
+			i--;
+		}
 	}
 
 	@:allow(haxeon.ui.animation.AnimationHandle)
@@ -78,13 +76,16 @@ class AnimationScheduler {
 			throw "Animation time must be finite and non-negative";
 		if (active.length == 0) return;
 		var deferFresh = deferFreshAnimations;
-		var current = active.copy();
+		var current = advanceScratch;
+		current.truncate(0);
+		for (handle in active) current.push(handle);
 		for (handle in current) {
-			if (active.indexOf(handle) < 0) continue;
+			if (!handle.active) continue;
 			var step = deferFresh && handle.fresh ? 0.0 : deltaSeconds;
 			handle.fresh = false;
 			if (!handle.advance(step)) removeHandle(handle);
 		}
+		current.truncate(0);
 		if (needsFrame)
 			requestFrame();
 	}

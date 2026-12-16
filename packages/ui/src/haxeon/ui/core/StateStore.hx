@@ -11,21 +11,31 @@ import haxeon.ui.core.WidgetId;
 class StateStore implements Disposable {
 	final handles:IntNodeMap<State<Dynamic>> = new IntNodeMap(64);
 	/** A native scope is its own lifetime record, rather than a signal-valued state wrapper. */
-	final scopes:Map<ScopeResourceId, RenderScope> = new Map();
+	final scopes:IntNodeMap<RenderScope> = new IntNodeMap(64);
 	// A cached alternative owns its component instances even when their widget IDs match the visible alternative.
 	var nextScopeId:Int = 1;
 	final retainedWidgetScratch:IdSet = new IdSet(256);
 
 	/** Resource ownership follows the current body, rather than a cache's initial flattened ID list. */
-	final ownedStates:Map<ResourceId, Array<ResourceId>> = new Map();
+	final ownedStates:IntNodeMap<Array<ResourceId>> = new IntNodeMap(64);
 
 	internal function setOwnedStates(owner:ResourceId, ids:Null<Array<ResourceId>>):Void {
 		if (!frameActive) {
-			var previous = ownedStates.get(owner);
-			if (previous != null && previous != ids) for (id in previous) if (!includes(ids, id)) dropped.push(id);
+			var previous = ownedStates.get(owner.rawValue);
+			if (previous != null && previous != ids) {
+				if (ids == null || ids.length == 0) {
+					for (id in previous) dropped.push(id);
+				} else if (previous.length * ids.length <= 64) {
+					for (id in previous) if (!includes(ids, id)) dropped.push(id);
+				} else {
+					seenScratch.clear();
+					for (id in ids) seenScratch.add(id.rawValue);
+					for (id in previous) if (!seenScratch.has(id.rawValue)) dropped.push(id);
+				}
+			}
 		}
-		if (ids == null) ownedStates.remove(owner);
-		else ownedStates.set(owner, ids);
+		if (ids == null) ownedStates.remove(owner.rawValue);
+		else ownedStates.set(owner.rawValue, ids);
 	}
 
 	/**
@@ -50,12 +60,10 @@ class StateStore implements Disposable {
 		beginFrame();
 		sweepingDropped = true;
 	}
-	internal function ownedStateIds(owner:ResourceId):Null<Array<ResourceId>> return ownedStates.get(owner);
-	internal function ownsResource(owner:ResourceId, child:ResourceId):Bool {
-		var ids = ownedStates.get(owner);
-		if (ids != null) for (index in 0...ids.length) if (ids[index] == child) return true;
-		return false;
-	}
+	internal function ownedStateIds(owner:ResourceId):Null<Array<ResourceId>> return ownedStates.get(owner.rawValue);
+	internal function ownsResource(owner:ResourceId,
+			child:ResourceId):Bool return includes(ownedStates.get(owner.rawValue),
+		child);
 
 	final disposers:IntNodeMap<Void->Void>;
 	final paths:IntNodeMap<WidgetPath>;
@@ -148,7 +156,7 @@ class StateStore implements Disposable {
 	/** Reserve one native instance lifetime before its body captures descendant resource usage. */
 	internal function beginScope():ScopeResourceId {
 		var id = new ScopeResourceId(nextScopeId);
-		while (scopes.exists(id) || frameUsed.has(ResourceId.scope(id).rawValue)) {
+		while (scopes.exists(id.rawValue) || frameUsed.has(ResourceId.scope(id).rawValue)) {
 			nextScopeId = nextScopeId == 0x7fffffff ? 1 : nextScopeId + 1;
 			id = new ScopeResourceId(nextScopeId);
 		}
@@ -162,7 +170,7 @@ class StateStore implements Disposable {
 		retainedWidgetScratch.clear();
 		for (index in 0...managed.count()) {
 			var id = new ResourceId(managed.at(index));
-			var owner = id.isScope() ? scopes.get(id.scopeId()) : null;
+			var owner = id.isScope() ? scopes.get(id.scopeId().rawValue) : null;
 			if (owner == null || owner.disposed) continue;
 			retainedWidgetScratch.add(owner.identityId);
 			var ownerRoot = owner.root;
@@ -177,27 +185,27 @@ class StateStore implements Disposable {
 		for (child in node.children) retainBodyWidgetIds(child, mounted);
 	}
 
-	internal function scopeOwner(id:ScopeResourceId):Null<RenderScope> return scopes.get(id);
+	internal function scopeOwner(id:ScopeResourceId):Null<RenderScope> return scopes.get(id.rawValue);
 
 	/** Install one instance owner; cached instances with the same widget identity remain independent. */
 	internal function installScope(owner:RenderScope):Void {
 		var id = owner.resourceId;
-		var previous = scopes.get(id);
+		var previous = scopes.get(id.rawValue);
 		if (previous != null && previous != owner) throw "Native scope resource already has an owner";
-		scopes.set(id, owner);
+		scopes.set(id.rawValue, owner);
 		var resource = ResourceId.scope(id);
 		managed.add(resource.rawValue);
 	}
 
 	/** Release a native record immediately, including independent updates outside a full-frame sweep. */
 	internal function releaseScope(owner:RenderScope):Void {
-		var id = owner.resourceId, current = scopes.get(id);
+		var id = owner.resourceId, current = scopes.get(id.rawValue);
 		if (current != null && current != owner) return;
-		scopes.remove(id);
+		scopes.remove(id.rawValue);
 		var resource = ResourceId.scope(id);
-		var owned = ownedStates.get(resource);
+		var owned = ownedStates.get(resource.rawValue);
 		if (owned != null && (!frameActive || sweepingDropped)) for (child in owned) dropped.push(child);
-		ownedStates.remove(resource);
+		ownedStates.remove(resource.rawValue);
 		managed.remove(resource.rawValue);
 	}
 
@@ -225,12 +233,7 @@ class StateStore implements Disposable {
 		if (previous != null && same && previous.length == count) return previous;
 		var result:Array<ResourceId> = [];
 		result.resize(count);
-		seenScratch.clear();
-		var position = 0;
-		for (index in start...frameUseCount) {
-			var id = frameUseOrder[index];
-			if (seenScratch.add(id.rawValue)) result[position++] = id;
-		}
+		for (index in 0...count) result[index] = new ResourceId(seenScratch.at(index));
 		return result;
 	}
 
@@ -248,10 +251,10 @@ class StateStore implements Disposable {
 	/** Keeps state-backed resources for a retained, temporarily detached subtree. */
 	internal function retain(ids:Array<ResourceId>, recordUsage:Bool = true):Void {
 		if (ids == null) return;
-		for (id in ids) if (id.isScope() ? scopes.exists(id.scopeId()) : handles.exists(id.payload())) {
+		for (id in ids) if (id.isScope() ? scopes.exists(id.scopeId().rawValue) : handles.exists(id.payload())) {
 			if (frameActive) frameUsed.add(id.rawValue);
 			if (recordUsage && (frameActive || usageCaptures > 0)) appendUsage(id);
-			var children = ownedStates.get(id);
+			var children = ownedStates.get(id.rawValue);
 			if (children != null) retain(children, false);
 		}
 	}
@@ -260,15 +263,15 @@ class StateStore implements Disposable {
 	public function touch(id:WidgetId):Void {
 		if (id == null || !contains(id)) throw "Widget state has not been initialized";
 		markUsed(id);
-		var children = ownedStates.get(ResourceId.widget(id));
+		var children = ownedStates.get(ResourceId.widget(id).rawValue);
 		if (children != null) retain(children, false);
 	}
 
 	internal function touchScope(id:ScopeResourceId):Void {
-		if (!scopes.exists(id)) throw "Native scope has not been initialized";
+		if (!scopes.exists(id.rawValue)) throw "Native scope has not been initialized";
 		var resource = ResourceId.scope(id);
 		markUsedResource(resource);
-		var children = ownedStates.get(resource);
+		var children = ownedStates.get(resource.rawValue);
 		if (children != null) retain(children, false);
 	}
 
@@ -288,8 +291,13 @@ class StateStore implements Disposable {
 			// Releasing a dropped scope drops what it owned in turn.
 			while (dropped.length > 0) {
 				stale.truncate(0);
-				for (id in dropped) if (managed.has(id.rawValue) && !frameUsed.has(id.rawValue) && !includes(stale, id))
-					stale.push(id);
+				for (id in dropped) {
+					var raw = id.rawValue;
+					if (managed.has(raw) && !frameUsed.has(raw)) {
+						frameUsed.add(raw);
+						stale.push(id);
+					}
+				}
 				dropped.truncate(0);
 				var error = release(stale);
 				if (failure == null) failure = error;
@@ -317,7 +325,7 @@ class StateStore implements Disposable {
 		for (id in stale) {
 			try {
 				if (id.isScope()) {
-					var owner = scopes.get(id.scopeId());
+					var owner = scopes.get(id.scopeId().rawValue);
 					if (owner != null) owner.dispose();
 				} else {
 					var disposer = disposers.get(id.payload());
@@ -327,12 +335,12 @@ class StateStore implements Disposable {
 				if (failure == null) failure = new CaughtFailure(error);
 			}
 			managed.remove(id.rawValue);
-			if (id.isScope()) scopes.remove(id.scopeId());
+			if (id.isScope()) scopes.remove(id.scopeId().rawValue);
 			else {
 				disposers.remove(id.payload());
 				handles.remove(id.payload());
 			}
-			ownedStates.remove(id);
+			ownedStates.remove(id.rawValue);
 		}
 		return failure;
 	}
@@ -352,11 +360,11 @@ class StateStore implements Disposable {
 	}
 
 	/** Bounded-run diagnostics for detecting retained widget state growth. */
-	public function diagnosticCounts():{values:Int, paths:Int, resources:Int} {
-		var valueCount = handles.size();
-		for (_ in scopes.keys()) valueCount++;
-		return {values: valueCount, paths: paths.size(), resources: managed.count()};
-	}
+	public function diagnosticCounts():{values:Int, paths:Int, resources:Int} return {
+		values: handles.size() + scopes.size(),
+		paths: paths.size(),
+		resources: managed.count()
+	};
 
 	/** The widget `id` and the key path that names it, for diagnostics. */
 	public function describe(id:WidgetId):String {
@@ -395,7 +403,7 @@ class StateStore implements Disposable {
 		managed.copyTo(ids);
 		for (raw in ids) {
 			var id = new ResourceId(raw);
-			var owner = id.isScope() ? scopes.get(id.scopeId()) : null;
+			var owner = id.isScope() ? scopes.get(id.scopeId().rawValue) : null;
 			try {
 				if (owner != null) owner.dispose();
 			} catch (error:Dynamic) {
@@ -412,7 +420,13 @@ class StateStore implements Disposable {
 		disposers.clear();
 		managed.clear();
 		frameUsed.clear();
+		frameUseCount = 0;
+		usageCaptures = 0;
 		frameActive = false;
+		dropped.truncate(0);
+		sweepingDropped = false;
+		retainedWidgetScratch.clear();
+		seenScratch.clear();
 		handles.clear();
 		scopes.clear();
 		ownedStates.clear();

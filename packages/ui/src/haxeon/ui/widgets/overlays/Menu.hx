@@ -62,9 +62,21 @@ class Menu implements View {
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
-		var widestItem = 160.0;
-		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus"),
+		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus:" + key),
 			() -> new MenuFocusState()).value;
+		var fonts = context.fonts;
+		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
+		widthCacheKey.addInt(context.styleRevision);
+		for (item in items) {
+			if (item.isHeading) continue;
+			widthCacheKey.addString(item.key);
+			widthCacheKey.addString(item.label);
+			if (item.shortcut != null) widthCacheKey.addString(item.shortcut);
+		}
+		var measureWidths = fonts != null
+			&& (focusState.cachedFonts != fonts || focusState.cachedWidthKeyA != widthCacheKey.a
+			|| focusState.cachedWidthKeyB != widthCacheKey.b);
+		var widestItem = measureWidths ? 160.0 : focusState.cachedWidestItem;
 		// The enabled items, in order, as their modifiers report them: the keyboard moves through these.
 		var itemIds:Array<Null<WidgetId>> = [];
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];
@@ -117,8 +129,7 @@ class Menu implements View {
 			var labelStyle = TextStyleOverride.combine(TextStyleOverride.fromTextStyle(typography.textStyle),
 				TextStyleOverride.foreground(item.enabled
 				? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled));
-			var fonts = context.fonts;
-			if (fonts != null) {
+			if (measureWidths && fonts != null) {
 				var measurement = TextLayout.create(fonts,
 					item.label,
 					100000.0,
@@ -171,6 +182,12 @@ class Menu implements View {
 			var tooltip = new Tooltip("menu-label-tooltip", anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
 				showWhen: () -> label.truncated);
 			children.push(new KeyedView(item.key, tooltip));
+		}
+		if (measureWidths) {
+			focusState.cachedFonts = fonts;
+			focusState.cachedWidthKeyA = widthCacheKey.a;
+			focusState.cachedWidthKeyB = widthCacheKey.b;
+			focusState.cachedWidestItem = widestItem;
 		}
 		var menuStyle = new LayoutStyle();
 		// Include popup padding in the 360px cap and leave 8px at each window edge.
@@ -274,6 +291,10 @@ class Menu implements View {
 private class MenuFocusState {
 	public var initialFocusPending:Bool = true;
 	public var pointerSelection:Bool = false;
+	public var cachedFonts:Null<haxeon.ui.FontCollection> = null;
+	public var cachedWidthKeyA:Int = 0;
+	public var cachedWidthKeyB:Int = 0;
+	public var cachedWidestItem:Float = 160.0;
 
 	public function new() {}
 }

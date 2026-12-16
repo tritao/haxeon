@@ -89,7 +89,11 @@ enum DockNode {
 	 * strict programmatic layouts should continue to use validate().
 	 */
 	public function keepKnown(known:Map<String, Bool>):DockNode {
-		var kept:DockNode = switch (this) {
+		return keepKnownRaw(this, known).normalize();
+	}
+
+	static function keepKnownRaw(node:DockNode, known:Map<String, Bool>):DockNode {
+		return switch (node) {
 			case Empty: Empty;
 			case Panel(id): known != null && known.exists(id) ? Panel(id) : Empty;
 			case Tabs(ids, active):
@@ -100,9 +104,8 @@ enum DockNode {
 							kept.push(id);
 				Tabs(kept, containsId(kept, active) ? active : (kept.length == 0 ? null : kept[0]));
 			case Split(axis, ratio, first, second):
-				Split(axis, ratio, first.keepKnown(known), second.keepKnown(known));
+				Split(axis, ratio, keepKnownRaw(first, known), keepKnownRaw(second, known));
 		};
-		return kept.normalize();
 	}
 
 	/** Whether this layout holds panel `panelId`. */
@@ -158,7 +161,7 @@ enum DockNode {
 	/** This layout with panel `panelId` as the active tab of its group. */
 	public function activate(panelId:String):DockNode {
 		if (panelId == null)
-			return DockNode.Empty;
+			return this;
 		return isActive(this, panelId) ? this : activatePath(this, panelId);
 	}
 
@@ -185,8 +188,12 @@ enum DockNode {
 	/** This layout without panel `panelId`, normalized. */
 	public function remove(panelId:String):DockNode {
 		if (panelId == null)
-			return DockNode.Empty;
-		var removed:DockNode = switch (this) {
+			return normalize();
+		return removeRaw(this, panelId).normalize();
+	}
+
+	static function removeRaw(node:DockNode, panelId:String):DockNode {
+		return switch (node) {
 			case Empty: Empty;
 			case Panel(id): id == panelId ? Empty : Panel(id);
 			case Tabs(ids, active):
@@ -197,9 +204,8 @@ enum DockNode {
 							remaining.push(id);
 				Tabs(remaining, active == panelId && remaining.length > 0 ? remaining[0] : active);
 			case Split(axis, ratio, first, second):
-				Split(axis, ratio, first.remove(panelId), second.remove(panelId));
+				Split(axis, ratio, removeRaw(first, panelId), removeRaw(second, panelId));
 		};
-		return removed.normalize();
 	}
 
 	/** Moves or inserts a panel relative to the target panel. */

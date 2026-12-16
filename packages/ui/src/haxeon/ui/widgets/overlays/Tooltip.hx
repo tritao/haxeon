@@ -20,7 +20,6 @@ import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleState;
 
 /** Informational tooltip layered above its anchor. Content never participates in pointer hit testing. */
@@ -221,9 +220,7 @@ class Tooltip implements View {
 			var tooltipNode = root.children[1];
 			var tooltipNodeStyle = tooltipNode.style;
 			tooltipNodeStyle.visible = visible;
-			tooltipNode.style = tooltipNodeStyle;
 			// At its offset from the anchor, kept inside the viewport and no wider than it allows.
-			var tooltipNodeStyle = tooltipNode.style;
 			tooltipNodeStyle.width = LayoutAxis.fit(0, (context.viewportWidth - 2 * EDGE).max(1));
 			tooltipNode.style = tooltipNodeStyle;
 			tooltipNode.anchor = new LayoutAnchor(AnchorTarget.Node(root.id.value), margin: EDGE);
@@ -236,11 +233,19 @@ class Tooltip implements View {
 		return context.withScope(key, () -> {
 			var state = context.scopedState(context.id("visible"), () -> false);
 			var focused = context.state(context.id("focused"), false);
-			var delay = context.resourceState(context.id("hover-delay"),
+			var pointer = context.scopedState(context.id("pointer-state"),
+				() -> new TooltipPointerState()).value;
+			if (pointer.dismissRevision != dismissRevision) {
+				pointer.dismissRevision = dismissRevision;
+				pointer.suppressed = true;
+			}
+			var delay:Null<TooltipHoverDelay> = hoverGroup == null && delaySeconds > 0.0
+				? context.resourceState(context.id("hover-delay"),
 				() -> new TooltipHoverDelay(context.animations, value -> {
 					state.update(value);
-				}, delaySeconds), value -> value.dispose()).value;
-			delay.durationSeconds = delaySeconds;
+				}, delaySeconds), value -> value.dispose()).value
+					: null;
+			if (delay != null) delay.durationSeconds = delaySeconds;
 			var style = new LayoutStyle();
 			style.clipToParent = false;
 			if (fillAnchor) style.width = LayoutAxis.grow();
@@ -248,42 +253,59 @@ class Tooltip implements View {
 			root.hitTestSelf = false;
 			var headerModifier = new RootModifier();
 			if (fillAnchor) headerModifier.width = LayoutAxis.stretch();
-			var headerId:Null<WidgetId> = null;
-			headerModifier.on(UiEventKind.Focus, _ -> {
-				var id = headerId;
-				focused.update((id == null
-					|| !context.interactionStates.peek(id).contains(StyleState.Hovered))
+			headerModifier.on(UiEventKind.Focus, event -> {
+				pointer.suppressed = false;
+				focused.update(!context.interactionStates.peek(event.target).contains(StyleState.Hovered)
 					&& (showWhen == null || showWhen()));
-			});
+			}, UiEventPhase.Capture);
 			headerModifier.on(UiEventKind.Blur, _ -> {
 				focused.update(false);
-			});
+			}, UiEventPhase.Capture);
 			headerModifier.on(UiEventKind.FocusLost, _ -> {
 				focused.update(false);
-			});
+			}, UiEventPhase.Capture);
 			headerModifier.on(UiEventKind.HoverEnter, _ -> {
 				focused.update(false);
-				if (showWhen == null || showWhen()) {
+				pointer.suppressed = false;
+				if (!requirePointerMovement && (showWhen == null || showWhen())) {
+					var d = delay;
 					if (hoverGroup != null) hoverGroup.enter(key.rawValue);
-					else delay.start();
+					else if (d != null) d.start();
+					else state.update(true);
+				}
+			});
+			if (requirePointerMovement) headerModifier.on(UiEventKind.PointerMove, event -> {
+				var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
+				pointer.x = event.x;
+				pointer.y = event.y;
+				pointer.known = true;
+				if (moved && (!state.value || pointer.suppressed) && (showWhen == null || showWhen())) {
+					pointer.suppressed = false;
+					var d = delay;
+					if (hoverGroup != null) hoverGroup.enter(key.rawValue);
+					else if (d != null) d.start();
+					else state.update(true);
 				}
 			});
 			headerModifier.on(UiEventKind.HoverLeave, _ -> {
+				var d = delay;
 				if (hoverGroup != null) hoverGroup.leave(key.rawValue);
-				else delay.cancel();
+				else if (d != null) d.cancel();
+				else state.update(false);
 			});
 			headerModifier.on(UiEventKind.PointerDown, _ -> {
+				var d = delay;
 				if (hoverGroup != null) hoverGroup.cancel();
-				else delay.cancel();
+				else if (d != null) d.cancel();
+				else state.update(false);
 			}, UiEventPhase.Capture);
 			var header = context.build(anchor, headerModifier);
-			headerId = header.id;
 			root.add(header);
 			var tipStyle = new LayoutStyle {
 				positioning = LayoutPositioning.Absolute,
 				overlay = true,
 				clipToParent = false,
-				visible = focused.value || (hoverGroup == null ? state.value : groupVisible),
+				visible = (focused.value || (hoverGroup == null ? state.value : groupVisible)) && !pointer.suppressed,
 				padding = new Insets(PADDING, 7, PADDING, 7)
 			};
 			var tipId = context.id("tooltip");
@@ -526,13 +548,13 @@ class TooltipOverlayHost implements View {
 	public function new(content:View) this.content = content;
 	public function body(context:BuildContext):ViewRoot {
 		var lifted = context.lazyState(context.id("lifted-tooltips"),
-			() -> new Array<{
+			() -> new haxeon.ui.IntNodeMap<{
 				tip:RenderNode,
 				anchor:RenderNode
-			}>()).value;
+			}>(16)).value;
 		// Retained anchors must recover their tooltip before being reused.
-		for (entry in lifted) entry.anchor.add(entry.tip.detach());
-		lifted.truncate(0);
+		lifted.forEachValue(entry -> entry.anchor.add(entry.tip.detach()));
+		lifted.clear();
 		// Hosting lifts nodes out of its content's subtree, which only an overlay host may do.
 		var root = content.build(context).node();
 		var tooltips:Array<RenderNode> = [];
@@ -542,7 +564,7 @@ class TooltipOverlayHost implements View {
 		for (tip in tooltips) {
 			var anchor = tip.parent;
 			if (anchor == null) continue;
-			lifted.push({tip: tip, anchor: anchor});
+			lifted.set(tip.id.value, {tip: tip, anchor: anchor});
 			root.add(tip.detach());
 		}
 		// A component that runs again alone rebuilds without the view, so what it made has tooltips still in their anchors
@@ -558,19 +580,15 @@ class TooltipOverlayHost implements View {
 			for (tip in made) {
 				var anchor = tip.parent;
 				if (anchor == null) continue;
-				var position = -1;
-				for (index in 0...lifted.length) if (lifted[index].tip.id.value == tip.id.value) {
-					position = index;
-					break;
-				}
+				var id = tip.id.value;
+				var existing = lifted.get(id);
 				var entry = {tip: tip, anchor: anchor};
-				if (position < 0) {
-					lifted.push(entry);
+				lifted.set(id, entry);
+				if (existing == null) {
 					overlay.add(tip.detach());
 					continue;
 				}
-				var previous = lifted[position].tip;
-				lifted[position] = entry;
+				var previous = existing.tip;
 				tip.detach();
 				if (previous.parent == overlay) previous.replaceWith(tip);
 				else overlay.add(tip);

@@ -17,8 +17,6 @@ class ObservableSource extends ReactiveSource {
 	/** Invalidates the computations that read the field `fieldBit`. Throws for a field outside the object's. */
 	public function invalidateField(fieldBit:Int):Void {
 		checkRange(fieldBit);
-		if (!hasFieldReaders(fieldBit))
-			return;
 		invalidateFieldReaders(fieldBit);
 	}
 

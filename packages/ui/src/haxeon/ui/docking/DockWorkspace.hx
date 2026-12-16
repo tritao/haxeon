@@ -43,7 +43,17 @@ class DockWorkspace implements View {
 
 	/** The layout: the panels and how they are split and grouped. */
 	public final model:DockWorkspaceModel;
-	internal var interaction(default, null):DockWorkspaceInteraction;
+	var _interaction:Null<DockWorkspaceInteraction> = null;
+	internal var interaction(get, never):DockWorkspaceInteraction;
+
+	function get_interaction():DockWorkspaceInteraction {
+		var current = _interaction;
+		if (current == null) {
+			current = new DockWorkspaceInteraction(model);
+			_interaction = current;
+		}
+		return current;
+	}
 
 	/** The workspace's box. */
 	public final style:LayoutStyle;
@@ -82,7 +92,6 @@ class DockWorkspace implements View {
 		if (key == null || key.isEmpty() || model == null) throw "Dock workspaces require a stable key and model";
 		this.key = key;
 		this.model = model;
-		interaction = new DockWorkspaceInteraction(model);
 		this.style = defaultStyle().overriddenBy(style);
 		this.panelContents = new Map();
 		if (panelContents != null) for (content in panelContents) {
@@ -102,13 +111,13 @@ class DockWorkspace implements View {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
 		var mounted:State<DockWorkspaceMount> = context.resourceState(context.id("workspace-mount:" + key), () -> {
-			return new DockWorkspaceMount(model, interaction);
+			return new DockWorkspaceMount(model, new DockWorkspaceInteraction(model));
 		}, value -> {
 			value.dispose();
 		});
 		var mount = mounted.value;
 		mount.bind(model);
-		interaction = mount.interaction;
+		_interaction = mount.interaction;
 		interaction.beginFrame();
 		var labelWidths:DockTextWidthCache = context.lazyState(context.id("tab-label-width-cache"),
 			() -> new DockTextWidthCache()).value;
@@ -288,10 +297,29 @@ class DockWorkspace implements View {
 	}
 
 	function matchesExpandedGroup(node:DockNode):Bool {
-		var ids = node.panelIds();
-		if (ids.length == 0 || expandedGroup == null) return false;
-		for (id in ids) if (expandedGroup.indexOf(id) < 0) return false;
-		return true;
+		var group = expandedGroup;
+		if (group == null) return false;
+		return hasAnyPanel(node) && allPanelsInGroup(node, group);
+	}
+
+	static function hasAnyPanel(node:DockNode):Bool {
+		return switch (node) {
+			case Empty: false;
+			case Panel(_): true;
+			case Tabs(ids, _): ids != null && ids.length > 0;
+			case Split(_, _, first, second): hasAnyPanel(first) || hasAnyPanel(second);
+		};
+	}
+
+	static function allPanelsInGroup(node:DockNode, group:Array<String>):Bool {
+		return switch (node) {
+			case Empty: true;
+			case Panel(id): group.indexOf(id) >= 0;
+			case Tabs(ids, _):
+				if (ids != null) for (id in ids) if (group.indexOf(id) < 0) return false;
+				true;
+			case Split(_, _, first, second): allPanelsInGroup(first, group) && allPanelsInGroup(second, group);
+		};
 	}
 
 	function tabLabelWidth(label:String, context:BuildContext, labelWidths:DockTextWidthCache):Float {
@@ -303,9 +331,14 @@ class DockWorkspace implements View {
 	}
 
 	function hasPresentedPanel(node:DockNode):Bool {
-		for (id in node.panelIds()) if (hiddenPanels.indexOf(id) < 0)
-			return true;
-		return false;
+		return switch (node) {
+			case Empty: false;
+			case Panel(id): hiddenPanels.indexOf(id) < 0;
+			case Tabs(ids, _):
+				if (ids != null) for (id in ids) if (hiddenPanels.indexOf(id) < 0) return true;
+				false;
+			case Split(_, _, first, second): hasPresentedPanel(first) || hasPresentedPanel(second);
+		};
 	}
 
 	function buildSplit(axis:DockSplitAxis,
@@ -345,7 +378,9 @@ class DockWorkspace implements View {
 				paneCache);
 		}
 		if (axis == DockSplitAxis.Vertical && expandedGroup != null) {
-			if (matchesExpandedGroup(second) && !matchesExpandedGroup(first)) return buildNode(second,
+			var firstMatches = matchesExpandedGroup(first);
+			var secondMatches = matchesExpandedGroup(second);
+			if (secondMatches && !firstMatches) return buildNode(second,
 				context,
 				secondPath,
 				nodeKey + ":second",
@@ -354,7 +389,7 @@ class DockWorkspace implements View {
 				labelWidths,
 				panelCache,
 				paneCache);
-			if (matchesExpandedGroup(first) && !matchesExpandedGroup(second)) return buildNode(first,
+			if (firstMatches && !secondMatches) return buildNode(first,
 				context,
 				firstPath,
 				nodeKey + ":first",
@@ -755,18 +790,20 @@ private class DockPanelCacheEntry implements Disposable {
 				parents:Array<Null<RenderNode>> = [],
 				positions:Array<Int> = [],
 				childCounts:Array<Int> = [];
-			function capture(node:RenderNode, variableParent:Bool):Void {
+			function capture(node:RenderNode, childIndex:Int, variableParent:Bool):Void {
 				var parent = node == root ? null : node.parent;
 				nodes.push(node);
 				parents.push(parent);
-				positions.push(parent == null ? -1 : variableParent ? -2 : parent.children.indexOf(node));
+				positions.push(parent == null ? -1 : variableParent ? -2 : childIndex);
 				// A component's body is captured too: a retained subtree inside it can move to another pane, and when
 				// the component runs again its new children only cost this pane a rebuild.
 				var native = topologyContext.renderScopeAt(node);
-				childCounts.push(native == null ? node.children.length : -1);
-				for (child in node.children) capture(child, native != null);
+				var children = node.children;
+				childCounts.push(native == null ? children.length : -1);
+				var childVar = native != null;
+				for (i in 0...children.length) capture(children[i], i, childVar);
 			}
-			capture(root, false);
+			capture(root, -1, false);
 			topologyNodes = nodes;
 			topologyParents = parents;
 			topologyPositions = positions;

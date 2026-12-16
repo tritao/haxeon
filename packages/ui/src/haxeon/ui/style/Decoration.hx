@@ -232,7 +232,7 @@ class BorderDecoration extends Decoration {
 	 */
 	public static function paintBorder(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle, color:Color,
 			width:Float, hairline:Bool = false):Void {
-		if (width <= 0.0 || color.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
+		if ((!hairline && width <= 0.0) || color.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
 		var topLeft = style.getNumber(StyleProperty.RadiusTopLeft),
 			topRight = style.getNumber(StyleProperty.RadiusTopRight),
@@ -298,20 +298,19 @@ class GradientDecoration extends Decoration {
 	/** The color at the right edge. */
 	public final end:Color;
 
+	final stops:Array<GradientStop>;
+
 	/** A horizontal gradient from `start` at the left to `end` at the right. */
 	public function new(start:Color, end:Color) {
 		super(DecorationKind.Gradient);
 		this.start = VisualEffect.copyColor(start);
 		this.end = VisualEffect.copyColor(end);
+		this.stops = [new GradientStop(0.0, this.start), new GradientStop(1.0, this.end)];
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
 		canvas.fillLinearGradientRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
-			0.0, 0.0, geometry.width, 0.0,
-			[
-				new GradientStop(0.0, start),
-				new GradientStop(1.0, end)
-			]);
+			0.0, 0.0, geometry.width, 0.0, stops);
 	}
 
 	override public function copy():Decoration
@@ -397,54 +396,43 @@ class NineSliceDecoration extends Decoration {
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
 		if (geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
-		var sourceLeft = left.min(image.width);
-		var sourceTop = top.min(image.height);
-		var sourceRight = right.min(image.width - sourceLeft);
-		var sourceBottom = bottom.min(image.height - sourceTop);
+		var imgWidth:Float = image.width;
+		var imgHeight:Float = image.height;
+		var sourceLeft = left.min(imgWidth);
+		var sourceTop = top.min(imgHeight);
+		var sourceRight = right.min(imgWidth - sourceLeft);
+		var sourceBottom = bottom.min(imgHeight - sourceTop);
 		var destinationLeft = left.min(geometry.width * 0.5);
 		var destinationTop = top.min(geometry.height * 0.5);
 		var destinationRight = right.min(geometry.width - destinationLeft);
 		var destinationBottom = bottom.min(geometry.height - destinationTop);
-		var sourceX:Array<Float> = [0.0, sourceLeft, image.width - sourceRight];
-		var sourceY:Array<Float> = [0.0, sourceTop, image.height - sourceBottom];
-		var sourceWidth:Array<Float> = [sourceLeft,
-			image.width - sourceLeft - sourceRight, sourceRight];
-		var sourceHeight:Array<Float> = [sourceTop,
-			image.height - sourceTop - sourceBottom, sourceBottom];
-		var destinationX:Array<Float> = [0.0, destinationLeft, geometry.width - destinationRight];
-		var destinationY:Array<Float> = [0.0, destinationTop, geometry.height - destinationBottom];
-		var destinationWidth:Array<Float> = [
-			destinationLeft,
-			geometry.width - destinationLeft - destinationRight,
-			destinationRight
-		];
-		var destinationHeight:Array<Float> = [
-			destinationTop,
-			geometry.height - destinationTop - destinationBottom,
-			destinationBottom
-		];
-		for (column in 0...3)
+		var sourceMidW = imgWidth - sourceLeft - sourceRight;
+		var sourceMidH = imgHeight - sourceTop - sourceBottom;
+		var destMidW = geometry.width - destinationLeft - destinationRight;
+		var destMidH = geometry.height - destinationTop - destinationBottom;
+		var imageRect = new Rect(0.0, 0.0, imgWidth, imgHeight);
+		for (column in 0...3) {
+			var sw = column == 0 ? sourceLeft : column == 1 ? sourceMidW : sourceRight;
+			var dw = column == 0 ? destinationLeft : column == 1 ? destMidW : destinationRight;
+			if (sw <= 0.0 || dw <= 0.0) continue;
+			var sx = column == 0 ? 0.0 : column == 1 ? sourceLeft : imgWidth - sourceRight;
+			var dx = column == 0 ? 0.0 : column == 1 ? destinationLeft : geometry.width - destinationRight;
+			var scaleX = dw / sw;
 			for (row in 0...3) {
-				var sourceWidthValue = sourceWidth[column];
-				var sourceHeightValue = sourceHeight[row];
-				var destinationWidthValue = destinationWidth[column];
-				var destinationHeightValue = destinationHeight[row];
-				if (sourceWidthValue <= 0.0 || sourceHeightValue <= 0.0 || destinationWidthValue <= 0.0
-					|| destinationHeightValue <= 0.0)
-					continue;
-				var sourceOriginX = sourceX[column];
-				var sourceOriginY = sourceY[row];
-				var destinationOriginX = destinationX[column];
-				var destinationOriginY = destinationY[row];
-				canvas.withClip(new Rect(destinationOriginX, destinationOriginY,
-					destinationWidthValue, destinationHeightValue), target -> {
-						target.translate(destinationOriginX - sourceOriginX * destinationWidthValue / sourceWidthValue,
-							destinationOriginY - sourceOriginY * destinationHeightValue / sourceHeightValue);
-						target.scale(destinationWidthValue / sourceWidthValue,
-							destinationHeightValue / sourceHeightValue);
-						target.drawImage(image, new Rect(0.0, 0.0, image.width, image.height));
-					});
+				var sh = row == 0 ? sourceTop : row == 1 ? sourceMidH : sourceBottom;
+				var dh = row == 0 ? destinationTop : row == 1 ? destMidH : destinationBottom;
+				if (sh <= 0.0 || dh <= 0.0) continue;
+				var sy = row == 0 ? 0.0 : row == 1 ? sourceTop : imgHeight - sourceBottom;
+				var dy = row == 0 ? 0.0 : row == 1 ? destinationTop : geometry.height - destinationBottom;
+				var scaleY = dh / sh;
+				canvas.save();
+				canvas.clip(new Rect(dx, dy, dw, dh));
+				canvas.translate(dx - sx * scaleX, dy - sy * scaleY);
+				canvas.scale(scaleX, scaleY);
+				canvas.drawImage(image, imageRect);
+				canvas.restore();
 			}
+		}
 	}
 
 	override public function copy():Decoration

@@ -163,6 +163,8 @@ internal class StyleResolver {
 				animated.value = target;
 		}
 		activeAnimations.clear();
+		animatedValues.clear();
+		targets.clear();
 	}
 
 	public function resolve(target:StyleTarget, ?parent:ComputedStyle,
@@ -792,42 +794,11 @@ internal class StyleResolver {
 			declaration.applyTo(result, source);
 	}
 
-	static final LocalFieldsMask:Int = haxeon.Diff.bit(\LayoutStyle.width)
-		| haxeon.Diff.bit(\LayoutStyle.height)
-		| haxeon.Diff.bit(\LayoutStyle.direction)
-		| haxeon.Diff.bit(\LayoutStyle.childAlignX)
-		| haxeon.Diff.bit(\LayoutStyle.childAlignY)
-		| haxeon.Diff.bit(\LayoutStyle.childDistribution)
-		| haxeon.Diff.bit(\LayoutStyle.positioning)
-		| haxeon.Diff.bit(\LayoutStyle.aspectRatio)
-		| haxeon.Diff.bit(\LayoutStyle.wrapMode)
-		| haxeon.Diff.bit(\LayoutStyle.rowGap)
-		| haxeon.Diff.bit(\LayoutStyle.columnGap)
-		| haxeon.Diff.bit(\LayoutStyle.alignSelf)
-		| haxeon.Diff.bit(\LayoutStyle.positionX)
-		| haxeon.Diff.bit(\LayoutStyle.positionY)
-		| haxeon.Diff.bit(\LayoutStyle.zIndex)
-		| haxeon.Diff.bit(\LayoutStyle.overlay)
-		| haxeon.Diff.bit(\LayoutStyle.clipToParent)
-		| haxeon.Diff.bit(\LayoutStyle.padding)
-		| haxeon.Diff.bit(\LayoutStyle.childGap)
-		| haxeon.Diff.bit(\LayoutStyle.background)
-		| haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)
-		| haxeon.Diff.bit(\LayoutStyle.radiusTopRight)
-		| haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)
-		| haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)
-		| haxeon.Diff.bit(\LayoutStyle.clipHorizontal)
-		| haxeon.Diff.bit(\LayoutStyle.clipVertical)
-		| haxeon.Diff.bit(\LayoutStyle.visible)
-		| haxeon.Diff.bit(\LayoutStyle.transform)
-		| haxeon.Diff.bit(\LayoutStyle.transformOriginX)
-		| haxeon.Diff.bit(\LayoutStyle.transformOriginY);
-
 	/**
 	 * The LayoutStyle fields applyLocal checks: every style field, unless a new one has no style property yet
 	 * (`assigned` is the record of them, not a field to apply).
 	 */
-	public static var localFieldsHandled(default, null):Int = LocalFieldsMask;
+	public static var localFieldsHandled(default, null):Int = LocalAllGroups;
 
 	/** Applies the fields the widget's style assigned, over the theme's and stylesheet's rules. */
 	function applyLocal(result:StyleBuilder, local:Null<LayoutStyle>):Void {
@@ -909,25 +880,43 @@ internal class StyleResolver {
 	function applyTransitionsImpl(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
 		if (scheduler == null) return null;
-		if ((theme == null || theme.transitions.length == 0)
-			&& (application == null || application.transitions.length == 0)) return null;
+		var hasTheme = theme != null && theme.transitions.length > 0;
+		var hasApp = application != null && application.transitions.length > 0;
+		if (!hasTheme && !hasApp) return null;
 		var applied:Null<StyleResolverTransitions> = null;
-		for (property in StyleProperty.all()) {
-			var transition = transitionFor(property, theme, application);
-			if (transition == null || !property.hasInterpolation || !result.has(property)) continue;
-			var key = animationKey(target, property);
-			var rawNext = result.declaration(property);
-			if (rawNext == null) continue;
-			final next:StyleValue = rawNext;
-			var previousTarget = targets.get(key);
-			var animated = animatedValues.get(key);
-			if (animated == null) {
-				targets.set(key, next);
-				animated = new Signal(next);
-				animatedValues.set(key, animated);
-			} else if (previousTarget == null || !previousTarget.sameAs(next)) {
-				targets.set(key, next);
-				stop(key);
+		if (hasApp && application != null) {
+			for (transition in application.transitions)
+				applied = applyOneTransition(result, target, transition, applied);
+		}
+		if (hasTheme && theme != null) {
+			for (transition in theme.transitions) {
+				if (hasApp && application != null && application.transitionFor(transition.property) != null) continue;
+				applied = applyOneTransition(result, target, transition, applied);
+			}
+		}
+		return applied;
+	}
+
+	function applyOneTransition(result:StyleBuilder, target:StyleTarget, transition:StyleTransition,
+			applied:Null<StyleResolverTransitions>):Null<StyleResolverTransitions> {
+		var property = transition.property;
+		if (!property.hasInterpolation || !result.has(property)) return applied;
+		var rawNext = result.declaration(property);
+		if (rawNext == null) return applied;
+		final next:StyleValue = rawNext;
+		var key = animationKey(target, property);
+		var previousTarget = targets.get(key);
+		var animated = animatedValues.get(key);
+		if (animated == null) {
+			targets.set(key, next);
+			animated = new Signal(next);
+			animatedValues.set(key, animated);
+		} else if (previousTarget == null || !previousTarget.sameAs(next)) {
+			targets.set(key, next);
+			stop(key);
+			if (transition.duration <= 0.0) {
+				animated.value = next;
+			} else {
 				var value = animated;
 				var animation = new StyleTransitionAnimation(value.value, next, transition.duration, transition.easing,
 					step -> value.value = step, () -> {
@@ -935,22 +924,16 @@ internal class StyleResolver {
 						activeAnimations.remove(key);
 					});
 				activeAnimations.set(key, animation);
-				scheduler.track(animation);
+				if (scheduler != null) scheduler.track(animation);
 			}
-			result.setDeclaration(animated.value, result.source(property));
-			if (applied == null) applied = new StyleResolverTransitions();
-			applied.keys.push(key);
-			applied.values.push(next);
-			applied.signals.push(animated);
-			if (activeAnimations.exists(key)) applied.settled = false;
 		}
+		result.setDeclaration(animated.value, result.source(property));
+		if (applied == null) applied = new StyleResolverTransitions();
+		applied.keys.push(key);
+		applied.values.push(next);
+		applied.signals.push(animated);
+		if (activeAnimations.exists(key)) applied.settled = false;
 		return applied;
-	}
-
-	function transitionFor(property:StylePropertyBase, theme:Null<StyleSheet>,
-			application:Null<StyleSheet>):Null<StyleTransition> {
-		var result = application == null ? null : application.transitionFor(property);
-		return result == null && theme != null ? theme.transitionFor(property) : result;
 	}
 
 	function stop(key:String):Void {

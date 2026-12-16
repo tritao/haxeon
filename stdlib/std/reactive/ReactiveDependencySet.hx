@@ -10,7 +10,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 	static inline var Dirty:Int = 2;
 	static inline var Failed:Int = 3;
 	static inline var MaxStamp:Int = 0x7fffffff;
-	static inline var IndexThreshold:Int = 1024;
+	static inline var IndexThreshold:Int = 64;
 
 	/**
 	 * Whether the set only records what a computation reads, for its owner to read back, instead of subscribing to it.
@@ -189,7 +189,6 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 				edge.source.unsubscribe(edge);
 				unlinkReader(edge);
 			} else {
-				edge.source.ensureCurrent();
 				edge.seenVersion = edge.source.versionAt(edge.fieldBit);
 			}
 			edge = next;
@@ -242,6 +241,9 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 
 	/** Whether the computation is known to need running again: dirty, or failed last time. */
 	public function isDirtyState():Bool return status == Dirty || status == Failed;
+
+	/** Whether the computation's last run threw an error. */
+	public function isFailedState():Bool return status == Failed;
 
 	/** Marks the computation current. */
 	public function markClean():Void status = Clean;

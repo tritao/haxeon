@@ -22,6 +22,7 @@ class StyleSheet {
 
 	/** The transitions, one per property at most. */
 	public final transitions(default, null):Array<StyleTransition>;
+	var transitionsBySlot:Null<Array<Null<StyleTransition>>> = null;
 
 	/** Counts the changes, so styles are resolved again. */
 	public var revision(default, null):Int;
@@ -66,28 +67,43 @@ class StyleSheet {
 	public function clear():Void {
 		rules.truncate(0);
 		transitions.truncate(0);
+		transitionsBySlot = null;
 		revision++;
 	}
 
 	/** Whether it has no rules and no transitions. */
 	public function isEmpty():Bool
-		return rules.length == 0;
+		return rules.length == 0 && transitions.length == 0;
 
 	/** Animates changes of `property` over `duration` seconds with `easing`, replacing any earlier transition of it. */
 	public function transition(property:StylePropertyBase, duration:Float,
 			easing:Easing = Easing.EaseOut):StyleTransition {
 		var result = new StyleTransition(property, duration, easing);
-		transitions.push(result);
+		var bySlot = transitionsBySlot;
+		if (bySlot == null) {
+			bySlot = [for (_ in 0...StylePropertyBase.slotCount()) null];
+			transitionsBySlot = bySlot;
+		}
+		var slot = property.slot;
+		if (bySlot[slot] != null) {
+			for (index in 0...transitions.length) {
+				if (transitions[index].property.slot == slot) {
+					transitions[index] = result;
+					break;
+				}
+			}
+		} else {
+			transitions.push(result);
+		}
+		bySlot[slot] = result;
 		revision++;
 		return result;
 	}
 
 	/** The transition of `property`, or null. */
 	public function transitionFor(property:StylePropertyBase):Null<StyleTransition> {
-		for (transition in transitions)
-			if (transition.property.name == property.name)
-				return transition;
-		return null;
+		var bySlot = transitionsBySlot;
+		return bySlot == null ? null : bySlot[property.slot];
 	}
 
 	function ensureRuleIndex():Void {

@@ -74,11 +74,13 @@ class ReactiveSource {
 	public function invalidateFieldReaders(fieldBit:Int):Void {
 		var edge = observerHead;
 		var observer = ReactiveRuntime.writeObserver;
-		if (observer != null && edge != null)
-			observer(this);
 		while (edge != null) {
 			var next = edge.sourceNext;
 			if (edge.fieldBit == fieldBit) {
+				if (observer != null) {
+					observer(this);
+					observer = null;
+				}
 				// Observable field versions are represented by each subscribed edge. Marking
 				// the edge stale needs no per-object version array or allocation on first write.
 				edge.seenVersion = -1;

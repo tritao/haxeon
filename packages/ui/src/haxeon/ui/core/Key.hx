@@ -300,7 +300,10 @@ private class KeyTable {
 			if (path == null) continue;
 			pathSlots[index] = null;
 			var id = path.id;
-			if (id == null || !keep.keeps(id.value)) continue;
+			if (id == null || !keep.keeps(id.value)) {
+				@:privateAccess path.id = null;
+				continue;
+			}
 			placePath(kept, path);
 			paths++;
 			var scope:Null<KeyScope> = path.scope;
@@ -311,6 +314,14 @@ private class KeyTable {
 		}
 		sparePaths = pathSlots;
 		pathSlots = kept;
+		if (pathSlots.length > InitialSlots && paths * 8 < pathSlots.length) {
+			var target = InitialSlots;
+			while (target < paths * 4) target <<= 1;
+			var shrunk:Array<Null<WidgetPath>> = emptySlots(target);
+			for (held in pathSlots) if (held != null) placePath(shrunk, held);
+			pathSlots = shrunk;
+			sparePaths = emptySlots(target);
+		}
 		var keptScopes = spareScopes;
 		scopes = 0;
 		for (index in 0...scopeSlots.length) {
@@ -323,6 +334,14 @@ private class KeyTable {
 		}
 		spareScopes = scopeSlots;
 		scopeSlots = keptScopes;
+		if (scopeSlots.length > InitialSlots && scopes * 8 < scopeSlots.length) {
+			var target = InitialSlots;
+			while (target < scopes * 4) target <<= 1;
+			var shrunk:Array<Null<KeyScope>> = emptySlots(target);
+			for (held in scopeSlots) if (held != null) placeScope(shrunk, held);
+			scopeSlots = shrunk;
+			spareScopes = emptySlots(target);
+		}
 	}
 }
 
