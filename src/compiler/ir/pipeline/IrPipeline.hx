@@ -11,6 +11,7 @@ import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.enums.IrClosedEnumTagAbi;
 import compiler.ir.passes.cleanup.IrConstantBranches;
+import compiler.ir.passes.cleanup.IrUninstantiatedEnumNulls;
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
@@ -89,6 +90,7 @@ class IrPipeline {
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
 		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
+		IrFunctionStages.stage("uninstantiated-enum-nulls", uninstantiatedEnumNulls).when(walking),
 		new IrAssemblyStage("entry-prune", entryPrune).withChanges(entryPruneWithChanges).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).fusesAcrossDone().checksPrune(),
@@ -286,6 +288,10 @@ class IrPipeline {
 	/** Before anything walks the program, so a branch that cannot be taken links nothing it calls. */
 	static function constantBranches(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrConstantBranches(context.passScratch);
+
+	static function uninstantiatedEnumNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrUninstantiatedEnumNulls(context.passScratch,
+			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached);
 
 	/** What the prune walks: the program as it stands, with `functions`. */
 	static function pruneInputOf(assembly:IrAssembly, context:IrPipelineContext,
