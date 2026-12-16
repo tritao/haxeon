@@ -770,8 +770,10 @@ class UiContext implements Disposable {
 		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
 		submitted.interactionPaintNodes.truncate(0);
 		#if !wasm
+		#if !wasm
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
+		#end
 		#end
 		var projection = submitted.accessibility;
 		if (projection != null) {

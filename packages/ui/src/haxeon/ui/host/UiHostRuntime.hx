@@ -117,7 +117,9 @@ internal class UiHostRuntime implements Disposable {
 					context.requestFrame, redrawOnInput);
 				binding.setCoordinateScale(context.zoom);
 				// The platform's accessibility tree follows each submitted frame once it has the surface.
+				#if !wasm
 				if (context.supports(Capabilities.Accessibility)) created.context().updateAccessibility(target);
+				#end
 				transition(UiHostLifecycle.Running);
 			}
 		} catch (error:Exception) {

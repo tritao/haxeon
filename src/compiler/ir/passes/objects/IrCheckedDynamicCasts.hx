@@ -30,6 +30,8 @@ import compiler.ir.Ir;
 @:nullSafety(Strict)
 class IrCheckedDynamicCasts extends IrFunctionPass {
 	public static inline final PREFIX = "$checked-dynamic-cast:";
+	static inline final CHECK_NULLABLE = "$checked-dynamic-cast:check-nullable";
+	static inline final REQUEST_CHECK_NULLABLE = 1;
 
 	/** The fact of an object name: whether it is declared and a value object, with the flags of which casts are checked. */
 	static inline final DECLARATION = 0;
@@ -127,8 +129,12 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
 		return rewriteBody(fn, reader);
 
-	override public function request(kind:Int, type:IrType, name:Null<String>):Void
-		helperFor(type);
+	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
+		if (kind == REQUEST_CHECK_NULLABLE)
+			sharedNullableHelper();
+		else
+			helperFor(type);
+	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return generated.length == 0 ? functions : functions.concat(generated);
@@ -188,19 +194,76 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var edited = body.forEditing(IrBodyBuilder.worker());
+		var edited = body.forEditing(IrBodyBuilder.worker()),
+			cursor = new compiler.ir.IrBodyCursor(edited);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
+				var next = edited.nextRow(row);
 				if (checked(edited, row)) {
-					var type = edited.valueType(edited.output(row));
-					reader.request(0, type);
-					edited.setOperation(row, IrOpcode.Call, IrSymbol.of(PREFIX + IrTypeIdentity.text(type)).id);
+					var type = edited.valueType(edited.output(row)),
+						req = target(type);
+					if (req != null && useSharedNullable(type, req)) {
+						reader.request(REQUEST_CHECK_NULLABLE, Void);
+						cursor.atPosition(block, row, edited.position(row));
+						var typeVal = cursor.value("type", TypeRef);
+						cursor.emit(IrOpcode.TypeValue, typeVal, edited.typeId(req.checked), []);
+						var msg = cursor.value("message", Bytes);
+						cursor.emit(IrOpcode.ConstString, msg, edited.addString('Invalid cast to ${req.name}'), []);
+						cursor.emit(IrOpcode.Call, cursor.value("check", Void), IrSymbol.of(CHECK_NULLABLE).id,
+							[edited.operand(row, 0), typeVal, msg]);
+					} else {
+						reader.request(0, type);
+						edited.setOperation(row, IrOpcode.Call, IrSymbol.of(PREFIX + IrTypeIdentity.text(type)).id);
+					}
 				}
-				row = edited.nextRow(row);
+				row = next;
 			}
 		}
 		return IrFunction.ofOwnedBody(edited);
+	}
+
+	function useSharedNullable(type:IrType, req:{checked:IrType, name:String, allowNull:Bool}):Bool {
+		if (!req.allowNull)
+			return false;
+		return switch req.checked {
+			case Function(_, _): false;
+			case Obj(name):
+				var decl = declarations.get(name);
+				decl != null && !decl.isValue;
+			default: true;
+		};
+	}
+
+	function sharedNullableHelper():Void {
+		if (helpers.exists(CHECK_NULLABLE))
+			return;
+		helpers.set(CHECK_NULLABLE, CHECK_NULLABLE);
+		var functions = known;
+		if (functions == null)
+			throw new InternalError("Checked casts made a helper before indexing the program");
+		if (functions.exists(CHECK_NULLABLE))
+			return;
+		function make(reader:IrFactReader):IrFunction {
+			var b = new IrBuilder(),
+				input = b.argument("value", Dyn),
+				expected = b.argument("expected", TypeRef),
+				message = b.argument("message", Bytes),
+				check = b.createBlock(),
+				accepted = b.createBlock(),
+				rejected = b.createBlock();
+			b.branch(b.equal(input, b.constNull(Dyn)), accepted, check);
+			b.select(check);
+			b.branch(b.call("__std_is_of_type", [input, expected], Bool), accepted, rejected);
+			b.select(accepted);
+			b.returnVoid();
+			b.select(rejected);
+			b.call(IrRuntimeFailure.NAME, [b.constInt(IrRuntimeFailure.INVALID_CAST), message], Void);
+			b.unreachable();
+			return b.finish(CHECK_NULLABLE, Void, Ordinary);
+		}
+		generated.push(IrFunctionStages.derived(stage, CHECK_NULLABLE, this, IrFunctionStages.FROM_NAME, stageMemos,
+			builder, make));
 	}
 
 	/** What a checked cast from `Dyn` to `type` tests: the type, its name and whether null passes; null when it is not checked. */
