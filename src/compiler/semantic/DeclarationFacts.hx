@@ -865,9 +865,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Keep the unit records of the selected modules and the records their reads reach, including
 	 * shared specializations. The declaration prints still reference the complete fact key table. */
 	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
-		return {kind: this, write: output -> writeFacts(output, 0, selectedRecords(include))};
+		return {kind: this, write: output -> writeSelected(output, include)};
 
-	function selectedRecords(include:String->Bool):Array<Int> {
+	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool):Void {
 		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
@@ -888,7 +888,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					if (compiler.query.QueryKind.QueryRead.kind(read) == index)
 						visit(compiler.query.QueryKind.QueryRead.key(read));
 		}
-		return [for (id in records) if (seen.get(id) != 0) id];
+		writeFacts(output, 0, [for (id in records) if (seen.get(id) != 0) id], seen);
 	}
 
 	/**
@@ -898,16 +898,24 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * would have. The modules' prints are a kind of their own (`prints`).
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void
-		writeFacts(output, since, storedSince(since));
+		writeFacts(output, since, storedSince(since), null);
 
-	function writeFacts(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>):Void {
+	function writeFacts(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>,
+			selected:Null<haxe.io.Bytes>):Void {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
 		output.int(names.length);
 		for (id in 0...names.length)
 			identity.write(id, output);
-		var written = [for (id in 0...names.length) if (stateChangedAt[id] > since) id];
+		// Only retained readers can observe historical change stamps. Keep every dependency edge
+		// alongside the restored prints, even for declarations first read after the restart.
+		var written = [
+			for (id in 0...names.length)
+				if (stateChangedAt[id] > since
+				&& (selected == null || selected.get(id) != 0 || dependencies[id] != null))
+				id
+		];
 		output.int(written.length);
 		for (id in written) {
 			output.int(id);

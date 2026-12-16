@@ -51,16 +51,23 @@ class DeclarationChangesMain {
 			root = facts.id(Unit, "Lib.run"),
 			first = facts.id(Unit, "Shared.first"),
 			second = facts.id(Unit, "Shared.second"),
-			unused = facts.id(Unit, "Shared.unused");
+			unused = facts.id(Unit, "Shared.unused"),
+			body = facts.id(Body, "Shared.second"),
+			unrelated = facts.id(Body, "Shared.unused");
+		facts.changed(body);
+		facts.changed(unrelated);
 		facts.recordUnit(root, new UnitReads(at, [first], "Lib"));
 		facts.recordUnit(first, new UnitReads(at, [second], "Shared"));
-		facts.recordUnit(second, new UnitReads(at, [first], "Shared"));
+		facts.recordUnit(second, new UnitReads(at, [first, body], "Shared"));
 		facts.recordUnit(unused, new UnitReads(at, [], "Shared"));
 		database.commit();
 		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib")]).bytes();
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("selected", [bytes]))
 			throw new InternalError("failed to restore selected unit reads");
+		if (restored.changedRevision(restored.existing(Body, "Shared.second")) != at
+			|| restored.changedRevision(restored.existing(Body, "Shared.unused")) != 0)
+			throw new InternalError("unit snapshot must keep change stamps only for reachable leaves");
 		for (name in ["Lib.run", "Shared.first", "Shared.second"])
 			if (restored.unitRecord(restored.existing(Unit, name)) == null)
 				throw new InternalError('missing reachable unit record $name');
