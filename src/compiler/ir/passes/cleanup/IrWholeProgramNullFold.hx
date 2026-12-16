@@ -109,6 +109,7 @@ class IrWholeProgramNullFold {
 	static inline final FOLD_NULL = 1;
 	static inline final FOLD_BOOL = 2;
 	static inline final FOLD_INT = 3;
+	static inline final FOLD_FLOAT = 4;
 
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
 			freezeEdited:Bool, ?cache:IrNullFoldCache):Bool {
@@ -320,8 +321,9 @@ class IrWholeProgramNullFold {
 		var result = [for (_ in 0...count) false];
 		var hasNull = body.mayContain(IrOpcode.ConstNull),
 			hasBool = body.mayContain(IrOpcode.ConstBool),
-			hasInt = body.mayContain(IrOpcode.ConstInt);
-		if (!hasNull && !hasBool && !hasInt)
+			hasInt = body.mayContain(IrOpcode.ConstInt),
+			hasFloat = body.mayContain(IrOpcode.ConstFloat);
+		if (!hasNull && !hasBool && !hasInt && !hasFloat)
 			return result;
 		var constNulls:Null<Array<Bool>> = hasNull && body.mayContain(IrOpcode.ToDyn)
 			? [for (_ in 0...count) false] : null;
@@ -345,6 +347,14 @@ class IrWholeProgramNullFold {
 						var outId:Int = out;
 						if (outId >= 0 && outId < count && body.valueType(out) == I32)
 							result[outId] = true;
+					case IrOpcode.ConstFloat:
+						var out = body.output(row);
+						var outId:Int = out;
+						if (outId >= 0 && outId < count && body.valueType(out) == F64) {
+							var v = body.float(row);
+							if (v == 0.0 && 1.0 / v > 0.0)
+								result[outId] = true;
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -380,6 +390,7 @@ class IrWholeProgramNullFold {
 		return switch IrTypeTools.valueType(type) {
 			case Bool: FOLD_BOOL;
 			case I32: FOLD_INT;
+			case F64: FOLD_FLOAT;
 			default: isNullableReferenceType(type, excludedObjects) ? FOLD_NULL : FOLD_NONE;
 		};
 	}
@@ -445,12 +456,12 @@ class IrWholeProgramNullFold {
 					var out = body.output(row);
 					var where = body.position(row);
 					body.beginRow();
-					var opcode = switch kind {
-						case FOLD_BOOL: IrOpcode.ConstBool;
-						case FOLD_INT: IrOpcode.ConstInt;
-						default: IrOpcode.ConstNull;
+					var replacement = switch kind {
+						case FOLD_BOOL: body.endRow(IrOpcode.ConstBool, out, 0, where);
+						case FOLD_INT: body.endRow(IrOpcode.ConstInt, out, 0, where);
+						case FOLD_FLOAT: body.endRow(IrOpcode.ConstFloat, out, body.addFloat(0.0), where);
+						default: body.endRow(IrOpcode.ConstNull, out, 0, where);
 					};
-					var replacement = body.endRow(opcode, out, 0, where);
 					body.removeRow(b, row);
 					body.linkBefore(b, next, replacement);
 					folded++;

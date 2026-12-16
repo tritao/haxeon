@@ -746,9 +746,7 @@ class UiContext implements Disposable {
 		if (overlayHook != null) overlayHook(next, frame);
 		diagnosticStage = 5;
 		// Nodes changed in place since the last frame are compared against how they were (the submitted node index is still that frame's).
-		#if !wasm
 		if (verifyRetentionEvery > 0 && !verifying) checkUnannouncedEdits(next);
-		#end
 
 		buildContext.takeRetainedEdits(submitted.nodesById);
 		comparisonFrame.preserveRevisions = false;
@@ -761,23 +759,17 @@ class UiContext implements Disposable {
 		if (patchOnly) {
 			buildContext.settleDetachedScopes(submitted.nodesById, comparisonFrame.removed,
 				@:privateAccess comparisonFrame.replaced);
-			#if !wasm
 			if (verifyRetentionEvery > 0 || buildContext.checkComponentRoots) buildContext.verifyComponentRoots();
-			#end
 		}
-		#if !wasm
 		if (touchedOnly && verifyRetentionEvery > 0)
 			reportKeptDifferences(comparisonFrame.differencesFromTree(next, submitted.nodesById));
-		#end
 		buildContext.endPatchFrame();
 		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
 		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
 		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
 		submitted.interactionPaintNodes.truncate(0);
-		#if !wasm
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
-		#end
 		var projection = submitted.accessibility;
 		if (projection != null) {
 			// A node edited in place shares its semantics with the prior it is compared with, so a visited node with a
@@ -814,7 +806,6 @@ class UiContext implements Disposable {
 		comparisonFrame.mountedInTreeOrder(comparisonFrame.geometryNodes, submitted.nodesById, submitted.geometryNodes);
 		comparisonFrame.mountedInTreeOrder(comparisonFrame.paintNodes, submitted.nodesById, submitted.paintNodes);
 		// Geometry callbacks read the settled layout and never edit the tree; verify mode checks they did not.
-		#if !wasm
 		var checkCallbacks = verifyRetentionEvery > 0;
 		if (checkCallbacks) {
 			submitted.callbackNodes.truncate(0);
@@ -823,14 +814,11 @@ class UiContext implements Disposable {
 			for (index in 0...submitted.callbackNodes.length) submitted.callbackFingerprints[index] =
 				submitted.callbackNodes[index].fingerprint();
 		}
-		#end
 		buildContext.inGeometryCallbacks = true;
 		for (index in 0...submitted.geometryNodes.length)
 			submitted.geometryNodes[submitted.geometryNodes.length - 1 - index].didResolve();
 		buildContext.inGeometryCallbacks = false;
-		#if !wasm
 		if (checkCallbacks) checkCallbackEdits();
-		#end
 		// Views then bring their state in line with what they built; a write rebuilds before publishing.
 		buildContext.runAfterBuild();
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry; a
@@ -847,7 +835,6 @@ class UiContext implements Disposable {
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			submitted.root = next;
-			#if !wasm
 			if (verifyRetentionEvery > 0) recordFingerprints(next);
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
@@ -855,13 +842,10 @@ class UiContext implements Disposable {
 				nativeLayoutEndedAt,
 				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
-			#end
 			return submitInternal(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass + 1);
 		}
 		if (unpublished) {
-			#if !wasm
 			session.verifyTransactions = verifyRetentionEvery > 0;
-			#end
 			// Accessibility follows what the marks hold, which the publish clears.
 			if (projection != null) projection.noteMarks(next);
 			session.publish(next, frame, !verifying);
@@ -876,12 +860,10 @@ class UiContext implements Disposable {
 		var routedBindingRequests = buildContext.bindingRequests;
 		var previousFocus = focus.focusedId;
 		focus.rebuild(next, submitted.nodesById, comparisonFrame.trapNodes);
-		#if !wasm
 		if (verifyRetentionEvery > 0) {
 			var difference = focus.differenceFromWalk();
 			if (difference != null) reportKeptDifferences([difference]);
 		}
-		#end
 		var requestedFocus = pendingFocus, requestedLabel = pendingFocusLabel;
 		pendingFocus = null;
 		pendingFocusLabel = null;
@@ -955,14 +937,12 @@ class UiContext implements Disposable {
 				accessibilityDeferred = false;
 				accessibilityFlushAt = -1.0;
 				accessibilityLastSentAt = nowAx;
-				#if !wasm
 				if (verifyRetentionEvery > 0) {
 					var difference = projection.differenceFromFull();
 					if (difference == null)
 						difference = projection.differenceFromLayout(submitted.nodesById, frame.width, frame.height);
 					if (difference != null) reportKeptDifferences([difference]);
 				}
-				#end
 			}
 		}
 		// Views composed before layout can observe the new focus on the next frame.
@@ -972,9 +952,7 @@ class UiContext implements Disposable {
 		// what their handlers wrote for a binding or a component to read.
 		// This pass is now committed, including fresh nodes. A focus pass must compare against these instances, not
 		// fingerprints of the previous frame's different nodes with the same IDs.
-		#if !wasm
 		if (verifyRetentionEvery > 0) recordFingerprints(next);
-		#end
 		if ((interactionStates.revision != routedInteractionRevision && routedInteractionNeedsBuild())
 			|| buildContext.bindingRequests != routedBindingRequests
 			|| (reconcileNewFocus
@@ -982,14 +960,12 @@ class UiContext implements Disposable {
 			{
 			if (buildFeedbackPass >= 7) throw unsettled("interaction");
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
-			#if !wasm
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
 				nativeLayoutStartedAt,
 				nativeLayoutEndedAt,
 				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
-			#end
 			// Re-run the original factory: its conditional reads decide which views exist.
 			// A constant view here would replace root subscriptions with only View.build's
 			// reads, leaving later model changes unable to invalidate the cached tree.
@@ -1476,10 +1452,8 @@ class UiContext implements Disposable {
 		buildContext.flushRenderScopes(next, true);
 		next = buildContext.currentRoot(next);
 		buildContext.flushRenderScopes(next, deferUnmount);
-		#if !wasm
 		if (!deferUnmount && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
 			buildContext.verifyComponentRoots();
-		#end
 		return next;
 	}
 
