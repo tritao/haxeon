@@ -566,6 +566,12 @@ struct UiRendererImpl::State {
 
 namespace ui_renderer_detail {
 
+bool ensure_effect_pipeline(UiRendererImpl::State &state);
+bool ensure_blur_pipeline(UiRendererImpl::State &state);
+bool ensure_drop_shadow_pipeline(UiRendererImpl::State &state);
+bool ensure_mask_pipeline(UiRendererImpl::State &state);
+bool ensure_surface_mesh_pipeline(UiRendererImpl::State &state);
+
 struct TextureVertex {
     float x;
     float y;

@@ -7,9 +7,9 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrOptionalFieldRole;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrObjectTable;
-import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
@@ -279,7 +279,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					rootOwner = rootReader.argument("owner", Obj(plan.owner));
 				rootReader.returnValue(readValue(rootReader, plan, rootOwner, Obj(element), []));
 				rootReader.finish(rootName, Obj(element),
-					OptionalField(Obj(plan.owner), plan.field, [], IrOptionalFieldRole.PlaceRead(true)));
+					OptionalField(Obj(plan.owner), plan.field, [], IrOptionalFieldRole.PlaceRead(true)), null, true);
 			});
 			appendPlaceSetters(helper, plan, Obj(element), []);
 		}
@@ -662,7 +662,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								childPath));
 							reader.finish(getter, IrTypeTools.valueType(field.type),
 								OptionalField(Obj(plan.owner), plan.field, childPath,
-								IrOptionalFieldRole.PlaceRead(false)));
+								IrOptionalFieldRole.PlaceRead(false)), null, true);
 						});
 						switch IrTypeTools.valueType(field.type) {
 							case Nullable(Obj(child)) if (isValue(child)):
@@ -674,7 +674,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 										childPath));
 									unwrapped.finish(unwrappedGetter, Obj(child),
 										OptionalField(Obj(plan.owner), plan.field, childPath,
-										IrOptionalFieldRole.PlaceRead(true)));
+										IrOptionalFieldRole.PlaceRead(true)), null, true);
 								});
 							default:
 						}
@@ -686,7 +686,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), childPath, value);
 							builder.returnValue(builder.constVoid());
 							builder.finish(setter, Void,
-								OptionalField(Obj(plan.owner), plan.field, childPath, IrOptionalFieldRole.PlaceWrite));
+								OptionalField(Obj(plan.owner), plan.field, childPath, IrOptionalFieldRole.PlaceWrite),
+								null, true);
 						});
 					}
 					appendPlaceSetters(helper, plan, IrTypeTools.valueType(field.type), childPath);
@@ -815,7 +816,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			builder.returnValue(readValue(builder, plan, owner, plan.type, []));
 		return builder.finish(accessorName(plan, write), write ? Void : plan.type,
 			OptionalField(Obj(plan.owner), plan.field, [],
-			write ? IrOptionalFieldRole.FieldWrite : IrOptionalFieldRole.FieldRead));
+			write ? IrOptionalFieldRole.FieldWrite : IrOptionalFieldRole.FieldRead), null, true);
 	}
 
 	function readValue(builder:IrBuilder, plan:OptionalFieldPlan, owner:IrValue, type:IrType,

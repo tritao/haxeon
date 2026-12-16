@@ -410,6 +410,8 @@ void trim_image_cache(UiRendererImpl::State &state) {
 bool UiRendererImpl::drawSurfaceMesh(const SurfaceMeshView &mesh) {
     if (!state_->in_pass || mesh.vertices.empty() || mesh.indices.empty())
         return fail(*state_, "invalid surface mesh draw");
+    if (!ensure_surface_mesh_pipeline(*state_))
+        return false;
     return draw_mesh(*state_, state_->surface_mesh_pipeline, mesh.vertices, mesh.indices, nullptr, 0, {}, {},
                      state_->surface_mesh_vertices, {}, mesh.model_view_projection.data(),
                      sizeof(mesh.model_view_projection));

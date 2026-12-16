@@ -143,6 +143,8 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
         {0.0f, height, u0, v0},
     }};
     if (effect.kind == EffectKind::Blur) {
+        if (!ensure_blur_pipeline(*state_))
+            return false;
         const BlurUniforms uniforms{{effect.color_matrix[0], effect.color_matrix[1],
                                      1.0f / source_width, 1.0f / source_height}};
         return draw_mesh(*state_, state_->blur_pipeline, vertices, kQuadIndices, &uniforms,
@@ -150,6 +152,8 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
                          found->image);
     }
     if (effect.kind == EffectKind::DropShadow) {
+        if (!ensure_drop_shadow_pipeline(*state_))
+            return false;
         const DropShadowUniforms uniforms{{effect.color_matrix[0], effect.color_matrix[1],
                                            effect.color_matrix[2], effect.color_matrix[3],
                                            effect.color_matrix[4], effect.color_matrix[5],
@@ -159,6 +163,8 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
                          sizeof(uniforms), {}, state_->surface_sampler, state_->composite_vertices,
                          found->image);
     }
+    if (!ensure_effect_pipeline(*state_))
+        return false;
     ColorMatrixUniforms uniforms{};
     for (uint32_t row = 0; row < 4; ++row) {
         for (uint32_t column = 0; column < 4; ++column)
@@ -271,6 +277,8 @@ bool UiRendererImpl::applyMask(ResourceId source, const MaskDescriptor &mask,
         mask_gpu_image = prepared.image;
         mask_gpu_sampler = prepared.sampler;
     }
+    if (!ensure_mask_pipeline(*state_))
+        return false;
     return draw_mesh(*state_, state_->mask_pipeline, vertices, kQuadIndices, &uniforms, sizeof(uniforms),
                      {}, state_->surface_sampler, state_->composite_vertices, found->image, nullptr,
                      0, mask_gpu_image, mask_gpu_sampler);

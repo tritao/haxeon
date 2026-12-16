@@ -158,6 +158,62 @@ nkgpu_stencil_face_state stencil_face(nkgpu_compare_func compare, nkgpu_stencil_
 
 } // namespace
 
+namespace ui_renderer_detail {
+
+static bool ensure_texture_pipeline(UiRendererImpl::State &state, UiShaderKind kind,
+                                    nkgpu_shader &shader, nkgpu_pipeline &pipeline) {
+    if (pipeline.id)
+        return true;
+    if (!shader.id && !create_shader(state, kind, shader))
+        return false;
+    const auto premultiplied = premultiplied_blend();
+    PipelineOptions color_options{};
+    color_options.blend = &premultiplied;
+    return create_pipeline(state, shader, sizeof(TextureVertex),
+                           {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
+                            {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
+                           color_options, pipeline);
+}
+
+bool ensure_effect_pipeline(UiRendererImpl::State &state) {
+    return ensure_texture_pipeline(state, UiShaderKind::Effect, state.effect_shader,
+                                   state.effect_pipeline);
+}
+
+bool ensure_blur_pipeline(UiRendererImpl::State &state) {
+    return ensure_texture_pipeline(state, UiShaderKind::Blur, state.blur_shader,
+                                   state.blur_pipeline);
+}
+
+bool ensure_drop_shadow_pipeline(UiRendererImpl::State &state) {
+    return ensure_texture_pipeline(state, UiShaderKind::DropShadow, state.drop_shadow_shader,
+                                   state.drop_shadow_pipeline);
+}
+
+bool ensure_mask_pipeline(UiRendererImpl::State &state) {
+    return ensure_texture_pipeline(state, UiShaderKind::Mask, state.mask_shader,
+                                   state.mask_pipeline);
+}
+
+bool ensure_surface_mesh_pipeline(UiRendererImpl::State &state) {
+    if (state.surface_mesh_pipeline.id)
+        return true;
+    if (!state.surface_mesh_shader.id &&
+        !create_shader(state, UiShaderKind::SurfaceMesh, state.surface_mesh_shader))
+        return false;
+    PipelineOptions surface_options{};
+    surface_options.depth_stencil = true;
+    surface_options.cull = true;
+    surface_options.cull_mode = NKGPU_CULLMODE_BACK;
+    surface_options.winding = NKGPU_FACEWINDING_CCW;
+    return create_pipeline(state, state.surface_mesh_shader, sizeof(SurfaceMeshVertex),
+                           {{0, offsetof(SurfaceMeshVertex, x), NKGPU_VERTEXFORMAT_FLOAT3},
+                            {1, offsetof(SurfaceMeshVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
+                           surface_options, state.surface_mesh_pipeline);
+}
+
+} // namespace ui_renderer_detail
+
 UiRendererImpl::UiRendererImpl(nk_surface surface) : UiRendererImpl(surface, nullptr) {}
 
 UiRendererImpl::UiRendererImpl(nk_surface surface, const nk_surface_frame_target *frame_target,
@@ -199,14 +255,9 @@ bool UiRendererImpl::initialize() {
     if (!create_shader(*state_, UiShaderKind::Solid, state_->solid_shader) ||
         !create_shader(*state_, UiShaderKind::Path, state_->path_shader) ||
         !create_shader(*state_, UiShaderKind::Composite, state_->composite_shader) ||
-        !create_shader(*state_, UiShaderKind::Effect, state_->effect_shader) ||
-        !create_shader(*state_, UiShaderKind::Blur, state_->blur_shader) ||
-        !create_shader(*state_, UiShaderKind::DropShadow, state_->drop_shadow_shader) ||
         !create_shader(*state_, UiShaderKind::UiFill, state_->ui_fill_shader) ||
         !create_shader(*state_, UiShaderKind::UiGlyph, state_->ui_glyph_shader) ||
-        !create_shader(*state_, UiShaderKind::UiShadow, state_->ui_shadow_shader) ||
-        !create_shader(*state_, UiShaderKind::Mask, state_->mask_shader) ||
-        !create_shader(*state_, UiShaderKind::SurfaceMesh, state_->surface_mesh_shader))
+        !create_shader(*state_, UiShaderKind::UiShadow, state_->ui_shadow_shader))
         return false;
 
     const auto premultiplied = premultiplied_blend();
@@ -264,11 +315,6 @@ bool UiRendererImpl::initialize() {
     PipelineOptions fringe_options{};
     fringe_options.blend = &premultiplied;
     fringe_options.stencil = &fringe_stencil;
-    PipelineOptions surface_options{};
-    surface_options.depth_stencil = true;
-    surface_options.cull = true;
-    surface_options.cull_mode = NKGPU_CULLMODE_BACK;
-    surface_options.winding = NKGPU_FACEWINDING_CCW;
 
     if (!create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
                          {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, color_options,
@@ -301,32 +347,12 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
                          color_options, state_->composite_pipeline) ||
-        !create_pipeline(*state_, state_->effect_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->effect_pipeline) ||
-        !create_pipeline(*state_, state_->blur_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->blur_pipeline) ||
-        !create_pipeline(*state_, state_->drop_shadow_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->drop_shadow_pipeline) ||
         !create_pipeline(*state_, state_->ui_fill_shader, sizeof(QuadInstance), paint_attributes,
                          quad_options, state_->ui_fill_pipeline) ||
         !create_pipeline(*state_, state_->ui_glyph_shader, sizeof(QuadInstance), paint_attributes,
                          quad_options, state_->ui_glyph_pipeline) ||
         !create_pipeline(*state_, state_->ui_shadow_shader, sizeof(QuadInstance), quad_attributes,
-                         quad_options, state_->ui_shadow_pipeline) ||
-        !create_pipeline(*state_, state_->mask_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->mask_pipeline) ||
-        !create_pipeline(*state_, state_->surface_mesh_shader, sizeof(SurfaceMeshVertex),
-                         {{0, offsetof(SurfaceMeshVertex, x), NKGPU_VERTEXFORMAT_FLOAT3},
-                          {1, offsetof(SurfaceMeshVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
-                         surface_options, state_->surface_mesh_pipeline))
+                         quad_options, state_->ui_shadow_pipeline))
         return false;
 
     const auto nearest = NKGPU_FILTER_NEAREST;
