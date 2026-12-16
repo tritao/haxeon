@@ -23,6 +23,14 @@ class DeclarationChangesMain {
 		expectChange("a body edit of a function whose result is inferred",
 			"function value() return 1; function main():Int return value();",
 			"function value() return 2; function main():Int return value();", true);
+		var noResult = "function work() { var x = 1; } function main():Int { work(); return 0; }";
+		var withResult = "function work() { return 1; } function main():Int { work(); return 0; }";
+		expectChange("an inferred Void body", noResult, StringTools.replace(noResult, "1;", "2;"), false);
+		expectChange("adding a value return", noResult, withResult, true);
+		expectChange("removing the last value return", withResult, noResult, true);
+		expectChange("an inferred parameter in a Void body",
+			"function use(x) { var a:Int = x; } function main():Int { use(1); return 0; }",
+			"function use(x) { var b:Int = x; } function main():Int { use(1); return 0; }", true);
 		expectChange("a signature edit", "function value():Int return 1; function main():Int return 0;",
 			"function value():Float return 1.0; function main():Int return 0;", true);
 		expectChange("a typedef edit", "typedef Count = Int; function main():Int { var count:Count = 1; return 0; }",

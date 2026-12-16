@@ -866,12 +866,32 @@ class DeclarationPrints {
 		body(facts.id(FactAspect.Body, name), fn, methods != null && methods.exists(name) ? OWNER_BODY : 0);
 	}
 
+	/** An unannotated result with no value return closes to Void (BodyTyper.closeSignature).
+	 * Comparing both tags still invalidates callers when the first value return appears or the
+	 * last disappears. Inferred parameters can depend on any use in the body. */
+	static function bodyDeterminesSignature(fn:AstFunction):Bool {
+		for (argument in fn.arguments)
+			if (compiler.syntax.AstFunctions.isInferred(argument.type))
+				return true;
+		if (!compiler.syntax.AstFunctions.isInferred(fn.result) || fn.body.isEmpty())
+			return false;
+		// Scan the flat columns conservatively, including nested closures. Propagating a Result
+		// can constrain the enclosing result even without a written return (ExpressionTyper).
+		for (id in 0...fn.body.stmtCount())
+			if (fn.body.stmtKindAt(id) == compiler.syntax.AstBody.AstStmtKind.SReturn)
+				return true;
+		for (id in 0...fn.body.exprCount)
+			if (fn.body.exprKindAt(id) == compiler.syntax.AstBody.AstExprKind.KPropagate)
+				return true;
+		return false;
+	}
+
 	/** Records the print of `fn`'s body, fact `id`, with the tag bits `tag` beside what the body itself gives. */
 	function body(id:Int, fn:AstFunction, tag:Int):Void {
 		var positions = fn.typeParameters != null
 			&& fn.typeParameters.length > 0 ? PositionsCount.Offsets : PositionsCount.Lines;
 		printOrWalk(id, fn.span, positions,
-			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
+			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.body(fn.body, positions));
 		// Generic methods on ordinary owners also need a contract. Only OWNER_BODY triggers owner analysis.
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets)

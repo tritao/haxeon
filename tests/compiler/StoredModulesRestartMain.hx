@@ -40,6 +40,9 @@ class StoredModulesRestartMain {
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
+		var inferredVoid = 'function main() { Sys.println("before"); }';
+		checkGeneratedTarget(["Main.hx" => inferredVoid], "Main.hx",
+			StringTools.replace(inferredVoid, "before", "after"), 1, "Main.main", 12);
 		genericOwnerAfterRestart();
 		genericEnumAfterRestart();
 		sharedHelperAfterEntryEdit();
@@ -226,7 +229,7 @@ class StoredModulesRestartMain {
 			var edited = restarted.compile("Main", null, false);
 			if (!check && maxParsed != null)
 				expect(edited.metrics.modulesParsed <= maxParsed,
-					'local purity analysis loaded ${edited.metrics.modulesParsed} modules for one loop');
+					'editing $editedFunction loaded ${edited.metrics.modulesParsed} modules');
 			if (maxRetyped != null) {
 				expect(edited.retyped.length <= maxRetyped,
 					'editing $editedFunction retyped unrelated functions: ${edited.retyped.join(",")}');
