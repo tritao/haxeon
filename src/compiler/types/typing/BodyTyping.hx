@@ -88,7 +88,7 @@ interface BodyTyping {
 	function abortBuilder():Void;
 	function decodedId(build:compiler.types.TypedBody.TypedBodyBuilder->compiler.types.TypedBody
 		.TypedExprId):TypedExpression;
-	function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement>;
+	function settleMonomorphsEmpty(frame:MonomorphFrame):Void;
 	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
@@ -135,19 +135,22 @@ interface BodyTyping {
 	function elaborateFunction(body:GenericBody, specializedName:Null<String>, physicalOwner:Null<String>,
 			ownerTypeArguments:Null<Array<CompilerType>>, elaboration:GenericElaboration):TypedFunction;
 	function argumentTypesOf(fn:AstFunction, ?substitutions:Map<String, CompilerType>):Array<CompilerType>;
-	function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression;
-	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
-			fromDynamic:Bool):TypedExpression;
+	function elaborateBoundaryId(valueId:compiler.types.TypedBody.TypedExprId,
+			target:CompilerType):compiler.types.TypedBody.TypedExprId;
 	function elaborateCastId(valueId:compiler.types.TypedBody.TypedExprId, target:CompilerType, span:SourceSpan,
 			fromDynamic:Bool):compiler.types.TypedBody.TypedExprId;
-	function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression;
-	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
-			span:compiler.core.Source.SourceSpan):TypedExpression;
+	function elaborateBindingId(valueId:compiler.types.TypedBody.TypedExprId,
+			target:CompilerType):compiler.types.TypedBody.TypedExprId;
+	function elaborateOperationId(operation:compiler.types.TypedAst.ParameterOperation,
+			argIds:Array<compiler.types.TypedBody.TypedExprId>,
+			span:compiler.core.Source.SourceSpan):compiler.types.TypedBody.TypedExprId;
 	function elaborateName(provisional:String, map:CompilerType->CompilerType):String;
-	function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision, values:Array<TypedExpression>,
-			@:escaping map:CompilerType->CompilerType):TypedExpression;
-	function elaborateGenericCall(call:compiler.types.TypedAst.ParameterGenericCall, arguments:Array<TypedExpression>,
-			span:compiler.core.Source.SourceSpan, @:escaping represent:CompilerType->CompilerType):TypedExpression;
+	function elaborateDecisionId(decision:compiler.types.TypedAst.ParameterDecision,
+			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
+			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId;
+	function elaborateGenericCallId(call:compiler.types.TypedAst.ParameterGenericCall,
+			argIds:Array<compiler.types.TypedBody.TypedExprId>, span:compiler.core.Source.SourceSpan,
+			@:escaping represent:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId;
 	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression;
 	function typeDefaultExpressionId(argument:AstArgument, expected:CompilerType,

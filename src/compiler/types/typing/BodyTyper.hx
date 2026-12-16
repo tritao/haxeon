@@ -521,7 +521,7 @@ class BodyTyper implements BodyTyping {
 			closureParameters = opened.closureParameters,
 			scopedParameters = opened.scopedParameters;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
-		var typedBody = typeOpenedBody(fn, opened, specializedName == null, false);
+		var typedBody = typeOpenedBody(fn, opened, specializedName == null);
 		var compactBody = typedBody.compact;
 		// Once per source function, on the body as typed (`ClosureEscapes`, `ScopedSpans`).
 		if (specializedName == null && !partial && (closureParameters.length > 0 || scopedParameters.length > 0)) {
@@ -549,26 +549,8 @@ class BodyTyper implements BodyTyping {
 			if (map != null && compactBody != null)
 				compactBody = map.mapTypedBody(compactBody);
 		}
-		if (!partial) {
-			if (compactBody != null) {
-				if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-					if (compiler.types.analysis.AstScan.returnsBody(fn.body))
-						fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
-							fn.span);
-					if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
-						fail(DiagnosticCode.FUNCTION_COMPLETION,
-							'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
-				}
-				if ((switch (result) {
-					case TVoid: false;
-					default: true;
-				}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
-					(type, cases) -> this.exhaustiveSwitch(type, cases)))
-					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
-			} else {
-				checkCompletion(fn, EMPTY_STATEMENTS, result);
-			}
-		}
+		if (!partial)
+			checkCompletionBody(fn, compactBody, result);
 		if (specializedName == null && compactBody != null)
 			compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
 				session.warn);
@@ -731,16 +713,14 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/**
-	 * Types the statements of `fn`'s body, `opened`: decoded when `decoded`, else compact. `borrows` records the closures passed to
+	 * Types the statements of `fn`'s body, `opened`, into a compact `TypedBody`. `borrows` records the closures passed to
 	 * parameters that do not keep them, for the escape checks.
 	 */
-	function typeOpenedBody(fn:AstFunction, opened:OpenedBody, borrows:Bool, decoded:Bool):{
+	function typeOpenedBody(fn:AstFunction, opened:OpenedBody, borrows:Bool):{
 		compact:Null<compiler.types.TypedBody>,
-		decoded:Null<Array<TypedStatement>>,
 		builder:Null<compiler.types.TypedBody.TypedBodyBuilder>
 	} {
 		var compactBody:Null<compiler.types.TypedBody> = null,
-			decodedEarly:Null<Array<TypedStatement>> = null,
 			usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
 		if (!fn.body.isEmpty() || opened.prologue != null) {
 			var b = pushBuilder(borrows && (opened.closureParameters.length > 0 || opened.scopedParameters.length > 0)
@@ -752,12 +732,7 @@ class BodyTyper implements BodyTyping {
 					opened.result, opened.prologue);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
-				if (decoded) {
-					decodedEarly = b.decodeBuilderStmts(start, count);
-					abortBuilder();
-				} else {
-					compactBody = finishBuilder(start, count);
-				}
+				compactBody = finishBuilder(start, count);
 			} catch (error:haxe.Exception) {
 				abortBuilder();
 				throw error;
@@ -767,7 +742,7 @@ class BodyTyper implements BodyTyping {
 				compactBody = null;
 			}
 		}
-		return {compact: compactBody, decoded: decodedEarly, builder: usedBuilder};
+		return {compact: compactBody, builder: usedBuilder};
 	}
 
 	/** Fails where `checked`, a body typed from its source, lets a closure or a `@:scoped` span outlive the call it is lent to. */
@@ -778,6 +753,29 @@ class BodyTyper implements BodyTyping {
 			ClosureEscapes.check(checked, closureParameters, [], borrowed, keeps, true);
 		if (scopedParameters.length > 0)
 			ScopedSpans.check(checked, scopedParameters, [], borrowed, keeps, isSpanType);
+	}
+
+	/** Fails where `fn`'s columnar `compactBody` does not end as declared: returning on every path, or never for `@:noReturn`. */
+	function checkCompletionBody(fn:AstFunction, compactBody:Null<compiler.types.TypedBody>,
+			result:CompilerType):Void {
+		if (compactBody != null) {
+			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
+				if (compiler.types.analysis.AstScan.returnsBody(fn.body))
+					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
+						fn.span);
+				if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
+					fail(DiagnosticCode.FUNCTION_COMPLETION,
+						'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
+			}
+			if ((switch (result) {
+				case TVoid: false;
+				default: true;
+			}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
+				(type, cases) -> this.exhaustiveSwitch(type, cases)))
+				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
+		} else {
+			checkCompletion(fn, EMPTY_STATEMENTS, result);
+		}
 	}
 
 	/** Fails where `fn`'s body, `statements`, does not end as declared: returning on every path, or never for `@:noReturn`. */
@@ -916,10 +914,14 @@ class BodyTyper implements BodyTyping {
 				functionContext.keepsPartial = partial;
 				var opened = openBody(fn, owner, isStatic, substitutions, name, receiver, true, signature),
 					monomorphs = session.monomorphs.begin(session.closureConversion.mark()),
-					typedBody = typeOpenedBody(fn, opened, true, true),
-					statements = settleMonomorphs(monomorphs, typedBody.decoded ?? EMPTY_STATEMENTS);
+					typedBody = typeOpenedBody(fn, opened, true),
+					borrowedIds = typedBody.builder != null && typedBody.builder.lastBorrowedExprIds.length > 0
+						? typedBody.builder.lastBorrowedExprIds.copy() : null,
+					map = settleFrame(monomorphs),
+					compactBody = typedBody.compact != null && map != null ? map.mapTypedBody(typedBody.compact)
+						: typedBody.compact;
 				if (!partial)
-					checkCompletion(fn, statements, opened.result);
+					checkCompletionBody(fn, compactBody, opened.result);
 				var cells = [];
 				functionContext.storage.forEachBoundCell((local, cellClass, type, kind) -> cells.push({
 					local: local,
@@ -931,7 +933,8 @@ class BodyTyper implements BodyTyping {
 				{
 					arguments:opened.arguments,
 						result:opened.result,
-						statements:statements,
+						body:compactBody,
+						borrowedExprIds:borrowedIds,
 						isConstructor:opened.isConstructor,
 						context:functionContext,
 						cells:cells,
@@ -943,7 +946,8 @@ class BodyTyper implements BodyTyping {
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, {
 				arguments: typed.arguments,
 				result: typed.result,
-				statements: typed.statements,
+				body: typed.body,
+				borrowedExprIds: typed.borrowedExprIds,
 				isConstructor: typed.isConstructor,
 				output: made.output,
 				context: typed.context,
@@ -970,10 +974,16 @@ class BodyTyper implements BodyTyping {
 	/** Runs `GenericBody.check`'s checks on `body`, in its context. */
 	public function checkOnce(body:GenericBody, closureParameters:Array<CheckedParameter>,
 			scopedParameters:Array<CheckedParameter>):Void {
-		if (closureParameters.length > 0 || scopedParameters.length > 0)
-			checkEscapes(body.statements, closureParameters, scopedParameters, context.borrowedArguments(),
-				context.lambdaKeeps());
-		compiler.types.analysis.LostStructChanges.check(body.statements, body.arguments, session.relations,
+		var compactBody = body.body;
+		if (compactBody == null)
+			return;
+		if (closureParameters.length > 0 || scopedParameters.length > 0) {
+			var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+			var checked = body.borrowedExprIds != null ? compactBody.decodeWithBorrowed(body.borrowedExprIds,
+				borrowed) : compactBody.decode();
+			checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
+		}
+		compiler.types.analysis.LostStructChanges.checkBody(compactBody, body.arguments, session.relations,
 			session.warn);
 	}
 
@@ -1030,7 +1040,7 @@ class BodyTyper implements BodyTyping {
 				usesMark = session.output.parameterUseCount();
 			session.replayReads(body.reads);
 			made.replayInto(session, new GenericBody.GenericBodyCopy(rename));
-			var statements = elaboration.statements(body.statements),
+			var compactBody = body.body != null ? elaboration.mapTypedBody(body.body, false) : null,
 				arguments = [for (argument in body.arguments) {
 					local: elaboration.local(argument.local),
 					type: elaboration.type(argument.type),
@@ -1039,7 +1049,6 @@ class BodyTyper implements BodyTyping {
 				result = elaboration.type(body.result);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
 			session.elaborateParameterUses(usesMark, elaboration.type);
-			var compactBody = statements.length > 0 ? bodyBuilder.encode(statements) : null;
 			var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 				typeParameters = fn.typeParameters;
 			if (specializedName != null && typeParameters != null) {
@@ -1083,10 +1092,9 @@ class BodyTyper implements BodyTyping {
 		var cells:Map<TypedLocal, String> = body.cells.length == 0 ? EMPTY_CELLS : [];
 		for (cell in body.cells)
 			cells.set(cell.local, cell.cellClass);
-		var compactBody = body.statements.length > 0 ? bodyBuilder.encode(body.statements) : null;
 		return typedFunction(body.declaration, body.name, null, null, body.owner, null, body.isStatic,
 			body.isConstructor,
-			body.receiver != null, body.arguments, body.result, compactBody, cells, body.warnings, false);
+			body.receiver != null, body.arguments, body.result, body.body, cells, body.warnings, false);
 	}
 
 	static function requiredBodyContext(context:Null<TypingContext>):TypingContext {
@@ -1101,15 +1109,12 @@ class BodyTyper implements BodyTyping {
 		return output;
 	}
 
-	/** `value` crossing to `target`, of substituted types, as `TypeRepresentation.boundaryCastId` makes it (`GenericElaboration`). */
-	public function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression
-		return decodedId(b -> session.representation.boundaryCastId(b, b.encodeExpr(value), target));
+	/** `valueId` crossing to `target`, of substituted types, as `TypeRepresentation.boundaryCastId` makes it (`GenericElaboration`). */
+	public function elaborateBoundaryId(valueId:compiler.types.TypedBody.TypedExprId,
+			target:CompilerType):compiler.types.TypedBody.TypedExprId
+		return session.representation.boundaryCastId(activeBuilder, valueId, target);
 
-	/** `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
-	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
-			fromDynamic:Bool):TypedExpression
-		return decodedId(b -> elaborateCastId(b.encodeExpr(value), target, span, fromDynamic));
-
+	/** `valueId` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
 	public function elaborateCastId(valueId:compiler.types.TypedBody.TypedExprId, target:CompilerType, span:SourceSpan,
 			fromDynamic:Bool):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder,
@@ -1119,58 +1124,54 @@ class BodyTyper implements BodyTyping {
 		return conversionResolver.adaptFunctionId(b, valueId, target, span, fromDynamic && !castsNull);
 	}
 
-	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bindId` makes it (`GenericElaboration`). */
-	public function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression
-		return decodedId(b -> ValueCopy.bindId(session, b, b.encodeExpr(value), target));
+	/** `valueId` bound to a new location of `target`, a substituted type, as `ValueCopy.bindId` makes it (`GenericElaboration`). */
+	public function elaborateBindingId(valueId:compiler.types.TypedBody.TypedExprId,
+			target:CompilerType):compiler.types.TypedBody.TypedExprId
+		return ValueCopy.bindId(session, activeBuilder, valueId, target);
 
-	/** `operation` on `arguments`, of substituted types, with the helper the types ask for (`GenericElaboration`). */
-	public function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation,
-			arguments:Array<TypedExpression>,
-			span:SourceSpan):TypedExpression
-		return decodedId(b -> {
-			var argIds = [for (argument in arguments) b.encodeExpr(argument)];
-			return switch operation {
-				case Equality(name): callResolver.builtinFunctions.equalityCallId(name, argIds[0], argIds[1], span);
-				case ArraySearch(name): callResolver.builtinMethods.arraySearchId(name, argIds[0], argIds[1], span,
-					true);
-				case Hash: callResolver.builtinFunctions.hashCallId(argIds[0], span);
-				case Compare: callResolver.builtinFunctions.compareCallId(argIds[0], argIds[1], span);
-				case ToString: StringConversion.convertValueId(session, argIds[0], this);
-				case RawPointer(name): callResolver.rawMemory.rawPointerOperationId(name, argIds, span);
-				case SpanElement: callResolver.rawMemory.spanElementOperationId(argIds, span);
-				case EnumReflection(name): callResolver.enums.enumValueOperationId(name, argIds[0], argIds.slice(1),
-					new Scope(), span);
-				case LayoutQuery(kind, type, field): expressionTyper.layoutQueryId(kind, type, field, span);
-				case BytesStruct(name, type): callResolver.bytesStructs.operationId(name, type, argIds, span);
-				case NullComparison: expressionTyper.nullComparisonId(argIds[0], argIds[1], span);
-				case GenericCall(_),
-					Represented(_): throw new InternalError("The elaboration pass makes this operation itself");
-			};
-		});
+	/** `operation` on `argIds`, of substituted types, with the helper the types ask for (`GenericElaboration`). */
+	public function elaborateOperationId(operation:compiler.types.TypedAst.ParameterOperation,
+			argIds:Array<compiler.types.TypedBody.TypedExprId>,
+			span:SourceSpan):compiler.types.TypedBody.TypedExprId
+		return switch operation {
+			case Equality(name): callResolver.builtinFunctions.equalityCallId(name, argIds[0], argIds[1], span);
+			case ArraySearch(name): callResolver.builtinMethods.arraySearchId(name, argIds[0], argIds[1], span, true);
+			case Hash: callResolver.builtinFunctions.hashCallId(argIds[0], span);
+			case Compare: callResolver.builtinFunctions.compareCallId(argIds[0], argIds[1], span);
+			case ToString: StringConversion.convertValueId(session, argIds[0], this);
+			case RawPointer(name): callResolver.rawMemory.rawPointerOperationId(name, argIds, span);
+			case SpanElement: callResolver.rawMemory.spanElementOperationId(argIds, span);
+			case EnumReflection(name): callResolver.enums.enumValueOperationId(name, argIds[0], argIds.slice(1),
+				new Scope(), span);
+			case LayoutQuery(kind, type, field): expressionTyper.layoutQueryId(kind, type, field, span);
+			case BytesStruct(name, type): callResolver.bytesStructs.operationId(name, type, argIds, span);
+			case NullComparison: expressionTyper.nullComparisonId(argIds[0], argIds[1], span);
+			case GenericCall(_),
+				Represented(_): throw new InternalError("The elaboration pass makes this operation itself");
+		};
 
-	/** What `decision` makes of `values` where `map` substitutes the body's type parameters (`GenericElaboration`). */
-	public function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision,
-			values:Array<TypedExpression>, @:escaping map:CompilerType->CompilerType):TypedExpression
-		return decision.makeId != null ? decodedId(b -> session.elaborateDecisionId(b, decision,
-			[for (v in values) b.encodeExpr(v)], map)) : session.elaborateDecision(decision, values, map);
+	/** What `decision` makes of `valueIds` where `map` substitutes the body's type parameters (`GenericElaboration`). */
+	public function elaborateDecisionId(decision:compiler.types.TypedAst.ParameterDecision,
+			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
+			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId
+		return session.elaborateDecisionId(activeBuilder, decision, valueIds, map);
 
 	/** The name the provisional `provisional` stands for where `map` substitutes the body's type parameters (`GenericElaboration`). */
 	public function elaborateName(provisional:String, map:CompilerType->CompilerType):String
 		return session.elaborateParameterName(provisional, map);
 
 	/**
-	 * The generic call `call` on `arguments`, as the body typed them, made for the types `represent` gives the body's own: its
+	 * The generic call `call` on `argIds`, as the body typed them, made for the types `represent` gives the body's own: its
 	 * callee's specialization requested and typed (`GenericElaboration`).
 	 */
-	public function elaborateGenericCall(call:compiler.types.TypedAst.ParameterGenericCall,
-			arguments:Array<TypedExpression>, span:SourceSpan,
-			@:escaping represent:CompilerType->CompilerType):TypedExpression {
+	public function elaborateGenericCallId(call:compiler.types.TypedAst.ParameterGenericCall,
+			argIds:Array<compiler.types.TypedBody.TypedExprId>, span:SourceSpan,
+			@:escaping represent:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId {
 		// The callee's owner layout is the representation's too (`TypeRepresentation.ownerLayout`).
 		var context = session.currentContext, previous = context.localTypeRepresentation;
 		context.localTypeRepresentation = represent;
 		try {
-			var made = decodedId(b -> genericInstantiation.makeCallId(call,
-				[for (a in arguments) b.encodeExpr(a)], span, represent));
+			var made = genericInstantiation.makeCallId(call, argIds, span, represent);
 			context.localTypeRepresentation = previous;
 			return made;
 		} catch (error:haxe.Exception) {
@@ -1337,9 +1338,8 @@ class BodyTyper implements BodyTyping {
 	 * Ends a body's type variables (`Monomorphs`): one nothing filled is Dynamic (or an error, for a `new Map()`), and every
 	 * one is replaced by its type in the body's statements, its lambdas and their cache entries, and its closure cells, so none leaves the typer.
 	 */
-	public function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement> {
-		var map = settleFrame(frame);
-		return map == null ? statements : map.statements(statements);
+	public function settleMonomorphsEmpty(frame:MonomorphFrame):Void {
+		settleFrame(frame);
 	}
 
 	public function settleMonomorphsBody(frame:MonomorphFrame,

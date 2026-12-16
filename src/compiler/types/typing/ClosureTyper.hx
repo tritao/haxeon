@@ -470,7 +470,7 @@ class ClosureTyper {
 			if (compactBody != null)
 				compactBody = bodyTyper.settleMonomorphsBody(variantFrame, compactBody);
 			else
-				bodyTyper.settleMonomorphs(variantFrame, []);
+				bodyTyper.settleMonomorphsEmpty(variantFrame);
 			inferredResult = session.monomorphs.settled(inferredResult);
 		}
 		context.expectedReturnType = inferredResult;

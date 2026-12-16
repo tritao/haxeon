@@ -2463,14 +2463,32 @@ final class TypedBodyBuilder {
 		return id;
 	}
 
-	function pushPool2(a:Int, b:Int):Int {
+	public inline function internFloatId(value:Float):Int
+		return internFloat(value);
+
+	public inline function internStringId(value:String):Int
+		return internString(value);
+
+	public inline function internLocalId(local:TypedLocal):Int
+		return internLocal(local);
+
+	public inline function internTypeId(type:CompilerType):Int
+		return internType(type);
+
+	public inline function internFileId(file:SourceFile):Int
+		return internFile(file);
+
+	public inline function setExprStableFlowAt(id:TypedExprId):Void
+		exprKind[id] = exprKind[id] | TypedBody.STABLE_FLOW_BIT;
+
+	public function pushPool2(a:Int, b:Int):Int {
 		var start = intPool.length;
 		intPool.push(a);
 		intPool.push(b);
 		return start;
 	}
 
-	function pushPool4(a:Int, b:Int, c:Int, d:Int):Int {
+	public function pushPool4(a:Int, b:Int, c:Int, d:Int):Int {
 		var start = intPool.length;
 		intPool.push4(a, b, c, d);
 		return start;
@@ -2709,7 +2727,7 @@ final class TypedBodyBuilder {
 			dynCode:Int = 0):TypedExprId
 		return emitExprDirect(KMethodRef, type, span, objId, internString(name), dynCode);
 
-	/** Attaches extra metadata (map key source, storage type, semantic reference, or parameter source) to the most recently emitted expression `id`. */
+	/** Attaches extra metadata (map key source, storage type, semantic reference, or parameter source) to expression `id`. */
 	public function attachExprExtra(id:TypedExprId, mapKeyId:TypedExprId = -1, storage:Null<CompilerType> = null,
 			semRef:Null<String> = null, paramSrc:Null<TypedParameterSource> = null):Void {
 		if (mapKeyId == TypedExprId.NONE && storage == null && semRef == null && paramSrc == null)
@@ -2717,6 +2735,23 @@ final class TypedBodyBuilder {
 		var storageId = storage == null ? -1 : internType(storage);
 		var semRefId = semRef == null ? -1 : internString(semRef);
 		var stable = (exprKind[id] & TypedBody.STABLE_FLOW_BIT) != 0;
+		putExprExtra(id, new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
+	}
+
+	/** Sets `parameterSource` on `id`, preserving any existing extra metadata on `id`. */
+	public function setExprParameterSource(id:TypedExprId, paramSrc:TypedParameterSource):Void {
+		var existing = exprExtraAt(id);
+		if (existing >= 0 && extras != null) {
+			var ex = extras[existing];
+			extras[existing] = new TypedBodyExtra(ex.stableFlowValue, ex.mapKeySource, ex.storageType,
+				ex.semanticReference, paramSrc);
+			return;
+		}
+		putExprExtra(id, new TypedBodyExtra((exprKind[id] & TypedBody.STABLE_FLOW_BIT) != 0, TypedExprId.NONE, -1, -1,
+			paramSrc));
+	}
+
+	function putExprExtra(id:TypedExprId, entry:TypedBodyExtra):Void {
 		var extraTable = extras;
 		var idTable = extraExprIds;
 		var resolvedExtras:Array<TypedBodyExtra>;
@@ -2730,8 +2765,27 @@ final class TypedBodyBuilder {
 			resolvedExtras = extraTable;
 			resolvedIds = idTable;
 		}
-		resolvedIds.push(id);
-		resolvedExtras.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
+		var target:Int = id;
+		var len = resolvedIds.length;
+		if (len == 0 || resolvedIds[len - 1] < target) {
+			resolvedIds.push(target);
+			resolvedExtras.push(entry);
+			return;
+		}
+		var lo = 0, hi = len;
+		while (lo < hi) {
+			var mid = (lo + hi) >> 1;
+			if (resolvedIds[mid] < target)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		if (lo < len && resolvedIds[lo] == target) {
+			resolvedExtras[lo] = entry;
+		} else {
+			resolvedIds.insert(lo, target);
+			resolvedExtras.insert(lo, entry);
+		}
 	}
 
 	public inline function emitField(objId:TypedExprId, name:String, type:CompilerType, span:SourceSpan,
@@ -3009,6 +3063,34 @@ final class TypedBodyBuilder {
 		for (item in built)
 			capTable.push(item);
 		return pushPool2(cStart, built.length);
+	}
+
+	public function appendSwitchArms(built:Array<TypedBodySwitchArm>):Int {
+		if (built.length == 0)
+			return 0;
+		var armTable = switchArms;
+		if (armTable == null)
+			switchArms = armTable = [];
+		var start = armTable.length;
+		for (item in built)
+			armTable.push(item);
+		return start;
+	}
+
+	public function emitLambdaCaptureIds(name:String, environment:Null<String>, built:Array<TypedBodyCapture>,
+			type:CompilerType, span:SourceSpan, stable:Bool = false):TypedExprId {
+		var meta = -1;
+		if (built.length > 0) {
+			var capTable = captures;
+			if (capTable == null)
+				captures = capTable = [];
+			var cStart = capTable.length;
+			for (item in built)
+				capTable.push(item);
+			meta = pushPool2(cStart, built.length);
+		}
+		return emitExprDirect(KLambda, type, span, internString(name),
+			environment == null ? -1 : internString(environment), meta, stable);
 	}
 
 	public function emitLambda(name:String, environment:Null<String>, capList:Array<TypedCapture>,

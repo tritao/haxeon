@@ -6,7 +6,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
 import compiler.types.TypedTypeMap;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
 
@@ -41,7 +41,8 @@ class GenericBody {
 
 	public final arguments:Array<TypedArgument>;
 	public final result:CompilerType;
-	public final statements:Array<TypedStatement>;
+	public final body:Null<TypedBody>;
+	public final borrowedExprIds:Null<Array<Int>>;
 	public final isConstructor:Bool;
 
 	/** What typing made, which no unit merges: each function made from it makes it again. */
@@ -79,7 +80,8 @@ class GenericBody {
 			receiver:Null<CompilerType>, substitutions:Map<String, CompilerType>, reads:Array<Int>, typed:Null<{
 				arguments:Array<TypedArgument>,
 				result:CompilerType,
-				statements:Array<TypedStatement>,
+				body:Null<TypedBody>,
+				borrowedExprIds:Null<Array<Int>>,
 				isConstructor:Bool,
 				output:TypingOutput,
 				context:TypingContext,
@@ -103,7 +105,8 @@ class GenericBody {
 		if (typed == null) {
 			arguments = [];
 			result = TVoid;
-			statements = [];
+			body = null;
+			borrowedExprIds = null;
 			isConstructor = false;
 			output = null;
 			context = null;
@@ -114,7 +117,8 @@ class GenericBody {
 		} else {
 			arguments = typed.arguments;
 			result = typed.result;
-			statements = typed.statements;
+			body = typed.body;
+			borrowedExprIds = typed.borrowedExprIds;
 			isConstructor = typed.isConstructor;
 			output = typed.output;
 			context = typed.context;

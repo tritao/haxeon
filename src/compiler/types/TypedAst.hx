@@ -234,42 +234,25 @@ final class ParameterDecision {
 	public final types:Array<CompilerType>;
 	public final context:compiler.types.typing.TypingContext;
 	public final shape:DecisionShape;
-	public final make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression;
-	public final makeId:Null<(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
-		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId>;
+	public final makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId;
 
 	public function new(types:Array<CompilerType>, context:compiler.types.typing.TypingContext, shape:DecisionShape,
-			@:escaping make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression,
-			?makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
 		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId) {
 		this.types = types;
 		this.context = context;
 		this.shape = shape;
-		this.make = make;
 		this.makeId = makeId;
 	}
 
-	public static function ofId(types:Array<CompilerType>, context:compiler.types.typing.TypingContext,
-			shape:DecisionShape,
-			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
-		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):ParameterDecision
-		return new ParameterDecision(types, context, shape, (ts, values) -> {
-			var tb = new compiler.types.TypedBody.TypedBodyBuilder();
-			tb.begin();
-			var ids = [for (v in values) tb.encodeExpr(v)];
-			var id = makeId(tb, ts, ids);
-			var res = tb.decodeExpr(id);
-			tb.abort();
-			return res;
-		}, makeId);
-
 	/** The decision with each of its types passed through `map`. */
 	public function mapTypes(map:CompilerType->CompilerType):ParameterDecision
-		return new ParameterDecision([for (type in types) map(type)], context, shape, make, makeId);
+		return new ParameterDecision([for (type in types) map(type)], context, shape, makeId);
 
 	/** The decision in `newContext`, keeping its types, shape, and builder. */
 	public function inContext(newContext:compiler.types.typing.TypingContext):ParameterDecision
-		return new ParameterDecision(types, newContext, shape, make, makeId);
+		return new ParameterDecision(types, newContext, shape, makeId);
 
 	/** Columnar view of `valueIds` as `shape` reads them, of type `type` (`DecisionShape`). */
 	public static function viewId(b:compiler.types.TypedBody.TypedBodyBuilder, shape:DecisionShape,
@@ -287,26 +270,37 @@ final class ParameterDecision {
 				b.emitClosureCallIds(setterId, b.commitExprIds(args), args.length, type, span);
 		};
 
-	/** The view of `values` as `shape` reads them, of type `type` (`DecisionShape`). */
-	public static function view(shape:DecisionShape, values:Array<TypedExpression>, type:CompilerType,
-			span:SourceSpan):TypedExpression
+	/** The columnar value IDs in `src` that `viewId` (`viewId`) was made of. */
+	public static function valuesId(src:compiler.types.TypedBody, shape:DecisionShape,
+			viewId:compiler.types.TypedBody.TypedExprId):Array<compiler.types.TypedBody.TypedExprId>
 		return switch shape {
-			case Converts: values[0];
-			case Reads(name, stable): new TypedExpression(TField(values[0], name), type, span, stable);
-			case Calls(name): new TypedExpression(TMethodCall(values[0], name, values.slice(1)), type, span);
+			case Converts: [viewId];
+			case Reads(_, _):
+				if (src.exprKindAt(viewId) != KField)
+					throw new compiler.core.InternalError("A decision's view is not of its shape");
+				[src.exprArg0At(viewId)];
+			case Calls(_):
+				if (src.exprKindAt(viewId) != KMethodCall)
+					throw new compiler.core.InternalError("A decision's view is not of its shape");
+				var out:Array<compiler.types.TypedBody.TypedExprId> = [src.exprArg0At(viewId)];
+				var meta = src.exprAuxAt(viewId);
+				if (meta >= 0) {
+					var start = src.poolAt(meta), count = src.poolAt(meta + 1);
+					for (i in 0...count)
+						out.push(src.poolAt(start + i));
+				}
+				out;
 			case SetsPath:
-				var setter = new TypedExpression(TField(values[0], "$set"), TDynamic, span);
-				new TypedExpression(TClosureCall(setter, values.slice(1)), type, span);
-		};
-
-	/** The values `view` (`view`) was made of. */
-	public static function values(shape:DecisionShape, view:TypedExpression):Array<TypedExpression>
-		return switch [shape, view.expression] {
-			case [Converts, _]: [view];
-			case [Reads(_, _), TField(receiver, _)]: [receiver];
-			case [Calls(_), TMethodCall(receiver, _, arguments)]: [receiver].concat(arguments);
-			case [SetsPath, TClosureCall({expression: TField(path, _)}, arguments)]: [path].concat(arguments);
-			default: throw new compiler.core.InternalError("A decision's view is not of its shape");
+				if (src.exprKindAt(viewId) != KClosureCall)
+					throw new compiler.core.InternalError("A decision's view is not of its shape");
+				var calleeId:compiler.types.TypedBody.TypedExprId = src.exprArg0At(viewId);
+				if (src.exprKindAt(calleeId) != KField)
+					throw new compiler.core.InternalError("A decision's view is not of its shape");
+				var out:Array<compiler.types.TypedBody.TypedExprId> = [src.exprArg0At(calleeId)];
+				var start = src.exprArg1At(viewId), count = src.exprAuxAt(viewId);
+				for (i in 0...count)
+					out.push(src.poolAt(start + i));
+				out;
 		};
 }
 

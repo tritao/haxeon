@@ -4,7 +4,7 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.ParameterConversionKind;
 import compiler.types.TypedAst.ParameterDecision;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody;
 import compiler.types.TypedTypeMap;
 
 /**
@@ -64,43 +64,133 @@ class GenericElaboration extends TypedTypeMap {
 	override function isStructuralMap():Bool
 		return true;
 
-	override public function expression(item:TypedExpression):TypedExpression
-		return switch item.expression {
-			case TParameterConversion(value, conversionKind): conversion(item, expression(value), conversionKind);
-			case TParameterOperation(GenericCall(call), [view]):
-				var substituted = call.mapTypes(type),
-					arguments = switch view.expression {
-						case TCall(_, values): values;
-						default: throw new compiler.core.InternalError("A generic call's view is not a call");
-					};
-				// A call that still names a type parameter is an enclosing elaboration's to make (a local generic function's in a
-				// generic body).
-				mentionsParameter(substituted)
-					|| substituted.hasReceiver && TypeRepresentation.mentionsTypeParameter(type(arguments[0].type))
-					? new TypedExpression(TParameterOperation(GenericCall(substituted), [expression(view)]),
-					type(item.type), item.span)
-					: expression(typer.elaborateGenericCall(call, arguments, item.span, type));
-			case TCall(name, arguments) if (StringTools.startsWith(name, TypingSession.PARAMETER_NAME_PREFIX)):
-				super.expression(withKind(item, TCall(typer.elaborateName(name, type), arguments)));
-			case TFunctionRef(name) if (StringTools.startsWith(name, TypingSession.PARAMETER_NAME_PREFIX)):
-				super.expression(withKind(item, TFunctionRef(typer.elaborateName(name, type))));
-			case TParameterOperation(Represented(decision), [view]):
-				var mapped = decision.mapTypes(type);
-				// A decision that still depends on a type parameter is an enclosing elaboration's to make.
-				Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)
-					? new TypedExpression(TParameterOperation(Represented(mapped), [expression(view)]), type(item.type),
-					item.span)
-					: expression(typer.elaborateDecision(madeIn(decision),
-					ParameterDecision.values(decision.shape, view),
-					type));
-			case TParameterOperation(operation, arguments):
-				typer.elaborateOperation(switch operation {
-					case LayoutQuery(kind, queried, field): LayoutQuery(kind, type(queried), field);
-					case BytesStruct(name, queried): BytesStruct(name, type(queried));
-					default: operation;
-				}, [for (argument in arguments) expression(argument)], item.span);
-			default: super.expression(item);
+	override function callTargetName(called:String):String
+		return super.callTargetName(StringTools.startsWith(called, TypingSession.PARAMETER_NAME_PREFIX)
+			? typer.elaborateName(called, type) : called);
+
+	override function functionRefName(called:String):String
+		return super.functionRefName(StringTools.startsWith(called, TypingSession.PARAMETER_NAME_PREFIX)
+			? typer.elaborateName(called, type) : called);
+
+	override function rewriteBody(body:TypedBody):TypedBody {
+		var dst = typer.pushBuilder();
+		try {
+			var rootStart = rewriteStmts(body, body.rootStart, body.rootCount, dst);
+			return typer.finishBuilder(rootStart, body.rootCount);
+		} catch (error:haxe.Exception) {
+			typer.abortBuilder();
+			throw error;
+		}
+	}
+
+	override function rewriteExpr(src:TypedBody, id:TypedExprId, dst:TypedBodyBuilder):TypedExprId {
+		return switch src.exprKindAt(id) {
+			case KParameterConversion:
+				var origValId:TypedExprId = src.exprArg0At(id);
+				var convKind = switch src.exprArg1At(id) {
+					case 0: ParameterConversionKind.Coerce;
+					case 1: ParameterConversionKind.Boundary;
+					case 2: ParameterConversionKind.Cast;
+					default: ParameterConversionKind.Bind;
+				};
+				conversionId(src, id, origValId, rewriteExpr(src, origValId, dst), convKind, dst);
+			case KParameterOperation:
+				var coldData = src.cold;
+				var ops = coldData == null ? null : coldData.paramOps;
+				if (ops == null)
+					throw new compiler.core.InternalError("Missing paramOps table in TypedBody");
+				var operation = ops[src.exprArg0At(id)];
+				var argStart = src.exprArg1At(id), argCount = src.exprAuxAt(id);
+				var span = src.decodeExprSpan(id);
+				switch operation {
+					case GenericCall(call) if (argCount == 1):
+						var viewId:TypedExprId = src.poolAt(argStart);
+						if (src.exprKindAt(viewId) != KCall)
+							throw new compiler.core.InternalError("A generic call's view is not a call");
+						var substituted = call.mapTypes(type);
+						var callArgsStart = src.exprArg1At(viewId), callArgsCount = src.exprAuxAt(viewId);
+						// A call that still names a type parameter is an enclosing elaboration's to make (a local generic function's in a
+						// generic body).
+						if (mentionsParameter(substituted)
+							|| substituted.hasReceiver
+							&& TypeRepresentation.mentionsTypeParameter(type(src.types[src.exprTypeAt(src.poolAt(callArgsStart))]))) {
+							var newViewId = rewriteExpr(src, viewId, dst);
+							dst.emitParameterOperationIds(GenericCall(substituted), dst.commitExprIds([newViewId]), 1,
+								type(src.types[src.exprTypeAt(id)]), span);
+						} else {
+							var temp = typer.pushBuilder();
+							var madeId:TypedExprId;
+							var tempBody:TypedBody;
+							try {
+								var rawArgs:Array<TypedExprId> = [
+									for (i in 0...callArgsCount)
+										TypedTypeMap.copyRawExpr(src, src.poolAt(callArgsStart + i), temp)
+								];
+								madeId = typer.elaborateGenericCallId(call, rawArgs, span, type);
+								tempBody = typer.finishBuilder(0, 0);
+							} catch (error:haxe.Exception) {
+								typer.abortBuilder();
+								throw error;
+							}
+							var resultId:TypedExprId;
+							try {
+								resultId = rewriteExpr(tempBody, madeId, dst);
+								tempBody.release();
+							} catch (error:haxe.Exception) {
+								tempBody.release();
+								throw error;
+							}
+							resultId;
+						}
+					case Represented(decision) if (argCount == 1):
+						var viewId:TypedExprId = src.poolAt(argStart);
+						var mapped = decision.mapTypes(type);
+						// A decision that still depends on a type parameter is an enclosing elaboration's to make.
+						if (Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)) {
+							var newViewId = rewriteExpr(src, viewId, dst);
+							dst.emitParameterOperationIds(Represented(mapped), dst.commitExprIds([newViewId]), 1,
+								type(src.types[src.exprTypeAt(id)]), span);
+						} else {
+							var srcValues = ParameterDecision.valuesId(src, decision.shape, viewId);
+							var temp = typer.pushBuilder();
+							var madeId:TypedExprId;
+							var tempBody:TypedBody;
+							try {
+								var rawValues:Array<TypedExprId> = [
+									for (vId in srcValues) TypedTypeMap.copyRawExpr(src, vId, temp)
+								];
+								madeId = typer.elaborateDecisionId(madeIn(decision), rawValues, type);
+								tempBody = typer.finishBuilder(0, 0);
+							} catch (error:haxe.Exception) {
+								typer.abortBuilder();
+								throw error;
+							}
+							var resultId:TypedExprId;
+							try {
+								resultId = rewriteExpr(tempBody, madeId, dst);
+								tempBody.release();
+							} catch (error:haxe.Exception) {
+								tempBody.release();
+								throw error;
+							}
+							resultId;
+						}
+					default:
+						var mappedOp = switch operation {
+							case LayoutQuery(kind, queried, field): compiler.types.TypedAst.ParameterOperation.LayoutQuery(kind,
+								type(queried), field);
+							case BytesStruct(name, queried): compiler.types.TypedAst.ParameterOperation.BytesStruct(name,
+								type(queried));
+							default: operation;
+						};
+						var argIds:Array<TypedExprId> = [
+							for (i in 0...argCount) rewriteExpr(src, src.poolAt(argStart + i), dst)
+						];
+						typer.elaborateOperationId(mappedOp, argIds, span);
+				}
+			default: super.rewriteExpr(src, id, dst);
 		};
+	}
 
 	/** `decision`, made in the context of the function this makes (`contexts`). */
 	function madeIn(decision:ParameterDecision):ParameterDecision {
@@ -111,28 +201,23 @@ class GenericElaboration extends TypedTypeMap {
 		return context == decision.context ? decision : decision.inContext(context);
 	}
 
-	static function withKind(item:TypedExpression, kind:compiler.types.TypedAst.TypedExpressionKind):TypedExpression
-		return new TypedExpression(kind, item.type, item.span, item.stableFlowValue, item.mapKeySource,
-			item.storageType, item.semanticReference, item.parameterSource, item.nonNullCast);
-
-	function conversion(item:TypedExpression, value:TypedExpression, kind:ParameterConversionKind):TypedExpression {
-		var source = switch item.expression {
-			case TParameterConversion(original, _): original.type;
-			default: item.type;
+	function conversionId(src:TypedBody, itemId:TypedExprId, origValId:TypedExprId, valueId:TypedExprId,
+			kind:ParameterConversionKind, dst:TypedBodyBuilder):TypedExprId {
+		var origSource = src.types[src.exprTypeAt(origValId)];
+		var origTarget = src.types[src.exprTypeAt(itemId)];
+		var mappedTarget = type(origTarget);
+		var madeId = switch kind {
+			case Coerce: typer.coerceId(valueId, mappedTarget, "a generic body's conversion");
+			case Boundary: typer.elaborateBoundaryId(valueId, mappedTarget);
+			case Cast: typer.elaborateCastId(valueId, mappedTarget, src.decodeExprSpan(itemId),
+				Monomorphs.follow(origSource).match(TDynamic));
+			case Bind: typer.elaborateBindingId(valueId, mappedTarget);
 		};
-		var made = switch kind {
-			case Coerce: typer.coerce(value, type(item.type), "a generic body's conversion");
-			case Boundary: typer.elaborateBoundary(value, type(item.type));
-			case Cast: typer.elaborateCast(value, type(item.type), item.span,
-				Monomorphs.follow(source).match(TDynamic));
-			case Bind: typer.elaborateBinding(value, type(item.type));
-		};
-		if (made == value)
-			return made;
+		if (madeId == valueId)
+			return madeId;
 		// The conversion keeps what it made, a cast's null check too (ADR 0041), and gains where it came from.
-		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
-			made.storageType, made.semanticReference,
-			{source: source, target: item.type, substitutions: substitutions}, made.nonNullCast);
+		dst.setExprParameterSource(madeId, {source: origSource, target: origTarget, substitutions: substitutions});
+		return madeId;
 	}
 
 	static function mentionsParameter(call:compiler.types.TypedAst.ParameterGenericCall):Bool {
