@@ -1637,7 +1637,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	inline function shiftPhiInput(row:Int, index:Int, predecessor:Int):Void {
 		overwriting();
 		var rBase = row * ROW_STRIDE;
-		var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range),
+		var range = rowDataCell(rBase + ROW_OPERANDS),
+			start = rangeStart(range),
+			end = start + rangeCount(range),
 			aux = rowDataCell(rBase + ROW_AUX),
 			value = predecessor < 0 ? 0 : operandPoolCell(start + index);
 		for (from in index + 1...end - start) {
@@ -1657,7 +1659,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		appending();
 		noTrial();
 		var rBase = row * ROW_STRIDE;
-		var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range),
+		var range = rowDataCell(rBase + ROW_OPERANDS),
+			start = rangeStart(range),
+			end = start + rangeCount(range),
 			aux = rowDataCell(rBase + ROW_AUX),
 			count = end - start;
 		// The runs grow where they are when both end their pools; otherwise they move to the ends.
@@ -1787,7 +1791,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public function copyRow(source:IrBody, row:Int, values:Array<Int>, ?blocks:Array<Int>):Int {
 		beginRow();
 		var srcBase = row * ROW_STRIDE;
-		var range = source.rowDataCell(srcBase + ROW_OPERANDS), start = source.rangeStart(range),
+		var range = source.rowDataCell(srcBase + ROW_OPERANDS),
+			start = source.rangeStart(range),
 			end = start + source.rangeCount(range);
 		if (start < end) {
 			for (index in start...end)
@@ -2051,7 +2056,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 					return 'row $row of block $id has previous ${rowDataCell(rBase + ROW_PREV)}, not $previous';
 				if (opcode(row).isTerminator() && rowDataCell(rBase + ROW_NEXT) != -1)
 					return 'terminator row $row of block $id is not last';
-				var range = rowDataCell(rBase + ROW_OPERANDS), start = rangeStart(range), end = start + rangeCount(range);
+				var range = rowDataCell(rBase + ROW_OPERANDS),
+					start = rangeStart(range),
+					end = start + rangeCount(range);
 				if (start < 0 || end < start || end > operandPoolLength)
 					return 'row $row has operands $start...$end outside the pool';
 				for (index in start...end)

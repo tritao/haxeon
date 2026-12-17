@@ -182,7 +182,8 @@ class IrBodyBuilder {
 	 */
 	public function copyRow(source:IrBody, row:Int, ?substitution:Array<Int>):Void {
 		var srcBase = row * ROW_STRIDE;
-		var range = source.rowDataCell(srcBase + ROW_OPERANDS), start = source.rangeStart(range),
+		var range = source.rowDataCell(srcBase + ROW_OPERANDS),
+			start = source.rangeStart(range),
 			end = start + source.rangeCount(range);
 		for (index in start...end) {
 			var id = source.operandPoolCell(index);
