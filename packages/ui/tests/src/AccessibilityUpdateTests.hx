@@ -358,93 +358,6 @@ class AccessibilityUpdateTests {
 		trace("scroll accessibility coalescing: all checks passed");
 	}
 
-	/** Mirrors NativeKit's `nk::core::AccessibilityTree` check/apply semantics to validate incremental deltas. */
-	static function applyDelta(mirror:Map<Int, AccessibilitySnapshotNode>, mirrorChildren:Map<Int, Array<Int>>,
-			projection:AccessibilityProjection, first:Bool, stepName:String):Void {
-		var sent:Array<AccessibilitySnapshotNode> = [];
-		projection.parentFirst(first, sent);
-		var removed = first ? [] : projection.removed;
-		// Phase 1: NativeKit checks and recursively removes `removed` against the previous tree.
-		var removedSet = new Map<Int, Bool>();
-		for (id in removed) {
-			if (id == NativeKitConstants.NK_ACCESSIBILITY_ROOT || !mirror.exists(id) || removedSet.exists(id))
-				throw new Exception('$stepName: NativeKit rejected removal of unknown/duplicate node $id');
-			var pending = [id];
-			while (pending.length > 0) {
-				var next = pending.pop();
-				if (next == null || removedSet.exists(next)) continue;
-				removedSet.set(next, true);
-				var kids = mirrorChildren.get(next);
-				if (kids != null) for (kid in kids) pending.push(kid);
-			}
-		}
-		// Phase 2: NativeKit validates `may_attach` for every node in `sent` in order.
-		var setParents = new Map<Int, Int>();
-		function existsNow(id:Int):Bool
-			return setParents.exists(id) || (mirror.exists(id) && !removedSet.exists(id));
-		function parentOfNow(id:Int):Int {
-			var updated = setParents.get(id);
-			if (updated != null) return updated;
-			if (removedSet.exists(id)) return -1;
-			var kept = mirror.get(id);
-			return kept == null ? -1 : kept.parentId;
-		}
-		for (node in sent) {
-			if (node.parentId != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
-				if (!existsNow(node.parentId))
-					throw new Exception('$stepName: invalid parent chain for node ${node.id} -> missing parent ${node.parentId}');
-				var ancestor = node.parentId;
-				var steps = 0;
-				while (ancestor != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
-					if (ancestor == node.id || steps++ > 10000)
-						throw new Exception('$stepName: invalid parent chain (cycle) for node ${node.id} -> parent ${node.parentId}');
-					ancestor = parentOfNow(ancestor);
-					if (ancestor < 0) break;
-				}
-			}
-			setParents.set(node.id, node.parentId);
-		}
-		// Phase 3: Apply to mirror and verify exact match with `projection.records`.
-		for (id in removedSet.keys()) {
-			var old = mirror.get(id);
-			if (old != null && !removedSet.exists(old.parentId)) {
-				var siblings = mirrorChildren.get(old.parentId);
-				if (siblings != null) siblings.remove(id);
-			}
-			mirror.remove(id);
-			mirrorChildren.remove(id);
-		}
-		for (node in sent) {
-			var old = mirror.get(node.id);
-			if (old != null && old.parentId != node.parentId) {
-				var oldSiblings = mirrorChildren.get(old.parentId);
-				if (oldSiblings != null) oldSiblings.remove(node.id);
-			}
-			if (old == null || old.parentId != node.parentId) {
-				var list = mirrorChildren.get(node.parentId);
-				if (list == null) {
-					list = [];
-					mirrorChildren.set(node.parentId, list);
-				}
-				list.push(node.id);
-			}
-			mirror.set(node.id, node);
-		}
-		var expectedCount = 0;
-		projection.records.forEach((id, record) -> {
-			expectedCount++;
-			var actual = mirror.get(id);
-			if (actual == null)
-				throw new Exception('$stepName: NativeKit mirror lost node $id (parent ${record.parentId})');
-			if (!actual.sameAs(record))
-				throw new Exception('$stepName: NativeKit mirror diverged on node $id: ${actual.describe()} vs ${record.describe()}');
-		});
-		var mirrorCount = 0;
-		for (_ in mirror.keys()) mirrorCount++;
-		if (mirrorCount != expectedCount)
-			throw new Exception('$stepName: NativeKit mirror has $mirrorCount nodes, projection has $expectedCount');
-	}
-
 	/**
 	 * Collapsing a split pane reparents the surviving keyed panel out of the removed split container while its
 	 * intermediate child stays unchanged relative to the panel and a deeper grandchild changes. NativeKit removes the
@@ -463,8 +376,7 @@ class AccessibilityUpdateTests {
 		@:privateAccess ui.submitted.accessibility = new AccessibilityProjection();
 		var frame = new LayoutFrame(640.0, 480.0);
 		var scene = new SplitCollapseScene();
-		var mirror = new Map<Int, AccessibilitySnapshotNode>();
-		var mirrorChildren = new Map<Int, Array<Int>>();
+		var mirror = new NativeAccessibilityMirror();
 		var first = true;
 		function step(name:String, change:Void->Void, checkMirror:Bool = true):Void {
 			change();
@@ -472,7 +384,7 @@ class AccessibilityUpdateTests {
 			if (first) ui.updateAccessibility(surface);
 			var projection = @:privateAccess ui.submitted.accessibility;
 			if (projection == null) throw new Exception('$name: expected accessibility projection');
-			if (checkMirror) applyDelta(mirror, mirrorChildren, projection, first, name);
+			if (checkMirror) mirror.applyDelta(projection, first, name);
 			var diff = projection.differenceFromFull();
 			if (diff != null) throw new Exception('$name: projection differs from full: $diff');
 			first = false;
@@ -502,8 +414,22 @@ class AccessibilityUpdateTests {
 			scene.addReplacementInClip.value = false;
 			scene.clipOffset.value = 12.0;
 		});
-		// Also verify full-resync (`projectAll`) deltas through the live NativeKit bridge when a focus trap opens
-		// (2-pass focus reconciliation) and closes while collapsing the split on the same frame.
+		step("synthesized clip disabled while its last child hides (projectBelow)", () -> {
+			scene.addReplacementInClip.value = true;
+		});
+		step("synthesized clip disabled + child hidden together", () -> {
+			scene.clipDisabled.value = true;
+			scene.addReplacementInClip.value = false;
+		});
+		// Exercise `projectAll()` directly (as `deferredFullResync` does) while reparenting a surviving subtree out of
+		// a removed split container on the same frame.
+		step("projectAll split collapse reparent", () -> {
+			var projection = @:privateAccess ui.submitted.accessibility;
+			if (projection != null) @:privateAccess projection.everything = true;
+			scene.split.value = false;
+			scene.rowLabel.value = "Collapsed via projectAll";
+		});
+		// Also verify live NativeKit bridge across a 2-pass focus trap opening and closing.
 		step("split reopened before focus trap", () -> {
 			scene.split.value = true;
 			scene.rowLabel.value = "Before trap";
@@ -520,6 +446,96 @@ class AccessibilityUpdateTests {
 	}
 }
 
+/** Mirrors NativeKit's `nk::core::AccessibilityTree` check/apply semantics to validate incremental deltas. */
+private class NativeAccessibilityMirror {
+	final nodes = new Map<Int, AccessibilitySnapshotNode>();
+	final children = new Map<Int, Array<Int>>();
+
+	public function new() {}
+
+	public function applyDelta(projection:AccessibilityProjection, first:Bool, stepName:String):Void {
+		var sent:Array<AccessibilitySnapshotNode> = [];
+		projection.parentFirst(first, sent);
+		var removed = first ? [] : projection.removed;
+		var removedSet = new Map<Int, Bool>();
+		for (id in removed) {
+			if (id == NativeKitConstants.NK_ACCESSIBILITY_ROOT || !nodes.exists(id) || removedSet.exists(id))
+				throw new Exception('$stepName: NativeKit rejected removal of unknown/duplicate node $id');
+			var pending = [id];
+			while (pending.length > 0) {
+				var next = pending.pop();
+				if (next == null || removedSet.exists(next)) continue;
+				removedSet.set(next, true);
+				var kids = children.get(next);
+				if (kids != null) for (kid in kids) pending.push(kid);
+			}
+		}
+		var setParents = new Map<Int, Int>();
+		function existsNow(id:Int):Bool
+			return setParents.exists(id) || (nodes.exists(id) && !removedSet.exists(id));
+		function parentOfNow(id:Int):Int {
+			var updated = setParents.get(id);
+			if (updated != null) return updated;
+			if (removedSet.exists(id)) return -1;
+			var kept = nodes.get(id);
+			return kept == null ? -1 : kept.parentId;
+		}
+		for (node in sent) {
+			if (node.parentId != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+				if (!existsNow(node.parentId))
+					throw new Exception('$stepName: invalid parent chain for node ${node.id} -> missing parent ${node.parentId}');
+				var ancestor = node.parentId;
+				var steps = 0;
+				while (ancestor != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+					if (ancestor == node.id || steps++ > 10000)
+						throw new Exception('$stepName: invalid parent chain (cycle) for node ${node.id} -> parent ${node.parentId}');
+					ancestor = parentOfNow(ancestor);
+					if (ancestor < 0) break;
+				}
+			}
+			setParents.set(node.id, node.parentId);
+		}
+		for (id in removedSet.keys()) {
+			var old = nodes.get(id);
+			if (old != null && !removedSet.exists(old.parentId)) {
+				var siblings = children.get(old.parentId);
+				if (siblings != null) siblings.remove(id);
+			}
+			nodes.remove(id);
+			children.remove(id);
+		}
+		for (node in sent) {
+			var old = nodes.get(node.id);
+			if (old != null && old.parentId != node.parentId) {
+				var oldSiblings = children.get(old.parentId);
+				if (oldSiblings != null) oldSiblings.remove(node.id);
+			}
+			if (old == null || old.parentId != node.parentId) {
+				var list = children.get(node.parentId);
+				if (list == null) {
+					list = [];
+					children.set(node.parentId, list);
+				}
+				list.push(node.id);
+			}
+			nodes.set(node.id, node);
+		}
+		var expectedCount = 0;
+		projection.records.forEach((id, record) -> {
+			expectedCount++;
+			var actual = nodes.get(id);
+			if (actual == null)
+				throw new Exception('$stepName: NativeKit mirror lost node $id (parent ${record.parentId})');
+			if (!actual.sameAs(record))
+				throw new Exception('$stepName: NativeKit mirror diverged on node $id: ${actual.describe()} vs ${record.describe()}');
+		});
+		var mirrorCount = 0;
+		for (_ in nodes.keys()) mirrorCount++;
+		if (mirrorCount != expectedCount)
+			throw new Exception('$stepName: NativeKit mirror has $mirrorCount nodes, projection has $expectedCount');
+	}
+}
+
 /** Mimics DockWorkspace collapsing a SplitView while keeping the leading panel's global scope key. */
 class SplitCollapseScene implements View {
 	public final split = new Signal<Bool>(true);
@@ -529,6 +545,7 @@ class SplitCollapseScene implements View {
 	public final moveOutOfClip = new Signal<Bool>(false);
 	public final addReplacementInClip = new Signal<Bool>(false);
 	public final clipOffset = new Signal<Float>(0.0);
+	public final clipDisabled = new Signal<Bool>(false);
 	public final modal = new Signal<Bool>(false);
 
 	public function new() {}
@@ -585,6 +602,7 @@ class SplitCollapseScene implements View {
 		var clipStyle = AccessibilityUpdateTests.columnStyle(200, 40);
 		clipStyle.clipHorizontal = true;
 		var clip = new RenderNode(context.id("synth-clip"), LayoutVisualKind.Box, clipStyle);
+		clip.enabled = !clipDisabled.value;
 		if (!moveOutOfClip.value) {
 			clip.add(context.withScope(new haxeon.ui.core.Key("movable-item"),
 				() -> AccessibilityUpdateTests.node(context, "movable", 160, 20, AccessibilityRole.Button, "Movable")));

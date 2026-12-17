@@ -375,6 +375,10 @@ internal class HostedUiApp implements App {
 				else {
 					var stderr = Sys.stderr();
 					stderr.writeString('UiHostError (${error.stage}): ${error.details()}\n');
+					stderr.flush();
+				}
+				if (ui.cleanupErrors.length > 0) {
+					var stderr = Sys.stderr();
 					for (cleanup in ui.cleanupErrors)
 						stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
 					stderr.flush();
@@ -419,7 +423,18 @@ internal class HostedUiApp implements App {
 		if (disposed) return;
 		disposed = true;
 		defer fonts.dispose();
-		defer if (ui != null) ui.dispose();
+		defer if (ui != null) {
+			var hadError = ui.error != null;
+			ui.dispose();
+			#if !wasm
+			if (!hadError && ui.cleanupErrors.length > 0) {
+				var stderr = Sys.stderr();
+				for (cleanup in ui.cleanupErrors)
+					stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+				stderr.flush();
+			}
+			#end
+		}
 		defer for (load in loads)
 			load.cancel();
 		defer if (resize != null) resize.dispose();

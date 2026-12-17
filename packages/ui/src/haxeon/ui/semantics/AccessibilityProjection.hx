@@ -702,8 +702,16 @@ internal class AccessibilityProjection {
 			seenAt.set(ownerId, 0);
 			var grandOwner = ownerOf(ownerNode);
 			if (grandOwner != Outside) {
-				derivedAt.set(grandOwner, 0);
-				rederive(grandOwner);
+				var record = records.get(ownerId);
+				var list = childrenOf.get(grandOwner);
+				var stillListed = record != null && list != null && record.parentId == grandOwner && {
+					var index = indexOfKey(list, record.childIndex);
+					index >= 0 && list[index] == ownerId;
+				};
+				if (stillListed) {
+					derivedAt.set(grandOwner, 0);
+					rederive(grandOwner);
+				}
 			}
 		}
 	}
@@ -780,6 +788,7 @@ internal class AccessibilityProjection {
 		for (child in node.children) projectNode(child, id, world.x, world.y, enabled, surfaceLocal, true);
 		closeParent(id, 0);
 		commit();
+		if (id != Top && !childrenOf.exists(id)) emptySynthesized.push(id);
 	}
 
 	/** Walks again the region of the projected node `ownerId` (`Top` for the top level), once an update. */
@@ -1130,6 +1139,21 @@ internal class AccessibilityProjection {
 					&& !scratchIds.has(record.parentId)) {
 					scratchIds.add(record.parentId);
 					unique.push(record.parentId);
+				}
+			}
+		}
+		// If a node created and dropped in the same update adopted pre-existing descendants, promote them into
+		// `unique` so they are emitted in `removed` rather than forgotten locally while left orphaned in NativeKit.
+		var promoteIndex = 0;
+		while (promoteIndex < unique.length) {
+			var id = unique[promoteIndex++];
+			if (!createdIds.has(id)) continue;
+			var children = childrenOf.get(id);
+			if (children == null) continue;
+			for (child in children) {
+				if (records.exists(child) && !scratchIds.has(child)) {
+					scratchIds.add(child);
+					unique.push(child);
 				}
 			}
 		}

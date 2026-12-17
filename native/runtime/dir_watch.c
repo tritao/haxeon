@@ -74,8 +74,12 @@ HL_PRIM realtime_watcher *HL_NAME(__watch_open)( void ) {
 	InitializeCriticalSection(&watcher->lock);
 	watcher->lock_ready = true;
 #else
-	if( pthread_mutex_init(&watcher->lock, NULL) == 0 )
-		watcher->lock_ready = true;
+	if( pthread_mutex_init(&watcher->lock, NULL) != 0 ) {
+		watcher->watch = NULL;
+		realtime_watch_destroy(watch);
+		return NULL;
+	}
+	watcher->lock_ready = true;
 #endif
 	return watcher;
 }
