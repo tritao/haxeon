@@ -7,8 +7,8 @@ import std.reactive.ReactiveRuntime;
 
 /**
  * Each widget's routed input states (hovered, pressed, focused), as reactive sources. A build that reads a widget's states
- * depends on the ones it read, so a change wakes exactly those readers; the store also keeps the net changes since the last
- * submission, so the frame repaints custom paint that reads them.
+ * depends on the ones it read, so a change wakes exactly those readers, painters among them; the store also keeps the net
+ * changes since the last submission, so a frame whose only changes are hovers can keep the submitted tree.
  */
 class InteractionStateStore implements Disposable {
 	/** Every state a widget can have. */

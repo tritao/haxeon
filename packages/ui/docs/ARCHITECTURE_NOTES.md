@@ -9,9 +9,9 @@ the questions that were settled along the way.
 The model is **declarative build over a retained tree**: authors write builds as if the whole UI were rebuilt each
 frame, and the framework skips what it can prove unchanged.
 
-- A component (a `View` with a `scopeKey`) keeps its body while its parent describes it with equal inputs and nothing
-  the body read changed; `TrackedScope` makes one from a plain body. The dock's pane and panel caches reuse built subtrees while
-  their recorded dependencies match: widget-state values and tracked reads, interaction states included.
+- A component (`Component` or `Stateful`, ADR 0044) keeps its body while its parent describes it with equal inputs
+  and nothing the body read changed, interaction states included; `TrackedScope` makes one from a plain body. Views that
+  show one of several children (the dock, `NavigationStack`, `Tabs`) keep the hidden ones alive with their state.
 - Components run alone when something their body read changes, and keep their body while their parent describes them
   with equal inputs; nothing changes a submitted node outside a build. A frame with only these builds no view.
   (Self-updating widgets and `RenderNode.reconcile`, the earlier mechanism, are deleted.)
@@ -21,7 +21,8 @@ frame, and the framework skips what it can prove unchanged.
 Same-machine headless numbers: hover and typing about 0.4 ms of UI work, a tab switch 1.2–1.7 ms, selection about 3 ms
 with two layout passes. Allocation per action: tab switch 112–165 KiB (from 301–362 on 2026-10-29), hover 13–25 KiB,
 typing 17.8 KiB, idle 0.2 KiB. The layout bridge (encode, parse, prepare, decode) fell 88% on interaction and 55% on tab
-switches. Details: `RETAINED_SUBTREES.md`, `LAYOUT_COST.md`.
+switches. Details: `LAYOUT_COST.md`, and the October retention logs in `RETAINED_SUBTREES.md`'s history, which now
+describes the current model.
 
 ## Input event phases
 
@@ -84,7 +85,8 @@ fields. Polling reads and owned revision adapters have been removed. The older q
 signals invalidate their readers directly.
 
 Most of these are one idea at different sizes: a scope records what it reads, re-runs when one of those values changes,
-and updates the existing nodes. That idea is what the ADR adopts.
+and updates the existing nodes. That idea is what the ADR adopts, and it has since replaced every mechanism listed here,
+custom painters' cache keys included ([RETAINED_SUBTREES.md](RETAINED_SUBTREES.md)).
 
 ## Designing from scratch
 
@@ -156,8 +158,9 @@ The rules the whole UI follows:
 - **Styling.** A widget gives its style identity once, as a `StyleIdentity` struct, to one styled-node factory
   (`BuildContext.styled`), which reads only the states some rule selects for it and resolves the style from exactly
   those and the widget's authored states. A part of a control (a check box's indicator) resolves from the control's
-  states (`resolveStyled` with the control's ID, `applyStyled` with `statesOf`). Routing owns `RenderNode.states`; the widget
-  supplies only its authored states (disabled, selected, checked). Small values (`TextSelection`, `Insets`, `Color`,
+  states (`resolveStyled` with the control's ID, `applyStyled` with `statesOf`), recording those its own rules select on,
+  so it is built again when they change. Routing owns a widget's own `RenderNode.states`; the widget supplies only its
+  authored states (disabled, selected, checked). Small values (`TextSelection`, `Insets`, `Color`,
   `Rect`) are structs; `LayoutStyle` becomes one only if measurements allow.
 - **Roots.** A view's build returns a `ViewRoot`, which a caller can place and read (`walk` gives read-only `NodeInfo`)
   but not change; it adds to it only through `RootModifier`, and `RootModifier.modify` applies one to a view something
@@ -229,6 +232,7 @@ considered and left out. The conversion changes no caller, since the constructor
    [NAMED_ARGUMENTS.md](../../../docs/design/NAMED_ARGUMENTS.md)). Then every component an immutable description with a
    named-argument constructor (done, 2026-11-28: no view class has a writable input left).
 3. The `willEditRetained` survey, then ADR 0002 stages 6 and 7.
-4. The `View`/`ScopeView` merge (done: one `View`, components by `scopeKey`) and the frame pipeline.
+4. The `View`/`ScopeView` merge (done, and split again by ADR 0044 into plain `View` and `Component`) and the frame
+   pipeline (the frame's root is a component, so every frame builds one way).
 5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)), which replaces generating parts of
    `inputsEqual`.

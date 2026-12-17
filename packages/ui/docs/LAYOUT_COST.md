@@ -29,6 +29,13 @@ The first capture builds the editor and native library. Subsequent captures can 
 python3 haxeon/packages/ui/tools/report-layout-cost.py app/build/profiles/<capture>/launch.log
 ```
 
+Within this repository the showcase prints the same records; from `packages/ui`, the medians over its large scroll
+scenario are:
+
+```sh
+HAXEON_UI_LAYOUT_COST=1 tools/showcase.sh --ui-scroll-measure-large 2>&1 | tools/cost-summary.py
+```
+
 The report uses `frame-timeline.jsonl` beside the launch log to associate submits with frames by their Haxe timestamp.
 It omits setup, verification frames and cycle 0 (or the first occurrence of each action where cycles are unnumbered),
 sums all layout passes within each frame, then takes independent per-phase medians over
