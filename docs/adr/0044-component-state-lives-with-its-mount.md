@@ -78,6 +78,11 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    }
    ```
 
+   `bodyWith` is a placeholder, needed only because Haxe has no overloading and `View` already declares `body(context)`.
+   The step 1 prototype settles the name against one alternative: `View` keeps only the `build` entry point, and each
+   form declares its own `body`, `body(context)` for plain views and components and `body(context, state)` for
+   `Stateful`. If that holds on every target without boxing, it replaces `bodyWith`.
+
    `mountComponent` holds the description boxed as a `View` already and runs its body through that box. For a
    `Stateful` it finds or creates the mount's state and calls `bodyWith` through the same box, as `ValueView`'s equality
    already goes through it, so nothing boxes again and no closure is made. A plain view cannot have state, a component
@@ -129,8 +134,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    ARCHITECTURE_NOTES' promise that an adopted value survives is amended when step 2 lands.
 
 5. **A component's identity is its slot and its kind; widgets drop their own key.** Each component declares its kind,
-   the `StyleType` it is styled by (typed identities, ADR 0043), so `Foo<T>` is one kind and a struct, which has no
-   class at run time, still has one. A component is placed at the parent's path plus its slot key: the one `Keyed` or
+   the `StyleType` it is styled by (typed identities, ADR 0043), as a static named `Kind` (`BottomBar.Kind`, today
+   `WidgetType`), so `Foo<T>` is one kind and a struct, which has no class at run time, still has one. The class keeps
+   the name `StyleType`, since style sheets select by it. A component is placed at the parent's path plus its slot key: the one `Keyed` or
    `buildKeyed` gives it, or else its kind's name. The mount records the body run that last placed it, so two siblings
    that resolve to one path are an error in every build, reruns included: two components of one kind side by side need
    slot keys, and a conditional does not shift identities the way position does. Widget constructors lose
@@ -143,11 +149,14 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    is a component by its type, not by a nullable `scopeKey`. Class components that name a key and `Component` structs
    coexist until the last class converts (ARCHITECTURE_NOTES' order); then `View` keeps only `body`. `WidgetId` and
    `WidgetPath` become `NodeId` and `NodePath`. `RenderScope` becomes `ComponentScope`, and `KeyScope`, the path a build
-   is placing into, becomes `Slot` (with `currentSlot`; `withScopeUnder` becomes `buildUnder`), so "scope" means only a
-   component's scope. The closure-free `buildKeyed` is the public keyed form and `withScope(key, callback)` goes.
+   is placing into, becomes `Slot` (with `currentSlot`; `withScopeUnder` becomes `buildAt(slot, view)`), so "scope"
+   means only a component's scope. The closure-free `buildKeyed(key, view)` is the public keyed form and
+   `withScope(key, callback)` goes.
    `KeyedView`, which is not a view, becomes `Keyed`. `BoundText` becomes `LiveText`, matching `LiveTextBinding`.
    `TrackedScope` keeps its name: a scope runs a body again, a live binding does not, and that is ADR 0002's main
-   distinction. Renames get no aliases.
+   distinction. The vocabulary that results: a *view* is a description, a *component* a view with a scope of its own, a
+   *node* what a build outputs, and a *widget* only one of the ready-made components of the `widgets` package (the word
+   names no type or id). Renames get no aliases.
 
 7. **`BuildContext` is what a body may do.** Members only the framework calls (`dispose`, `takeRetainedEdits`,
    `pruneRenderScopes`, `captureRootDependencies`, the `stateStore` field among them) become internal to `haxeon.ui.core`,
