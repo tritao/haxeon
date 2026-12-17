@@ -174,6 +174,8 @@ class TreeView implements Component {
 	var buildContext:Null<BuildContext> = null;
 	var clicks:Null<State<PointerClickSequence>> = null;
 	var guideOpacity = 1.0;
+	/** Whether this run measured a new extent for a row the last window showed. */
+	var shownRowMeasured = false;
 	/** Row to focus when it is next built; a rebuild of the whole tree (its owner was re-keyed) would drop focus otherwise. */
 	var pendingFocusKey:Null<String>;
 	var pendingFocusUntil = 0.0;
@@ -922,28 +924,28 @@ class TreeView implements Component {
 			if (extent <= 0.0
 				|| !finite(extent)) throw new Exception('TreeView extent for ${entry.key} must be finite and positive');
 			entry.extent = extent;
-			if (indexMetrics.setExtent(index, extent)) changed = true;
+			if (indexMetrics.setExtent(index, extent)) {
+				changed = true;
+				if (index >= materializedFirst && index < materializedLast) shownRowMeasured = true;
+			}
 		}
 		return changed;
 	}
 
 	/** The rows the offset and viewport need, with spacers for the rest of the tree. */
 	function measureRows(context:BuildContext, range:VirtualRange):Void {
-		// Virtual content is built for where the offset is: a scroll runs it again.
-		controller.follow();
 		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
 		controller.revealBeforeBuild();
 		var window = requiredExtentIndex();
-		var measured = false;
+		shownRowMeasured = false;
 		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
-			virtualization.trailingOverscan, cachedUniform, (first, last) -> {
-				var changed = measureWindow(first, last);
-				if (changed) measured = true;
-				return changed;
-			});
+			virtualization.trailingOverscan, cachedUniform, measureWindow);
+		// Follow the offset as the measurement left it: a scroll runs the window again, but keeping the anchor row in
+		// place does not.
+		controller.follow();
 		materializedFirst = window.first;
 		materializedLast = window.last;
 		// Rows that left the window are no longer focus or drop targets; kept rows keep their entries.
@@ -958,8 +960,8 @@ class TreeView implements Component {
 		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
 		range.after = window.count > 0 ? window.totalExtent - window.startOffset(window.last) : 0.0;
 		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
-		// A measured extent changes the rows that have it.
-		range.rowsChanged = measured;
+		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
+		range.rowsChanged = shownRowMeasured;
 	}
 
 	function rowView(index:Int):View {
@@ -1459,5 +1461,5 @@ private class TreeRows implements VirtualRows {
 
 	public function rowKey(index:Int):String return @:privateAccess tree.entryAt(index).key;
 
-	public function rowView(index:Int):View return @:privateAccess tree.rowView(index);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess tree.rowView(index);
 }

@@ -46,8 +46,8 @@ internal interface VirtualRows {
 	/** The key of the row at `index`: unique in the window, and the same while the row shows the same item. */
 	function rowKey(index:Int):String;
 
-	/** The row at `index`, built when it enters the window. */
-	function rowView(index:Int):View;
+	/** The row at `index`, built when it enters the window under `scopeKey`, the window's scope key for it. */
+	function rowView(index:Int, scopeKey:String):View;
 
 	/** The row with the same key, kept from the last run, is now at `index`. */
 	function keepRow(context:BuildContext, index:Int, node:RenderNode):Void {}
@@ -89,7 +89,8 @@ internal class VirtualWindow implements Component {
 		keys.truncate(0);
 		state.seen.clear();
 		for (index in range.first...range.last) {
-			var key = rows.rowKey(index);
+			// Prefixed, so a row's key never meets the spacers'.
+			var key = "item:" + rows.rowKey(index);
 			if (state.seen.exists(key)) throw new Exception('A virtual collection has two rows with the key $key');
 			state.seen.set(key, true);
 			keys.push(key);
@@ -112,8 +113,10 @@ internal class VirtualWindow implements Component {
 	function buildAll(context:BuildContext, state:VirtualWindowState):RenderNode {
 		var range = state.range;
 		var views:Array<KeyedView> = [new KeyedView("before", spacer("before-spacer", range.before))];
-		for (offset in 0...state.nextKeys.length)
-			views.push(new KeyedView("item:" + state.nextKeys[offset], rows.rowView(range.first + offset)));
+		for (offset in 0...state.nextKeys.length) {
+			var key = state.nextKeys[offset];
+			views.push(new KeyedView(key, rows.rowView(range.first + offset, key)));
+		}
 		views.push(new KeyedView("after", spacer("after-spacer", range.after)));
 		var column = @:privateAccess new Column("virtual-content", views, range.contentStyle).build(context).node();
 		state.column = column;
@@ -157,7 +160,8 @@ internal class VirtualWindow implements Component {
 			var index = range.first + offset;
 			var node = kept.get(keys[offset]);
 			if (node != null) rows.keepRow(context, index, node);
-			else node = @:privateAccess context.buildKeyed(new Key("item:" + keys[offset]), rows.rowView(index)).node();
+			else node = @:privateAccess context.buildKeyed(new Key(keys[offset]),
+				rows.rowView(index, keys[offset])).node();
 			var at = offset + 1;
 			if (column.children[at] == node) continue;
 			if (node.parent == column) node.detach();

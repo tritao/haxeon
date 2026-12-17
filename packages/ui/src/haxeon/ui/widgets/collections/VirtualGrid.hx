@@ -10,10 +10,10 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -438,5 +438,5 @@ private class GridRows implements VirtualRows {
 
 	public function rowKey(index:Int):String return Std.string(index);
 
-	public function rowView(index:Int):View return @:privateAccess grid.rowView(index);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(index);
 }

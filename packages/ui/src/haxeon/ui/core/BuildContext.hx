@@ -123,7 +123,7 @@ class BuildContext implements Disposable {
 	public var viewportHeight(default, null):Float;
 
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.collections
-		.VirtualList) @:allow(haxeon.ui.widgets.collections.VirtualWindow) var styleParent:Null<ComputedStyle>;
+		.VirtualWindow) var styleParent:Null<ComputedStyle>;
 
 	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
 	var scopedSheets:Null<StyleScope> = null;

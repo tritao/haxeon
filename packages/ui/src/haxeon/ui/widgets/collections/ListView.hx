@@ -89,6 +89,8 @@ class ListView implements Component {
 	final modelDependencies:Dependencies = new Dependencies();
 	/* Counts the body's runs: the window made by one run is not the one the next made. */
 	var generation = 0;
+	/** Whether this run measured a new extent for a row the last window showed. */
+	var shownRowMeasured = false;
 	final itemMetadata:Null<ListViewItemMetadata>;
 
 	/**
@@ -210,19 +212,16 @@ class ListView implements Component {
 
 	/** The rows the offset and viewport need, with spacers for the rest of the content. */
 	function measureRows(context:BuildContext, range:VirtualRange):Void {
-		// Virtual content is built for where the offset is: a scroll runs it again.
-		controller.follow();
 		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var window = requiredExtentIndex();
-		var measured = false;
+		shownRowMeasured = false;
 		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
-			virtualization.trailingOverscan, cachedUniform, (first, last) -> {
-				var changed = measureWindow(context, first, last);
-				if (changed) measured = true;
-				return changed;
-			});
+			virtualization.trailingOverscan, cachedUniform, (first, last) -> measureWindow(context, first, last));
+		// Follow the offset as the measurement left it: a scroll runs the window again, but keeping the anchor row in
+		// place does not.
+		controller.follow();
 		materializedFirst = window.first;
 		materializedLast = window.last;
 		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
@@ -233,8 +232,8 @@ class ListView implements Component {
 		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
 		range.after = window.count > 0 ? (window.totalExtent - window.startOffset(window.last)).max(0.0) : 0.0;
 		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
-		// A measured extent changes the rows that have it.
-		range.rowsChanged = measured;
+		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
+		range.rowsChanged = shownRowMeasured;
 	}
 
 	function rowView(index:Int):View {
@@ -359,7 +358,10 @@ class ListView implements Component {
 			if (extent <= 0.0
 				|| !finite(extent)) throw new Exception('ListView extent for index $index must be finite and positive');
 			extentCache.set(itemKey, extent);
-			if (indexMetrics.setExtent(index, extent)) changed = true;
+			if (indexMetrics.setExtent(index, extent)) {
+				changed = true;
+				if (index >= materializedFirst && index < materializedLast) shownRowMeasured = true;
+			}
 		}
 		return changed;
 	}
@@ -404,7 +406,7 @@ private class ListRows implements VirtualRows {
 
 	public function rowKey(index:Int):String return @:privateAccess list.itemKeyAt(index);
 
-	public function rowView(index:Int):View return @:privateAccess list.rowView(index);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess list.rowView(index);
 }
 
 /**
