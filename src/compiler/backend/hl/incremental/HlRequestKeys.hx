@@ -83,6 +83,23 @@ class HlRequestKeys {
 		return known;
 	}
 
+	/** Calls `visit` with the number of every request about a field or a method of the object `name`. */
+	public function eachOfObject(name:String, visit:Int->Void):Void
+		for (slots in [fieldSlots, methodSlots, knownMethodSlots]) {
+			var own = slots.get(name);
+			if (own != null)
+				for (key in own)
+					visit(key);
+		}
+
+	/** The number of the request for the function `name`, or -1 when none asked it. */
+	public function ofFunction(name:String):Int
+		return functions.get(name) ?? -1;
+
+	/** The number of the request for the static field `name` (`GlobalByName`), or -1 when none asked it. */
+	public function ofGlobal(name:String):Int
+		return globals.get(name) ?? -1;
+
 	/** Starts recording a function's requests (`record`). */
 	public function startFunction():Void
 		recording++;

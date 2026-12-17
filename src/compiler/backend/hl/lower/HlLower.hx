@@ -161,6 +161,9 @@ class HlLower {
 	 */
 	final liveChain:Int;
 
+	/** The requests this build answers otherwise than the build whose tables it extends (`HlRequestAnswers.refresh`). */
+	var refreshed:Null<Array<Bool>> = null;
+
 	/** The answers the requests get in this build's tables. */
 	var answers:Null<compiler.backend.hl.incremental.HlRequestAnswers> = null;
 
@@ -172,6 +175,9 @@ class HlLower {
 
 	/** The tables the last plain build relocated its functions into, which this one extends when they fit (`HlLoweredTables`). */
 	final previousTables:Null<compiler.backend.hl.incremental.HlRelocations.HlLoweredTables>;
+
+	/** The slots `functionIndices` are from, in a plain build; a build that has none makes tables no other extends. */
+	var slots:Null<compiler.backend.hl.incremental.HlFunctionSlots> = null;
 
 	/** The tables this build relocated its functions into, once lowered; null unless it is relocatable. */
 	var loweredTables:Null<compiler.backend.hl.incremental.HlRelocations.HlLoweredTables> = null;
@@ -256,7 +262,8 @@ class HlLower {
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables,
 			?unverified:Array<String>, ?consumed:haxe.ds.ObjectMap<IrBody, Bool>,
-			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs):MeasuredHlCode {
+			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
+			?slots:compiler.backend.hl.incremental.HlFunctionSlots):MeasuredHlCode {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
@@ -293,6 +300,7 @@ class HlLower {
 				developmentMetadata, published, trustCache, frozen, checkReuse, sources, relocatable,
 				liveChain, queries, previousTables, true, null, manifestInputs);
 		lowerer.consumed = consumed;
+		lowerer.slots = slots;
 		var code = lowerer.lowerProgram(program);
 		return {
 			code: code,
@@ -777,10 +785,8 @@ class HlLower {
 		// since (`HlPublishedFunctions.serial`).
 		var live = trustCache ? published : null,
 			previousTables = relocatable ? this.previousTables : null,
-			reusedSlotLayout = relocatable && !layoutExtended && previousTables != null
-				&& previousTables.slotLayout == functionIndices,
-			slots = relocatable
-				? (reusedSlotLayout && previousTables != null ? previousTables.slots : slotNames()) : null,
+			slots = relocatable && !layoutExtended ? this.slots : null,
+			reusedSlotLayout = slots != null && previousTables != null && previousTables.slots == slots,
 			memos = relocatable ? queries : null;
 		var mInputs = manifestInputs;
 		if (relocatable && memos != null && mInputs != null) {
@@ -913,7 +919,7 @@ class HlLower {
 			code.globalNames = symbols.globalNames();
 			code.relocations = new compiler.backend.hl.incremental.HlRelocations(code.functions, relocated,
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, null, 0, 0, 0,
-				[], false);
+				[]);
 			var finalizedAt = Sys.time() * 1000.0;
 			var allocationAfterFinalize = AllocationMeter.sample();
 			allocationPhases = [
@@ -930,55 +936,48 @@ class HlLower {
 			finalizationMs = finalizedAt - functionsDoneAt;
 			return;
 		}
-		var keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
-			runtimeEnums, runtimeNatives, cCallNatives, typedInterfaces.entries, slots, settings),
+		var changes = previousTables == null || slots == null ? null : previousTables.changes(program, runtimeEnums,
+			runtimeNatives, cCallNatives, typedInterfaces.entries, slots, settings),
+			extended = changes == null ? null : previousTables,
+			extendedDeclarations = extended == null ? null : extended.declarations,
 			liveDeclarations = live == null || live.serial == 0 ? null : live.declarations,
-			extended = previousTables,
-			metadata:compiler.backend.hl.incremental.HlSymbolTable.HlTableLengths,
-			declarations:Null<compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations> = null;
+			declarations:Null<compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations> = null,
+			redefined:Array<Int> = [];
 		if (liveDeclarations != null
 			&& !liveDeclarations.holds(program, runtimeEnums, runtimeNatives, cCallNatives,
 			typedInterfaces.entries))
 			liveDeclarations = null;
 		if (liveDeclarations != null && !checkingTrust) {
-			objectTypeIndices = liveDeclarations.objectTypes;
-			enumTypeIndices = liveDeclarations.enumTypes;
-			interfaceBases = liveDeclarations.interfaceBases;
-			view.share(liveDeclarations.objectsByName);
-			nativeVisible = liveDeclarations.nativeVisible;
+			takeDeclarations(liveDeclarations);
 			code.natives = liveDeclarations.natives.copy();
-			metadata = symbols.lengths();
 			declarations = liveDeclarations;
-		} else if (keptDeclarations != null && previousTables != null && !checkingLinks) {
-			symbols.shareFrom(previousTables.tables);
-			objectTypeIndices = keptDeclarations.objectTypes;
-			enumTypeIndices = keptDeclarations.enumTypes;
-			interfaceBases = keptDeclarations.interfaceBases;
-			view.share(keptDeclarations.objectsByName);
-			nativeVisible = keptDeclarations.nativeVisible;
-			code.natives = keptDeclarations.natives.copy();
-			metadata = previousTables.metadata;
-			declarations = keptDeclarations;
+		} else if (extended != null && extendedDeclarations != null && changes != null) {
+			symbols.shareFrom(extended.tables);
+			symbols.classIds = program.classIds.ids;
+			takeDeclarations(extendedDeclarations);
+			if (changes.none && !checkingLinks) {
+				code.natives = extendedDeclarations.natives.copy();
+				declarations = extendedDeclarations;
+			} else {
+				redefined = extendDeclarations(program, changes, extended.tables, runtimeNatives);
+				if (changes.natives)
+					lowerNatives(runtimeNatives, true);
+				else
+					code.natives = extendedDeclarations.natives.copy();
+			}
 		} else {
 			var before = symbols.lengths();
 			lowerDeclarations(program, runtimeEnums, runtimeNatives);
-			metadata = symbols.lengths();
 			if (liveDeclarations != null
-				&& !compiler.backend.hl.incremental.HlSymbolTable.sameLengths(before, metadata))
+				&& !compiler.backend.hl.incremental.HlSymbolTable.sameLengths(before, symbols.lengths()))
 				throw new InternalError('--check-reuse: the declarations read the same as the published ones, but lowering them again added to the tables');
-			// Only a session extends these tables in a later build.
-			if (queries != null)
-				declarations = new compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations(program,
-					runtimeEnums,
-					runtimeNatives, cCallNatives, typedInterfaces.entries, objectTypeIndices, enumTypeIndices,
-					interfaceBases, view.defined(), nativeVisible, code.natives);
-			if (extended != null && slots != null && extended.fits(symbols, slots, settings))
-				symbols.shareFrom(extended.tables);
-			else
-				extended = null;
-			if (keptDeclarations != null && extended == null)
-				throw new InternalError('--check-reuse: the declarations read the same as the last build\'s, but their tables differ');
 		}
+		// Only a session extends these tables in a later build.
+		if (declarations == null && queries != null)
+			declarations = new compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations(program,
+				runtimeEnums,
+				runtimeNatives, cCallNatives, typedInterfaces.entries, objectTypeIndices, enumTypeIndices,
+				interfaceBases, view.defined(), nativeVisible, code.natives);
 		// A skipped section still demands its globals, even when their declaring section is being rebuilt.
 		var previousUses:Map<String, Bool> = [];
 		if (activePlan != null) {
@@ -1001,6 +1000,13 @@ class HlLower {
 		var current = new compiler.backend.hl.incremental.HlRequestAnswers(requestKeys, symbols, functionIndices,
 			extended == null ? null : extended.answers);
 		answers = current;
+		// Which requests this build answers otherwise than the one it extends: a function that asked one is relocated again.
+		var refreshed = extended == null || changes == null || slots == null || changes.none
+			&& extended.slots == slots ? null
+			: current.refresh([for (object in changes.objects) object.name].concat(changes.retired),
+			[for (field in changes.staticFields) field.name].concat(changes.retiredFields),
+			slots.difference(extended.slots));
+		this.refreshed = refreshed;
 		// Avoid eagerly loading the entire 22k-entry `hl-lowered` store table on a small restarted edit: re-lowering a
 		// handful of functions in the dirty section(s) takes ~1-2 ms vs ~250 ms + 105 MB to load `HlLoweredStore`.
 		if (activePlan != null && memos != null && !memos.loweredLoaded && activePlan.dirtyPositions.length <= 64)
@@ -1019,13 +1025,13 @@ class HlLower {
 			serial = numbering == null ? 0 : numbering.numberTables(),
 			extendedSerial = live != null ? live.serial : extended == null ? 0 : extended.serial;
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
-		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [],
-			retyped = false;
+		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [];
 		var parallelMin = relocatable ? PARALLEL_RELOCATABLE_MIN_FUNCTIONS : PARALLEL_MIN_FUNCTIONS;
 		var canParallel = !trustCache && program.functions.length >= parallelMin
 			&& (activePlan == null || activePlan.dirtyPositions.length >= parallelMin);
 		var computedFnIndices:Null<Array<Int>> = null;
-		if (!reusedSlotLayout && (activePlan == null || activePlan.dirtyPositions.length >= PARALLEL_MIN_FUNCTIONS)) {
+		// A build that extends another's tables lowers few functions, which look up the names they call.
+		if (extended == null && (activePlan == null || activePlan.dirtyPositions.length >= PARALLEL_MIN_FUNCTIONS)) {
 			var bySymbol:Map<Int, Int> = [];
 			var list:Array<Int> = [];
 			for (fn in program.functions) {
@@ -1050,7 +1056,7 @@ class HlLower {
 		if (parallelThreads > 1 && !relocatable)
 			lowerFunctionsParallel(program, parallelThreads);
 		else if (parallelThreads > 1 && relocatable)
-			retyped = lowerFunctionsRelocatableParallel(program, parallelThreads, memos, activePlan, current, serial,
+			lowerFunctionsRelocatableParallel(program, parallelThreads, memos, activePlan, current, serial,
 				extendedSerial, changed, relocated, relocatedTypes, relocatedMoves);
 		else
 			for (position in 0...program.functions.length) {
@@ -1080,7 +1086,7 @@ class HlLower {
 					if (entry != null && memos != null) {
 						var relocation:Int,
 							type:Int,
-							same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
+							same = keepsRelocation(memos, slot, entry, extendedSerial),
 							sameRelocation = same ? (memos.relocatedMoves(slot)
 								? compiler.backend.hl.incremental.HlLink.MOVES
 								: compiler.backend.hl.incremental.HlLink.STAYS) : 0;
@@ -1097,10 +1103,8 @@ class HlLower {
 						}
 						if (relocation != compiler.backend.hl.incremental.HlLink.STALE) {
 							var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES;
-							if (!same && changed != null) {
+							if (!same && changed != null)
 								changed.push(position);
-								retyped = true;
-							}
 							memos.relocated(slot, serial, type, moves);
 							code.functions.push(entry.fn);
 							relocated.push(entry);
@@ -1137,12 +1141,8 @@ class HlLower {
 							code.functions.push(lowered);
 							entries.set(fn.name, entry);
 							relocated.push(entry);
-							if (changed != null) {
+							if (changed != null)
 								changed.push(position);
-								var previous = published == null ? null : published.entries.get(fn.name);
-								if (previous == null || previous.fn.type != lowered.type)
-									retyped = true;
-							}
 						} else if (relocatable) {
 							// The function's requests were recorded from its start.
 							var keys = recordedKeys;
@@ -1157,12 +1157,8 @@ class HlLower {
 								verifyAnswers(entry);
 							if (memos != null) {
 								memos.keepLowered(slot, entry);
-								if (changed != null) {
+								if (changed != null)
 									changed.push(position);
-									if (!memos.relocatedInto(slot, extendedSerial)
-										|| memos.relocatedType(slot) != lowered.type)
-										retyped = true;
-								}
 								memos.relocated(slot, serial, lowered.type, false);
 							}
 							relocated.push(entry);
@@ -1212,9 +1208,8 @@ class HlLower {
 					if (code.functions[position] == SKIPPED_FUNCTION
 						&& (activePlan == null
 						|| activePlan.dirtySections[activePlan.manifest.functionHomes[position]]))
-						if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos,
-							current, serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
-							retyped = true;
+						lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos,
+							current, serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves);
 			}
 		}
 		if (skippedKept.length > 0) {
@@ -1301,20 +1296,18 @@ class HlLower {
 					default:
 				}
 		}
-		var fnNames:Array<String> = reusedSlotLayout && previousTables != null && previousTables.functionNames != null
-			&& previousTables.functionNames.length == program.functions.length ? previousTables.functionNames
+		var fnNames:Array<String> = reusedSlotLayout && previousTables != null ? previousTables.functionNames
 			: [for (fn in program.functions) fn.name];
 		var fnIndices:Null<Array<Int>> = !relocatable ? null : (reusedSlotLayout && previousTables != null
-			&& previousTables.functionIndices != null
-			&& previousTables.functionIndices.length == program.functions.length ? previousTables.functionIndices
+			&& previousTables.functionIndices != null ? previousTables.functionIndices
 			: (computedFnIndices != null
 			? computedFnIndices : [for (fn in program.functions) requireFunction(fn.name)]));
+		if (extended != null && fnIndices != null)
+			dropUnnamedGlobals(extended, relocated, fnIndices, changed, current);
 		if (slots != null && activePlan == null)
-			loweredTables = new compiler.backend.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations,
-				slots,
-				settings,
-				symbols,
-				current, code.constants, chain, serial, functionIndices, fnNames, fnIndices, program.functions);
+			loweredTables = new compiler.backend.hl.incremental.HlRelocations.HlLoweredTables(extended != null
+				? extended.begun : symbols.lengths(), declarations, slots, settings, symbols, current, code.constants,
+				chain, serial, fnNames, fnIndices, program.functions, relocated);
 		var functionsDoneAt = Sys.time() * 1000.0;
 		PeakProbe.mark("lower-functions-done");
 		var allocationAfterFunctions = AllocationMeter.sample();
@@ -1349,10 +1342,10 @@ class HlLower {
 		if (relocatable && fnIndices != null)
 			code.relocations = new compiler.backend.hl.incremental.HlRelocations(code.functions, relocated,
 				fnIndices, relocatedTypes, relocatedMoves, current,
-				chain, serial, extendedSerial, changed, retyped);
+				chain, serial, extendedSerial, changed, redefined, symbols.dropped);
 		else if (trustCache || sectioned)
 			code.relocations = compiler.backend.hl.incremental.HlRelocations.identity(code.functions,
-				trustCache ? relocated : null, liveChain, serial, extendedSerial, changed, retyped);
+				trustCache ? relocated : null, liveChain, serial, extendedSerial, changed);
 		var finalizedAt = Sys.time() * 1000.0;
 		var allocationAfterFinalize = AllocationMeter.sample();
 		allocationPhases = [
@@ -1464,7 +1457,7 @@ class HlLower {
 			activePlan:Null<compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan>,
 			current:compiler.backend.hl.incremental.HlRequestAnswers, serial:Int, extendedSerial:Int,
 			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
-			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Void {
 		var functions = program.functions, count = functions.length;
 		var cachedEntries:Array<Null<compiler.backend.hl.incremental.HlLoweredFunction>> = [];
 		cachedEntries.resize(count);
@@ -1491,7 +1484,6 @@ class HlLower {
 		}
 
 		var missCount = missPositions.length;
-		var retyped = false;
 		var pendingPositions:Array<Int> = [];
 		var pendingSlots:Array<Int> = [];
 		var pendingSame:Array<Bool> = [];
@@ -1509,26 +1501,21 @@ class HlLower {
 				var fn = functions[position];
 				var entry = cachedEntries[position];
 				if (entry != null && memos != null) {
-					if (resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+					resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
 						changed, relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots,
-						pendingSame))
-						retyped = true;
-					else if (code.functions.length == position) {
-						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
-							relocated, relocatedTypes, relocatedMoves))
-							retyped = true;
-					}
+						pendingSame);
+					if (code.functions.length == position)
+						lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
+							relocated, relocatedTypes, relocatedMoves);
 					continue;
 				}
-				if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed, relocated,
-					relocatedTypes, relocatedMoves))
-					retyped = true;
+				lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed, relocated,
+					relocatedTypes, relocatedMoves);
 			}
 			if (memos != null && pendingPositions.length > 0)
-				if (finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed,
-					relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
-					retyped = true;
-			return retyped;
+				finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed,
+					relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame);
+			return;
 		}
 
 		// Phase 2: parallel lowering of cache misses against read-only `symbols` and `view`.
@@ -1672,12 +1659,8 @@ class HlLower {
 					}
 					view.endFunction();
 					memos.keepLowered(missSlot, entry);
-					if (changed != null) {
+					if (changed != null)
 						changed.push(position);
-						if (!memos.relocatedInto(missSlot, extendedSerial)
-							|| memos.relocatedType(missSlot) != lowered.type)
-							retyped = true;
-					}
 					memos.relocated(missSlot, serial, lowered.type, false);
 				}
 				relocated.push(entry);
@@ -1687,34 +1670,29 @@ class HlLower {
 			} else {
 				var entry = cachedEntries[position];
 				if (entry != null && memos != null) {
-					if (resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+					resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
 						changed, relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots,
-						pendingSame))
-						retyped = true;
-					else if (code.functions.length == position) {
-						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
-							relocated, relocatedTypes, relocatedMoves))
-							retyped = true;
-					}
-				} else if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
-					relocated, relocatedTypes, relocatedMoves))
-					retyped = true;
+						pendingSame);
+					if (code.functions.length == position)
+						lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
+							relocated, relocatedTypes, relocatedMoves);
+				} else
+					lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed, relocated,
+						relocatedTypes, relocatedMoves);
 			}
 		}
 
 		// Phase 3b: parallel read-only relocation verification (`HlLink.fillAnswered`) for moved cache hits.
 		if (memos != null && pendingPositions.length > 0)
-			if (finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed, relocated,
-				relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
-				retyped = true;
-		return retyped;
+			finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed, relocated,
+				relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame);
 	}
 
 	/**
 	 * Phase 3a helper for a cached relocatable hit at `position`: resolves `entry.keys` against `current` in
 	 * deterministic program order. Commits `same && !checkingLinks` and `STAYS` hits immediately, defers `MOVES`
 	 * hits to Phase 3b (`pendingPositions`), and leaves `code.functions.length == position` on `STALE` so the caller
-	 * falls through to lowering `fn` at `position`. Returns whether `retyped` became true.
+	 * lowers `fn` at `position`.
 	 */
 	function resolveCachedRelocatableHit(position:Int, fn:IrFunction, slot:Int,
 			entry:compiler.backend.hl.incremental.HlLoweredFunction,
@@ -1722,8 +1700,8 @@ class HlLower {
 			current:compiler.backend.hl.incremental.HlRequestAnswers, serial:Int, extendedSerial:Int,
 			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
 			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>, pendingPositions:Array<Int>,
-			pendingSlots:Array<Int>, pendingSame:Array<Bool>):Bool {
-		var same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial);
+			pendingSlots:Array<Int>, pendingSame:Array<Bool>):Void {
+		var same = keepsRelocation(memos, slot, entry, extendedSerial);
 		if (same && !checkingLinks) {
 			var moves = memos.relocatedMoves(slot), type = memos.relocatedType(slot);
 			memos.relocated(slot, serial, type, moves);
@@ -1734,19 +1712,16 @@ class HlLower {
 			reusedFunctions++;
 			if (moves)
 				movedFunctions++;
-			return false;
+			return;
 		}
 		var status = compiler.backend.hl.incremental.HlLink.resolve(entry, current);
 		if (status == compiler.backend.hl.incremental.HlLink.STALE) {
 			if (same)
 				throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
-			return false;
+			return;
 		}
-		var retyped = false;
-		if (!same && changed != null) {
+		if (!same && changed != null)
 			changed.push(position);
-			retyped = true;
-		}
 		if (status == compiler.backend.hl.incremental.HlLink.STAYS) {
 			var type = entry.fn.type;
 			if (same && (memos.relocatedMoves(slot) || type != memos.relocatedType(slot)))
@@ -1757,7 +1732,7 @@ class HlLower {
 			relocatedTypes.push(type);
 			relocatedMoves.push(false);
 			reusedFunctions++;
-			return retyped;
+			return;
 		}
 		// `MOVES`: defer pure `HlLink.fillAnswered` + remapped type lookup to Phase 3b.
 		code.functions.push(entry.fn);
@@ -1767,7 +1742,6 @@ class HlLower {
 		pendingPositions.push(position);
 		pendingSlots.push(slot);
 		pendingSame.push(same);
-		return retyped;
 	}
 
 	/**
@@ -1781,7 +1755,7 @@ class HlLower {
 			serial:Int, extendedSerial:Int, changed:Null<Array<Int>>,
 			relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>, relocatedTypes:Array<Int>,
 			relocatedMoves:Array<Bool>, pendingPositions:Array<Int>, pendingSlots:Array<Int>,
-			pendingSame:Array<Bool>):Bool {
+			pendingSame:Array<Bool>):Void {
 		var pendingCount = pendingPositions.length;
 		if (pendingCount >= PARALLEL_RELOCATE_MIN_FUNCTIONS && threads > 1) {
 			Parallel.forEachWith(pendingCount, threads,
@@ -1805,16 +1779,14 @@ class HlLower {
 					relocatedTypes[pos] = -2;
 			}
 		}
-		var retyped = false;
 		for (idx in 0...pendingCount) {
 			var pos = pendingPositions[idx], slot = pendingSlots[idx], same = pendingSame[idx];
 			var type = relocatedTypes[pos];
 			if (type == -2) {
 				if (same)
 					throw new InternalError('--check-reuse: ${functions[pos].name} relocates otherwise than in the tables this build extends');
-				if (relowerConflictedHit(pos, functions[pos], slot, memos, serial, extendedSerial, changed, relocated,
-					relocatedTypes, relocatedMoves))
-					retyped = true;
+				relowerConflictedHit(pos, functions[pos], slot, memos, serial, relocated, relocatedTypes,
+					relocatedMoves);
 				continue;
 			}
 			if (same && (!memos.relocatedMoves(slot) || type != memos.relocatedType(slot)))
@@ -1823,14 +1795,13 @@ class HlLower {
 			reusedFunctions++;
 			movedFunctions++;
 		}
-		return retyped;
 	}
 
 	/** Re-lowers a rare cache hit whose `HlLink.fillAnswered` detected a shared-index conflict, replacing slot `position`. */
 	function relowerConflictedHit(position:Int, fn:IrFunction, slot:Int,
-			memos:compiler.backend.hl.incremental.HlFunctionQueries, serial:Int, extendedSerial:Int,
-			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
-			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+			memos:compiler.backend.hl.incremental.HlFunctionQueries, serial:Int,
+			relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Void {
 		try {
 			recordedKeys = [];
 			recordedAnswers = [];
@@ -1857,16 +1828,11 @@ class HlLower {
 			if (checkingLinks)
 				verifyAnswers(entry);
 			memos.keepLowered(slot, entry);
-			var retyped = false;
-			if (changed != null
-				&& (!memos.relocatedInto(slot, extendedSerial) || memos.relocatedType(slot) != lowered.type))
-				retyped = true;
 			memos.relocated(slot, serial, lowered.type, false);
 			relocated[position] = entry;
 			relocatedTypes[position] = lowered.type;
 			relocatedMoves[position] = false;
 			code.functions[position] = lowered;
-			return retyped;
 		} catch (error:InternalError) {
 			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
 				error.span, error);
@@ -1875,11 +1841,11 @@ class HlLower {
 		}
 	}
 
-	/** Lowers a single relocatable cache-miss function serially, returning whether `retyped` became true. */
+	/** Lowers a single relocatable cache-miss function serially. */
 	function lowerRelocatableMissSerial(position:Int, fn:IrFunction, slot:Int,
 			memos:Null<compiler.backend.hl.incremental.HlFunctionQueries>, serial:Int, extendedSerial:Int,
 			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
-			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Void {
 		try {
 			recordedKeys = [];
 			recordedAnswers = [];
@@ -1906,22 +1872,16 @@ class HlLower {
 			recordedKeys = null;
 			if (checkingLinks)
 				verifyAnswers(entry);
-			var retyped = false;
 			if (memos != null) {
 				memos.keepLowered(slot, entry);
-				if (changed != null) {
+				if (changed != null)
 					changed.push(position);
-					if (!memos.relocatedInto(slot, extendedSerial)
-						|| memos.relocatedType(slot) != lowered.type)
-						retyped = true;
-				}
 				memos.relocated(slot, serial, lowered.type, false);
 			}
 			relocated.push(entry);
 			relocatedTypes.push(lowered.type);
 			relocatedMoves.push(false);
 			code.functions.push(lowered);
-			return retyped;
 		} catch (error:InternalError) {
 			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
 				error.span, error);
@@ -1952,14 +1912,13 @@ class HlLower {
 			symbols.reserveObject(object.name);
 		if (fieldReserve > 0)
 			nativeVisible = nativeVisibleObjects(program.objects, [runtimeNatives, cCallNatives]);
-		var valueObjects = new SymbolMap<Bool>();
-		for (object in program.objects)
-			if (object.isValue)
-				valueObjects.set(SymbolTable.intern(object.name), true);
 		var enumById = new SymbolMap<Int>();
 		for (enumDecl in runtimeEnums) {
 			var idx = symbols.internEnum(enumDecl);
 			enumTypeIndices.set(enumDecl.name, idx);
+			// A tag type names the enum's constants, so it goes with the declaration, whichever functions hold a tag.
+			if (compiler.ir.passes.enums.IrEnumTagStorage.eligible(enumDecl))
+				internType(IrType.EnumTag(enumDecl.name));
 			enumById.set(SymbolTable.intern(enumDecl.name), idx);
 		}
 		enumTypeIndicesById = enumById;
@@ -1982,8 +1941,157 @@ class HlLower {
 				throw new InternalError('Unable to order interface bases');
 			pendingInterfaces = remainingInterfaces;
 		}
+		defineObjects(program.objects, valueObjectsOf(program));
 		var objectById = new SymbolMap<Int>();
-		var pending = program.objects.copy();
+		for (name => index in objectTypeIndices)
+			objectById.set(SymbolTable.intern(name), index);
+		objectTypeIndicesById = objectById;
+		for (field in program.staticFields)
+			symbols.internGlobal(field.name, field.type);
+		lowerNatives(runtimeNatives, true);
+	}
+
+	/**
+	 * Takes away the globals lowering made for functions of `extended` that no function of this build names, `lowered` with the
+	 * indices `indices`, of which the ones at `changed` are others than there: a build that makes its own tables has none of them,
+	 * and a section would still own them.
+	 */
+	function dropUnnamedGlobals(extended:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables,
+			lowered:Array<compiler.backend.hl.incremental.HlLoweredFunction>, indices:Array<Int>,
+			changed:Null<Array<Int>>, answers:compiler.backend.hl.incremental.HlRequestAnswers):Void {
+		var before = extended.functionIndices;
+		if (before == null)
+			return;
+		// By request, the global it made when a function no longer asks it, or null.
+		var names:Array<Null<String>> = [], left = 0;
+		function compare(was:compiler.backend.hl.incremental.HlLoweredFunction,
+				kept:Null<compiler.backend.hl.incremental.HlLoweredFunction>):Void {
+			if (kept != null && kept.keys == was.keys)
+				return;
+			for (key in was.keys)
+				if (requestKeys.table(key) == compiler.backend.hl.incremental.HlRequestKeys.GLOBALS
+					&& (key >= names.length || names[key] == null)) {
+					var name = switch requestKeys.request(key) {
+						case GlobalSlot(name, _, _): name;
+						case EnumValue(enumName, constructor, _) if (!symbols.hasEnumTag(enumName)):
+							HlSymbolTable.enumConstant(enumName, constructor);
+						default: null;
+					};
+					if (name != null) {
+						if (key >= names.length)
+							names.resize(key + 1);
+						names[key] = name;
+						left++;
+					}
+				}
+		}
+		if (before == indices && changed != null)
+			for (position in changed)
+				compare(extended.lowered[position], lowered[position]);
+		else {
+			var now:Array<Null<compiler.backend.hl.incremental.HlLoweredFunction>> = [];
+			for (position in 0...lowered.length) {
+				var index = indices[position];
+				if (index >= now.length)
+					now.resize(index + 1);
+				now[index] = lowered[position];
+			}
+			for (position in 0...before.length) {
+				var index = before[position];
+				compare(extended.lowered[position], index < now.length ? now[index] : null);
+			}
+		}
+		if (left == 0)
+			return;
+		for (entry in lowered) {
+			if (left == 0)
+				return;
+			for (key in entry.keys)
+				if (key < names.length && names[key] != null) {
+					names[key] = null;
+					left--;
+				}
+		}
+		var gone:Array<String> = [];
+		for (key in 0...names.length) {
+			var name = names[key];
+			if (name != null) {
+				gone.push(name);
+				answers.forget(key);
+			}
+		}
+		symbols.retireGlobals(gone);
+	}
+
+	/** Takes what lowering made of declarations that read the same as this build's, or that it goes on from (`extendDeclarations`). */
+	function takeDeclarations(kept:compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations):Void {
+		objectTypeIndices = kept.objectTypes;
+		enumTypeIndices = kept.enumTypes;
+		interfaceBases = kept.interfaceBases;
+		view.share(kept.objectsByName);
+		nativeVisible = kept.nativeVisible;
+	}
+
+	/**
+	 * Lowers what `changes` says this build's declarations add to or change of those it took (`takeDeclarations`), into tables that
+	 * start as `extended`. Returns the types that are defined otherwise than there, or no more. Under `--check-reuse` it lowers every object
+	 * again, and one that `changes` leaves out must have the type it had.
+	 */
+	function extendDeclarations(program:IrProgram,
+			changes:compiler.backend.hl.incremental.HlRelocations.HlDeclarationChanges,
+			extended:HlSymbolTable, runtimeNatives:Array<IrNative>):Array<Int> {
+		var defined = view.defined().copy(),
+			types = objectTypeIndices.copy(),
+			objects = checkingLinks ? program.objects : changes.objects,
+			redefined:Array<Int> = [];
+		for (name in changes.retired) {
+			var index = types.get(name);
+			if (index != null)
+				redefined.push(index);
+			symbols.retireObject(name);
+			defined.remove(SymbolTable.intern(name));
+			types.remove(name);
+		}
+		for (object in objects) {
+			symbols.reopenObject(object.name);
+			types.remove(object.name);
+		}
+		objectTypeIndices = types;
+		view.share(defined);
+		for (object in objects)
+			symbols.reserveObject(object.name);
+		var string = symbols.renumberString();
+		if (string >= 0)
+			redefined.push(string);
+		defineObjects(objects, valueObjectsOf(program));
+		symbols.retireGlobals(changes.retiredFields);
+		for (field in changes.staticFields)
+			symbols.internGlobal(field.name, field.type);
+		var listed:Map<String, Bool> = [for (object in changes.objects) object.name => true];
+		for (object in objects) {
+			var index = objectTypeIndices.get(object.name);
+			// A type these tables add is new to every reader of them.
+			if (index == null || index >= extended.types.length
+				|| HlSymbolTable.sameType(symbols.types[index], extended.types[index]))
+				continue;
+			if (!listed.exists(object.name))
+				throw new InternalError('--check-reuse: ${object.name} reads as it did, but its type differs');
+			redefined.push(index);
+		}
+		return redefined;
+	}
+
+	static function valueObjectsOf(program:IrProgram):SymbolMap<Bool> {
+		var valueObjects = new SymbolMap<Bool>();
+		for (object in program.objects)
+			if (object.isValue)
+				valueObjects.set(SymbolTable.intern(object.name), true);
+		return valueObjects;
+	}
+
+	/** Defines the types of `objects`, each once its base and the objects its fields hold are known. */
+	function defineObjects(objects:Array<IrObject>, valueObjects:SymbolMap<Bool>):Void {
+		var pending = objects;
 		while (pending.length > 0) {
 			var progressed = false;
 			var remaining:Array<IrObject> = [];
@@ -1998,13 +2106,11 @@ class HlLower {
 					if (!objectTypeReady(field.type))
 						fieldsReady = false;
 				if (ready && fieldsReady) {
-					var objId = SymbolTable.intern(object.name);
-					view.defineWithId(object, objId);
-					var idx = symbols.internObject(object, functionIndices, valueObjects, implementedInterfaces(object),
+					view.defineWithId(object, SymbolTable.intern(object.name));
+					objectTypeIndices.set(object.name,
+						symbols.internObject(object, functionIndices, valueObjects, implementedInterfaces(object),
 						reservedSlots(object),
-						typedInterfaces.entries.get(object.name));
-					objectTypeIndices.set(object.name, idx);
-					objectById.set(objId, idx);
+						typedInterfaces.entries.get(object.name)));
 					progressed = true;
 				} else
 					remaining.push(object);
@@ -2015,21 +2121,22 @@ class HlLower {
 			}
 			pending = remaining;
 		}
-		objectTypeIndicesById = objectById;
-		for (field in program.staticFields)
-			symbols.internGlobal(field.name, field.type);
-		lowerNatives(runtimeNatives, true);
 	}
 
-	/** The function layout as the name in each slot. */
-	function slotNames():Array<String> {
-		var names:Array<String> = [];
-		for (name => index in functionIndices) {
-			while (names.length <= index)
-				names.push("");
-			names[index] = name;
-		}
-		return names;
+	/**
+	 * Whether the memo in `slot` relocates into this build's tables as into the ones they extend, numbered `serial`: it was
+	 * relocated there, and asked nothing this build answers otherwise (`refreshed`).
+	 */
+	function keepsRelocation(memos:compiler.backend.hl.incremental.HlFunctionQueries, slot:Int,
+			entry:compiler.backend.hl.incremental.HlLoweredFunction, serial:Int):Bool {
+		if (serial == 0 || !memos.relocatedInto(slot, serial))
+			return false;
+		var asked = refreshed;
+		if (asked != null)
+			for (key in entry.keys)
+				if (key < asked.length && asked[key])
+					return false;
+		return true;
 	}
 
 	/** What a function's code names is what its requests answer in the tables it was lowered into. */
@@ -2282,8 +2389,7 @@ class HlLower {
 			memos:Null<compiler.backend.hl.incremental.HlFunctionQueries>,
 			current:Null<compiler.backend.hl.incremental.HlRequestAnswers>, serial:Int, extendedSerial:Int,
 			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
-			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
-		var retyped = false;
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Void {
 		var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
 			entry = memos == null ? null : memos.loweredFor(slot, fn);
 		if (entry != null && memos != null && current != null) {
@@ -2292,10 +2398,8 @@ class HlLower {
 				var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES,
 					type = moves ? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES,
 						entry.fn.type) : entry.fn.type;
-				if (changed != null) {
+				if (changed != null)
 					changed.push(position);
-					retyped = true;
-				}
 				memos.relocated(slot, serial, type, moves);
 				code.functions[position] = entry.fn;
 				relocated[position] = entry;
@@ -2303,7 +2407,7 @@ class HlLower {
 				relocatedMoves[position] = moves;
 				if (moves)
 					movedFunctions++;
-				return retyped;
+				return;
 			}
 		}
 		if (reusedFunctions > 0)
@@ -2339,11 +2443,8 @@ class HlLower {
 					verifyAnswers(fresh);
 				if (memos != null) {
 					memos.keepLowered(slot, fresh);
-					if (changed != null) {
+					if (changed != null)
 						changed.push(position);
-						if (!memos.relocatedInto(slot, extendedSerial) || memos.relocatedType(slot) != lowered.type)
-							retyped = true;
-					}
 					memos.relocated(slot, serial, lowered.type, false);
 				}
 				code.functions[position] = lowered;
@@ -2359,7 +2460,6 @@ class HlLower {
 		} catch (missing:HlMissingEntity) {
 			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
 		}
-		return retyped;
 	}
 
 	/** The row a lowering error was raised in, with its opcode and output type, as text to put after the function's name. */

@@ -281,11 +281,17 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
     A skipped section still contributes its uses. When a global gains its first use or loses its last, the compiler
     rebuilds the section that defines it, even if its source is unchanged. Recording local uses separately from
     ownership lets the last caller disappear without leaving a stale definition.
+  - **An index names one thing.** A session's plain builds go on from the last one's tables (`HlLoweredTables`): a function, a
+    type and a global keep their index for as long as the session has them, and no other ever gets it. A changed class is defined
+    again at its index, and one that is gone leaves it empty. So a function nothing changed for keeps its code when functions,
+    closures, classes or statics come and go. Only a request about one of those is asked again (`HlRequestAnswers.refresh`). The
+    tables start afresh when an enum, an interface or the settings change, or once they are twice as long as they began.
   - A write whose tables extend the last one's is told what changed instead of reading every section again: the functions
-    lowering did not keep as they were (`HlRelocations.changed`), the types and globals added, the files whose text changed
-    (by content hash, `HlSectionEntry.files`) and the snapshots. It takes the last write's homes and ownership
-    (`HlSectionLayout`), reads again only the sections those reach (`HlSectionWriter.continueHomes`), takes the others as
-    written, and validates only what is new. `--check-reuse` checks every section so held against what it reads.
+    lowering did not keep as they were (`HlRelocations.changed`), the types defined again (`redefined`), the globals nothing
+    names any more (`dropped`), what is added, the files whose text changed (by content hash, `HlSectionEntry.files`) and the
+    snapshots. It takes the last write's homes and ownership (`HlSectionLayout`), reads again only the sections those reach and
+    the importers of a function whose type changed (`HlSectionWriter.continueHomes`), takes the others as written, and
+    validates only what is new. `--check-reuse` checks every section so held against what it reads.
 - **Signature edits.** A plain build relinked every function whose dense indices moved (`HlLink`), into new function
   objects, so the memo encoded their sections again although most came out the same: on the self-compile's signature
   edit 503 of 522 sections were encoded and 14 changed. Slice 3b keeps those functions the same objects.

@@ -502,7 +502,9 @@ class HlModuleAssembler {
 	 * (`PatchPlanner.plan`). Returns the moved names.
 	 */
 	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>):SignatureMoves {
-		var renames = new SymbolMap<String>(), moved:Array<String> = [], movedPairs:Array<{from:String, to:String}> = [],
+		var renames = new SymbolMap<String>(),
+			moved:Array<String> = [],
+			movedPairs:Array<{from:String, to:String}> = [],
 			prototypes:Null<Map<String, Bool>> = null;
 		for (fn in program.functions) {
 			// The function the cache holds has its own signature.
@@ -695,7 +697,8 @@ class HlModuleAssembler {
 		var callers:Array<String> = [];
 		for (name => entry in published.entries) {
 			var nameId = SymbolTable.known(name);
-			if (!nameId.isNone() && present.exists(nameId) && !RetiredName.is(name) && referencesAny(entry.fn, oldSlots))
+			if (!nameId.isNone() && present.exists(nameId) && !RetiredName.is(name)
+				&& referencesAny(entry.fn, oldSlots))
 				callers.push(name);
 		}
 		callers.sort(Reflect.compare);
@@ -1084,10 +1087,10 @@ class HlModuleAssembler {
 		regenerated = resumed == null ? regenerated.copy() : changedSinceResumed(regenerated, program, resumed);
 		if (live && present != null) {
 			// A function the build does not reach keeps its slot and its code: it is not lowered again, whatever was regenerated.
-			regenerated = [
-				for (name in regenerated)
-					if ({var id = SymbolTable.known(name); !id.isNone() && present.exists(id);}) name
-			];
+			regenerated = [for (name in regenerated)
+				if ({var id = SymbolTable.known(name);
+			!id.isNone() && present.exists(id);
+			}) name];
 			var listedRegenerated = new SymbolMap<Bool>();
 			for (name in regenerated)
 				listedRegenerated.set(SymbolTable.intern(name), true);
@@ -1170,7 +1173,10 @@ class HlModuleAssembler {
 			}
 			cache.dropRetired(name -> {
 				var p = present;
-				RetiredName.is(name) || p != null && {var id = SymbolTable.known(name); id.isNone() || !p.exists(id);};
+				RetiredName.is(name) || p != null && {
+					var id = SymbolTable.known(name);
+					id.isNone() || !p.exists(id);
+				};
 			});
 			ordered.functions = cache.ordered();
 		}
@@ -1222,10 +1228,10 @@ class HlModuleAssembler {
 			var known = new SymbolMap<Bool>();
 			for (native in previousNatives)
 				known.set(SymbolTable.intern(native.name), true);
-			var added = [
-				for (native in runtimeNatives)
-					if ({var id = SymbolTable.known(native.name); id.isNone() || !known.exists(id);}) native.name
-			];
+			var added = [for (native in runtimeNatives)
+				if ({var id = SymbolTable.known(native.name);
+			id.isNone() || !known.exists(id);
+			}) native.name];
 			if (added.length > 0)
 				layoutReasons.push('runtime natives added: ' + added.join(", "));
 			if (changedNatives.length > 0)
@@ -1245,31 +1251,27 @@ class HlModuleAssembler {
 			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
 		}
 		dispatchNatives = nextDispatch;
+		// The natives come first, then the functions: a plain build goes on from the last one's slots, a live one from its module's.
+		var slots:Null<HlFunctionSlots> = null;
 		function slotLayout():Map<String, Int> {
-			var result:Map<String, Int> = [], next = 0;
-			for (native in runtimeNatives)
-				result.set(native.name, next++);
-			for (name in nextDispatch)
-				result.set(name, next++);
-			if (plain)
-				for (fn in ordered.functions)
-					result.set(fn.name, next++);
-			else
-				for (name in cache.slots)
-					result.set(name, next++);
-			return result;
+			var names = [for (native in runtimeNatives) native.name].concat(nextDispatch);
+			if (!plain) {
+				var next = 0;
+				return [for (name in names.concat(cache.slots)) name => next++];
+			}
+			for (fn in ordered.functions)
+				names.push(fn.name);
+			var previous = prevTables, made = HlFunctionSlots.of(names, previous == null ? null : previous.slots);
+			slots = made;
+			return made.indices;
 		}
-		var canReuseSlotLayout = prevTables != null && prevDecls != null && namesMatchPrev
-			&& runtimeNatives == prevDecls.runtimeNatives && prevTables.slotLayout != null
-			&& nextDispatch.length == prevDecls.dispatchNatives.length;
-		if (canReuseSlotLayout && prevDecls != null)
-			for (i in 0...nextDispatch.length)
-				if (nextDispatch[i] != prevDecls.dispatchNatives[i].name) {
-					canReuseSlotLayout = false;
-					break;
-				}
-		var prevSlotLayout = canReuseSlotLayout && prevTables != null ? prevTables.slotLayout : null;
-		var layout:Map<String, Int> = prevSlotLayout != null ? prevSlotLayout : slotLayout();
+		var layout:Map<String, Int>;
+		if (prevTables != null && prevDecls != null && namesMatchPrev && runtimeNatives == prevDecls.runtimeNatives
+			&& sameNames([for (native in prevDecls.dispatchNatives) native.name], nextDispatch)) {
+			slots = prevTables.slots;
+			layout = prevTables.slots.indices;
+		} else
+			layout = slotLayout();
 		if (reuseLowered)
 			for (fn in ordered.functions) {
 				var previous = published.entries.get(fn.name);
@@ -1343,7 +1345,7 @@ class HlModuleAssembler {
 			sources, liveChain,
 			queries, livePatching ? null : loweredTables, adapters,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,
-			livePatching ? null : manifestInputs),
+			livePatching ? null : manifestInputs, slots),
 			module = lowered.code;
 		if (!livePatching)
 			loweredTables = lowered.tables;

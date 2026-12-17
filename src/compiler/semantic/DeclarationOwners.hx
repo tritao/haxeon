@@ -16,12 +16,20 @@ class DeclarationOwners {
 
 	var changed:Int;
 
+	/** The last changes, oldest first, and the revision they start from (`changedSince`). */
+	var recent:Array<DeclarationChange> = [];
+
+	var recentFrom:Int;
+
+	static inline final RECENT = 64;
+
 	/** The names released since the last `revision`, with the module that owned them: claimed again by it, nothing changed. */
 	var released:Map<String, String> = [];
 
 	public function new(?lineage:DeclarationLineage) {
 		this.lineage = lineage ?? new DeclarationLineage();
 		changed = this.lineage.next();
+		recentFrom = changed;
 	}
 
 	public inline function get(name:String):Null<String>
@@ -47,8 +55,35 @@ class DeclarationOwners {
 		names.push(name);
 		if (released.get(name) == module)
 			released.remove(name);
-		else
+		else {
 			changed = lineage.next();
+			note(name);
+		}
+	}
+
+	/** Remembers that `name` has another owner since the revision `changed`, the newest. */
+	function note(name:String):Void {
+		recent.push({revision: changed, name: name});
+		if (recent.length > 2 * RECENT) {
+			// One revision can change several names: the oldest is forgotten with all of its names.
+			var from = RECENT;
+			while (from < recent.length && recent[from].revision == recent[from - 1].revision)
+				from++;
+			recentFrom = recent[from - 1].revision;
+			recent = recent.slice(from);
+		}
+	}
+
+	/**
+		The names whose owner may be another than at `revision`, a revision this table or the one it is a copy of had; null when it
+		had none such, or too many changes ago.
+	**/
+	public function changedSince(revision:Int):Null<Array<String>> {
+		var now = this.revision(), from = revision == recentFrom ? 0 : -1;
+		for (index in 0...recent.length)
+			if (recent[index].revision == revision)
+				from = index + 1;
+		return revision == now ? [] : from < 0 ? null : [for (index in from...recent.length) recent[index].name];
 	}
 
 	/** Forget every name `module` owns, as when it is parsed again or removed. */
@@ -70,8 +105,10 @@ class DeclarationOwners {
 	**/
 	public function revision():Int {
 		if (!Maps.isEmpty(released)) {
-			released = [];
 			changed = lineage.next();
+			for (name in released.keys())
+				note(name);
+			released = [];
 		}
 		return changed;
 	}
@@ -83,8 +120,16 @@ class DeclarationOwners {
 			result.namesByModule.set(module, names.copy());
 		result.released = released.copy();
 		result.changed = changed;
+		result.recent = recent.copy();
+		result.recentFrom = recentFrom;
 		return result;
 	}
+}
+
+/** A name that got or lost an owner, and the revision of the table since then. */
+private typedef DeclarationChange = {
+	final revision:Int;
+	final name:String;
 }
 
 /** The numbers a table of declarations and its copies give their changes (`DeclarationOwners.revision`). */

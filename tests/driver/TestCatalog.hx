@@ -81,6 +81,7 @@ class TestCatalog {
 		"WarmEditCatalogueMain",
 		"TyperStateMain",
 		"WarmStageFactsMain",
+		"KeptTablesWarmMain",
 		"ManyValueArrayElementsMain",
 		"StructurePrinterWarmEditMain",
 		"StructureStorageWarmEditMain",

@@ -81,6 +81,9 @@ class HlSymbolTable {
 
 	var globalEntries = new HlGlobalEntries([], new SymbolMap(), []);
 
+	/** The globals of the tables this one goes on from that nothing names any more (`retireGlobals`, `retireObject`). */
+	public final dropped:Array<Int> = [];
+
 	/** How many of `globalEntries.stringConstants` this table has, the literals among its `globalCount` globals. */
 	public var stringConstantCount(default, null) = 0;
 
@@ -196,45 +199,6 @@ class HlSymbolTable {
 	public static function sameLengths(left:HlTableLengths, right:HlTableLengths):Bool
 		return left.ints == right.ints && left.floats == right.floats && left.strings == right.strings
 			&& left.types == right.types && left.globals == right.globals;
-
-	/**
-	 * Whether this table starts with the entries of `prefix`, and names its globals as `prefix` does. Each other key a table maps
-	 * is answered by its entry, so a table that starts with the same entries answers every request of `prefix` the same; the keys
-	 * that only name another entry (a nullable class as `Dynamic`) add nothing either way. A global's entry is only its type, so
-	 * its name is compared too: a renamed static field leaves every entry as it was.
-	 */
-	public function startsWith(prefix:HlSymbolTable):Bool {
-		if (ints.length < prefix.ints.length || floats.length < prefix.floats.length
-			|| stringCount < prefix.stringCount || types.length < prefix.types.length
-			|| globalCount < prefix.globalCount)
-			return false;
-		for (index in 0...prefix.ints.length)
-			if (ints[index] != prefix.ints[index])
-				return false;
-		for (index in 0...prefix.floats.length)
-			if (!sameFloat(floats[index], prefix.floats[index]))
-				return false;
-		if (stringEntries != prefix.stringEntries) {
-			var values = stringEntries.values, prefixValues = prefix.stringEntries.values;
-			for (index in 0...prefix.stringCount)
-				if (values[index] != prefixValues[index])
-					return false;
-		}
-		if (globalEntries != prefix.globalEntries) {
-			var globals = globalEntries.types, prefixGlobals = prefix.globalEntries.types;
-			for (index in 0...prefix.globalCount)
-				if (globals[index] != prefixGlobals[index])
-					return false;
-			var indices = globalEntries.indices;
-			for (name => index in prefix.globalEntries.indices)
-				if (index < prefix.globalCount && indices.get(name) != index)
-					return false;
-		}
-		for (index in 0...prefix.types.length)
-			if (!sameType(types[index], prefix.types[index]))
-				return false;
-		return true;
-	}
 
 	/** Whether two type definitions are the same, with the same indices. */
 	public static function sameType(left:HlTypeDef, right:HlTypeDef):Bool
@@ -657,6 +621,12 @@ class HlSymbolTable {
 		typeIndices.set(key, internType(I32));
 	}
 
+	/** Whether the enum `name` has a tag type of its own, whose definition names every constant of the enum. */
+	public function hasEnumTag(name:String):Bool {
+		var key = SymbolTable.known(typeKey(EnumTag(name)));
+		return !key.isNone() && typeIndices.exists(key);
+	}
+
 	public function internType(type:IrType):Int
 		return internTypeId(IrTypeIds.id(type));
 
@@ -781,6 +751,20 @@ class HlSymbolTable {
 	function classId(name:String):Int {
 		var id = classIds.get(name);
 		return id == null ? -1 : id;
+	}
+
+	/** Gives the String type the class id the program has for it (`classIds`); returns its index when it had another, else -1. */
+	public function renumberString():Int {
+		var key = SymbolTable.known(typeKey(Bytes)), index = key.isNone() ? null : typeIndices.get(key);
+		if (index != null)
+			switch types[index] {
+				case Object(name, base, global, fields, methods, bindings, id, interfaces) if (id != classId("String")):
+					writable(TYPES);
+					types[index] = Object(name, base, global, fields, methods, bindings, classId("String"), interfaces);
+					return index;
+				default:
+			}
+		return -1;
 	}
 
 	function internStringObject(keyId:SymbolId):Int {
@@ -960,7 +944,8 @@ class HlSymbolTable {
 		}
 		var key = SymbolTable.intern('obj:${object.name}'),
 			index:Int = typeIndices.get(key) ?? types.length,
-			global = globalCount + 1;
+			held = index < types.length ? valueGlobal(types[index]) : 0,
+			global = held > 0 ? held : globalCount + 1;
 		var base = -1, slots = new SymbolMap<Int>(), nextSlot = 0;
 		if (object.base != null) {
 			var baseName = Std.string(object.base);
@@ -1018,8 +1003,42 @@ class HlSymbolTable {
 		}
 		objectIndices.set(objectId, index);
 		objectMethodIndices.set(objectId, slots);
-		appendGlobal(index);
+		if (held == 0)
+			appendGlobal(index);
 		return index;
+	}
+
+	/** The global holding the value of the class or struct `definition` is of, counted from 1, or 0. */
+	static function valueGlobal(definition:HlTypeDef):Int
+		return switch definition {
+			case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _): global;
+			default: 0;
+		};
+
+	/** Lets the object `name` be defined again (`internObject`), at the index it has and with the global of its value. */
+	public function reopenObject(name:String):Void {
+		var id = SymbolTable.known(name), key = SymbolTable.known('obj:$name');
+		if (id.isNone() || key.isNone() || !objectIndices.exists(id))
+			return;
+		writable(TYPES | OBJECTS);
+		objectIndices.remove(id);
+		objectMethodIndices.remove(id);
+		pendingTypes.set(key, true);
+	}
+
+	/**
+	 * Takes away the definition of the object `name`, which the program has no more: its index is as reserved (`reserveObject`)
+	 * until the program has the object again, and nothing names the global its value had.
+	 */
+	public function retireObject(name:String):Void {
+		var definition = objectDefinition(name);
+		if (definition == null)
+			return;
+		reopenObject(name);
+		types[definition.index] = HlTypeDef.Simple(HlType.Void);
+		var value = valueGlobal(definition.definition);
+		if (value > 0)
+			dropped.push(value - 1);
 	}
 
 	/**
@@ -1348,6 +1367,22 @@ class HlSymbolTable {
 		return index;
 	}
 
+	/**
+	 * Takes the names `names` from their globals, which nothing of the program names any more: a global of that name is another
+	 * from then on. The names are shared with the tables this one goes on from, which keep theirs.
+	 */
+	public function retireGlobals(names:Array<String>):Void {
+		if (names.length == 0)
+			return;
+		globalEntries = globalEntries.prefix(globalCount, stringConstantCount);
+		for (name in names) {
+			var index = globalIndex(name);
+			if (index != null)
+				dropped.push(index);
+			globalEntries.indices.remove(SymbolTable.intern(name));
+		}
+	}
+
 	/** Adds a global of type `type`, named or not, and returns its index. */
 	function appendGlobal(type:Int):Int {
 		appendableGlobals();
@@ -1363,8 +1398,11 @@ class HlSymbolTable {
 	/** Globals named after an enum constructor without fields hold the one value it denotes, made the first time it is used. */
 	public static inline final ENUM_CONSTANT_PREFIX = "$enum:";
 
+	public static inline function enumConstant(enumName:String, constructor:Int):String
+		return ENUM_CONSTANT_PREFIX + enumName + ":" + constructor;
+
 	public function internEnumConstant(enumName:String, constructor:Int):Int
-		return internGlobal(ENUM_CONSTANT_PREFIX + enumName + ":" + constructor, IrType.Enum(enumName));
+		return internGlobal(enumConstant(enumName, constructor), IrType.Enum(enumName));
 
 	public function internStringConstant(value:String):Int
 		return internGlobal(STRING_CONSTANT_PREFIX + value, IrType.Bytes);
@@ -1432,15 +1470,16 @@ class HlSymbolTable {
 	}
 
 	public function requireObjectMethodIndex(objectName:String, methodName:String):Int {
-		var objId = SymbolTable.known(objectName);
-		var methods = objId.isNone() ? null : objectMethodIndices.get(objId);
-		if (methods == null)
-			throw new InternalError('Unknown IR method "$objectName.$methodName"');
-		var methodId = SymbolTable.known(methodName);
-		var index = methodId.isNone() ? null : methods.get(methodId);
+		var index = objectMethodIndex(objectName, methodName);
 		if (index == null)
 			throw new InternalError('Unknown IR method "$objectName.$methodName"');
 		return index;
+	}
+
+	/** The prototype slot of `methodName` in the object `objectName`, or null when it has none. */
+	public function objectMethodIndex(objectName:String, methodName:String):Null<Int> {
+		var methods = objectMethodSlots(objectName), methodId = SymbolTable.known(methodName);
+		return methods == null || methodId.isNone() ? null : methods.get(methodId);
 	}
 
 	public function internFunction(arguments:Array<IrType>, result:IrType):Int
