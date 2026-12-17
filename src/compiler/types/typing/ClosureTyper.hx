@@ -24,7 +24,6 @@ import compiler.types.TypedAst.CellStorageKind;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.ControlFlow;
@@ -376,9 +375,9 @@ class ClosureTyper {
 				context.storage.addClosureWrite(captured.declaration);
 		}
 		for (binding => name in lambdaStorage.mutableCaptures)
-			context.storage.request(binding, '$' + 'cell:' + lambdaName + ':' + name, MutableCapture);
+			context.storage.request(binding, LambdaName.CELL_PREFIX + lambdaName + ":" + name, MutableCapture);
 		for (binding => name in lambdaStorage.exceptionCells)
-			context.storage.request(binding, "$cell:" + lambdaName + ":" + name, ExceptionEdge);
+			context.storage.request(binding, LambdaName.CELL_PREFIX + lambdaName + ":" + name, ExceptionEdge);
 		for (i in 0...arguments.length)
 			bodyTyper.bindCell(parameters[i], lambdaArguments[i].type);
 		var variantFrame = variantSubstitutions == null && generic == null ? null
@@ -553,21 +552,19 @@ class ClosureTyper {
 	static function reusedLambdaParts(cached:compiler.types.typing.LocalGenericFunction.LocalLambdaParts,
 			current:Array<TypedCapture>):compiler.types.typing.LocalGenericFunction.LocalLambdaParts {
 		var sources:Map<String, TypedCaptureSource> = [for (capture in current) capture.field => capture.source];
-		return {
-			name: cached.name,
+		return {name: cached.name,
 			environment: cached.environment,
 			captures: [for (capture in cached.captures) {field: capture.field,
-				local: capture.local,
-				type: capture.type,
-				storageType: capture.storageType,
-				source: switch capture.source {
-					case CaptureLocal(_), CaptureCellLocal(_, _): sources.get(capture.field) ?? capture.source;
-					default: capture.source;
-				}
-			}],
+			local: capture.local,
+			type: capture.type,
+			storageType: capture.storageType,
+			source: switch capture.source {
+				case CaptureLocal(_), CaptureCellLocal(_, _): sources.get(capture.field) ?? capture.source;
+				default: capture.source;
+			}
+		}],
 			type: cached.type,
-			span: cached.span
-		};
+			span: cached.span};
 	}
 
 	/**

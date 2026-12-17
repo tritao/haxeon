@@ -191,17 +191,9 @@ class PatchPlanner {
 			case FunctionSignatureChanged(name): movesOnSignatureChange(name, dispatched());
 			case FunctionRemoved(name): !StringTools.endsWith(name, ".new");
 			case ObjectAdded(_), InterfaceAdded(_): true;
-			case ObjectRemoved(name): isGeneratedType(name);
+			case ObjectRemoved(name): compiler.semantic.LambdaName.isCapture(name);
 			default: false;
 		};
-
-	/** Types the compiler makes for closures: their environments and the cells of the locals they capture. */
-	static function isGeneratedType(name:String):Bool {
-		for (prefix in ["$lambda-env:", "$function-adapter-env:", "$cell:"])
-			if (StringTools.startsWith(name, prefix))
-				return true;
-		return false;
-	}
 
 	/** Whether producing the replacement module requires discarding backend tombstones and layout caches. */
 	public static function requiresFreshLayout(decision:PatchDecision):Bool

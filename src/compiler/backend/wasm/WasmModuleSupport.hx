@@ -83,10 +83,7 @@ class WasmModuleSupport {
 			|| object.nullableResult != null)
 			return true;
 		var name = object.name;
-		return StringTools.startsWith(name, "$cell:")
-			|| StringTools.startsWith(name, "$lambda-env:")
-			|| StringTools.startsWith(name, "$function-adapter-env:")
-			|| StringTools.startsWith(name, "$closure-env:")
+		return compiler.semantic.LambdaName.isCapture(name)
 			|| StringTools.startsWith(name, "$value-interface-box:")
 			|| StringTools.startsWith(name, "$optional-scalar:")
 			|| StringTools.startsWith(name, "$nullable-scalar:")
