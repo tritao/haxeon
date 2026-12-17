@@ -82,7 +82,7 @@ class ProgressBar implements View implements Observable {
 			|| maximum <= minimum) throw "Progress values and range are invalid";
 		this.key = key;
 		this.label = label;
-		this.value = clamp(value, minimum, maximum);
+		this.value = value.clamp(minimum, maximum);
 		this.minimum = minimum;
 		this.maximum = maximum;
 		this.style = style;
@@ -146,9 +146,6 @@ class ProgressBar implements View implements Observable {
 		return result;
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
-
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
@@ -174,7 +171,7 @@ internal class ProgressPainter implements Disposable {
 
 	public function new(scheduler:AnimationScheduler, fraction:Float) {
 		this.scheduler = scheduler;
-		target = clamp(fraction);
+		target = fraction.clamp(0.0, 1.0);
 		tween = new AnimationController(scheduler);
 		tween.play(target, target, 0.0);
 		loop = new LoopAnimation(0.85);
@@ -198,7 +195,7 @@ internal class ProgressPainter implements Disposable {
 			return;
 		}
 		stopLoop();
-		var next = clamp(fraction);
+		var next = fraction.clamp(0.0, 1.0);
 		if (reduceMotion) {
 			target = next;
 			if (tween.value != next)
@@ -247,7 +244,4 @@ internal class ProgressPainter implements Disposable {
 			loopRegistration.cancel();
 		loopRegistration = null;
 	}
-
-	static inline function clamp(value:Float):Float
-		return value < 0.0 ? 0.0 : value > 1.0 ? 1.0 : value;
 }

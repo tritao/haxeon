@@ -139,6 +139,53 @@ internal function copy(root:Null<RootHandle>, path:Path, target:Path):Result<Voi
 	return write(root, target, bytes, Replace);
 }
 
+internal function walk(root:Null<RootHandle>, path:Path, enter:Null<Path->Bool>):Result<Array<Entry>, FileError> {
+	var found:Array<Entry> = [];
+	try walkBeneath(root, path, Path.of("."), enter, found);
+	return Ok(found);
+}
+
+/** Adds what is beneath `path.join(relative)` to `found`, named relative to `path`, each directory before its entries. */
+internal function walkBeneath(root:Null<RootHandle>, path:Path, relative:Path, enter:Null<Path->Bool>,
+		found:Array<Entry>):Result<Void, FileError> {
+	var entries = try list(root, path.join(relative));
+	for (entry in entries) {
+		var named = relative.join(entry.name);
+		found.push(new Entry(named.toString(), entry.kind));
+		// A symbolic link is listed, never entered: one leading back up the tree would never end.
+		if (entry.kind == Directory && (enter == null || enter(path.join(named))))
+			try walkBeneath(root, path, named, enter, found);
+	}
+	return Ok();
+}
+
+internal function copyTree(root:Null<RootHandle>, path:Path, target:Path):Result<Void, FileError> {
+	var described = try metadata(root, path, true);
+	if (described.kind != Directory)
+		return Err(NotADirectory);
+	// The whole tree is listed before anything is made, so a target beneath `path` is not copied into itself.
+	var entries = try walk(root, path, null);
+	try createDirectory(root, target);
+	for (entry in entries) {
+		var source = path.join(entry.name), copied = target.join(entry.name);
+		switch entry.kind {
+			case Directory:
+				try createDirectory(root, copied);
+			case File:
+				try copy(root, source, copied);
+			case SymbolicLink:
+				// What the link leads to is copied when it is a file; a linked directory could lead back up the tree.
+				var linked = try metadata(root, source, true);
+				if (linked.kind != File)
+					return Err(Unsupported);
+				try copy(root, source, copied);
+			case Other:
+				return Err(Unsupported);
+		}
+	}
+	return Ok();
+}
+
 internal function isDirectory(root:Null<RootHandle>, path:Path):Bool {
 	var described = FileNatives.metadata(root, path.toString(), true);
 	return described != null && described.kind == Directory;

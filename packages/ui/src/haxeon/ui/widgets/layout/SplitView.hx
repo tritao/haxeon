@@ -113,7 +113,7 @@ class SplitView implements View {
 		this.dividerExtent = dividerExtent;
 		this.dividerVisualExtent = dividerVisualExtent == null ? dividerExtent : dividerVisualExtent;
 		this.dividerHairline = dividerHairline;
-		this.extent = clamp(extent, minimumExtent, maximumExtent);
+		this.extent = extent.clamp(minimumExtent, maximumExtent);
 		this.collapsed = collapsed;
 		this.onResize = onResize;
 		this.onCollapsedChanged = onCollapsedChanged;
@@ -358,7 +358,7 @@ class SplitView implements View {
 
 	function bounded(value:Float):Float {
 		if (!finite(value)) return minimumExtent;
-		return clamp(value, minimumExtent, maximumExtent);
+		return value.clamp(minimumExtent, maximumExtent);
 	}
 
 	function dividerLayoutStyle(horizontal:Bool):LayoutStyle {
@@ -382,8 +382,6 @@ class SplitView implements View {
 		return new LayoutStyle();
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }

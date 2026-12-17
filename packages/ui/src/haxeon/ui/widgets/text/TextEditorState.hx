@@ -346,8 +346,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			setSelection(caret, caret);
 			clearComposition();
 		} else {
-			setSelection(clamp(selectionStart, 0, offsets.codepointCount),
-				clamp(selectionEnd, 0, offsets.codepointCount));
+			setSelection(selectionStart.clamp(0, offsets.codepointCount),
+				selectionEnd.clamp(0, offsets.codepointCount));
 			clearComposition();
 		}
 		if (sameDocument)
@@ -435,8 +435,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			kind:TextEditorHistoryKind = TextEditorHistoryKind.Generic):Bool {
 		ensureLive();
 		var count = offsets.codepointCount;
-		var first = clamp(start, 0, count);
-		var last = clamp(end, 0, count);
+		var first = start.clamp(0, count);
+		var last = end.clamp(0, count);
 		if (last < first) {
 			var swap = first;
 			first = last;
@@ -455,8 +455,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var historyBefore = new TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity,
 			selectionFocusAffinity);
 		var count = offsets.codepointCount;
-		var first = clamp(transaction.replacementStart, 0, count);
-		var last = clamp(transaction.replacementEnd, 0, count);
+		var first = (transaction.replacementStart:Int).clamp(0, count);
+		var last = (transaction.replacementEnd:Int).clamp(0, count);
 		if (last < first) {
 			var swap = first;
 			first = last;
@@ -639,8 +639,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function setSelection(start:Int, end:Int, ?focusAffinity:Int = 0):Bool {
 		ensureLive();
 		var count = offsets.codepointCount;
-		var first = clamp(start, 0, count);
-		var last = clamp(end, 0, count);
+		var first = start.clamp(0, count);
+		var last = end.clamp(0, count);
 		if (first > last) {
 			var swap = first;
 			first = last;
@@ -700,8 +700,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		breakHistoryGroup(deferHistoryBreak);
 		resetVerticalNavigation();
-		var next = clamp(layout.alignGrapheme(clamp(offset, 0, offsets.codepointCount)),
-			0, offsets.codepointCount);
+		var next = (layout.alignGrapheme(offset.clamp(0, offsets.codepointCount))).clamp(0, offsets.codepointCount);
 		var previousFocusLayoutOffset = selectionFocusLayoutOffset;
 		var previousAnchorLayoutOffset = selectionAnchorLayoutOffset;
 		var previousAnchorAffinity = selectionAnchorAffinity;
@@ -876,7 +875,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (paragraphStyle.wrap != TextWrap.None || viewportWidth <= 0.0)
 			return false;
 		var maximum = (layout.measure().width - viewportWidth).max(0.0);
-		var next = clampFloat(scrollOffsetX + delta, 0.0, maximum);
+		var next = (scrollOffsetX + delta).clamp(0.0, maximum);
 		if (next == scrollOffsetX)
 			return false;
 		scrollOffsetX = next;
@@ -890,7 +889,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (viewportHeight <= 0.0)
 			return false;
 		var maximum = (layout.measure().height - viewportHeight).max(0.0);
-		var next = clampFloat(scrollOffsetY + delta, 0.0, maximum);
+		var next = (scrollOffsetY + delta).clamp(0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
 		scrollOffsetY = next;
@@ -969,7 +968,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		else if (bottom > next + height)
 			next = bottom - height;
 		var maximum = (contentHeight - height).max(0.0);
-		next = clampFloat(next, 0.0, maximum);
+		next = next.clamp(0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
 		scrollOffsetY = next;
@@ -1230,13 +1229,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	function clampScrollOffset():Void {
 		if (viewportHeight > 0.0) {
 			var maximumY = (layout.measure().height - viewportHeight).max(0.0);
-			scrollOffsetY = clampFloat(scrollOffsetY, 0.0, maximumY);
+			scrollOffsetY = scrollOffsetY.clamp(0.0, maximumY);
 		}
 		if (paragraphStyle.wrap != TextWrap.None) {
 			scrollOffsetX = 0.0;
 		} else if (viewportWidth > 0.0) {
 			var maximumX = (layout.measure().width - viewportWidth).max(0.0);
-			scrollOffsetX = clampFloat(scrollOffsetX, 0.0, maximumX);
+			scrollOffsetX = scrollOffsetX.clamp(0.0, maximumX);
 		}
 	}
 
@@ -1304,14 +1303,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return semanticsRevision;
 	}
 
-	static inline function clamp(value:Int, minimum:Int, maximum:Int):Int
-		return value < minimum ? minimum : value > maximum ? maximum : value;
-
 	static inline function absolute(value:Float):Float
 		return value < 0.0 ? -value : value;
-
-	static inline function clampFloat(value:Float, minimum:Float, maximum:Float):Float
-		return value < minimum ? minimum : value > maximum ? maximum : value;
 }
 
 private class FieldHistoryEdit {

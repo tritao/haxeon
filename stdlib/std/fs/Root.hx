@@ -126,6 +126,14 @@ class Root implements Disposable {
 	public function copy(path:Path, target:Path):Result<Void, FileError>
 		return Operations.copy(live(), path, target);
 
+	/** Everything beneath the directory `path`, named relative to it, as `Files.walk` gives it. */
+	public function walk(path:Path, ?enter:Path->Bool):Result<Array<Entry>, FileError>
+		return Operations.walk(live(), path, enter);
+
+	/** Copies the directory `path` and everything beneath it to `target`, both beneath the root, as `Files.copyTree` does. */
+	public function copyTree(path:Path, target:Path):Result<Void, FileError>
+		return Operations.copyTree(live(), path, target);
+
 	/** Opens the file `path` beneath the root as `mode` says, to read and write it a part at a time. */
 	public function openFile(path:Path, mode:OpenMode):Result<FileHandle, FileError>
 		return FileHandle.openIn(live(), path, mode);

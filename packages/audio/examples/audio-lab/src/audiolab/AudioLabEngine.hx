@@ -208,29 +208,29 @@ class AudioLabEngine implements Disposable {
 			index--;
 			if (active[index].voiceId == voiceId) active.splice(index, 1);
 		}
-		pendingNotes.push(new PendingNote(voiceId, note, clamp(velocity, 0.0, 1.0)));
+		pendingNotes.push(new PendingNote(voiceId, note, velocity.clamp(0.0, 1.0)));
 		active.push(new ActiveVoice(voiceId, frame + (SAMPLE_RATE * 0.42).toInt()));
 		activeVoices = active.length;
 	}
 
 	public function setFilterCutoff(value:Float):Void {
-		var bounded = clamp(value, 80.0, 18000.0);
+		var bounded = value.clamp(80.0, 18000.0);
 		filterCutoff = bounded;
 		pendingFilter = bounded;
 	}
 
 	public function setReverbWet(value:Float):Void {
-		reverbWet = clamp(value, 0.0, 1.0);
+		reverbWet = value.clamp(0.0, 1.0);
 		if (roomSend != null) roomSend.setVolume(reverbWet);
 	}
 
 	public function setReverbDecay(value:Float):Void {
-		reverbDecay = clamp(value, 0.1, 10.0);
+		reverbDecay = value.clamp(0.1, 10.0);
 		if (reverb != null) reverb.setParameter(EffectParameter.DecaySeconds, reverbDecay);
 	}
 
 	public function setCompressionRatio(value:Float):Void {
-		compressionRatio = clamp(value, 1.0, 10.0);
+		compressionRatio = value.clamp(1.0, 10.0);
 		var dyn = dynamics;
 		if (dyn != null) {
 			dyn.setParameter(EffectParameter.ThresholdDb, -20.0);
@@ -348,9 +348,6 @@ class AudioLabEngine implements Disposable {
 			instrument.dispose();
 		dsp.dispose();
 	}
-
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return value < minimum ? minimum : value > maximum ? maximum : value;
 
 	/** Haxeon exposes the PCM buffer's integer view; decode its IEEE-754 words. */
 	static function floatFromBits(bits:Int):Float {

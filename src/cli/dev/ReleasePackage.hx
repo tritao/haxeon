@@ -13,6 +13,7 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceCache;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -152,8 +153,8 @@ class ReleasePackage {
 			if (PUBLISHING_LEFTOVER.match(entry))
 				FileSystem.deleteFile(Path.join([bin, entry]));
 		// The roots the checkout's SDK names, materialized in the release.
-		cmake(home, ["-E", "copy_directory", Sdk.stdlib(sdk), Path.join([root, "stdlib"])]);
-		cmake(home, ["-E", "copy_directory", Sdk.templates(sdk), Path.join([root, "templates"])]);
+		copyTree(Sdk.stdlib(sdk), Path.join([root, "stdlib"]));
+		copyTree(Sdk.templates(sdk), Path.join([root, "templates"]));
 		publishRegistry(sdk, Path.join([root, "registry"]));
 		// What only a release has; the manifest is written last.
 		for (program in shipped) {
@@ -261,6 +262,13 @@ class ReleasePackage {
 
 	static function absolute(path:String):String
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+
+	static function copyTree(from:String, to:String):Void
+		switch Files.copyTree(from, to) {
+			case Ok():
+			case Err(error):
+				throw new InternalError('Could not copy $from to $to: ${error.describe()}');
+		}
 
 	static function cmake(home:String, arguments:Array<String>):Void {
 		var status = ProcessRunner.run("cmake", arguments, home, new Map());

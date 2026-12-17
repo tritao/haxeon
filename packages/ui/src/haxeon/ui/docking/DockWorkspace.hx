@@ -409,7 +409,7 @@ class DockWorkspace implements View {
 		var divider = DividerExtent;
 		var maximum = available - minimum;
 		if (maximum < minimum) maximum = minimum;
-		var extent = clamp(ratio * available, minimum, maximum);
+		var extent = (ratio * available).clamp(minimum, maximum);
 		var remaining = (available - extent).max(0.0);
 		var firstWidth = horizontal ? extent : availableWidth;
 		var firstHeight = horizontal ? availableHeight : extent;
@@ -505,8 +505,6 @@ class DockWorkspace implements View {
 		return result;
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
 }
 
 /** One subscription pair per mounted workspace, independent of rebuilt View instances. */

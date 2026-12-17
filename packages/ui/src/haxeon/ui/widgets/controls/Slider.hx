@@ -95,7 +95,7 @@ class Slider implements View {
 		this.minimum = minimum;
 		this.maximum = maximum;
 		this.step = step;
-		this.value = clamp(value, minimum, maximum);
+		this.value = value.clamp(minimum, maximum);
 		this.onChange = onChange;
 		this.style = style;
 		this.enabled = enabled;
@@ -140,9 +140,9 @@ class Slider implements View {
 		var latest = context.latestOf(this);
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
-			var bounded = clamp(next, minimum, maximum);
+			var bounded = next.clamp(minimum, maximum);
 			var snapped = minimum + ((bounded - minimum) / step + 0.5).toInt() * step;
-			bounded = clamp(snapped, minimum, maximum);
+			bounded = snapped.clamp(minimum, maximum);
 			if (bounded == value) return false;
 			value = bounded;
 			chosen.set(bounded);
@@ -155,7 +155,7 @@ class Slider implements View {
 			var geometry:ResolvedLayoutItem = cast node.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
 			var usableWidth = (geometry.width - 20.0).max(1.0);
-			var fraction = clamp((point.x - geometry.x - 10.0) / usableWidth, 0.0, 1.0);
+			var fraction = ((point.x - geometry.x - 10.0) / usableWidth).clamp(0.0, 1.0);
 			return setValue(minimum + fraction * (maximum - minimum));
 		};
 		node.onPaint((canvas, geometry) -> {
@@ -226,8 +226,6 @@ class Slider implements View {
 		return result;
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 

@@ -358,7 +358,7 @@ class ViewportCamera implements Observable {
 			throw "Viewport camera values must be finite and ordered";
 		this.minZoom = minZoom;
 		this.maxZoom = maxZoom;
-		this.zoom = clamp(zoom, minZoom, maxZoom);
+		this.zoom = zoom.clamp(minZoom, maxZoom);
 		this.panX = panX;
 		this.panY = panY;
 		revision = 1;
@@ -368,7 +368,7 @@ class ViewportCamera implements Observable {
 	public function setZoom(value:Float):Bool {
 		if (!finite(value))
 			throw "Viewport zoom must be finite";
-		var next = clamp(value, minZoom, maxZoom);
+		var next = value.clamp(minZoom, maxZoom);
 		if (next == zoom)
 			return false;
 		zoom = next;
@@ -398,7 +398,7 @@ class ViewportCamera implements Observable {
 			throw "Viewport zoom gesture values must be finite and positive";
 		var worldX = panX + viewportX / zoom;
 		var worldY = panY + viewportY / zoom;
-		var nextZoom = clamp(zoom * factor, minZoom, maxZoom);
+		var nextZoom = (zoom * factor).clamp(minZoom, maxZoom);
 		if (nextZoom == zoom)
 			return false;
 		zoom = nextZoom;
@@ -417,7 +417,7 @@ class ViewportCamera implements Observable {
 			throw "Viewport fit dimensions must be finite and positive";
 		var availableWidth = (viewportWidth - margin * 2.0).max(1.0);
 		var availableHeight = (viewportHeight - margin * 2.0).max(1.0);
-		var nextZoom = clamp((availableWidth / contentWidth).min(availableHeight / contentHeight), minZoom, maxZoom);
+		var nextZoom = ((availableWidth / contentWidth).min(availableHeight / contentHeight)).clamp(minZoom, maxZoom);
 		var worldWidth = viewportWidth / nextZoom;
 		var worldHeight = viewportHeight / nextZoom;
 		var nextPanX = (contentWidth - worldWidth) * 0.5;
@@ -438,9 +438,6 @@ class ViewportCamera implements Observable {
 	/** The world point under the viewport point (`x`, `y`). */
 	public function viewportToWorld(x:Float, y:Float):Point
 		return new Point(panX + x / zoom, panY + y / zoom);
-
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return minimum.max(maximum.min(value));
 
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;

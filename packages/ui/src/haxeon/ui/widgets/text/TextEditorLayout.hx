@@ -268,8 +268,7 @@ class TextEditorLayout implements Disposable {
 		var last = paragraphIndexAtOffsetIn(previous, oldEnd, oldDocumentLength);
 		var delta = nextOffsets.codepointCount - oldDocumentLength;
 		var firstOffset = previous[first].start;
-		var lastOffset = clamp(previous[last].end + delta, firstOffset,
-			nextOffsets.codepointCount);
+		var lastOffset = (previous[last].end + delta).clamp(firstOffset, nextOffsets.codepointCount.max(firstOffset));
 		var firstParagraph = nextOffsets.paragraphIndexAtOffset(firstOffset);
 		var lastParagraph = nextOffsets.paragraphIndexAtOffset(lastOffset);
 		var result:Array<TextEditorParagraphRecord> = [];
@@ -311,11 +310,11 @@ class TextEditorLayout implements Disposable {
 				// Keep only source-mapped prefix/suffix portions. Repartitioned
 				// boundaries may change both ends of a chunk, so the middle
 				// replacement includes any newly assigned neighboring text.
-				var prefix = record.start == chunkStart ? clamp(oldStart.min(newStart) - chunkStart, 0,
+				var prefix = record.start == chunkStart ? (oldStart.min(newStart) - chunkStart).clamp(0,
 					(record.end - record.start).min(chunkEnd - chunkStart)) : 0;
 				var suffix = record.end + delta == chunkEnd
 					? (record.end - oldEnd.max(record.start)).min(chunkEnd - newEnd.max(chunkStart)) : 0;
-				suffix = clamp(suffix, 0, (record.end - record.start - prefix).min(chunkEnd - chunkStart - prefix));
+				suffix = suffix.clamp(0, (record.end - record.start - prefix).min(chunkEnd - chunkStart - prefix));
 				record.editText(prefix, record.end - record.start - suffix,
 					nextOffsets.sliceCodepoints(chunkStart + prefix, chunkEnd - suffix), chunkText);
 				record.renderRanges = null;
@@ -692,7 +691,7 @@ class TextEditorLayout implements Disposable {
 			|| paragraphStyle.direction == haxeon.ui.TextStyle.TextDirection.Rtl
 			|| !minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			return null;
-		var first = clamp(start, 0, offsets.codepointCount), last = clamp(end, 0, offsets.codepointCount);
+		var first = start.clamp(0, offsets.codepointCount), last = end.clamp(0, offsets.codepointCount);
 		var result:Array<Rect> = [];
 		if (last <= first)
 			return result;
@@ -981,7 +980,7 @@ class TextEditorLayout implements Disposable {
 			return new TextPosition(offsets.codepointCount, 0);
 		var record = paragraphAtY(y);
 		var hit = record.layout.hitTest(x, y - record.y);
-		return new TextPosition(clamp(hit.offset + record.start, record.start, record.end), hit.affinity);
+		return new TextPosition((hit.offset + record.start).clamp(record.start, record.end), hit.affinity);
 	}
 
 	/** The codepoint offset a text position is at. */
@@ -990,9 +989,9 @@ class TextEditorLayout implements Disposable {
 		if (position == null)
 			throw "Text position cannot be null";
 		var record = paragraphAtOffset(position.offset);
-		return clamp(record.layout
-			.offsetFromPosition(new TextPosition(clamp(position.offset - record.start, 0, record.end - record.start),
-			position.affinity)) + record.start, record.start, record.end);
+		return (record.layout
+			.offsetFromPosition(new TextPosition((position.offset - record.start).clamp(0, record.end - record.start),
+			position.affinity)) + record.start).clamp(record.start, record.end);
 	}
 
 	/** Where the caret at `position` is drawn. */
@@ -1009,7 +1008,7 @@ class TextEditorLayout implements Disposable {
 	function caretAt(offset:Int, affinity:Int):TextCaret {
 		ensureLive();
 		var record = paragraphAtOffset(offset);
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var value = record.layout.caretAt(local, affinity);
 		return new TextCaret(value.x, value.y + record.y, value.ascender, value.descender,
 			value.slope, value.direction);
@@ -1071,8 +1070,8 @@ class TextEditorLayout implements Disposable {
 		var forward = startOffset <= endOffset;
 		var firstPosition = forward ? start : end;
 		var lastPosition = forward ? end : start;
-		var first = clamp(forward ? startOffset : endOffset, 0, offsets.codepointCount);
-		var last = clamp(forward ? endOffset : startOffset, 0, offsets.codepointCount);
+		var first = (forward ? startOffset : endOffset).clamp(0, offsets.codepointCount);
+		var last = (forward ? endOffset : startOffset).clamp(0, offsets.codepointCount);
 		var firstAffinity = firstPosition.affinity;
 		var lastAffinity = lastPosition.affinity;
 		if (first == last)
@@ -1103,9 +1102,9 @@ class TextEditorLayout implements Disposable {
 				var topRight = record.layout.hitTest(probeWidth, sampleTop).offset;
 				var bottomLeft = record.layout.hitTest(0.0, sampleBottom).offset;
 				var bottomRight = record.layout.hitTest(probeWidth, sampleBottom).offset;
-				var visibleStart = clamp(topLeft.min(topRight).min(bottomLeft.min(bottomRight)), 0,
+				var visibleStart = topLeft.min(topRight).min(bottomLeft.min(bottomRight)).clamp(0,
 					record.end - record.start);
-				var visibleEnd = clamp(topLeft.max(topRight).max(bottomLeft.max(bottomRight)), 0,
+				var visibleEnd = topLeft.max(topRight).max(bottomLeft.max(bottomRight)).clamp(0,
 					record.end - record.start);
 				for (_ in 0...2) {
 					if (visibleStart > 0)
@@ -1149,11 +1148,11 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var next = record.layout.nextGrapheme(local);
 		if (next == local && local >= record.end - record.start && recordIndex + 1 < paragraphs.length)
 			return paragraphs[recordIndex + 1].start;
-		return clamp(record.start + next, record.start, record.end);
+		return (record.start + next).clamp(record.start, record.end);
 	}
 
 	/** The offset of the grapheme before the one at `offset`. */
@@ -1161,26 +1160,26 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var previous = record.layout.previousGrapheme(local);
 		if (previous == local && local == 0 && recordIndex > 0)
 			return paragraphs[recordIndex - 1].end;
-		return clamp(record.start + previous, record.start, record.end);
+		return (record.start + previous).clamp(record.start, record.end);
 	}
 
 	/** `offset` moved back to the start of the grapheme it is in. */
 	public function alignGrapheme(offset:Int):Int {
 		ensureLive();
 		var record = paragraphAtOffset(offset);
-		var local = clamp(offset - record.start, 0, record.end - record.start);
-		return clamp(record.start + record.layout.alignGrapheme(local), record.start, record.end);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
+		return (record.start + record.layout.alignGrapheme(local)).clamp(record.start, record.end);
 	}
 
 	/** The start and end offsets of the word at `position`. */
 	public function wordRange(position:TextPosition):Array<Int> {
 		ensureLive();
 		var record = paragraphAtOffset(position.offset);
-		var local = clamp(position.offset - record.start, 0, record.end - record.start);
+		var local = (position.offset - record.start).clamp(0, record.end - record.start);
 		record.layout.setCodeWordBoundaries(codeWordBoundaries);
 		var range = record.layout.wordRange(new TextPosition(local, position.affinity));
 		return [record.start + range[0], record.start + range[1]];
@@ -1190,7 +1189,7 @@ class TextEditorLayout implements Disposable {
 	public function wordRangeAt(offset:Int):TextRange {
 		ensureLive();
 		var record = paragraphAtOffset(offset);
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		record.layout.setCodeWordBoundaries(codeWordBoundaries);
 		var range = record.layout.wordRangeAt(local);
 		return new TextRange(record.start + range.start, record.start + range.end);
@@ -1200,7 +1199,7 @@ class TextEditorLayout implements Disposable {
 	public function lineRangeAt(offset:Int):TextRange {
 		ensureLive();
 		var record = paragraphAtOffset(offset);
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var range = record.layout.lineRangeAt(local);
 		var end = record.start + range.end;
 		if (end == record.end && end < offsets.codepointCount)
@@ -1218,7 +1217,7 @@ class TextEditorLayout implements Disposable {
 			throw "Text word movement arguments are invalid";
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		record.layout.setCodeWordBoundaries(codeWordBoundaries);
 		var moved = record.layout.moveWord(local, direction, macStyle);
 		if (moved == local && local >= record.end - record.start && direction > 0
@@ -1226,7 +1225,7 @@ class TextEditorLayout implements Disposable {
 			return paragraphs[recordIndex + 1].start;
 		if (moved == local && local == 0 && direction < 0 && recordIndex > 0)
 			return paragraphs[recordIndex - 1].end;
-		return clamp(record.start + moved, record.start, record.end);
+		return (record.start + moved).clamp(record.start, record.end);
 	}
 
 	/**
@@ -1239,17 +1238,17 @@ class TextEditorLayout implements Disposable {
 			throw "Text paragraph movement arguments are invalid";
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
-		var local = clamp(offset - record.start, 0, record.end - record.start);
+		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var moved = record.layout.moveParagraph(local, direction, macStyle);
 		if (moved != local)
-			return clamp(record.start + moved, record.start, record.end);
+			return (record.start + moved).clamp(record.start, record.end);
 		if (direction < 0 && local == 0 && recordIndex > 0) {
 			var previousParagraph = offsets.paragraphIndexAtOffset(record.start) - 1;
 			return offsets.paragraphRangeAtIndex(previousParagraph).start;
 		}
 		if (direction > 0 && local == record.end - record.start && recordIndex + 1 < paragraphs.length)
 			return paragraphs[recordIndex + 1].start;
-		return clamp(record.start + moved, record.start, record.end);
+		return (record.start + moved).clamp(record.start, record.end);
 	}
 
 	/** Whether the layout has been disposed of. */
@@ -1399,7 +1398,7 @@ class TextEditorLayout implements Disposable {
 
 	static function paragraphIndexAtOffsetIn(records:Array<TextEditorParagraphRecord>,
 			offset:Int, documentLength:Int):Int {
-		var value = clamp(offset, 0, documentLength);
+		var value = offset.clamp(0, documentLength);
 		var low = 0;
 		var high = records.length - 1;
 		while (low <= high) {
@@ -1412,7 +1411,7 @@ class TextEditorLayout implements Disposable {
 			else
 				return middle;
 		}
-		return clamp(low, 0, records.length - 1);
+		return low.min(records.length - 1);
 	}
 
 	function ensureLive():Void {
@@ -1422,9 +1421,6 @@ class TextEditorLayout implements Disposable {
 
 	function clearRangeGeometryCache():Void
 		rangeGeometryCache = [];
-
-	static inline function clamp(value:Int, low:Int, high:Int):Int
-		return value < low ? low : (value > high ? high : value);
 }
 
 internal class TextEditorParagraphRecord implements Disposable {

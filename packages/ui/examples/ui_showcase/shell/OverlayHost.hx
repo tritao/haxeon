@@ -36,8 +36,7 @@ class OverlayHost {
 				anchorTop = 142.0;
 				anchorBottom = 142.0;
 			}
-			var popupX = clamp(anchorX, edge,
-				edge.max(explorer.width - edge - popupWidth));
+			var popupX = anchorX.clamp(edge, edge.max(explorer.width - edge - popupWidth));
 			var belowY = anchorBottom + 6.0;
 			var popupY = belowY + popupHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - popupHeight);
@@ -64,8 +63,7 @@ class OverlayHost {
 				anchorBottom = 159.0;
 			}
 			var openedWithoutPointer = explorer.state.overlays.menuAnchorX < 0.0;
-			var menuX = clamp(anchorX, edge,
-				edge.max(explorer.width - edge - menuWidth));
+			var menuX = anchorX.clamp(edge, edge.max(explorer.width - edge - menuWidth));
 			var belowY = anchorBottom + 6.0;
 			var menuY = belowY + menuHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - menuHeight);
@@ -82,6 +80,4 @@ class OverlayHost {
 		}
 	}
 
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return minimum.max(maximum.min(value));
 }

@@ -51,12 +51,8 @@ class GesturesPage {
 			var sidebar = explorer.width < 760.0 ? 176.0 : 212.0;
 			var inspectorWidth = explorer.state.inspector.open && explorer.width >= 880.0 ? 270.0 : 0.0;
 			var maxX = (explorer.width - sidebar - inspectorWidth - 300.0).max(8.0);
-			explorer.state.gestures.dragCardX = UiExplorer.clamp(explorer.state.gestures.dragOriginX + event.deltaX,
-				8.0,
-				maxX);
-			explorer.state.gestures.dragCardY = UiExplorer.clamp(explorer.state.gestures.dragOriginY + event.deltaY,
-				8.0,
-				96.0);
+			explorer.state.gestures.dragCardX = (explorer.state.gestures.dragOriginX + event.deltaX).clamp(8.0, maxX);
+			explorer.state.gestures.dragCardY = (explorer.state.gestures.dragOriginY + event.deltaY).clamp(8.0, 96.0);
 		}, _ -> {
 			explorer.state.gestures.message = "Drag ended.";
 		})], cardStyle);

@@ -940,9 +940,6 @@ class UiExplorer implements Disposable {
 	static inline function color(red:Float, green:Float, blue:Float, alpha:Float = 1.0):Color
 		return ShowcaseKit.color(red, green, blue, alpha);
 
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return value < minimum ? minimum : value > maximum ? maximum : value;
-
 	static function containsInsensitive(value:String, needle:String):Bool {
 		if (needle.length == 0)
 			return true;

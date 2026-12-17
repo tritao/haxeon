@@ -2,6 +2,7 @@ import haxe.io.Bytes;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
+import std.fs.Root;
 import std.fs.TempDir;
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
@@ -10,7 +11,7 @@ final dir = "out/std-fs-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDi
 // std.fs answers each operation with a Result whose Err names the failure, on the runtime's natives and on Wasm's
 // in-memory filesystem alike: reads and writes, create and atomic writes, metadata, listings, directories made with
 // their parents, remove (succeeds on nothing) against delete (NotFound), whole trees, renames and copies, and the
-// canonical path two spellings of one file share.
+// canonical path two spellings of one file share, and trees walked (pruned where asked) and copied whole.
 
 function failure<T>(result:Result<T, FileError>):String
 	return switch result {
@@ -129,6 +130,72 @@ function directories(base:Path):Int {
 	return 0;
 }
 
+function walked(found:Result<Array<std.fs.Entry>, FileError>):String {
+	var names = [for (entry in found.unwrap()) entry.name + ":" + entry.kind];
+	names.sort(Reflect.compare);
+	return names.join(",");
+}
+
+function trees(base:Path):Int {
+	var tree = base.join("walk");
+	Files.createDirectory(tree.join("one/two")).unwrap();
+	Files.createDirectory(tree.join("skip/deep")).unwrap();
+	Files.writeText(tree.join("top.txt"), "top").unwrap();
+	Files.writeText(tree.join("one/two/leaf.txt"), "leaf").unwrap();
+	Files.writeText(tree.join("skip/deep/hidden.txt"), "hidden").unwrap();
+	var all = Files.walk(tree);
+	if (walked(all) != "one/two/leaf.txt:File,one/two:Directory,one:Directory,skip/deep/hidden.txt:File,"
+		+ "skip/deep:Directory,skip:Directory,top.txt:File")
+		return 60;
+	// Each directory comes before what it holds.
+	var order = [for (entry in all.unwrap()) entry.name];
+	if (order.indexOf("one") > order.indexOf("one/two") || order.indexOf("one/two") > order.indexOf("one/two/leaf.txt"))
+		return 61;
+	var asked:Array<String> = [];
+	var pruned = Files.walk(tree, directory -> {
+		asked.push(directory.toString());
+		return directory.name() != "skip";
+	});
+	asked.sort(Reflect.compare);
+	if (walked(pruned) != "one/two/leaf.txt:File,one/two:Directory,one:Directory,skip:Directory,top.txt:File"
+		|| asked.join(",") != [tree.join("one"), tree.join("one/two"), tree.join("skip")].join(","))
+		return 62;
+	if (failure(Files.walk(base.join("none"))) != "not found"
+		|| failure(Files.walk(tree.join("top.txt"))) != "not a directory")
+		return 63;
+
+	var root = Root.open(tree).unwrap();
+	var beneath = walked(root.walk("."));
+	var rootCopy = root.copyTree("one", "one-copy");
+	var rootCopied = root.readText("one-copy/two/leaf.txt").unwrapOr("");
+	var escaped = failure(root.copyTree("one", "../escaped"));
+	root.close();
+	if (beneath != walked(all) || failure(rootCopy) != "ok" || rootCopied != "leaf" || escaped != "escapes the root")
+		return 69;
+	Files.removeTree(tree.join("one-copy")).unwrap();
+
+	var copied = base.join("copied/tree");
+	if (failure(Files.copyTree(tree, copied)) != "ok" || walked(Files.walk(copied)) != walked(all))
+		return 64;
+	if (Files.readText(copied.join("top.txt")).unwrapOr("") != "top"
+		|| Files.readText(copied.join("one/two/leaf.txt")).unwrapOr("") != "leaf"
+		|| Files.readText(copied.join("skip/deep/hidden.txt")).unwrapOr("") != "hidden")
+		return 65;
+	// Copying again replaces what the first copy left.
+	Files.writeText(tree.join("top.txt"), "changed").unwrap();
+	if (failure(Files.copyTree(tree, copied)) != "ok"
+		|| Files.readText(copied.join("top.txt")).unwrapOr("") != "changed")
+		return 66;
+	if (failure(Files.copyTree(base.join("none"), base.join("other"))) != "not found"
+		|| failure(Files.metadata(base.join("other"))) != "not found")
+		return 67;
+	if (failure(Files.copyTree(tree.join("top.txt"), base.join("other"))) != "not a directory")
+		return 68;
+	Files.removeTree(tree).unwrap();
+	Files.removeTree(base.join("copied")).unwrap();
+	return 0;
+}
+
 function tempDirs():Int {
 	var first = TempDir.create("std-fs-").unwrap(), second = TempDir.create("std-fs-").unwrap();
 	if (first.path.toString() == second.path.toString() || !first.path.name().startsWith("std-fs-")
@@ -181,6 +248,8 @@ function main():Int {
 		failed = canonical(base);
 	if (failed == 0)
 		failed = directories(base);
+	if (failed == 0)
+		failed = trees(base);
 	if (failed == 0)
 		failed = tempDirs();
 	Files.removeTree(base).unwrap();

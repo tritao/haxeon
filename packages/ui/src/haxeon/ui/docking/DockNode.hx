@@ -397,7 +397,7 @@ enum DockNode {
 	static inline function clampRatio(value:Float):Float {
 		if (!finite(value))
 			return 0.5;
-		return value < 0.05 ? 0.05 : value > 0.95 ? 0.95 : value;
+		return value.clamp(0.05, 0.95);
 	}
 
 	static inline function finite(value:Float):Bool
