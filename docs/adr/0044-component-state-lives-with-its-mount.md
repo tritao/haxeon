@@ -68,24 +68,39 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
 2. **A component with state says so in its type and gets exactly one state object.**
 
    ```haxe
-   interface Stateful<S> extends Component {
+   /** A description of part of the UI; a plain view writes `build` itself, and it is its body. */
+   interface View {
+     function build(context:BuildContext):ViewRoot;
+   }
+
+   /** A view with a scope of its own. */
+   interface Component extends View {
+     function body(context:BuildContext):ViewRoot;
+     function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+   }
+
+   /** A component with one state object per mount. */
+   interface Stateful<S> extends View {
      /** The state of a new mount, from this description and the context it mounts in. */
      function createState(context:BuildContext):S;
      /** Brings `state` up to this description; runs before every body run in a new render scope. */
      function updateState(state:S):Void {}
-     /** The body, with the mount's state. */
-     function bodyWith(context:BuildContext, state:S):ViewRoot;
+     function body(context:BuildContext, state:S):ViewRoot;
+     function build(context:BuildContext):ViewRoot return context.mountComponent(this);
    }
    ```
 
-   `bodyWith` is a placeholder, needed only because Haxe has no overloading and `View` already declares `body(context)`.
-   The step 1 prototype settles the name against one alternative: `View` keeps only the `build` entry point, and each
-   form declares its own `body`, `body(context)` for plain views and components and `body(context, state)` for
-   `Stateful`. If that holds on every target without boxing, it replaces `bodyWith`.
+   `View` keeps only the entry point, so each form declares the `body` it needs; Haxe has no overloading, and a `body`
+   on `View` would leave the stateful form without its name. `mountComponent` holds the description boxed as a `View`
+   already; for a `Stateful` it finds or creates the mount's state and calls `body(context, state)` through that box,
+   with `S` erased, so nothing boxes again and no closure is made. A prototype checked this, a generic stateful struct
+   included, on HashLink, Wasm32 and Wasm GC.
 
-   `mountComponent` holds the description boxed as a `View` already and runs its body through that box. For a
-   `Stateful` it finds or creates the mount's state and calls `bodyWith` through the same box, as `ValueView`'s equality
-   already goes through it, so nothing boxes again and no closure is made. A plain view cannot have state, a component
+   Neither `Component` nor `Stateful` extends `Equatable`, so a class can implement either while the components convert
+   to structs. The framework keeps a body when the new description is equal to the last: two descriptions that are
+   `Equatable` (structs, whose `==` the compiler writes) compare by value through `Equatable`, which needed HashLink's
+   type test against a value capability to answer as Wasm's does; a class compares by its `inputsEqual` until it
+   converts. `ValueView` merges into `Component`. A plain view cannot have state, a component
    has at most one state object, and its lifetime is its placement: each holds by construction, with no runtime rule to
    check. The state is an ordinary class: `Observable` for fields that readers track, `Disposable` if it holds
    resources, disposed when the mount ends. Its type is erased in the framework's record; the prototype for step 1
@@ -145,9 +160,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    adopted: descriptions are made in helpers and loops and built later, `SourceLocation` is not unique per call, and it
    moves when the text above it changes, which would reset state on a live edit.
 
-6. **Names.** `ValueView` becomes `Component`. This reverses the "one kind of view" merge of 2026-11-27 in name: a view
+6. **Names.** `ValueView` merges into `Component`. This reverses the "one kind of view" merge of 2026-11-27 in name: a view
    is a component by its type, not by a nullable `scopeKey`. Class components that name a key and `Component` structs
-   coexist until the last class converts (ARCHITECTURE_NOTES' order); then `View` keeps only `body`. `WidgetId` and
+   coexist until the last class converts (ARCHITECTURE_NOTES' order); then `inputsEqual` goes. `WidgetId` and
    `WidgetPath` become `NodeId` and `NodePath`. `RenderScope` becomes `ComponentScope`, and `KeyScope`, the path a build
    is placing into, becomes `Slot` (with `currentSlot`; `withScopeUnder` becomes `buildAt(slot, view)`), so "scope"
    means only a component's scope. The closure-free `buildKeyed(key, view)` is the public keyed form and
@@ -169,7 +184,8 @@ sheet), on HashLink and both Wasm targets. Each is measured on the showcase page
 mode and the soak: the share of scope bodies kept on a parent rerun (`scopeBodiesKept` / `scopeBodiesRebuilt`),
 allocations per frame, frame time, and frames requested while idle. A step lands when none of them regress.
 
-1. **Mount records and `Stateful`.** Prototype `Stateful<S>` through a boxed struct first. Then mount records in
+1. **Mount records and `Stateful`.** `View` keeps only `build` (plain views rename `body` to `build`, components
+   implement `Component`), and descriptions that are `Equatable` compare by value. Then mount records in
    `StateStore`, marked by placement, separate from render scopes; live-edit release keeps them; `updateState`'s write
    exemption and the replaced scope's unsubscription. Port first the widgets most likely to trip the tracked-write
    check, whose state needs nothing to outlive the mount: TextInput, BinaryControl (its enclosing-scope read in `build`
@@ -182,7 +198,7 @@ allocations per frame, frame time, and frames requested while idle. A step lands
 4. **Identity.** Kinds declared, slots by `Keyed` or kind, duplicate paths an error in every build, widget keys and
    `scopeKey` removed, style ids their own field and the sheets that select by key moved to them.
 5. **Value descriptions,** as ARCHITECTURE_NOTES orders them (`Child`, leaves first), now that no description holds
-   state; `ValueView` becomes `Component` with the remaining renames, and `View` shrinks to `body`.
+   state; `inputsEqual` goes with the last class component, and the remaining renames land.
 6. **`BuildContext` narrowed.**
 
 Every step updates the callers outside the UI package as it changes an API: `templates/app`, `docs/guides/examples`,
