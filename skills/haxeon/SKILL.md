@@ -238,3 +238,13 @@ frame.submit([step]);
   - Follow `rebuild-started` → `build-failed` or `build-ok` → `patch-published`. Match the revision to `patch-applied`, `patch-rejected` or the completion `reload` message `reloaded the module at revision N`, not the initial reload notice.
   - `--strict-live` refuses incompatible edits instead of reloading; the compiler can retract up to three recent publications. If `patch-applied` says `lack field values`, the revision **is running** with zero/null fields on old objects. Restart.
 - **Restart:** non-Haxe edits can restart the process; `--watch --restart` forces it. Restart the watch itself after compiler changes. Custom host: `haxeon build --compiler-only --patchable` retains patch history; `--live` was removed.
+
+## Reference docs (read on demand)
+
+Paths are relative to the Haxeon root (`haxeon/docs/...` from a parent repo, `docs/...` inside Haxeon):
+
+- **Language & types:** `docs/reference/LANGUAGE_SUPPORT.md`, `STRUCTURAL_EQUALITY.md`, `KEY_PATHS.md`, `SCOPED_CLEANUP.md`, `ERRORS.md`, `docs/learn/null-safety.md`
+- **Stdlib:** `docs/reference/COLLECTIONS.md`, `ITERATION.md`, `NUMBERS.md`, `TEXT.md`, `FILES.md`, `IO.md`, `PROCESSES.md`, `NET.md`, `TIME.md`, `DATES.md`, `ASYNC.md`, `THREADS.md`, `JSON.md`, `ENCODING.md`, `RANDOM.md`, `LOGGING.md`
+- **Wire, RPC & native:** `docs/reference/MESSAGEPACK.md`, `JSON_WIRE.md`, `RPC.md`, `BYTES.md`, `ARENAS.md`, `NATIVE_MEMORY.md`, `C_HEADER_FFI.md`, `docs/guides/04-calling-c-and-cpp.md`
+- **GPU, UI & apps:** `docs/guides/01-first-app.md`, `03-ui-basics.md`, `06-gpu-basics.md`, `docs/reference/WRITING_SHADERS.md`
+- **CLI, targets, perf & live:** `docs/reference/MANIFEST.md`, `CLI.md`, `cli/build-run.md`, `cli/packages.md`, `cli/test-quality.md`, `TESTS.md`, `PROFILING.md`, `WASM_BACKEND.md`, `docs/guides/05-shipping.md`, `docs/reference/LIVE_PATCHING.md`, `docs/internals/LIVE_PATCHING.md`, `docs/guides/02-live-editing.md`

@@ -155,8 +155,9 @@ and a Haxe target name given to `--target` is refused with Haxeon's (`--target h
 `haxeon check` types the project's program as `haxeon build` would and reports the same diagnostics, but generates and
 writes nothing: the compiler takes the request as `--no-output`, Haxe's name for it. It runs only the compile (and the FFI
 imports the compile reads, never the native libraries), for the project's target or `--target`, and takes `--define`, `-W`,
-`--build-mode`, `-v`, `--color`, `--diagnostic-format` and `--timings` as `build` does. It shares the build's compiler
-session, so a check after a build, or a build after a check, reuses what the other typed. It exits with 1 when the program
+`--build-mode`, `-v`, `--color`, `--diagnostic-format` and `--timings` as `build` does. Typed `lint` and `lsp` share
+`check`'s in-memory worker, while `build` runs in its own worker keyed by output path and shares the on-disk build and unit
+caches, so a check after a build, or a build after a check, reuses cached compilation work. It exits with 1 when the program
 has an error.
 
 Normally a program check visits the modules reached from the entry. Exercise a newly added module through a consumer or
