@@ -1,32 +1,64 @@
 #include "runtime.h"
+#if !defined(_WIN32)
+#include <pthread.h>
+#endif
 
 /* The directory watcher's natives (native/watch/watch.h), used by both std.fs.Watcher and tools.DirectoryWatcher:
    they hold the watch in a finalized handle and report each changed path as a Haxe String. */
 #include "../watch/watch.h"
 
-/* std.fs.Watcher's watch: closed when the watcher is, or when it is collected. */
+/* std.fs.Watcher's watch: closed when the watcher is, or when it is collected.
+   The lock is an OS mutex embedded in the finalizer block (not a GC-allocated hl_mutex) because
+   hl_gc_alloc_finalizer blocks are not scanned for GC pointers. */
 typedef struct {
 	void (*finalize)( void * );
 	realtime_watch *watch;
-	hl_mutex *lock;
+	bool lock_ready;
+#if defined(_WIN32)
+	CRITICAL_SECTION lock;
+#else
+	pthread_mutex_t lock;
+#endif
 } realtime_watcher;
+
+static void realtime_watcher_lock( realtime_watcher *watcher ) {
+	if( !watcher->lock_ready ) return;
+#if defined(_WIN32)
+	EnterCriticalSection(&watcher->lock);
+#else
+	pthread_mutex_lock(&watcher->lock);
+#endif
+}
+
+static void realtime_watcher_unlock( realtime_watcher *watcher ) {
+	if( !watcher->lock_ready ) return;
+#if defined(_WIN32)
+	LeaveCriticalSection(&watcher->lock);
+#else
+	pthread_mutex_unlock(&watcher->lock);
+#endif
+}
 
 static void realtime_watcher_close( realtime_watcher *watcher ) {
 	if( watcher == NULL ) return;
 	realtime_watch *watch = NULL;
-	if( watcher->lock != NULL ) hl_mutex_acquire(watcher->lock);
+	realtime_watcher_lock(watcher);
 	watch = watcher->watch;
 	watcher->watch = NULL;
-	if( watcher->lock != NULL ) hl_mutex_release(watcher->lock);
+	realtime_watcher_unlock(watcher);
 	if( watch != NULL ) realtime_watch_destroy(watch);
 }
 
 static void realtime_watcher_finalize( void *value ) {
 	realtime_watcher *watcher = (realtime_watcher *)value;
 	realtime_watcher_close(watcher);
-	if( watcher->lock != NULL ) {
-		hl_mutex_free(watcher->lock);
-		watcher->lock = NULL;
+	if( watcher->lock_ready ) {
+		watcher->lock_ready = false;
+#if defined(_WIN32)
+		DeleteCriticalSection(&watcher->lock);
+#else
+		pthread_mutex_destroy(&watcher->lock);
+#endif
 	}
 }
 
@@ -35,9 +67,16 @@ HL_PRIM realtime_watcher *HL_NAME(__watch_open)( void ) {
 	realtime_watch *watch = realtime_watch_create();
 	if( watch == NULL ) return NULL;
 	realtime_watcher *watcher = (realtime_watcher *)hl_gc_alloc_finalizer(sizeof(realtime_watcher));
+	memset(watcher, 0, sizeof(*watcher));
 	watcher->finalize = realtime_watcher_finalize;
 	watcher->watch = watch;
-	watcher->lock = hl_mutex_alloc(false);
+#if defined(_WIN32)
+	InitializeCriticalSection(&watcher->lock);
+	watcher->lock_ready = true;
+#else
+	if( pthread_mutex_init(&watcher->lock, NULL) == 0 )
+		watcher->lock_ready = true;
+#endif
 	return watcher;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_watcher),__watch_open,_NO_ARG);
@@ -101,10 +140,10 @@ DEFINE_PRIM(_STRING,__watch_change_path,_ABSTRACT(realtime_watcher) _I32);
 /* From any thread: makes a wait in progress, or the next one, return. */
 HL_PRIM void HL_NAME(__watch_wake)( realtime_watcher *watcher ) {
 	if( watcher == NULL ) return;
-	if( watcher->lock != NULL ) hl_mutex_acquire(watcher->lock);
+	realtime_watcher_lock(watcher);
 	realtime_watch *watch = watcher->watch;
 	if( watch != NULL ) realtime_watch_wake(watch);
-	if( watcher->lock != NULL ) hl_mutex_release(watcher->lock);
+	realtime_watcher_unlock(watcher);
 }
 DEFINE_PRIM(_VOID,__watch_wake,_ABSTRACT(realtime_watcher));
 
