@@ -63,7 +63,8 @@ class TreeHoverTests {
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(320.0), height = LayoutAxis.fixed(320.0)};
-		var tree = new TreeView("files", new Files(), style);
+		var selection = new TreeController();
+		var tree = new TreeView("files", new Files(), style, treeController: selection);
 		var frame = new LayoutFrame(320.0, 320.0);
 		var builds = 0;
 		var build = function():View {
@@ -133,7 +134,7 @@ class TreeHoverTests {
 		check(hoverMetrics != null && !hoverMetrics.reusedSubmission && hoverMetrics.nativeLayoutSubmitted,
 			"Hover stylesheet bypassed the ordinary build path");
 		// Focus, selection, model changes and viewport changes must not use hover-only reuse.
-		check(tree.select("file-3"), "Selection did not change");
+		check(selection.select("file-3"), "Selection did not change");
 		root = present(ui, build, frame);
 		var selectionMetrics = ui.frameMetrics;
 		check(selectionMetrics != null && !selectionMetrics.reusedSubmission, "Selection bypassed rebuilding");

@@ -64,9 +64,10 @@ class TreeSelectionTests {
 		var opened:Array<String> = [];
 		var menus:Array<String> = [];
 		var items = new SelectionItems();
+		var selected = new TreeController();
 		function itemsTree(multiSelect:Bool):TreeView
 			return new TreeView("items", items, style, onItemClicked: (key, _) -> opened.push(key),
-				onItemContextMenu: (key, _) -> menus.push(key), multiSelect:);
+				onItemContextMenu: (key, _) -> menus.push(key), multiSelect:, treeController: selected);
 		var tree = itemsTree(true);
 		var frame = new LayoutFrame(240.0, 320.0);
 		var build = function():View return tree;
@@ -77,13 +78,13 @@ class TreeSelectionTests {
 			ui.pointerUp(60, y, button, modifiers);
 			root = ui.submit(build(), frame);
 		}
-		function selection():String return tree.selectedKeys().join(",");
+		function selection():String return selected.selectedKeys().join(",");
 
 		click("item-2");
 		check(selection() == "item-2" && opened.join(",") == "item-2", "Plain click did not select and report one row");
 		click("item-5", UiModifier.Shift);
 		check(selection() == "item-2,item-3,item-4,item-5", "Shift-click did not select the range: " + selection());
-		check(tree.selectedKey == "item-5" && opened.length == 1,
+		check(selected.selectedKey == "item-5" && opened.length == 1,
 			"Shift-click moved focus wrongly or reported a plain click");
 		check(selectedRows(root) == "item-2,item-3,item-4,item-5",
 			"Rows did not paint the range: " + selectedRows(root));
@@ -123,10 +124,11 @@ class TreeSelectionTests {
 		controlled.buildContext.environment.reducedMotion = true;
 		var choice = new Signal<Null<String>>(null), notifications = 0;
 		var controlledBuild = function():View return new TrackedScope("controlled-tree", () -> {
-			return new TreeView("controlled-items", new SelectionItems(), style, onSelectionChanged: key -> {
-				choice.value = key;
-				notifications++;
-			}, selectionProvider: () -> choice.value);
+			return new TreeView("controlled-items", new SelectionItems(), style, selectedKey: choice.value,
+				onSelectionChanged: key -> {
+					choice.value = key;
+					notifications++;
+				});
 		});
 		// Build the parent each frame: a new body each time, so the scope runs again and follows the owner.
 		for (desired in ["item-1", "item-8", null, "missing", "item-2"]) {

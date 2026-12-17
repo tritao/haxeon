@@ -148,9 +148,11 @@ The rules the whole UI follows:
   controls still on `BuildContext.adopted` keep the edit by path until they are ported.
   Checkbox and Toggle are controlled: activation reports the opposite of `checked`, and they show it once the caller
   keeps it in tracked state and describes them again.
-- **Retained objects say so.** A few views are objects their owner keeps, with methods it calls: TreeView (`select`,
-  `scrollTo`) and PropertyInspector (`setStyle`, `setLabelLayout`, section state). They are the next step's work:
-  descriptions as values replace them with bindings and the view's own state (ADR 0044).
+- **Retained objects say so.** PropertyInspector is still an object its owner keeps, with methods it calls
+  (`setStyle`, `setLabelLayout`, section state); descriptions as values will replace it with bindings and its own state
+  (ADR 0044). The collections no longer are: a caller that needs to act on one passes a controller, as it passes a
+  `ScrollController` for the offset (`ListController`, `TreeController`), and without one the collection keeps its own
+  for as long as its mount.
 - **State:** local state in signals the component holds, shared models `Observable`, caller-owned values controlled
   (the caller passes the value and is told of changes).
 - **Every read is a dependency, interaction states included.** A component runs again exactly when something it read

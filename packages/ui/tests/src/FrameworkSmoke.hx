@@ -2687,23 +2687,25 @@ class FrameworkSmoke {
 		var treeModel = new SmokeTreeModel(treeBuiltKeys);
 		var treeController = new ScrollController();
 		var treeStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
-		// The tree is described afresh with or without a state-ready callback; its state lives in the context.
-		function smokeTree(?onStateReady:TreeView->Void):TreeView
+		// The tree is described afresh with or without a state-ready callback; its state lives in its controller.
+		var smokeItems = new TreeController();
+		function smokeTree(?onStateReady:TreeController->Void):TreeView
 			return new TreeView("tree-smoke", treeModel, treeStyle, treeController, 120.0, null, null,
 				nodeKey -> {
 					treeSelection = nodeKey;
 				}, null, (nodeKey, expanded) -> {
 				treeExpansionKey = nodeKey;
 				treeExpansionValue = expanded;
-			}, onStateReady:);
+			}, onStateReady:, treeController: smokeItems);
 		var tree = smokeTree();
 		var treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var treeSemantics:Semantics = cast treeRoot.semantics;
 		if (treeSemantics.role != AccessibilityRole.Tree || treeSemantics.setSize <= 100000
 			|| treeBuiltKeys.length == 0 || treeBuiltKeys.length > 16 || treeBuiltKeys[0] != "root:0"
-			|| !tree.isExpanded("root:0") || treeModel.extentCalls > 16 || treeModel.childCalls >= 100000) return 168;
-		if (!tree.select("root:0:child:2") || treeSelection != "root:0:child:2") return 169;
-		if (!tree.scrollTo("root:0:child:2") || treeController.offsetY <= 0.0) return 170;
+			|| !smokeItems.isExpanded("root:0") || treeModel.extentCalls > 16
+			|| treeModel.childCalls >= 100000) return 168;
+		if (!smokeItems.select("root:0:child:2") || treeSelection != "root:0:child:2") return 169;
+		if (!smokeItems.scrollTo("root:0:child:2") || treeController.offsetY <= 0.0) return 170;
 		// External controllers synchronize after retained state loads, without a feedback callback.
 		var treeStateReady = false;
 		tree = smokeTree(current -> {
@@ -2712,39 +2714,43 @@ class FrameworkSmoke {
 			current.scrollIntoView("root:0:child:1");
 		});
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (!treeStateReady || tree.selectedKey != "root:0:child:1" || treeSelection
+		if (!treeStateReady || smokeItems.selectedKey != "root:0:child:1" || treeSelection
 			!= "root:0:child:2")
 			throw new Exception("TreeView state-ready synchronization must retain silent external selection");
 		// Rows measured in this frame move the window's anchor once more; a row already in view then stays put.
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var offsetBeforeReveal = treeController.offsetY;
-		tree.scrollIntoView("root:0:child:1");
+		smokeItems.scrollIntoView("root:0:child:1");
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		if (treeController.offsetY != offsetBeforeReveal)
 			throw new Exception("TreeView must not scroll a row that is already fully visible");
 		tree = smokeTree();
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (!tree.setExpanded("root:0", false) || treeExpansionKey != "root:0" || treeExpansionValue) return 171;
+		if (!smokeItems.setExpanded("root:0", false) || treeExpansionKey != "root:0" || treeExpansionValue) return 171;
 		// Toggling immediately after a tree revision must find the visible row
 		// even before a new viewport build materializes its entry.
-		if (!tree.toggleExpanded("root:0")
-			|| !tree.isExpanded("root:0") || !tree.toggleExpanded("root:0") || tree.isExpanded("root:0")) return 175;
-		tree.scrollTo("root:0");
+		if (!smokeItems.toggleExpanded("root:0")
+			|| !smokeItems.isExpanded("root:0") || !smokeItems.toggleExpanded("root:0")
+			|| smokeItems.isExpanded("root:0")) return 175;
+		smokeItems.scrollTo("root:0");
 		treeBuiltKeys.truncate(0);
 		treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || tree.isExpanded("root:0")) return 172;
-		if (!tree.toggleExpanded("root:0") || !tree.isExpanded("root:0")) return 173;
-		if (tree.toggleExpanded("no-longer-visible") || tree.setExpanded("no-longer-visible", true)) return 174;
+		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || smokeItems.isExpanded("root:0")) return 172;
+		if (!smokeItems.toggleExpanded("root:0") || !smokeItems.isExpanded("root:0")) return 173;
+		if (smokeItems.toggleExpanded("no-longer-visible")
+			|| smokeItems.setExpanded("no-longer-visible", true)) return 174;
 		// A directory hint keeps an empty folder expandable with no child rows.
+		var emptyFolderItems = new TreeController();
 		var emptyFolderTree = new TreeView("empty-folder-tree-smoke", treeModel, treeStyle, new ScrollController(),
-			120.0, hasChildrenHint: key -> key == "root:0" || key == "root:0:child:2");
+			120.0, hasChildrenHint: key -> key == "root:0" || key == "root:0:child:2",
+			treeController: emptyFolderItems);
 		context.submit(emptyFolderTree, new LayoutFrame(256.0, 120.0));
-		if (!emptyFolderTree.toggleExpanded("root:0:child:2")
-			|| !emptyFolderTree.isExpanded("root:0:child:2")) return 176;
+		if (!emptyFolderItems.toggleExpanded("root:0:child:2")
+			|| !emptyFolderItems.isExpanded("root:0:child:2")) return 176;
 		context.submit(emptyFolderTree, new LayoutFrame(256.0, 120.0));
-		if (!emptyFolderTree.isExpanded("root:0:child:2")
-			|| !emptyFolderTree.toggleExpanded("root:0:child:2")
-			|| emptyFolderTree.isExpanded("root:0:child:2")) return 177;
+		if (!emptyFolderItems.isExpanded("root:0:child:2")
+			|| !emptyFolderItems.toggleExpanded("root:0:child:2")
+			|| emptyFolderItems.isExpanded("root:0:child:2")) return 177;
 		// Exercise the session capacity and the framework as one realistic,
 		// nested settings tree. The custom painter sits between ordinary text
 		// siblings inside the clipped, scrollable content.

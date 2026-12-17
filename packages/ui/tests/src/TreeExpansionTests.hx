@@ -59,14 +59,15 @@ class TreeExpansionTests {
 		ui.buildContext.environment.reducedMotion = true;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(320), height = LayoutAxis.fixed(240)};
 		var model = new ExpansionItems();
-		var tree = new TreeView("tree", model, style);
+		var expansion = new TreeController();
+		var tree = new TreeView("tree", model, style, treeController: expansion);
 		var pane = new TrackedScope("pane", () -> tree);
 		var frame = new LayoutFrame(320, 240);
 		var submit = () -> ui.submit(new KeyedRoot("tree", () -> pane), frame);
 		var root = submit();
 		check(hasText(root, "group") && !hasText(root, "a"), "initial tree fixture is incorrect");
 		var started = PlatformClock.now();
-		check(tree.setExpanded("group", true), "group did not expand logically");
+		check(expansion.setExpanded("group", true), "group did not expand logically");
 		root = submit();
 		println('EXPAND: milliseconds=${(PlatformClock.now()-started)*1000} childrenPainted=${hasText(root,"a")}');
 		check(hasText(root, "a"), "expansion reused stale rows until an unrelated input");
@@ -77,22 +78,23 @@ class TreeExpansionTests {
 			ui.pointerDown(bounds.x + 8, bounds.y + 8, 0);
 			ui.pointerUp(bounds.x + 8, bounds.y + 8, 0);
 			root = submit();
-			check(!hasText(root, "a") && !tree.isExpanded("group"),
+			check(!hasText(root, "a") && !expansion.isExpanded("group"),
 				"focused arrow collapse did not update immediately");
 			arrow = disclosure(root, "group");
 			bounds = arrow.globalBounds();
 			ui.pointerDown(bounds.x + 8, bounds.y + 8, 0);
 			ui.pointerUp(bounds.x + 8, bounds.y + 8, 0);
 			root = submit();
-			check(hasText(root, "a") && tree.isExpanded("group"), "focused arrow expansion did not update immediately");
+			check(hasText(root, "a") && expansion.isExpanded("group"),
+				"focused arrow expansion did not update immediately");
 		}
-		check(tree.collapseAll(true), "collapse-all did not change the tree");
+		check(expansion.collapseAll(true), "collapse-all did not change the tree");
 		root = submit();
 		check(hasText(root, "group") && !hasText(root, "a"), "collapse-all keeping roots reused stale rows");
-		check(tree.collapseAll(), "full collapse-all did not change the tree");
+		check(expansion.collapseAll(), "full collapse-all did not change the tree");
 		root = submit();
 		check(!hasText(root, "group"), "full collapse-all reused stale rows");
-		tree.setExpanded("root", true);
+		expansion.setExpanded("root", true);
 		root = submit();
 		var arrow = disclosure(root, "group");
 		ui.focusWidget(arrow.id);
@@ -100,11 +102,11 @@ class TreeExpansionTests {
 		ui.key(UiEventKind.KeyUp, UiKey.Enter);
 		root = submit();
 		check(hasText(root, "a"), "keyboard disclosure activation did not refresh the tree");
-		// A fresh view instance must hydrate the expansion state stored under the same tree key.
+		// A fresh description of the tree shows the expansion its controller holds.
 		ui.pointerLeave();
 		ui.clearFocus();
 		model.defaultOpen = false;
-		tree = new TreeView("tree", model, style);
+		tree = new TreeView("tree", model, style, treeController: expansion);
 		root = ui.submit(new KeyedRoot("fresh-tree", () -> pane), frame);
 		check(hasText(root, "a"), "fresh tree view lost its saved expansion state");
 		ui.dispose();

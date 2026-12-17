@@ -6,12 +6,13 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 
 /** Pointer gesture shared by model-backed trees; application policy owns mutations. */
 internal class TreeItemDrag implements haxeon.ui.animation.Animation implements Disposable {
-	var tree:Null<TreeView>;
+	var tree:Null<TreeController>;
 	var root:Null<RenderNode>;
-	var revision:Null<haxeon.ui.core.State<Int>>;
+	final revision:std.reactive.Signal<Int> = new std.reactive.Signal(0);
 	var x = 0.0;
 	var y = 0.0;
 	var hoverTime = 0.0;
@@ -40,10 +41,9 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		rows.clear();
 		tree = null;
 		root = null;
-		revision = null;
 	}
 	function repaint():Void {
-		if (revision != null) revision.update(revision.value + 1);
+		revision.value++;
 	}
 	public function advance(deltaSeconds:Float):Bool {
 		var owner = tree, viewport = root, from = source;
@@ -52,10 +52,10 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		if (x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height) {
 			var edge = (bounds.height / 4).min(24.0);
 			var speed = y < bounds.y + edge ? -240.0 : y > bounds.y + bounds.height - edge ? 240.0 : 0.0;
-			if (speed != 0 && owner.controller.scrollBy(0, speed * deltaSeconds)) repaint();
+			if (speed != 0 && owner.scrollController().scrollBy(0, speed * deltaSeconds)) repaint();
 		}
 		var target = rowAt(new UiEvent(UiEventKind.PointerMove, viewport.id, x, y));
-		var canDrop = owner.canDropItem;
+		var canDrop = owner.tree().canDropItem;
 		var next = target != null && canDrop != null && canDrop(from, target) ? target : null;
 		if (next != destination) {
 			destination = next;
@@ -67,16 +67,17 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		return true;
 	}
 	public function new() {}
-	public function attach(root:RenderNode, tree:TreeView, context:BuildContext):Void {
+	/** Handles the drag on `root`, the mounted tree's, for `tree`; the body that calls it repaints as the drag moves. */
+	public function attach(root:RenderNode, tree:TreeController, context:BuildContext):Void {
 		this.tree = tree;
 		this.root = root;
-		revision = context.state(context.id("tree-drag-revision"), 0);
+		revision.value;
 		root.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || source != null) return;
 			clear();
 			suppressClick = false;
 			var key = rowAt(event);
-			var canDrag:String->Bool = cast tree.canDragItem;
+			var canDrag:String->Bool = cast tree.tree().canDragItem;
 			if (key == null || canDrag == null || !canDrag(key)) return;
 			source = key;
 			pointer = event.pointerId;
@@ -94,7 +95,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			dragging = true;
 			suppressClick = true;
 			var target = rowAt(event);
-			var canDrop = tree.canDropItem;
+			var canDrop = tree.tree().canDropItem;
 			var next = target != null && canDrop != null && canDrop(dragged, target) ? target : null;
 			if (destination != next) hoverTime = 0;
 			destination = next;
@@ -112,8 +113,8 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			repaint();
 			if (moved) {
 				event.preventDefault();
-				var canDrop:(String, String) -> Bool = cast tree.canDropItem;
-				var drop:(String, String) -> Void = cast tree.onItemDrop;
+				var canDrop:(String, String) -> Bool = cast tree.tree().canDropItem;
+				var drop:(String, String) -> Void = cast tree.tree().onItemDrop;
 				if (target != null && canDrop != null && drop != null && canDrop(from, target)) drop(from, target);
 			}
 		});

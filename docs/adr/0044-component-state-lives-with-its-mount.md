@@ -152,16 +152,17 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
 
    **State that must outlive its mount is owned by the caller.** Tabs (controlled mode) and TreeView
    (`onExpandedChanged`) can already be driven by their caller, and ScrollView already takes a `ScrollController`.
-   VirtualList and VirtualGrid's position, ListView's selection (`ListController`, replacing its `select` and `scrollTo`
-   methods) and TreeView's (replacing its `select` and `scrollTo` methods) take a controller the same way; their own
-   state remains the default for a caller that passes none. A controller holds plain values and one revision signal,
-   which the widget's body reads, so the widget can take its caller's given selection (`selectedIndex`, which replaces
-   `selectionProvider`) during a build without a tracked write. SplitView takes none:
-   its caller already owns the extent and collapse it gives (`extent` with `onResize`, `collapsed` with
-   `onCollapsedChanged`), and a controller would be a second way to hold the same value. TableView's selection and
-   sort are given the same way (`selectedRow` with `onRowSelected`, `sortColumn` with `onSort`, whose caller reorders
-   its rows), and its scroll position by the `ScrollController` it already takes. No storage bucket owned by a page (Flutter's `PageStorage`) is added until a site needs one that
-   hoisting and keep-alive do not serve.
+   VirtualList and VirtualGrid's position, ListView's selection (`ListController`) and TreeView's selection and
+   expansion (`TreeController`, which `onStateReady` is given) take a controller the same way, replacing the methods
+   their retained instances had (`select`, `scrollTo`, `setExpanded` and the rest); their own state remains the default
+   for a caller that passes none. A controller holds plain values and one revision signal, which the widget's body
+   reads, so the widget can take its caller's given selection (`selectedIndex`, `selectedKey`, which replace
+   `selectionProvider`) during a build without a tracked write. SplitView takes none: its caller already owns the
+   extent and collapse it gives (`extent` with `onResize`, `collapsed` with `onCollapsedChanged`), and a controller
+   would be a second way to hold the same value. TableView's selection and sort are given the same way
+   (`selectedRow` with `onRowSelected`, `sortColumn` with `onSort`, whose caller reorders its rows), and its scroll
+   position by the `ScrollController` it already takes. No storage bucket owned by a page (Flutter's `PageStorage`)
+   is added until a site needs one that hoisting and keep-alive do not serve.
 
    This is a visible change beyond those seven sites: every `adopted` value and the selection of ListView, TableView and
    TreeView reset when their widget is mounted again, unless a container keeps it or the caller owns it.

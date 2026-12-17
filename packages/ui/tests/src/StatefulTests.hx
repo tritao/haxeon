@@ -16,6 +16,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.TableView;
+import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
@@ -125,6 +126,30 @@ private class TwentyRows implements ListViewModel {
 	public function totalExtent():Null<Float> return 400;
 
 	public function buildItem(index:Int):View return new Empty();
+}
+
+/** Ten roots twenty pixels tall, none with children. */
+private class TenRoots implements TreeViewModel {
+	public function new() {}
+
+	public function rootCount():Int return 10;
+
+	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
+		return [for (index in start...start + count) new TreeRootMetadata('item-$index')];
+
+	public function childCount(parentKey:String):Int return 0;
+
+	public function childKeyAt(parentKey:String, index:Int):String throw new Exception("no children");
+
+	public function initiallyExpanded(key:String):Bool return false;
+
+	public function estimatedExtent():Float return 20;
+
+	public function extentIsUniform():Bool return true;
+
+	public function extentAt(key:String):Float return 20;
+
+	public function buildItem(key:String):View return new Empty();
 }
 
 private class Empty implements View {
@@ -460,6 +485,58 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** The selected item of the tree in `ui`, or "" for none. */
+	static function selectedTreeItem(ui:UiContext):String {
+		var root = ui.root, selected = "";
+		if (root == null) throw new Exception("no tree");
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.TreeItem
+				&& semantics.states.contains(AccessibilityState.Selected)) selected =
+				'item-${semantics.positionInSet - 1}';
+		});
+		return selected;
+	}
+
+	/** As `listSelection`, for a tree: with `owned`, the caller's controller keeps the selection across the mounts. */
+	static function treeSelection(owned:Bool):Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var frame = new LayoutFrame(100, 200);
+		var given:Null<String> = null, shown = true, model = new TenRoots();
+		var controller = owned ? new TreeController() : null;
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
+		function build():View
+			return shown ? new TreeView("tree", model, viewport, selectedKey: given,
+				treeController: controller) : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		click(ui, 50, 70);
+		ui.submit(new KeyedRoot("2", build), frame);
+		if (selectedTreeItem(ui) != "item-3")
+			return Expect.fail('a new description keeps the user\'s selection: ${selectedTreeItem(ui)}');
+		given = "item-5";
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (selectedTreeItem(ui) != "item-5")
+			return Expect.fail('a new selection replaces the user\'s: ${selectedTreeItem(ui)}');
+		click(ui, 50, 30);
+		shown = false;
+		ui.submit(new KeyedRoot("4", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("5", build), frame);
+		var expected = owned ? "item-1" : "item-5";
+		if (selectedTreeItem(ui) != expected)
+			return Expect.fail('mounted again, the tree shows ${selectedTreeItem(ui)}, not $expected');
+		if (owned && controller != null && controller.selectedKey != "item-1")
+			return Expect.fail('the controller holds ${controller.selectedKey}');
+		ui.dispose();
+	}
+
+	public static function treeSelectionLivesWithItsMount():Void treeSelection(false);
+
+	public static function callerControllerKeepsTheTreeSelection():Void treeSelection(true);
+
 	public static function listSelectionLivesWithItsMount():Void listSelection(false);
 
 	public static function callerControllerKeepsTheListSelection():Void listSelection(true);
@@ -502,6 +579,12 @@ class StatefulMain {
 
 @:test function tableAdoptsOnlyANewSortAndSelection():Void
 	StatefulMain.tableAdoptsOnlyANewSortAndSelection();
+
+@:test function treeSelectionLivesWithItsMount():Void
+	StatefulMain.treeSelectionLivesWithItsMount();
+
+@:test function callerControllerKeepsTheTreeSelection():Void
+	StatefulMain.callerControllerKeepsTheTreeSelection();
 
 @:test function listSelectionLivesWithItsMount():Void
 	StatefulMain.listSelectionLivesWithItsMount();

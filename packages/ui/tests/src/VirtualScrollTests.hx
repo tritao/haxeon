@@ -36,8 +36,9 @@ class VirtualScrollTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 
 	/**
-	 * The rows a list or grid built, read from the semantics of the rows in `root`: the first one's index, or the index
-	 * after the last one's with `after`. A list's rows are its collection items, a grid's its rows.
+	 * The rows a list, tree or grid built, read from the semantics of the rows in `root`: the first one's index, or the
+	 * index after the last one's with `after`. A list's rows are its collection items, a tree's its items (all roots
+	 * here) and a grid's its rows.
 	 */
 	static function builtRow(root:RenderNode, role:AccessibilityRole, after:Bool):Int {
 		var first = -1, last = -1;
@@ -141,7 +142,8 @@ class VirtualScrollTests {
 		}
 		var treeController = new ScrollController();
 		exercise(fonts, "tree", height -> new TreeView("tree", new ScrollItems(), viewport(height), treeController),
-			treeController, (tree, _) -> tree.materializedFirst, (tree, _) -> tree.materializedLast);
+			treeController, (_, root) -> builtRow(root, AccessibilityRole.TreeItem, false),
+			(_, root) -> builtRow(root, AccessibilityRole.TreeItem, true));
 		var listController = new ScrollController();
 		exercise(fonts, "list",
 			height -> new VirtualList("list", 10000, 24, i -> new Text("item-" + i), viewport(height), null,

@@ -84,7 +84,8 @@ class KeyChordTests {
 		ui.buildContext.environment.reducedMotion = true;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(120.0)};
 		var items = new ChordItems();
-		var tree = new TreeView("items", items, style);
+		var expansion = new TreeController();
+		var tree = new TreeView("items", items, style, treeController: expansion);
 		var frame = new LayoutFrame(240.0, 120.0);
 		var root = ui.submit(tree, frame);
 		var activated:Array<String> = [];
@@ -101,21 +102,22 @@ class KeyChordTests {
 			root = ui.submit(tree, frame);
 		}
 		enterOn("item-0");
-		check(tree.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
-		tree.setExpanded("item-0", false);
+		check(expansion.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
+		expansion.setExpanded("item-0", false);
 		tree = new TreeView("items", items, style, onActivate: (key, _) -> {
 			activated.push(key);
 			return consume;
-		});
+		}, treeController: expansion);
 		root = ui.submit(tree, frame);
 		enterOn("item-0");
-		check(activated.join(",") == "item-0" && !tree.isExpanded("item-0"),
+		check(activated.join(",") == "item-0" && !expansion.isExpanded("item-0"),
 			"Enter did not activate, or still toggled: " + activated.join(","));
 		enterOn("item-1");
 		check(activated.join(",") == "item-0,item-1", "Enter did not activate a leaf");
 		consume = false;
 		enterOn("item-0");
-		check(activated.length == 3 && tree.isExpanded("item-0"), "A declining handler did not fall back to toggling");
+		check(activated.length == 3 && expansion.isExpanded("item-0"),
+			"A declining handler did not fall back to toggling");
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();
