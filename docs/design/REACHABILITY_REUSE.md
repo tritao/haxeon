@@ -1,6 +1,6 @@
 # Keeping reachability walks across edits
 
-Status: steps 1 and 2 done; step 3 proposed. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
+Status: steps 1 to 3 done. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
 [DEMAND_TYPING.md](DEMAND_TYPING.md) and [PROGRAM_UNITS.md](PROGRAM_UNITS.md). This note is about how a session keeps their results.
 
 ## The problem
@@ -53,18 +53,22 @@ the same edges.
 Adding a call of a function already reached went from 588 to 375 ms, and undoing it from 787 to 556 ms. Two walks over the program's
 types, one after inlining and one in the backend had taken about 228 ms of it.
 
-**3. Following what an edit adds.** A new closure, method or class still walks afresh: it adds a function or a class row, which changes
-the walk's tables and function list. The walk would be kept with its result and given the functions that changed, joined or left and the
-class rows that did:
+**3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
+(`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes
+that joined, and the functions read that give new edges. The walk follows those and gives a new result; the callers see a kept one, so
+`--check-reuse` compares it as it does any other.
 
-- A function that joined is followed if an edge already goes to its name. One that left must not have been reached.
-- A new class row extends when nothing named the class before. A changed base, interface or field type walks afresh.
-- A method call reaches the method in each class that has instances, whichever of the two the walk meets first
-  (`IrReachabilityWalk.dispatch`, `construct`); `IrTypeAwareWalk.expand` looks at every call again instead, and would do the same.
+It starts afresh when something may have lost its place:
 
-For a new closure the walks are about 200 of 1,139 ms. The steps that choose representations (inline enums, closed tags, scalar arguments)
-run again as well, though they find what they found. What they read of a function is a set of facts too, so the rule of step 2
-applies to them once a capture record joining the tables is not a change by itself.
+- an edge lost the function that gave it first, or a function the walk read left;
+- a class, native, global or enum row changed, which a method added to a class is when its row lists it;
+- a name the walk had gone to, finding no function or class, has one now; or a provider joined.
+
+A new closure went from 1,270 to 1,082 ms and a new method with its call from 1,289 to 1,141 ms. Taking them back still walks afresh. The
+kept walks hold about 5 MB in the server.
+
+The steps that choose representations (inline enums, closed tags, scalar arguments) still run again for a new closure, though they find
+what they found. What they read of a function is a set of facts too, so the rules of steps 2 and 3 could serve them.
 
 ## What keeps it right
 

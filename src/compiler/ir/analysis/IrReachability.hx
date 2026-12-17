@@ -20,6 +20,7 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrStructureAccess;
+import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
 import compiler.semantic.SemanticSignature;
 
 /**
@@ -70,6 +71,14 @@ class IrReachability {
 		for (fn in program.functions)
 			if (fn.retention != Reachable)
 				walk.visit(fn.name);
+		followGenerated(program, walk);
+		if (session != null)
+			walk.rest();
+		return walk;
+	}
+
+	/** Follows `walk` into the functions that code generated for the natives it reached calls, until it reaches nothing more. */
+	public static function followGenerated(program:IrProgram, walk:IrReachabilityWalk):Void {
 		var stringRoots = false, dependenciesDone:Map<String, Bool> = [];
 		while (true) {
 			var before = walk.count;
@@ -77,7 +86,7 @@ class IrReachability {
 				if (!walk.uses(native.name))
 					continue;
 				// A runtime field lookup can return a bound method without any method-call edge.
-				if (!keepLiveClasses && native.symbol == "__reflect_field")
+				if (!walk.keepLiveClasses && native.symbol == "__reflect_field")
 					walk.keepReflectedMethods(program);
 				// Dynamic stringification calls each class's toString, as HashLink's `__string` proto does.
 				if (native.symbol == "__std_string" && !stringRoots) {
@@ -97,7 +106,7 @@ class IrReachability {
 						}
 			}
 			if (walk.count == before)
-				return walk;
+				return;
 		}
 	}
 
@@ -324,6 +333,9 @@ typedef IrReachabilitySession = {
 	/** The edges of a reached function, `IrEdges.ofModule` for a walk that keeps live classes, else `IrEdges.ofDispatch`. */
 	final edges:IrFunction->IrEdges;
 
+	/** The program's function with a name, if it has one. */
+	final find:IrSymbol->Null<IrFunction>;
+
 	/** Told of each reached function whose argument and result types the walk reads. */
 	final signature:IrFunction->Void;
 
@@ -337,16 +349,22 @@ typedef IrReachabilitySession = {
  */
 @:nullSafety(Strict)
 class IrReachabilityWalk {
-	public final reachable = new compiler.core.Symbol.SymbolMap<Bool>();
+	public var reachable(default, null) = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	public var count(default, null) = 0;
 
-	final index:IrProgramIndex;
+	/** The index of the program being walked; a session's walk lets it go (`rest`). */
+	var walked:Null<IrProgramIndex>;
 
-	/** Snapshot of the input order. The reachable set also marks visited functions. */
-	final functions:IrFunctionIndex;
+	var index(get, never):IrProgramIndex;
 
-	final keepLiveClasses:Bool;
+	/** The program's functions by name, for a walk outside a session. */
+	final functions:Null<IrFunctionIndex>;
+
+	/** The names the walk went to that no function has. */
+	final absent = new compiler.core.Symbol.SymbolMap<Bool>();
+
+	public final keepLiveClasses:Bool;
 
 	/**
 	 * With `keepLiveClasses`, every class that a reachable function mentions by type is live, and a live class keeps all its methods
@@ -390,12 +408,16 @@ class IrReachabilityWalk {
 	final scratch = IrEdges.scratch();
 
 	public function new(program:IrProgram, keepLiveClasses = false, ?session:IrReachabilitySession) {
-		index = IrProgramIndex.of(program);
+		walked = IrProgramIndex.of(program);
 		this.keepLiveClasses = keepLiveClasses;
 		this.session = session;
 		followed = session == null ? new IrEdgeGivers() : session.followed;
-		functions = new IrFunctionIndex("reachability", program.functions, null, []);
-		functions.materialize();
+		if (session == null) {
+			var named = new IrFunctionIndex("reachability", program.functions, null, []);
+			named.materialize();
+			functions = named;
+		} else
+			functions = null;
 		nativeResults = IrConstructed.nativeResults(program);
 	}
 
@@ -415,6 +437,53 @@ class IrReachabilityWalk {
 		var symbol = IrSymbol.known(root);
 		if (symbol != null)
 			walk([symbol]);
+		else
+			absent.set(compiler.core.Symbol.SymbolTable.intern(root), true);
+	}
+
+	/**
+	 * Goes on from where the walk ended, in `program`, which adds `growth` to the program walked. False, and nothing followed, when
+	 * the walk went to a name that now has a function or a class: what it found there may be no more.
+	 */
+	public function goOn(program:IrProgram, growth:IrWalkGrowth):Bool {
+		for (fn in growth.joined)
+			if (absent.exists(fn.symbol.symbolId()))
+				return false;
+		for (object in growth.classes)
+			if (liveClasses.exists(object.name) || instantiated.exists(object.name))
+				return false;
+		walked = IrProgramIndex.of(program);
+		// The set the walk gave before stays what it was.
+		reachable = reachable.copy();
+		var pending:Array<IrSymbol> = [];
+		for (object in growth.classes)
+			if (IrConstructed.withoutConstruction(object.name, object))
+				construct(object.name, pending);
+		for (fn in growth.changed)
+			followEdges(fn, pending);
+		for (fn in growth.joined)
+			if (fn.retention != Reachable)
+				pending.push(fn.symbol);
+		walk(pending);
+		IrReachability.followGenerated(program, this);
+		rest();
+		return true;
+	}
+
+	/** Lets go of the program walked: a session keeps the walk for the next one (`goOn`). */
+	public function rest():Void
+		walked = null;
+
+	function get_index():IrProgramIndex {
+		var known = walked;
+		if (known == null)
+			throw new InternalError("a reachability walk looked at its program after it ended");
+		return known;
+	}
+
+	function find(symbol:IrSymbol):Null<IrFunction> {
+		var named = functions, given = session;
+		return given != null ? given.find(symbol) : named == null ? null : named.findSymbol(symbol);
 	}
 
 	function walk(pending:Array<IrSymbol>):Void
@@ -424,9 +493,11 @@ class IrReachabilityWalk {
 				break;
 			if (reachable.exists(symbol.symbolId()))
 				continue;
-			var fn = functions.findSymbol(symbol);
-			if (fn == null)
+			var fn = find(symbol);
+			if (fn == null) {
+				absent.set(symbol.symbolId(), true);
 				continue;
+			}
 			reachable.set(symbol.symbolId(), true);
 			count++;
 			if (keepLiveClasses) {
@@ -436,13 +507,18 @@ class IrReachabilityWalk {
 				for (argument in fn.arguments)
 					mention(argument.type, pending);
 			}
-			var edges = session != null ? session.edges(fn)
-				: keepLiveClasses ? IrEdges.ofModule(fn, scratch) : IrEdges.ofDispatch(fn.encodedBody(), scratch),
-				giver = symbol.functionKey();
-			for (index in 0...edges.length)
-				if (followed.take(edges.at(index), giver))
-					follow(edges.at(index), pending);
+			followEdges(fn, pending);
 		}
+
+	/** Follows the edges `fn` is the first to give. */
+	function followEdges(fn:IrFunction, pending:Array<IrSymbol>):Void {
+		var edges = session != null ? session.edges(fn)
+			: keepLiveClasses ? IrEdges.ofModule(fn, scratch) : IrEdges.ofDispatch(fn.encodedBody(), scratch),
+			giver = fn.symbol.functionKey();
+		for (index in 0...edges.length)
+			if (followed.take(edges.at(index), giver))
+				follow(edges.at(index), pending);
+	}
 
 	/** Follows `edge`, which the function the walk reads is the first to give. */
 	function follow(edge:Int, pending:Array<IrSymbol>):Void

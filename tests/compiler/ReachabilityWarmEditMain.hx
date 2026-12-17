@@ -111,8 +111,10 @@ class ReachabilityWarmEditMain {
 		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
 			PrepareExpected.Kept(1, 0), true);
-		for (check in [false, true])
+		for (check in [false, true]) {
 			callsMove(check);
+			closureJoins(check);
+		}
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
@@ -279,6 +281,39 @@ class ReachabilityWarmEditMain {
 		edited("a second caller again", "Used.hx", calling, 0, Live);
 		edited("the first caller gone", "Main.hx", without, 1, Live);
 		edited("the last caller gone", "Used.hx", usedSource, 1, Dead);
+	}
+
+	/**
+	 * A closure added to a program that has one: the walks go on from where they ended with the function and the capture record that
+	 * joined, and start afresh when it goes. Every module is a fresh build's.
+	 */
+	static function closureJoins(check:Bool):Void {
+		var files = initialSources(),
+			first = StringTools.replace(usedSource, "one():Int return 1;",
+				"one():Int { var kept = two(); var read = () -> kept - 1; return read(); }"),
+			second = StringTools.replace(first, "var read =", "var other = () -> kept + 1; var read =");
+		files.set("Used.hx", first);
+		var session = newCompiler(files, check);
+		session.compile("Main");
+		var memos = session.sessionScope.stageMemos, walks = [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK];
+		function edited(label:String, text:String, grown:Int, walked:Int):Void {
+			var grew = [for (walk in walks) walk.of(memos).growCount],
+				ran = [for (walk in walks) walk.of(memos).walkCount];
+			files.set("Used.hx", text);
+			session.update("Used.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			for (index in 0...walks.length) {
+				var memo = walks[index].of(memos);
+				if (memo.growCount - grew[index] != grown || memo.walkCount - ran[index] != walked)
+					throw '$label: walk $index went on ${memo.growCount - grew[index]} times and ran ${memo.walkCount - ran[index]}, not $grown and $walked';
+			}
+		}
+		edited("a second closure", second, 1, 0);
+		edited("the second closure gone", first, 0, 1);
+		edited("a second closure again", second, 1, 0);
 	}
 
 	/** Inlining is off, so the program's functions are the sources' and each call stays a call. */

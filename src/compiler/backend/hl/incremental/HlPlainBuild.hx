@@ -4,7 +4,6 @@ import compiler.ir.Ir.IrObjectTools;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.reuse.IrWalkMemo;
 
 /**
  * A plain HashLink build, which no running module addresses by slot or stable id: it writes only what the entry reaches, from a
@@ -25,14 +24,14 @@ class HlPlainBuild {
 		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {
 		if (queries == null)
-			return walk(program, null);
+			return pruned(program, walk(program));
 		var step = queries.plainReach,
 			database = queries.database,
 			kept = step.kept(database, program, program.functions, [program.entryPoint], [], queries.edgesOf);
 		if (kept != null) {
 			var plain = apply(program, kept);
 			if (checkReuse) {
-				var difference = difference(plain.program, walk(program, null).program);
+				var difference = difference(plain.program, pruned(program, walk(program)).program);
 				if (difference != null)
 					throw new compiler.core
 						.InternalError('--check-reuse: the plain build reused a reachability walk that differs from walking the program now ($difference)');
@@ -41,18 +40,32 @@ class HlPlainBuild {
 			return plain;
 		}
 		step.begin(database);
-		var plain = walk(program, step);
+		var walk = walk(program, {
+			edges: step.summary,
+			find: step.functionOf,
+			signature: step.signature,
+			followed: step.followEdges(edges -> edges)
+		}),
+			plain = pruned(program, walk);
 		if (checkReuse)
 			IrReachability.checkTables(plain.program);
-		step.end(database, {
+		step.end(database, names(program, plain),
+			(grown, growth) -> walk.goOn(grown, growth) ? names(grown, pruned(grown, walk)) : null);
+		return plain;
+	}
+
+	/** What the step keeps of `plain`, made of `program`. */
+	static function names(program:IrProgram, plain:{
+		program:IrProgram,
+		reachable:compiler.core.Symbol.SymbolMap<Bool>
+	}):HlPlainNames
+		return {
 			reachable: plain.reachable,
 			natives: [for (native in plain.program.natives) native.name => true],
 			globals: [for (field in plain.program.staticFields) field.name => true],
 			classes: [for (object in plain.program.objects) object.name => true],
 			cache: buildCache(program, plain.program)
-		});
-		return plain;
-	}
+		};
 
 	/** Builds the in-memory index/table cache from a walk's `program` and its pruned `plain` result (zero hash lookups). */
 	static function buildCache(program:IrProgram, plain:IrProgram):Null<HlPlainCache> {
@@ -90,18 +103,17 @@ class HlPlainBuild {
 		};
 	}
 
-	/** The walk of `program` from its entry and the trim of its tables, reading each reached function's edges from `step`. */
-	static function walk(program:IrProgram, step:Null<IrWalkMemo<IrEdges, HlPlainNames>>):{
+	/** The walk of `program` from its entry; `session` gives a session's the functions and their edges. */
+	static function walk(program:IrProgram,
+			?session:IrReachability.IrReachabilitySession):IrReachability.IrReachabilityWalk
+		return IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true, session);
+
+	/** What `walk`, of `program`, leaves of it: the functions it reached and the tables they need. */
+	static function pruned(program:IrProgram, walk:IrReachability.IrReachabilityWalk):{
 		program:IrProgram,
 		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {
-		var pruned = program.copy(),
-			walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true,
-				step == null ? null : {
-					edges: step.summary,
-					signature: step.signature,
-					followed: step.followEdges(edges -> edges)
-				});
+		var pruned = program.copy();
 		IrReachability.prune(pruned, walk.reachable);
 		IrReachability.trimTables(pruned, walk);
 		return {program: pruned, reachable: walk.reachable};

@@ -19,6 +19,7 @@ import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
 typedef IrWalkRoots = {
@@ -68,10 +69,10 @@ typedef IrClassDependencies = {
 	final symbols:Array<String>;
 
 	/**
-	 * The functions the code generated for this class in place of the natives with these symbols calls, of which the walk reaches
-	 * those the program has; throws when one that must exist does not.
+	 * The functions the code generated for this class, in the program with this index, calls in place of the natives with these
+	 * symbols; the walk reaches those the program has. Throws when one that must exist does not, which the last argument tells.
 	 */
-	final of:(IrObject, Array<String>) -> Array<IrSymbol>;
+	final of:(IrProgramIndex, IrObject, Array<String>, String -> Bool) -> Array<IrSymbol>;
 
 	/** What `of` reads besides the program's objects and function names, as text, which a session's walk is given (`IrWalkMemo`). */
 	final inputs:String;
@@ -98,17 +99,13 @@ class IrTypeAwareWalk {
 	 * `requireProviders`: report a reached typed operation with no row (the check that holds once the producers have run).
 	 * `keepCreatedClassMethods`: every method of a created class is reached, as the plain HashLink prune does today for a mentioned class
 	 * (a method can be reached by name through reflection); off, only called methods are.
-	 * `memo`: the session's walk being computed, which gives the functions' edges and records which it followed (`IrWalkMemo`).
 	 */
 	public static function run(program:IrProgram, roots:IrWalkRoots, ?dynamicSites:Map<String, Array<String>>,
 			requireProviders = false,
-			keepCreatedClassMethods = false, ?classDependencies:IrClassDependencies,
-			?memo:compiler.ir.reuse.IrWalkMemo<IrEdges, IrWalkResult>):IrWalkResult {
-		var walk = new IrTypeAwareWalkState(program, roots, dynamicSites == null ? defaultDynamicSites() : dynamicSites,
+			keepCreatedClassMethods = false, ?classDependencies:IrClassDependencies):IrWalkResult
+		return new IrTypeAwareWalkState(program, roots, dynamicSites == null ? defaultDynamicSites() : dynamicSites,
 			requireProviders,
-			keepCreatedClassMethods, classDependencies, memo);
-		return walk.run();
-	}
+			keepCreatedClassMethods, classDependencies, null).run();
 
 	/**
 	 * The functions of `targets` that are referenced: named by `roots`, not only reachable, or called or closed over by a function
@@ -259,8 +256,10 @@ class IrTypeAwareWalk {
 			return kept;
 		}
 		memo.begin(stageMemos.database);
-		var result = run(program, roots, null, false, keepCreatedClassMethods, classDependencies, memo);
-		memo.end(stageMemos.database, result);
+		var walk = new IrTypeAwareWalkState(program, roots, defaultDynamicSites(), false, keepCreatedClassMethods,
+			classDependencies, memo),
+			result = walk.run();
+		memo.end(stageMemos.database, result, (grown, growth) -> walk.goOn(grown, growth));
 		return result;
 	}
 
@@ -408,7 +407,6 @@ private typedef DispatchSite = {
 
 @:nullSafety(Strict)
 private class IrTypeAwareWalkState {
-	final program:IrProgram;
 	final roots:IrWalkRoots;
 	/** The dynamic sites (`IrTypeAwareWalk.run`) by the id of the native's name. */
 	final dynamicSites:Map<Int, Array<SymbolId>> = [];
@@ -418,10 +416,22 @@ private class IrTypeAwareWalkState {
 	final classDependencies:Null<IrClassDependencies>;
 	final memo:Null<compiler.ir.reuse.IrWalkMemo<IrEdges, IrWalkResult>>;
 	final dependencySymbolsDone = new SymbolMap<Bool>();
-	final index:IrProgramIndex;
-	/** The program's functions, the last of each name, and its natives, by the id of their names (`IrSymbol`). */
+
+	/** The symbols in `dependencySymbolsDone`, for the classes that join later. */
+	final dependencySymbols:Array<String> = [];
+
+	/** The index of the program being walked, let go once it is: a session keeps the walk, not the program. */
+	var walked:Null<IrProgramIndex>;
+
+	var index(get, never):IrProgramIndex;
+
+	/** The program's functions, the last of each name, for a walk outside a session (`functionOf`), by the id of their names. */
 	final functions:Map<Int, IrFunction> = [];
 
+	/** The names the walk went to that no function has. */
+	final absent = new SymbolMap<Bool>();
+
+	/** Its natives, by the id of their names (`IrSymbol`). */
 	final natives:Map<Int, IrNative> = [];
 	final cNatives:Map<Int, IrCNative> = [];
 	/** The class each native returns an instance of, by the symbol id of its name (`IrConstructed.nativeResults`). */
@@ -432,7 +442,7 @@ private class IrTypeAwareWalkState {
 	final providers = new SymbolMap<Map<Int, Array<IrFunction>>>();
 
 	/** The functions reached, by symbol id. */
-	final reached = new SymbolMap<Bool>();
+	var reached = new SymbolMap<Bool>();
 	/** The ids of the types created: the classes, and each enum in both its forms (`create`). */
 	final created:Map<Int, Bool> = [];
 
@@ -452,9 +462,8 @@ private class IrTypeAwareWalkState {
 	final dynamicOperations = new SymbolMap<Bool>();
 	var stringUsed:Bool = false;
 	var providersReached:Int = 0;
-	final declarationOnly = new SymbolMap<Bool>();
-	final calledNatives = new SymbolMap<Bool>();
-	final readGlobals = new SymbolMap<Bool>();
+	var calledNatives = new SymbolMap<Bool>();
+	var readGlobals = new SymbolMap<Bool>();
 	final boxDynamicOpId:SymbolId;
 	final viewDynamicOpId:SymbolId;
 
@@ -468,7 +477,6 @@ private class IrTypeAwareWalkState {
 		this.classDependencies = classDependencies;
 		this.memo = memo;
 		followed = memo == null ? new IrEdgeGivers() : memo.followEdges(edges -> edges);
-		this.program = program;
 		this.roots = roots;
 		this.boxDynamicOpId = SymbolTable.intern(ProviderOperation.BoxDynamic);
 		this.viewDynamicOpId = SymbolTable.intern(ProviderOperation.ViewDynamic);
@@ -476,9 +484,10 @@ private class IrTypeAwareWalkState {
 			this.dynamicSites.set(IrSymbol.of(name).id, [for (op in operations) SymbolTable.intern(op)]);
 		this.requireProviders = requireProviders;
 		this.keepCreatedClassMethods = keepCreatedClassMethods;
-		index = IrProgramIndex.of(program);
+		walked = IrProgramIndex.of(program);
 		for (fn in program.functions) {
-			functions.set(fn.symbol.id, fn);
+			if (memo == null)
+				functions.set(fn.symbol.id, fn);
 			switch fn.provides {
 				case Serves(type, operation):
 					// Indexed by the whole operation and by its base: a typed operation names the former (`inline-enum-helper:box`), a dynamic
@@ -525,6 +534,42 @@ private class IrTypeAwareWalkState {
 			createId(type);
 		for (name in roots.functions)
 			reachNamed(name, true);
+		return finish();
+	}
+
+	/**
+	 * What the walk finds going on from where it ended, in `program`, which adds `growth` to the program walked. Null, and nothing
+	 * followed, when a name it went to now has a function or a class, whose place something else took, or a provider joined.
+	 */
+	public function goOn(program:IrProgram, growth:IrWalkGrowth):Null<IrWalkResult> {
+		for (fn in growth.joined)
+			if (absent.exists(fn.symbol.symbolId()) || !fn.provides.match(None))
+				return null;
+		for (object in growth.classes)
+			if (createdClassIds.exists(SymbolTable.intern(object.name))
+				|| followed.has(IrEdges.edge(IrEdgeKind.Value, IrTypeIds.id(Obj(object.name)))))
+				return null;
+		walked = IrProgramIndex.of(program);
+		// The sets the walk gave before stay what they were.
+		reached = reached.copy();
+		calledNatives = calledNatives.copy();
+		readGlobals = readGlobals.copy();
+		for (object in growth.classes) {
+			var id = SymbolTable.intern(object.name);
+			for (site in sites)
+				if (site.isInterface ? index.implementsInterface(object.name,
+					site.typeName) : index.isObjectSubtype(object.name,
+					site.typeName))
+					site.candidateIds.push(id);
+			reachDependencies(object, dependencySymbols);
+		}
+		for (fn in growth.changed)
+			followEdges(fn);
+		return finish();
+	}
+
+	/** Follows what is pending to the end, and tells what the walk found. */
+	function finish():IrWalkResult {
 		while (true) {
 			drain();
 			expand();
@@ -533,12 +578,14 @@ private class IrTypeAwareWalkState {
 		}
 		// The verifier resolves a method call against the receiver class's table, so the class keeps the entry even when no instance can
 		// exist (a base class nothing constructs); only the declaration is needed, the body is not (see `declarationOnly`).
+		var declarationOnly = new SymbolMap<Bool>();
 		for (site in sites)
 			if (!site.isInterface) {
 				var declared = index.findMethodSymbol(site.typeName, site.method);
 				if (declared != null && !reached.exists(declared.symbolId()))
 					declarationOnly.set(declared.symbolId(), true);
 			}
+		walked = null;
 		var createdClasses:Map<String, Bool> = [];
 		for (id in createdClassIds.keys())
 			createdClasses.set(id.name(), true);
@@ -560,16 +607,32 @@ private class IrTypeAwareWalkState {
 		};
 	}
 
+	function get_index():IrProgramIndex {
+		var known = walked;
+		if (known == null)
+			throw new compiler.core.InternalError("a type-aware walk looked at its program after it ended");
+		return known;
+	}
+
 	/** `reach` of the function named `name`, if the program has one. */
 	function reachNamed(name:String, root:Bool):Void {
 		var symbol = IrSymbol.known(name);
 		if (symbol != null)
 			reach(symbol, root);
+		else
+			absent.set(SymbolTable.intern(name), true);
+	}
+
+	function functionOf(symbol:IrSymbol):Null<IrFunction> {
+		var session = memo;
+		return session == null ? functions.get(symbol.id) : session.functionOf(symbol);
 	}
 
 	function reach(symbol:IrSymbol, root:Bool):Void {
-		var fn = functions.get(symbol.id);
-		if (fn != null && !reached.exists(symbol.symbolId())) {
+		var fn = functionOf(symbol);
+		if (fn == null)
+			absent.set(symbol.symbolId(), true);
+		else if (!reached.exists(symbol.symbolId())) {
 			pending.push(fn);
 			if (root) {
 				var session = memo;
@@ -597,13 +660,18 @@ private class IrTypeAwareWalkState {
 				case None:
 			}
 			// Roots' signatures were made created in `reach`; elsewhere a type is created by what the code does with it.
-			var session = memo;
-			var edges = session != null ? session.summary(fn) : IrEdges.ofTypes(fn, scratch),
-				giver = fn.symbol.functionKey();
-			for (index in 0...edges.length)
-				if (followed.take(edges.at(index), giver))
-					follow(edges.at(index), giver);
+			followEdges(fn);
 		}
+	}
+
+	/** Follows the edges `fn` is the first to give. */
+	function followEdges(fn:IrFunction):Void {
+		var session = memo,
+			edges = session != null ? session.summary(fn) : IrEdges.ofTypes(fn, scratch),
+			giver = fn.symbol.functionKey();
+		for (index in 0...edges.length)
+			if (followed.take(edges.at(index), giver))
+				follow(edges.at(index), giver);
 	}
 
 	/** Follows `edge`, which the reached function with the key `giver` is the first to give. */
@@ -653,7 +721,7 @@ private class IrTypeAwareWalkState {
 	/** A call of an enum's box or view helper before the helper exists is the typed operation that asks for it. */
 	function enumHelper(symbol:IrSymbol, giver:Int):Void {
 		var requested = IrEnumDynamicDispatch.helperType(symbol);
-		if (requested == null || functions.exists(symbol.id))
+		if (requested == null || functionOf(symbol) != null)
 			return;
 		var isBox = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX),
 			operationId = isBox ? boxDynamicOpId : viewDynamicOpId,
@@ -683,9 +751,10 @@ private class IrTypeAwareWalkState {
 
 	function callTarget(target:IrSymbol):Void {
 		var id = target.id;
-		if (functions.exists(id))
+		if (functionOf(target) != null)
 			reach(target, false);
 		else {
+			absent.set(target.symbolId(), true);
 			// A call to an optional-field method request names the value method the storage pass will specialize.
 			switch target.request {
 				case OptionalFieldMethod(_, _, method, _):
@@ -785,6 +854,19 @@ private class IrTypeAwareWalkState {
 			default:
 		}
 
+	/** Reaches what the code generated for `object` in place of the natives with `symbols` calls. */
+	function reachDependencies(object:IrObject, symbols:Array<String>):Void {
+		var dependencies = classDependencies;
+		if (dependencies != null && symbols.length > 0)
+			for (dependency in dependencies.of(index, object, symbols, hasFunction))
+				reach(dependency, false);
+	}
+
+	function hasFunction(name:String):Bool {
+		var symbol = IrSymbol.known(name);
+		return symbol != null && functionOf(symbol) != null;
+	}
+
 	/** Re-derives the edges that depend on which types are created. */
 	function expand():Void {
 		for (site in sites)
@@ -816,12 +898,12 @@ private class IrTypeAwareWalkState {
 				if (dependencySymbolsDone.exists(symbol) || dependencies.symbols.indexOf(native.symbol) < 0)
 					continue;
 				dependencySymbolsDone.set(symbol, true);
+				dependencySymbols.push(native.symbol);
 				called.push(native.symbol);
 			}
 			if (called.length > 0)
-				for (object in program.objects)
-					for (dependency in dependencies.of(object, called))
-						reach(dependency, false);
+				for (object in index.objects())
+					reachDependencies(object, called);
 		}
 		if (stringUsed)
 			for (id in createdClassIds.keys()) {

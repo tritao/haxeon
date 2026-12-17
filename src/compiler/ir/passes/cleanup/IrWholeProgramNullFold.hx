@@ -250,12 +250,15 @@ class IrNullFoldSession {
 			return kept;
 		}
 		memo.begin(database);
-		var made = IrWholeProgramNullFold.reach(program, exported, {
+		var walk = IrWholeProgramNullFold.walk(program, exported, {
 			edges: fn -> memo.summary(fn).edges(),
+			find: memo.functionOf,
 			signature: memo.signature,
 			followed: memo.followEdges(facts -> facts.edges())
 		});
-		memo.end(database, made);
+		var made = IrWholeProgramNullFold.keeps(program, walk);
+		memo.end(database, made,
+			(grown, growth) -> walk.goOn(grown, growth) ? IrWholeProgramNullFold.keeps(grown, walk) : null);
 		return made;
 	}
 
@@ -425,14 +428,19 @@ class IrWholeProgramNullFold {
 			throw new InternalError("--check-reuse: the post-inline null folds reused from last build differ from folding the program now");
 	}
 
-	/**
-	 * What the walk of `program` keeps. `session` gives a session's walk the functions' edges.
-	 */
-	public static function reach(program:IrProgram, exportedFunctions:Null<Array<String>>,
-			?session:IrReachability.IrReachabilitySession):IrFoldReach {
-		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
-			session),
-			reachable = walk.reachable;
+	/** What a walk of `program` outside a session keeps. */
+	public static function reach(program:IrProgram, exportedFunctions:Null<Array<String>>):IrFoldReach
+		return keeps(program, walk(program, exportedFunctions));
+
+	/** The walk of `program`; `session` gives a session's the functions and their edges. */
+	public static function walk(program:IrProgram, exportedFunctions:Null<Array<String>>,
+			?session:IrReachability.IrReachabilitySession):IrReachability.IrReachabilityWalk
+		return IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
+			session);
+
+	/** What `walk`, of `program`, keeps. */
+	public static function keeps(program:IrProgram, walk:IrReachability.IrReachabilityWalk):IrFoldReach {
+		var reachable = walk.reachable;
 		var declared:Null<SymbolMap<Bool>> = null;
 		for (object in program.objects)
 			for (method in object.methods) {

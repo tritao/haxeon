@@ -413,7 +413,12 @@ class IrEdgeGivers {
 		for (index in start...now.length - end)
 			if (!givers.exists(now.at(index)))
 				return false;
-		for (index in start...before.length - end) {
+		return keeps(giver, before, now);
+	}
+
+	/** Whether the function with the key `giver` still gives, in `now`, each edge it gave first in `before`. */
+	public function keeps(giver:Int, before:IrEdges, now:IrEdges):Bool {
+		for (index in 0...before.length) {
 			var edge = before.at(index);
 			if (givers.get(edge) == giver && !now.gives(edge))
 				return false;

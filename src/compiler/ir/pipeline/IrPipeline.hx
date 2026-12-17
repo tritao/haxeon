@@ -331,29 +331,19 @@ class IrPipeline {
 	 * the exported functions; the reflection helpers are generated after the walk, so what they will call is reached through these
 	 * dependencies.
 	 */
-	static function pruneDependencies(assembly:IrAssembly,
-			functions:Array<IrFunction>):compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies {
-		var facts = assembly.generator.facts,
-			objectTable:Null<IrObjectTable> = null,
-			present:Null<Map<String, Bool>> = null;
-		function hasFunction(name:String):Bool {
-			var known = present;
-			if (known == null)
-				present = known = [for (fn in functions) fn.name => true];
-			return known.exists(name);
-		}
-		// The tables are made on the walk's first question: a walk a session keeps asks none.
-		function dependencies(object:IrObject, symbols:Array<String>):Array<IrSymbol> {
-			var objects = objectTable;
-			if (objects == null)
-				objectTable = objects = IrObjectTable.ofIndex(IrProgramIndex.ofAssembly(assembly));
+	static function pruneDependencies(assembly:IrAssembly):compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies {
+		var facts = assembly.generator.facts, observableBits = facts.observableFieldBitsById;
+		// A session's walk keeps this function across builds: it holds nothing of the build but what `inputs` says.
+		function dependencies(index:IrProgramIndex, object:IrObject, symbols:Array<String>,
+				hasFunction:String->Bool):Array<IrSymbol> {
 			var result = [
-				for (name in IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, object, symbols,
+				for (name in IrObjectReflection.dependencies(IrObjectTable.ofIndex(index), observableBits, object,
+					symbols,
 					hasFunction))
 					IrSymbol.of(name)
 			];
 			if (symbols.contains("__std_string")) {
-				var method = IrProgramIndex.ofAssembly(assembly).findMethodSymbol(object.name, "toString");
+				var method = index.findMethodSymbol(object.name, "toString");
 				if (method != null)
 					result.push(method);
 			}
@@ -384,7 +374,7 @@ class IrPipeline {
 	static function dispatchWalk(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var functions = assembly.functions;
 		var walk = IrEntryPrune.walk(pruneInputOf(assembly, context, functions), context.pruneRoots,
-			IrEntryPrune.DISPATCH_WALK, pruneDependencies(assembly, functions), context.stageMemos);
+			IrEntryPrune.DISPATCH_WALK, pruneDependencies(assembly), context.stageMemos);
 		assembly.dispatchWalk = walk;
 		assembly.reachedNatives = walk.calledNatives;
 		if (context.pruneFromEntry) {
@@ -667,7 +657,7 @@ class IrPipeline {
 		var functions = assembly.functions;
 		var pruneInput = pruneInputOf(assembly, context, functions);
 		var pruned = IrEntryPrune.run(pruneInput, context.pruneRoots,
-			[for (fn in context.staticInitializers) fn.name], pruneDependencies(assembly, functions),
+			[for (fn in context.staticInitializers) fn.name], pruneDependencies(assembly),
 			context.stageMemos, context.declaredMethods, changes);
 		context.pruned = pruned.removed;
 		context.stubbed = pruned.stubbed;

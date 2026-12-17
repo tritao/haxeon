@@ -49,13 +49,14 @@ class IrWalkTables {
 		return made;
 	}
 
-	public function new(program:IrProgram) {objects = program.objects.copy();
-	interfaces = program.interfaces.copy();
-	natives = program.natives.copy();
-	cNatives = program.cNatives.copy();
-	staticFields = program.staticFields.copy();
-	enums = program.enums.copy();
-	recordHeld(program);
+	public function new(program:IrProgram) {
+		objects = program.objects.copy();
+		interfaces = program.interfaces.copy();
+		natives = program.natives.copy();
+		cNatives = program.cNatives.copy();
+		staticFields = program.staticFields.copy();
+		enums = program.enums.copy();
+		recordHeld(program);
 	}
 
 	inline function recordHeld(program:IrProgram):Void {
@@ -246,26 +247,38 @@ class IrWalkTables {
 			&& pStaticFields == heldStaticFields && pStaticFields.length == heldStaticFieldsLen
 			&& pEnums == heldEnums && pEnums.length == heldEnumsLen)
 			return true;
-		if (pObjects.length != objects.length || pInterfaces.length != interfaces.length
-			|| pNatives.length != natives.length || pCNatives.length != cNatives.length
-			|| pStaticFields.length != staticFields.length || pEnums.length != enums.length)
+		if (!sameObjectList(objects, pObjects) || !holdsBesideClasses(program))
 			return false;
-		if (!sameObjectList(objects, pObjects))
+		recordHeld(program);
+		return true;
+	}
+
+	/**
+	 * The classes `program` has beyond these, when nothing else sets its tables apart: it has every class of these, of the same shape
+	 * and in the same order. Null when anything else differs.
+	 */
+	public function joinedClasses(program:IrProgram):Null<Array<IrObject>> {
+		var joined:Array<IrObject> = [], at = 0;
+		for (object in program.objects)
+			if (at < objects.length
+				&& (object == objects[at] || object.name == objects[at].name
+				&& IrObjectTools.sameShape(object, objects[at])))
+				at++;
+			else
+				joined.push(object);
+		return at == objects.length && holdsBesideClasses(program) ? joined : null;
+	}
+
+	/** Whether `program`'s tables but its classes give a walk what these gave it. */
+	function holdsBesideClasses(program:IrProgram):Bool {
+		var pNatives = program.natives,
+			pCNatives = program.cNatives,
+			pStaticFields = program.staticFields,
+			pEnums = program.enums;
+		if (pNatives.length != natives.length || pCNatives.length != cNatives.length
+			|| pStaticFields.length != staticFields.length || pEnums.length != enums.length
+			|| !sameInterfaceList(interfaces, program.interfaces))
 			return false;
-		for (index in 0...interfaces.length) {
-			var left = pInterfaces[index], right = interfaces[index];
-			if (left == right)
-				continue;
-			if (left.name != right.name || !IrObjectTools.sameNames(left.bases, right.bases)
-				|| left.methods.length != right.methods.length)
-				return false;
-			for (method in 0...left.methods.length) {
-				var a = left.methods[method], b = right.methods[method];
-				if (a.name != b.name || !IrTypeIdentity.same(a.result, b.result)
-					|| !IrTypeIdentity.sameList(a.arguments, b.arguments))
-					return false;
-			}
-		}
 		for (index in 0...natives.length) {
 			var left = pNatives[index], right = natives[index];
 			if (left != right
@@ -298,7 +311,6 @@ class IrWalkTables {
 				if (!IrTypeIdentity.sameList(left.cases[item].params, right.cases[item].params))
 					return false;
 		}
-		recordHeld(program);
 		return true;
 	}
 
