@@ -3,14 +3,21 @@
 #include "../shared/sha256.h"
 
 #if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+#include <cpuid.h>
 #include <immintrin.h>
 
 static int realtime_sha256_has_shani(void) {
 	static int cached = -1;
 	int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
 	if (v < 0) {
-		__builtin_cpu_init();
-		v = (__builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1") && __builtin_cpu_supports("ssse3")) ? 1 : 0;
+		unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+		int has_ssse3_sse41 = 0;
+		int has_sha = 0;
+		if (__get_cpuid(1, &eax, &ebx, &ecx, &edx))
+			has_ssse3_sse41 = ((ecx & bit_SSSE3) != 0 && (ecx & bit_SSE4_1) != 0);
+		if (has_ssse3_sse41 && __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx))
+			has_sha = (ebx & bit_SHA) != 0;
+		v = has_sha ? 1 : 0;
 		__atomic_store_n(&cached, v, __ATOMIC_RELAXED);
 	}
 	return v;

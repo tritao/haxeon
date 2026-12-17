@@ -150,8 +150,13 @@ function(haxeon_add_c_executable target)
     target_compile_definitions(${target} PRIVATE HL_IMPORT=extern)
   endif()
   # The whole VM: the loader resolves natives by name (hlp_*) in the executable, so nothing of it may be dropped.
-  target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::aot>" Haxeon::ffi
-    ${HAXEON_APP_SYSTEM_LIBRARIES})
+  if(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
+    target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::aot -Wl,--no-whole-archive Haxeon::ffi
+      ${HAXEON_APP_SYSTEM_LIBRARIES})
+  else()
+    target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::aot>" Haxeon::ffi
+      ${HAXEON_APP_SYSTEM_LIBRARIES})
+  endif()
   # The entry points are wide, as the runtime's arguments are UTF-16 there, and the main thread gets the 8 MB stack the other
   # platforms give it. With MSVC the link writes the PDB the stack traces read in both modes; identical functions are not
   # folded and the link is not incremental, so each generated function keeps an address of its own, with no jump thunk.
@@ -199,8 +204,13 @@ function(haxeon_add_app target)
     # The SDK's entry points, which run the VM's haxeon_app_run (libhaxeon-app), as a release build's run its program.
     add_executable(${target} "${HAXEON_SDK_DIR}/src/haxeon_app.c")
     # The whole VM: the module's natives are found by name in the executable, so nothing of it may be dropped.
-    target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::app>" Haxeon::ffi
-      ${HAXEON_APP_SYSTEM_LIBRARIES})
+    if(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
+      target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::app -Wl,--no-whole-archive Haxeon::ffi
+        ${HAXEON_APP_SYSTEM_LIBRARIES})
+    else()
+      target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::app>" Haxeon::ffi
+        ${HAXEON_APP_SYSTEM_LIBRARIES})
+    endif()
     if(MSVC)
       target_link_options(${target} PRIVATE /STACK:8388608)
     elseif(WIN32)
