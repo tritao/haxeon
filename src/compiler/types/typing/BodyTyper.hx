@@ -3500,8 +3500,8 @@ class BodyTyper implements BodyTyping {
 			}
 		} else {
 			switch objType {
-				case TInstance(NominalKind.Class, className, _):
-					if (DynamicMethods.declarationById(session, className, name, false) != null) {
+				case TInstance(NominalKind.Class, owner, _), TInstance(NominalKind.Interface, owner, _):
+					if (DynamicMethods.declarationById(session, owner, name, false) != null) {
 						var dynamicMethodId = DynamicMethods.readId(session, b, objId, name, span);
 						if (dynamicMethodId != TypedExprId.NONE)
 							return dynamicMethodId;
