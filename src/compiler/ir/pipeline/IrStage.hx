@@ -16,8 +16,8 @@ import compiler.ir.analysis.IrEntryPrune.IrPruneWatch;
 class IrStage extends IrStageHooks {
 	public final run:(IrProgram, IrPipelineContext) -> IrProgram;
 
-	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
-	public var enabled(default, null):Null<(IrProgram, IrPipelineContext) -> Bool> = null;
+	/** When the stage runs (`runs`); null runs it always. */
+	var enabled:Null<(IrProgram, IrPipelineContext) -> Bool> = null;
 
 	/** Per-function pass factory and completion hook when this stage is an `IrFunctionPass` stage. */
 	public var makePass(default, null):Null<(IrProgram, IrPipelineContext) -> IrFunctionPass> = null;
@@ -63,6 +63,18 @@ class IrStage extends IrStageHooks {
 		return this;
 	}
 
+	/** Only a release build runs the stage (`IrStageHooks.releaseOnly`). */
+	public function inRelease():IrStage {
+		releaseOnly = true;
+		return this;
+	}
+
+	/** Whether the build runs the stage. Asked once per run, as the stage is reached. */
+	public function runs(program:IrProgram, context:IrPipelineContext):Bool {
+		var predicate = enabled;
+		return (!releaseOnly || context.isRelease()) && (predicate == null || predicate(program, context));
+	}
+
 	/** The stage keeps memos of its own (`IrFunctionStages`), a kind of the session's under its name. */
 	public var memoizes(default, null) = false;
 
@@ -97,6 +109,12 @@ class IrStageHooks {
 	 * removed. The text names the stage in the failure.
 	 */
 	public var pruneCheck(default, null):Null<String> = null;
+
+	/**
+	 * The stage only makes the program smaller or faster, and only a release build runs it (`IrPipelineContext.isRelease`): no other
+	 * stage and no backend may need what it does, so a program means the same with and without it.
+	 */
+	public var releaseOnly(default, null) = false;
 
 	/** The early prune: after this stage, run or not, the pipeline watches what it removed until the list ends (`IrEntryPrune.watch`). */
 	public var prunePoint(default, null) = false;
@@ -193,8 +211,8 @@ class IrStageHooks {
 class IrAssemblyStage extends IrStageHooks {
 	public final run:(IrAssembly, IrPipelineContext) -> IrAssembly;
 
-	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
-	public var enabled(default, null):Null<(IrAssembly, IrPipelineContext) -> Bool> = null;
+	/** When the stage runs (`runs`); null runs it always. */
+	var enabled:Null<(IrAssembly, IrPipelineContext) -> Bool> = null;
 
 	/** Per-function pass factory and completion hook when this stage is an `IrFunctionPass` stage. */
 	public var makePass(default, null):Null<(IrAssembly, IrPipelineContext) -> IrFunctionPass> = null;
@@ -255,6 +273,18 @@ class IrAssemblyStage extends IrStageHooks {
 	public function when(@:escaping predicate:(IrAssembly, IrPipelineContext) -> Bool):IrAssemblyStage {
 		enabled = predicate;
 		return this;
+	}
+
+	/** Only a release build runs the stage (`IrStageHooks.releaseOnly`). */
+	public function inRelease():IrAssemblyStage {
+		releaseOnly = true;
+		return this;
+	}
+
+	/** Whether the build runs the stage. Asked once per run, as the stage is reached. */
+	public function runs(assembly:IrAssembly, context:IrPipelineContext):Bool {
+		var predicate = enabled;
+		return (!releaseOnly || context.isRelease()) && (predicate == null || predicate(assembly, context));
 	}
 
 	/** `label` names the stage in a failure; the stage name by default. */
@@ -322,10 +352,9 @@ class IrStageList {
 			return runColdFused(program, context);
 		var changes = new IrStageChanges(), memos = context.stageMemos;
 		for (stage in stages) {
-			var enabled = stage.enabled;
 			if (memos != null)
 				memos.chainRuns(program.functions);
-			if (enabled == null || enabled(program, context)) {
+			if (stage.runs(program, context)) {
 				var reader = IrStageHooks.reading(context, stage.name);
 				var meter = context.meter;
 				if (meter != null) {
@@ -389,8 +418,8 @@ class IrStageList {
 			pendingPass:Null<IrFunctionPass> = null,
 			pendingSummaries:Null<Array<Int>> = null;
 		while (index < total) {
-			var stage = stages[index], enabled = stage.enabled;
-			if (enabled != null && !enabled(program, context)) {
+			var stage = stages[index];
+			if (!stage.runs(program, context)) {
 				index++;
 				continue;
 			}
@@ -418,8 +447,8 @@ class IrStageList {
 					var prevPass = followers.length == 0 ? leader : followers[followers.length - 1];
 					if (!prevPass.appendsOnly() || (prevStage.donePass != null && !prevStage.allowsFusionAcrossDone))
 						break;
-					var candidate = stages[nextIndex], candEnabled = candidate.enabled;
-					if (candEnabled != null && !candEnabled(program, context))
+					var candidate = stages[nextIndex];
+					if (!candidate.runs(program, context))
 						break;
 					var candMake = candidate.makePass;
 					if (candMake == null)
@@ -514,8 +543,8 @@ class IrAssemblyStageList {
 					pendingPass:Null<IrFunctionPass> = null,
 					pendingSummaries:Null<Array<Int>> = null;
 				while (index < total) {
-					var stage = stages[index], enabled = stage.enabled;
-					if (enabled != null && !enabled(assembly, context)) {
+					var stage = stages[index];
+					if (!stage.runs(assembly, context)) {
 						IrStageHooks.after(stage, assembly.functions, context);
 						watches = watches || stage.prunePoint;
 						index++;
@@ -550,8 +579,8 @@ class IrAssemblyStageList {
 							if (!prevPass.appendsOnly()
 								|| (prevStage.donePass != null && !prevStage.allowsFusionAcrossDone))
 								break;
-							var candidate = stages[nextIndex], candEnabled = candidate.enabled;
-							if (candEnabled != null && !candEnabled(assembly, context))
+							var candidate = stages[nextIndex];
+							if (!candidate.runs(assembly, context))
 								break;
 							var candMake = candidate.makePass;
 							if (candMake == null)
@@ -613,10 +642,9 @@ class IrAssemblyStageList {
 				}
 			} else {
 				for (stage in stages) {
-					var enabled = stage.enabled;
 					if (memos != null)
 						memos.chainRuns(assembly.functions);
-					if (enabled == null || enabled(assembly, context)) {
+					if (stage.runs(assembly, context)) {
 						var reader = IrStageHooks.reading(context, stage.name);
 						var meter = context.meter;
 						if (meter != null) {

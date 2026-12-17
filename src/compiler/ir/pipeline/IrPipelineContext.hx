@@ -117,6 +117,13 @@ class IrPipelineContext {
 		return target;
 	}
 
+	/**
+	 * Whether the program is built to ship: neither metadata for development tools nor live patching. What the passes of such a
+	 * build may give up for size and speed, every other build keeps (`IrStageHooks.releaseOnly`).
+	 */
+	public inline function isRelease():Bool
+		return !developmentMetadata && !livePatching;
+
 	public inline function isWasm():Bool
 		return profile.kind == TargetKind.Wasm;
 }

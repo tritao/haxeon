@@ -42,10 +42,10 @@ class ReachabilityPruneMain {
 		compiler.livePatching = false;
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
-		// Check the pruned IR as well as the emitted module.
+		// Check the pruned IR as well as the emitted module. `Reflect.field` can name any method as far as the IR's prune knows, so it
+		// keeps `Dead.never`, which the module leaves out.
 		var irNames:Map<String, Bool> = [for (fn in result.ir.functions) fn.name => true];
-		expect(!irNames.exists("Main.unusedFree") && !irNames.exists("Dead.never"),
-			"the program of a plain build is pruned");
+		expect(!irNames.exists("Main.unusedFree"), "the program of a plain build is pruned");
 		var names = result.artifact.hashLink().functionIndices;
 		expect(names.exists("Main.main"), "main stays");
 		expect(!names.exists("Main.unusedFree") && !names.exists("unusedFree"),

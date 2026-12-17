@@ -17,7 +17,7 @@ import compiler.ir.reuse.IrStageMemos;
 /**
  * Fused pre-inliner per-function stage combining:
  * 1. `IrTagEscapesPass` (late enum-tag escape adapters after retained assembly adapters), and
- * 2. `IrDevirtualization` (closed-world monomorphic/exact/concrete-interface call devirtualization, when not live-patching).
+ * 2. `IrDevirtualization` (closed-world monomorphic/exact/concrete-interface call devirtualization, in a release build).
  *
  * Neither pass summarizes functions, and `IrTagEscapesPass` preserves all function signatures while only appending
  * enum-tag adapter functions in `finish`, so `IrDevirtualization` sees the exact post-escape bodies and signatures
@@ -32,7 +32,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var devirt:Null<IrDevirtualization> = null;
-		if (!context.livePatching) {
+		if (context.isRelease()) {
 			var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
 			var statsEnabled = stats != null && stats.length > 0 && stats != "0";
 			devirt = new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,

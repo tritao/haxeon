@@ -70,7 +70,9 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
  * (`WasmLinearTargetIr`, `WasmGcTargetIr`) before the builder emits the module.
  *
  * To add a pass: write it as a function of the program (and the context, for what it reads besides the program), wrap it in a stage
- * at its place in the list, with `when` for the targets that run it and `checksPrune` when the early prune's check mode must hold after it.
+ * at its place in the list, with `when` for the targets that run it, `inRelease` when it only makes the program smaller or faster
+ * at the cost of a whole-program decision or another version of every function, and `checksPrune` when the early prune's check mode
+ * must hold after it.
  */
 @:nullSafety(Strict)
 class IrPipeline {
@@ -91,7 +93,7 @@ class IrPipeline {
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
 		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
-		IrFunctionStages.stage("uninstantiated-type-nulls", uninstantiatedTypeNulls).when(walking),
+		IrFunctionStages.stage("uninstantiated-type-nulls", uninstantiatedTypeNulls).when(walking).inRelease(),
 		new IrAssemblyStage("entry-prune", entryPrune).withChanges(entryPruneWithChanges).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).fusesAcrossDone().checksPrune(),
@@ -103,7 +105,8 @@ class IrPipeline {
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch).withChanges(interfaceDispatchWithChanges),
 		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).checksPrune(),
-		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
+		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses)
+			.inRelease(),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums).keepsPlaces(),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
@@ -126,16 +129,16 @@ class IrPipeline {
 	]);
 
 	/**
-	 * From the assembled program to the program the backends lower (`FrontendCompilation.run`). A plain HashLink build runs every stage
-	 * but the Wasm ones (`closed-enum-tag-abi` only in release mode); a live HashLink build also skips the closed tag ABI. Wasm32 and
-	 * Wasm GC run the Wasm stages in place of the HashLink ones and verify in their module builders.
+	 * From the assembled program to the program the backends lower (`FrontendCompilation.run`). A release HashLink build runs
+	 * every stage but the Wasm ones; a development or live one runs those that are not `inRelease`. Wasm32 and Wasm GC run the Wasm
+	 * stages in place of the HashLink ones and verify in their module builders.
 	 */
 	public static final target:IrStageList = new IrStageList("target", [
 		IrFunctionStages.programStage("closed-enum-tag-abi", closedEnumTagAbi,
-			closedEnumTagProgram).when(closesEnumTags),
+			closedEnumTagProgram).inRelease(),
 		new IrStage("value-array-rewrite", valueArrayRewrite).withChanges(valueArrayRewriteWithChanges),
 		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
-			inlineEnumPayloadsProgram).when(inlinesEnumPayloads),
+			inlineEnumPayloadsProgram).when(inlinesEnumPayloads).inRelease(),
 		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
@@ -145,11 +148,11 @@ class IrPipeline {
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
-		new IrStage("post-inline-prune", postInlinePrune).when(prunesPostInline),
+		new IrStage("post-inline-prune", postInlinePrune).when(pruningProgram).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
-			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).when(prunesBindings),
+			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
-			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage),
+			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
 		new IrStage("verifier-check", verifierCheck).when(checksVerification).keepsPlaces()
@@ -254,18 +257,11 @@ class IrPipeline {
 	static function lowersEnums(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return context.laneTarget != null;
 
-	static function closesEnumTags(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.developmentMetadata && !context.livePatching;
-
-	static function prunesPostInline(program:IrProgram, context:IrPipelineContext):Bool
-		return context.pruneFromEntry && !context.livePatching;
-
-	/** Whether escape SRoA prunes the debug bindings of what it removes, so a binding does not keep an allocation. */
-	static function prunesBindings(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.developmentMetadata && !context.livePatching;
+	static function pruningProgram(program:IrProgram, context:IrPipelineContext):Bool
+		return context.pruneFromEntry;
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.livePatching && IrInlineEnumPayloads.hasCandidates(program);
+		return IrInlineEnumPayloads.hasCandidates(program);
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();
@@ -830,14 +826,12 @@ class IrPipeline {
 	}
 
 	/**
-	 * Whether a class id type test (`IrClassTypeTests`) can answer for every object the program meets: its ids are the program's, and
-	 * no object of another load reaches it. A live HashLink session hands a reloaded program the objects it kept, whose ids an
-	 * earlier build gave; a Wasm patch keeps every live type's id (`WasmTypeIdPlan.compatibleWith`).
+	 * Whether a class id type test (`IrClassTypeTests`) can answer for every object the program meets: its ids are the program's. No
+	 * object of another load, whose ids an earlier build gave, reaches a release build, the only one with these tests.
 	 */
 	static function numbersClasses(assembly:IrAssembly, context:IrPipelineContext):Bool {
 		var classIds = context.classIds;
-		return classIds != null && classIds.ofProgram && classIds.subtrees != null
-			&& !(context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm);
+		return classIds != null && classIds.ofProgram && classIds.subtrees != null;
 	}
 
 	static function classTypeTests(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {

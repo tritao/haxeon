@@ -92,7 +92,7 @@ class IrNullFoldCache {
 }
 
 /**
- * Whole-program post-inliner null folding for closed builds (`pruneFromEntry && !livePatching`).
+ * Whole-program post-inliner null folding for release builds that prune from the entry (`IrPipeline.target`).
  *
  * Scans all reachable functions for static globals (`GlobalSet`) and reference instance fields (`FieldSet`)
  * that are never written with a non-null value. Folds their reads (`GlobalGet` / `FieldGet`) to `ConstNull`,
