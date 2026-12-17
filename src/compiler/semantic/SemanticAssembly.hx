@@ -321,7 +321,8 @@ class SemanticAssembly {
 			entryModule, context.nativeLayoutTarget(), universeDigest);
 		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
 		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a declaration
-		// other than a body changed, a module's static extensions changed, or a changed body names less (below).
+		// that is no function changed (`PrintsUpdate.beyondFunctions`), a module's static extensions changed, or a changed body names
+		// less (below).
 		var reachMayDrop = false;
 		var previousOrder = previousNames != null ? previousNames.moduleOrder
 			: (session.lastBuild.moduleOrder.length > 0 ? session.lastBuild.moduleOrder : null);
@@ -511,7 +512,8 @@ class SemanticAssembly {
 					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
 						state.source, resolutions);
 					facts.prints.set(name, update.prints);
-					if (update.changed && before != null)
+					// The walk starts from every function of the project's own modules, and from a library's only where it is reached.
+					if (before != null && (update.beyondFunctions || update.changed && state.packageCode))
 						reachMayDrop = true;
 				}
 				currentSession.moduleRecord(state).canonicalScope = built.scope;

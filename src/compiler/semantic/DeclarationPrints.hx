@@ -29,6 +29,13 @@ typedef CanonicalContribution = {
 typedef PrintsUpdate = {
 	final prints:ModulePrints;
 	final changed:Bool;
+
+	/**
+	 * Whether more changed than functions added or given another signature: a declaration is gone, or one that is no function names
+	 * other things. The demand walk (`DemandedBodies`) follows the functions an edit changed and compares what each names with
+	 * what it named, so only such a change can move what the program reaches of a library without the walk seeing it.
+	 */
+	final beyondFunctions:Bool;
 }
 
 /**
@@ -396,6 +403,9 @@ class DeclarationPrints {
 	 */
 	static inline final OWNER_BODY = 1024;
 
+	/** A signature entry's tag bit: the function is the program's whatever calls it (`DemandedBodies.kept`). */
+	static inline final KEPT = 4096;
+
 	/** The entry of the fact itself. */
 	static inline final FACT = 0;
 
@@ -404,6 +414,9 @@ class DeclarationPrints {
 
 	/** ...and which methods override. */
 	static inline final SECOND_KINDS = 2;
+
+	/** An initializer's print without its positions, which moves nothing: text above the initializer moves its fact and not this. */
+	static inline final UNPLACED = 1;
 
 	/** The text of a body or an initializer at its line (and offset, for a generic function's body), which moves nothing. */
 	static inline final TEXT = 3;
@@ -430,6 +443,9 @@ class DeclarationPrints {
 
 	/** Whether a fact other than a body's or a file's text changed. */
 	var declarationsChanged = false;
+
+	/** Whether more changed than functions (`PrintsUpdate.beyondFunctions`). */
+	var beyondFunctions = false;
 
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
@@ -472,7 +488,7 @@ class DeclarationPrints {
 				prints.changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
 		if ((prints.changedKinds & ENUM_SHAPES) != 0)
 			prints.changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
-		return {prints: current, changed: prints.declarationsChanged};
+		return {prints: current, changed: prints.declarationsChanged, beyondFunctions: prints.beyondFunctions};
 	}
 
 	/**
@@ -509,8 +525,11 @@ class DeclarationPrints {
 				rightKey = right < current.keys.length ? current.keys[right] : 0x7FFFFFFF;
 			if (leftKey == rightKey) {
 				var leftTag = before.tags[left], rightTag = current.tags[right];
-				if (leftTag != rightTag || !before.sameLanes(left, current.lanes, right * 4))
+				if (leftTag != rightTag || !before.sameLanes(left, current.lanes, right * 4)) {
 					moved(leftKey, leftTag | rightTag);
+					if (declares(leftKey, leftTag | rightTag) || leftTag & ~rightTag & KEPT != 0)
+						beyondFunctions = true;
+				}
 				left++;
 				right++;
 			} else if (leftKey < rightKey) {
@@ -518,14 +537,32 @@ class DeclarationPrints {
 				// it now (a declaration moved between modules), which gave it what it goes through.
 				var id = leftKey >> 2, gone = (leftKey & 3) == FACT && facts.changedRevision(id) < facts.buildRevision;
 				moved(leftKey, before.tags[left]);
+				if ((leftKey & 3) == FACT)
+					beyondFunctions = true;
 				if (gone)
 					facts.setDependencies(id, null);
 				left++;
 			} else {
 				moved(rightKey, current.tags[right]);
+				if (declares(rightKey, current.tags[right]))
+					beyondFunctions = true;
 				right++;
 			}
 		}
+	}
+
+	/**
+	 * Whether entry `key` with the tags `tag`, changed or made, is of a declaration that is no function (`beyondFunctions`). A class's
+	 * members, a wire shape and a place in a file only sum up what other entries hold; an enum's methods have no other entry a walk sees.
+	 */
+	function declares(key:Int, tag:Int):Bool {
+		var slot = key & 3;
+		return switch facts.aspect(key >> 2) {
+			case Shape, TypeKind, ClassField, Case: slot == FACT;
+			case Members: slot == FACT && tag & ENUMS != 0;
+			case Initializer: slot == UNPLACED;
+			default: false;
+		};
 	}
 
 	/**
@@ -818,10 +855,13 @@ class DeclarationPrints {
 		location(name, decl.span);
 		for (field in decl.fields) {
 			var initializer = field.initializer;
-			if (initializer != null)
-				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, PositionsCount.Lines,
-					0,
+			if (initializer != null) {
+				var id = facts.id(FactAspect.Initializer, name + "." + field.name);
+				printOrWalk(id, field.span, PositionsCount.Lines, 0,
 					() -> canonical.expression(initializer, PositionsCount.Lines));
+				canonical.expression(initializer, PositionsCount.Ignored);
+				entry(id, UNPLACED, 0);
+			}
 		}
 	}
 
@@ -857,7 +897,7 @@ class DeclarationPrints {
 			signatureId = facts.id(FactAspect.Signature, name);
 		canonical.functionDeclaration(fn, PositionsCount.Ignored, SIGNATURE_PARTS);
 		canonical.expressions([for (argument in fn.arguments) argument.defaultValue], PositionsCount.Lines);
-		entry(signatureId, FACT, FUNCTIONS);
+		entry(signatureId, FACT, FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0));
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
 			record(signatureId, FIRST_KINDS, ACCESSORS, 0, 0, 0, 0);

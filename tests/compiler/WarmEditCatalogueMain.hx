@@ -1294,8 +1294,37 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function pick<T>(items:Array<Outer>, fallback:T):T return items.length > 0 ? fallback : fallback; static function main():Int return pick([{inner: {a: 1}, n: 2}], 3); }"
 				],
 				edit: ["Inner.hx" => "typedef Inner = {a:Int, ?b:Int}"]
-			}
+			},
+			names("take a library call out of a static field's initializer", "static var text = StringTools.hex(255);",
+				"static var text = \"ff\";"),
+			names("take a library type out of a field", "var held:Null<haxe.io.BytesBuffer> = null;",
+				"var held:Null<Int> = null;"),
+			names("take a library type out of an enum", "}\nenum Held { None; Buffer(b:haxe.io.BytesBuffer); ",
+				"}\nenum Held { None; "),
+			names("no longer keep the only function that calls a library one",
+				"@:keep static function kept():String return StringTools.hex(7);",
+				"static function kept():String return StringTools.hex(7);"),
+			names("remove an uncalled function that calls a library one",
+				"static function spare():String return StringTools.hex(7);", ""),
+			names("add an uncalled function above an initializer that calls a library one",
+				"\nstatic var text = StringTools.hex(255);",
+				"static function spare():Int return 1;\nstatic var text = StringTools.hex(255);")
 		];
+	}
+
+	/** An edit of one declaration of a class, `before`, to `after`: what the program reaches of the library follows. */
+	static function names(kind:String, before:String, after:String):CatalogueEdit {
+		function source(declaration:String):String
+			return "class Names { public static function seed():Int return 3; public function new() {} " + declaration
+				+ " }";
+		return {
+			kind: kind,
+			files: [
+				"Names.hx" => source(before),
+				"Main.hx" => "class Main { static function main():Int { new Names(); return Names.seed(); } }"
+			],
+			edit: ["Names.hx" => source(after)]
+		};
 	}
 
 	static function main():Void {
