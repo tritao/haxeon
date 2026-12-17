@@ -26,12 +26,36 @@ class BytesBuffer {
 	/** The number of bytes added so far. */
 	public var length(get, never):Int;
 
-	/** An empty buffer. */
-	public function new()
-		b = Bytes.alloc(64);
+	/** An empty buffer with room for at least `initialCapacity` bytes. */
+	public function new(initialCapacity:Int = 64) {
+		if (initialCapacity <= 0)
+			throw new Exception('BytesBuffer initial capacity must be positive, got $initialCapacity');
+		b = Bytes.alloc(initialCapacity);
+	}
 
 	function get_length():Int
 		return pos;
+
+	/** Empties the buffer, keeping its storage for reuse unless `getBytes` shared it. */
+	public function reset():Void
+		pos = 0;
+
+	/** Ensures room for `count` more bytes without advancing `length`. */
+	public function ensure(count:Int):Void {
+		if (count < 0)
+			throw new Exception('BytesBuffer count must not be negative, got $count');
+		room(count);
+	}
+
+	/** Reserves `count` bytes, advances `length` by `count`, and returns the starting offset. */
+	public function reserve(count:Int):Int {
+		if (count < 0)
+			throw new Exception('BytesBuffer count must not be negative, got $count');
+		room(count);
+		var offset = pos;
+		pos += count;
+		return offset;
+	}
 
 	/** The storage, writable, with room for `extra` more bytes. */
 	inline function room(extra:Int):Bytes
@@ -76,6 +100,14 @@ class BytesBuffer {
 		pos += size;
 	}
 
+	/** Adds `v` as 2 bytes, little-endian, using its low 16 bits. */
+	public inline function addUInt16(v:Int):Void {
+		var dst = room(2);
+		dst.set(pos, v & 0xFF);
+		dst.set(pos + 1, (v >>> 8) & 0xFF);
+		pos += 2;
+	}
+
 	/** Adds `v` as 4 bytes, little-endian. */
 	public inline function addInt32(v:Int):Void {
 		room(4).setInt32(pos, v);
@@ -110,6 +142,10 @@ class BytesBuffer {
 		room(len).blit(this.pos, src, pos, len);
 		this.pos += len;
 	}
+
+	/** The backing storage (valid up to `length`), without copying or marking it shared. */
+	public inline function rawBytes():Bytes
+		return b;
 
 	/** The bytes added so far, without copying them. */
 	public function getBytes():Bytes {

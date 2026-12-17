@@ -6,31 +6,29 @@ import haxeon.canvas.Canvas.LineJoin;
 import haxeon.canvas.Mask.MaskKind;
 import haxeon.canvas.VisualEffect.*;
 
-import haxe.io.Bytes;
 import nativekit.ffi.NativeKitCanvas;
+import std.bytes.BytesBuffer;
 
 internal class CanvasCommandBuffer {
-	var bytes:Bytes;
-	var length:Int;
+	final buffer:BytesBuffer;
 
 	public function new(capacity:Int) {
 		if (capacity <= 0)
 			throw "command buffer capacity must be positive";
-		bytes = Bytes.alloc(capacity);
-		length = 0;
+		buffer = new BytesBuffer(capacity);
 	}
 
 	internal function reset():Void
-		length = 0;
+		buffer.reset();
 
 	public function save():Void
-		header(NativeKitCanvas.CommandOpcode.PushState, 8);
+		header(NativeKitCanvas.CommandOpcode.PushState, nkcanvas_command_header.byteSize());
 
 	public function restore():Void
-		header(NativeKitCanvas.CommandOpcode.PopState, 8);
+		header(NativeKitCanvas.CommandOpcode.PopState, nkcanvas_command_header.byteSize());
 
 	public function transform(a:Float, b:Float, c:Float, d:Float, x:Float, y:Float):Void {
-		header(NativeKitCanvas.CommandOpcode.SetTransform, 32);
+		header(NativeKitCanvas.CommandOpcode.SetTransform, nkcanvas_transform_command.byteSize());
 		float(a);
 		float(b);
 		float(c);
@@ -40,12 +38,12 @@ internal class CanvasCommandBuffer {
 	}
 
 	public function globalAlpha(alpha:Float):Void {
-		header(NativeKitCanvas.CommandOpcode.SetGlobalAlpha, 12);
+		header(NativeKitCanvas.CommandOpcode.SetGlobalAlpha, nkcanvas_scalar_command.byteSize());
 		float(alpha);
 	}
 
 	public function composite(mode:CompositeMode):Void {
-		header(NativeKitCanvas.CommandOpcode.SetCompositeMode, 12);
+		header(NativeKitCanvas.CommandOpcode.SetCompositeMode, nkcanvas_composite_command.byteSize());
 		word(mode.rawValue);
 	}
 
@@ -53,7 +51,7 @@ internal class CanvasCommandBuffer {
 		resource(NativeKitCanvas.CommandOpcode.SetPaint, value);
 
 	public function clipRect(x:Float, y:Float, width:Float, height:Float):Void {
-		header(NativeKitCanvas.CommandOpcode.ClipRect, 24);
+		header(NativeKitCanvas.CommandOpcode.ClipRect, nkcanvas_rect_command.byteSize());
 		float(x);
 		float(y);
 		float(width);
@@ -76,7 +74,7 @@ internal class CanvasCommandBuffer {
 			offsetY:Float, blurSigma:Float, spread:Float, radii:Array<Float>, color:Color):Void {
 		if (radii == null || radii.length != 4)
 			throw "Box shadow requires four corner radii and a color";
-		header(NativeKitCanvas.CommandOpcode.DrawBoxShadow, 72);
+		header(NativeKitCanvas.CommandOpcode.DrawBoxShadow, nkcanvas_draw_box_shadow_command.byteSize());
 		float(x);
 		float(y);
 		float(width);
@@ -97,7 +95,7 @@ internal class CanvasCommandBuffer {
 		drawRect(NativeKitCanvas.CommandOpcode.DrawTextLayout, layout, x, y, 0.0, 0.0);
 
 	public function drawRectBorder(rect:Rect, width:Float, color:Color):Void {
-		header(NativeKitCanvas.CommandOpcode.DrawRectBorder, 44);
+		header(NativeKitCanvas.CommandOpcode.DrawRectBorder, nkcanvas_draw_rect_border_command.byteSize());
 		float(rect.x);
 		float(rect.y);
 		float(rect.width);
@@ -124,9 +122,8 @@ internal class CanvasCommandBuffer {
 		if (bounds != null)
 			flags |= 2;
 		// Fixed prefix + only the active foreground and backdrop operations.
-		var operationBytes = 4 + 20 * 4 + 4 * 4 + 4 * 4 + 20 * 4;
-		var prefixBytes = 8 + 4 + 4 + 16 + 4 + 40 + 4 + 4;
-		var commandSize = prefixBytes + (foreground.length + backdrop.length) * operationBytes;
+		var commandSize = nkcanvas_layer_command.byteSize()
+			+ (foreground.length + backdrop.length) * nkcanvas_effect_op_command.byteSize();
 		header(NativeKitCanvas.CommandOpcode.BeginLayer, commandSize,
 			NativeKitCanvasConstants.NKCANVAS_LAYER_COMMAND_VERSION);
 		float(opacity);
@@ -239,11 +236,11 @@ internal class CanvasCommandBuffer {
 	}
 
 	public function endLayer():Void
-		header(NativeKitCanvas.CommandOpcode.EndLayer, 8);
+		header(NativeKitCanvas.CommandOpcode.EndLayer, nkcanvas_command_header.byteSize());
 
 	public function strokePath(path:Path, width:Float, cap:LineCap = LineCap.Butt, join:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0):Void {
-		header(NativeKitCanvas.CommandOpcode.StrokePath, 28);
+		header(NativeKitCanvas.CommandOpcode.StrokePath, nkcanvas_stroke_path_command.byteSize());
 		word(path.nativeHandle().rawValue);
 		float(width);
 		word(cap.rawValue);
@@ -253,23 +250,24 @@ internal class CanvasCommandBuffer {
 
 	/** Internal submission bridge; public callers should use Canvas and DisplayList. */
 	internal function submit(list:nkcanvas_display_list):NativeKitCanvas.CanvasStatus
-		return submitRange(list, 0, length);
+		return submitRange(list, 0, buffer.length);
 
 	/** Internal range submission bridge. */
 	internal function submitRange(list:nkcanvas_display_list, offset:Int, count:Int):NativeKitCanvas.CanvasStatus {
+		var length = buffer.length;
 		if (offset < 0 || offset > length || count < 0 || count > length - offset)
 			throw "Command range is out of bounds";
-		return NativeKitCanvas.nkcanvas_display_list_submit_slice(list, bytes, offset, count);
+		return NativeKitCanvas.nkcanvas_display_list_submit_slice(list, buffer.rawBytes(), offset, count);
 	}
 
 	function resource(opcode:NativeKitCanvas.CommandOpcode, value:CanvasResource):Void {
-		header(opcode, 12);
+		header(opcode, nkcanvas_resource_command.byteSize());
 		word(value.nativeHandle().rawValue);
 	}
 
 	function drawRect(opcode:NativeKitCanvas.CommandOpcode, value:CanvasResource, x:Float, y:Float, width:Float,
 			height:Float):Void {
-		header(opcode, 28);
+		header(opcode, nkcanvas_draw_rect_command.byteSize());
 		word(value.nativeHandle().rawValue);
 		float(x);
 		float(y);
@@ -279,36 +277,16 @@ internal class CanvasCommandBuffer {
 
 	function header(opcode:NativeKitCanvas.CommandOpcode, size:Int,
 			version:Int = NativeKitCanvasConstants.NKCANVAS_COMMAND_VERSION):Void {
-		require(size);
-		var rawOpcode = opcode.rawValue;
-		bytes.set(length, rawOpcode & 255);
-		bytes.set(length + 1, (rawOpcode >> 8) & 255);
-		bytes.set(length + 2, version);
-		bytes.set(length + 3, 0);
-		bytes.setInt32(length + 4, size);
-		length += 8;
+		// One growth check for the whole record; the writes below then fit.
+		buffer.ensure(size);
+		buffer.addUInt16(opcode.rawValue);
+		buffer.addUInt16(version);
+		buffer.addInt32(size);
 	}
 
-	function word(value:Int):Void {
-		bytes.setInt32(length, value);
-		length += 4;
-	}
+	inline function word(value:Int):Void
+		buffer.addInt32(value);
 
-	function float(value:Float):Void {
-		bytes.setFloat(length, value);
-		length += 4;
-	}
-
-	function require(count:Int):Void {
-		if (count < 0)
-			throw "negative command size";
-		if (length <= bytes.length - count)
-			return;
-		var capacity = bytes.length;
-		while (capacity < length + count)
-			capacity *= 2;
-		var grown = Bytes.alloc(capacity);
-		grown.blit(0, bytes, 0, length);
-		bytes = grown;
-	}
+	inline function float(value:Float):Void
+		buffer.addFloat(value);
 }
