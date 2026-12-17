@@ -18,7 +18,10 @@ import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import std.reactive.Signal;
 
-/** Slide and drag state of one sheet, kept across rebuilds; the sheet's scope reruns when a signal changes. */
+/**
+ * Slide and drag state of one mounted sheet, kept across rebuilds and released when the sheet unmounts, so a sheet
+ * opened again slides in again; the sheet's scope reruns when a signal changes.
+ */
 private class SheetMotion {
 	public final progress = new Signal<Float>(0.0);
 	public var started:Bool = false;
@@ -28,6 +31,11 @@ private class SheetMotion {
 	public var animation:Null<AnimationController> = null;
 
 	public function new() {}
+
+	/** Stops a slide still running when the sheet unmounts. */
+	public function dispose():Void {
+		if (animation != null) animation.stop();
+	}
 }
 
 /**
@@ -94,7 +102,9 @@ class BottomSheet implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var id = context.rootId(WidgetType.name);
-		var motion = context.lazyState(context.id("sheet-motion"), () -> new SheetMotion()).value;
+		var motion = context.resourceState(context.id("sheet-motion"), () -> new SheetMotion(),
+			motion -> motion.dispose())
+			.value;
 		return buildSheet(context, id, motion);
 	}
 

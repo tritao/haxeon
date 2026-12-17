@@ -86,10 +86,40 @@ class NavigationScopesMain {
 			|| find(root, "screen-home") != null) return Expect.fail("check 8");
 		ui.dispose();
 	}
+
+	/** A sheet dismissed and opened again under the same key slides in from the bottom again. */
+	public static function reopenedSheetSlidesIn():Void {
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(300, 400);
+		var open = true;
+		var sheet:View = new BottomSheet("sheet", "", new Screen("body"), () -> open = false);
+		function build():View return open ? sheet : new Screen("closed");
+		ui.submit(new KeyedRoot("open", build), frame);
+		var start = panelY(ui);
+		if (start <= 0.0) return Expect.fail('the first open starts at ${start}');
+		frame.deltaSeconds = 0.05;
+		for (_ in 0...20) ui.submit(new KeyedRoot("open", build), frame);
+		if (panelY(ui) != 0.0) return Expect.fail('the first open settles at ${panelY(ui)}');
+
+		open = false;
+		frame.deltaSeconds = 0.0;
+		ui.submit(new KeyedRoot("closed", build), frame);
+		if (panelY(ui) != -1.0) return Expect.fail("the closed sheet is still shown");
+
+		open = true;
+		ui.submit(new KeyedRoot("reopened", build), frame);
+		var reopened = panelY(ui);
+		if (reopened != start)
+			return Expect.fail('the reopened sheet starts at ${reopened}, the first open at ${start}');
+		ui.dispose();
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
 #if !wasm
 @:test function navigationScopeMotion():Void
 	NavigationScopesMain.navigationScopeMotion();
+
+@:test function reopenedSheetSlidesIn():Void
+	NavigationScopesMain.reopenedSheetSlidesIn();
 #end
