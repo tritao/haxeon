@@ -6,10 +6,10 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.core.AdoptedValue;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -24,7 +24,7 @@ import haxeon.ui.theme.ThemeTokens;
 	Two-pane composition with a controlled, draggable leading or trailing
 	pane. The caller owns persistence, routing, and responsive collapse policy.
 */
-class SplitView implements View {
+class SplitView implements Stateful<SplitState> {
 	/** The style type of the divider, "split-divider". */
 	public static final DividerType = new StyleType("split-divider");
 
@@ -120,161 +120,179 @@ class SplitView implements View {
 		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
-			var horizontal = orientation == SplitOrientation.Horizontal;
-			var rootStyle = style;
-			rootStyle.direction = horizontal ? LayoutDirection.LeftToRight : LayoutDirection.TopToBottom;
-			rootStyle.childGap = 0.0;
-			rootStyle.childDistribution = LayoutDistribution.Start;
-			rootStyle.wrapMode = LayoutWrapMode.NoWrap;
-			var root = context.createNode(context.rootId("split-view"), LayoutVisualKind.Box, rootStyle);
-			// The user's last drag, until the caller gives a different extent or collapse.
-			var pane = new SplitPane(context.adopted("extent", extent), context.adopted("collapsed", collapsed));
-			var collapsed = pane.collapsed.value;
-			var paneExtent = collapsed ? 0.0 : bounded(pane.extent.value);
+	public function scopeKey():String
+		return key.rawValue;
 
-			var leadingPane = context.createNode(context.rootId("leading-pane"),
-				LayoutVisualKind.Box,
-				paneStyle(horizontal, resizableSide == SplitSide.Leading, paneExtent));
-			var leadingPaneStyle = leadingPane.style;
-			leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
-			leadingPane.style = leadingPaneStyle;
-			var leadingNode = context.withScope(new Key("leading"), () -> {
-				return leading.build(context);
-			});
-			leadingPane.add(paneContent(context, "leading-content", leadingNode));
-			root.add(leadingPane);
-
-			if (dividerExtent > 0.0) {
-				var dividerId = context.id("divider");
-				var dividerIdentity = new StyleIdentity(DividerType, key.rawValue, key.rawValue + ":divider");
-				var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
-				var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
-					dividerComputed.toNodeStyle());
-				context.applyStyled(divider, dividerIdentity, dividerComputed);
-				if (dividerHairline) {
-					var color = divider.style.background;
-					var dividerStyle = divider.style;
-					dividerStyle.background = Color.rgba(0, 0, 0, 0);
-					divider.style = dividerStyle;
-					var lineStyle = new LayoutStyle {
-						width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch(),
-						height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent)
-					};
-					var line = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Custom, lineStyle);
-					line.hitTestSelf = false;
-					line.cachePolicy = haxeon.ui.core.RenderNode.CachePolicy.None;
-					line.onPaint((canvas, geometry) -> {
-						var density = context.environment.pixelDensity;
-						var transform = geometry.transform;
-						var scale = (horizontal ? transform.a : transform.d) * density;
-						if (scale == 0) return;
-						var center = horizontal ? geometry.width / 2 : geometry.height / 2;
-						// Snapped to device pixels where it is, which it maps to the viewport for, so it paints again as it moves.
-						var placed = geometry.localToViewport(horizontal ? new Point(center, 0.0) : new Point(0.0,
-							center));
-						var device = (horizontal ? placed.x : placed.y) * density;
-						var start = center + (device.round().toInt() - device) / scale;
-						var thickness = 1.0 / scale.abs();
-						// The border primitive uses a solid device mesh, avoiding path-fill
-						// antialias fringes. A tiny outset survives float conversion before
-						// its inward pixel snap; the resulting narrow rectangle is one pixel.
-						var epsilon = thickness * 0.001;
-						canvas.drawRectBorder(horizontal ? new haxeon.ui.Rect(start - epsilon,
-							0, thickness + 2 * epsilon, geometry.height) : new haxeon.ui.Rect(0,
-							start - epsilon,
-							geometry.width,
-							thickness + 2 * epsilon),
-							0,
-							color);
-					});
-					divider.add(line);
-				} else if (dividerVisualExtent < dividerExtent) {
-					var visualStyle = new LayoutStyle {
-						width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow(),
-						height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent),
-						background = divider.style.background
-					};
-					var dividerStyle = divider.style;
-					dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-					dividerStyle.childAlignX = LayoutAlignmentX.Center;
-					dividerStyle.childAlignY = LayoutAlignmentY.Center;
-					divider.style = dividerStyle;
-					// Main-axis centering uses distribution; alignment centers the cross axis.
-					var dividerStyle = divider.style;
-					dividerStyle.childDistribution = LayoutDistribution.Center;
-					divider.style = dividerStyle;
-					var visual = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Box,
-						visualStyle);
-					visual.hitTestSelf = false;
-					divider.add(visual);
-				}
-				divider.focusable = true;
-				divider.cursor = horizontal ? CursorShape.HorizontalResize : CursorShape.VerticalResize;
-				var sideName = resizableSide == SplitSide.Leading ? "Leading" : "Trailing";
-				var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider') {
-					actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
-					numericValue = bounded(pane.extent.value),
-					numericMinimum = minimumExtent,
-					numericMaximum = maximumExtent
-				};
-				divider.semantics = dividerSemantics;
-				var drag = context.lazyState(divider.id, () -> new SplitDragState()).value;
-				installDividerHandlers(divider, horizontal, drag, pane);
-				if (dividerHairline) {
-					// A zero-sized flow anchor marks the shared pane edge. Only the
-					// absolute hit target overlaps the panes; no resize gutter is reserved.
-					var anchorStyle = new LayoutStyle {
-						width = horizontal ? LayoutAxis.percent(0) : LayoutAxis.grow(),
-						height = horizontal ? LayoutAxis.grow() : LayoutAxis.percent(0)
-					};
-					var anchor = context.createNode(context.rootId("divider-anchor"), LayoutVisualKind.Box,
-						anchorStyle);
-					anchor.hitTestSelf = false;
-					var dividerStyle = divider.style;
-					dividerStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-					dividerStyle.positionX = horizontal ? -dividerExtent / 2 : 0;
-					dividerStyle.positionY = horizontal ? 0 : -dividerExtent / 2;
-					dividerStyle.zIndex = 1;
-					dividerStyle.clipToParent = false;
-					divider.style = dividerStyle;
-					anchor.add(divider);
-					root.add(anchor);
-				} else root.add(divider);
-			}
-
-			var trailingPane = context.createNode(context.rootId("trailing-pane"),
-				LayoutVisualKind.Box,
-				paneStyle(horizontal, resizableSide == SplitSide.Trailing, paneExtent));
-			var trailingPaneStyle = trailingPane.style;
-			trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
-			trailingPane.style = trailingPaneStyle;
-			var trailingNode = context.withScope(new Key("trailing"), () -> {
-				return trailing.build(context);
-			});
-			trailingPane.add(paneContent(context, "trailing-content", trailingNode));
-			root.add(trailingPane);
-			return root;
-		});
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is SplitView)) return false;
+		var other:SplitView = cast previous;
+		return key.rawValue == other.key.rawValue && leading == other.leading && trailing == other.trailing
+			&& orientation == other.orientation && resizableSide == other.resizableSide && extent == other.extent
+			&& minimumExtent == other.minimumExtent && maximumExtent == other.maximumExtent
+			&& collapsed == other.collapsed && dividerExtent == other.dividerExtent
+			&& dividerVisualExtent == other.dividerVisualExtent && dividerHairline == other.dividerHairline
+			&& (onResize == null) == (other.onResize == null)
+			&& (onCollapsedChanged == null) == (other.onCollapsedChanged == null)
+			&& haxeon.Diff.mask(style, other.style) == 0 && haxeon.Diff.mask(dividerStyle, other.dividerStyle) == 0;
 	}
 
-	function installDividerHandlers(divider:RenderNode, horizontal:Bool, drag:SplitDragState,
-			pane:SplitPane):Void {
+	public function createState(context:BuildContext):SplitState
+		return new SplitState(extent, collapsed);
+
+	public function updateState(pane:SplitState):Void
+		pane.adopt(extent, collapsed);
+
+	public function body(context:BuildContext, pane:SplitState):ViewRoot {
+		var horizontal = orientation == SplitOrientation.Horizontal;
+		var rootStyle = style;
+		rootStyle.direction = horizontal ? LayoutDirection.LeftToRight : LayoutDirection.TopToBottom;
+		rootStyle.childGap = 0.0;
+		rootStyle.childDistribution = LayoutDistribution.Start;
+		rootStyle.wrapMode = LayoutWrapMode.NoWrap;
+		var root = context.createNode(context.rootId("split-view"), LayoutVisualKind.Box, rootStyle);
+		var collapsed = pane.collapsed;
+		var paneExtent = collapsed ? 0.0 : bounded(pane.extent);
+
+		var leadingPane = context.createNode(context.rootId("leading-pane"),
+			LayoutVisualKind.Box,
+			paneStyle(horizontal, resizableSide == SplitSide.Leading, paneExtent));
+		var leadingPaneStyle = leadingPane.style;
+		leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
+		leadingPane.style = leadingPaneStyle;
+		var leadingNode = context.withScope(new Key("leading"), () -> {
+			return leading.build(context);
+		});
+		leadingPane.add(paneContent(context, "leading-content", leadingNode));
+		root.add(leadingPane);
+
+		if (dividerExtent > 0.0) {
+			var dividerId = context.id("divider");
+			var dividerIdentity = new StyleIdentity(DividerType, key.rawValue, key.rawValue + ":divider");
+			var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
+			var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
+				dividerComputed.toNodeStyle());
+			context.applyStyled(divider, dividerIdentity, dividerComputed);
+			if (dividerHairline) {
+				var color = divider.style.background;
+				var dividerStyle = divider.style;
+				dividerStyle.background = Color.rgba(0, 0, 0, 0);
+				divider.style = dividerStyle;
+				var lineStyle = new LayoutStyle {
+					width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch(),
+					height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent)
+				};
+				var line = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Custom, lineStyle);
+				line.hitTestSelf = false;
+				line.cachePolicy = haxeon.ui.core.RenderNode.CachePolicy.None;
+				line.onPaint((canvas, geometry) -> {
+					var density = context.environment.pixelDensity;
+					var transform = geometry.transform;
+					var scale = (horizontal ? transform.a : transform.d) * density;
+					if (scale == 0) return;
+					var center = horizontal ? geometry.width / 2 : geometry.height / 2;
+					// Snapped to device pixels where it is, which it maps to the viewport for, so it paints again as it moves.
+					var placed = geometry.localToViewport(horizontal ? new Point(center, 0.0) : new Point(0.0,
+						center));
+					var device = (horizontal ? placed.x : placed.y) * density;
+					var start = center + (device.round().toInt() - device) / scale;
+					var thickness = 1.0 / scale.abs();
+					// The border primitive uses a solid device mesh, avoiding path-fill
+					// antialias fringes. A tiny outset survives float conversion before
+					// its inward pixel snap; the resulting narrow rectangle is one pixel.
+					var epsilon = thickness * 0.001;
+					canvas.drawRectBorder(horizontal ? new haxeon.ui.Rect(start - epsilon,
+						0, thickness + 2 * epsilon, geometry.height) : new haxeon.ui.Rect(0,
+						start - epsilon,
+						geometry.width,
+						thickness + 2 * epsilon),
+						0,
+						color);
+				});
+				divider.add(line);
+			} else if (dividerVisualExtent < dividerExtent) {
+				var visualStyle = new LayoutStyle {
+					width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow(),
+					height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent),
+					background = divider.style.background
+				};
+				var dividerStyle = divider.style;
+				dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+				dividerStyle.childAlignX = LayoutAlignmentX.Center;
+				dividerStyle.childAlignY = LayoutAlignmentY.Center;
+				divider.style = dividerStyle;
+				// Main-axis centering uses distribution; alignment centers the cross axis.
+				var dividerStyle = divider.style;
+				dividerStyle.childDistribution = LayoutDistribution.Center;
+				divider.style = dividerStyle;
+				var visual = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Box,
+					visualStyle);
+				visual.hitTestSelf = false;
+				divider.add(visual);
+			}
+			divider.focusable = true;
+			divider.cursor = horizontal ? CursorShape.HorizontalResize : CursorShape.VerticalResize;
+			var sideName = resizableSide == SplitSide.Leading ? "Leading" : "Trailing";
+			var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider') {
+				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
+				numericValue = bounded(pane.extent),
+				numericMinimum = minimumExtent,
+				numericMaximum = maximumExtent
+			};
+			divider.semantics = dividerSemantics;
+			installDividerHandlers(divider, horizontal, pane, context.latestOf(this));
+			if (dividerHairline) {
+				// A zero-sized flow anchor marks the shared pane edge. Only the
+				// absolute hit target overlaps the panes; no resize gutter is reserved.
+				var anchorStyle = new LayoutStyle {
+					width = horizontal ? LayoutAxis.percent(0) : LayoutAxis.grow(),
+					height = horizontal ? LayoutAxis.grow() : LayoutAxis.percent(0)
+				};
+				var anchor = context.createNode(context.rootId("divider-anchor"), LayoutVisualKind.Box,
+					anchorStyle);
+				anchor.hitTestSelf = false;
+				var dividerStyle = divider.style;
+				dividerStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+				dividerStyle.positionX = horizontal ? -dividerExtent / 2 : 0;
+				dividerStyle.positionY = horizontal ? 0 : -dividerExtent / 2;
+				dividerStyle.zIndex = 1;
+				dividerStyle.clipToParent = false;
+				divider.style = dividerStyle;
+				anchor.add(divider);
+				root.add(anchor);
+			} else root.add(divider);
+		}
+
+		var trailingPane = context.createNode(context.rootId("trailing-pane"),
+			LayoutVisualKind.Box,
+			paneStyle(horizontal, resizableSide == SplitSide.Trailing, paneExtent));
+		var trailingPaneStyle = trailingPane.style;
+		trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
+		trailingPane.style = trailingPaneStyle;
+		var trailingNode = context.withScope(new Key("trailing"), () -> {
+			return trailing.build(context);
+		});
+		trailingPane.add(paneContent(context, "trailing-content", trailingNode));
+		root.add(trailingPane);
+		return root;
+	}
+
+	/** Installs the divider's drag and keys; `latest` is the newest description, whose callbacks a kept body calls. */
+	function installDividerHandlers(divider:RenderNode, horizontal:Bool, pane:SplitState,
+			@:escaping latest:Void->SplitView):Void {
 		divider.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			if (event.button != 0) return;
 			event.capturePointer();
-			drag.dragging = true;
-			drag.startPointer = horizontal ? event.x : event.y;
-			drag.startExtent = pane.collapsed.value ? minimumExtent : bounded(pane.extent.value);
+			pane.dragging = true;
+			pane.startPointer = horizontal ? event.x : event.y;
+			pane.startExtent = pane.collapsed ? minimumExtent : bounded(pane.extent);
 			event.preventDefault();
 		});
 		divider.on(UiEventKind.PointerMove, (event:UiEvent) -> {
-			if (!drag.dragging) return;
+			if (!pane.dragging) return;
 			var pointer = horizontal ? event.x : event.y;
-			var delta = pointer - drag.startPointer;
+			var delta = pointer - pane.startPointer;
 			var direction = resizableSide == SplitSide.Leading ? 1.0 : -1.0;
-			updateExtent(pane, drag.startExtent + delta * direction, true);
+			updateExtent(pane, latest(), pane.startExtent + delta * direction);
 			event.preventDefault();
 		});
 		var handleKey = (event:UiEvent) -> {
@@ -287,36 +305,37 @@ class SplitView implements View {
 				: (resizableSide == SplitSide.Leading ? UiKey.Up : UiKey.Down);
 			if (event.key == positive) delta = keyboardStep();
 			else if (event.key == negative) delta = -keyboardStep();
-			else if (event.key == UiKey.Home) updateExtent(pane, minimumExtent, true);
-			else if (event.key == UiKey.End) updateExtent(pane, maximumExtent, true);
+			else if (event.key == UiKey.Home) updateExtent(pane, latest(), minimumExtent);
+			else if (event.key == UiKey.End) updateExtent(pane, latest(), maximumExtent);
 			else return;
-			if (delta != 0.0) updateExtent(pane, pane.extent.value + delta, true);
+			if (delta != 0.0) updateExtent(pane, latest(), pane.extent + delta);
 			event.preventDefault();
 		};
 		divider.on(UiEventKind.KeyDown, handleKey);
 		divider.on(UiEventKind.KeyRepeat, handleKey);
 		divider.on(UiEventKind.AccessibilityIncrement, event -> {
-			updateExtent(pane, pane.extent.value + keyboardStep() * event.accessibilitySteps(), true);
+			updateExtent(pane, latest(), pane.extent + keyboardStep() * event.accessibilitySteps());
 		});
 		divider.on(UiEventKind.AccessibilityDecrement, event -> {
-			updateExtent(pane, pane.extent.value - keyboardStep() * event.accessibilitySteps(), true);
+			updateExtent(pane, latest(), pane.extent - keyboardStep() * event.accessibilitySteps());
 		});
-		divider.on(UiEventKind.PointerUp, _ -> drag.dragging = false);
-		divider.on(UiEventKind.PointerCancel, _ -> drag.dragging = false);
+		divider.on(UiEventKind.PointerUp, _ -> pane.dragging = false);
+		divider.on(UiEventKind.PointerCancel, _ -> pane.dragging = false);
 	}
 
-	/** Moves the pane to `next`, shown at once, and tells the caller. */
-	function updateExtent(pane:SplitPane, next:Float, expandCollapsed:Bool):Bool {
-		if (!finite(next)) return false;
+	/** Moves the pane to `next`, expanding it if collapsed, shown at once, and tells `latest`'s callbacks. */
+	function updateExtent(pane:SplitState, latest:SplitView, next:Float):Void {
+		if (!finite(next)) return;
 		var target = bounded(next);
-		var changed = target != bounded(pane.extent.value);
-		pane.extent.set(target);
-		if (pane.collapsed.value && expandCollapsed && target > 0.0) {
-			pane.collapsed.set(false);
-			if (onCollapsedChanged != null) onCollapsedChanged(false);
+		var changed = target != bounded(pane.extent);
+		pane.extent = target;
+		if (pane.collapsed && target > 0.0) {
+			pane.collapsed = false;
+			var handler = latest.onCollapsedChanged;
+			if (handler != null) handler(false);
 		}
-		if (changed && onResize != null) onResize(target);
-		return changed;
+		var handler = latest.onResize;
+		if (changed && handler != null) handler(target);
 	}
 
 	static inline function keyboardStep():Float return 8.0;
@@ -382,27 +401,39 @@ class SplitView implements View {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-/** Pointer-drag state that survives the frame-local view rebuild. */
-private class SplitDragState {
-	public var dragging:Bool;
-	public var startPointer:Float;
-	public var startExtent:Float;
+/**
+ * The state of one mounted `SplitView` (ADR 0044): the extent and collapse shown, which are the user's last drag until the
+ * caller gives different ones, and the divider's drag.
+ */
+class SplitState implements Observable {
+	internal var extent:Float;
+	internal var collapsed:Bool;
 
-	public function new() {
-		dragging = false;
-		startPointer = 0.0;
-		startExtent = 0.0;
-	}
-}
+	/** The caller's last extent and collapse, which only a different value replaces. */
+	@:unobservable internal var givenExtent:Float;
+	@:unobservable internal var givenCollapsed:Bool;
 
-/** The pane's extent and collapse as shown: the user's last drag, until the caller gives different ones. */
-private class SplitPane {
-	public final extent:AdoptedValue<Float>;
-	public final collapsed:AdoptedValue<Bool>;
+	@:unobservable internal var dragging:Bool = false;
+	@:unobservable internal var startPointer:Float = 0.0;
+	@:unobservable internal var startExtent:Float = 0.0;
 
-	public function new(extent:AdoptedValue<Float>, collapsed:AdoptedValue<Bool>) {
+	internal function new(extent:Float, collapsed:Bool) {
 		this.extent = extent;
 		this.collapsed = collapsed;
+		givenExtent = extent;
+		givenCollapsed = collapsed;
+	}
+
+	/** Takes the caller's `extent` and `collapsed` where they differ from the last ones it gave. */
+	internal function adopt(extent:Float, collapsed:Bool):Void {
+		if (extent != givenExtent) {
+			givenExtent = extent;
+			this.extent = extent;
+		}
+		if (collapsed != givenCollapsed) {
+			givenCollapsed = collapsed;
+			this.collapsed = collapsed;
+		}
 	}
 }
 

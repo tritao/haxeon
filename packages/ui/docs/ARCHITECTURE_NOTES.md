@@ -140,7 +140,10 @@ The rules the whole UI follows:
   a different value than the last time, which it then takes (`BuildContext.adopted`, `AdoptedValue`; TextField's
   `adoptExternal` for text). A caller that keeps the value in a plain field and passes it back unchanged keeps the
   user's edit, shown at once; one that resets it is followed; one with no callback just lets the user change it. Slider,
-  Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit selection mode.
+  Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit selection mode. The
+  user's edit lives with the control's mount (ADR 0044): a control mounted again starts from the caller's value, so a
+  value that must outlive the mount is the caller's to keep. SplitView and TextInput already work this way; the
+  controls still on `BuildContext.adopted` keep the edit by path until they are ported.
   Checkbox and Toggle are controlled: activation reports the opposite of `checked`, and they show it once the caller
   keeps it in tracked state and describes them again.
 - **Retained objects say so.** A few views are objects their owner keeps, with methods it calls: TreeView (`select`,

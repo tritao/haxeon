@@ -1,6 +1,7 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
+import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
@@ -10,6 +11,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.controls.Tabs;
+import haxeon.ui.widgets.layout.SplitView;
 import std.test.Expect;
 
 /** A counter's state: kept per mount, disposed when the mount ends. */
@@ -238,6 +240,50 @@ class StatefulMain {
 		if (tabBack(false)) return Expect.fail("a page not kept kept its state");
 	}
 
+	/** The width of the split's trailing pane, which has the set extent. */
+	static function trailingWidth(ui:UiContext):Float {
+		var root = ui.root;
+		if (root == null || root.children.length != 3) throw new Exception("the split is not the root");
+		var pane:ResolvedLayoutItem = cast root.children[2].resolved;
+		return pane.width;
+	}
+
+	/** Drags the split's divider `by` to the right. */
+	static function dragDivider(ui:UiContext, by:Float):Void {
+		var root = ui.root;
+		if (root == null) throw new Exception("no split");
+		var divider:ResolvedLayoutItem = cast root.children[1].resolved;
+		var x = divider.x + divider.width * 0.5, y = divider.y + divider.height * 0.5;
+		ui.pointerDown(x, y, 0);
+		ui.pointerMove(x + by, y);
+		ui.pointerUp(x + by, y, 0);
+	}
+
+	public static function splitAdoptsOnlyANewExtent():Void {
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(400, 200);
+		var given = 120.0, shown = true;
+		function build():View
+			return shown ? new SplitView("split", new Empty(), new Empty(), extent: given,
+				minimumExtent: 64.0) : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		if (trailingWidth(ui) != 120.0) return Expect.fail('the split starts at its extent: ${trailingWidth(ui)}');
+		dragDivider(ui, -20.0);
+		ui.submit(new KeyedRoot("2", build), frame);
+		if (trailingWidth(ui) != 140.0) return Expect.fail('the same extent keeps the drag: ${trailingWidth(ui)}');
+		given = 200.0;
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (trailingWidth(ui) != 200.0) return Expect.fail('a new extent replaces the drag: ${trailingWidth(ui)}');
+		// The drag lives with the mount: mounted again, the split starts from its extent.
+		dragDivider(ui, -20.0);
+		shown = false;
+		ui.submit(new KeyedRoot("4", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("5", build), frame);
+		if (trailingWidth(ui) != 200.0) return Expect.fail('a new mount starts from the extent: ${trailingWidth(ui)}');
+		ui.dispose();
+	}
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -267,6 +313,9 @@ class StatefulMain {
 
 @:test function keptTabPagesKeepTheirState():Void
 	StatefulMain.keptTabPagesKeepTheirState();
+
+@:test function splitAdoptsOnlyANewExtent():Void
+	StatefulMain.splitAdoptsOnlyANewExtent();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();
