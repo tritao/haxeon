@@ -1672,8 +1672,12 @@ class FrameworkSmoke {
 			|| checkboxSemantics.states.contains(AccessibilityState.Checked)
 			|| !context.focusWidget(checkboxRoot.id)) return 54;
 		context.key(UiEventKind.KeyDown, UiKey.Space);
-		if (!checkbox.checked
-			|| !checkboxChanged || !checkboxSemantics.states.contains(AccessibilityState.Checked)) return 55;
+		// The caller owns the value: activation reports it, and the caller's next description shows it.
+		if (!checkboxChanged) return 55;
+		checkboxRoot = context.submit(new Checkbox("check-smoke", "Remember", checkboxChanged),
+			new LayoutFrame(256.0, 192.0));
+		checkboxSemantics = cast checkboxRoot.semantics;
+		if (!checkboxSemantics.states.contains(AccessibilityState.Checked)) return 55;
 		var narrowButtonStyle = new LayoutStyle {width = LayoutAxis.fixed(88.0), height = LayoutAxis.fixed(38.0)};
 		var defaultButton = new Button("Selected", narrowButtonStyle);
 		if (defaultButton.variant != ButtonVariant.Secondary || new CommandButton("default-command",
@@ -1699,7 +1703,7 @@ class FrameworkSmoke {
 			0);
 		context.pointerUp(toggleGeometry.x + toggleGeometry.width * 0.5, toggleGeometry.y + toggleGeometry.height * 0.5,
 			0);
-		if (!toggle.checked || !toggleChanged || toggleSemantics.role != AccessibilityRole.Switch
+		if (!toggleChanged || toggleSemantics.role != AccessibilityRole.Switch
 			|| !toggleSemantics.actions.contains(AccessibilityAction.Toggle)) return 56;
 		// The caller controls the value: it records what the slider reports and describes the slider with it.
 		var sliderChanged = 0.5;

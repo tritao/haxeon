@@ -27,11 +27,11 @@ import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 
 /**
- * Shared Haxe implementation for checkbox and switch-style boolean controls. The caller owns the value: activation flips
- * this instance's observable `checked`, which reruns the control's scope at once, and reports it through `onChange`; a
- * parent that builds again with another value replaces it.
+ * Shared Haxe implementation for checkbox and switch-style boolean controls. The caller owns the value: activation
+ * reports the opposite of `checked` through `onChange`, and the control shows the new value once the caller keeps it in
+ * tracked state (a `Signal` or an `Observable` field) and describes the control again with it.
  */
-class BinaryControl implements Component implements Observable {
+class BinaryControl implements Component {
 	/** The style type of a checkbox, "checkbox". */
 	public static final CheckboxType = new StyleType("checkbox");
 
@@ -79,14 +79,11 @@ class BinaryControl implements Component implements Observable {
 	/** Names the control for assistive technology when its visible label is elsewhere, as in a property row. */
 	public final accessibilityLabel:Null<String>;
 
-	// Activation writes these two on the mounted instance, which a later build reads (`readChecked`); descriptions as
-	// values replace them with the view's own state.
+	/** Whether the control is on. Activation calls `onChange` with the opposite. */
+	public final checked:Bool;
 
-	/** Whether the control is on. Activation flips it and then calls `onChange` with the new value. */
-	public var checked(default, null):Bool;
-
-	/** Checkbox aggregate state; activation clears it and toggles checked. */
-	public var indeterminate(default, null):Bool;
+	/** Shows a checkbox as mixed, for an aggregate of values that differ; activation reports `!checked` as usual. */
+	public final indeterminate:Bool;
 	/** Whether the control reacts to input; true unless set otherwise. */
 	public final enabled:Bool;
 
@@ -125,21 +122,6 @@ class BinaryControl implements Component implements Observable {
 			&& (onChange == null) == (other.onChange == null) && toggle == other.toggle
 			&& style == other.style;
 	}
-
-	/** Mounts the control as `View.build` does, then reads the live control's `checked` in the enclosing scope. */
-	public function build(context:BuildContext):ViewRoot {
-		var root = context.mountComponent(this);
-		// The enclosing scope reads the live control's `checked` too, so activation reruns it: callers commonly keep the
-		// flag in a plain field and branch on it, as in a "show advanced" switch, and that read is not tracked. An equal
-		// description keeps the mounted instance, which is the one activation writes.
-		if (onChange != null) {
-			var live:Null<BinaryControl> = cast context.mountedComponent(root);
-			(live == null ? this : live).readChecked();
-		}
-		return root;
-	}
-
-	function readChecked():Bool return checked;
 
 	public function body(context:BuildContext):ViewRoot return buildControl(context,
 		context.rootId(toggle ? "toggle" : "checkbox"));
@@ -228,14 +210,10 @@ class BinaryControl implements Component implements Observable {
 
 		var latest = context.latestOf(this);
 		var activate = (event:UiEvent) -> {
-			if (!enabled) return;
-			indeterminate = false;
-			checked = !checked;
-			semantics.value = checked ? "true" : "false";
-			if (checked) semantics.states |= AccessibilityState.Checked;
-			else semantics.states = semantics.states.remove(AccessibilityState.Checked);
-			var handler = latest().onChange;
-			if (handler != null) handler(checked);
+			var current = latest();
+			if (!current.enabled) return;
+			var handler = current.onChange;
+			if (handler != null) handler(!current.checked);
 		};
 		node.onActivate(activate);
 		return node;

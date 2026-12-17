@@ -261,7 +261,7 @@ private class Rig {
 	public var panelBuilds = 0;
 	public var clicks = 0;
 	public final checked:Signal<Bool> = new Signal(false);
-	public var toggled = false;
+	public final toggled:Signal<Bool> = new Signal(false);
 	public var chosen = "";
 	/** Makes the panel; the reference rig calls it for every frame, so the panel never compares equal and always runs. */
 	final panel:Void->View;
@@ -295,7 +295,7 @@ private class Rig {
 				new KeyedView("check",
 					new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
 				new KeyedView("toggle",
-					new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
+					new Toggle("toggle", "Toggle", rig.toggled.value, value -> rig.toggled.value = value)),
 				new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
 				new KeyedView("group",
 					new RadioGroup("group",
@@ -879,7 +879,7 @@ private class PopupHost implements View {
 		if (scrolling) check(waitsChanged >= 3, "The scrollbar did not fade frame by frame (" + waitsChanged + ")");
 		check(patched.clicks == reference.clicks, "Clicks differ: " + patched.clicks + " vs " + reference.clicks);
 		check(patched.checked.value == reference.checked.value
-			&& patched.toggled == reference.toggled && patched.chosen == reference.chosen,
+			&& patched.toggled.value == reference.toggled.value && patched.chosen == reference.chosen,
 			name + ": activations differ from the full rebuild");
 		for (index in 0...patched.decorated.length) {
 			var key = patched.decorated[index].key;
@@ -1803,13 +1803,13 @@ private class PopupHost implements View {
 				wait,
 			]);
 		// Icon buttons, checkboxes, switches and radio options follow hover and press without rebuilding the panel. Pressing and
-		// releasing elsewhere activates nothing; only the last click, on a checkbox, changes what the panel shows, so it builds twice.
-		// The group's keyed options and the disabled option are covered as well.
+		// releasing elsewhere activates nothing, and the clicks change nothing the panel reads (the decorated checkbox's
+		// caller keeps it off), so it builds once. The group's keyed options and the disabled option are covered as well.
 		run(fonts,
 			"controls",
 			false,
 			true,
-			2,
+			1,
 			[
 				{action: "move", key: "icon"},
 				{action: "move", key: "check"},

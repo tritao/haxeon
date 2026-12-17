@@ -16,11 +16,14 @@ import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Slider;
 import std.test.Expect;
 
-/** A caller that keeps its values in plain fields, as most applications do. */
-private class PlainPanel implements View {
-	public var level = 0.5;
+/**
+ * A caller that keeps the slider's level in a plain field, which the slider's own scope shows at once, and the
+ * checkbox's flag in a tracked field, which its build branches on.
+ */
+private class PlainPanel implements View implements Observable {
+	@:unobservable public var level = 0.5;
 	public var advanced = false;
-	public var builds = 0;
+	@:unobservable public var builds = 0;
 
 	public function new() {}
 
@@ -84,7 +87,7 @@ class ControlScopesMain {
 			return Expect.fail("check 6");
 		if (!panel.advanced) return Expect.fail("check 7");
 		ui.submit(new KeyedRoot("panel", build), frame);
-		// Activation reruns the enclosing build too, which branches on the caller's plain field.
+		// The caller's tracked flag reruns its build, which shows the checkbox on and the section.
 		if (find(ui.root, "advanced-section") == null) return Expect.fail("check 8");
 
 		panel.level = 0.2;

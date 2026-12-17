@@ -237,7 +237,7 @@ class AccessibilityContract {
 			null,
 			-1,
 			-1,
-			1) || !toggle.checked || toggles != 1) return 9;
+			1) || toggles != 1) return 9;
 
 		var progressRoot = context.submit(new ProgressBar("accessibility-progress", 7.0, 2.0, 10.0, "Transfer"), frame);
 		var progressSemantics:Semantics = cast progressRoot.semantics;

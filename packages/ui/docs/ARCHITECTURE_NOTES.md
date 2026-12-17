@@ -141,10 +141,11 @@ The rules the whole UI follows:
   `adoptExternal` for text). A caller that keeps the value in a plain field and passes it back unchanged keeps the
   user's edit, shown at once; one that resets it is followed; one with no callback just lets the user change it. Slider,
   Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit selection mode.
+  Checkbox and Toggle are controlled: activation reports the opposite of `checked`, and they show it once the caller
+  keeps it in tracked state and describes them again.
 - **Retained objects say so.** A few views are objects their owner keeps, with methods it calls: TreeView (`select`,
-  `scrollTo`), PropertyInspector (`setStyle`, `setLabelLayout`, section state) and BinaryControl's `checked`, which
-  activation writes on the mounted instance. They are the next step's work: descriptions as values replace them with
-  bindings and the view's own state.
+  `scrollTo`) and PropertyInspector (`setStyle`, `setLabelLayout`, section state). They are the next step's work:
+  descriptions as values replace them with bindings and the view's own state (ADR 0044).
 - **State:** local state in signals the component holds, shared models `Observable`, caller-owned values controlled
   (the caller passes the value and is told of changes).
 - **Every read is a dependency, interaction states included.** A component runs again exactly when something it read
