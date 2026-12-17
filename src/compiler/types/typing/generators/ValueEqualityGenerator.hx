@@ -123,15 +123,14 @@ class ValueEqualityGenerator {
 		switch type {
 			case TAbstract(_, _, representation) if (DeclaredConformance.usesEquality(session, representation)):
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
-				collect(session, representation, root, requests, seen);
+				collectCalled(session, representation, root, requests, seen);
 			case TNullable(element) if (DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
 				|| DeclaredConformance.usesEquality(session, element)):
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
-				collect(session, element, root, requests, seen);
+				collectCalled(session, element, root, requests, seen);
 			case TArray(element) if (DeclaredConformance.supportsEquality(session, element)):
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
-				if (needsHelper(session, element))
-					collect(session, element, root, requests, seen);
+				collectCalled(session, element, root, requests, seen);
 			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 			case TInstance(NominalKind.Class, className, _)
@@ -141,28 +140,21 @@ class ValueEqualityGenerator {
 					throw new InternalError('Missing value type declaration "$className"');
 				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				if (DiffIntrinsics.conformanceMethod(session, type, "equals") == null) {
-					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
-						var fieldType = entry.type;
-						if (needsHelper(session, fieldType))
-							collect(session, fieldType, root, requests, seen);
-					}
+					for (entry in DiffIntrinsics.conformanceFields(session, type))
+						collectCalled(session, entry.type, root, requests, seen);
 				}
 			default:
 		}
 	}
 
-	static function needsHelper(session:TypingSession, type:CompilerType):Bool
-		return switch type {
-			case TKeyPath(_, _, _): true;
-			case TAbstract(_, _, representation): DeclaredConformance.usesEquality(session, representation);
-			case TNullable(element): DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
-				|| DeclaredConformance.usesEquality(session, element);
-			case TArray(element): DeclaredConformance.supportsEquality(session, element);
-			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
-				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE);
-			case TInstance(NominalKind.Interface, _, _): DeclaredConformance.isEquatableInterface(session, type);
-			default: false;
-		};
+	/**
+	 * Collects the helper of `type` when the helper comparing a value holding it calls one (`compareValue`): a helper nobody calls
+	 * would be made and typed for no use.
+	 */
+	static inline function collectCalled(session:TypingSession, type:CompilerType, root:EqualityRequest,
+			requests:HelperRequests, seen:Map<String, Bool>):Void
+		if (DeclaredConformance.usesEquality(session, type))
+			collect(session, type, root, requests, seen);
 
 	static function compareValue(session:TypingSession, typer:BodyTyper, b:TypedBodyBuilder, leftId:TypedExprId,
 			rightId:TypedExprId, leftType:CompilerType, span:SourceSpan):TypedExprId {
