@@ -224,10 +224,10 @@ class ProgramUnits {
 			var reach = build.wholeReach != null ? build.wholeReach : build.checkReuse ? build.checkedReach : null;
 			var fresh = afresh(build, builtMap, reach);
 			if (kept != null)
-				compare(build, kept, fresh);
+				compare(build, kept, fresh, "extended from the last build's");
 			else if (build.checkReuse && build.wholeReach == null && build.checkedReach != null) {
 				var unchecked = afresh(build, builtMap, null);
-				compare(build, unchecked, fresh);
+				compare(build, unchecked, fresh, "marked as a build that keeps unreached library bodies marks them");
 			}
 			mark = fresh;
 		}
@@ -423,15 +423,26 @@ class ProgramUnits {
 		return false;
 	}
 
-	/** `--check-reuse`: the extended mark is the one marking afresh finds. */
-	static function compare(build:ProgramUnitsBuild, kept:ProgramUnitsMark, fresh:ProgramUnitsMark):Void {
+	/**
+	 * `--check-reuse`: mark `kept`, made as `how` says, is the one `fresh` found marking afresh with the reach `--check-reuse`
+	 * gives.
+	 */
+	static function compare(build:ProgramUnitsBuild, kept:ProgramUnitsMark, fresh:ProgramUnitsMark, how:String):Void {
 		var differences = kept.differences(fresh);
 		if (differences.length == 0)
 			return;
-		var facts = build.session.declarationFacts, id = differences[0], name = facts.name(id);
-		throw new InternalError('--check-reuse: the program\'s units, extended from the last build\'s, '
+		var facts = build.session.declarationFacts,
+			id = differences[0],
+			name = facts.name(id),
+			record = facts.unitRecord(id),
+			state = record == null ? null : build.session.modules.get(record.module),
+			fn = state == null ? null : state.units.typed(name),
+			where = (record == null ? "" : ' of module ${record.module}')
+				+ (fn == null || fn.origin == null ? "" : ', made for "${fn.origin}"');
+		throw new InternalError('--check-reuse: the program\'s units, $how, '
 			+ (kept.hasId(id)
-			? 'hold "$name", which marking afresh does not find' : 'leave out "$name", which marking afresh finds')
+			? 'hold "$name"$where, which marking afresh does not find'
+			: 'leave out "$name"$where, which marking afresh finds')
 			+ (differences.length > 1 ? ' (and ${differences.length - 1} more)' : ''));
 	}
 

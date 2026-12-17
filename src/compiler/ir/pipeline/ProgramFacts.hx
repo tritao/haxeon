@@ -340,6 +340,24 @@ class ProgramFacts {
 		return null;
 	}
 
+	/**
+	 * Where `inputState` reads otherwise in `other`: the part `difference` names, then each text from the first character the two
+	 * part, for `--check-reuse` to say what differs.
+	 */
+	public function differenceAt(other:ProgramFacts, profile:TargetProfile):Null<String> {
+		var label = difference(other);
+		if (label == null)
+			return null;
+		var mine = inputState(profile), theirs = other.inputState(profile), start = 0;
+		while (start < mine.length && start < theirs.length && mine.charCodeAt(start) == theirs.charCodeAt(start))
+			start++;
+		function from(text:String):String {
+			var end = text.indexOf("\n", start);
+			return text.substring(start, end < 0 || end - start > 160 ? start + 160 : end);
+		}
+		return '$label: "${from(mine)}" against "${from(theirs)}"';
+	}
+
 	static function sameSymbolCounts(a:SymbolMap<Int>, b:SymbolMap<Int>):Bool {
 		if ((cast a:Map<Int, Int>) == (cast b:Map<Int, Int>))
 			return true;

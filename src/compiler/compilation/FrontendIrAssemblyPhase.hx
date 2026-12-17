@@ -1242,9 +1242,9 @@ class FrontendIrAssemblyPhase {
 			throw new InternalError('--check-reuse: the frontend run afresh fails where the warm build passed (${error.message})');
 		if (freshBuild == null)
 			throw new InternalError("--check-reuse: the frontend run afresh produced no IR tables");
-		var factsDiff = freshBuild.generator.facts.difference(build.generator.facts);
+		var factsDiff = freshBuild.generator.facts.differenceAt(build.generator.facts, build.context.targetProfile());
 		if (factsDiff != null)
-			throw new InternalError('--check-reuse: warm ProgramFacts differs from fresh ($factsDiff)');
+			throw new InternalError('--check-reuse: warm ProgramFacts differs from fresh (fresh against warm, $factsDiff)');
 		var freshInputs = inputsOf(freshBuild),
 			keptInputs = inputsOf(build),
 			difference = PipelineSnapshot.inputsDifference(freshInputs, keptInputs);
