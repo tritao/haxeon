@@ -102,6 +102,9 @@ class WarmStageFactsMain {
 		facts.read(database, facts.id(first, 0, "fact 0"));
 		memos.end(database, slot, 1);
 		database.sweep();
+		build("later", ["another"]);
+		if (database.sweep() != 0)
+			throw "A build that does not run a stage must keep its facts";
 		build("first", ["another"]);
 		if (database.sweep() < many.length)
 			throw "The facts no build read must be dropped";
