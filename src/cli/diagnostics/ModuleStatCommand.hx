@@ -28,7 +28,7 @@ import sys.io.File;
  *                        `code_link --compare` checks against the VM's own link
  */
 @:nullSafety(Strict)
-class HlStatCommand {
+class ModuleStatCommand {
 	/** The usage line, shared with `haxeon help hl-stat` (CliHelp). */
 	public static final USAGE =
 		"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]";

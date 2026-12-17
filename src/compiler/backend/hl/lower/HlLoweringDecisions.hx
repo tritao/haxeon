@@ -91,7 +91,7 @@ enum HlCallKind {
 
 /**
  * The lowering decisions both HashLink backends make the same way: the bytecode (`HlLower`) and the C of the AOT backend
- * (`HlcFunctionLower`). Each backend writes the decision in its own form; what is decided lives here once, so the two cannot
+ * (`CFunctionLower`). Each backend writes the decision in its own form; what is decided lives here once, so the two cannot
  * drift apart.
  */
 @:nullSafety(Strict)

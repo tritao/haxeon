@@ -2,11 +2,11 @@ package profiler;
 
 import compiler.core.InternalError;
 import haxe.io.Bytes;
-import profiler.HldiCodec.HldiReader;
-import profiler.HldiTypes.HldiFrame;
-import profiler.HldiTypes.HldiHello;
-import profiler.HldiTypes.HldiMetadata;
-import profiler.HldiTypes.HldiStatus;
+import profiler.DiagnosticsCodec.DiagnosticsReader;
+import profiler.DiagnosticsTypes.DiagnosticsFrame;
+import profiler.DiagnosticsTypes.DiagnosticsHello;
+import profiler.DiagnosticsTypes.DiagnosticsMetadata;
+import profiler.DiagnosticsTypes.DiagnosticsStatus;
 import sys.net.Host;
 import sys.net.Socket;
 
@@ -17,7 +17,7 @@ import sys.net.Socket;
 	response queues the pushed frames it reads on the way; `nextFrame` hands them out in order.
 **/
 @:nullSafety(Strict)
-class HldiClient {
+class DiagnosticsClient {
 	public static inline final CAP_PROFILER = 1;
 	public static inline final CAP_SYMBOLS = 2;
 	public static inline final CAP_AUTH_REQUIRED = 4;
@@ -38,17 +38,17 @@ class HldiClient {
 	static inline final FLAG_PUSH = 4;
 	static inline final MAX_REPLY = 64 * 1024 * 1024;
 
-	public var hello(default, null):HldiHello;
+	public var hello(default, null):DiagnosticsHello;
 
 	var socket:Socket;
 	var nextRequestId = 1;
 	var closed = false;
-	final pushed:Array<HldiFrame> = [];
+	final pushed:Array<DiagnosticsFrame> = [];
 
 	public function new(host:String, port:Int, timeoutSeconds:Float = 5.0, ?token:String) {
 		if (port <= 0 || port > 65535)
 			throw new InternalError('Invalid HLDI port $port');
-		hello = new HldiHello(0, 0, 0, 0);
+		hello = new DiagnosticsHello(0, 0, 0, 0);
 		socket = new Socket();
 		socket.setTimeout(timeoutSeconds);
 		var bytes:Bytes;
@@ -63,7 +63,7 @@ class HldiClient {
 			close();
 			throw new InternalError("Endpoint did not send an HLDI greeting");
 		}
-		var input = new HldiReader(bytes),
+		var input = new DiagnosticsReader(bytes),
 			_ = input.take(4),
 			version = input.u16(),
 			capabilities = input.u16();
@@ -71,7 +71,7 @@ class HldiClient {
 			close();
 			throw new InternalError('Unsupported HLDI version $version');
 		}
-		hello = new HldiHello(version, capabilities, input.u32(), input.u32());
+		hello = new DiagnosticsHello(version, capabilities, input.u32(), input.u32());
 		if (capabilities & CAP_AUTH_REQUIRED != 0) {
 			if (token == null || token.length == 0) {
 				close();
@@ -86,11 +86,11 @@ class HldiClient {
 		}
 	}
 
-	public function status():HldiStatus
+	public function status():DiagnosticsStatus
 		return decodeStatus(request(PROFILE_STATUS, Bytes.alloc(0)));
 
 	/** Starts a session. The runtime then pushes frames, beginning with the session and metadata frames. */
-	public function start(sources:Int, sampleRate:Int, allocationInterval:Int = 0, poolMiB:Int = 0):HldiStatus {
+	public function start(sources:Int, sampleRate:Int, allocationInterval:Int = 0, poolMiB:Int = 0):DiagnosticsStatus {
 		if (sources <= 0 || sources > 7)
 			throw new InternalError('Invalid profiler sources $sources');
 		if (sampleRate <= 0)
@@ -108,11 +108,11 @@ class HldiClient {
 	}
 
 	/** Ends the session. Every remaining frame, ending with the end frame, is queued before this returns. */
-	public function stop():HldiStatus
+	public function stop():DiagnosticsStatus
 		return decodeStatus(request(PROFILE_STOP, Bytes.alloc(0)));
 
 	/** The next pushed frame, waiting up to `timeoutSeconds` for one to arrive; null if none did. */
-	public function nextFrame(timeoutSeconds:Float = 0.0):Null<HldiFrame> {
+	public function nextFrame(timeoutSeconds:Float = 0.0):Null<DiagnosticsFrame> {
 		if (pushed.length != 0)
 			return pushed.shift();
 		if (closed)
@@ -122,14 +122,14 @@ class HldiClient {
 		var frame = readFrame();
 		if (frame.flags & FLAG_PUSH == 0)
 			throw new InternalError("Unexpected HLDI response");
-		return new HldiFrame(frame.type, frame.flags, frame.payload);
+		return new DiagnosticsFrame(frame.type, frame.flags, frame.payload);
 	}
 
 	public function queuedFrames():Int
 		return pushed.length;
 
-	public function metadata():HldiMetadata
-		return HldiCodec.metadata(metadataBytes());
+	public function metadata():DiagnosticsMetadata
+		return DiagnosticsCodec.metadata(metadataBytes());
 
 	public function metadataBytes():Bytes
 		return request(PROFILE_METADATA, Bytes.alloc(0));
@@ -163,7 +163,7 @@ class HldiClient {
 		while (true) {
 			var frame = readFrame();
 			if (frame.flags & FLAG_PUSH != 0) {
-				pushed.push(new HldiFrame(frame.type, frame.flags, frame.payload));
+				pushed.push(new DiagnosticsFrame(frame.type, frame.flags, frame.payload));
 				continue;
 			}
 			if (frame.service != service || frame.type != type || frame.requestId != id
@@ -182,7 +182,7 @@ class HldiClient {
 		requestId:Int,
 		payload:Bytes
 	} {
-		var reply = new HldiReader(readExact(16)),
+		var reply = new DiagnosticsReader(readExact(16)),
 			service = reply.u8(),
 			type = reply.u8(),
 			flags = reply.u16(),
@@ -211,15 +211,15 @@ class HldiClient {
 		return result;
 	}
 
-	static function decodeStatus(bytes:Bytes):HldiStatus {
+	static function decodeStatus(bytes:Bytes):DiagnosticsStatus {
 		if (bytes.length != 32)
 			throw new InternalError('Invalid HLDI status length ${bytes.length}');
-		var input = new HldiReader(bytes);
+		var input = new DiagnosticsReader(bytes);
 		var active = input.u32() != 0,
 			sources = input.u32(),
 			chunks = input.u32(),
 			chunksInUse = input.u32();
-		return new HldiStatus(active, sources, chunks, chunksInUse, input.u64(), input.u64());
+		return new DiagnosticsStatus(active, sources, chunks, chunksInUse, input.u64(), input.u64());
 	}
 
 	static function put32(bytes:Bytes, position:Int, value:Int):Void {

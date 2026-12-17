@@ -3,14 +3,14 @@ package profiler;
 import haxe.Int64;
 import haxe.Timer;
 import haxe.io.Bytes;
-import profiler.HldiCodec.HldiFrames;
-import profiler.HldiTypes.HldiFrame;
+import profiler.DiagnosticsCodec.DiagnosticsFrames;
+import profiler.DiagnosticsTypes.DiagnosticsFrame;
 import sys.io.File;
 import sys.io.FileOutput;
 
 /** Streaming writer for the native hlprof-live HLPC/2 capture format: the pushed frames, written as they arrive. */
 @:nullSafety(Strict)
-class HlpcCapture {
+class CaptureFile {
 	static inline final TYPE_COMPLETE = 3;
 
 	final output:FileOutput;
@@ -32,12 +32,12 @@ class HlpcCapture {
 	}
 
 	/** Writes a frame the runtime pushed, with its type and payload unchanged. */
-	public function frame(frame:HldiFrame):Void
+	public function frame(frame:DiagnosticsFrame):Void
 		record(frame.type, frame.payload);
 
 	/** Writes a metadata snapshot as a metadata frame (type 4). */
 	public function metadata(payload:Bytes):Void
-		record(HldiFrames.PUSH_METADATA, payload);
+		record(DiagnosticsFrames.PUSH_METADATA, payload);
 
 	/** Ends the capture; only a session that reached its end frame is complete. */
 	public function close(complete:Bool = true):Void {
@@ -67,7 +67,7 @@ class HlpcCapture {
 		bytes = Int64.add(bytes, Int64.ofInt(payload.length));
 		// Data frames stay buffered; a metadata or end frame is flushed so a reader of the unfinished file can
 		// symbolize what came before it.
-		if (type == HldiFrames.PUSH_METADATA || type == HldiFrames.PUSH_END)
+		if (type == DiagnosticsFrames.PUSH_METADATA || type == DiagnosticsFrames.PUSH_END)
 			output.flush();
 	}
 

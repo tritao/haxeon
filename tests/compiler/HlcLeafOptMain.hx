@@ -1,14 +1,14 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.backend.c.HlcModule.HlcFile;
+import compiler.backend.c.CModule.HlcFile;
 import compiler.query.QueryStore.StoredQueries;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 /**
- * Verifies AOT C (`HlcFunctionLower` / `HlcModule`) leaf-call inlining, branch hints, `noreturn` on
- * `hl_jit_null_field_access`, precise `volatile` scoping in `try`/`catch` functions, and `HlcUnitCache`
+ * Verifies AOT C (`CFunctionLower` / `CModule`) leaf-call inlining, branch hints, `noreturn` on
+ * `hl_jit_null_field_access`, precise `volatile` scoping in `try`/`catch` functions, and `CUnitCache`
  * `--check-reuse` soundness.
  */
 class HlcLeafOptMain {
@@ -129,7 +129,7 @@ class Main {
 		expect(mergeVolatile >= 1,
 			'tryWithCatchPhi should keep catch-reachable phi volatile, got $mergeVolatile:\n$mergeFn');
 
-		// Verify HlcUnitCache restart + --check-reuse produces byte-identical C.
+		// Verify CUnitCache restart + --check-reuse produces byte-identical C.
 		var store = cold.state.queries.save("hlc-leaf-opt", true).bytes();
 		var restarted = makeCompiler([store]);
 		restarted.options = new CompileOptions({checkReuse: true});

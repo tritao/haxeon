@@ -1,9 +1,9 @@
+import cli.lint.LintCommand;
+import cli.lint.TypedLint;
 import haxe.io.Path;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LintCommand;
-import cli.TypedLint;
 
 /**
  * `haxeon lint --only unbound-local` names each local whose type nothing fixes, which settles to Dynamic, typing the file's project

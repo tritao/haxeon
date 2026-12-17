@@ -41,7 +41,7 @@ static void hlc_fail( const char *message, int a, int b, int c ) {
 	exit(70);
 }
 
-/* The C calling shape of a value of type `t`, as the generator spells it (`HlcModule.shapeCode`). */
+/* The C calling shape of a value of type `t`, as the generator spells it (`CModule.shapeCode`). */
 static char hlc_shape( hl_type *t ) {
 	switch( t->kind ) {
 	case HVOID: return 'v';

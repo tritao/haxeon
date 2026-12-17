@@ -402,7 +402,7 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
 | hashlink-debugger (`hld/Module.hx`) | Reads the `.hl` file itself (`format.hl.Reader`), and a runtime module's bytes through `debug_hlb`. Done in slice 2: `Module.load` links an HLB 9 file with `HlStaticLink` (it imports only `haxe`, so it runs on JavaScript) and reads the dense module, with identities, spans and snapshots |
 | HLD3 protocol, DAP | Unchanged fields. The findex is the runtime's, and the stable id is minted by the loader |
 | Patch loader (`hlpatch.c`) | HLP 12 (see 4) |
-| AOT (`HlcImage`, `HlcModule`, `native/aot/hlc_main.c`) | Gets its indices from a compiler-side link (`HlStaticLink`: the loader's algorithm in Haxe, one pass in a cold build) and keeps writing a dense image. Slice 2 leaves it on the dense module the lowering still makes; it moves to the static link when that module goes (slice 3) |
+| AOT (`CImage`, `CModule`, `native/aot/hlc_main.c`) | Gets its indices from a compiler-side link (`HlStaticLink`: the loader's algorithm in Haxe, one pass in a cold build) and keeps writing a dense image. Slice 2 leaves it on the dense module the lowering still makes; it moves to the static link when that module goes (slice 3) |
 | Stock HL/C (`hl2c`) | Not in use. It could read a statically linked HLB 8 if ever needed |
 | `HlModuleReader`, `haxeon hl-stat`, `scripts/report-binary-size.py`, `vendor/hashlink/tools/hldump.c` | Read sections. Table statistics come from `HlStaticLink`. Done in slice 2: `HlModuleReader` reads an HLB 9 file through `HlStaticLink.linkWithParts`, with the bytes of each part of the sections; `hl-stat --link OUT` writes the linked HLB 8 module; a sectioned build's size census (`HAXEON_IR_CENSUS=1`) gives those parts, which the report accounts for; hldump reads HLB 9 through the loader |
 | Sidecars | `.functions`, compared by the self-compile oracle and the edit replay, is written from `HlStaticLink`'s numbering or dropped for keys. `.hli` shrinks to module id and revision. Android HXR (`haxeon_jni.c`, `AndroidWatch`) addresses the entry by key. In slice 2 a sectioned build writes `.functions` and `.hli` in the loader's numbering (`HlSectionOutput.linkedIndices`); HXR watches live builds, which stay dense until slice 4 |
@@ -534,7 +534,7 @@ In 4a a patch that adds a native is refused by the patch linker, as the planner 
   stable ids of a patch's functions, guards, migrations and added functions (a linked patch has slots, which are the stable
   ids), the lookup of an HLP 11 patch's debug files, and HLI 2 and 3.
 - **Kept, and why.** The dense HLB 8 encoding (`HlWriter.encode`, without a cache) and the fork's HLB 8 reader: the AOT image
-  (`HlcImage`) is a dense stub module whose slots are the C code's, and the tests that lower a program by themselves write it.
+  (`CImage`) is a dense stub module whose slots are the C code's, and the tests that lower a program by themselves write it.
   The dense writer writes the function identities from the module's names (`HlCode.functionNames`), each index its stable id
   as the loader of sections gives it; that is all the HLB 8 loader reads of them. `HlValidationMarks` keeps the validation
   marks of the section memo. The assembler's published counts stay: they still decide whether a build is unchanged and

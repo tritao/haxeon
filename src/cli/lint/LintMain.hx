@@ -1,9 +1,9 @@
-package cli;
+package cli.lint;
 
 /**
  * The lint rules that need the compiler's analysis, which the command line (`cli.Cli`) does not link the compiler for:
- * `haxeon lint --only RULE FILE...` runs this tool with the rule and the files (`cli.TypedLint`), and `haxeon lint --fix` with
- * `function-lambda` and the files whose lambdas only their types show an arrow writes the same.
+ * `haxeon lint --only RULE FILE...` runs this tool with the rule and the files (`cli.lint.TypedLint`), and
+ * `haxeon lint --fix` with `function-lambda` and the files whose lambdas only their types show an arrow writes the same.
  */
 @:nullSafety(Strict)
 class LintMain {
@@ -26,6 +26,6 @@ class LintMain {
 			Sys.stderr().writeString("Usage: haxeon lint [--stdlib=PATH] [--fix] RULE FILE...\n");
 			return 1;
 		}
-		return cli.TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib, fix);
+		return TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib, fix);
 	}
 }

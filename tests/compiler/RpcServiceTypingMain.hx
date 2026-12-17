@@ -1,8 +1,8 @@
+import cli.lint.LintCommand;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LintCommand;
 
 class RpcServiceTypingMain {
 	static function main():Void {

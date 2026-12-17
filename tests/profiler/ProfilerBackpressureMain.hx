@@ -1,4 +1,4 @@
-import profiler.HldiClient;
+import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 
 class ProfilerBackpressureMain {
@@ -12,7 +12,7 @@ class ProfilerBackpressureMain {
 			port = args.length == 1 ? Std.parseInt(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-backpressure-test.hl PORT";
-		var session = new ProfilerSession(new HldiClient("127.0.0.1", port, 15.0));
+		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 15.0));
 		try {
 			session.start(250);
 			// Deliberately stop consuming long enough to put pressure on the runtime's buffer pool.

@@ -4,7 +4,7 @@ import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;
 import compiler.backend.BackendTargets;
 import compiler.backend.MemoryContract.MemoryContractCodec;
-import compiler.backend.c.HlcModule.HlcFile;
+import compiler.backend.c.CModule.HlcFile;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;

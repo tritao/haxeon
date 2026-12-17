@@ -1,6 +1,6 @@
 package compiler.backend.c;
 
-import compiler.backend.c.HlcTypes.HlcUsage;
+import compiler.backend.c.CTypes.HlcUsage;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
@@ -18,25 +18,25 @@ typedef HlcFile = {
 	final content:String;
 }
 
-/** The functions of one Haxe module, by index into `HlcModule.emit`'s function list, in slot order. */
+/** The functions of one Haxe module, by index into `CModule.emit`'s function list, in slot order. */
 private typedef HlcModuleGroup = {
 	final module:String;
 	final indices:Array<Int>;
 }
 
-/** What every module group's lowering reads (`HlcModule.lowerModuleGroup`), shared by the threads and never written. */
+/** What every module group's lowering reads (`CModule.lowerModuleGroup`), shared by the threads and never written. */
 private typedef HlcEmitInputs = {
 	final functions:Array<compiler.ir.IrFunction>;
 	final bodies:Array<compiler.ir.IrBody>;
 	final slots:Array<Int>;
-	final cache:Null<HlcUnitCache>;
+	final cache:Null<CUnitCache>;
 	final cachedUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit>;
 	final checkReuse:Bool;
 }
 
 /** What one thread lowers with: its own lowering state and fingerprint digest. */
 private typedef HlcEmitWorker = {
-	final lower:HlcFunctionLower;
+	final lower:CFunctionLower;
 	final digest:compiler.query.WideDigest;
 }
 
@@ -52,18 +52,18 @@ private typedef HlcModuleGroupResult = {
 
 /**
  * The C sources of one HashLink assembly (docs/design/AOT_BACKEND.md): `hlc.h` with what every file shares, one file per
- * Haxe source of the functions, each with the declarations it uses, and `image.c` (`HlcImage`) with the module image the
+ * Haxe source of the functions, each with the declarations it uses, and `image.c` (`CImage`) with the module image the
  * runtime builds its types from, the slot table and the layout checks. `code`, `symbols` and `slots` are the assembly's;
  * `program` is the program it lowered.
  */
-@:allow(compiler.backend.c.HlcFunctionLower)
-@:allow(compiler.backend.c.HlcImage)
-@:allow(compiler.backend.c.HlcUnitCache)
+@:allow(compiler.backend.c.CFunctionLower)
+@:allow(compiler.backend.c.CImage)
+@:allow(compiler.backend.c.CUnitCache)
 @:nullSafety(Strict)
-class HlcModule {
+class CModule {
 	public final code:HlCode;
 	public final symbols:HlSymbolTable;
-	public final types:HlcTypes;
+	public final types:CTypes;
 	public var globalOffsets(default, null):Array<Int> = [];
 	public var i32(default, null):Int = 0;
 	public var f64(default, null):Int = 0;
@@ -104,7 +104,7 @@ class HlcModule {
 	final allocationTypes:Map<Int, Bool> = [];
 
 	/**
-	 * What the collection interned (`HlcFunctionLower.collect`), which lowering only looks up, so it never writes `symbols` and
+	 * What the collection interned (`CFunctionLower.collect`), which lowering only looks up, so it never writes `symbols` and
 	 * may run on several threads: the HashLink type of each IR type by its id (-1 for none), the runtime headers, and the
 	 * globals of the String literals and of the enum constants.
 	 */
@@ -119,7 +119,7 @@ class HlcModule {
 	final emptyNonNullFields:SymbolMap<Bool> = new SymbolMap();
 
 	/**
-	 * Whether the functions are being collected (`HlcFunctionLower.collect`): only then are types and globals interned, and
+	 * Whether the functions are being collected (`CFunctionLower.collect`): only then are types and globals interned, and
 	 * only after it (`settleNames`) are C names handed out.
 	 */
 	var collecting = true;
@@ -132,7 +132,7 @@ class HlcModule {
 
 	var globalLimit = 0x7FFFFFFF;
 
-	/** The C names of types, globals and natives (`HlcStableNames`), by table position, settled after the collection. */
+	/** The C names of types, globals and natives (`CStableNames`), by table position, settled after the collection. */
 	var typeNames:Array<String> = [];
 
 	var globalNames:Array<String> = [];
@@ -190,7 +190,7 @@ class HlcModule {
 		this.program = program;
 		for (name => slot in slots)
 			this.slots.set(SymbolTable.intern(name), slot);
-		types = new HlcTypes(code);
+		types = new CTypes(code);
 		for (object in program.objects)
 			objects.set(SymbolTable.intern(object.name), object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
@@ -220,7 +220,7 @@ class HlcModule {
 				slotNames[slot] = name;
 		// By the function's name, so a function keeps its C name when others are added or removed.
 		var named = [for (slot in 0...slotTypes.length) slotNames[slot] ?? 'slot$slot'];
-		var unique = HlcStableNames.unique([for (name in named) "hx_" + HlcStableNames.part(name)], named);
+		var unique = CStableNames.unique([for (name in named) "hx_" + CStableNames.part(name)], named);
 		for (slot in 0...slotTypes.length) {
 			cNames.push(unique[slot]);
 			if (!native[slot])
@@ -341,7 +341,7 @@ class HlcModule {
 		return cNames[slot];
 	}
 
-	/** The HashLink type of `type`, interned while the functions are collected (`HlcFunctionLower.collect`). */
+	/** The HashLink type of `type`, interned while the functions are collected (`CFunctionLower.collect`). */
 	public inline function collectType(type:IrType):Int
 		return collectTypeById(compiler.ir.IrTypeIds.id(type));
 
@@ -433,7 +433,7 @@ class HlcModule {
 	static function namedEarly(what:String):InternalError
 		return new InternalError('C backend: $what named before the names were settled');
 
-	/** The descriptor of type `type` (`hl_type*`), a pointer the entry point sets before anything runs (`HlcImage`). */
+	/** The descriptor of type `type` (`hl_type*`), a pointer the entry point sets before anything runs (`CImage`). */
 	public function typeDescriptor(type:Int, target:Null<HlcUsage>):String {
 		if (collecting)
 			throw namedEarly('type $type');
@@ -442,7 +442,7 @@ class HlcModule {
 		return typeNames[type];
 	}
 
-	/** The address of global `global`'s value (`void*`), a pointer the entry point sets before anything runs (`HlcImage`). */
+	/** The address of global `global`'s value (`void*`), a pointer the entry point sets before anything runs (`CImage`). */
 	public function globalPointer(global:Int, target:Null<HlcUsage>):String {
 		if (collecting)
 			throw namedEarly('global $global');
@@ -476,7 +476,7 @@ class HlcModule {
 			throw new InternalError("C backend: the module's tables are not the symbol table's");
 		types.populateFieldCache();
 		globalOffsets = types.globalOffsets();
-		var names = new HlcStableNames(code, symbols.namedGlobals());
+		var names = new CStableNames(code, symbols.namedGlobals());
 		types.structNames = [for (name in names.types) "hlc_obj_" + name];
 		typeNames = [for (name in names.types) "hlc_t_" + name];
 		allocationNames = [for (name in names.types) "hlc_a_" + name];
@@ -563,7 +563,7 @@ class HlcModule {
 
 	/**
 	 * Lowers every function of the program and writes the files. Everything the functions use is interned first
-	 * (`HlcFunctionLower.collect`), in slot order, so the names are settled before any C is written; then every module's
+	 * (`CFunctionLower.collect`), in slot order, so the names are settled before any C is written; then every module's
 	 * functions are lowered, on several threads when there are enough, each only reading the tables and recording what it
 	 * names in its own files' usage, which is merged here once all are done.
 	 */
@@ -578,22 +578,22 @@ class HlcModule {
 		}
 		functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
 		var bodies = [for (fn in functions) fn.encodedBody()], functionSlots = [for (fn in functions) slotOf(fn.name)];
-		var collector = new HlcFunctionLower(this);
+		var collector = new CFunctionLower(this);
 		for (index in 0...functions.length)
 			try
 				collector.collect(bodies[index], functionSlots[index])
-			catch (error:HlcFunctionLower.HlcUnsupported)
+			catch (error:CFunctionLower.HlcUnsupported)
 				throw error
 			catch (error:InternalError)
 				throw new InternalError('C backend, collecting ${bodies[index].name}: ${error.message}');
 		settleNames();
-		var cache = unitCache != null ? new HlcUnitCache(this) : null;
+		var cache = unitCache != null ? new CUnitCache(this) : null;
 		var inputs:HlcEmitInputs = {
 			functions: functions,
 			bodies: bodies,
 			slots: functionSlots,
 			cache: cache,
-			cachedUnits: unitCache != null ? unitCache.entriesFor(HlcUnitCache.FORMAT) : new Map(),
+			cachedUnits: unitCache != null ? unitCache.entriesFor(CUnitCache.FORMAT) : new Map(),
 			checkReuse: checkReuse
 		};
 		// A module's functions go to its own files, so the modules are lowered independently, the largest first so the threads
@@ -614,7 +614,7 @@ class HlcModule {
 		var results:Array<Null<HlcModuleGroupResult>> = [for (_ in 0...groups.length) null];
 		var module = this;
 		compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
-			lower: new HlcFunctionLower(module),
+			lower: new CFunctionLower(module),
 			digest: new compiler.query.WideDigest()
 		}:HlcEmitWorker), (groupIndex, worker) -> {
 			results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
@@ -641,7 +641,7 @@ class HlcModule {
 			loweredFunctions += result.loweredCount;
 		}
 		if (unitCache != null)
-			unitCache.recordUnits(HlcUnitCache.FORMAT, nextUnits);
+			unitCache.recordUnits(CUnitCache.FORMAT, nextUnits);
 		for (slot in 0...slotTypes.length)
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
@@ -649,7 +649,7 @@ class HlcModule {
 		var result:Array<HlcFile> = [{path: "hlc.h", content: header()}];
 		for (file in files)
 			result.push(file);
-		var imageUsage = new HlcUsage(), image = new HlcImage(this).write(imageUsage);
+		var imageUsage = new HlcUsage(), image = new CImage(this).write(imageUsage);
 		result.push({path: "image.c", content: withDeclarations(image, imageUsage)});
 		markUsed(imageUsage);
 		return result;
@@ -693,20 +693,20 @@ class HlcModule {
 			} else {
 				var fingerprint = cache.fingerprint(fn, body, slot, worker.digest),
 					stored = inputs.cachedUnits.get(fn.name);
-				var decoded = stored != null && HlcUnitCache.sameFingerprint(stored.fingerprint, fingerprint)
-					? HlcUnitCache.decode(stored.bytes) : null;
+				var decoded = stored != null && CUnitCache.sameFingerprint(stored.fingerprint, fingerprint)
+					? CUnitCache.decode(stored.bytes) : null;
 				var replayed = decoded != null ? new HlcUsage() : null;
 				if (stored != null && decoded != null && replayed != null && cache.replayUsage(decoded, replayed)) {
 					if (inputs.checkReuse) {
 						var fresh = new StringBuf(), freshUsage = new HlcUsage(), freshPaths = new SymbolMap<Bool>();
 						lowerFunction(lower, body, slot, fresh, freshUsage, freshPaths);
 						if (fresh.toString() != decoded.cText || lower.readsValueArrays != decoded.readsValueArrays
-							|| !HlcUnitCache.sameUsage(freshUsage, replayed)
-							|| !HlcUnitCache.samePaths(freshPaths, decoded.sourcePaths))
+							|| !CUnitCache.sameUsage(freshUsage, replayed)
+							|| !CUnitCache.samePaths(freshPaths, decoded.sourcePaths))
 							throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
 					}
 					buffer.add(decoded.cText);
-					HlcUnitCache.mergeUsage(replayed, fileUsage);
+					CUnitCache.mergeUsage(replayed, fileUsage);
 					for (path in decoded.sourcePaths)
 						paths.set(SymbolTable.intern(path), true);
 					if (decoded.readsValueArrays)
@@ -718,7 +718,7 @@ class HlcModule {
 					lowerFunction(lower, body, slot, text, unitUsage, unitPaths);
 					var cText = text.toString(), unitReads = lower.readsValueArrays;
 					buffer.add(cText);
-					HlcUnitCache.mergeUsage(unitUsage, fileUsage);
+					CUnitCache.mergeUsage(unitUsage, fileUsage);
 					for (path in unitPaths.keys())
 						paths.set(path, true);
 					if (unitReads)
@@ -748,11 +748,11 @@ class HlcModule {
 		};
 	}
 
-	static function lowerFunction(lower:HlcFunctionLower, body:compiler.ir.IrBody, slot:Int, output:StringBuf,
+	static function lowerFunction(lower:CFunctionLower, body:compiler.ir.IrBody, slot:Int, output:StringBuf,
 			usage:HlcUsage, paths:SymbolMap<Bool>):Void
 		try
 			lower.lower(body, slot, output, usage, paths)
-		catch (error:HlcFunctionLower.HlcUnsupported)
+		catch (error:CFunctionLower.HlcUnsupported)
 			throw error
 		catch (error:InternalError)
 			throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
@@ -862,7 +862,7 @@ class HlcModule {
 	 * A native under a name of its own (`functionPointer`): with gcc and clang a native of the VM or the runtime is its C symbol
 	 * (an asm label), with MSVC's compilers on 64-bit Windows the linker binds the name to it (`/alternatename`, as C symbols
 	 * there have no prefix), else the native is the pointer the runtime resolved for its slot, which the entry point copies to
-	 * `hlc_np_` before anything runs (`HlcImage`).
+	 * `hlc_np_` before anything runs (`CImage`).
 	 */
 	function nativeDeclaration(slot:Int, buffer:StringBuf, target:HlcUsage):Void {
 		var signature = types.signature(slotTypes[slot]);

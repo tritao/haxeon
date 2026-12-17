@@ -91,7 +91,7 @@ class ProfilerService {
 			token = optionalString(options, "token");
 		if (requestedMaxEntries < 1)
 			throw new InternalError("Profiler maxEntries must be positive");
-		var created = new ProfilerSession(new HldiClient(host, port, timeout, token));
+		var created = new ProfilerSession(new DiagnosticsClient(host, port, timeout, token));
 		session = created;
 		resetStreams();
 		if (Reflect.hasField(options, "leafCapacity"))

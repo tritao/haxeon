@@ -1,4 +1,4 @@
-import cli.TypedLint;
+import cli.lint.TypedLint;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import haxe.io.Path;

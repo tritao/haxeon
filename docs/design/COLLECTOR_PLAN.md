@@ -102,7 +102,7 @@ boxes and closures, named above, the raw ones are:
 - The JIT emits the same guarded call after pointer stores and packed copies (`emit_managed_barrier`,
   `emit_managed_store`, `emit_managed_copy`, `jit_emit.c:954–970`). The aarch64 backend consumes the IR `jit_emit.c`
   produces (`jit_aarch64.c:26`).
-- The C backend emits `hl_gc_store_ref` and `hl_gc_copy_packed` (`src/compiler/backend/c/HlcFunctionLower.hx:554`,
+- The C backend emits `hl_gc_store_ref` and `hl_gc_copy_packed` (`src/compiler/backend/c/CFunctionLower.hx:554`,
   `:651`).
 - The flag is set only during an incremental cycle. Coverage is not certified: `docs/reports/2026-10-gc-profile.md`
   says the inventory is "a starting inventory, not a certification that all heap writes have been enumerated".
@@ -266,7 +266,7 @@ Every later phase is unsound if one heap pointer store bypasses the barrier, so 
 - JIT: confirm every `STORE_MEM` of a pointer-typed value into a heap destination in `jit_emit.c` goes through
   `emit_managed_store`/`emit_managed_copy` (15 uses of the managed helpers against 20 other store sites today), on
   both backends.
-- C backend: confirm `HlcFunctionLower.hx` has no pointer store outside the two helper sites, including enum payload
+- C backend: confirm `CFunctionLower.hx` has no pointer store outside the two helper sites, including enum payload
   and closure environment initialisation.
 - **Make the barrier exist everywhere first** (review): compile `hl_gc_write_barrier` on every platform and in
   `GC_DEBUG`/`GC_MEMCHK` builds, independent of the incremental collector.
@@ -276,7 +276,7 @@ Every later phase is unsound if one heap pointer store bypasses the barrier, so 
   `hl_aptr(a,…)[i] = <allocating call>` in std/types.c:475 and :667, std/fun.c:265, std/error.c:261; the bindings
   loop of `hl_alloc_obj` (gc.c:2785). Known stores that rely on the rule and must stay within it: the JIT's enum
   payload and box payload (jit_emit.c:2470, :1027, :1039) and the C backend's enum payload
-  (HlcFunctionLower.hx:1186).
+  (CFunctionLower.hx:1186).
 - Check whether `OSetMem` (jit_emit.c:2351) can store a pointer into a block that holds pointers.
 - **Oracle.** With the barrier always on, at every collection compare the software dirty set against a
   stop-the-world check: any marked block holding a pointer to a block that the barrier-only result would free is a

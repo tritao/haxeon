@@ -19,7 +19,7 @@ import compiler.ir.Ir;
  * `IrOpcode.ExactTypeTest` holds for a plain object whose class is exactly T: not a subclass, not an object wrapped in a virtual, not
  * a boxed value, not null. Where it holds, a checked cast of the value to `Obj(T)` cannot fail, so a backend may cast without
  * checking (HlLower). It is the same kind of fact as IrNonNullFacts, about one class instead of non-null. Every backend lowers
- * `ExactTypeTest` inline: a type load and a compare (HlLower, HlcFunctionLower, WasmFunctionLower).
+ * `ExactTypeTest` inline: a type load and a compare (HlLower, CFunctionLower, WasmFunctionLower).
  */
 @:nullSafety(Strict)
 class IrExactTypeFacts {

@@ -1,11 +1,11 @@
 package compiler.backend.c;
 
-import compiler.backend.c.HlcModule.HlcFile;
+import compiler.backend.c.CModule.HlcFile;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.Ir.IrProgram;
-import compiler.ir.IrFunction;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
@@ -19,18 +19,18 @@ import haxe.io.BytesOutput;
  * IR declarations, options, source anchors, and lifetime groups, paired with the ordered `IrFunction` identities and the
  * LZ4-compressed emitted C files.
  *
- * On a settled restart where the structural digest and every `IrFunction` match, `HlcBackendSession` skips HashLink assembly,
- * `HlcModule.collect`, `settleNames`, per-function lowering, and C file emission completely, returning the byte-identical C
+ * On a settled restart where the structural digest and every `IrFunction` match, `CBackendSession` skips HashLink assembly,
+ * `CModule.collect`, `settleNames`, per-function lowering, and C file emission completely, returning the byte-identical C
  * files directly without touching `StoredBackendUnits` or dirtying the query store.
  */
 @:nullSafety(Strict)
-class HlcBuildManifest {
+class CBuildManifest {
 	public static inline final FORMAT = "hlc-manifest-v2";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;
 
-	/** Ordered functions of the `IrProgram` handed to `HlcBackendSession.assemble`. */
+	/** Ordered functions of the `IrProgram` handed to `CBackendSession.assemble`. */
 	public final sources:Array<IrFunction>;
 
 	public final moduleFunctions:Int;
@@ -85,7 +85,7 @@ class HlcBuildManifest {
 		return decoded;
 	}
 
-	/** Computes the 128-bit process-independent structural digest of every non-body input `HlcBackendSession.assemble` reads. */
+	/** Computes the 128-bit process-independent structural digest of every non-body input `CBackendSession.assemble` reads. */
 	public static function computeDigest(ir:IrProgram, inlineAllocation:Bool, sourcesKey:String,
 			lifetimeGroups:Map<String, String>):BackendUnitFingerprint {
 		var d = new WideDigest();
@@ -109,7 +109,7 @@ class HlcBuildManifest {
 		return StoredBackendUnits.fingerprintOf(d);
 	}
 
-	public static function write(manifest:HlcBuildManifest, table:IrFunctionTable, output:QueryStoreWriter):Void {
+	public static function write(manifest:CBuildManifest, table:IrFunctionTable, output:QueryStoreWriter):Void {
 		output.text(manifest.format);
 		output.scalar(manifest.digest.first);
 		output.scalar(manifest.digest.second);
@@ -127,7 +127,7 @@ class HlcBuildManifest {
 		output.bytes(payload.bytes);
 	}
 
-	public static function read(table:IrFunctionTable, input:QueryStoreReader):HlcBuildManifest {
+	public static function read(table:IrFunctionTable, input:QueryStoreReader):CBuildManifest {
 		var format = input.text(),
 			digest:BackendUnitFingerprint = {
 				first: input.scalar(),
@@ -143,7 +143,7 @@ class HlcBuildManifest {
 		var compressed = input.flag();
 		var uncompressedSize = input.count();
 		var payload = input.bytesInPlace();
-		return new HlcBuildManifest(format, digest, sources, moduleFunctions, moduleNatives, reusedFunctions, null,
+		return new CBuildManifest(format, digest, sources, moduleFunctions, moduleNatives, reusedFunctions, null,
 			payload, compressed, uncompressedSize);
 	}
 

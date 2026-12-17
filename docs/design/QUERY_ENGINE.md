@@ -322,7 +322,7 @@ Everything below keeps results across builds outside the engine. Lines are the f
 | **Stays:** `HlModuleAssembler`, `HlFunctionCache`, `HlSymbolTable`'s published prefix, `hl/persistence`, Wasm `patchState` | 1,041, 286, —, 933 | published slots | live patching | not caches: the running module's state, an input to the next patch; the loader mints stable ids (MODULE_SECTIONS.md, slice 4d), and these shrink further to the semantic baseline (MODULE_SECTIONS.md, 4) |
 | **Stays here:** frontend canonical forms, `semanticProgram`, `programFacts`, `lastTypedProgram`, `ReachabilityCache`; interning tables (the prints are a written kind since step 3d) | — | — | — | step 3c and M4c; COMPILER_FOUNDATIONS item 4 |
 
-`HlcBackendSession` keeps nothing. The compiler's no-op result is already the engine's (step 2).
+`CBackendSession` keeps nothing. The compiler's no-op result is already the engine's (step 2).
 
 ### Stable output indices
 

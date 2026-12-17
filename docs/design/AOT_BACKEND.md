@@ -25,7 +25,7 @@ HashLink IR pipeline; `IrPipelineContext.isWasm()` is false), and differs only i
 
 ## Where it hooks in
 
-After the inliner stage, on the published bodies, exactly where `HlLower` reads them. `HlcBackendSession` (the session
+After the inliner stage, on the published bodies, exactly where `HlLower` reads them. `CBackendSession` (the session
 backend for `hlc`, beside `HashLinkBackendSession` and `WasmBackendSession`) does a plain HashLink assembly
 (`HlPlainBuild`: reachable from the entry, `IrSharedRuntimeCalls`, a fresh `HlModuleAssembler`) and keeps the assembler's
 symbol table and the program it lowered. That assembly decides everything the runtime sees:
@@ -33,8 +33,8 @@ symbol table and the program it lowered. That assembly decides everything the ru
 - the type table (`HlCode.types`: objects with field order and prototypes, virtuals, enums, enum tags, functions),
 - globals and their types, constants (String literals), natives and their slots, function slots and the entry point.
 
-The C backend reuses those decisions; it never lays out a type itself. `HlcModule` lowers each function's body to C
-(`HlcFunctionLower`), resolving names through the same symbol table (function slots, global indices, type indices, field
+The C backend reuses those decisions; it never lays out a type itself. `CModule` lowers each function's body to C
+(`CFunctionLower`), resolving names through the same symbol table (function slots, global indices, type indices, field
 indices), and writes the module image (below). The bytecode `HlLower` produced alongside is not used except as the
 image's function signatures; a later step skips lowering bodies to bytecode for `hlc`. The assembler keeps the program it
 lowered for this (`HlModuleAssembler.keepsProgram`), so the C backend sees exactly the functions the slots were given,
@@ -45,7 +45,7 @@ Lowering decisions that are semantics, not encoding, must be the same in both ba
 `IrExactTypeFacts.TEST`, `IrHlFrameStorage`, `IrScalarWordBits`, `IrValueLaneReference`), string literals as constant
 globals, nullary enum constructors cached in globals, enum tags as `index + 1`. While both lowerings are young they
 share these by calling the same helpers; once the C backend covers the IR, the decisions move into one
-`HlLoweringDecisions` that `HlLower` and `HlcFunctionLower` both read, so neither can drift.
+`HlLoweringDecisions` that `HlLower` and `CFunctionLower` both read, so neither can drift.
 
 ## Runtime image and initialization
 
@@ -111,14 +111,14 @@ The sources go to `OUTPUT.c/`:
   index), the type descriptors, globals and allocation descriptors it reads, the natives it calls and the prototypes of
   the functions it names, each kind sorted by name. So no file parses the whole program's declarations (one header of all
   of them was 3 MB, parsed by each of 517 files), and a declaration's change rebuilds only the files that use it.
-- `image.c` (`HlcImage`): the module image (as little-endian 64-bit words, which a C compiler reads far faster than bytes), the slot
+- `image.c` (`CImage`): the module image (as little-endian 64-bit words, which a C compiler reads far faster than bytes), the slot
   table (function pointers by slot), the generated functions by C name, the layouts to check, and the pointers the files
   name with their table positions (below). It is the one file that depends on table positions.
 - `main`: the SDK's `src/hlc_main.c` (`native/aot/hlc_main.c` in the repository), compiled with them: `haxeon_app_run`,
   which the SDK's entry points (`src/haxeon_app.c`, the same an app's development build starts from) call.
 
 Every C name is derived from what it names, never from a table position, so a file's text depends only on what it uses
-and an added class does not rewrite the files that do not use it (`HlcStableNames`):
+and an added class does not rewrite the files that do not use it (`CStableNames`):
 
 - functions from their Haxe names (`hx_Point_sum`), readable in debuggers, `perf` and crash backtraces;
 - an object type's struct from its path (`hlc_obj_Point`), its descriptor `hlc_t_Point` and its inline allocation
@@ -130,12 +130,12 @@ and an added class does not rewrite the files that do not use it (`HlcStableName
 A name part longer than 64 characters is cut and given a digest of the whole. Names that come out the same get a
 digest of what each item is (a type's fields, a global's type), and items that are the same in that too are numbered in
 table order. The names are settled before any C is written: every function is first collected, in slot order
-(`HlcFunctionLower.collect`): it is lowered as it will be written, but with no output, so whatever its lowering uses is
+(`CFunctionLower.collect`): it is lowered as it will be written, but with no output, so whatever its lowering uses is
 interned (the values' and scalar locals' types, String literal and cached enum constant globals, the runtime header of
-the byte fast paths, the typed interface keys, the types allocated inline) and no C name is handed out (`HlcModule` gives
+the byte fast paths, the typed interface keys, the types allocated inline) and no C name is handed out (`CModule` gives
 empty names while it collects). Proofs that only drop checks from the text (non-null facts, loop bounds) are skipped
 then. There is one lowering, so collection cannot miss what writing uses; writing then only reads the tables, and a type
-or global it would intern still stops the build (`HlcModule.typeIndex` and the others). While a file is written the names it uses are
+or global it would intern still stops the build (`CModule.typeIndex` and the others). While a file is written the names it uses are
 recorded (`HlcUsage`: structs, descriptors, globals, natives, allocation descriptors, functions), and its declarations are
 made from that record, each kind sorted by name. The descriptors,
 globals and natives are pointers (`hl_type *hlc_t_Point`, `void *hlc_g_Main_count`, `void *hlc_np_…`) that `image.c`
@@ -354,7 +354,7 @@ clang-cl is the compiler the Windows release uses.
 The CLI (`haxeon`, the VM running `haxeon-cli.hl`) runs the compiler in three roles: one compile (`compiler.tools.CompilerMain`,
 the one-shot fallback), a compile server per project (`tools.CompilerServer`, which `build.execution.CompilerClient`
 starts and reuses), and the tools that carry the compiler: the language server (`editor.lsp.LspMain`, `haxeon lsp`), the typed lint rules
-(`cli.LintMain`) and the FFI tools (`compiler.ffi.FfiImportMain`, `compiler.ffi.FfiAuditMain`). Under the JIT each is a bytecode build of its own, made from
+(`cli.lint.LintMain`) and the FFI tools (`compiler.ffi.FfiImportMain`, `compiler.ffi.FfiAuditMain`). Under the JIT each is a bytecode build of its own, made from
 the checkout's sources with the pinned Haxe and cached (the session directory, `out/tools`), and every start of one JITs all of its
 functions first (about a second for the compiler, and over a second for the CLI itself, on every command).
 

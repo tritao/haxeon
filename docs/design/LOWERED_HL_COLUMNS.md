@@ -89,7 +89,7 @@ operands in the scratch column in place, through the schema.
 - tests that build functions use the builder;
 - tests and `CompilerDriver`'s dump print the code through one printer, `HlFunction.instructionText`, which uses the
   opcode names `HlOpcodeSchema.name` already gives;
-- `HlcImage`'s one-instruction stub uses the builder.
+- `CImage`'s one-instruction stub uses the builder.
 
 **Not in scope.**
 - `HlModuleReader` keeps its own decoded form, which exists to check the writer independently.
@@ -121,7 +121,7 @@ Each step leaves the compiler byte-identical on the frozen self-compile:
    opcode and operands. This step checks the schema against today's behaviour.
 2. **Columns.**
    - The builder in `HlLowerScratch`; `HlFunction` holds the columns.
-   - The writer, patch writer, section writer, validator, `HlcImage`, the census and the tests move over.
+   - The writer, patch writer, section writer, validator, `CImage`, the census and the tests move over.
    - The enum and the step 1 adapter are deleted.
 
    One commit, because two forms of a lowered function would be a second source of truth.

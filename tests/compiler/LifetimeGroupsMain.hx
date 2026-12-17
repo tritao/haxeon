@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.Frontend;
-import compiler.backend.c.HlcBuildManifest;
+import compiler.backend.c.CBuildManifest;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlWriter;
@@ -72,11 +72,11 @@ class LifetimeGroupsMain {
 		var hlcResult = hlc.compile("Main");
 		var hlcFiles = BackendArtifacts.c(hlcResult.artifact).files;
 		expect(hlcFiles.length > 0, "HLC target builds with lifetime groups");
-		var manifestA = HlcBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "tree"]);
-		var manifestB = HlcBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "other"]);
+		var manifestA = CBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "tree"]);
+		var manifestB = CBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "other"]);
 		expect(manifestA.first != manifestB.first || manifestA.second != manifestB.second
 			|| manifestA.third != manifestB.third || manifestA.fourth != manifestB.fourth,
-			"HlcBuildManifest digest covers lifetimeGroups");
+			"CBuildManifest digest covers lifetimeGroups");
 		var groups = ["Pair" => "tree"],
 			specialization =
 				GeneratedNames.specialization(GeneratedNames.specializationKey(GeneratedNames.ownerOrigin("Pair"),

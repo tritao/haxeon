@@ -1,4 +1,4 @@
-package cli;
+package cli.lint;
 
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;

@@ -1,4 +1,4 @@
-import profiler.HldiClient;
+import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 
 class ProfilerCalibrationMain {
@@ -7,7 +7,7 @@ class ProfilerCalibrationMain {
 			port = args.length == 1 ? Std.parseInt(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-calibration-test.hl PORT";
-		var session = new ProfilerSession(new HldiClient("127.0.0.1", port, 5.0));
+		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 5.0));
 		for (rate in [100, 250, 1000]) {
 			session.start(rate);
 			var before = session.sampleRecords;

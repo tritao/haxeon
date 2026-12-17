@@ -800,7 +800,7 @@ class Compiler {
 		if (state.backend.backendTarget() != backendTarget)
 			state.backend = switch backendTarget {
 				case HashLink: new HashLinkBackendSession(new HlModuleAssembler());
-				case HashLinkC: new compiler.compilation.HlcBackendSession();
+				case HashLinkC: new compiler.compilation.CBackendSession();
 				case Wasm32 | Wasm64 | WasmGc: new WasmBackendSession(backendTarget);
 			};
 		for (module in modules) {

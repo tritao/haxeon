@@ -1,6 +1,6 @@
 package compiler.backend.c;
 
-import compiler.backend.c.HlcTypes.HlcUsage;
+import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.Symbol.SymbolMap;
@@ -35,10 +35,10 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 @:nullSafety(Strict)
-class HlcUnitCache {
+class CUnitCache {
 	public static inline final FORMAT = "hlc-unit-v4";
 
-	final module:HlcModule;
+	final module:CModule;
 	var envFirst = 0;
 	var envSecond = 0;
 	var envThird = 0;
@@ -50,7 +50,7 @@ class HlcUnitCache {
 	final nativeSlotByName:Map<String, Int> = [];
 	final allocationIndexByName:Map<String, Int> = [];
 
-	public function new(module:HlcModule) {
+	public function new(module:CModule) {
 		this.module = module;
 		var structNames = module.types.structNames;
 		if (structNames != null)

@@ -5,17 +5,17 @@ import haxe.Int64;
 import haxe.io.Bytes;
 import haxe.io.FPHelper;
 import portable.Lz4;
-import profiler.HldiTypes.HldiClockPair;
-import profiler.HldiTypes.HldiDataFrame;
-import profiler.HldiTypes.HldiMetadata;
-import profiler.HldiTypes.HldiRecord;
-import profiler.HldiTypes.HldiSessionInfo;
-import profiler.HldiTypes.HldiSourceLine;
-import profiler.HldiTypes.HldiStats;
-import profiler.HldiTypes.HldiSymbol;
+import profiler.DiagnosticsTypes.DiagnosticsClockPair;
+import profiler.DiagnosticsTypes.DiagnosticsDataFrame;
+import profiler.DiagnosticsTypes.DiagnosticsMetadata;
+import profiler.DiagnosticsTypes.DiagnosticsRecord;
+import profiler.DiagnosticsTypes.DiagnosticsSessionInfo;
+import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
+import profiler.DiagnosticsTypes.DiagnosticsStats;
+import profiler.DiagnosticsTypes.DiagnosticsSymbol;
 
 @:nullSafety(Strict)
-class HldiReader {
+class DiagnosticsReader {
 	public final bytes:Bytes;
 	public var position(default, null):Int = 0;
 
@@ -72,9 +72,9 @@ class HldiReader {
 }
 
 @:nullSafety(Strict)
-class HldiCodec {
-	public static function metadata(bytes:Bytes):HldiMetadata {
-		var input = new HldiReader(bytes), schema = input.u32();
+class DiagnosticsCodec {
+	public static function metadata(bytes:Bytes):DiagnosticsMetadata {
+		var input = new DiagnosticsReader(bytes), schema = input.u32();
 		if (schema < 1 || schema > 4)
 			throw new InternalError('Unsupported HLDI metadata schema $schema');
 		var moduleCount = count(input, "modules"), symbols = [], revisions = new Map<String, Int>();
@@ -100,7 +100,7 @@ class HldiCodec {
 						name = input.take(count(input, "symbol name bytes")).toString();
 					if (size <= 0)
 						throw new InternalError('Invalid empty HLDI symbol $name');
-					var lines:Array<HldiSourceLine> = [];
+					var lines:Array<DiagnosticsSourceLine> = [];
 					if (schema >= 2)
 						for (_ in 0...count(input, "source lines")) {
 							var jitOffset = input.u32(),
@@ -117,22 +117,23 @@ class HldiCodec {
 								throw new InternalError('Invalid source mapping for $name');
 							if (lines.length != 0 && haxe.Int32.ucompare(jitOffset, lines[lines.length - 1].offset) < 0)
 								throw new InternalError('Unsorted source mapping for $name');
-							lines.push(new HldiSourceLine(jitOffset, endOffset, opcodeIndex, opcode, files[fileId],
+							lines.push(new DiagnosticsSourceLine(jitOffset, endOffset, opcodeIndex, opcode,
+								files[fileId],
 								line));
 						}
 					var start = Int64.add(base, Int64.make(0, offset)),
 						end = Int64.add(start, Int64.make(0, size));
-					symbols.push(new HldiSymbol(moduleId, regionRevision, functionId, start, end, name, lines));
+					symbols.push(new DiagnosticsSymbol(moduleId, regionRevision, functionId, start, end, name, lines));
 				}
 			}
 		}
 		if (input.remaining() != 0)
 			throw new InternalError('Trailing HLDI metadata bytes: ${input.remaining()}');
 		symbols.sort((left, right) -> Int64.ucompare(left.start, right.start));
-		return new HldiMetadata(schema, symbols, revisions);
+		return new DiagnosticsMetadata(schema, symbols, revisions);
 	}
 
-	static function count(input:HldiReader, what:String):Int {
+	static function count(input:DiagnosticsReader, what:String):Int {
 		var value = input.u32();
 		if (value < 0 || value > 10000000)
 			throw new InternalError('Invalid HLDI $what count $value');
@@ -142,7 +143,7 @@ class HldiCodec {
 
 /** Converts record ticks to seconds by interpolating between the clock pairs the runtime pushes. */
 @:nullSafety(Strict)
-class HldiClock {
+class DiagnosticsClock {
 	final pairTicks:Array<Int64> = [];
 	final pairNanos:Array<Int64> = [];
 	var originNanos:Int64 = Int64.ofInt(0);
@@ -157,7 +158,7 @@ class HldiClock {
 	public function pairs():Int
 		return pairTicks.length;
 
-	public function add(pair:HldiClockPair):Void {
+	public function add(pair:DiagnosticsClockPair):Void {
 		if (pairTicks.length != 0) {
 			if (Int64.ucompare(pair.ticks, pairTicks[pairTicks.length - 1]) <= 0)
 				return;
@@ -207,7 +208,7 @@ class HldiClock {
 
 /** Decodes the frames HLDI v2 pushes and the per-thread records inside its data frames. */
 @:nullSafety(Strict)
-class HldiFrames {
+class DiagnosticsFrames {
 	public static inline final PUSH_METADATA = 4;
 	public static inline final PUSH_SESSION = 16;
 	public static inline final PUSH_DATA = 17;
@@ -230,28 +231,28 @@ class HldiFrames {
 	public static inline final RECORD_SAMPLE = 0x22;
 	public static inline final RECORD_STALL = 0x30;
 
-	/** HldiRecord kinds this decoder produces. */
+	/** DiagnosticsRecord kinds this decoder produces. */
 	public static inline final KIND_SAMPLE = 1;
 
 	public static inline final KIND_EVENT = 2;
 	public static inline final KIND_ENTER = 3;
 
-	public static function session(payload:Bytes):HldiSessionInfo {
-		var input = new HldiReader(payload),
+	public static function session(payload:Bytes):DiagnosticsSessionInfo {
+		var input = new DiagnosticsReader(payload),
 			version = input.u32(),
 			sources = input.u32(),
 			tickKind = input.u32();
 		input.u32();
-		return new HldiSessionInfo(version, sources, tickKind, input.u64(), input.u64());
+		return new DiagnosticsSessionInfo(version, sources, tickKind, input.u64(), input.u64());
 	}
 
-	public static function clock(payload:Bytes):HldiClockPair {
-		var input = new HldiReader(payload);
-		return new HldiClockPair(input.u64(), input.u64(), input.u64());
+	public static function clock(payload:Bytes):DiagnosticsClockPair {
+		var input = new DiagnosticsReader(payload);
+		return new DiagnosticsClockPair(input.u64(), input.u64(), input.u64());
 	}
 
 	public static function threads(payload:Bytes):Array<{id:Int, name:String}> {
-		var input = new HldiReader(payload), count = input.u32(), result = [];
+		var input = new DiagnosticsReader(payload), count = input.u32(), result = [];
 		if (count < 0 || count > 1000000)
 			throw new InternalError('Invalid HLDI thread count $count');
 		for (_ in 0...count) {
@@ -261,18 +262,18 @@ class HldiFrames {
 		return result;
 	}
 
-	public static function stats(payload:Bytes):HldiStats {
-		var input = new HldiReader(payload),
+	public static function stats(payload:Bytes):DiagnosticsStats {
+		var input = new DiagnosticsReader(payload),
 			inUse = input.u32(),
 			count = input.u32();
-		return new HldiStats(inUse, count, input.u64(), input.u64(), input.u64(), input.u64());
+		return new DiagnosticsStats(inUse, count, input.u64(), input.u64(), input.u64(), input.u64());
 	}
 
 	static inline final MAX_DATA_LENGTH = 256 << 20;
 
 	/** A data frame's thread and records, decompressed when the frame says so. */
-	public static function data(payload:Bytes):HldiDataFrame {
-		var input = new HldiReader(payload),
+	public static function data(payload:Bytes):DiagnosticsDataFrame {
+		var input = new DiagnosticsReader(payload),
 			threadId = input.u32(),
 			flags = input.u32(),
 			rawLength = input.u32();
@@ -288,13 +289,13 @@ class HldiFrames {
 				throw new InternalError("HLDI data frame length does not match its payload");
 			records = payload.sub(16, rawLength);
 		}
-		return new HldiDataFrame(threadId, flags, rawLength, records);
+		return new DiagnosticsDataFrame(threadId, flags, rawLength, records);
 	}
 
 	/** Samples, events and instrumented-call entries from one thread's records; the other kinds are validated and skipped. */
-	public static function records(clock:HldiClock, threadId:Int, bytes:Bytes):Array<HldiRecord> {
-		var input = new HldiReader(bytes),
-			result:Array<HldiRecord> = [],
+	public static function records(clock:DiagnosticsClock, threadId:Int, bytes:Bytes):Array<DiagnosticsRecord> {
+		var input = new DiagnosticsReader(bytes),
+			result:Array<DiagnosticsRecord> = [],
 			empty = Bytes.alloc(0);
 		while (input.remaining() > 0) {
 			var low = input.u32(),
@@ -303,7 +304,7 @@ class HldiFrames {
 				time = clock.seconds(Int64.make(high & 0xFFFFFF, low));
 			switch kind {
 				case RECORD_ENTER:
-					result.push(new HldiRecord(KIND_ENTER, 0, time, threadId, 0, [input.u64()], empty));
+					result.push(new DiagnosticsRecord(KIND_ENTER, 0, time, threadId, 0, [input.u64()], empty));
 				case RECORD_EXIT, RECORD_SPAN_END:
 				case RECORD_UNWIND, RECORD_FRAME_MARK, RECORD_FRAME_IDLE, RECORD_STALL:
 					input.skip(8);
@@ -317,7 +318,7 @@ class HldiFrames {
 						length = input.u32(),
 						payload = input.take(length);
 					input.skip(padded(length) - length);
-					result.push(new HldiRecord(KIND_EVENT, 0, time, threadId, id, [], payload));
+					result.push(new DiagnosticsRecord(KIND_EVENT, 0, time, threadId, id, [], payload));
 				case RECORD_COUNTER:
 					input.skip(8);
 					var units = input.u32(), encoding = input.u32(), stride = encoding == 1 ? 1 : 2;
@@ -329,7 +330,7 @@ class HldiFrames {
 						frames = input.u16(),
 						flags = input.u8();
 					input.u8();
-					result.push(new HldiRecord(KIND_SAMPLE, flags, time, sampleThread, frames,
+					result.push(new DiagnosticsRecord(KIND_SAMPLE, flags, time, sampleThread, frames,
 						[for (_ in 0...frames) input.u64()], empty));
 				default:
 					throw new InternalError('Unknown HLDI record kind $kind');

@@ -4,7 +4,7 @@ import haxe.Int64;
 import haxe.io.Bytes;
 
 @:nullSafety(Strict)
-class HldiHello {
+class DiagnosticsHello {
 	public final version:Int;
 	public final capabilities:Int;
 	public final runtimeVersion:Int;
@@ -19,7 +19,7 @@ class HldiHello {
 }
 
 @:nullSafety(Strict)
-class HldiStatus {
+class DiagnosticsStatus {
 	public final active:Bool;
 	public final sources:Int;
 	public final chunks:Int;
@@ -39,7 +39,7 @@ class HldiStatus {
 
 /** A frame the runtime pushed (flag bit 2). */
 @:nullSafety(Strict)
-class HldiFrame {
+class DiagnosticsFrame {
 	public final type:Int;
 	public final flags:Int;
 	public final payload:Bytes;
@@ -52,7 +52,7 @@ class HldiFrame {
 }
 
 @:nullSafety(Strict)
-class HldiSessionInfo {
+class DiagnosticsSessionInfo {
 	public final version:Int;
 	public final sources:Int;
 	public final tickKind:Int;
@@ -69,7 +69,7 @@ class HldiSessionInfo {
 }
 
 @:nullSafety(Strict)
-class HldiClockPair {
+class DiagnosticsClockPair {
 	public final ticks:Int64;
 	public final monotonicNs:Int64;
 	public final unixNs:Int64;
@@ -82,7 +82,7 @@ class HldiClockPair {
 }
 
 @:nullSafety(Strict)
-class HldiDataFrame {
+class DiagnosticsDataFrame {
 	public final threadId:Int;
 	public final flags:Int;
 	public final rawLength:Int;
@@ -99,7 +99,7 @@ class HldiDataFrame {
 }
 
 @:nullSafety(Strict)
-class HldiStats {
+class DiagnosticsStats {
 	public final chunksInUse:Int;
 	public final chunkCount:Int;
 	public final stalls:Int64;
@@ -119,7 +119,7 @@ class HldiStats {
 }
 
 @:nullSafety(Strict)
-class HldiSourceLine {
+class DiagnosticsSourceLine {
 	public final offset:Int;
 	public final endOffset:Int;
 	public final opcodeIndex:Int;
@@ -138,17 +138,17 @@ class HldiSourceLine {
 }
 
 @:nullSafety(Strict)
-class HldiSymbol {
+class DiagnosticsSymbol {
 	public final moduleId:Int64;
 	public final revision:Int;
 	public final functionId:Int;
 	public final start:Int64;
 	public final end:Int64;
 	public final name:String;
-	public final lines:Array<HldiSourceLine>;
+	public final lines:Array<DiagnosticsSourceLine>;
 
 	public function new(moduleId:Int64, revision:Int, functionId:Int, start:Int64, end:Int64, name:String,
-			lines:Array<HldiSourceLine>) {
+			lines:Array<DiagnosticsSourceLine>) {
 		this.moduleId = moduleId;
 		this.revision = revision;
 		this.functionId = functionId;
@@ -158,7 +158,7 @@ class HldiSymbol {
 		this.lines = lines;
 	}
 
-	public function sourceAt(address:Int64):Null<HldiSourceLine> {
+	public function sourceAt(address:Int64):Null<DiagnosticsSourceLine> {
 		var relative = Int64.sub(address, start), low = 0, high = lines.length;
 		if (relative.high != 0)
 			return null;
@@ -177,12 +177,12 @@ class HldiSymbol {
 }
 
 @:nullSafety(Strict)
-class HldiMetadata {
+class DiagnosticsMetadata {
 	public final schema:Int;
-	public final symbols:Array<HldiSymbol>;
+	public final symbols:Array<DiagnosticsSymbol>;
 	public final revisions:Map<String, Int>;
 
-	public function new(schema:Int, symbols:Array<HldiSymbol>, revisions:Map<String, Int>) {
+	public function new(schema:Int, symbols:Array<DiagnosticsSymbol>, revisions:Map<String, Int>) {
 		this.schema = schema;
 		this.symbols = symbols;
 		this.revisions = revisions;
@@ -190,7 +190,7 @@ class HldiMetadata {
 }
 
 @:nullSafety(Strict)
-class HldiRecord {
+class DiagnosticsRecord {
 	public final kind:Int;
 	public final flags:Int;
 	public final timestamp:Float;

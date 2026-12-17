@@ -72,7 +72,7 @@ class HlWriter {
 		return output.finish().flatten();
 
 	/**
-	 * The module as one dense HLB 8 module: what an AOT image holds (`HlcImage`), and what a test writes of a module it lowered by
+	 * The module as one dense HLB 8 module: what an AOT image holds (`CImage`), and what a test writes of a module it lowered by
 	 * itself. A build's module is written as sections (`HlSectionWriter`), which the loader links. The functions' names, when the
 	 * module has them, go in a function identities section, by which the loader names them.
 	 */

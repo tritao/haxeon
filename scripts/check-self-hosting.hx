@@ -20,7 +20,7 @@ function main() {
 		"compiler.driver.CompilerMain", "compiler.driver.SimpleMain", "compiler.ffi.FfiImportMain",
 		"compiler.ffi.FfiAuditMain",
 		"compiler.ffi.FfiCheckMain", "compiler.ffi.FfiProjectMain", "editor.EditorServiceMain",
-		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.LintMain"
+		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.lint.LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Path.directory(Script.directory()),

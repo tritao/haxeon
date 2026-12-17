@@ -21,7 +21,7 @@ import compiler.ir.reuse.IrFactReader;
  * Sound intra-procedural bounds-check elimination (BCE) for `ArrayGet` and `ArraySet`.
  *
  * Marks proven in-bounds `ArrayGet` and `ArraySet` rows with the `UNCHECKED_AUX` (1) flag of their `aux` so every backend
- * (`HlLower`, `HlcFunctionLower`, `WasmFunctionLower`) can elide runtime bounds checks safely.
+ * (`HlLower`, `CFunctionLower`, `WasmFunctionLower`) can elide runtime bounds checks safely.
  *
  * Proved safe patterns (100% conservative on any call or instruction that may shrink an array, and conservative
  * on functions with exception handlers):

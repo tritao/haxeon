@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.backend.c.HlcModule.HlcFile;
+import compiler.backend.c.CModule.HlcFile;
 import compiler.query.QueryStore.StoredQueries;
 import haxe.io.Bytes;
 

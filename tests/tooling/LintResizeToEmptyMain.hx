@@ -16,20 +16,20 @@ class LintResizeToEmptyMain {
 		var kept = '\tvalues.resize(count);\n\tvalues.resize(1);\n\tresize(0);\n';
 		var branches = '\t#if haxeon cells.resize(0) #else rows.resize(0) #end;\n';
 		File.saveContent(path, 'function main() {\n\tvalues.resize(0);\n\tthis.rows.resize( 0 );\n$branches$kept}\n');
-		if (cli.LintCommand.run(["--only", "resize-to-empty", path]) != 1)
+		if (cli.lint.LintCommand.run(["--only", "resize-to-empty", path]) != 1)
 			throw "lint did not report resize(0)";
-		if (cli.LintCommand.run(["--fix", "--only", "resize-to-empty", path]) != 0)
+		if (cli.lint.LintCommand.run(["--fix", "--only", "resize-to-empty", path]) != 0)
 			throw "lint --fix failed";
 		var fixed = File.getContent(path);
 		var fixedBranches = '\t#if haxeon cells.truncate(0) #else rows.truncate(0) #end;\n';
 		if (fixed != 'function main() {\n\tvalues.truncate(0);\n\tthis.rows.truncate( 0 );\n$fixedBranches$kept}\n')
 			throw 'lint --fix wrote: $fixed';
-		if (cli.LintCommand.run(["--only", "resize-to-empty", path]) != 0)
+		if (cli.lint.LintCommand.run(["--only", "resize-to-empty", path]) != 0)
 			throw "lint reported truncate(0)";
 		var off = Path.join([base, "Off.hx"]);
 		File.saveContent(off,
 			'// @lint:off resize-to-empty: the subject of this test\nfunction main() {\n\tvalues.resize(0);\n}\n');
-		if (cli.LintCommand.run(["--only", "resize-to-empty", off]) != 0)
+		if (cli.lint.LintCommand.run(["--only", "resize-to-empty", off]) != 0)
 			throw "lint reported resize(0) in a file that turns the rule off";
 		FileTree.remove(base);
 		Sys.println("PASS: lint writes resize(0) as truncate(0), and leaves every other resize");

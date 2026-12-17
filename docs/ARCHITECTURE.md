@@ -102,7 +102,7 @@ Entry points under `src/`:
 | `compiler/ffi/FfiAuditMain.hx` | The cross-target C ABI auditor. |
 | `compiler/ffi/FfiCheckMain.hx` | The HXI direct-call report. |
 | `compiler/ffi/FfiProjectMain.hx` | The Haxe generated for HXI interfaces. |
-| `cli/LintMain.hx` | The lint rules that need the compiler's analysis (`haxeon lint --only unbound-local`, `module-namespace` or `throw-non-exception`, and the part of `function-lambda`'s fix only a lambda's type settles; `cli.TypedLint`), through the language service. |
+| `cli/lint/LintMain.hx` | The lint rules that need the compiler's analysis (`haxeon lint --only unbound-local`, `module-namespace` or `throw-non-exception`, and the part of `function-lambda`'s fix only a lambda's type settles; `cli.lint.TypedLint`), through the language service. |
 
 The project CLI (`tools.Cli`), the compiler CLI (`compiler.tools.CompilerMain`) and the build workflow
 (`cli.dev.BuildMain`) are started by main class, through `scripts/haxeon` and the tool cache

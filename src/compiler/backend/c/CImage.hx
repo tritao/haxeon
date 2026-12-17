@@ -12,12 +12,12 @@ import compiler.core.InternalError;
  * function is written, and is the one file that depends on table positions.
  */
 @:nullSafety(Strict)
-class HlcImage {
-	final module:HlcModule;
+class CImage {
+	final module:CModule;
 	final code:HlCode;
-	final types:HlcTypes;
+	final types:CTypes;
 
-	public function new(module:HlcModule) {
+	public function new(module:CModule) {
 		this.module = module;
 		code = module.code;
 		types = module.types;
@@ -131,7 +131,7 @@ class HlcImage {
 	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
 	 * names is recorded in `usage`.
 	 */
-	public function write(usage:HlcTypes.HlcUsage):String {
+	public function write(usage:CTypes.HlcUsage):String {
 		var stubbed = new HlCode();
 		stubbed.ints = code.ints;
 		stubbed.floats = code.floats;
@@ -222,7 +222,7 @@ class HlcImage {
 		buffer.add('const int hlc_source_path_count = ${paths.length};\n');
 		buffer.add("const char *const hlc_source_paths[] = {");
 		for (path in paths)
-			buffer.add('\n\t${HlcModule.quote(path)},');
+			buffer.add('\n\t${CModule.quote(path)},');
 		buffer.add("\n\tNULL};\n\n");
 		buffer.add('const int hlc_global_count = ${module.globalOffsets.length};\n');
 		buffer.add('const int hlc_global_offsets[] = {${module.globalOffsets.concat([-1]).join(",")}};\n\n');

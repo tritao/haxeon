@@ -1,4 +1,4 @@
-import profiler.HldiClient;
+import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 
 class ProfilerReconnectMain {
@@ -36,7 +36,7 @@ class ProfilerReconnectMain {
 	}
 
 	static function connect(port:Int, token:String):ProfilerSession {
-		var session = new ProfilerSession(new HldiClient("127.0.0.1", port, 1.0, token));
+		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 1.0, token));
 		session.start(100);
 		return session;
 	}

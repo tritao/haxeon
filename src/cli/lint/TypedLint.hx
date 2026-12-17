@@ -1,4 +1,4 @@
-package cli;
+package cli.lint;
 
 import cli.live.LiveEntryPoints;
 import compiler.Compiler;

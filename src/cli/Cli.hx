@@ -25,6 +25,7 @@ import build.native.ToolchainCheck;
 import cli.HaxeArguments.HaxeCompilation;
 import cli.diagnostics.AllocationReport;
 import cli.diagnostics.HeapInspector;
+import cli.lint.LintCommand;
 import cli.live.AndroidWatch;
 import cli.live.LiveEntryPoints;
 import cli.live.LiveHostBuild;
@@ -257,7 +258,7 @@ class Cli {
 					LintCommand.run([for (argument in arguments) if (argument != NO_SERVER) argument], stdlib,
 						(rule, files,
 						fix) -> (server && !fix ? lintInCheckServer(rule, files) : null) ?? runCompilerRole("lint",
-						"cli.LintMain",
+						"cli.lint.LintMain",
 						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
 				case "build": build(arguments, Build);
 				case "check": build(arguments, Check);
@@ -271,7 +272,7 @@ class Cli {
 				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
 					AllocationReport.run(arguments.slice(1));
 				case "heap": HeapInspector.run(arguments);
-				case "hl-stat": runCompilerRole("hl-stat", "cli.diagnostics.HlStatCommand", arguments);
+				case "hl-stat": runCompilerRole("hl-stat", "cli.diagnostics.ModuleStatCommand", arguments);
 				case "lsp": languageServer(arguments);
 				case "ffi": ffi(arguments);
 				case "dev": cli.dev.DevCommand.run(arguments, haxeonHome());

@@ -2,9 +2,9 @@ package compiler.compilation;
 
 import compiler.abi.RuntimeAbi;
 import compiler.backend.BackendTarget;
-import compiler.backend.c.HlcBuildManifest;
-import compiler.backend.c.HlcModule;
-import compiler.backend.c.HlcModule.HlcFile;
+import compiler.backend.c.CBuildManifest;
+import compiler.backend.c.CModule;
+import compiler.backend.c.CModule.HlcFile;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
@@ -20,7 +20,7 @@ import compiler.ir.Ir.IrProgram;
  * program, and a C build is made incremental by the files it leaves unchanged, not by reuse in the session.
  */
 @:nullSafety(Strict)
-class HlcBackendSession implements BackendSession {
+class CBackendSession implements BackendSession {
 	public function new() {}
 
 	public function backendTarget():BackendTarget
@@ -33,7 +33,7 @@ class HlcBackendSession implements BackendSession {
 		return null;
 
 	public function forCandidate():BackendSession
-		return new HlcBackendSession();
+		return new CBackendSession();
 
 	public function environmentKey(context:CompilationContext):String
 		return "hlc:" + context.options.key() + ",sources:" + context.sourcesKey() + ",lifetimes:"
@@ -45,7 +45,7 @@ class HlcBackendSession implements BackendSession {
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var session = context.session, manifestStore = session == null ? null : session.storedHlcManifest;
-		var manifestDigest = manifestStore != null ? HlcBuildManifest.computeDigest(ir,
+		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
 			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
 		var manifestHit = previousManifest != null && manifestDigest != null
@@ -94,7 +94,7 @@ class HlcBackendSession implements BackendSession {
 		var program = assembler.lastProgram;
 		if (program == null)
 			throw new compiler.core.InternalError("The HashLink assembly kept no program for the C backend");
-		var hlcModule = new HlcModule(assembly.module, assembler.symbols, program, assembly.functionIndices,
+		var hlcModule = new CModule(assembly.module, assembler.symbols, program, assembly.functionIndices,
 			context.options.inlineAllocation);
 		var files = hlcModule.emit(session == null ? null : session.storedHlcUnits,
 			context.options.checkReuse);
@@ -108,7 +108,7 @@ class HlcBackendSession implements BackendSession {
 			if (manifestHit != null)
 				manifestStore.record(manifestHit);
 			else
-				manifestStore.record(new HlcBuildManifest(HlcBuildManifest.FORMAT, manifestDigest,
+				manifestStore.record(new CBuildManifest(CBuildManifest.FORMAT, manifestDigest,
 					ir.functions.copy(), assembly.module.functions.length, assembly.module.natives.length,
 					hlcModule.reusedFunctions + hlcModule.loweredFunctions, files));
 		}

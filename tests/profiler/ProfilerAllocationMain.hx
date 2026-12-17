@@ -1,4 +1,4 @@
-import profiler.HldiClient;
+import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 
 class ProfilerAllocationMain {
@@ -7,7 +7,7 @@ class ProfilerAllocationMain {
 			port = args.length == 1 ? Std.parseInt(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-allocation-test.hl PORT";
-		var session = new ProfilerSession(new HldiClient("127.0.0.1", port, 5.0));
+		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 5.0));
 		session.start(100, 1024);
 		for (_ in 0...24) {
 			Sys.sleep(0.1);

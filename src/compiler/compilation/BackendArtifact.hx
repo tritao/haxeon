@@ -32,7 +32,7 @@ typedef WasmArtifact = {
 
 /** What a C build emits: the sources (docs/design/AOT_BACKEND.md), which the driver writes and may compile. */
 typedef HlcArtifact = {
-	final files:Array<compiler.backend.c.HlcModule.HlcFile>;
+	final files:Array<compiler.backend.c.CModule.HlcFile>;
 }
 
 /** The artifact of one build, by backend (`CompileResult.artifact`). */

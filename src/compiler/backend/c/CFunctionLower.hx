@@ -1,7 +1,7 @@
 package compiler.backend.c;
 
-import compiler.backend.c.HlcTypes.HlcField;
-import compiler.backend.c.HlcTypes.HlcUsage;
+import compiler.backend.c.CTypes.HlcField;
+import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.backend.hl.lower.HlLoweringDecisions;
@@ -32,9 +32,9 @@ class HlcUnsupported extends InternalError {}
  * check their receiver for null, is decided once in `HlLoweringDecisions`.
  */
 @:nullSafety(Strict)
-class HlcFunctionLower {
-	final module:HlcModule;
-	final types:HlcTypes;
+class CFunctionLower {
+	final module:CModule;
+	final types:CTypes;
 	final graph = new IrBodyGraph();
 	final nonNullScratch = new IrNonNullScratch();
 
@@ -86,7 +86,7 @@ class HlcFunctionLower {
 	/** The array values read inline (`HlLoweringDecisions.inlineValueArraySlot`), whose value array view is resolved where they are defined. */
 	final viewedArrays:Map<Int, Bool> = [];
 
-	public function new(module:HlcModule) {
+	public function new(module:CModule) {
 		this.module = module;
 		this.types = module.types;
 		arrayBounds = new compiler.backend.hl.lower.HlArrayBounds(module.pureCalls);
@@ -95,7 +95,7 @@ class HlcFunctionLower {
 	/**
 	 * Interns in the module's tables what lowering the function in slot `slot`, whose body is `source`, looks up, and writes
 	 * nothing. Every function is collected before any is lowered, so the C names are settled first and lowering only reads the
-	 * tables (`HlcModule.typeIndex` and the others fail for anything not collected). It visits what `lower` looks up in the
+	 * tables (`CModule.typeIndex` and the others fail for anything not collected). It visits what `lower` looks up in the
 	 * order `lower` looks it up, without writing any text: the scalar locals' types, the type of every value a reachable row
 	 * defines, the typed interface key, then each reachable row's operands (a value a reachable row defines is collected
 	 * already, so these add the arguments; a phi's only from a reachable predecessor, as `edge` reads them) and what the row
@@ -199,7 +199,7 @@ class HlcFunctionLower {
 	/**
 	 * Writes the C definition of the function in slot `slot`, whose body is `source`, to `output`, recording what it names in
 	 * `targetUsage` and the source paths of its `#line`s in `targetPaths`. It only reads the module, which `collect` and
-	 * `HlcModule.settleNames` made final, so each thread lowers with its own instance.
+	 * `CModule.settleNames` made final, so each thread lowers with its own instance.
 	 */
 	public function lower(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
 			targetPaths:SymbolMap<Bool>):Void {
@@ -231,7 +231,7 @@ class HlcFunctionLower {
 		sourcePaths.set(id, true);
 		var quoted = quotedPaths.get(id);
 		if (quoted == null) {
-			quoted = HlcModule.quote(path);
+			quoted = CModule.quote(path);
 			quotedPaths.set(id, quoted);
 		}
 		return quoted;
@@ -615,7 +615,7 @@ class HlcFunctionLower {
 			return;
 		// The JIT names the field a failed check was for; a check before anything else reads "Null access".
 		if (field != null)
-			line('if( !${v(receiver)} ) hl_jit_null_field_access(hl_hash_utf8(${HlcModule.quote(field)}));');
+			line('if( !${v(receiver)} ) hl_jit_null_field_access(hl_hash_utf8(${CModule.quote(field)}));');
 		else
 			line('if( !${v(receiver)} ) hl_null_access();');
 	}
@@ -1711,7 +1711,7 @@ class HlcFunctionLower {
 			for (index in 0...text.length)
 				if (StringTools.fastCodeAt(text, index) > 126)
 					throw unsupported('a non-ASCII C function name or signature');
-			arguments.push('USTR(${HlcModule.quote(text)})');
+			arguments.push('USTR(${CModule.quote(text)})');
 		}
 		if (invocation.nullable != null)
 			arguments.push(invocation.nullable ? "true" : "false");

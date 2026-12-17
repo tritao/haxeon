@@ -35,11 +35,11 @@ class HlcUsage {
  * runtime's at startup.
  */
 @:nullSafety(Strict)
-class HlcTypes {
+class CTypes {
 	final code:HlCode;
 	final fieldCache:Map<Int, Array<HlcField>> = [];
 
-	/** Each object type's struct name (`HlcModule`), settled before any C is written; null while the functions are collected. */
+	/** Each object type's struct name (`CModule`), settled before any C is written; null while the functions are collected. */
 	public var structNames:Null<Array<String>>;
 
 	public function new(code:HlCode)
@@ -148,7 +148,7 @@ class HlcTypes {
 		};
 
 	/**
-	 * Flattens the fields of every object and structure type once the type table is final (`HlcModule.settleNames`), so
+	 * Flattens the fields of every object and structure type once the type table is final (`CModule.settleNames`), so
 	 * `fields` only reads the cache and lowering may run on several threads.
 	 */
 	public function populateFieldCache():Void {

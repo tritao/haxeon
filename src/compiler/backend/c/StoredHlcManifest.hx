@@ -9,7 +9,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 
 /**
- * Lazy-loaded query store kind for `HlcBuildManifest` (`hlc-manifest`), with `IrFunctionTable` as its required table so
+ * Lazy-loaded query store kind for `CBuildManifest` (`hlc-manifest`), with `IrFunctionTable` as its required table so
  * `sources` reload with exact `IrFunction` identities. Non-HLC builds never deserialize this kind.
  */
 @:nullSafety(Strict)
@@ -17,7 +17,7 @@ class StoredHlcManifest extends QueryKindBase {
 	public static inline final KIND = "hlc-manifest";
 
 	final table:IrFunctionTable;
-	var manifest:Null<HlcBuildManifest> = null;
+	var manifest:Null<CBuildManifest> = null;
 	var dirty = false;
 
 	public function new(table:IrFunctionTable) {
@@ -37,13 +37,13 @@ class StoredHlcManifest extends QueryKindBase {
 		return pendingDatabase != null;
 
 	/** The persisted manifest of the last HLC build, loading lazily from the store if needed, or null when none is held. */
-	public function current():Null<HlcBuildManifest> {
+	public function current():Null<CBuildManifest> {
 		ensureLoaded();
 		return manifest;
 	}
 
 	/** Records `next` as the manifest of the completed HLC build. Passing the same instance leaves `dirty` unchanged. */
-	public function record(next:Null<HlcBuildManifest>):Void {
+	public function record(next:Null<CBuildManifest>):Void {
 		ensureLoaded();
 		if (next != null && next != manifest) {
 			manifest = next;
@@ -61,7 +61,7 @@ class StoredHlcManifest extends QueryKindBase {
 			return;
 		}
 		output.flag(true);
-		HlcBuildManifest.write(current, table, output);
+		CBuildManifest.write(current, table, output);
 		dirty = false;
 	}
 
@@ -73,7 +73,7 @@ class StoredHlcManifest extends QueryKindBase {
 		input.seek(loadedMemosAt);
 		if (!input.flag())
 			return;
-		manifest = HlcBuildManifest.read(table, input);
+		manifest = CBuildManifest.read(table, input);
 		dirty = false;
 	}
 }

@@ -1,4 +1,4 @@
-import profiler.HldiClient;
+import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 
 class HldiClientMain {
@@ -15,9 +15,9 @@ class HldiClientMain {
 		if (port == null)
 			throw "Invalid port";
 
-		var client = new HldiClient("127.0.0.1", port, 3.0, args.length == 2 ? args[1] : null);
+		var client = new DiagnosticsClient("127.0.0.1", port, 3.0, args.length == 2 ? args[1] : null);
 		require(client.hello.version == 2, "unexpected protocol version");
-		require(client.hello.capabilities & (HldiClient.CAP_PROFILER | HldiClient.CAP_SYMBOLS) == 3,
+		require(client.hello.capabilities & (DiagnosticsClient.CAP_PROFILER | DiagnosticsClient.CAP_SYMBOLS) == 3,
 			"missing profiler capabilities");
 		var session = new ProfilerSession(client);
 		try {

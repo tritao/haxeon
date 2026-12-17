@@ -4,14 +4,14 @@ import compiler.core.InternalError;
 import haxe.Int64;
 import haxe.Timer;
 import haxe.io.Bytes;
-import profiler.HldiCodec.HldiClock;
-import profiler.HldiCodec.HldiFrames;
-import profiler.HldiCodec.HldiReader;
-import profiler.HldiTypes.HldiFrame;
-import profiler.HldiTypes.HldiMetadata;
-import profiler.HldiTypes.HldiRecord;
-import profiler.HldiTypes.HldiSourceLine;
-import profiler.HldiTypes.HldiSymbol;
+import profiler.DiagnosticsCodec.DiagnosticsClock;
+import profiler.DiagnosticsCodec.DiagnosticsFrames;
+import profiler.DiagnosticsCodec.DiagnosticsReader;
+import profiler.DiagnosticsTypes.DiagnosticsFrame;
+import profiler.DiagnosticsTypes.DiagnosticsMetadata;
+import profiler.DiagnosticsTypes.DiagnosticsRecord;
+import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
+import profiler.DiagnosticsTypes.DiagnosticsSymbol;
 
 enum abstract ProfilerSessionState(String) from String to String {
 	var Connected = "connected";
@@ -327,7 +327,7 @@ class ProfilerSession {
 
 	final nativeSymbols = new Map<String, NativeSymbol>();
 
-	public var metadata(default, null):Null<HldiMetadata>;
+	public var metadata(default, null):Null<DiagnosticsMetadata>;
 	public var lastError(default, null):Null<String>;
 	public final events = new RingBuffer<ProfileEvent>(256);
 	public final leaves = new RingBuffer<ProfileLeaf>(256);
@@ -335,27 +335,27 @@ class ProfilerSession {
 	public var leafCapacity(get, set):Int;
 	public var eventCapacity(get, set):Int;
 
-	final client:HldiClient;
-	var capture:Null<HlpcCapture>;
+	final client:DiagnosticsClient;
+	var capture:Null<CaptureFile>;
 	var capturePath:Null<String>;
-	var clock = new HldiClock();
+	var clock = new DiagnosticsClock();
 	final functions = new Map<String, ProfileAggregate>();
 	final lines = new Map<String, ProfileAggregate>();
 	final stacks = new Map<String, ProfileStack>();
 	// Aggregates by the metadata objects that resolved them, so a sample builds no key strings; cleared when the
 	// metadata or the aggregates change.
-	final functionsBySymbol = new Map<HldiSymbol, ProfileAggregate>();
-	final linesBySource = new Map<HldiSourceLine, ProfileAggregate>();
+	final functionsBySymbol = new Map<DiagnosticsSymbol, ProfileAggregate>();
+	final linesBySource = new Map<DiagnosticsSourceLine, ProfileAggregate>();
 	var sampleRate = 1000;
 	var metadataReceived = false;
 	var endSeen = false;
 	var latestTime = 0.0;
 	// The frames that describe a session, kept so a capture begun mid-session can start with them.
-	var sessionFrame:Null<HldiFrame>;
-	var clockFrame:Null<HldiFrame>;
-	var threadsFrame:Null<HldiFrame>;
+	var sessionFrame:Null<DiagnosticsFrame>;
+	var clockFrame:Null<DiagnosticsFrame>;
+	var threadsFrame:Null<DiagnosticsFrame>;
 
-	public function new(client:HldiClient)
+	public function new(client:DiagnosticsClient)
 		this.client = client;
 
 	function get_timelineCapacity():Int
@@ -401,17 +401,18 @@ class ProfilerSession {
 			pause();
 		this.sampleRate = sampleRate;
 		this.sources = sources != null
-			? sources : HldiClient.SOURCE_SAMPLING | (allocationInterval > 0 ? HldiClient.SOURCE_ALLOC : 0);
+			? sources : DiagnosticsClient.SOURCE_SAMPLING
+			| (allocationInterval > 0 ? DiagnosticsClient.SOURCE_ALLOC : 0);
 		requestedSampleRate = sampleRate;
 		// Ticks restart with each session; its timestamps continue from where the last one stopped.
-		clock = new HldiClock();
+		clock = new DiagnosticsClock();
 		clock.offsetSeconds = latestTime;
 		metadataReceived = false;
 		endSeen = false;
 		var started = false;
 		try {
 			if (capturePath != null && capture == null)
-				capture = new HlpcCapture(capturePath, client.hello.processId, sampleRate, this.sources);
+				capture = new CaptureFile(capturePath, client.hello.processId, sampleRate, this.sources);
 			updateStatus(client.start(this.sources, sampleRate, allocationInterval));
 			started = true;
 			state = Running;
@@ -531,7 +532,7 @@ class ProfilerSession {
 		capturePath = path;
 		if (state != Running)
 			return;
-		var activeCapture = new HlpcCapture(path, client.hello.processId, sampleRate, sources);
+		var activeCapture = new CaptureFile(path, client.hello.processId, sampleRate, sources);
 		try {
 			if (sessionFrame != null)
 				activeCapture.frame(sessionFrame);
@@ -575,7 +576,7 @@ class ProfilerSession {
 		}
 	}
 
-	function updateStatus(status:profiler.HldiTypes.HldiStatus):Void
+	function updateStatus(status:profiler.DiagnosticsTypes.DiagnosticsStatus):Void
 		updateBuffers(status.chunks, status.chunksInUse);
 
 	function updateBuffers(chunks:Int, chunksInUse:Int):Void {
@@ -585,49 +586,49 @@ class ProfilerSession {
 	}
 
 	/** Applies one pushed frame and returns the records it held. */
-	function handle(frame:HldiFrame):Int {
+	function handle(frame:DiagnosticsFrame):Int {
 		var activeCapture = capture;
 		if (activeCapture != null) {
 			activeCapture.frame(frame);
-			if (frame.type == HldiFrames.PUSH_END) {
+			if (frame.type == DiagnosticsFrames.PUSH_END) {
 				activeCapture.close(true);
 				capture = null;
 				capturePath = null;
 			}
 		}
 		switch frame.type {
-			case HldiFrames.PUSH_METADATA:
+			case DiagnosticsFrames.PUSH_METADATA:
 				applyMetadata(frame.payload);
-			case HldiFrames.PUSH_SESSION:
-				var info = HldiFrames.session(frame.payload);
+			case DiagnosticsFrames.PUSH_SESSION:
+				var info = DiagnosticsFrames.session(frame.payload);
 				clock.nominalHz = Std.parseFloat(Int64.toStr(info.nominalHz));
 				sessionFrame = frame;
-			case HldiFrames.PUSH_CLOCK:
-				clock.add(HldiFrames.clock(frame.payload));
+			case DiagnosticsFrames.PUSH_CLOCK:
+				clock.add(DiagnosticsFrames.clock(frame.payload));
 				clockFrame = frame;
-			case HldiFrames.PUSH_THREADS:
-				for (thread in HldiFrames.threads(frame.payload))
+			case DiagnosticsFrames.PUSH_THREADS:
+				for (thread in DiagnosticsFrames.threads(frame.payload))
 					threads.set(thread.id, thread.name);
 				threadsFrame = frame;
-			case HldiFrames.PUSH_STATS:
-				var stats = HldiFrames.stats(frame.payload);
+			case DiagnosticsFrames.PUSH_STATS:
+				var stats = DiagnosticsFrames.stats(frame.payload);
 				updateBuffers(stats.chunkCount, stats.chunksInUse);
 				stalls = stats.stalls;
 				sentBytes = stats.sentBytes;
-			case HldiFrames.PUSH_END:
+			case DiagnosticsFrames.PUSH_END:
 				endSeen = true;
-			case HldiFrames.PUSH_DATA:
+			case DiagnosticsFrames.PUSH_DATA:
 				return handleData(frame);
 			default:
 		}
 		return 0;
 	}
 
-	function handleData(frame:HldiFrame):Int {
+	function handleData(frame:DiagnosticsFrame):Int {
 		var records;
 		try {
-			var data = HldiFrames.data(frame.payload);
-			records = HldiFrames.records(clock, data.threadId, data.records);
+			var data = DiagnosticsFrames.data(frame.payload);
+			records = DiagnosticsFrames.records(clock, data.threadId, data.records);
 			generatedBytes = Int64.add(generatedBytes, Int64.ofInt(data.rawLength));
 		} catch (_:Dynamic) {
 			malformedSegments++;
@@ -641,7 +642,7 @@ class ProfilerSession {
 	function applyMetadata(payload:Bytes):Void {
 		var previous = metadata,
 			started = Timer.stamp(),
-			next = profiler.HldiCodec.metadata(payload);
+			next = profiler.DiagnosticsCodec.metadata(payload);
 		metadataRefreshMs = (Timer.stamp() - started) * 1000;
 		if (previous != null)
 			for (moduleId => revision in next.revisions) {
@@ -674,17 +675,17 @@ class ProfilerSession {
 		return result;
 	}
 
-	function consume(record:HldiRecord):Void {
+	function consume(record:DiagnosticsRecord):Void {
 		if (record.timestamp > latestTime)
 			latestTime = record.timestamp;
-		if (record.kind == HldiFrames.KIND_ENTER) {
+		if (record.kind == DiagnosticsFrames.KIND_ENTER) {
 			instrumentedCalls++;
 			var symbol = resolve(record.frames[0]);
 			if (symbol != null)
 				functionAggregate(symbol).calls++;
 			return;
 		}
-		if (record.kind == HldiFrames.KIND_EVENT) {
+		if (record.kind == DiagnosticsFrames.KIND_EVENT) {
 			consumeEvent(record);
 			return;
 		}
@@ -698,8 +699,8 @@ class ProfilerSession {
 		if (frames.length == 0)
 			return;
 		// Each frame is resolved once; the leaf, the aggregates and the stack all read these.
-		var symbols:Array<Null<HldiSymbol>> = [],
-			locations:Array<Null<HldiSourceLine>> = [],
+		var symbols:Array<Null<DiagnosticsSymbol>> = [],
+			locations:Array<Null<DiagnosticsSourceLine>> = [],
 			natives:Array<Null<NativeSymbol>> = [];
 		for (address in frames) {
 			var symbol = resolve(address),
@@ -757,18 +758,18 @@ class ProfilerSession {
 		timelineSamples.push(new ProfileTimelineSample(timelineSequence, record.timestamp, record.threadId, key));
 	}
 
-	function consumeEvent(record:HldiRecord):Void {
+	function consumeEvent(record:DiagnosticsRecord):Void {
 		events.push(new ProfileEvent(record.timestamp, record.threadId, record.value, record.payload));
 		// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION needs no refresh.
 		if (record.value == EVENT_THREAD_NAME)
 			threads.set(record.threadId, record.payload.toString());
 		if (record.value == EVENT_GC_STATS && record.payload.length == 40) {
-			var input = new HldiReader(record.payload);
+			var input = new DiagnosticsReader(record.payload);
 			gcStats.push(new ProfileGcStats(record.timestamp, input.u64(), input.u64(), input.u64(), input.u64(),
 				input.u64()));
 		}
 		if (record.value == EVENT_NATIVE_SYMBOL && record.payload.length >= 24) {
-			var input = new HldiReader(record.payload),
+			var input = new DiagnosticsReader(record.payload),
 				pc = Int64.toStr(input.u64()),
 				base = input.u64();
 			var moduleLength = input.u32(), symbolLength = input.u32();
@@ -784,7 +785,7 @@ class ProfilerSession {
 		}
 		if (record.value == EVENT_ALLOCATION_SAMPLE && record.payload.length >= 32
 			&& (record.payload.length - 32) % 8 == 0) {
-			var input = new HldiReader(record.payload),
+			var input = new DiagnosticsReader(record.payload),
 				requested = input.u64(),
 				allocated = input.u64(),
 				interval = input.u32(),
@@ -811,7 +812,7 @@ class ProfilerSession {
 		}];
 	}
 
-	function frameDetail(address:Int64, symbol:Null<HldiSymbol>, location:Null<HldiSourceLine>,
+	function frameDetail(address:Int64, symbol:Null<DiagnosticsSymbol>, location:Null<DiagnosticsSourceLine>,
 			native:Null<NativeSymbol>):ProfileStackFrame {
 		if (symbol != null) {
 			var aggregate = functionAggregate(symbol);
@@ -824,7 +825,8 @@ class ProfilerSession {
 			Int64.toStr(Int64.sub(address, native.base)));
 	}
 
-	function captureLeaf(record:HldiRecord, symbol:Null<HldiSymbol>, location:Null<HldiSourceLine>):Void {
+	function captureLeaf(record:DiagnosticsRecord, symbol:Null<DiagnosticsSymbol>,
+			location:Null<DiagnosticsSourceLine>):Void {
 		var address = record.frames[0];
 		if (symbol == null) {
 			leaves.push(new ProfileLeaf(record.timestamp, record.threadId, address));
@@ -837,7 +839,7 @@ class ProfilerSession {
 			location.opcodeIndex, location.opcode, location.file, location.line));
 	}
 
-	function resolve(address:Int64):Null<HldiSymbol> {
+	function resolve(address:Int64):Null<DiagnosticsSymbol> {
 		if (metadata == null)
 			return null;
 		var values = metadata.symbols, low = 0, high = values.length;
@@ -851,7 +853,7 @@ class ProfilerSession {
 		return low != 0 && Int64.ucompare(address, values[low - 1].end) < 0 ? values[low - 1] : null;
 	}
 
-	function functionAggregate(symbol:HldiSymbol):ProfileAggregate {
+	function functionAggregate(symbol:DiagnosticsSymbol):ProfileAggregate {
 		var cached = functionsBySymbol.get(symbol);
 		if (cached != null)
 			return cached;
@@ -865,7 +867,7 @@ class ProfilerSession {
 		return value;
 	}
 
-	function lineAggregate(symbol:HldiSymbol, source:HldiSourceLine):ProfileAggregate {
+	function lineAggregate(symbol:DiagnosticsSymbol, source:DiagnosticsSourceLine):ProfileAggregate {
 		var cached = linesBySource.get(source);
 		if (cached != null)
 			return cached;

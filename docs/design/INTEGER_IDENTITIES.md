@@ -357,7 +357,7 @@ from their instances, its argument list a copy, so a caller that changes a list 
 type's parts have ids too.
 
 **Lifetime and threads.** Before step 2 the session's inline cache owned the table every program body used
-(`IrInlineCache.types`), and private builders made their own (`IrPassScratch`, `HlLowerScratch`, `HlcModule`, tests), so
+(`IrInlineCache.types`), and private builders made their own (`IrPassScratch`, `HlLowerScratch`, `CModule`, tests), so
 an id meant something only with its table: a cache by id had to check the table, and bodies made with another table were
 refused (`IrFunction.bodyIn`, `IrStage.checkTables`, `IrInliner.sameTypeIds`). Step 2 made the table process-wide, as
 `IrSymbol` is: ids only grow and always denote the same type, interning takes a lock (the compile and census threads both

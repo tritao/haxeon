@@ -11,7 +11,7 @@ import compiler.core.TextDigest;
  * names of the others as they were, so only the C files that use what changed are written and compiled again.
  */
 @:nullSafety(Strict)
-class HlcStableNames {
+class CStableNames {
 	/** The longest name part kept as it is; a longer one is cut and given a digest of the whole. */
 	static inline final MAX_LENGTH = 64;
 
@@ -42,17 +42,13 @@ class HlcStableNames {
 		for (name => index in globalNames)
 			if (index < named.length)
 				named[index] = name;
-		globals = unique([
-			for (index in 0...code.globals.length) {
-				var name = named[index];
-				name == null ? "global" : part(name);
-			}
-		], [
-			for (index in 0...code.globals.length) {
-				var name = named[index];
-				(name == null ? "#" + index : name) + ":" + reference(code.globals[index]);
-			}
-		]);
+		globals = unique([for (index in 0...code.globals.length) {
+			var name = named[index];
+			name == null ? "global" : part(name);
+		}], [for (index in 0...code.globals.length) {
+			var name = named[index];
+			(name == null ? "#" + index : name) + ":" + reference(code.globals[index]);
+		}]);
 		var slots = [for (entry in code.natives) entry.functionIndex];
 		var nativeNames = unique([
 			for (entry in code.natives)
@@ -108,7 +104,7 @@ class HlcStableNames {
 
 	/** A C identifier part for `name`: its characters that are not an identifier's become `_`, and a long one is cut. */
 	public static function part(name:String):String {
-		var identifier = HlcModule.identifier(name);
+		var identifier = CModule.identifier(name);
 		return identifier.length <= MAX_LENGTH ? identifier : identifier.substr(0, CUT_LENGTH) + "_" + digest(name);
 	}
 
