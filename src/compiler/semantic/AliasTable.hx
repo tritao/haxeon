@@ -255,6 +255,18 @@ class AliasTable {
 		removed.set(name, true);
 	}
 
+	/** Whether `remove` hides `name` in this table or one it is nested in. */
+	public function hides(name:String):Bool {
+		var table:Null<AliasTable> = this;
+		while (table != null) {
+			var hidden = table.removed;
+			if (hidden != null && hidden.exists(name))
+				return true;
+			table = table.parent;
+		}
+		return false;
+	}
+
 	/**
 	 * Resolves module-level variables, by their names as module members, to the hidden class that stores them. `statics`
 	 * names those that share their name with a static of the module's own class (`pack.Store.count`), and `members` every

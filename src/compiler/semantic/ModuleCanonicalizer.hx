@@ -1605,10 +1605,9 @@ class ModuleCanonicalizer {
 					case NamedType(name):
 						var candidate = name;
 						while (candidate.length > 0) {
-							if (aliases != null && aliases.exists(candidate)
-								&& !aliases.exists(EXPRESSION_ONLY_PREFIX + candidate)) {
-								var nextName = resolveTypeName(candidate, aliases),
-									suffix = name.substr(candidate.length);
+							var nextName = typeAlias(candidate, aliases);
+							if (nextName != null) {
+								var suffix = name.substr(candidate.length);
 								if (nextName != name || suffix.length > 0) {
 									changes.count++;
 									pathRoot = NamedType(nextName);
@@ -1750,16 +1749,20 @@ class ModuleCanonicalizer {
 		aliases.set(EXPRESSION_ONLY_PREFIX + name, target);
 	}
 
-	public static function resolveTypeName(name:String, aliases:Null<AliasTable>):String {
+	public static function resolveTypeName(name:String, aliases:Null<AliasTable>):String
+		return typeAlias(name, aliases) ?? name;
+
+	/**
+	 * The type `name` is an alias of where only a type can stand, or null: the one an expression alias took the name from, also where
+	 * a class's field hides that alias.
+	 */
+	static function typeAlias(name:String, aliases:Null<AliasTable>):Null<String> {
 		if (aliases == null)
-			return name;
-		var availableAliases:AliasTable = aliases;
-		var resolved = availableAliases.get(name);
-		if (resolved == null)
-			return name;
-		if (availableAliases.exists(EXPRESSION_ONLY_PREFIX + name))
-			return availableAliases.get(SHADOWED_TYPE_PREFIX + name) ?? name;
-		return resolved;
+			return null;
+		var resolved = aliases.get(name);
+		if (resolved == null && !aliases.hides(name))
+			return null;
+		return aliases.exists(EXPRESSION_ONLY_PREFIX + name) ? aliases.get(SHADOWED_TYPE_PREFIX + name) : resolved;
 	}
 
 	public static function resolveOptionalTypeName(name:Null<String>, aliases:Null<AliasTable>):Null<String> {
@@ -2381,10 +2384,9 @@ class ModuleCanonicalizer {
 					case NamedType(name):
 						var candidate = name;
 						while (candidate.length > 0) {
-							if (aliases != null && aliases.exists(candidate)
-								&& !aliases.exists(EXPRESSION_ONLY_PREFIX + candidate)) {
-								var nextName = resolveTypeName(candidate, aliases),
-									suffix = name.substr(candidate.length);
+							var nextName = typeAlias(candidate, aliases);
+							if (nextName != null) {
+								var suffix = name.substr(candidate.length);
 								if (suffix.length > 0) {
 									p.needsRebuild = true;
 									return;

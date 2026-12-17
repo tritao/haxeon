@@ -7,6 +7,12 @@ class ScannedDependencies {
 	public final optional:Map<String, Bool> = [];
 	public final companionOwners:Map<String, Bool> = [];
 
+	/**
+	 * Each type a module's bodies write where only a type can stand: in an annotation, a `new`, a cast or a type test. It names a
+	 * type even where a value of the module has its name. Empty when the scan is asked for `references`, which hold them.
+	 */
+	public final writtenTypes:Map<String, Bool> = [];
+
 	/** What a body names, member by member, when the scan is asked for it (`DemandedBodies`); null for a module's loading. */
 	public final references:Null<BodyReferences>;
 
@@ -18,6 +24,7 @@ class ScannedDependencies {
 		required.clear();
 		optional.clear();
 		companionOwners.clear();
+		writtenTypes.clear();
 		var held = references;
 		if (held != null) {
 			held.names.clear();

@@ -653,6 +653,24 @@ class LanguageServiceMain {
 		if (dependencyBodyAnalysis.retyped.indexOf("main") >= 0
 			|| dependencyBodyAnalysis.retyped.indexOf("incapp.Main.helper") >= 0)
 			throw "body-only dependency edit unnecessarily rebuilt consumer indexes";
+		// An edited body typed alone names things as the whole module did: the module's own constructor before the package's type of
+		// that name, and a class's field before both.
+		var scopeService = new LanguageService("stdlib", null, true);
+		scopeService.update("scope/Kept.hx",
+			"package scope; class Kept { public final size:Int; public function new(size:Int) this.size = size; }");
+		scopeService.update("scope/Mask.hx", "package scope; class Mask { public function new() {} }");
+		var scopeSource = "package scope; enum Step { Kept(a:Int, b:Int); Mask; } "
+			+ "class Main { static final Mask:Null<Mask> = null; "
+			+ "static function step():Step { var held = new Kept(1); var make = Kept; return make(held.size, 2); } "
+			+ "static function main():Int { var mask:Null<Mask> = Mask; return mask == null ? step().getIndex() : 1; } }";
+		scopeService.update("scope/Main.hx", scopeSource);
+		scopeService.analyze("scope.Main");
+		scopeService.update("scope/Main.hx",
+			scopeSource.split("held.size, 2").join("held.size, 3").split(": 1; }").join(": 2; }"));
+		var scopeAnalysis = scopeService.analyze("scope.Main");
+		if (!scopeService.lastAnalysisBodyOnly || scopeAnalysis.retyped.length != 2
+			|| scopeService.diagnostics("scope/Main.hx").length != 0)
+			throw 'a body typed alone resolved its names differently: ${scopeService.diagnostics("scope/Main.hx")}';
 		var structuralService = new LanguageService("stdlib");
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; }");
 		var structuralSource =

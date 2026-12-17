@@ -304,17 +304,22 @@ class ModuleAnalyzer {
 			for (field in classDecl.fields)
 				removeLocal(field.name);
 		}
+		// A value's name names no module in an expression, but still does where only a type can stand (`new Red()`).
+		var writtenTypes = scanned.writtenTypes;
+		function removeLocalValue(name:String):Void
+			if (!writtenTypes.exists(name))
+				removeLocal(name);
 		// A constructor of this module's enums is a value here too: `Red.getIndex()` names no module.
 		for (enumDecl in ast.enums) {
 			removeLocal(enumDecl.name);
 			for (constructor in enumDecl.cases)
-				removeLocal(constructor.name);
+				removeLocalValue(constructor.name);
 		}
 		// So is a value of its enum abstracts: `Beta.upper()`.
 		for (abstractDecl in ast.abstracts) {
 			removeLocal(abstractDecl.name);
 			for (value in abstractDecl.values ?? [])
-				removeLocal(value.name);
+				removeLocalValue(value.name);
 		}
 		// A typedef this module declares is local too: `Code.High` through `typedef Code = ...` names no module.
 		for (alias in ast.aliases)

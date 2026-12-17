@@ -7,17 +7,14 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.core.NameMarker;
 import compiler.core.PeakProbe;
-import compiler.core.QualifiedName;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.query.WideDigest;
-import compiler.semantic.AliasTable;
-import compiler.semantic.LocalScope;
-import compiler.semantic.ModuleAnalyzer;
 import compiler.semantic.ModuleCanonicalizer;
+import compiler.semantic.ModuleScope;
 import compiler.semantic.ProgramNames;
+import compiler.semantic.SemanticAssembly;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
@@ -382,32 +379,20 @@ class AnalysisTransaction {
 		var previousDiagnostics = dirtyState.diagnostics;
 
 		if (targets.length > 0) {
-			var aliasData = buildModuleAliases(dirtyState.name, newAst, programNames, context);
-			var aliases = aliasData.aliases,
-				constructorTargets = aliasData.constructorTargets,
-				locals = LocalScope.ofNames([]);
-			for (fn in newAst.functions)
-				locals.set(fn.name, true);
-			if (newAst.fields != null)
-				for (field in newAst.fields)
-					locals.set(field.name, true);
+			var index = programNames.index(),
+				packageName = newAst.packageName,
+				scope = new ModuleScope(dirtyState.name, newAst,
+					SemanticAssembly.followOtherNames(context.moduleAnalyzer.importAliases(newAst.imports),
+					programNames.otherNameTargets),
+					packageName == null ? null : index.visibleTypes(packageName), writable.leftOut, programNames,
+					index);
 			var bodyBuilder = new AstBodyBuilder();
 			var canonicalTargets:Array<{target:FastBodyTarget, canonical:AstFunction}> = [];
 			for (target in targets) {
-				var targetAliases = aliases,
-					classDecl = target.classDecl;
-				if (classDecl != null) {
-					var classAliases = aliases.child();
-					for (field in classDecl.fields)
-						if (constructorTargets.exists(field.name)
-							&& classAliases.get(field.name) == constructorTargets.get(field.name))
-							classAliases.remove(field.name);
-					for (parameter in classDecl.typeParameters)
-						classAliases.set(parameter, parameter);
-					targetAliases = classAliases;
-				}
-				var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, dirtyState.name, locals,
-					target.owner == null ? null : target.canonicalName, targetAliases, bodyBuilder);
+				var classDecl = target.classDecl;
+				var canonical = ModuleCanonicalizer.canonicalFunction(target.fn, dirtyState.name, scope.locals,
+					target.owner == null ? null : target.canonicalName,
+					classDecl == null ? scope.aliases : scope.ofClass(classDecl), bodyBuilder);
 				if (target.owner != null)
 					canonical = AstFunctions.withName(canonical, target.fn.name);
 				canonicalTargets.push({target: target, canonical: canonical});
@@ -902,103 +887,6 @@ class AnalysisTransaction {
 			}
 		}
 		return targets;
-	}
-
-	/** Builds the module's `AliasTable` from cached `ProgramNames`, matching `SemanticAssembly`'s resolution order. */
-	static function buildModuleAliases(name:String, ast:AstProgram, programNames:ProgramNames,
-			context:CompilationContext):{
-				aliases:AliasTable,
-				constructorTargets:Map<String, String>
-			} {
-		var nameIndex = programNames.index(),
-			sourceTypeAliases = programNames.sourceTypeAliases,
-			aliasesByModule = programNames.aliasesByModule,
-			enumCasesByType = programNames.enumCasesByType;
-		var importedTypes = context.moduleAnalyzer.importAliases(ast.imports);
-		if (!Maps.isEmpty(programNames.otherNameTargets)) {
-			var moved:Array<{key:String, target:String}> = [];
-			for (aliasKey => decl in importedTypes) {
-				var target = programNames.otherNameTargets.get(decl);
-				if (target != null)
-					moved.push({key: aliasKey, target: target});
-			}
-			for (entry in moved)
-				importedTypes.set(entry.key, entry.target);
-		}
-		var aliases = AliasTable.of(importedTypes);
-		aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
-			programNames.moduleMembers);
-		aliases.usePatternConstants(programNames.patternConstants);
-		aliases.attachDotted(nameIndex.dottedSourceAliases);
-
-		var constructorTargets:Map<String, String> = [],
-			ambiguousConstructors:Map<String, Bool> = [];
-		for (imported in ast.imports) {
-			var importPath = imported.path,
-				importedList:Array<String> = [],
-				importConstructors:Map<String, String> = [],
-				ambiguousImportConstructors:Map<String, Bool> = [];
-			if (ModuleAnalyzer.isWildcardImport(importPath)) {
-				var wildcardType = sourceTypeAliases.get(ModuleAnalyzer.importModulePath(importPath));
-				if (wildcardType != null)
-					importedList.push(wildcardType);
-			} else {
-				var importedType = sourceTypeAliases.get(importPath);
-				if (importedType != null)
-					importedList.push(importedType);
-				var entries = aliasesByModule.get(importPath);
-				if (entries != null
-					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-					for (entry in entries)
-						if (importedList.indexOf(entry.declarationName) < 0)
-							importedList.push(entry.declarationName);
-			}
-			for (type in importedList) {
-				var cases = enumCasesByType.get(type);
-				if (cases != null)
-					for (caseName in cases)
-						if (!importConstructors.exists(caseName))
-							importConstructors.set(caseName, type + "." + caseName);
-						else if (importConstructors.get(caseName) != type + "." + caseName)
-							ambiguousImportConstructors.set(caseName, true);
-			}
-			for (caseName => target in importConstructors) {
-				constructorTargets.set(caseName, target);
-				if (ambiguousImportConstructors.exists(caseName))
-					ambiguousConstructors.set(caseName, true);
-				else
-					ambiguousConstructors.remove(caseName);
-			}
-		}
-		for (imported in ast.imports) {
-			var importPath = imported.path,
-				importedModule = ModuleAnalyzer.importModulePath(importPath);
-			var entries = aliasesByModule.get(importedModule);
-			if (entries != null
-				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-				for (entry in entries) {
-					var qualifiedSourceName = entry.sourceName;
-					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
-						var nestedName = qualifiedSourceName.substring(importedModule.length + 1);
-						if (nestedName.indexOf(".") < 0 && !aliases.exists(nestedName))
-							aliases.set(nestedName, entry.declarationName);
-					}
-				}
-		}
-		if (ast.packageName != null && ast.packageName.length > 0)
-			for (layer in nameIndex.visibleTypes(ast.packageName))
-				aliases.attach(layer);
-		aliases.attachPlain(nameIndex.plainSourceAliases);
-		aliases.attachPlain(nameIndex.preludeAliases);
-		ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
-		for (subtype in nameIndex.rootModuleSubtypes)
-			if (!aliases.exists(subtype))
-				aliases.set(subtype, NameMarker.unimported(subtype));
-		for (caseName => target in constructorTargets)
-			if (!ambiguousConstructors.exists(caseName) && !importedTypes.exists(caseName)
-				&& (!aliases.setsOwn(caseName) || NameMarker.isMarker(aliases.get(caseName))))
-				ModuleCanonicalizer.addExpressionAlias(aliases, caseName, target);
-		return {aliases: aliases, constructorTargets: constructorTargets};
 	}
 
 	static function diagnosticFingerprint(diagnostics:Array<Diagnostic>):String

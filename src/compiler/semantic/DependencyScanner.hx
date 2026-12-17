@@ -267,7 +267,7 @@ class DependencyScanner {
 					referenced(name, dependencies);
 					scanQualifiedDependency(name, dependencies);
 					if (name.indexOf(".") < 0 && isTypeName(name))
-						scanAnnotation(NamedType(name), dependencies, typeParameters);
+						scanTypeValue(name, dependencies, typeParameters);
 				}
 			case KMethodCall:
 				var name = body.strings[body.exprArg1At(id)];
@@ -312,18 +312,14 @@ class DependencyScanner {
 			case KNew:
 				var typeName = body.strings[body.exprArg0At(id)];
 				dependencies.required.set(typeName, true);
-				var references = dependencies.references;
-				if (references != null)
-					references.types.set(typeName, true);
+				mentionedIn(dependencies).set(typeName, true);
 				var aStart = body.exprArg1At(id), aCount = body.exprAuxAt(id);
 				for (i in 0...aCount)
 					scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
 			case KNewGeneric:
 				var typeName = body.strings[body.exprArg0At(id)];
 				dependencies.required.set(typeName, true);
-				var references = dependencies.references;
-				if (references != null)
-					references.types.set(typeName, true);
+				mentionedIn(dependencies).set(typeName, true);
 				var meta = body.exprArg1At(id);
 				var tStart = body.poolAt(meta), tCount = body.poolAt(meta + 1);
 				for (i in 0...tCount)
@@ -601,7 +597,7 @@ class DependencyScanner {
 					scanQualifiedDependency(name, dependencies);
 					// A type named as a value (`Std.isOfType(x, Lonely)`, `var c = Lonely`) may be named nowhere else.
 					if (name.indexOf(".") < 0 && isTypeName(name))
-						scanAnnotation(NamedType(name), dependencies, typeParameters);
+						scanTypeValue(name, dependencies, typeParameters);
 				}
 			case MethodCall(object, name, args, _):
 				var references = dependencies.references;
@@ -638,9 +634,7 @@ class DependencyScanner {
 					scanExpression(a, dependencies, typeParameters);
 			case New(typeName, args, _), NewGeneric(typeName, _, args, _):
 				dependencies.required.set(typeName, true);
-				var references = dependencies.references;
-				if (references != null)
-					references.types.set(typeName, true);
+				mentionedIn(dependencies).set(typeName, true);
 				switch e {
 					case NewGeneric(_, typeArguments, _, _):
 						for (type in typeArguments)
@@ -755,9 +749,18 @@ class DependencyScanner {
 		scanType(type, dependencies.optional, dependencies.companionOwners, typeParameters, mentionedIn(dependencies));
 	}
 
-	static inline function mentionedIn(dependencies:ScannedDependencies):Null<Map<String, Bool>> {
+	/** Where a type written in a body is recorded: with the body's references when the scan is asked for them. */
+	static inline function mentionedIn(dependencies:ScannedDependencies):Map<String, Bool> {
 		var references = dependencies.references;
-		return references == null ? null : references.types;
+		return references == null ? dependencies.writtenTypes : references.types;
+	}
+
+	/** A name read as a value that may be a type's (`var c = Lonely`), which is written nowhere a type alone can stand. */
+	static function scanTypeValue(name:String, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		var references = dependencies.references;
+		scanType(NamedType(name), dependencies.optional, dependencies.companionOwners, typeParameters,
+			references == null ? null : references.types);
 	}
 
 	/** Records a qualified name a body calls or reads, when its references are asked for. */

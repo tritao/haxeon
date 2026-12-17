@@ -5,7 +5,6 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
-import compiler.core.NameMarker;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
@@ -1892,111 +1891,13 @@ class SemanticAssembly {
 			?sharedBuilder:compiler.syntax.AstBody.AstBodyBuilder):CanonicalModuleResult {
 		var name = job.name,
 			ast = job.ast,
-			importedTypes = job.importedTypes,
-			sourceTypeAliases = programNames.sourceTypeAliases,
-			aliasesByModule = programNames.aliasesByModule,
-			enumCasesByType = programNames.enumCasesByType;
-		var scope = scopeKey(ast),
-			locals = LocalScope.ofNames([]),
-			aliases = AliasTable.of(importedTypes);
-		aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
-			programNames.moduleMembers);
-		aliases.usePatternConstants(programNames.patternConstants);
+			moduleScope = new ModuleScope(name, ast, job.importedTypes, job.packageTypes, job.leftOut, programNames,
+				nameIndex),
+			aliases = moduleScope.aliases,
+			locals = moduleScope.locals,
+			scope = scopeKey(ast);
 		var namespaceUses:Array<AliasTable.ModuleNamespaceUse> = [];
 		aliases.recordNamespaceUses(namespaceUses);
-		// An explicit import outranks a same-named type elsewhere in the
-		// program, such as an unpackaged `Path` shadowing `import nav.Path`.
-		// Unpackaged names wait until the current package's own types are in:
-		// in `package nav`, a plain `Path` is `nav.Path`, as in Haxe.
-		aliases.attachDotted(nameIndex.dottedSourceAliases);
-		var constructorTargets:Map<String, String> = [],
-			ambiguousConstructors:Map<String, Bool> = [];
-		for (imported in ast.imports) {
-			var importPath = imported.path;
-			var importedList:Array<String> = [],
-				importConstructors:Map<String, String> = [],
-				ambiguousImportConstructors:Map<String, Bool> = [];
-			if (ModuleAnalyzer.isWildcardImport(importPath)) {
-				// `import pack.Type.*` imports the type's statics: an enum's constructors and an enum abstract's values are among
-				// them, as in Haxe. A package's wildcard imports its types without their constructors.
-				var wildcardType = sourceTypeAliases.get(ModuleAnalyzer.importModulePath(importPath));
-				if (wildcardType != null)
-					importedList.push(wildcardType);
-			} else {
-				var importedType = sourceTypeAliases.get(importPath);
-				if (importedType != null)
-					importedList.push(importedType);
-				// Importing a module imports every type declared in it, and with
-				// each enum its constructors, as in Haxe.
-				var moduleAliases = aliasesByModule.get(importPath);
-				if (moduleAliases != null
-					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-					for (entry in moduleAliases)
-						if (importedList.indexOf(entry.declarationName) < 0)
-							importedList.push(entry.declarationName);
-			}
-			for (type in importedList) {
-				var cases = enumCasesByType.get(type);
-				if (cases != null)
-					for (caseName in cases)
-						if (!importConstructors.exists(caseName))
-							importConstructors.set(caseName, type + "." + caseName);
-						// The same enum reached through its module and through
-						// its own import is not a clash.
-						else if (importConstructors.get(caseName) != type + "." + caseName)
-							ambiguousImportConstructors.set(caseName, true);
-			}
-			// A later explicit import supplies the default constructor, as in Haxe.
-			// Collisions within a single module import remain ambiguous.
-			for (caseName => target in importConstructors) {
-				constructorTargets.set(caseName, target);
-				if (ambiguousImportConstructors.exists(caseName))
-					ambiguousConstructors.set(caseName, true);
-				else
-					ambiguousConstructors.remove(caseName);
-			}
-		}
-		for (imported in ast.imports) {
-			var importPath = imported.path;
-			var importedModule = ModuleAnalyzer.importModulePath(importPath);
-			var moduleAliases = aliasesByModule.get(importedModule);
-			if (moduleAliases != null
-				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-				for (entry in moduleAliases) {
-					var qualifiedSourceName = entry.sourceName;
-					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
-						var nestedStart = importedModule.length + 1,
-							nestedName = qualifiedSourceName.substring(nestedStart, qualifiedSourceName.length);
-						if (nestedName.indexOf(".") < 0 && !aliases.exists(nestedName))
-							aliases.set(nestedName, entry.declarationName);
-					}
-				}
-		}
-		var packageTypes = job.packageTypes;
-		if (packageTypes != null) {
-			var shadowed = ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes);
-			if (!Maps.isEmpty(shadowed))
-				for (shadowName => marker in shadowed)
-					aliases.set(shadowName, marker);
-			for (layer in packageTypes)
-				aliases.attach(layer);
-		}
-		aliases.attachPlain(nameIndex.plainSourceAliases);
-		aliases.attachPlain(nameIndex.preludeAliases);
-		ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
-		// A type a root-package module declares beside its own is seen only where it is declared or imported.
-		for (subtype in nameIndex.rootModuleSubtypes)
-			if (!aliases.exists(subtype))
-				aliases.set(subtype, NameMarker.unimported(subtype));
-		// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
-		// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
-		// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a
-		// type the module declares or imports by name keeps the name; a root module's type it neither declares nor imports
-		// (a marker) does not.
-		for (caseName => target in constructorTargets)
-			if (!ambiguousConstructors.exists(caseName) && !importedTypes.exists(caseName)
-				&& (!aliases.setsOwn(caseName) || NameMarker.isMarker(aliases.get(caseName))))
-				ModuleCanonicalizer.addExpressionAlias(aliases, caseName, target);
 		var localAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [],
 			localEnums:Array<compiler.syntax.Ast.AstEnum> = [],
 			localAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [],
@@ -2006,23 +1907,8 @@ class SemanticAssembly {
 			localProgramFunctions:Array<AstFunction> = [],
 			constructors:Array<String> = [],
 			localGenerated:Map<String, Map<String, Bool>> = [];
-		// The module's functions and variables are named before any of its declarations is, so an abstract's or enum's
-		// methods reach them as a class's do. Module-level variables (static fields of the module's class, see
-		// ModuleFields) are named as the functions are.
-		for (fn in ast.functions)
-			locals.set(fn.name, true);
-		if (ast.fields != null)
-			for (field in ast.fields)
-				locals.set(field.name, true);
 		var ownedBuilder = sharedBuilder == null;
 		var bodyBuilder = sharedBuilder != null ? sharedBuilder : new compiler.syntax.AstBody.AstBodyBuilder();
-		// A module-level one `@:only` left out of this target is still the module's name, so a use reaches the error naming
-		// its targets.
-		for (declaration in job.leftOut) {
-			var member = declaration.member;
-			if (declaration.moduleLevel && member != null)
-				locals.set(member, true);
-		}
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
 				locals, bodyBuilder));
@@ -2061,13 +1947,7 @@ class SemanticAssembly {
 		for (classDecl in ast.classes) {
 			var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
 				classDecl.visibility),
-				classAliases = aliases.child();
-			for (field in classDecl.fields)
-				if (constructorTargets.exists(field.name)
-					&& classAliases.get(field.name) == constructorTargets.get(field.name))
-					classAliases.remove(field.name);
-			for (parameter in classDecl.typeParameters)
-				classAliases.set(parameter, parameter);
+				classAliases = moduleScope.ofClass(classDecl);
 			var parsedBase = classDecl.base,
 				canonicalBase:Null<compiler.syntax.Ast.AstType> = null;
 			if (parsedBase != null)
@@ -2440,7 +2320,8 @@ class SemanticAssembly {
 		};
 
 	/** `imported` with each type an import names through another name (`ProgramNames.otherNameTargets`) named as its target. */
-	static function followOtherNames(imported:Map<String, String>, targets:Map<String, String>):Map<String, String> {
+	public static function followOtherNames(imported:Map<String, String>,
+			targets:Map<String, String>):Map<String, String> {
 		if (Maps.isEmpty(targets))
 			return imported;
 		var moved = [for (name => declaration in imported) if (targets.exists(declaration)) name];
