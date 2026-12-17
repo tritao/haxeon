@@ -13,6 +13,8 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.analysis.IrReachability.IrReachabilitySession;
+import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.reuse.IrStageMemos;
@@ -434,12 +436,12 @@ class IrWholeProgramNullFold {
 
 	/** The walk of `program`; `session` gives a session's the functions and their edges. */
 	public static function walk(program:IrProgram, exportedFunctions:Null<Array<String>>,
-			?session:IrReachability.IrReachabilitySession):IrReachability.IrReachabilityWalk
+			?session:IrReachabilitySession):IrReachabilityWalk
 		return IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
 			session);
 
 	/** What `walk`, of `program`, keeps. */
-	public static function keeps(program:IrProgram, walk:IrReachability.IrReachabilityWalk):IrFoldReach {
+	public static function keeps(program:IrProgram, walk:IrReachabilityWalk):IrFoldReach {
 		var reachable = walk.reachable;
 		var declared:Null<SymbolMap<Bool>> = null;
 		for (object in program.objects)

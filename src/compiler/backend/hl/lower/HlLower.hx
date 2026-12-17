@@ -1000,11 +1000,11 @@ class HlLower {
 			extended == null ? null : extended.answers);
 		answers = current;
 		// Which requests this build answers otherwise than the one it extends: a function that asked one is relocated again.
-		var refreshed = extended == null || changes == null || slots == null || changes.none
-			&& extended.slots == slots ? null
-			: current.refresh([for (object in changes.objects) object.name].concat(changes.retired),
-			[for (field in changes.staticFields) field.name].concat(changes.retiredFields),
-			slots.difference(extended.slots));
+		var refreshed:Null<Array<Bool>> = null;
+		if (extended != null && changes != null && slots != null && !(changes.none && extended.slots == slots))
+			refreshed = current.refresh([for (object in changes.objects) object.name].concat(changes.retired),
+				[for (field in changes.staticFields) field.name].concat(changes.retiredFields),
+				slots.difference(extended.slots));
 		this.refreshed = refreshed;
 		// Avoid eagerly loading the entire 22k-entry `hl-lowered` store table on a small restarted edit: re-lowering a
 		// handful of functions in the dirty section(s) takes ~1-2 ms vs ~250 ms + 105 MB to load `HlLoweredStore`.

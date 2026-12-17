@@ -4,6 +4,8 @@ import compiler.ir.Ir.IrObjectTools;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.analysis.IrReachability.IrReachabilitySession;
+import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
 
 /**
  * A plain HashLink build, which no running module addresses by slot or stable id: it writes only what the entry reaches, from a
@@ -105,11 +107,11 @@ class HlPlainBuild {
 
 	/** The walk of `program` from its entry; `session` gives a session's the functions and their edges. */
 	static function walk(program:IrProgram,
-			?session:IrReachability.IrReachabilitySession):IrReachability.IrReachabilityWalk
+			?session:IrReachabilitySession):IrReachabilityWalk
 		return IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true, session);
 
 	/** What `walk`, of `program`, leaves of it: the functions it reached and the tables they need. */
-	static function pruned(program:IrProgram, walk:IrReachability.IrReachabilityWalk):{
+	static function pruned(program:IrProgram, walk:IrReachabilityWalk):{
 		program:IrProgram,
 		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {

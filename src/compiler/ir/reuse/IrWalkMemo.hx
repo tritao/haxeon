@@ -660,7 +660,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (same(before, now))
 			return false;
 		var givers = followed, edges = edgesOf;
-		return givers == null || edges == null || !givers.hold(key, edges(before), edges(now));
+		if (givers == null || edges == null)
+			return true;
+		return !givers.hold(key, edges(before), edges(now));
 	}
 
 	/** The digest of `value` as `write` writes it to a store. */

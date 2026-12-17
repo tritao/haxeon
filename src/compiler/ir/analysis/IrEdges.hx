@@ -107,11 +107,11 @@ class IrEdges {
 
 	/** The name `edge` goes to: for a site, of the class or interface and the method. */
 	public static inline function nameOf(edge:Int):String
-		return SymbolId.fromInt(subject(edge)).name();
+		return compiler.core.Symbol.SymbolId.fromInt(subject(edge)).name();
 
 	/** The function, native, class or static field `edge` goes to. */
 	public static inline function symbolOf(edge:Int):IrSymbol
-		return IrSymbol.ofSymbol(SymbolId.fromInt(subject(edge)));
+		return IrSymbol.ofSymbol(compiler.core.Symbol.SymbolId.fromInt(subject(edge)));
 
 	/** The class or interface through which the site `edge` calls... */
 	public static function siteType(edge:Int):String {

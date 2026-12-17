@@ -971,9 +971,11 @@ class HlSectionWriter {
 			written:Array<HlSectionEntry> = [],
 			encoded = 0,
 			changed = 0,
-			relinked = marks == null || last == null
-				|| !sameInts(relocations.functionIndices, last.functionIndices)
-				|| !sameNatives(code.natives, last.natives);
+			relinked = true;
+		if (marks != null && last != null) {
+			var indices = last.functionIndices, natives = last.natives;
+			relinked = !sameInts(relocations.functionIndices, indices) || !sameNatives(code.natives, natives);
+		}
 		var keptBySection:Array<Null<HlSectionEntry>> = [],
 			heldBySection:Array<Bool> = [],
 			results:Array<Null<EncodedSectionResult>> = [],

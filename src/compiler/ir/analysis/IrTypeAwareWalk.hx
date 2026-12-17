@@ -705,7 +705,7 @@ private class IrTypeAwareWalkState {
 			case IrEdgeKind.Convert:
 				createId(IrEdges.subject(edge));
 			case IrEdgeKind.GlobalRead:
-				var id = SymbolId.fromInt(IrEdges.subject(edge)), type = staticTypes.get(id);
+				var id = compiler.core.Symbol.SymbolId.fromInt(IrEdges.subject(edge)), type = staticTypes.get(id);
 				readGlobals.set(id, true);
 				if (type != null)
 					create(type);
