@@ -161,8 +161,9 @@ function reject(action:Void->Void):Void {
 	var engine = DspEngine.create(options);
 	try {
 		for (kind in 1...25) {
-			var builder = new DspPatchBuilder {source = new DspSourceOptions(cast kind), gain = 0.2};
-			if (kind == 24) builder.source.samples = [for (i in 0...97) 0.5 * (i * 0.1).sin()];
+			var source = new DspSourceOptions(cast kind);
+			if (kind == 24) source.samples = [for (i in 0...97) 0.5 * (i * 0.1).sin()];
+			var builder = new DspPatchBuilder {source = source, gain = 0.2};
 			var patch = builder.build();
 			var instrument = engine.createInstrument(patch);
 			patch.dispose();
