@@ -574,10 +574,10 @@ class StyleInspectionEntry {
 				var axis:Null<LayoutAxis> = cast value;
 				axis == null ? "null" : axis.sizing + "(" + axis.value + ")";
 			case "effects" | "backdropEffects":
-				var effects:EffectChain = cast value;
+				var effects:Null<EffectChain> = cast value;
 				effects == null ? "null" : effects.toString();
 			case "mask":
-				var mask:Mask = cast value;
+				var mask:Null<Mask> = cast value;
 				mask == null ? "null" : mask.toString();
 			default:
 				'$value';
