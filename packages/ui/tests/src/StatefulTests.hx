@@ -1,6 +1,8 @@
 import haxeon.ui.FontCollection;
+import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
+import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -10,6 +12,8 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.semantics.Semantics;
+import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
 import std.test.Expect;
@@ -284,6 +288,42 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** The index of the first row the list in `ui` built. */
+	static function firstRow(ui:UiContext):Int {
+		var root = ui.root, first = -1;
+		if (root == null) throw new Exception("no list");
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
+				&& (first < 0 || semantics.positionInSet - 1 < first)) first = semantics.positionInSet - 1;
+		});
+		return first;
+	}
+
+	public static function listScrollLivesWithItsMount():Void {
+		var ui = new UiContext(LayoutSession.create());
+		ui.buildContext.environment.reducedMotion = true;
+		var frame = new LayoutFrame(200, 100);
+		var shown = true;
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(100)};
+		function build():View
+			return shown ? new VirtualList("list", 1000, 20, _ -> new Empty(), viewport) : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		ui.scroll(50, 50, 0, 400);
+		// Each frame describes the list anew: its own scroll position is its mount's.
+		ui.submit(new KeyedRoot("2", build), frame);
+		var scrolled = firstRow(ui);
+		if (scrolled <= 0) return Expect.fail('the list did not scroll: first row ${scrolled}');
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (firstRow(ui) != scrolled) return Expect.fail('a new description lost the scroll position: ${firstRow(ui)}');
+		shown = false;
+		ui.submit(new KeyedRoot("4", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("5", build), frame);
+		if (firstRow(ui) != 0) return Expect.fail('a new mount starts at the top: first row ${firstRow(ui)}');
+		ui.dispose();
+	}
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -316,6 +356,9 @@ class StatefulMain {
 
 @:test function splitAdoptsOnlyANewExtent():Void
 	StatefulMain.splitAdoptsOnlyANewExtent();
+
+@:test function listScrollLivesWithItsMount():Void
+	StatefulMain.listScrollLivesWithItsMount();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();

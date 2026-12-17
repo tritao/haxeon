@@ -8,8 +8,8 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.NodeStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.State;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.ListView;
@@ -23,11 +23,8 @@ import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
-class VirtualList implements Component {
-	/**
-	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
-	 * never empty.
-	 */
+class VirtualList implements Stateful<VirtualListState> {
+	/** Identifies the list among its siblings, so its scroll position survives rebuilds: required, and never empty. */
 	public final key:String;
 
 	/** How many items the list has. */
@@ -42,50 +39,20 @@ class VirtualList implements Component {
 	/** How many items past the visible ones are built, and whether item nodes are reused. */
 	public final virtualization:VirtualizationPolicy;
 
-	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(get, never):ScrollController;
-	var controllerValue:Null<ScrollController>;
+	/**
+	 * The caller's scroll position, to read or move it. Without one the list keeps its own, which lives as long as its
+	 * mount.
+	 */
+	public final controller:Null<ScrollController>;
 
-	function get_controller():ScrollController {
-		var current = controllerValue;
-		if (current == null) {
-			current = makeController();
-			controllerValue = current;
-		}
-		return current;
-	}
-
-	function makeController():ScrollController {
-		var result = new ScrollController();
-		result.seedViewport(0.0,
-			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
-		return result;
-	}
-
-	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
-	public var materializedFirst(default, null):Int;
-
-	/** The index after the last item built in the last frame. */
-	public var materializedLast(default, null):Int;
 	final itemBuilder:Null<Int->View>;
 	final slotBuilder:Null<Signal<Int>->View>;
 	final itemMetadata:Null<ListViewItemMetadata>;
 	final keyForIndex:Null<Int->String>;
 	final fallbackViewportHeight:Float;
-	final suppliedController:Bool;
 	final rowNodeStyle:NodeStyle;
+	final contentStyle:LayoutStyle;
 	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
-
-	var cachedContentStyle:Null<LayoutStyle> = null;
-	var consecutiveLargeJumps:Int = 0;
-	/** Counts the list's builds: a window over an earlier one describes its rows again. */
-	var generation = 0;
-	// Active pooled slot IDs in window order when `fromSlots` is used.
-	var recycledSlots:Array<Int> = [];
-	var freeSlotIds:Array<Int> = [];
-	final slotKeys:Array<Key> = [];
-	final slotStates:Array<Signal<Int>> = [];
-	var nextSlotId:Int = 0;
 
 	/**
 	 * A fixed-height virtual list whose pooled row slots stay mounted and update in place through a reactive
@@ -131,38 +98,38 @@ class VirtualList implements Component {
 		this.slotBuilder = slotBuilder;
 		this.itemMetadata = itemMetadata;
 		this.keyForIndex = keyForIndex;
-		this.suppliedController = controller != null;
+		this.controller = controller;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
-		this.controllerValue = controller;
-		if (controller != null)
-			controller.seedViewport(0.0,
-				this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
 		this.fallbackViewportHeight = viewportHeight;
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
 		this.rowNodeStyle = NodeStyle.of(new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
-		materializedFirst = 0;
-		materializedLast = 0;
+		this.contentStyle = new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
 	}
 
 	public function scopeKey():String return key;
 
-	/** One instance is one list: what it shows changes only through the state and controller its body reads. */
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is VirtualList)) return false;
+		var other:VirtualList = cast previous;
+		return key == other.key && itemCount == other.itemCount && itemHeight == other.itemHeight
+			&& itemBuilder == other.itemBuilder && slotBuilder == other.slotBuilder && keyForIndex == other.keyForIndex
+			&& itemMetadata == other.itemMetadata && controller == other.controller
+			&& virtualization == other.virtualization && fallbackViewportHeight == other.fallbackViewportHeight
+			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+	}
 
+	public function createState(context:BuildContext):VirtualListState
+		return new VirtualListState();
 
-	public function body(context:BuildContext):ViewRoot {
-		// Retain an internally owned controller, but never replace one supplied
-		// by the caller. Keyboard reveal and scrolling must share one instance.
-		if (!suppliedController) {
-			var existing = controllerValue;
-			var stored:State<ScrollController> = context.lazyState(context.id("scroll-state"),
-				() -> existing != null ? existing : makeController());
-			controllerValue = stored.value;
-		}
-		var controller = this.controller;
+	public function body(context:BuildContext, state:VirtualListState):ViewRoot {
+		// Keyboard reveal and scrolling share one controller: the caller's, or the list's own.
+		var controller = this.controller ?? state.scroll;
+		controller.seedViewport(0.0,
+			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		// ScrollView translates this content in place. Only the window reads the row position.
-		generation++;
-		var scroll = new ScrollView("viewport", new VirtualWindow(new VirtualListRows(this), generation), viewportStyle,
+		state.generation++;
+		var scroll = new ScrollView("viewport",
+			new VirtualWindow(new VirtualListRows(this, state, controller), state.generation), viewportStyle,
 			ScrollAxis.Vertical, controller);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -180,13 +147,13 @@ class VirtualList implements Component {
 	}
 
 	/** The rows the offset and viewport need, with spacers for the rest of the list. */
-	function measureRows(context:BuildContext, range:VirtualRange):Void {
+	function measureRows(state:VirtualListState, controller:ScrollController, range:VirtualRange):Void {
 		controller.followRows(itemHeight);
 		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var clampedOffset = controller.offsetY.min((itemCount * itemHeight - viewportHeight).max(0.0));
-		var hasPreviousWindow = materializedLast > materializedFirst;
+		var hasPreviousWindow = state.last > state.first;
 		// Use the trailing overscan as the bottom edge advances within a row. Even with
 		// zero overscan, keep enough rows for the last fractional offset before the next row.
 		var top = itemCount == 0 ? 0 : (clampedOffset / itemHeight).toInt();
@@ -194,81 +161,49 @@ class VirtualList implements Component {
 		var fullFirst = itemCount == 0 ? 0 : (top - virtualization.leadingOverscan).max(0);
 		var fullCovered = span.ceil().toInt().max(span.toInt() + virtualization.trailingOverscan);
 		var fullLast = itemCount == 0 ? 0 : itemCount.min(top + fullCovered + 1);
-		if (hasPreviousWindow && fullFirst.max(materializedFirst) >= fullLast.min(materializedLast)) {
-			consecutiveLargeJumps++;
+		if (hasPreviousWindow && fullFirst.max(state.first) >= fullLast.min(state.last)) {
+			state.largeJumps++;
 		} else {
-			consecutiveLargeJumps = 0;
+			state.largeJumps = 0;
 		}
 		var first = fullFirst;
 		var last = fullLast;
-		if (consecutiveLargeJumps >= 2 && itemCount > 0) {
+		if (state.largeJumps >= 2 && itemCount > 0) {
 			// Active scrubbing (consecutive zero-overlap jumps): clamp overscan to 0 so
 			// off-screen rows aren't built and immediately discarded on the next jump.
 			// Keep the +1 row for fractional sub-row offsets so scrolling within a row never exposes a gap.
 			first = top;
 			last = itemCount.min(top + span.ceil().toInt() + 1);
 		}
-		if (slotBuilder != null) assignSlots(first, last);
-		materializedFirst = first;
-		materializedLast = last;
+		if (slotBuilder != null) state.assignSlots(first, last);
+		state.first = first;
+		state.last = last;
 		range.first = first;
 		range.last = last;
 		range.before = first * itemHeight;
 		range.after = (itemCount - last) * itemHeight;
-		var contentStyle = cachedContentStyle;
-		if (contentStyle == null) {
-			contentStyle = new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
-			cachedContentStyle = contentStyle;
-		}
 		range.contentStyle = contentStyle;
 	}
 
-	/**
-	 * Gives each row of the new window a slot: rows still in the window keep theirs, and those that enter take the slots
-	 * of rows that left, so a slot's nodes show another item instead of being built again.
-	 */
-	function assignSlots(first:Int, last:Int):Void {
-		var previousFirst = materializedFirst, previousLast = materializedLast;
-		var overlapFirst = first.max(previousFirst), overlapLast = last.min(previousLast);
-		if (overlapFirst >= overlapLast) {
-			var needed = last - first;
-			while (recycledSlots.length > needed) {
-				var released = recycledSlots.pop();
-				if (released != null) freeSlotIds.push(released);
-			}
-			while (recycledSlots.length < needed) recycledSlots.push(allocSlot());
-			return;
-		}
-		var dropLeading = overlapFirst - previousFirst;
-		for (index in 0...dropLeading) freeSlotIds.push(recycledSlots[index]);
-		if (dropLeading > 0) recycledSlots.splice(0, dropLeading);
-		for (_ in 0...(previousLast - overlapLast)) {
-			var released = recycledSlots.pop();
-			if (released != null) freeSlotIds.push(released);
-		}
-		for (offset in 0...(overlapFirst - first)) recycledSlots.insert(offset, allocSlot());
-		for (_ in overlapLast...last) recycledSlots.push(allocSlot());
-	}
-
-	function rowKey(index:Int):String {
-		if (slotBuilder != null) return slotKeys[recycledSlots[index - materializedFirst]].rawValue;
+	function rowKey(state:VirtualListState, index:Int):String {
+		if (slotBuilder != null) return state.slotKeys[state.slots[index - state.first]].rawValue;
 		var resolver = keyForIndex;
 		return resolver != null ? resolveCustomRowKey(resolver, index) : Std.string(index);
 	}
 
-	function rowView(index:Int, scopeKey:String):View {
+	function rowView(state:VirtualListState, index:Int, scopeKey:String):View {
 		var builder = slotBuilder;
 		if (builder != null) {
-			var slotId = recycledSlots[index - materializedFirst];
-			return new VirtualBoundSlot(this, slotId, index, slotState(slotId, index), builder);
+			var slotId = state.slots[index - state.first];
+			return new VirtualBoundSlot(this, slotId, index, state.slotIndex(slotId, index), builder);
 		}
 		return new VirtualCollectionRow(this, scopeKey, index);
 	}
 
 	/** A slot kept from the last window shows the item at `index` now. */
-	function keepRow(context:BuildContext, index:Int, node:RenderNode):Void {
+	function keepRow(state:VirtualListState, context:BuildContext, index:Int, node:RenderNode):Void {
 		if (slotBuilder == null) return;
-		slotState(recycledSlots[index - materializedFirst], index);
+		state.slotIndex(state.slots[index - state.first], index);
 		var semantics = node.semantics;
 		if (semantics != null && semantics.positionInSet != index + 1) {
 			var next = semantics.copyWithLabel(semantics.label);
@@ -276,23 +211,6 @@ class VirtualList implements Component {
 			node.semantics = next;
 			context.touch(node);
 		}
-	}
-
-	inline function allocSlot():Int {
-		var popped = freeSlotIds.pop();
-		var id = popped != null ? popped : nextSlotId++;
-		while (slotKeys.length <= id) slotKeys.push(new Key('slot:${slotKeys.length}'));
-		return id;
-	}
-
-	inline function slotState(slotId:Int, index:Int):Signal<Int> {
-		while (slotStates.length <= slotId) slotStates.push(new Signal(index));
-		var st = slotStates[slotId];
-		ReactiveRuntime.withoutTracking(() -> {
-			if (st.value != index) st.value = index;
-			return 0;
-		});
-		return st;
 	}
 
 	static inline function resolveCustomRowKey(resolver:Int->String, index:Int):String {
@@ -312,18 +230,93 @@ class VirtualList implements Component {
 /** A list's rows, as its window asks for them. */
 private class VirtualListRows implements VirtualRows {
 	final list:VirtualList;
+	final state:VirtualListState;
+	final controller:ScrollController;
 
-	public function new(list:VirtualList) this.list = list;
+	public function new(list:VirtualList, state:VirtualListState, controller:ScrollController) {
+		this.list = list;
+		this.state = state;
+		this.controller = controller;
+	}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
-		@:privateAccess list.measureRows(context, range);
+		@:privateAccess list.measureRows(state, controller, range);
 
-	public function rowKey(index:Int):String return @:privateAccess list.rowKey(index);
+	public function rowKey(index:Int):String return @:privateAccess list.rowKey(state, index);
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess list.rowView(index, scopeKey);
+	public function rowView(index:Int, scopeKey:String):View
+		return @:privateAccess list.rowView(state, index, scopeKey);
 
 	public function keepRow(context:BuildContext, index:Int, node:RenderNode):Void
-		@:privateAccess list.keepRow(context, index, node);
+		@:privateAccess list.keepRow(state, context, index, node);
+}
+
+/**
+ * The state of one mounted `VirtualList` (ADR 0044): its own scroll position, used when the caller gives none, and its
+ * window: the rows it built last, and the pooled slots of a list made with `fromSlots`.
+ */
+class VirtualListState {
+	internal final scroll:ScrollController = new ScrollController();
+	/** Counts the list's builds: a window over an earlier one describes its rows again. */
+	internal var generation:Int = 0;
+	/** The index of the first item built last: the first visible one, less the overscan. */
+	internal var first:Int = 0;
+	/** The index after the last item built last. */
+	internal var last:Int = 0;
+	/** How many windows in a row shared no item with the one before: scrubbing, which builds no overscan. */
+	internal var largeJumps:Int = 0;
+	/** The pooled slot IDs of the window's rows, in order. */
+	internal final slots:Array<Int> = [];
+	final freeSlots:Array<Int> = [];
+	internal final slotKeys:Array<Key> = [];
+	final slotIndexes:Array<Signal<Int>> = [];
+	var nextSlot:Int = 0;
+
+	internal function new() {}
+
+	/**
+	 * Gives each row of the new window a slot: rows still in the window keep theirs, and those that enter take the slots
+	 * of rows that left, so a slot's nodes show another item instead of being built again.
+	 */
+	internal function assignSlots(nextFirst:Int, nextLast:Int):Void {
+		var previousFirst = first, previousLast = last;
+		var overlapFirst = nextFirst.max(previousFirst), overlapLast = nextLast.min(previousLast);
+		if (overlapFirst >= overlapLast) {
+			var needed = nextLast - nextFirst;
+			while (slots.length > needed) {
+				var released = slots.pop();
+				if (released != null) freeSlots.push(released);
+			}
+			while (slots.length < needed) slots.push(allocSlot());
+			return;
+		}
+		var dropLeading = overlapFirst - previousFirst;
+		for (index in 0...dropLeading) freeSlots.push(slots[index]);
+		if (dropLeading > 0) slots.splice(0, dropLeading);
+		for (_ in 0...(previousLast - overlapLast)) {
+			var released = slots.pop();
+			if (released != null) freeSlots.push(released);
+		}
+		for (offset in 0...(overlapFirst - nextFirst)) slots.insert(offset, allocSlot());
+		for (_ in overlapLast...nextLast) slots.push(allocSlot());
+	}
+
+	inline function allocSlot():Int {
+		var popped = freeSlots.pop();
+		var id = popped != null ? popped : nextSlot++;
+		while (slotKeys.length <= id) slotKeys.push(new Key('slot:${slotKeys.length}'));
+		return id;
+	}
+
+	internal function slotIndex(slotId:Int, index:Int):Signal<Int> {
+		while (slotIndexes.length <= slotId) slotIndexes.push(new Signal(index));
+		var st = slotIndexes[slotId];
+		ReactiveRuntime.withoutTracking(() -> {
+			if (st.value != index) st.value = index;
+			return 0;
+		});
+		return st;
+	}
 }
 
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */

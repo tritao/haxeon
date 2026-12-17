@@ -12,7 +12,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
@@ -24,11 +24,8 @@ import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 /** Fixed-row virtual grid with optional variable-width columns. */
-class VirtualGrid implements Component {
-	/**
-	 * Identifies the grid among its siblings, so its scroll position and selection survive rebuilds: required, and
-	 * never empty.
-	 */
+class VirtualGrid implements Stateful<VirtualGridState> {
+	/** Identifies the grid among its siblings, so its scroll position survives rebuilds: required, and never empty. */
 	public final key:String;
 
 	/** How many rows the grid has. */
@@ -49,41 +46,12 @@ class VirtualGrid implements Component {
 	/** How many items past the visible ones are built, and whether item nodes are reused. */
 	public final virtualization:VirtualizationPolicy;
 
-	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(get, never):ScrollController;
-	var controllerValue:Null<ScrollController>;
-	final suppliedController:Bool;
+	/**
+	 * The caller's scroll position, to read or move it. Without one the grid keeps its own, which lives as long as its
+	 * mount.
+	 */
+	public final controller:Null<ScrollController>;
 
-	function get_controller():ScrollController {
-		var current = controllerValue;
-		if (current == null) {
-			current = makeController();
-			controllerValue = current;
-		}
-		return current;
-	}
-
-	function makeController():ScrollController {
-		var result = new ScrollController();
-		result.seedViewport(viewportStyle.width.sizing == LayoutSizing.Fixed ? viewportStyle.width.value : 0.0,
-			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
-		return result;
-	}
-
-	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
-	public var materializedFirst(default, null):Int;
-
-	/** The index after the last item built in the last frame. */
-	public var materializedLast(default, null):Int;
-
-	/** Counts the grid's builds: a window over an earlier one describes its rows again. */
-	var generation = 0;
-	/** The columns the rows show, as the window last measured them. */
-	var firstColumn = 0;
-	var lastColumn = 0;
-	var beforeWidth = 0.0;
-	var afterWidth = 0.0;
-	var contentWidth = 0.0;
 	final cellBuilder:Int->Int->View;
 	final keyForCell:Null<Int->Int->String>;
 	final onCellActivate:Null<Int->Int->Void>;
@@ -138,37 +106,47 @@ class VirtualGrid implements Component {
 			|| !finite(width)) throw new Exception("VirtualGrid column extents must be finite and positive");
 		this.columnWidths = columnWidths == null ? null : columnWidths.copy();
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
-		materializedFirst = 0;
-		materializedLast = 0;
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
 			viewportHeight) : viewportStyle;
-		this.suppliedController = controller != null;
-		this.controllerValue = controller;
-		if (controller != null)
-			controller.seedViewport(this.viewportStyle.width.sizing == LayoutSizing.Fixed
-				? this.viewportStyle.width.value : 0.0,
-				this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
+		this.controller = controller;
 		this.fallbackViewportWidth = viewportWidth;
 		this.fallbackViewportHeight = viewportHeight;
 	}
 
 	public function scopeKey():String return key;
 
-	/** One instance is one grid: what it shows changes only through the state and controller its body reads. */
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is VirtualGrid)) return false;
+		var other:VirtualGrid = cast previous;
+		return key == other.key && rowCount == other.rowCount && columnCount == other.columnCount
+			&& rowHeight == other.rowHeight && columnWidth == other.columnWidth && cellBuilder == other.cellBuilder
+			&& keyForCell == other.keyForCell && controller == other.controller
+			&& onCellActivate == other.onCellActivate && cellSelected == other.cellSelected
+			&& onCellKeyDown == other.onCellKeyDown && onCellBuilt == other.onCellBuilt
+			&& sameWidths(columnWidths, other.columnWidths) && virtualization == other.virtualization
+			&& fallbackViewportWidth == other.fallbackViewportWidth
+			&& fallbackViewportHeight == other.fallbackViewportHeight
+			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+	}
 
+	static function sameWidths(a:Null<Array<Float>>, b:Null<Array<Float>>):Bool {
+		if (a == null || b == null) return a == b;
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
+	}
 
-	public function body(context:BuildContext):ViewRoot {
-		if (!suppliedController) {
-			var existing = controllerValue;
-			var stateId = context.id("scroll-state");
-			var stored:State<ScrollController> = context.lazyState(stateId,
-				() -> existing != null ? existing : makeController());
-			controllerValue = stored.value;
-		}
-		generation++;
+	public function createState(context:BuildContext):VirtualGridState
+		return new VirtualGridState();
+
+	public function body(context:BuildContext, state:VirtualGridState):ViewRoot {
+		var controller = this.controller ?? state.scroll;
+		controller.seedViewport(viewportStyle.width.sizing == LayoutSizing.Fixed ? viewportStyle.width.value : 0.0,
+			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
+		state.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var scroll = new ScrollView("viewport", new VirtualWindow(new GridRows(this), generation), viewportStyle,
+		var scroll = new ScrollView("viewport",
+			new VirtualWindow(new GridRows(this, state, controller), state.generation), viewportStyle,
 			ScrollAxis.Both, controller);
 		var root = context.createNode(context.rootId("grid"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -187,8 +165,7 @@ class VirtualGrid implements Component {
 	}
 
 	/** The rows and columns the offset and viewport need, with spacers for the rest of the grid. */
-	function measureRows(context:BuildContext, range:VirtualRange):Void {
-		var controller = this.controller;
+	function measureRows(state:VirtualGridState, controller:ScrollController, range:VirtualRange):Void {
 		// Virtual content is built for where the offset is: a scroll runs it again.
 		controller.follow();
 		var viewportWidth = controller.viewportWidth > 0.0 ? controller.viewportWidth
@@ -198,8 +175,6 @@ class VirtualGrid implements Component {
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var rowWindow = virtualization.fixed(rowCount, rowHeight, viewportHeight, controller.offsetY);
-		materializedFirst = rowWindow.first;
-		materializedLast = rowWindow.last;
 		var first = 0, last = 0, before = 0.0, after = 0.0, width = columnCount * columnWidth;
 		if (columnWidths == null) {
 			var fixedColumnWindow = virtualization.fixed(columnCount, columnWidth, viewportWidth, controller.offsetX);
@@ -216,28 +191,28 @@ class VirtualGrid implements Component {
 			width = extentColumnWindow.totalExtent;
 		}
 		// Every row shows the columns in view: when they move, every row is described again.
-		range.rowsChanged = first != firstColumn || last != lastColumn || before != beforeWidth
-			|| after != afterWidth || width != contentWidth;
-		firstColumn = first;
-		lastColumn = last;
-		beforeWidth = before;
-		afterWidth = after;
-		contentWidth = width;
+		range.rowsChanged = first != state.firstColumn || last != state.lastColumn || before != state.beforeWidth
+			|| after != state.afterWidth || width != state.contentWidth;
+		state.firstColumn = first;
+		state.lastColumn = last;
+		state.beforeWidth = before;
+		state.afterWidth = after;
+		state.contentWidth = width;
 		var shown = rowWindow.count > 0 && last > first;
 		range.first = shown ? rowWindow.first : 0;
 		range.last = shown ? rowWindow.last : 0;
 		range.before = shown ? rowWindow.first * rowHeight : 0.0;
 		range.after = shown ? (rowCount - rowWindow.last) * rowHeight : 0.0;
 		range.contentStyle = new LayoutStyle {
-			width = LayoutAxis.fixed(contentWidth),
+			width = LayoutAxis.fixed(width),
 			height = LayoutAxis.fixed(rowCount * rowHeight)
 		};
 	}
 
-	function rowView(row:Int):View
-		return new VirtualGridRow("row", row, rowCount, columnCount, rowHeight, columnWidth, columnWidths, firstColumn,
-			lastColumn, beforeWidth, afterWidth, contentWidth, cellBuilder, keyForCell, onCellActivate, cellSelected,
-			onCellKeyDown, onCellBuilt);
+	function rowView(state:VirtualGridState, row:Int):View
+		return new VirtualGridRow("row", row, rowCount, columnCount, rowHeight, columnWidth, columnWidths,
+			state.firstColumn, state.lastColumn, state.beforeWidth, state.afterWidth, state.contentWidth, cellBuilder,
+			keyForCell, onCellActivate, cellSelected, onCellKeyDown, onCellBuilt);
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
@@ -430,13 +405,36 @@ private class VirtualGridCell implements View {
 /** A grid's rows, as its window asks for them. */
 private class GridRows implements VirtualRows {
 	final grid:VirtualGrid;
+	final state:VirtualGridState;
+	final controller:ScrollController;
 
-	public function new(grid:VirtualGrid) this.grid = grid;
+	public function new(grid:VirtualGrid, state:VirtualGridState, controller:ScrollController) {
+		this.grid = grid;
+		this.state = state;
+		this.controller = controller;
+	}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
-		@:privateAccess grid.measureRows(context, range);
+		@:privateAccess grid.measureRows(state, controller, range);
 
 	public function rowKey(index:Int):String return Std.string(index);
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(index);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index);
+}
+
+/**
+ * The state of one mounted `VirtualGrid` (ADR 0044): its own scroll position, used when the caller gives none, and the
+ * columns its rows show, as its window last measured them.
+ */
+class VirtualGridState {
+	internal final scroll:ScrollController = new ScrollController();
+	/** Counts the grid's builds: a window over an earlier one describes its rows again. */
+	internal var generation:Int = 0;
+	internal var firstColumn:Int = 0;
+	internal var lastColumn:Int = 0;
+	internal var beforeWidth:Float = 0.0;
+	internal var afterWidth:Float = 0.0;
+	internal var contentWidth:Float = 0.0;
+
+	internal function new() {}
 }

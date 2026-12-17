@@ -2564,27 +2564,39 @@ class FrameworkSmoke {
 		var virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
 		var virtualSemantics:Semantics = cast virtualRoot.semantics;
 		var firstVirtualRowId = 0;
+		// The window: from the first row the list built to after the last.
+		var windowFirst = -1, windowLast = -1;
+		function window(node:RenderNode):Void {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics == null || semantics.role != AccessibilityRole.CollectionItem) return;
+			if (windowFirst < 0 || semantics.positionInSet - 1 < windowFirst) windowFirst = semantics.positionInSet - 1;
+			if (semantics.positionInSet > windowLast) windowLast = semantics.positionInSet;
+		}
 		virtualRoot.walk(node -> {
+			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
 				&& semantics.positionInSet == 1) firstVirtualRowId = node.id.value;
 		});
 		if (virtualSemantics.role != AccessibilityRole.Collection
 			|| virtualSemantics.setSize != 100 || builtRows.length >= 12 || listController.maxScrollY != 1920.0
-			|| virtualList.materializedFirst != 0 || virtualList.materializedLast != 6
+			|| windowFirst != 0 || windowLast != 6
 			|| firstVirtualRowId == 0) return 67;
 		listController.jumpTo(0.0, 500.0);
 		builtRows.truncate(0);
 		virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
 		var scrolledVirtualRowId = 0;
+		windowFirst = -1;
+		windowLast = -1;
 		virtualRoot.walk(node -> {
+			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
 				&& semantics.positionInSet == 25) scrolledVirtualRowId = node.id.value;
 		});
 		if (builtRows.length >= 12 || builtRows.length == 0 || builtRows[0] < 24
-			|| builtRows[0] > 25 || listController.offsetY != 500.0 || virtualList.materializedFirst != 24
-			|| virtualList.materializedLast != 31 || scrolledVirtualRowId == 0
+			|| builtRows[0] > 25 || listController.offsetY != 500.0 || windowFirst != 24
+			|| windowLast != 31 || scrolledVirtualRowId == 0
 			|| scrolledVirtualRowId == firstVirtualRowId) return 68;
 		var largeListController = new ScrollController();
 		var largeVirtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(350.0)};
