@@ -73,20 +73,25 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
      function build(context:BuildContext):ViewRoot;
    }
 
-   /** A view with a scope of its own. */
-   interface Component extends View {
-     function body(context:BuildContext):ViewRoot;
+   /** What the two forms of component share: a scope of its own, its identity and its equality. */
+   interface ScopedView extends View {
+     function scopeKey():String;
+     function inputsEqual(previous:View):Bool return false;
      function build(context:BuildContext):ViewRoot return context.mountComponent(this);
    }
 
+   /** A component without state of its own. */
+   interface Component extends ScopedView {
+     function body(context:BuildContext):ViewRoot;
+   }
+
    /** A component with one state object per mount. */
-   interface Stateful<S> extends View {
+   interface Stateful<S> extends ScopedView {
      /** The state of a new mount, from this description and the context it mounts in. */
      function createState(context:BuildContext):S;
      /** Brings `state` up to this description; runs before every body run in a new render scope. */
      function updateState(state:S):Void {}
      function body(context:BuildContext, state:S):ViewRoot;
-     function build(context:BuildContext):ViewRoot return context.mountComponent(this);
    }
    ```
 
@@ -96,14 +101,16 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    with `S` erased, so nothing boxes again and no closure is made. A prototype checked this, a generic stateful struct
    included, on HashLink, Wasm32 and Wasm GC.
 
-   Neither `Component` nor `Stateful` extends `Equatable`, so a class can implement either while the components convert
+   `ScopedView` is the framework's type for either form; `scopeKey` and `inputsEqual` leave it in steps 4 and 5. Neither
+   `Component` nor `Stateful` extends `Equatable`, so a class can implement either while the components convert
    to structs. The framework keeps a body when the new description is equal to the last: two descriptions that are
    `Equatable` (structs, whose `==` the compiler writes) compare by value through `Equatable`, which needed HashLink's
    type test against a value capability to answer as Wasm's does; a class compares by its `inputsEqual` until it
    converts. `ValueView` merges into `Component`. A plain view cannot have state, a component
    has at most one state object, and its lifetime is its placement: each holds by construction, with no runtime rule to
    check. The state is an ordinary class: `Observable` for fields that readers track, `Disposable` if it holds
-   resources, disposed when the mount ends. Its type is erased in the framework's record; the prototype for step 1
+   resources, disposed when the mount ends. A public component's state type is part of its signature, so it is public
+   too; what only the widget writes is `internal` (BottomSheet's `SheetMotion`). Its type is erased in the framework's record; the prototype for step 1
    checks a struct component called through `Stateful<S>` with `S` erased, on HashLink and both Wasm targets.
 
    **When `updateState` runs and what it may write.** It runs, outside tracking, before every body run in a new render
@@ -113,8 +120,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    rerun caused only by the state's own dependencies keeps its scope and does not call it. It may write its own state
    object and nothing else: the tracked-write check exempts that one object (as it exempts objects created in the
    running computation), so a child writing its caller's controller from `updateState` is still a write during the
-   caller's build and throws. The scope being replaced stops listening when its replacement starts, so a write in
-   `updateState` does not schedule the old scope and request another frame.
+   caller's build and throws. The scope being replaced still listens until the sweep releases it, so a write in
+   `updateState` can schedule it and request one more frame; it cannot simply stop listening, since a cached alternative
+   may hold it. Only a changed input writes, so this is left until the idle-frame measure shows it.
 
    This deletes `state`, `lazyState`, `adopted`, `scopedState`, `resourceState`, `existingState`, the direct
    `onDispose`, `State<T>` and `AdoptedValue` with its revision counter. A signal inside a state handle becomes an

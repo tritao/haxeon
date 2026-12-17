@@ -8,42 +8,52 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.animation.AnimationController;
+import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
-import std.reactive.Signal;
 
 /**
- * Slide and drag state of one mounted sheet, kept across rebuilds and released when the sheet unmounts, so a sheet
- * opened again slides in again; the sheet's scope reruns when a signal changes.
+ * Slide and drag state of one mounted sheet (ADR 0044). It slides in when the sheet mounts; a sheet dismissed and opened
+ * again is a new mount, so it slides in again. The sheet's scope reruns when the progress or the drag changes.
  */
-private class SheetMotion {
-	public final progress = new Signal<Float>(0.0);
-	public var started:Bool = false;
-	public final dragY = new Signal<Float>(0.0);
-	public var dragStartY:Float = 0.0;
-	public var dragging:Bool = false;
-	public var animation:Null<AnimationController> = null;
+class SheetMotion implements Observable implements Disposable {
+	/** How far the sheet has slid in, from 0 to 1. */
+	public var progress(default, null):Float = 0.0;
 
-	public function new() {}
+	/** How far the handle is dragged down. */
+	internal var dragY:Float = 0.0;
+
+	@:unobservable internal var dragStartY:Float = 0.0;
+	@:unobservable internal var dragging:Bool = false;
+	@:unobservable final animation:AnimationController;
+
+	internal function new(animations:AnimationScheduler) {
+		animation = new AnimationController(animations, (value:Float) -> progress = value);
+		slideIn();
+	}
+
+	/** Slides in from where it is, unless it is in or sliding already: also after a live patch cancelled the slide. */
+	internal function slideIn():Void {
+		if (progress < 1.0 && !animation.active) animation.play(progress, 1.0, NavUi.slideSeconds, Easing.EaseOut);
+	}
 
 	/** Stops a slide still running when the sheet unmounts. */
-	public function dispose():Void {
-		if (animation != null) animation.stop();
-	}
+	public function dispose():Void
+		animation.stop();
 }
 
 /**
  * Slides up from the bottom over a scrim; drag the handle down or tap the scrim (or press Escape) to dismiss. It is an
  * overlay like Dialog, so place it last among the siblings it covers; the caller removes it in `onDismiss`.
  */
-class BottomSheet implements Component {
+class BottomSheet implements Stateful<SheetMotion> {
 	/** The style type of its root, "bottom-sheet". */
 	public static final WidgetType = new StyleType("bottom-sheet");
 
@@ -101,13 +111,14 @@ class BottomSheet implements Component {
 		return false;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId(WidgetType.name);
-		var motion = context.resourceState(context.id("sheet-motion"), () -> new SheetMotion(),
-			motion -> motion.dispose())
-			.value;
-		return buildSheet(context, id, motion);
-	}
+	public function createState(context:BuildContext):SheetMotion
+		return new SheetMotion(context.animations);
+
+	public function updateState(motion:SheetMotion):Void
+		motion.slideIn();
+
+	public function body(context:BuildContext, motion:SheetMotion):ViewRoot
+		return buildSheet(context, context.rootId(WidgetType.name), motion);
 
 
 	function dismiss():Void {
@@ -115,14 +126,7 @@ class BottomSheet implements Component {
 	}
 
 	function buildSheet(context:BuildContext, id:WidgetId, motion:SheetMotion):RenderNode {
-		if (!motion.started) {
-			motion.started = true;
-			motion.animation = new AnimationController(context.animations, (value:Float) -> {
-				motion.progress.value = value;
-			});
-			motion.animation.play(0.0, 1.0, NavUi.slideSeconds, Easing.EaseOut);
-		}
-		var progress = motion.progress.value;
+		var progress = motion.progress;
 		var maxHeight = context.viewportHeight * MaxHeightFraction;
 
 		var rootStyle = style;
@@ -180,7 +184,7 @@ class BottomSheet implements Component {
 			radiusTopRight = 16.0,
 			clipVertical = true,
 			clipHorizontal = true,
-			transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY.value)
+			transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY)
 		};
 		var panel = NavUi.child(context, "panel", PanelType, panelStyle);
 
@@ -221,19 +225,19 @@ class BottomSheet implements Component {
 		});
 		header.on(UiEventKind.PointerMove, (event:UiEvent) -> {
 			if (!motion.dragging) return;
-			motion.dragY.value = (event.y - motion.dragStartY).max(0.0);
+			motion.dragY = (event.y - motion.dragStartY).max(0.0);
 		});
 		var finish = (event:UiEvent) -> {
 			if (!motion.dragging) return;
 			motion.dragging = false;
-			var far = motion.dragY.value >= DismissDrag;
-			motion.dragY.value = 0.0;
+			var far = motion.dragY >= DismissDrag;
+			motion.dragY = 0.0;
 			if (far) dismiss();
 		};
 		header.on(UiEventKind.PointerUp, finish);
 		header.on(UiEventKind.PointerCancel, (event:UiEvent) -> {
 			motion.dragging = false;
-			motion.dragY.value = 0.0;
+			motion.dragY = 0.0;
 		});
 		var barStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(36.0),

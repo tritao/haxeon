@@ -403,7 +403,7 @@ class UiContext implements Disposable {
 		var focusBefore = focus.focusedId;
 		var previous = submitted.view;
 		var unchanged = view != null && previous != null && isComponent(view)
-			&& BuildContext.sameInputs(previous, (cast view:Component));
+			&& BuildContext.sameInputs(previous, (cast view:ScopedView));
 		var result = submitInternal(frame, unchanged, submittingRoot, true, 0);
 		submittingView = null;
 		submitted.view = view;
@@ -559,7 +559,7 @@ class UiContext implements Disposable {
 		haxeon.ui.style.StyleState.Hovered | haxeon.ui.style.StyleState.Pressed);
 
 	static inline function isComponent(view:View):Bool
-		return view is Component;
+		return view is ScopedView;
 
 	static function describeDifference(live:String, rebuilt:String):String {
 		var left = live.split("\n"), right = rebuilt.split("\n");

@@ -16,6 +16,10 @@ class State<T> extends Signal<T> {
 		this.id = id;
 	}
 
+	/** The value, read without tracking: for the framework's own records, such as a mount's state. */
+	internal function peek():T
+		return current;
+
 	@:allow(haxeon.ui.core.StateStore)
 	override function get_value():T {
 		store.check(id);

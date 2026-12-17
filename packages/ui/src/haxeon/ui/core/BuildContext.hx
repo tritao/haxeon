@@ -1110,7 +1110,7 @@ class BuildContext implements Disposable {
 	public function build(view:View, ?modifier:RootModifier):ViewRoot {
 		if (view == null) throw new Exception("A view is required");
 		if (modifier == null) return view.build(this);
-		if (!(view is Component)) {
+		if (!(view is ScopedView)) {
 			var node = view.build(this).node();
 			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
 			// modifier after each body run, with its direct caller's.
@@ -1150,7 +1150,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
-	public function mountComponent(component:Component):RenderNode {
+	public function mountComponent(component:ScopedView):RenderNode {
 		var key = component.scopeKey();
 		var modifier = pendingModifier;
 		pendingModifier = null;
@@ -1242,7 +1242,7 @@ class BuildContext implements Disposable {
 	/** `nodesCreated` by the scope key of the component whose body built them, with the components it mounted. */
 	public final nodesByComponent:Map<String, Int> = [];
 
-	function canReuseScope(previous:RenderScope, component:Component, rootId:WidgetId):Bool {
+	function canReuseScope(previous:RenderScope, component:ScopedView, rootId:WidgetId):Bool {
 		var root = previous.root;
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
 		return !bypassRetention && !previous.disposed && !previous.pending && root != null && root.id.equals(rootId)
@@ -1258,7 +1258,7 @@ class BuildContext implements Disposable {
 	 * Whether `next` describes what `previous` did: by value when both are `Equatable` (structs, whose `==` the compiler
 	 * writes), else by the class component's `inputsEqual`.
 	 */
-	internal static function sameInputs(previous:View, next:Component):Bool {
+	internal static function sameInputs(previous:View, next:ScopedView):Bool {
 		if (isEquatable(previous) && isEquatable(next)) {
 			var before:Equatable = cast previous, after:Equatable = cast next;
 			return before == after;
@@ -1294,7 +1294,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
-	public function mountedComponent(root:RenderNode):Null<Component> {
+	public function mountedComponent(root:RenderNode):Null<ScopedView> {
 		var owner = root.scopeOwner();
 		return owner == null ? null : owner.component;
 	}
@@ -1316,7 +1316,7 @@ class BuildContext implements Disposable {
 	 * For a component's body: the newest description of `component`, as handlers that outlive this run must read callbacks.
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
-	public function latestOf<T:Component>(component:T):Void->T {
+	public function latestOf<T:ScopedView>(component:T):Void->T {
 		var current = activeRenderScope;
 		if (current == null || current.component != component) return () -> component;
 		final owner:RenderScope = current;
@@ -1324,7 +1324,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The active scope owning `component`, or null outside its component scope; lets internal widgets read `owner.latest` without an extra closure. */
-	internal function activeScopeFor(component:Component):Null<RenderScope> {
+	internal function activeScopeFor(component:ScopedView):Null<RenderScope> {
 		var current = activeRenderScope;
 		return current != null && current.component == component ? current : null;
 	}
@@ -1388,7 +1388,7 @@ class BuildContext implements Disposable {
 			buildingRenderScope = previousBuilding;
 		}
 		var nodesBefore = nodesCreated;
-		var result = readComponentBody(owner.component, capture);
+		var result = readComponentBody(owner, capture);
 		var key = owner.component.scopeKey();
 		nodesByComponent.set(key, (nodesByComponent.get(key) ?? 0) + nodesCreated - nodesBefore);
 		owner.builtStyleRevision = styleRevision;
@@ -1406,11 +1406,54 @@ class BuildContext implements Disposable {
 	}
 
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
-	function readComponentBody(component:Component, capture:Dependencies):RenderNode {
+	function readComponentBody(owner:RenderScope, capture:Dependencies):RenderNode {
+		var component = owner.component;
+		var state:Dynamic = isStateful(component) ? mountState(owner, cast component) : null;
 		var frame = ReactiveRuntime.enterTracking(capture);
 		defer ReactiveRuntime.leaveTracking(frame);
-		return component.body(this).node();
+		if (state != null) {
+			var stateful:Stateful<Dynamic> = cast component;
+			return stateful.body(this, state).node();
+		}
+		var stateless:Component = cast component;
+		return stateless.body(this).node();
 	}
+
+	static inline function isStateful(component:ScopedView):Bool
+		return component is Stateful;
+
+	/**
+	 * The state of `owner`'s mount, for a `Stateful` component (ADR 0044): kept under the component's path, so a new render
+	 * scope of the same mount finds it, and released by the sweep when the component is no longer placed. The first run of
+	 * a mount creates it; the first run of each later scope brings it up to the new description.
+	 */
+	function mountState(owner:RenderScope, component:Stateful<Dynamic>):Dynamic {
+		var id = resolveId(MountStateKey);
+		if (!stateStore.contains(id)) {
+			var created:Dynamic = ReactiveRuntime.withoutTracking(() -> component.createState(this));
+			if (created == null) throw new Exception('${component.scopeKey()} created no state');
+			stateStore.initialize(id, created);
+			if (created is Disposable) {
+				var disposable:Disposable = cast created;
+				stateStore.onUnmount(id, disposable.dispose);
+			} else
+				stateStore.trackUnmount(id);
+			return created;
+		}
+		stateStore.touch(id);
+		var handle:State<Dynamic> = stateStore.handle(id);
+		var state:Dynamic = handle.peek();
+		if (owner.root == null) {
+			// Untracked, but a write may only go to the state itself: it counts as made by this computation.
+			var frame = ReactiveRuntime.enterTracking(DiscardedReads.instance);
+			defer ReactiveRuntime.leaveTracking(frame);
+			ReactiveRuntime.recordObservableCreation(state);
+			component.updateState(state);
+		}
+		return state;
+	}
+
+	static inline final MountStateKey = "$mount-state";
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
 	public function retainRenderScopeState(mounted:IntNodeMap<RenderNode>):Void {

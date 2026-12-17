@@ -113,6 +113,29 @@ class NavigationScopesMain {
 			return Expect.fail('the reopened sheet starts at ${reopened}, the first open at ${start}');
 		ui.dispose();
 	}
+
+	/** A live patch during the sheet's slide cancels the animation; the sheet's next scope resumes it from where it was. */
+	public static function liveReleaseMidSlideResumes():Void {
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(300, 400);
+		var sheet:View = new BottomSheet("sheet", "", new Screen("body"), () -> {});
+		function build():View return sheet;
+		ui.submit(new KeyedRoot("sheet", build), frame);
+		frame.deltaSeconds = 0.05;
+		for (_ in 0...2) ui.submit(new KeyedRoot("sheet", build), frame);
+		var midway = panelY(ui);
+		if (midway <= 0.0) return Expect.fail('the sheet is not sliding: ${midway}');
+		ui.releaseRetained();
+		frame.deltaSeconds = 0.0;
+		ui.submit(new KeyedRoot("sheet", build), frame);
+		var resumed = panelY(ui);
+		if (resumed != midway)
+			return Expect.fail('the patched sheet starts at ${resumed}, not where it was, ${midway}');
+		frame.deltaSeconds = 0.05;
+		for (_ in 0...20) ui.submit(new KeyedRoot("sheet", build), frame);
+		if (panelY(ui) != 0.0) return Expect.fail('the patched sheet settles at ${panelY(ui)}');
+		ui.dispose();
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
@@ -122,4 +145,7 @@ class NavigationScopesMain {
 
 @:test function reopenedSheetSlidesIn():Void
 	NavigationScopesMain.reopenedSheetSlidesIn();
+
+@:test function liveReleaseMidSlideResumes():Void
+	NavigationScopesMain.liveReleaseMidSlideResumes();
 #end
