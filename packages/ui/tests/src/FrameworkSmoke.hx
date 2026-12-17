@@ -4041,6 +4041,8 @@ class FrameworkSmoke {
 		if (themedRoot.style.background.red != 0.8
 			|| !themedSnapshot[0].hovered || !themedSnapshot[1].hovered) return 82;
 		if (!frameInvalidationValid(context, true, true)) return 239;
+		// The label is on the hover path too; built again or kept, it carries the routed state the same.
+		if (context.verifyRetention(themedFrame) != null) return 505;
 		context.pointerDown(themedX, themedY, 0);
 		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		themedSnapshot = context.inspect();
