@@ -663,6 +663,7 @@ def measure_incremental(hl, compiler, out, frozen, aot):
             metrics[f"{prefix}_{name}"] = named[label][name]
     metrics["server_live_bytes"] = settled[-1]["live_bytes"]
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]
+    metrics["late_server_live_bytes"] = builds[-1]["live_bytes"]
     metrics.update(measure_edit_cost(hl, server, frozen, out))
     metrics.update(measure_edit_scaling(hl, server, out))
     aot.ready()
