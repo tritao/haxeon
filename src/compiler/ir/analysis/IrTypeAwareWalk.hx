@@ -66,8 +66,11 @@ typedef IrClassDependencies = {
 	/** The `IrNative.symbol`s that generated code replaces: when reached code calls one, the generated code's dependencies are reached for every class. */
 	final symbols:Array<String>;
 
-	/** The functions the code generated for this class in place of the native with this symbol calls; throws when one that must exist does not. */
-	final of:(String, String) -> Array<String>;
+	/**
+	 * The functions the code generated for this class in place of the natives with these symbols calls, of which the walk reaches
+	 * those the program has; throws when one that must exist does not.
+	 */
+	final of:(IrObject, Array<String>) -> Array<IrSymbol>;
 
 	/** What `of` reads besides the program's objects and function names, as text, which a session's walk is given (`IrWalkMemo`). */
 	final inputs:String;
@@ -802,20 +805,24 @@ private class IrTypeAwareWalkState {
 				}
 		}
 		// Code is generated in place of a native that reached code calls, for every class; what it calls is reached here, once per symbol.
-		if (classDependencies != null)
-			for (id in [for (id in calledNatives.keys()) id]) {
-				var native = natives.get(id.toInt()),
-					dependencies = classDependencies;
-				if (native == null || dependencies == null)
+		var dependencies = classDependencies;
+		if (dependencies != null) {
+			var called:Array<String> = [];
+			for (id in calledNatives.keys()) {
+				var native = natives.get(id.toInt());
+				if (native == null)
 					continue;
-				var depSymId = SymbolTable.intern(native.symbol);
-				if (dependencySymbolsDone.exists(depSymId) || dependencies.symbols.indexOf(native.symbol) < 0)
+				var symbol = SymbolTable.intern(native.symbol);
+				if (dependencySymbolsDone.exists(symbol) || dependencies.symbols.indexOf(native.symbol) < 0)
 					continue;
-				dependencySymbolsDone.set(depSymId, true);
-				for (object in program.objects)
-					for (dependency in dependencies.of(object.name, native.symbol))
-						reachNamed(dependency, false);
+				dependencySymbolsDone.set(symbol, true);
+				called.push(native.symbol);
 			}
+			if (called.length > 0)
+				for (object in program.objects)
+					for (dependency in dependencies.of(object, called))
+						reach(dependency, false);
+		}
 		if (stringUsed)
 			for (id in createdClassIds.keys()) {
 				var method = index.findMethodSymbol(id.name(), "__string");

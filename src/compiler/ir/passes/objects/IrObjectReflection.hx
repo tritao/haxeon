@@ -256,9 +256,12 @@ class IrObjectReflection {
 			if (!expected.exists(name))
 				throw new InternalError('the "$symbol" helpers call $name, which their layouts do not need');
 		var declared:Map<String, Bool> = [];
-		for (layout in used)
-			for (name in dependencies(objects, observableBits, layout.name, symbol, _ -> true))
-				declared.set(name, true);
+		for (layout in used) {
+			var object = objects.get(layout.name);
+			if (object != null)
+				for (name in dependencies(objects, observableBits, object, [symbol], _ -> true))
+					declared.set(name, true);
+		}
 		for (name in expected.keys())
 			if (!declared.exists(name))
 				throw new InternalError('the "$symbol" helpers call $name, which IrObjectReflection.dependencies did not tell the walk');
@@ -286,13 +289,10 @@ class IrObjectReflection {
 		];
 
 	/**
-	 * The helpers that join (`readSplit`) or part (`writeSplit`) the split fields of the class `className` in the helper that
-	 * replaces the native with `symbol`: a read joins, a write parts, and a copy does both.
+	 * The helpers that join (`readSplit`) or part (`writeSplit`) the split fields of the class `object` in a helper that accesses
+	 * them as `access` says (`splitAccess`): a read joins, a write parts, and a copy does both.
 	 */
-	static function splitFieldHelpers(objects:IrObjectTable, className:String, symbol:String):Array<String> {
-		var access = splitAccess(symbol), object = objects.get(className);
-		if (object == null || access == 0)
-			return [];
+	static function splitFieldHelpers(objects:IrObjectTable, object:IrObject, access:Int):Array<String> {
 		var split:Map<String, IrType> = [];
 		for (owner in fieldOwnersOf(objects, object))
 			IrNullableScalarFlow.declaredFields(owner.fields, split);
@@ -364,29 +364,37 @@ class IrObjectReflection {
 	}
 
 	/**
-	 * The functions the helper that replaces the native with `symbol` will call for the class `className`, for a reachability walk that runs
+	 * The functions the helpers that replace the natives with `symbols` will call for the class `object`, for a reachability walk that runs
 	 * before `generate`: copy records the creation of an observable class, and set and delete check the write status of an observable class that
 	 * has field bits. A missing function is an internal error: the helper would not link, and nothing may skip the call silently.
 	 */
 	public static function dependencies(objects:IrObjectTable,
 			observableBits:compiler.core.Symbol.SymbolMap<compiler.core.Symbol.SymbolMap<Int>>,
-			className:String, symbol:String,
+			object:IrObject, symbols:Array<String>,
 			hasFunction:String->Bool):Array<String> {
-		var needed = splitFieldHelpers(objects, className, symbol);
-		if (isObservableClass(objects, className))
-			needed = needed.concat(switch symbol {
-				case "__reflect_copy", "__reflect_object_copy": [StdlibNames.RECORD_OBSERVABLE_CREATION];
-				case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
-					"__reflect_object_delete_field":
-					var classId = compiler.core.Symbol.SymbolTable.known(className);
-					!classId.isNone() && observableBits.exists(classId) ? [StdlibNames.OBSERVABLE_WRITE_STATUS] : [];
-				default: [];
-			});
+		var access = 0;
+		for (symbol in symbols)
+			access |= splitAccess(symbol);
+		// The helpers of natives that access no field call nothing more.
+		if (access == 0)
+			return [];
+		var needed = splitFieldHelpers(objects, object, access);
+		if (isObservableClass(objects, object.name)) {
+			if (symbols.contains("__reflect_copy") || symbols.contains("__reflect_object_copy"))
+				needed.push(StdlibNames.RECORD_OBSERVABLE_CREATION);
+			var classId = compiler.core.Symbol.SymbolTable.known(object.name);
+			if (Lambda.exists(symbols, writesFields) && !classId.isNone() && observableBits.exists(classId))
+				needed.push(StdlibNames.OBSERVABLE_WRITE_STATUS);
+		}
 		for (name in needed)
 			if (!hasFunction(name))
-				throw new InternalError('internal error: the "$symbol" helper of observable class "$className" needs $name, which is not in the program');
+				throw new InternalError('internal error: the "${symbols.join(", ")}" helpers of class "${object.name}" need $name, which is not in the program');
 		return needed;
 	}
+
+	/** Whether the helper that replaces the native with `symbol` writes a field or takes its value away. */
+	static function writesFields(symbol:String):Bool
+		return splitAccess(symbol) == SPLIT_WRITE;
 
 	/**
 	 * Whether the program reflects over object layouts: a reflection native that reached code calls, in every build but a live HashLink one (the

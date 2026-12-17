@@ -50,6 +50,7 @@ import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
+import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.pipeline.IrStage.IrAssemblyStage;
 import compiler.ir.pipeline.IrStage.IrAssemblyStageList;
@@ -316,6 +317,15 @@ class IrPipeline {
 		return input;
 	}
 
+	/** Whether the native with `symbol` finds a class's methods by name, or makes an instance of a class it is given. */
+	static function reflectsMethods(symbol:String):Bool
+		return switch symbol {
+			case "__reflect_field", "__reflect_object_field", "__reflect_has_field", "__reflect_field_name",
+				"__reflect_object_field_name", "__reflect_field_count", "__reflect_object_field_count",
+				"__type_class_create", "__type_class_create_empty": true;
+			default: false;
+		};
+
 	/**
 	 * What a plain build's prune keeps (docs/design/REACHABILITY_WALK.md): the roots are the entry function, the initializers `__init` runs and
 	 * the exported functions; the reflection helpers are generated after the walk, so what they will call is reached through these
@@ -325,50 +335,31 @@ class IrPipeline {
 			functions:Array<IrFunction>):compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies {
 		var facts = assembly.generator.facts,
 			objectTable:Null<IrObjectTable> = null,
-			present:Map<String, Bool> = [];
+			present:Null<Map<String, Bool>> = null;
+		function hasFunction(name:String):Bool {
+			var known = present;
+			if (known == null)
+				present = known = [for (fn in functions) fn.name => true];
+			return known.exists(name);
+		}
 		// The tables are made on the walk's first question: a walk a session keeps asks none.
-		function dependencies(className:String, symbol:String):Array<String> {
+		function dependencies(object:IrObject, symbols:Array<String>):Array<IrSymbol> {
 			var objects = objectTable;
-			if (objects == null) {
-				objects = IrObjectTable.ofIndex(IrProgramIndex.ofAssembly(assembly));
-				objectTable = objects;
-				for (fn in functions)
-					present.set(fn.name, true);
+			if (objects == null)
+				objectTable = objects = IrObjectTable.ofIndex(IrProgramIndex.ofAssembly(assembly));
+			var result = [
+				for (name in IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, object, symbols,
+					hasFunction))
+					IrSymbol.of(name)
+			];
+			if (symbols.contains("__std_string")) {
+				var method = IrProgramIndex.ofAssembly(assembly).findMethodSymbol(object.name, "toString");
+				if (method != null)
+					result.push(method);
 			}
-			var result = IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, className, symbol,
-				name -> present.exists(name));
-			var object = objects.get(className);
-			if (object != null) {
-				if (symbol == "__std_string") {
-					var cur:Null<compiler.ir.Ir.IrObject> = object;
-					while (cur != null) {
-						var found:Null<String> = null;
-						for (method in cur.methods)
-							if (method.name == "toString") {
-								found = method.functionName.name;
-								break;
-							}
-						if (found != null) {
-							if (present.exists(found))
-								result = result.concat([found]);
-							break;
-						}
-						cur = cur.base == null ? null : objects.get(cur.base);
-					}
-				} else if (symbol == "__reflect_field" || symbol == "__reflect_object_field"
-					|| symbol == "__reflect_has_field" || symbol == "__reflect_field_name"
-					|| symbol == "__reflect_object_field_name" || symbol == "__reflect_field_count"
-					|| symbol == "__reflect_object_field_count" || symbol == "__type_class_create"
-					|| symbol == "__type_class_create_empty") {
-					var extra = [
-						for (method in object.methods)
-							if (present.exists(method.functionName.name))
-							method.functionName.name
-					];
-					if (extra.length > 0)
-						result = result.concat(extra);
-				}
-			}
+			if (Lambda.exists(symbols, reflectsMethods))
+				for (method in object.methods)
+					result.push(method.functionName);
 			return result;
 		}
 		var symbols = IrObjectReflection.helperSymbols().concat([
