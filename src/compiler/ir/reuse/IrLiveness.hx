@@ -123,11 +123,14 @@ class IrLiveness {
 				made.push(fn.name);
 			kind.put(database, id, state);
 		}
+		// A function that left the program is unreached, as it is to a build that never had it.
 		if (previous != null) {
 			var present:Map<Int, Bool> = [for (id in now) id => true];
 			for (id in keys)
-				if (!present.exists(id))
+				if (!present.exists(id)) {
 					made.push(IrStageMemos.functionName(id));
+					kind.put(database, id, Unreached);
+				}
 		}
 		if (memos.checks && sameKeys && last != null && walk == last.walk && made.length > 0)
 			throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} was held, yet the liveness of '

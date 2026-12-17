@@ -296,6 +296,9 @@ class ReachabilityWarmEditMain {
 				: scope.programUnits?.has(callee) == true;
 			if (live != (reached == Live))
 				throw '$label: $callee is ${live ? "" : "not "}reached';
+			// A function that left the program is unreached to the walks over IR too, as it is to a build that never had it.
+			if (kind == Library && (memos.liveness(IrEntryPrune.PRUNE_LIVENESS).stateOf(callee) == Reached) != live)
+				throw '$label: the walk over IR has $callee ${live ? "unreached" : "reached"}';
 		}
 		var calling = StringTools.replace(usedSource, "one():Int return 1;", 'one():Int return $second;'),
 			without = StringTools.replace(main, call, "");
