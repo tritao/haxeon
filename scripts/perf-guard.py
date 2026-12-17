@@ -1219,7 +1219,7 @@ def frozen_ui_input(work):
                 shutil.rmtree(os.path.join(work, name))
         os.makedirs(tree)
         extract(ROOT, revision, UI_INPUT_ROOTS, tree)
-        extract_submodules(ROOT, "", revision, UI_INPUT_ROOTS, tree)
+        extract_submodules(ROOT, "", revision, UI_INPUT_ROOTS, tree, os.path.join(work, "ui-clones"))
         name_as_registry(tree)
         open(complete, "w").close()
     return tree
@@ -1241,9 +1241,10 @@ def name_as_registry(tree):
             json.dump(manifest, target, indent="\t")
 
 
-def extract_submodules(repository, relative, revision, paths, tree):
-    """Writes into `tree` the submodules in `paths` of `repository` (at `relative` in the checkout) at `revision`, at the commits
-    it pins, from the checkout's clones of them, and theirs in turn."""
+def extract_submodules(repository, relative, revision, paths, tree, clones):
+    """Writes into `tree` the submodules in `paths` of `repository` (at `relative` in the tree) at `revision`, at the commits it
+    pins, and theirs in turn. Each comes from the checkout's clone of it, or where the checkout has none there, as after the
+    submodule moved, from one made in `clones` from the address `revision` gives it."""
     listing = subprocess.run(["git", "ls-tree", "-r", "-z", revision, "--"] + paths, cwd=repository, check=True,
                              stdout=subprocess.PIPE, text=True).stdout
     for entry in listing.split("\0"):
@@ -1252,14 +1253,34 @@ def extract_submodules(repository, relative, revision, paths, tree):
         commit, path = entry.split(" ", 2)[2].split("\t", 1)
         submodule = os.path.join(relative, path)
         clone = os.path.join(ROOT, submodule)
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=clone, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, text=True).stdout.strip() if os.path.isdir(clone) else ""
-        if not top or os.path.realpath(top) != os.path.realpath(clone):
-            raise SystemExit(f"perf-guard: the live ui app is built from {submodule}, which is not checked out; run "
-                             "git submodule update --init --recursive vendor/nativekit packages/ui")
+        if not is_repository(clone):
+            clone = os.path.join(clones, submodule)
+            if not is_repository(clone):
+                subprocess.run(["git", "init", "--quiet", clone], check=True)
+                subprocess.run(["git", "remote", "add", "origin", submodule_address(repository, revision, path)], cwd=clone,
+                               check=True)
         os.makedirs(os.path.join(tree, submodule), exist_ok=True)
         extract(clone, commit, [], os.path.join(tree, submodule))
-        extract_submodules(clone, submodule, commit, [], tree)
+        extract_submodules(clone, submodule, commit, [], tree, clones)
+
+
+def is_repository(path):
+    """Whether `path` is the top of a repository: a submodule not checked out is an empty directory within its parent's."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True).stdout.strip() if os.path.isdir(path) else ""
+    return top != "" and os.path.realpath(top) == os.path.realpath(path)
+
+
+def submodule_address(repository, revision, path):
+    """The address .gitmodules gives the submodule at `path` of `repository` at `revision`."""
+    def modules(*arguments):
+        return subprocess.run(["git", "config", "--blob", revision + ":.gitmodules"] + list(arguments), cwd=repository,
+                              check=True, stdout=subprocess.PIPE, text=True).stdout
+    for line in modules("--get-regexp", r"^submodule\..*\.path$").splitlines():
+        key, _, value = line.partition(" ")
+        if value == path:
+            return modules("--get", key[:-len(".path")] + ".url").strip()
+    raise SystemExit(f"perf-guard: {revision} pins the submodule {path} and gives it no address")
 
 
 def prepare_ui_project(project, frozen):
