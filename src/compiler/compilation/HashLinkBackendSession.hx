@@ -289,11 +289,18 @@ class HashLinkBackendSession implements BackendSession {
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)
 			reloadReasons.push(reason);
+		// The program goes before the collection below, so the rest of the backend runs without it. Only a build the fallback below
+		// may assemble again still needs it.
+		var manifestPlan = assembly.manifestPlan;
+		var releases = plainBuild && !context.options.checkReuse,
+			mayAssembleAgain = candidateAssembler.developmentMetadata && manifestPlan != null
+				&& manifestPlan.dirtyCount > 0;
+		if (releases && !mayAssembleAgain)
+			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
 		var assembledAt = Sys.time() * 1000.0;
 		PeakProbe.mark("backend-assembled");
 		PhaseCollections.end("backend", context.options.phaseCollections);
 		var allocationAfterAssembly = AllocationMeter.sample();
-		var manifestPlan = assembly.manifestPlan;
 		if (candidateAssembler.developmentMetadata) {
 			snapshotCache = attachSourceSnapshots(context, assembly.module, manifestPlan, snapshotCache);
 			if (manifestPlan != null && manifestPlan.dirtyCount > 0
@@ -315,25 +322,8 @@ class HashLinkBackendSession implements BackendSession {
 				snapshotCache = attachSourceSnapshots(context, assembly.module, null, snapshotCache);
 			}
 		}
-		if (plainBuild && !context.options.checkReuse) {
-			candidateAssembler.releaseAfterPlainAssembly(queries != null);
-			if (!context.options.keepIr) {
-				assemblyIr.functions = [];
-				assemblyIr.objects = [];
-				assemblyIr.enums = [];
-				assemblyIr.interfaces = [];
-				assemblyIr.staticFields = [];
-				assemblyIr.index = null;
-				assemblyIr.nonNullFields = null;
-				ir.functions = [];
-				ir.objects = [];
-				ir.enums = [];
-				ir.interfaces = [];
-				ir.staticFields = [];
-				ir.index = null;
-				ir.nonNullFields = null;
-			}
-		}
+		if (releases && mayAssembleAgain)
+			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
 		if (manifestPlan == null || manifestPlan.dirtyCount > 0)
 			assembly.module.assignLifetimes(lifetimeGroupOf);
 		notePlacedFiles(assembly.module, manifestPlan);
@@ -709,6 +699,23 @@ class HashLinkBackendSession implements BackendSession {
 			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
 		return nextCache;
+	}
+
+	/** Lets go of what a plain build's module was assembled from: the assembler's scratch and, unless the IR was asked for, `programs`. */
+	static function releaseAssembled(context:CompilationContext, assembler:HlModuleAssembler,
+			programs:Array<IrProgram>):Void {
+		assembler.releaseAfterPlainAssembly(assembler.queries != null);
+		if (context.options.keepIr)
+			return;
+		for (program in programs) {
+			program.functions = [];
+			program.objects = [];
+			program.enums = [];
+			program.interfaces = [];
+			program.staticFields = [];
+			program.index = null;
+			program.nonNullFields = null;
+		}
 	}
 
 	/**
