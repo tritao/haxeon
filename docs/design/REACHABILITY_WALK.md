@@ -206,7 +206,7 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
 Reflection helpers (`IrObjectReflection.generate`) are written for every class whenever a reflection native is declared, not on demand. Two places
 where the walk sees less than the program uses stop that today:
 
-1. **Dynamic field access** (`raw.x` on a Dynamic) — done: `IrWalkSummary.of` now records `FieldGet`/`FieldSet` on `Dyn`
+1. **Dynamic field access** (`raw.x` on a Dynamic) — done: `IrEdges.of` now records `FieldGet`/`FieldSet` on `Dyn`
    receivers as calling `__reflect_field` / `__reflect_set_field`, so the reachability walk sees dynamic field access
    before lowering.
 2. **Interface box classes** (`$value-interface-box:<Value>`) are created after the prune, so they are never in the walk's created set (a filter

@@ -3,9 +3,9 @@ package compiler.backend.hl.incremental;
 import compiler.backend.hl.IrSharedRuntimeCalls.SharedCalls;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
 import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
-import compiler.ir.analysis.IrReachability.IrBodyEdges;
 import compiler.ir.reuse.IrFunctionValues;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 import compiler.ir.reuse.IrWalkMemo;
@@ -43,10 +43,10 @@ class HlFunctionQueries {
 	public final enumUses:IrContributionSummary<String>;
 
 	/** The plain build's walk from the entry and its trim of the tables (`HlPlainBuild.reachable`). */
-	public final plainReach:IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>;
+	public final plainReach:IrWalkMemo<IrEdges, HlPlainBuild.HlPlainNames>;
 
 	/** Each function's edges, as `plainReach` reads them, kept with the store (`edgesOf`). */
-	final bodyEdges:IrFunctionValues<IrBodyEdges>;
+	final bodyEdges:IrFunctionValues<IrEdges>;
 
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
@@ -137,12 +137,12 @@ class HlFunctionQueries {
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
-		bodyEdges = new IrFunctionValues<IrBodyEdges>(database, "hl-body-edges", IrBodyEdges.same)
-			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrBodyEdges>((edges, _,
-			output) -> IrBodyEdges.write(edges, table, output),
-			(input, _) -> IrBodyEdges.read(table, input)));
-		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
-			IrBodyEdges.same))
+		bodyEdges = new IrFunctionValues<IrEdges>(database, "hl-body-edges", IrEdges.same)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrEdges>((edges, _,
+			output) -> IrEdges.write(edges, table, output),
+			(input, _) -> IrEdges.read(table, input)));
+		plainReach = database.register(new IrWalkMemo<IrEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
+			IrEdges.same))
 			.persistResultAs(table, bodyEdges.of, (names, _, output) -> {
 				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(names.reachable, output);
 				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.natives, output);
@@ -165,8 +165,8 @@ class HlFunctionQueries {
 	}
 
 	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */
-	public inline function edgesOf(fn:IrFunction):IrBodyEdges
-		return bodyEdges.made(fn, IrBodyEdges.of);
+	public inline function edgesOf(fn:IrFunction):IrEdges
+		return bodyEdges.made(fn, fn -> IrEdges.ofModule(fn));
 
 	/** A number for the tables a build's lowering makes, which no other tables of the session have. */
 	public function numberTables():Int

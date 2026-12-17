@@ -239,7 +239,7 @@ byte-identical on the self-compile:
 
 - **The plain reachability walk** (`IrReachabilityWalk`, the plain HashLink build's walk and the Wasm builders'): its
   unreached functions, used set and native results are by symbol id and its pending list holds symbols; the edges a
-  session keeps (`IrBodyEdges.names`) are `IrSymbol`s, still written to the query store as text, so the store's format
+  session keeps (`IrEdges.names`) are `IrSymbol`s, still written to the query store as text, so the store's format
   is unchanged. `reachable` stays the result by name.
 - **Native results** (`IrConstructed.nativeResults`) are by symbol id, so neither walk hashes a callee's name per call.
 - **Natives that resize no array** (`IrLoopBounds.pureNativeCalls`) are by symbol id, which the loop proofs, HashLink's
@@ -250,7 +250,7 @@ byte-identical on the self-compile:
 - **`LostStructChanges` (W1004)** keys its candidate, excluded and liveness sets by `TypedLocal` instead of local text,
   reading `local.sourceName` for diagnostics and checking `TypedLocal.RECEIVER`.
 - **Walk and prune results** by `SymbolId`: `IrWalkResult.reached`, `IrWalkResult.readGlobals` (with
-  `IrWalkSummary.readGlobals` and `staticTypes`), `IrWalkResult.declarationOnly`, `IrWalkResult.calledNatives` /
+  `IrEdges.readGlobals` and `staticTypes`), `IrWalkResult.declarationOnly`, `IrWalkResult.calledNatives` /
   `IrPruneResult.calledNatives` / `IrProgram.reachedNatives`, `IrPruneResult.removed` / `stubbed`
   (`IrProgram.prunedFunctions` / `stubbedFunctions`), and `IrReachabilityWalk.reachable` (`IrReachability.functions`,
   `withGeneratedRuntimeRoots`, `prune`, `natives`) all key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names

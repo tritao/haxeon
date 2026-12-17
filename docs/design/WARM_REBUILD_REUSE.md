@@ -27,7 +27,7 @@ makes from the same sources, and its work is proportional to the edit.
   reads keys of the kind: the program's tables, what its caller gave it (roots, settings, root types) and the role of each
   function as one key, and per function its signature and its summary. A build reuses the result while none of the keys the
   walk read changed: a function it did not reach adds nothing through its body. The type-aware walks summarize a function as
-  `IrWalkSummary`, the HashLink plain build's walk and table trim as `IrBodyEdges` (`HlFunctionQueries.plainReach`); the enum
+  `IrEdges`, the HashLink plain build's walk and table trim as `IrEdges` (`HlFunctionQueries.plainReach`); the enum
   escape reaches follow no function's edges and give the closures and map stores they read as inputs.
 - **Liveness per function:** what the prune and the readers of the dispatch walk read of a walk is each function's liveness, a
   value per function of the database (`IrLiveness`); a walk that ran again and reached the same functions changes none, so they

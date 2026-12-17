@@ -4,6 +4,8 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -19,7 +21,7 @@ enum abstract IrProviderDependency(Int) {
  * Whole-program steps): what it reads, settled once per build (`settle`), and the memo of its result, whose reads are keys of the
  * kind. Key 0 is what its caller gave it, the program's tables (`IrWalkTables`) and the names, order, retention and provider rows
  * of the functions it may read; for the function whose name's number is `k`, key `2k + 1` is its summary `S` (its edges,
- * `IrWalkSummary`, or what a step reads of it), read where the walk follows it (`summary`) and made the first time a walk does,
+ * `IrEdges`, or what a step reads of it), read where the walk follows it (`summary`) and made the first time a walk does,
  * and key `2k + 2` its signature, read where the walk reads its arguments' or result's types (`signature`). Each changes when what it stands for does: a function given
  * as the same object as last build is not looked at, one that is not is compared by its role, its signature and, when a walk
  * read its summary, its summary (`same`). The memo holds while none of its reads changed since it was verified, and a build then
@@ -74,6 +76,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	final reads:Array<Int> = [];
 	var verified = 0;
 	var recording = false;
+
+	/**
+	 * The edges the walk followed, each with the function that gave it first, and those a summary gives (`followEdges`); null for a
+	 * step that reads more of a function than its edges, and for a memo a store gave.
+	 */
+	var followed:Null<IrEdgeGivers> = null;
+
+	var edgesOf:Null<S->IrEdges> = null;
 
 	/** `--check-reuse` in the walk under way: each summary it reads is read again from its function and compared. */
 	var checking = false;
@@ -286,7 +296,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 							} else {
 								var now = read(fn);
 								summaries[key] = now;
-								if (!same(before, now)) {
+								if (mayChange(key, before, now)) {
 									changes[2 * key + 1] = revision;
 									if (revision > maxChangedRevision)
 										maxChangedRevision = revision;
@@ -356,7 +366,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					} else {
 						var now = read(fn);
 						summaries[key] = now;
-						if (!same(before, now)) {
+						if (mayChange(key, before, now)) {
 							changes[2 * key + 1] = revision;
 							if (revision > maxChangedRevision)
 								maxChangedRevision = revision;
@@ -553,6 +563,26 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return known;
 	}
 
+	/**
+	 * Says that the walk under way reads nothing of a summary but its edges, `edgesOf`, and reads a function only once it is a root
+	 * or an edge it followed goes to it. The walk notes each edge it follows in what this returns, so an edit that only gives edges it
+	 * followed, and takes away none its function gave first (`IrEdgeGivers.hold`), leaves the memo as it is.
+	 */
+	public function followEdges(@:escaping edgesOf:S->IrEdges):IrEdgeGivers {
+		var made = new IrEdgeGivers();
+		followed = made;
+		this.edgesOf = edgesOf;
+		return made;
+	}
+
+	/** Whether the walk may find something else when the function with the key `key` has the summary `now` in place of `before`. */
+	function mayChange(key:Int, before:S, now:S):Bool {
+		if (same(before, now))
+			return false;
+		var givers = followed, edges = edgesOf;
+		return givers == null || edges == null || !givers.hold(key, edges(before), edges(now));
+	}
+
 	/** The digest of `value` as `write` writes it to a store. */
 	static function digestOf<R>(write:(R, compiler.ir.codec.IrFunctionTable,
 		compiler.query.QueryStore.QueryStoreWriter) -> Void,
@@ -580,6 +610,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		reads.truncate(0);
 		reads.push(0);
 		presenceReads.truncate(0);
+		followed = null;
 		recording = true;
 	}
 
@@ -829,6 +860,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		presenceReads.truncate(0);
 		presenceMarks = [];
 		result = null;
+		followed = null;
 		reader = null;
 		reads.truncate(0);
 		verified = 0;

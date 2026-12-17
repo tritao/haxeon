@@ -118,7 +118,7 @@ gates allocated bytes and the functions retyped, artifacts invalidated and funct
 counts); wall is printed. A heap census at the end of every build gives the session's live data after the last body edit and its
 growth over the last two, which stays near zero unless the session keeps something from every build. A second session of the
 server, without those reports, gates what an edit costs: main-thread `instructions:u` of a no-op rebuild (the floor every build
-pays), of the body edit, of a comment line added inside a method and of the signature edit, from `perf stat --per-thread` attached to the server around each build, each
+pays), of the body edit, of a comment line added inside a method, of an added call of a function already reached and of the signature edit, from `perf stat --per-thread` attached to the server around each build, each
 build starting once the server has settled from the one before and its count ending once the build's answer has (skipped where
 perf is not available). The server collects after every build, off the edit's path, and starts that collection only when the
 client closes the connection (`CompilerServer.awaitRequesterClose`); the guard stops counting before it closes, so no part of

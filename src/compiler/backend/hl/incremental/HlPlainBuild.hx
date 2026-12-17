@@ -1,9 +1,9 @@
 package compiler.backend.hl.incremental;
 
-import compiler.ir.analysis.IrReachability;
-import compiler.ir.analysis.IrReachability.IrBodyEdges;
 import compiler.ir.Ir.IrObjectTools;
 import compiler.ir.Ir.IrProgram;
+import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrReachability;
 import compiler.ir.reuse.IrWalkMemo;
 
 /**
@@ -91,16 +91,19 @@ class HlPlainBuild {
 	}
 
 	/** The walk of `program` from its entry and the trim of its tables, reading each reached function's edges from `step`. */
-	static function walk(program:IrProgram, step:Null<IrWalkMemo<IrBodyEdges, HlPlainNames>>):{
+	static function walk(program:IrProgram, step:Null<IrWalkMemo<IrEdges, HlPlainNames>>):{
 		program:IrProgram,
 		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {
 		var pruned = program.copy(),
-			edges = step == null ? null : step.summary,
-			walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true, edges,
-				step == null ? null : step.signature);
+			walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true,
+				step == null ? null : {
+					edges: step.summary,
+					signature: step.signature,
+					followed: step.followEdges(edges -> edges)
+				});
 		IrReachability.prune(pruned, walk.reachable);
-		IrReachability.trimTables(pruned, walk, edges);
+		IrReachability.trimTables(pruned, walk);
 		return {program: pruned, reachable: walk.reachable};
 	}
 

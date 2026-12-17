@@ -1,6 +1,6 @@
 # Keeping reachability walks across edits
 
-Status: step 1 done; steps 2 and 3 proposed. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
+Status: steps 1 and 2 done; step 3 proposed. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
 [DEMAND_TYPING.md](DEMAND_TYPING.md) and [PROGRAM_UNITS.md](PROGRAM_UNITS.md). This note is about how a session keeps their results.
 
 ## The problem
@@ -43,29 +43,31 @@ Now only a change that can take something away does (`PrintsUpdate.beyondFunctio
 a type, an enum or a library's own declaration changed. The walk sees everything a changed function names, so adding a function or
 changing a signature extends. The front end takes about half as long for such an edit, and the edit 0.1 to 0.2 s less.
 
-**2. `IrReachability`'s walk,** which the null fold's prune and the plain build both run, so one change serves both.
+**2. The walks over IR hold while their reasons stand (done).** Both read a function as one list of edges (`IrEdges`), each a number,
+and follow each distinct edge once, noting the function that gave it first (`IrEdgeGivers`). That function is the edge's reason. When an
+edit changes a function the walk read, `IrWalkMemo` compares the old list with the new one: if every new edge was already followed, and the
+function still gives each edge it gave first, the result is last build's and nothing is walked. The rule is in the memo, so one
+change served all five walks: the two of `IrTypeAwareWalk`, the two of the null fold's prune, and the plain build's, whose trim reads
+the same edges.
 
-- The reason is a column of one function key per reached function, live class and mentioned type: some tens of kilobytes per walk.
-- `IrWalkMemo` already knows which summaries changed. It gives the walk the old and the new summary of each, and the walk returns the
-  extended result, or null when a reason is gone.
-- A method reached by dispatch has two reasons, the call site and the class that has instances. Both are noted.
-- A changed class row extends when it only gained methods or fields. A changed base, interface or field type walks afresh.
-- The trim of natives, globals and classes follows from the functions reached, so it stays a pass over changed functions only.
+Adding a call of a function already reached went from 588 to 375 ms, and undoing it from 787 to 556 ms. Two walks over the program's
+types, one after inlining and one in the backend had taken about 228 ms of it.
 
-**3. `IrTypeAwareWalk`,** with the same protocol. It has more kinds of reached things (created types, dispatch sites, typed operations,
-natives), each with its reason. It comes second because step 2 proves the protocol on the simpler walk.
+**3. Following what an edit adds.** A new closure, method or class still walks afresh: it adds a function or a class row, which changes
+the walk's tables and function list. The walk would be kept with its result and given the functions that changed, joined or left and the
+class rows that did:
 
-Steps 2 and 3 can save at most the 130 to 190 ms their walks take in the two edits above, about a tenth of each. The walks of an edit that
-retypes much of the program (a parameter of `InternalError`'s constructor: 555 of 3,988 ms) gain less, since more reasons go.
+- A function that joined is followed if an edge already goes to its name. One that left must not have been reached.
+- A new class row extends when nothing named the class before. A changed base, interface or field type walks afresh.
+- A method call reaches the method in each class that has instances, whichever of the two the walk meets first
+  (`IrReachabilityWalk.dispatch`, `construct`); `IrTypeAwareWalk.expand` looks at every call again instead, and would do the same.
+
+For a new closure the walks are about 200 of 1,139 ms. The steps that choose representations (inline enums, closed tags, scalar arguments)
+run again as well, though they find what they found. What they read of a function is a set of facts too, so the rule of step 2
+applies to them once a capture record joining the tables is not a change by itself.
 
 ## What keeps it right
 
-- `--check-reuse` walks again after every extension and compares the sets, as it does for a held result.
-- Results are sets. Nothing may read their order, which an extension does not keep.
+- `--check-reuse` walks again for every held result and compares the sets.
+- Results are sets. Nothing may read their order, which an edit can change while the walk holds.
 - `WarmEditCatalogueMain` applies each kind of edit and undoes it, so it covers both the extension and the lost reason.
-- A walk that extends must not be slower than one afresh: past an eighth of its functions changed, it walks afresh.
-
-## When to stop
-
-If step 2 saves under 50 ms on the private parameter, step 3 is not worth its code: keep step 2 only if it is small, and spend the
-effort on what typing and the assembly do for an edit, which is more of the time.

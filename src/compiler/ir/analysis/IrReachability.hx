@@ -7,6 +7,8 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
+import compiler.ir.analysis.IrEdges.IrEdgeGivers;
+import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -53,14 +55,13 @@ class IrReachability {
 		return walkWithGeneratedRuntimeRoots(program, entry, additionalRoots, keepLiveClasses).reachable;
 
 	/**
-	 * `withGeneratedRuntimeRoots`, with the finished walk: what it reached, the natives it calls and the classes it mentions. `edges`
-	 * gives a reached function's edges in place of its body, and `signature` is told of each reached function whose argument and
-	 * result types the walk reads (`IrWalkMemo.summary`, `IrWalkMemo.signature`).
+	 * `withGeneratedRuntimeRoots`, with the finished walk: what it reached, the natives it calls and the classes it mentions. `session`
+	 * gives the functions' edges to a walk a session keeps.
 	 */
 	public static function walkWithGeneratedRuntimeRoots(program:IrProgram, entry:String,
 			?additionalRoots:Array<String>,
-			keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges, ?signature:IrFunction->Void):IrReachabilityWalk {
-		var walk = new IrReachabilityWalk(program, keepLiveClasses, edges, signature);
+			keepLiveClasses = false, ?session:IrReachabilitySession):IrReachabilityWalk {
+		var walk = new IrReachabilityWalk(program, keepLiveClasses, session);
 		walk.visit(entry);
 		if (additionalRoots != null)
 			for (root in additionalRoots)
@@ -131,9 +132,7 @@ class IrReachability {
 	 * declares natives, classes and globals leaves no trace in it). `walk` is a walk made with `keepLiveClasses`. The enums and interfaces
 	 * stay, and so does every class their types mention.
 	 */
-	public static function trimTables(program:IrProgram, walk:IrReachabilityWalk,
-			?edges:IrFunction->IrBodyEdges):Void {
-		var fatal = false, globals:Map<String, Bool> = [];
+	public static function trimTables(program:IrProgram, walk:IrReachabilityWalk):Void {
 		var objects = compiler.ir.IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var kept:Map<String, Bool> = [], classes:Array<String> = [];
 		function keep(name:String):Void
@@ -143,22 +142,19 @@ class IrReachability {
 			}
 		function mention(type:IrType):Void
 			namedClasses(type, keep);
-		for (fn in program.functions) {
-			var summary = edges == null ? IrBodyEdges.trimmed(fn) : edges(fn);
-			if (summary.fatal)
-				fatal = true;
-			for (name in summary.globals)
-				globals.set(name, true);
-			for (name in summary.classes)
-				keep(name);
-		}
+		for (name in walk.liveClasses.keys())
+			keep(name);
+		for (type in walk.namedTypes)
+			mention(IrTypeIds.type(type));
 		program.natives = [
 			for (native in program.natives)
-				if (walk.uses(native.name) || (fatal && native.name == "__unreachable")) native
+				if (walk.uses(native.name) || (walk.endsUnreachable && native.name == "__unreachable")) native
 		];
-		program.staticFields = [for (field in program.staticFields) if (globals.exists(field.name)) field];
-		// The classes the written program names, and what those classes hold: `functionTypes` and `tableTypes` are the one list of where a
-		// program names a type, shared with `checkTables`, so what the trim keeps and what the check demands cannot drift apart.
+		program.staticFields = [
+			for (field in program.staticFields)
+				if (walk.accessed.exists(compiler.core.Symbol.SymbolTable.intern(field.name))) field
+		];
+		// The classes the written program names, and what those classes hold. `checkTables` reads the functions and tables again for them.
 		tableTypes(program, (_, type) -> mention(type));
 		var index = 0;
 		while (index < classes.length) {
@@ -323,275 +319,16 @@ class IrReachability {
 	}
 }
 
-/**
- * What a plain build's reachability walk (`IrReachabilityWalk`) and its trim (`IrReachability.trimTables`) read of one function. The
- * walk's part is the body in row order, which the walk replays instead of reading the rows, so a session that keeps it while the
- * function is the same object (`IrWalkMemo`) reads only the bodies an edit made; a function in blocks has none, and names itself
- * (`blocks`): the walk reads its blocks, and the edges of another function are never the same. A type mentioned again, a class constructed again and a dispatch made again change nothing in a walk, so each is
- * listed once. The trim's part is whether a block ends unreachable and the globals and classes the function names.
- */
-@:nullSafety(Strict)
-class IrBodyEdges {
-	public static inline final MENTION = 0;
-	public static inline final CONSTRUCT = 1;
-	public static inline final CALL = 2;
-	public static inline final STATIC_CLOSURE = 3;
-	public static inline final INSTANCE_CLOSURE = 4;
-	public static inline final DYNAMIC_ITERATION = 5;
-	public static inline final CLASS_DISPATCH = 6;
-	public static inline final INTERFACE_DISPATCH = 7;
+/** What a session's walk reads the functions through (`IrWalkMemo`), in place of their bodies. */
+typedef IrReachabilitySession = {
+	/** The edges of a reached function, `IrEdges.ofModule` for a walk that keeps live classes, else `IrEdges.ofDispatch`. */
+	final edges:IrFunction->IrEdges;
 
-	/**
-	 * IrSymbol ids occupy 24 bits. Keep the tag with the symbol and append a second
-	 * word only for a type mention or method dispatch. Persist names and types, never process ids.
-	 */
-	final events:Array<Int> = [];
-	public var count(default, null) = 0;
+	/** Told of each reached function whose argument and result types the walk reads. */
+	final signature:IrFunction->Void;
 
-	static inline function hasDetail(kind:Int):Bool
-		return kind == MENTION || kind == CLASS_DISPATCH || kind == INTERFACE_DISPATCH;
-
-	/** Walk the event stream starting at word zero. */
-	public inline function next(at:Int):Int
-		return at + (hasDetail(kindAt(at)) ? 2 : 1);
-
-	public inline function kindAt(at:Int):Int
-		return events[at] & 7;
-
-	public inline function nameAt(at:Int):IrSymbol
-		return IrSymbol.at(events[at] >>> 3);
-
-	public inline function detailAt(at:Int):Null<IrType>
-		return switch kindAt(at) {
-			case MENTION: IrTypeIds.type(events[at + 1]);
-			case CLASS_DISPATCH | INTERFACE_DISPATCH: Obj(methodAt(at));
-			default: null;
-		}
-
-	public inline function methodAt(at:Int):String
-		return IrSymbol.at(events[at + 1]).name;
-
-	inline function add(kind:Int, name:IrSymbol, detail:Int = -1):Void {
-		events.push((name.id << 3) | kind);
-		if (hasDetail(kind))
-			events.push(detail);
-		count++;
-	}
-
-	/** Whether a block ends unreachable: that terminator lowers to a call of the fatal native, which no `Call` instruction names. */
-	public var fatal(default, null) = false;
-
-	/** The globals the function reads or writes, and the classes its types name, each once. */
-	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
-	var globalNames:Null<Array<String>>;
-	var classNames:Null<Array<String>>;
-
-	public var globals(get, never):haxe.ds.ReadOnlyArray<String>;
-	public var classes(get, never):haxe.ds.ReadOnlyArray<String>;
-
-	inline function get_globals():haxe.ds.ReadOnlyArray<String>
-		return globalNames == null ? EMPTY_NAMES : globalNames;
-
-	inline function get_classes():haxe.ds.ReadOnlyArray<String>
-		return classNames == null ? EMPTY_NAMES : classNames;
-
-	function addGlobal(name:String):Void {
-		var names = globalNames;
-		if (names == null)
-			globalNames = names = [];
-		names.push(name);
-	}
-
-	function addClass(name:String):Void {
-		var names = classNames;
-		if (names == null)
-			classNames = names = [];
-		names.push(name);
-	}
-
-	function new() {}
-
-	/** What `fn` gives the walk and the trim. */
-	public static function of(fn:IrFunction):IrBodyEdges {
-		var summary = new IrBodyEdges();
-		summary.readEdges(fn.encodedBody(), true);
-		summary.readTrim(fn);
-		return summary;
-	}
-
-	/** The trim's part alone, for a build that keeps no summaries: its walk reads the bodies. */
-	public static function trimmed(fn:IrFunction):IrBodyEdges {
-		var summary = new IrBodyEdges();
-		summary.readTrim(fn);
-		return summary;
-	}
-
-	static final EMPTY_DISPATCH = new IrBodyEdges();
-
-	/** Only for walks with keepLiveClasses=false. They dispatch methods but ignore type mentions. */
-	public static function forDispatchWalk(body:IrBody):IrBodyEdges {
-		var summary = new IrBodyEdges();
-		summary.readEdges(body, false);
-		return summary.count == 0 ? EMPTY_DISPATCH : summary;
-	}
-
-	function readEdges(body:IrBody, includeMentions:Bool):Void {
-		var summary = this,
-			none = IrSymbol.of(""),
-			constructed:Map<Int, Bool> = [],
-			seen:Map<String, Bool> = [],
-			mentioned:Null<Map<Int, Bool>> = includeMentions ? [] : null;
-		function once(key:String):Bool {
-			if (seen.exists(key))
-				return false;
-			seen.set(key, true);
-			return true;
-		}
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), terminator = body.terminatorRow(block);
-			while (row >= 0 && row != terminator) {
-				var output = body.output(row), opcode = body.opcode(row);
-				if (mentioned != null && output.exists()) {
-					var type = body.valueTypeId(output);
-					if (!mentioned.exists(type)) {
-						mentioned.set(type, true);
-						summary.add(MENTION, none, type);
-					}
-				}
-				switch opcode {
-					case IrOpcode.NewObject:
-						var symbol = body.symbol(row);
-						if (!constructed.exists(symbol.id)) {
-							constructed.set(symbol.id, true);
-							summary.add(CONSTRUCT, symbol);
-						}
-					case IrOpcode.Call:
-						summary.add(CALL, body.symbol(row));
-					case IrOpcode.StaticClosure:
-						summary.add(STATIC_CLOSURE, body.symbol(row));
-					case IrOpcode.InstanceClosure:
-						summary.add(INSTANCE_CLOSURE, body.symbol(row));
-					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
-						summary.add(DYNAMIC_ITERATION, none);
-					case IrOpcode.ToDyn:
-						IrReachability.closureEnumHelpers(body.valueType(body.operand(row, 0)),
-							name -> summary.add(CALL, IrSymbol.of(name)));
-					case IrOpcode.SafeCast if (body.valueType(body.operand(row, 0)).match(Dyn)):
-						IrReachability.closureEnumHelpers(body.valueType(output),
-							name -> summary.add(CALL, IrSymbol.of(name)));
-					// A structure access reads any other object by name, and a split field through its helper.
-					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						IrStructureAccess.eachRequiredHelper(body, row, name -> summary.add(CALL, IrSymbol.of(name)));
-					case IrOpcode.MethodCall:
-						var methodSymbol = body.symbol(row), method = methodSymbol.name;
-						switch body.valueType(body.operand(row, 0)) {
-							case Obj(typeName):
-								if (once(typeName + "\u0001" + method))
-									summary.add(CLASS_DISPATCH, IrSymbol.of(typeName), methodSymbol.id);
-							case Virtual(interfaceName):
-								if (once(interfaceName + "\u0002" + method))
-									summary.add(INTERFACE_DISPATCH, IrSymbol.of(interfaceName), methodSymbol.id);
-							default:
-						}
-					default:
-				}
-				row = body.nextRow(row);
-			}
-		}
-	}
-
-	function readTrim(fn:IrFunction):Void {
-		var seenGlobals:Map<String, Bool> = [], seenClasses:Map<String, Bool> = [];
-		function global(name:String):Void
-			if (!seenGlobals.exists(name)) {
-				seenGlobals.set(name, true);
-				addGlobal(name);
-			}
-		function keep(name:String):Void
-			if (!seenClasses.exists(name)) {
-				seenClasses.set(name, true);
-				addClass(name);
-			}
-		var body = fn.encodedBody();
-		for (block in 0...body.blockCount()) {
-			var terminator = body.terminatorRow(block);
-			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
-				fatal = true;
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var opcode = body.opcode(row);
-				if (opcode == IrOpcode.GlobalGet || opcode == IrOpcode.GlobalSet)
-					global(body.symbol(row).name);
-				else if (opcode == IrOpcode.TypeDescriptor)
-					global(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
-				row = body.nextRow(row);
-			}
-		}
-		IrReachability.functionTypes(fn, (_, type) -> IrReachability.namedClasses(type, keep));
-	}
-
-	/**
-	 * Writes `edges` to a store, types through the segment's identities (`IrFunctionTable.typeIndex`): a session keeps each function's
-	 * edges there (`HlFunctionQueries.bodyEdges`, ADR 0025 decision 9), so a restarted walk reads no body.
-	 */
-	public static function write(edges:IrBodyEdges, table:compiler.ir.codec.IrFunctionTable,
-			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		output.int(edges.count);
-		var index = 0;
-		for (_ in 0...edges.count) {
-			output.int(edges.kindAt(index));
-			output.text(edges.nameAt(index).name);
-			var detail = edges.detailAt(index);
-			output.int(detail == null ? -1 : table.typeIndex(detail));
-			index = edges.next(index);
-		}
-		output.int(edges.fatal ? 1 : 0);
-		output.int(edges.globals.length);
-		for (name in edges.globals)
-			output.text(name);
-		output.int(edges.classes.length);
-		for (name in edges.classes)
-			output.text(name);
-	}
-
-	public static function read(table:compiler.ir.codec.IrFunctionTable,
-			input:compiler.query.QueryStore.QueryStoreReader):IrBodyEdges {
-		var edges = new IrBodyEdges();
-		for (_ in 0...input.count()) {
-			var kind = input.int();
-			if (kind < MENTION || kind > INTERFACE_DISPATCH)
-				throw new compiler.core.InternalError("invalid walk edge in query store");
-			var name = IrSymbol.of(input.text()), detail = input.int();
-			switch kind {
-				case MENTION:
-					edges.add(kind, name, IrTypeIds.id(table.typeAt(detail)));
-				case CLASS_DISPATCH | INTERFACE_DISPATCH:
-					switch table.typeAt(detail) {
-						case Obj(method): edges.add(kind, name, IrSymbol.of(method).id);
-						default: throw new InternalError("invalid dispatch method in query store");
-					}
-				default:
-					if (detail != -1)
-						throw new InternalError("unexpected walk edge detail in query store");
-					edges.add(kind, name);
-			}
-		}
-		edges.fatal = input.int() != 0;
-		for (_ in 0...input.count())
-			edges.addGlobal(input.text());
-		for (_ in 0...input.count())
-			edges.addClass(input.text());
-		return edges;
-	}
-
-	/** Whether two functions give the walk and the trim the same. */
-	public static function same(left:IrBodyEdges, right:IrBodyEdges):Bool {
-		if (left == right)
-			return true;
-		return left.fatal == right.fatal && IrObjectTools.sameNames(left.globals, right.globals)
-			&& IrObjectTools.sameNames(left.classes, right.classes)
-			&& IrTypeIds.sameList(left.events, right.events);
-	}
+	/** Where the walk notes the edges it follows (`IrWalkMemo.followEdges`). */
+	final followed:IrEdgeGivers;
 }
 
 /**
@@ -609,12 +346,24 @@ class IrReachabilityWalk {
 	/** Snapshot of the input order. The reachable set also marks visited functions. */
 	final functions:IrFunctionIndex;
 
-	/** The functions and natives called or referenced as static closures by the functions reached so far, by symbol id (`uses`). */
-	final used:Map<Int, Bool> = [];
-
-	final dispatched:Map<String, Bool> = [];
 	final keepLiveClasses:Bool;
-	final liveClasses:Map<String, Bool> = [];
+
+	/**
+	 * With `keepLiveClasses`, every class that a reachable function mentions by type is live, and a live class keeps all its methods
+	 * and those of the classes it extends: its method table is built from them, and anything holding an instance can call them by name
+	 * (`Reflect.field`). A class nothing mentions has no instance, so its methods go. Every value a function uses is defined by an
+	 * argument or an instruction output, so the types of those are all the types it mentions.
+	 */
+	public final liveClasses:Map<String, Bool> = [];
+
+	/** With `keepLiveClasses`, the ids of the types reached functions name without having a value of them... */
+	public final namedTypes:Array<Int> = [];
+
+	/** ...the static fields they read or write, and whether a block of one ends unreachable. */
+	public final accessed = new compiler.core.Symbol.SymbolMap<Bool>();
+
+	public var endsUnreachable(default, null) = false;
+
 	var reflectsMethods = false;
 
 	/**
@@ -626,41 +375,40 @@ class IrReachabilityWalk {
 	/** The method calls reached so far, by receiver type, so a class constructed later receives them too. */
 	final dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
 
+	/** The names of the methods those calls name (`callsMethod`). */
+	final calledMethods:Map<String, Bool> = [];
+
 	/** The class each native's result is an instance of, for natives that return objects, by the native's symbol id. */
 	final nativeResults:Map<Int, String>;
 
-	/** The element reader dynamic iterators read through (`__array_get_any`). */
-	final arrayGetAny:IrSymbol;
+	/** The edges followed: each is followed once, whatever other functions give it. */
+	final followed:IrEdgeGivers;
 
-	/**
-	 * With `keepLiveClasses`, every class that a reachable function mentions by type is live, and a live class keeps all its methods
-	 * and those of the classes it extends: its method table is built from them, and anything holding an instance can call them by name
-	 * (`Reflect.field`). A class nothing mentions has no instance, so its methods go. Every value a function uses is defined by an
-	 * argument or an instruction output, so the types of those are all the types it mentions.
-	 */
-	/** The edges of a reached function, kept by a session while it is the same object (`IrWalkMemo`); null to read every body. */
-	final edges:Null<IrFunction->IrBodyEdges>;
+	/** What gives a session's walk the functions' edges; null for one that reads each body into `scratch`. */
+	final session:Null<IrReachabilitySession>;
 
-	/** Told of each reached function whose argument and result types the walk reads, when the walk is a session's. */
-	final signature:Null<IrFunction->Void>;
+	final scratch = IrEdges.scratch();
 
-	public function new(program:IrProgram, keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges,
-			?signature:IrFunction->Void) {
+	public function new(program:IrProgram, keepLiveClasses = false, ?session:IrReachabilitySession) {
 		index = IrProgramIndex.of(program);
 		this.keepLiveClasses = keepLiveClasses;
-		this.edges = edges;
-		this.signature = signature;
+		this.session = session;
+		followed = session == null ? new IrEdgeGivers() : session.followed;
 		functions = new IrFunctionIndex("reachability", program.functions, null, []);
 		functions.materialize();
 		nativeResults = IrConstructed.nativeResults(program);
-		arrayGetAny = IrSymbol.of("__array_get_any");
 	}
 
 	/** Whether a function reached so far calls `name`, or references it as a static closure. */
 	public function uses(name:String):Bool {
 		var symbol = IrSymbol.known(name);
-		return symbol != null && used.exists(symbol.id);
+		return symbol != null && (followed.has(IrEdges.edge(Call, symbol.id))
+			|| followed.has(IrEdges.edge(StaticClosure, symbol.id)) || followed.has(IrEdges.edge(Use, symbol.id)));
 	}
+
+	/** Whether a reached function calls a method `name` through a class or an interface, in a walk that follows those calls. */
+	public function callsMethod(name:String):Bool
+		return calledMethods.exists(name);
 
 	public function visit(root:String):Void {
 		// A name never interned names no function of the program, whose names the constructor interned.
@@ -682,113 +430,54 @@ class IrReachabilityWalk {
 			reachable.set(symbol.symbolId(), true);
 			count++;
 			if (keepLiveClasses) {
-				var reads = signature;
-				if (reads != null)
-					reads(fn);
+				if (session != null)
+					session.signature(fn);
 				mention(fn.result, pending);
 				for (argument in fn.arguments)
 					mention(argument.type, pending);
 			}
-			var read = edges;
-			if (read != null)
-				replay(read(fn), pending);
-			else
-				visitBody(fn.encodedBody(), pending);
+			var edges = session != null ? session.edges(fn)
+				: keepLiveClasses ? IrEdges.ofModule(fn, scratch) : IrEdges.ofDispatch(fn.encodedBody(), scratch),
+				giver = symbol.functionKey();
+			for (index in 0...edges.length)
+				if (followed.take(edges.at(index), giver))
+					follow(edges.at(index), pending);
 		}
 
-	/** A call of `target`: it is used, reached, and constructs the class a native returns. */
-	inline function reachCall(target:IrSymbol, pending:Array<IrSymbol>):Void {
-		var made = nativeResults.get(target.id);
-		if (made != null)
-			construct(made, pending);
-		used.set(target.id, true);
-		pending.push(target);
-	}
-
-	/** `visit`'s walk of a reached function: what its rows call, make and mention. */
-	function visitBody(body:IrBody, pending:Array<IrSymbol>):Void
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), terminator = body.terminatorRow(block);
-			while (row >= 0 && row != terminator) {
-				var output = body.output(row), opcode = body.opcode(row);
-				if (keepLiveClasses && output.exists())
-					mention(body.valueType(output), pending);
-				switch opcode {
-					case IrOpcode.NewObject:
-						construct(body.symbol(row).name, pending);
-					case IrOpcode.Call:
-						reachCall(body.symbol(row), pending);
-					case IrOpcode.StaticClosure:
-						var target = body.symbol(row);
-						used.set(target.id, true);
-						pending.push(target);
-					case IrOpcode.InstanceClosure:
-						pending.push(body.symbol(row));
-					// Dynamic and structure iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
-					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef | Structure(_))):
-						used.set(arrayGetAny.id, true);
-					case IrOpcode.ToDyn:
-						IrReachability.closureEnumHelpers(body.valueType(body.operand(row, 0)),
-							name -> reachCall(IrSymbol.of(name), pending));
-					case IrOpcode.SafeCast if (body.valueType(body.operand(row, 0)).match(Dyn)):
-						IrReachability.closureEnumHelpers(body.valueType(output),
-							name -> reachCall(IrSymbol.of(name), pending));
-					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						IrStructureAccess.eachRequiredHelper(body, row, name -> {
-							var target = IrSymbol.of(name);
-							used.set(target.id, true);
-							pending.push(target);
-						});
-					case IrOpcode.MethodCall if (!keepLiveClasses):
-						switch body.valueType(body.operand(row, 0)) {
-							case Obj(typeName):
-								dispatch(typeName, false, body.symbol(row).name, pending);
-							case Virtual(interfaceName):
-								dispatch(interfaceName, true, body.symbol(row).name, pending);
-							default:
-						}
-					default:
-				}
-				row = body.nextRow(row);
-			}
+	/** Follows `edge`, which the function the walk reads is the first to give. */
+	function follow(edge:Int, pending:Array<IrSymbol>):Void
+		switch IrEdges.kindOf(edge) {
+			case IrEdgeKind.Call:
+				var target = IrEdges.symbolOf(edge), made = nativeResults.get(target.id);
+				// A native returns an instance of the class its declaration names.
+				if (made != null)
+					construct(made, pending);
+				pending.push(target);
+			case IrEdgeKind.StaticClosure, IrEdgeKind.InstanceClosure:
+				pending.push(IrEdges.symbolOf(edge));
+			case IrEdgeKind.Use:
+			case IrEdgeKind.Construct:
+				construct(IrEdges.nameOf(edge), pending);
+			case IrEdgeKind.ClassSite:
+				dispatch(IrEdges.siteType(edge), false, IrEdges.siteMethod(edge), pending);
+			case IrEdgeKind.InterfaceSite:
+				dispatch(IrEdges.siteType(edge), true, IrEdges.siteMethod(edge), pending);
+			case IrEdgeKind.Value:
+				mention(IrTypeIds.type(IrEdges.subject(edge)), pending);
+			case IrEdgeKind.Name:
+				namedTypes.push(IrEdges.subject(edge));
+			case IrEdgeKind.GlobalAccess:
+				accessed.set(compiler.core.Symbol.SymbolId.fromInt(IrEdges.subject(edge)), true);
+			case IrEdgeKind.Fatal:
+				endsUnreachable = true;
+			default:
+				throw new InternalError('This walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
 		}
 
-	/** `visitBody` from a body's summary: the same steps in the same order. */
-	function replay(summary:IrBodyEdges, pending:Array<IrSymbol>):Void {
-		var index = 0;
-		for (_ in 0...summary.count) {
-			var name = summary.nameAt(index), kind = summary.kindAt(index);
-			switch kind {
-				case IrBodyEdges.MENTION:
-					var type = summary.detailAt(index);
-					if (keepLiveClasses && type != null)
-						mention(type, pending);
-				case IrBodyEdges.CONSTRUCT:
-					construct(name.name, pending);
-				case IrBodyEdges.CALL:
-					reachCall(name, pending);
-				case IrBodyEdges.STATIC_CLOSURE:
-					used.set(name.id, true);
-					pending.push(name);
-				case IrBodyEdges.INSTANCE_CLOSURE:
-					pending.push(name);
-				case IrBodyEdges.DYNAMIC_ITERATION:
-					used.set(arrayGetAny.id, true);
-				case IrBodyEdges.CLASS_DISPATCH | IrBodyEdges.INTERFACE_DISPATCH:
-					if (!keepLiveClasses)
-						dispatch(name.name, kind == IrBodyEdges.INTERFACE_DISPATCH, summary.methodAt(index), pending);
-				default:
-			}
-			index = summary.next(index);
-		}
-	}
-
+	/** A site followed for the first time reaches the method in each class it is called through that has instances. */
 	function dispatch(typeName:String, isInterface:Bool, method:String, pending:Array<IrSymbol>):Void {
-		var key = typeName + (isInterface ? "\u0002" : "\u0001") + method;
-		if (dispatched.exists(key))
-			return;
-		dispatched.set(key, true);
 		dispatches.push({type: typeName, isInterface: isInterface, method: method});
+		calledMethods.set(method, true);
 		var candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
 		for (candidate in candidates)
 			if (hasInstances(candidate.name))
