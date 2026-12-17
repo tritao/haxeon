@@ -1301,6 +1301,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		argumentIdsLength = 0;
 		bindingsLength = 0;
 		opcodesLength = 0;
+		wideRanges = NO_RANGES;
 		floats = EMPTY_FLOATS;
 		strings = EMPTY_STRINGS;
 		valueNames = EMPTY_STRINGS;

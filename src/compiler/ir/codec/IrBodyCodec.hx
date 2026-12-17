@@ -492,7 +492,7 @@ class IrBodyCodec {
 			operands = body.operandPoolLength;
 			for (row in 0...rows) {
 				var output = body.output(row);
-				if (output >= 0)
+				if (output.exists())
 					named[output] = true;
 			}
 			for (index in 0...operands)
@@ -952,7 +952,7 @@ class IrBodyCodec {
 		var rowCount = body.rowLimit();
 		for (row in 0...rowCount) {
 			var output = body.output(row);
-			if (output >= 0)
+			if (output.exists())
 				named[output] = true;
 		}
 		for (index in 0...body.operandPoolLength)
@@ -1326,7 +1326,7 @@ class IrBodyCodec {
 			operands = body.operandPoolLength;
 			for (row in 0...rows) {
 				var output = body.output(row);
-				if (output >= 0)
+				if (output.exists())
 					named[output] = true;
 			}
 			for (index in 0...operands)
