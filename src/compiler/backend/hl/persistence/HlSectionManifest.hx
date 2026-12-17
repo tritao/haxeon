@@ -68,7 +68,6 @@ typedef HlManifestPlan = {
  * subsequent plain build, only sections whose functions, lowering facts, or referenced source files changed need decoding,
  * lowering, validation, and encoding (`O(changed)`).
  */
-@:nullSafety(Strict)
 class HlSectionManifest {
 	public final format:String;
 	public final hasDebug:Bool;
@@ -413,19 +412,19 @@ class HlSectionManifest {
 			case Array(element):
 				d.int(18);
 				digestType(d, element);
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				d.int(19);
 				d.string(name);
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				d.int(20);
 				d.string(name);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				d.int(21);
 				d.string(name);
-			case Abstract(name):
+			case Abstract(nameSym): var name = nameSym.name();
 				d.int(22);
 				d.string(name);
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				d.int(23);
 				d.string(name);
 			case Iterator(element):
@@ -435,7 +434,7 @@ class HlSectionManifest {
 				d.int(25);
 				digestTypes(d, arguments);
 				digestType(d, result);
-			case Structure(name):
+			case Structure(nameSym): var name = nameSym.name();
 				d.int(26);
 				d.string(name);
 		}

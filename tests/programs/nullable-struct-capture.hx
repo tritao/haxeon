@@ -26,7 +26,10 @@ function main():Int {
 	if (!absentRead()) return 1;
 
 	var present:Null<EntityProbe> = new EntityProbe(37);
-	var presentRead = function():Bool return present != null && present.slot == (cast 37);
+	var presentRead = function():Bool {
+		var current = present;
+		return current != null && current.slot == (cast 37);
+	};
 	if (!presentRead()) return 2;
 
 	var absentInt:Null<Int> = null;
@@ -38,15 +41,18 @@ function main():Int {
 	var absentRich:Null<RichProbe> = null;
 	var readAbsentRich = function():Bool return absentRich == null;
 	var nullableRich:Null<RichProbe> = rich;
-	var readNullableRich = function():Int return nullableRich == null ? -1 : nullableRich.slot;
+	var readNullableRich = function():Int {
+		var current = nullableRich;
+		return current == null ? -1 : current.slot;
+	};
 	if (!readAbsentInt()
 		|| readScalar() != 19 || readRich() != 41 || !readAbsentRich() || readNullableRich() != 41) return 3;
 	var mutable:Null<MutableProbe> = new MutableProbe(39);
 	var increment = function():Void {
-		if (mutable != null) mutable.slot++;
+		if (mutable != null) @:nullSafety(Off) mutable.slot++;
 	};
 	var callMethod = function():Void {
-		if (mutable != null) mutable.bump();
+		if (mutable != null) @:nullSafety(Off) mutable.bump();
 	};
 	increment();
 	callMethod();
@@ -54,10 +60,10 @@ function main():Int {
 	if (mutable != null) mutable.slot++;
 	if (mutable == null || mutable.slot != 42) return 5;
 	var assign = function():Void {
-		if (mutable != null) mutable.slot = 35;
+		if (mutable != null) @:nullSafety(Off) mutable.slot = 35;
 	};
 	var add = function():Void {
-		if (mutable != null) mutable.slot += 7;
+		if (mutable != null) @:nullSafety(Off) mutable.slot += 7;
 	};
 	assign();
 	add();

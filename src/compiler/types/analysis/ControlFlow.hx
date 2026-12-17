@@ -11,7 +11,6 @@ import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedChildren;
 
 /** Structural exit analysis for typed statement bodies. */
-@:nullSafety(Strict)
 class ControlFlow {
 	/**
 	 * Whether the else of an `if` can run. A bare block `{ ... }` is an `if (true)` without an else (the parser lowers it so), so

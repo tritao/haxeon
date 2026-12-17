@@ -29,7 +29,6 @@ typedef IrPassStart = {
  * `stop`, called by the stages `compiler.ir.pipeline.IrPipeline` meters. A compile that prints the pass reports has one for its pipeline
 (`IrPipelineContext.meter`, `Compiler.meterPasses`); any other meters nothing.
  */
-@:nullSafety(Strict)
 class IrPassMeter {
 	final order:Array<String> = [];
 	final milliseconds:Map<String, Float> = [];

@@ -26,7 +26,7 @@ class CheckpointCancellationToken extends CancellationToken {
 class ProtocolMain {
 	static function main():Void {
 		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib"));
-		assertOk(protocol.handle('{"id":1,"method":"update","path":"Main.hx","source":"class Editor { public var active:Int; public function new() { } } function main():Int { Sys.time(); var editor = new Editor(); editor.active; return 42; }"}'));
+		assertOk(protocol.handle('{"id":1,"method":"update","path":"Main.hx","source":"class Editor { public var active:Int = 0; public function new() { } } function main():Int { Sys.time(); var editor = new Editor(); editor.active; return 42; }"}'));
 		var compiled:Dynamic = Json.parse(protocol.handle('{"id":2,"method":"compile","entry":"Main"}'));
 		if (!compiled.ok
 			|| compiled.result.revision != 1
@@ -67,7 +67,7 @@ class ProtocolMain {
 		if (!connected.ok || connected.result.decision != "continue_patching" || connected.result.reason != null)
 			throw "protocol rejected the acknowledged runtime baseline";
 		var source =
-			"class Editor { public var active:Int; public function new() { } } function main():Int { Sys.time(); var editor = new Editor(); editor.active; return 42; }",
+			"class Editor { public var active:Int = 0; public function new() { } } function main():Int { Sys.time(); var editor = new Editor(); editor.active; return 42; }",
 			completion:Dynamic = Json.parse(protocol.handle('{"id":3,"method":"complete","path":"Main.hx","position":'
 				+ (source.indexOf("editor.active") + "editor.".length)
 				+ '}'));
@@ -128,7 +128,7 @@ class ProtocolMain {
 			|| mismatched.result.reason.acknowledgedRevision != 2)
 			throw "protocol reconnect accepted a stale runtime revision";
 		// An added field patches into a reserved slot; a field whose type changes cannot reuse its slot.
-		var structuralSource = StringTools.replace(editedSource, "public var active:Int;", "public var active:Float;");
+		var structuralSource = StringTools.replace(editedSource, "public var active:Int = 0;", "public var active:Float = 0.0;");
 		assertOk(protocol.handle('{"id":81,"method":"update","path":"Main.hx","source":'
 			+ Json.stringify(structuralSource) + '}'));
 		var reload:Dynamic = Json.parse(protocol.handle('{"id":82,"method":"compile","entry":"Main"}'));

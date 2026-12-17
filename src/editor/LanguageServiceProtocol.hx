@@ -21,7 +21,6 @@ import sys.thread.Mutex;
 	The compiler remains the owner of parsing, typing, diagnostics, and symbols;
 	this class only translates editor messages to the existing service API.
  */
-@:nullSafety(Strict)
 class LanguageServiceProtocol {
 	final service:LanguageService;
 	final activeRequests:Map<String, CancellationToken> = [];

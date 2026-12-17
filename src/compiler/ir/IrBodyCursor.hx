@@ -6,7 +6,6 @@ import compiler.ir.Ir.IrType;
  * Where a pass that edits a body in place puts the rows it makes: in `body`, block `block` (an index), before row `before`, at
  * position `position` (by default `before`'s own).
  */
-@:nullSafety(Strict)
 class IrBodyCursor {
 	public final body:IrBody;
 

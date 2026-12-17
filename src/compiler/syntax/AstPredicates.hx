@@ -6,7 +6,6 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 
 /** Small shared predicates over source syntax. */
-@:nullSafety(Strict)
 class AstPredicates {
 	/** Whether a type annotation mentions a parameter of the enclosing declaration. */
 	public static function containsSyntaxParameter(type:AstType, parameter:String):Bool return switch type {

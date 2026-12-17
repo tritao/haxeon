@@ -19,7 +19,6 @@ import sys.io.File;
  * (`build/generated/PLATFORM/haxeon.cmake`), and the runner's CMake build, which makes the app's executable from the SDK's VM,
  * the compiled module and every native package in one graph.
  */
-@:nullSafety(Strict)
 class AppRunner {
 	/** The runner template version written by `haxeon create` and checked by `haxeon build`. */
 	public static inline final RUNNER_VERSION = 1;

@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfileStackFrame;
 
-@:nullSafety(Strict)
 private class ProfilerViewNode {
 	public final id:String;
 	public final parentId:Null<String>;
@@ -30,7 +29,6 @@ private class ProfilerViewNode {
 }
 
 /** Incrementally turns cumulative profiler snapshots into editor call-tree and flame-graph state. */
-@:nullSafety(Strict)
 class ProfilerViewModel {
 	final nodes = new Map<String, ProfilerViewNode>();
 	final roots:Array<String> = [];

@@ -9,7 +9,6 @@ import portable.Collector;
  * allocation through the ordinary allocator, so a build under it is slower and its times are not measurements. Read the file with
  * `haxeon heap allocations`.
  */
-@:nullSafety(Strict)
 class AllocationCensus {
 	public static function begin():Bool {
 		var file = Sys.getEnv("HAXEON_COMPILER_ALLOC_CENSUS");

@@ -86,9 +86,9 @@ class Box<T> {
 function through(value:Mode):Mode return value;
 
 class Probe {
-	static var holder:Holder;
-	static var values:Array<Mode>;
-	static var byName:Map<String, Mode>;
+	static var holder:Holder = new Holder(Off);
+	static var values:Array<Mode> = [];
+	static var byName:Map<String, Mode> = new Map();
 	@:expose public static function prepare():Void {
 		holder = new Holder(Off);
 		values = [Off, On, Paused];

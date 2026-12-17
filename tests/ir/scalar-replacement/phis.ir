@@ -30,11 +30,11 @@ expect
 function Main.loop(%0 condition: Bool, %1 x: I32, %2 single: F32): I32 {
 b0:
   %3 point.z: I32 = ConstInt
-  %4 "$scalar-shift": I32 = ConstInt #24
-  %5 "$scalar-truncate": I32 = ShiftLeft %1, %4
-  %6 "$scalar-extend": I32 = ShiftRight %5, %4
-  %7 "$scalar-f64": F64 = FloatToFloat %2
-  %8 "$scalar-f32": F32 = FloatToFloat %7
+  %4 "$sroa-shift": I32 = ConstInt #24
+  %5 "$sroa-truncate": I32 = ShiftLeft %1, %4
+  %6 "$sroa-extend": I32 = ShiftRight %5, %4
+  %7 "$sroa-f64": F64 = FloatToFloat %2
+  %8 "$sroa-f32": F32 = FloatToFloat %7
   Jump #1
 b1:
   %9 point.x: I32 = Phi %6, %14 [0, 2]
@@ -42,9 +42,9 @@ b1:
 b2:
   %10 one: I32 = ConstInt #1
   %11 bumped: I32 = Add %9, %10
-  %12 "$scalar-shift": I32 = ConstInt #24
-  %13 "$scalar-truncate": I32 = ShiftLeft %11, %12
-  %14 "$scalar-extend": I32 = ShiftRight %13, %12
+  %12 "$sroa-shift": I32 = ConstInt #24
+  %13 "$sroa-truncate": I32 = ShiftLeft %11, %12
+  %14 "$sroa-extend": I32 = ShiftRight %13, %12
   Jump #1
 b3:
   %15 sum: I32 = Add %9, %3

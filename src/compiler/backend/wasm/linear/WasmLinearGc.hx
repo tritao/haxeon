@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
@@ -15,7 +16,6 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
-@:nullSafety(Strict)
 class WasmLinearGc {
 	static inline final TRACE_LEAF = 1;
 	static inline final TRACE_NATIVE_LAYOUT = 2;
@@ -64,14 +64,14 @@ class WasmLinearGc {
 			}
 		}
 
-		var leafTypes:Array<IrType> = [I32, Bool, I64, F64, RawPtr, TypeRef, Abstract("native_callback")];
+		var leafTypes:Array<IrType> = [I32, Bool, I64, F64, RawPtr, TypeRef, Abstract(IrTypeTools.NATIVE_CALLBACK)];
 		for (leaf in leafTypes)
 			record(module.runtimeTypeId(leaf), 0, 0);
 
 		for (object in program.objects) {
 			if (liveObjects != null && !liveObjects.exists(object.name))
 				continue;
-			var id = module.runtimeTypeId(Obj(object.name));
+			var id = module.runtimeTypeId(Obj(SymbolTable.intern(object.name)));
 			if (object.nativeLayout != null) {
 				record(id, 1, 0);
 			} else {
@@ -89,7 +89,7 @@ class WasmLinearGc {
 		for (enumDecl in program.enums) {
 			if (liveEnums != null && !liveEnums.exists(enumDecl.name))
 				continue;
-			var id = module.runtimeTypeId(Enum(enumDecl.name)),
+			var id = module.runtimeTypeId(Enum(SymbolTable.intern(enumDecl.name))),
 				enumLayout = layout.enumType(enumDecl.name),
 				caseLists:Array<Int> = [],
 				anyRefs = false;
@@ -123,7 +123,7 @@ class WasmLinearGc {
 		if (walks)
 			record(module.runtimeTypeId(WasmLinearWalkRecords.MAP_WALK_TYPE), 2,
 				internOffsets([WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]));
-		record(module.runtimeTypeId(Abstract("realtime_iterator")), 2,
+		record(module.runtimeTypeId(Abstract(IrTypeTools.REALTIME_ITERATOR)), 2,
 			internOffsets([WasmLayout.ITERATOR_ARRAY_OFFSET]));
 		record(WasmLayout.CLOSURE_TYPE_ID, 2, internOffsets([WasmLayout.CLOSURE_RECEIVER_OFFSET]));
 

@@ -29,7 +29,6 @@ typedef WasmLocal = {
 	final type:WasmValueType;
 }
 
-@:nullSafety(Strict)
 class WasmFunction {
 	public final type:WasmFunctionType;
 	public final locals:Array<WasmLocal>;
@@ -69,7 +68,6 @@ typedef WasmCustomSection = {
 }
 
 /** In-memory Wasm module, kept separate from Haxeon lowering and byte encoding. */
-@:nullSafety(Strict)
 class WasmModule {
 	/** Runtime type IDs belong to this module, not to the compiler process. */
 	public var runtimeTypeIds:Null<WasmTypeIdPlan>;

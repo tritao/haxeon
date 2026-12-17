@@ -53,7 +53,6 @@ private typedef OpenNode = {
 }
 
 /** Adds just enough CST-like structure for formatting decisions. */
-@:nullSafety(Strict)
 class SyntaxAnnotator {
 	public static function annotate(tokens:Array<FormatToken>):SyntaxInfo {
 		var nodes:Array<FormatNode> = [],

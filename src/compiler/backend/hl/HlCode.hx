@@ -5,7 +5,6 @@ import compiler.core.InternalError;
 import portable.Lz4;
 
 /** In-memory representation of one complete HashLink bytecode module. */
-@:nullSafety(Strict)
 class HlCode {
 	/**
 	 * HLB 11: HLB 8 with each object and struct type's class id after its name (10) and the interfaces it implements after its
@@ -103,7 +102,6 @@ typedef HlConstant = {
  * stored: `lazy` keeps only how to produce it, and `payload` encodes it on each access, so a module that is kept between builds does not
  * also keep tens of megabytes of encoded sections that the writer would encode again.
  */
-@:nullSafety(Strict)
 class HlDebugSection {
 	public final kind:Int;
 	public final version:Int;

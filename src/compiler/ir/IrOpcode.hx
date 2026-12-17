@@ -5,7 +5,6 @@ package compiler.ir;
  * which come last so a row is a terminator when its opcode is at least `Unreachable`. What each row's auxiliary field holds
  * is listed at `IrBody`.
  */
-@:nullSafety(Strict)
 enum abstract IrOpcode(Int) from Int to Int {
 	var Phi = 0;
 	var ConstVoid = 1;
@@ -242,7 +241,6 @@ enum abstract IrOpcode(Int) from Int to Int {
 }
 
 /** What a row's auxiliary field holds, by opcode (`IrOpcode.aux`); a run's length is `IrBody.runLength`. */
-@:nullSafety(Strict)
 enum abstract IrAux(Int) {
 	/** A constant (a number, a size, a flag), a block (`Jump`), or nothing. */
 	var Plain;

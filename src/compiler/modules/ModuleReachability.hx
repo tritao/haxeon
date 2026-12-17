@@ -12,7 +12,6 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
 
 /** Incrementally discovers and validates the source-module closure rooted at an entry module. */
-@:nullSafety(Strict)
 class ModuleReachability {
 	/** The entry of an analysis that has none: a description of sources (`--api-json`) reaches what its roots do. */
 	public static inline final NO_ENTRY = "";

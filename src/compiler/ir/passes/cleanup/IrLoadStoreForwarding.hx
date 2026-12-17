@@ -24,7 +24,6 @@ import compiler.ir.Ir;
  * the same elements. Erased dynamic array accesses use calls, which invalidate all known loads.
  * Object layouts distinguish managed reference fields from inline values and native storage.
  */
-@:nullSafety(Strict)
 class IrLoadStoreForwarding {
 	/**
 	 * Unlinks forwarded loads and aliases their outputs to known values. Returns true if any load or
@@ -46,7 +45,7 @@ class IrLoadStoreForwarding {
 			}
 		} else {
 			switch type {
-				case Obj(value): objects.get(value);
+				case Obj(valueSym): var value = valueSym.name(); objects.get(value);
 				default: null;
 			}
 		};
@@ -75,7 +74,6 @@ class IrLoadStoreForwarding {
 }
 
 /** `IrLoadStoreForwarding.runBody`: the facts are value ids, field names symbol ids. */
-@:nullSafety(Strict)
 private class IrBodyLoadStoreForwarding {
 	public static function run(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool {
 		var hasFieldGet = body.mayContain(IrOpcode.FieldGet),
@@ -260,7 +258,7 @@ private class IrBodyLoadStoreForwarding {
 			if (source < 0)
 				return false;
 			return switch entry.type {
-				case Obj(target):
+				case Obj(targetSym): var target = targetSym.name();
 					var descriptor = objects.get(target);
 					body.opcode(source) == IrOpcode.ConstNull && descriptor != null && !descriptor.isValue;
 				case Bool: body.opcode(source) == IrOpcode.ConstBool && body.aux(source) == 0;
@@ -610,7 +608,6 @@ private class IrBodyLoadStoreForwarding {
  * A block's outgoing available fields, stored compactly: the present keys and their values (-1 for the analysis top), or every
  * key with the top value, the state every block starts from. Each block has its own, refilled as the analysis goes.
  */
-@:nullSafety(Strict)
 private class BodyBlockFields {
 	public var everything = true;
 
@@ -630,7 +627,6 @@ private class BodyBlockFields {
  * The available-field state being computed at one program point, one slot per field key of the function: a key is absent,
  * present with -1 (the analysis top), or present with its value id. A function keeps only a few of these.
  */
-@:nullSafety(Strict)
 private class BodyFieldStates {
 	public final present:Array<Bool> = [];
 	public final values:Array<Int> = [];
@@ -730,7 +726,6 @@ private class BodyFieldStates {
 
 /** The tables of `IrBodyLoadStoreForwarding`, kept from one function to the next (`IrPassScratch.bodyLoadStore`). */
 @:allow(compiler.ir.passes.cleanup.IrBodyLoadStoreForwarding)
-@:nullSafety(Strict)
 class IrBodyLoadStoreScratch {
 	final initialized = new IrValueMarks();
 	final constants = new IrValueMarks();

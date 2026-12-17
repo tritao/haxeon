@@ -7,7 +7,6 @@ import sys.thread.Mutex;
  * holding the lock, making unsynchronized access impossible by construction. Always releases the lock on exception.
  */
 @:threadSafe
-@:nullSafety(Strict)
 class Locked<T> {
 	final mutex = new Mutex();
 	final value:T;

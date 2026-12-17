@@ -28,7 +28,6 @@ typedef GeneratedFfiInputs = {
  * arguments (`build.provider.CompilerProvider`, for every target, Android's included) and the language server configures its
  * compiler with it (`editor.lsp.ProjectWorkspace`).
  */
-@:nullSafety(Strict)
 class CompilerInputs {
 	/** The compiler's target name (`--target`): `wasm32` for a Wasm build target, otherwise `hl`. */
 	public final target:String;
@@ -151,7 +150,7 @@ class CompilerInputs {
 			var paths = ownPaths(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
 				unscopedRoots),
 				mode = resolvedPackage.manifest.nullSafety;
-			if (mode != NullSafetyMode.Off)
+			if (mode != NullSafetyMode.Strict)
 				for (path in paths)
 					nullSafety.push(new NullSafetyRule(path, mode));
 			if (resolvedPackage.manifest.closureParameters == ClosureParameters.Escaping)

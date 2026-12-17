@@ -46,7 +46,6 @@ typedef EnumConstructorInfo = {
  * Calls involving enums (`CallResolver`): constructing a case, an enum's own static and instance methods, the case lookup of
  * a name, the `match` of a pattern, and the functions on an enum value (`enumIndex`, `enumEq`, ...).
  */
-@:nullSafety(Strict)
 class EnumCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

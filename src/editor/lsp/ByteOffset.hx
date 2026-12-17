@@ -7,7 +7,6 @@ import compiler.core.Source.SourceFile;
  * `String`'s length counts whatever the target does, so this converts from neither: a raw `Int` becomes one only through `of`,
  * where the caller says it holds bytes, and leaves only through `toInt`.
  */
-@:nullSafety(Strict)
 abstract ByteOffset(Int) {
 	/** The start of a text. */
 	public static final ZERO:ByteOffset = new ByteOffset(0);

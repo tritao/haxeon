@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 
 /**
  * Calling a closure makes the typer forget what it knew about a captured variable that is written somewhere,
@@ -40,15 +42,18 @@ class ClosureNarrowingMain {
 			"a local function that is reassigned"
 				=> "var g:(Int) -> Float = null; g = function(n:Int) { o = null; return 1.0; }; var v = g(2); return o.yaw;"
 		];
-		for (description => body in forgotten)
-			expect(analyse(body) != null && analyse(body).indexOf("requires an object") >= 0,
-				'The narrowing of a captured variable must be forgotten after a call to $description, got: ${analyse(body)}');
+		for (description => body in forgotten) {
+			var error = analyse(body);
+			expect(error != null && error.indexOf("requires an object") >= 0,
+				'The narrowing of a captured variable must be forgotten after a call to $description, got: $error');
+		}
 		Sys.println("PASS: calling a closure forgets only the captured variables it can assign");
 	}
 
 	/** The first diagnostic from analysing a function with `body`, or null when it analyses cleanly. */
 	static function analyse(body:String):Null<String> {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		compiler.update("Main.hx",
 			"typedef Layout = { yaw:Float };\nfunction f(seed:Null<Layout>, cb:() -> Void):Float {\n  var o:Null<Layout> = seed;\n  if (o == null) o = { yaw: 1.0 };\n"
 			+ body + "\n}\nfunction main():Int return 0;");

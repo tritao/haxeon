@@ -185,7 +185,6 @@ private class ShapeMemo {
  * `IrFreshArgumentClones`' shapes the body alone decides, kept per function version (`IrFreshArgumentClones.READS`), so a build
  * works out the shapes of the functions it did not change without reading their bodies; the object table decides the rest.
  */
-@:nullSafety(Strict)
 class IrParameterReads {
 	/** The entries of a parameter in `parameters`. */
 	public static inline final STRIDE = 5;
@@ -374,7 +373,6 @@ class IrParameterReads {
  * takes the allocation's class apart (`OBJECT`); a clone is derived from its callee's version, and, when it calls clones in turn,
  * the callee's shape (`IrFunctionStages.derived`).
  */
-@:nullSafety(Strict)
 class IrFreshArgumentClones extends IrFunctionPass {
 	public static inline final STAGE = "fresh-argument-clones";
 
@@ -804,7 +802,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		}
 		// A callee whose parameter has the parameter's own class read only fields the class has.
 		var className = slots.isEnum || taken.typeId == slots.typeId ? null : switch IrTypeIds.type(slots.typeId) {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return false;
 		}
 		for (slot in 0...taken.keys.length) {
@@ -887,7 +885,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	function ownSlots(reads:IrParameterReads, entry:Int):Null<ReadSlots> {
 		var typeId = reads.parameters[entry + 1], className:Null<String> = null, isEnum = false;
 		switch IrTypeIds.type(typeId) {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var declared = objects.get(name);
 				if (declared == null || declared.isValue)
 					return null;
@@ -1194,7 +1192,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				var output:Int = body.output(row);
 				if (body.opcode(row) == IrOpcode.NewObject && output >= 0 && eligible(output, block)) {
 					switch body.valueType(IrValueId.of(output)) {
-						case Obj(name):
+						case Obj(nameSym): var name = nameSym.name();
 							reader.read(OBJECT, name);
 							if (!IrBodyEscapeSroa.replaceableClass(name, objects))
 								states[output] = REJECTED;

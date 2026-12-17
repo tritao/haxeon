@@ -30,7 +30,6 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * unboxing on write. Dynamic storage takes its element type on the first concrete view
  * (`__array_check_cast`): every element is validated before new storage replaces the old one.
  */
-@:nullSafety(Strict)
 class WasmGcDynamicArrays {
 	public static final OPERATIONS = [
 		"__array_alloc_typed_ref",
@@ -509,8 +508,8 @@ class WasmGcDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(name): WasmModuleSupport.runtimeClassName(name);
-			case Enum(name), EnumTag(name), Virtual(name), Abstract(name): name;
+			case Obj(nameSym): var name = nameSym.name(); WasmModuleSupport.runtimeClassName(name);
+			case Enum(nameSym), EnumTag(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name(); name;
 			default: "Object";
 		};
 
@@ -588,12 +587,12 @@ class WasmGcDynamicArrays {
 				switch body.opcode(row) {
 					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Obj(name): objects.set(name, true);
+							case Obj(nameSym): var name = nameSym.name(); objects.set(name, true);
 							default:
 						}
 					case IrOpcode.MakeEnum:
 						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Enum(name): enums.set(name, true);
+							case Enum(nameSym): var name = nameSym.name(); enums.set(name, true);
 							default:
 						}
 					case IrOpcode.Call, IrOpcode.CNativeCall:

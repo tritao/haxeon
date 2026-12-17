@@ -7,7 +7,6 @@ import haxe.io.Bytes;
  * A 128-bit content digest (matching `WideDigest`'s four 32-bit lanes) used for source digests,
  * unit interface digests, and content-addressed compilation-unit cache keys (ADR 0005 §2–§3).
  */
-@:nullSafety(Strict)
 class UnitDigest {
 	static inline final HEX_CHARS = "0123456789abcdef";
 
@@ -202,7 +201,6 @@ typedef RequiredNativeEntry = {
  * Carries provenance inputs, dependency interface digests, the unit's own interface digest,
  * and the derived content-addressed cache key.
  */
-@:nullSafety(Strict)
 class CompilationUnitHeader {
 	public final unitName:String;
 	public final compilerVersion:String;
@@ -248,7 +246,6 @@ class CompilationUnitHeader {
  * declaration digests, signatures, generic definitions, inlineable bodies, and pass summaries.
  * Has its own deterministic `interfaceDigest` so implementation-only edits preserve dependents' cache keys.
  */
-@:nullSafety(Strict)
 class CompilationUnitInterface {
 	public final modules:Array<ExportedModuleInterface>;
 	public final genericDefinitions:Array<NamedBlob>;
@@ -279,7 +276,6 @@ class CompilationUnitInterface {
  * Implementation section of a compilation unit artifact (ADR 0005 §2.2):
  * relocatable IR payloads and lowered backend unit payloads keyed by module/function name.
  */
-@:nullSafety(Strict)
 class CompilationUnitImplementation {
 	/** During capture the query segment can go straight to disk. Only a reader needs contiguous bytes. */
 	@:allow(compiler.modules.CompilationUnitCodec)
@@ -319,7 +315,6 @@ class CompilationUnitImplementation {
  * Tables section of a compilation unit artifact (ADR 0005 §2.3):
  * providers `(type, operation)`, reachability roots, required natives, and used runtime modules.
  */
-@:nullSafety(Strict)
 class CompilationUnitTables {
 	public final providers:Array<ProviderEntry>;
 	public final roots:Array<RootEntry>;
@@ -363,7 +358,6 @@ class CompilationUnitTables {
  * All collections are canonically sorted on construction so equal logical inputs always produce
  * identical digests and byte-identical binary encodings.
  */
-@:nullSafety(Strict)
 class CompilationUnitArtifact {
 	/** Wire-format magic `"HXCU"` in little-endian 32-bit word form. */
 	public static inline final MAGIC = 0x55435848;

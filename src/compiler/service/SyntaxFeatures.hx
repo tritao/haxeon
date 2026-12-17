@@ -22,7 +22,6 @@ import compiler.syntax.TokenTable;
  * (`LanguageServiceDocumentFeatures`) through the same functions.
  */
 @:allow(compiler.service.LanguageServiceDocumentFeatures)
-@:nullSafety(Strict)
 class SyntaxFeatures {
 	/** The folding ranges of `source`, lexed with `defines` deciding its conditional compilation. */
 	public static function foldingRanges(source:SourceFile, defines:Map<String, String>):Array<FoldingRegion>

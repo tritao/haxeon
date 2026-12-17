@@ -31,7 +31,6 @@ import compiler.ir.reuse.IrStageMemos;
  * value passes have decided, so until then a setter call is a use of the whole value through its reference, and the value, built
  * or returned, stays on the heap. Copied in, it is the field reads and writes it is made of, which those passes see through.
  */
-@:nullSafety(Strict)
 class IrValueConstructors extends IrFunctionPass {
 	static inline final CONSTRUCTOR = 0;
 
@@ -135,7 +134,7 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		for (fn in functions) {
 			var owner = switch fn.result {
-				case Obj(name): objects.get(name);
+				case Obj(nameSym): var name = nameSym.name(); objects.get(name);
 				default: null;
 			};
 			if (owner == null || !owner.isValue || fn.name != owner.name + SUFFIX)
@@ -299,7 +298,7 @@ class IrValueConstructors extends IrFunctionPass {
 		if (!fn.inlineHint || fn.arguments.length == 0 || fn.arguments[0].name != "this")
 			return false;
 		return switch fn.arguments[0].type {
-			case Obj(owner) if (isValueStruct(owner)):
+			case Obj(ownerSym) if (isValueStruct(ownerSym.name())): var owner = ownerSym.name();
 				StringTools.startsWith(fn.name, owner + ".") && fn.name != owner + SUFFIX;
 			default: false;
 		};
@@ -310,7 +309,7 @@ class IrValueConstructors extends IrFunctionPass {
 			|| body.valueName(body.argument(0)) != "this")
 			return false;
 		var owner = switch body.valueType(body.argument(0)) {
-			case Obj(name) if (isValueStruct(name)): name;
+			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name(); name;
 			default: return false;
 		};
 		if (!StringTools.startsWith(body.name, owner + ".") || body.name == owner + SUFFIX)
@@ -341,7 +340,7 @@ class IrValueConstructors extends IrFunctionPass {
 		if (body.operandCount(row) == 0)
 			return null;
 		return switch body.valueType(body.operand(row, 0)) {
-			case Obj(name) if (isValueStruct(name)): name + "." + body.symbol(row).name;
+			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name(); name + "." + body.symbol(row).name;
 			default: null;
 		};
 	}

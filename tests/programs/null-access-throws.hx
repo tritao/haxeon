@@ -1,4 +1,5 @@
 // A String's length and a Dynamic value's field throw a catchable null access on null, as in Haxe; Reflect.field does not.
+@:nullSafety(Off)
 class Holder {
 	public var text:String;
 	public var other:Holder;
@@ -27,25 +28,31 @@ function throwsBoth(read:() -> Dynamic, message:String):Int {
 	return caught == 2 ? 1 : 0;
 }
 
+@:nullSafety(Off)
 function lengthOf(text:String):Int
 	return text.length;
 
 /** The second read of the same string is proven non-null by the first and stays unchecked. */
+@:nullSafety(Off)
 function twice(text:String):Int
 	return text.length + text.length;
 
+@:nullSafety(Off)
 function arrayLength(values:Array<Int>):Int
 	return values.length;
 
 /** An Int array write reads the array's length first, for its bounds. */
+@:nullSafety(Off)
 function writeFirst(values:Array<Int>):Int {
 	values[0] = 1;
 	return 0;
 }
 
+@:nullSafety(Off)
 function fieldOf(value:Dynamic):Dynamic
 	return value.name;
 
+@:nullSafety(Off)
 function main():Int {
 	var count = 0;
 	var missing:String = null;

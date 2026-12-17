@@ -49,7 +49,6 @@ typedef CleanupRegion = {
 }
 
 /** What generating one function keeps while it goes: the open cleanup regions, the optional places its locals name, and the counters that keep its temporaries apart. */
-@:nullSafety(Strict)
 private class FunctionScratch {
 	static final EMPTY_STRINGS:compiler.core.ReadOnlyMap<String, String> = new Map();
 	static final EMPTY_CELLS:compiler.core.ReadOnlyMap<TypedLocal, String> = new Map();
@@ -145,7 +144,6 @@ private class FunctionScratch {
  * a missed one is an internal error, a crash for users rather than a miscompile.
  */
 @:allow(compiler.ir.gen)
-@:nullSafety(Strict)
 class IrGenerator {
 	public final facts:ProgramFacts;
 	/** The same nominal class test as TypeRelations.isValueClass for map storage and owner lookup. */
@@ -335,13 +333,13 @@ class IrGenerator {
 	/** Whether `source` is an object type extending the object type `target`, so the conversion cannot fail. */
 	function isUpcast(source:IrType, target:IrType):Bool {
 		var targetId = switch target {
-			case Obj(name): compiler.core.Symbol.SymbolTable.known(name);
+			case Obj(nameSym): var name = nameSym.name(); compiler.core.Symbol.SymbolTable.known(name);
 			default: return false;
 		};
 		if (targetId.isNone())
 			return false;
 		var current = switch source {
-			case Obj(name): facts.classBaseId(compiler.core.Symbol.SymbolTable.known(name));
+			case Obj(nameSym): var name = nameSym.name(); facts.classBaseId(compiler.core.Symbol.SymbolTable.known(name));
 			default: return false;
 		};
 		while (!current.isNone()) {
@@ -476,7 +474,7 @@ class IrGenerator {
 				builder.store(local, builder.constVoid());
 		var valueConstructor = scratch.valueConstructor;
 		if (valueConstructor != null) {
-			var valueType:IrType = Obj(valueConstructor);
+			var valueType:IrType = Obj(SymbolTable.intern(valueConstructor));
 			localTypes.set(TypedLocal.RECEIVER, valueType);
 			builder.store(TypedLocal.RECEIVER, builder.valueInit(valueConstructor));
 		}
@@ -484,7 +482,7 @@ class IrGenerator {
 			for (local => cellClass in fn.cells)
 				if (passed.contains(local)) {
 					var cell = builder.newObject(cellClass);
-					localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+					localTypes.set(scratch.cellLocal(local), Obj(SymbolTable.intern(cellClass)));
 					builder.fieldSet(cell, "value",
 						builder.load(local, localType(localTypes, local, "Cell argument without a type")));
 					builder.store(scratch.cellLocal(local), cell);
@@ -494,7 +492,7 @@ class IrGenerator {
 			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
-				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));
+				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(SymbolTable.intern(scratch.valueConstructor))));
 			else if ((switch (lowerType(fn.result)) {
 				case Void: true;
 				default: false;
@@ -503,7 +501,7 @@ class IrGenerator {
 			else
 				throw new InternalError('Function ${fn.name} does not return on every path');
 		}
-		var resultType = scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(scratch.valueConstructor);
+		var resultType = scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(SymbolTable.intern(scratch.valueConstructor));
 		if (strictFn && !fn.isConstructor
 			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
@@ -520,7 +518,7 @@ class IrGenerator {
 		if (cellClass != null) {
 			var cell = builder.newObject(cellClass);
 			builder.fieldSet(cell, "value", value);
-			localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+			localTypes.set(scratch.cellLocal(local), Obj(SymbolTable.intern(cellClass)));
 			builder.store(scratch.cellLocal(local), cell);
 		}
 	}
@@ -599,24 +597,24 @@ class IrGenerator {
 
 	function sameIrType(left:IrType, right:IrType):Bool
 		return switch left {
-			case Obj(name): switch right {
-					case Obj(other): name == other;
+			case Obj(nameSym): var name = nameSym.name(); switch right {
+					case Obj(otherSym): var other = otherSym.name(); name == other;
 					default: false;
 				};
-			case Enum(name): switch right {
-					case Enum(other): name == other;
+			case Enum(nameSym): var name = nameSym.name(); switch right {
+					case Enum(otherSym): var other = otherSym.name(); name == other;
 					default: false;
 				};
-			case Abstract(name): switch right {
-					case Abstract(other): name == other;
+			case Abstract(nameSym): var name = nameSym.name(); switch right {
+					case Abstract(otherSym): var other = otherSym.name(); name == other;
 					default: false;
 				};
-			case Virtual(name): switch right {
-					case Virtual(other): name == other;
+			case Virtual(nameSym): var name = nameSym.name(); switch right {
+					case Virtual(otherSym): var other = otherSym.name(); name == other;
 					default: false;
 				};
-			case Structure(name): switch right {
-					case Structure(other): name == other;
+			case Structure(nameSym): var name = nameSym.name(); switch right {
+					case Structure(otherSym): var other = otherSym.name(); name == other;
 					default: false;
 				};
 			case Nullable(element): switch right {
@@ -666,7 +664,7 @@ class IrGenerator {
 		var owner = fn.owner;
 		if (owner == null || fn.isStatic || scratch.valueConstructor != null)
 			return null;
-		return Obj(fn.physicalOwner == null ? owner : fn.physicalOwner);
+		return Obj(SymbolTable.intern(fn.physicalOwner == null ? owner : fn.physicalOwner));
 	}
 
 	function requireLocalType(localTypes:IrLocalTypes, name:TypedLocal, message:String):IrType {
@@ -795,7 +793,7 @@ class IrGenerator {
 		if (origin != null)
 			return builder.call(IrGenericOwnerErasure.typeTestName(origin, kind == Exact), [input], Bool);
 		var tested = switch target {
-			case TInstance(NominalKind.Enum, name, _): Enum(name.name);
+			case TInstance(NominalKind.Enum, name, _): Enum(SymbolTable.intern(name.name));
 			// A number type of a width tests as that width's runtime type, which its boxes have (ADR 0024 decision 5).
 			default: lowerArrayElement(target);
 		};
@@ -831,7 +829,7 @@ class IrGenerator {
 			case TBytes: ManagedBytes;
 			case THlBytes: RawPtr;
 			case TDynamic: Dyn;
-			case TNativeAbstract(name): Abstract(name);
+			case TNativeAbstract(name): Abstract(SymbolTable.intern(name));
 			case TNever: throw new InternalError("Never must be coerced before lowering");
 			case TRange: Array(I32);
 			case TVoid: Void;
@@ -844,15 +842,15 @@ class IrGenerator {
 						var physical = arguments.length == 0
 							? null : ownerAlias(type);
 						physical == null
-							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
+							&& isErasedGenericOwner(type) ? Dyn : Obj(SymbolTable.intern(physical == null ? name.name : physical));
 					// `EnumValue` is an enum value boxed as for `Dynamic` (`TypeRelations.isEnumValueType`).
-					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE ? Dyn : Virtual(name.name);
-					case NominalKind.Enum: Enum(enumRuntimeName(type));
+					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE ? Dyn : Virtual(SymbolTable.intern(name.name));
+					case NominalKind.Enum: Enum(SymbolTable.intern(enumRuntimeName(type)));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
-			case TMap(key, value): Obj(IrMapLowering.specializedMapOwner(this, key, value));
-			case TKeyPath(root, value, _): Obj(compiler.types.KeyPathType.descriptorName(root, value));
+			case TMap(key, value): Obj(SymbolTable.intern(IrMapLowering.specializedMapOwner(this, key, value)));
+			case TKeyPath(root, value, _): Obj(SymbolTable.intern(compiler.types.KeyPathType.descriptorName(root, value)));
 			case TNull: Void;
 			// Preserve the payload type in IR so stored optionals can acquire a flag and inline layout. The
 			// existing backends still use the boxed dynamic representation until that lowering is implemented.
@@ -860,7 +858,7 @@ class IrGenerator {
 				var representation = TypeRelations.abstractRepresentation(element);
 				switch representation {
 					case TInstance(NominalKind.Class, name,
-						_) if (facts.valueClassIds.exists(name.symbol)): Nullable(Obj(name.name));
+						_) if (facts.valueClassIds.exists(name.symbol)): Nullable(Obj(SymbolTable.intern(name.name)));
 					default: TypeRelations.isReference(element)
 						? lowerType(element) : nullablePrimitive(lowerType(element));
 				}
@@ -873,7 +871,7 @@ class IrGenerator {
 				lowerResult(result));
 			// A value-type record or a closed structure (ADR 0040) is its record object type; an open or live structure is Structure(name).
 			case TAnonymous(name, _): facts.isValueClass(name)
-				|| !isOpenStructure(name) ? Obj(name) : Structure(name);
+				|| !isOpenStructure(name) ? Obj(SymbolTable.intern(name)) : Structure(SymbolTable.intern(name));
 		};
 
 	/**
@@ -922,7 +920,7 @@ class IrGenerator {
 
 	function directBaseMethod(name:String, localTypes:IrLocalTypes):Bool {
 		var current = switch localTypes.get(TypedLocal.RECEIVER) {
-			case Obj(value): compiler.core.Symbol.SymbolTable.known(value);
+			case Obj(valueSym): var value = valueSym.name(); compiler.core.Symbol.SymbolTable.known(value);
 			default: compiler.core.Symbol.SymbolId.NONE;
 		};
 		while (!current.isNone()) {

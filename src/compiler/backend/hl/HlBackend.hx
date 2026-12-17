@@ -15,7 +15,6 @@ import compiler.ir.Ir.IrProgram;
  * compiler ships for the program; only the source snapshots a session attaches from its modules are missing, as there are none.
  * Without modules nothing has a home, so the program is one shared section.
  */
-@:nullSafety(Strict)
 class HlBackend implements Backend {
 	public function new() {}
 

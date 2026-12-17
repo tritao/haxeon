@@ -221,7 +221,6 @@ enum AnalysisOutcome {
 
 /** Read-only editor queries backed by the persistent compiler state. */
 @:allow(compiler.service)
-@:nullSafety(Strict)
 class LanguageService {
 	public var compiler(default, null):Compiler;
 

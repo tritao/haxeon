@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.ir.Ir.IrProgram;
@@ -9,7 +10,7 @@ import sys.io.File;
 class InstanceClosureMain {
 	static function main():Void {
 		var methodBuilder = new IrBuilder(),
-			self = methodBuilder.argument("this", IrType.Obj("Env")),
+			self = methodBuilder.argument("this", IrType.Obj(SymbolTable.intern("Env"))),
 			argument = methodBuilder.argument("value", IrType.I32),
 			captured = methodBuilder.fieldGet(self, "value", IrType.I32),
 			result = methodBuilder.add(captured, argument);

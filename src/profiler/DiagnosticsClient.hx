@@ -16,7 +16,6 @@ import sys.net.Socket;
 	While a session runs the runtime pushes frames between the responses to requests. A request that waits for its
 	response queues the pushed frames it reads on the way; `nextFrame` hands them out in order.
 **/
-@:nullSafety(Strict)
 class DiagnosticsClient {
 	public static inline final CAP_PROFILER = 1;
 	public static inline final CAP_SYMBOLS = 2;

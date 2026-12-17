@@ -1,8 +1,9 @@
 #!/usr/bin/env haxeon
 /**
- * A project's `nullSafety` setting, end to end: `haxeon create` writes "strict"; a project that assigns null to a `String` fails to
- * build under "strict", builds with a warning under "warn", and builds clean when the setting is "off" or absent. A Haxe command
- * line's `--macro nullSafety(...)` checks as a project's setting does, and a command line without it is off.
+ * A project's `nullSafety` setting, end to end: `haxeon create` relies on the default strict null safety; a project that assigns
+ * null to a `String` fails to build under "strict" or when absent, builds with a warning under "warn", and builds clean when the
+ * setting is "off". A Haxe command line's `--macro nullSafety(...)` checks as a project's setting does, and a command line without
+ * it is off.
  */
 import haxe.io.Path;
 import haxeon.Script;
@@ -22,7 +23,8 @@ function main() {
 
 	var fresh = Path.join([work, "fresh"]), log = Path.join([work, "create.log"]);
 	expectStatus(haxeon(["create", ".", "--template", "console"], fresh, log), 0, log, "create");
-	expectText(Path.join([fresh, "haxeon.toml"]), 'nullSafety = "strict"', "the haxeon.toml create writes");
+	if (File.getContent(Path.join([fresh, "haxeon.toml"])).indexOf("nullSafety") >= 0)
+		Script.fail("FAIL: haxeon create should not emit redundant nullSafety setting");
 
 	var source = "function main():Int {\n\tvar s:String = null;\n\treturn 0;\n}\n";
 	for (setting in ["strict", "warn", "off", null]) {
@@ -36,9 +38,9 @@ function main() {
 		log = Path.join([work, name + ".log"]);
 		var status = haxeon(["build"], project, log), reported = File.getContent(log).indexOf("Null safety") >= 0;
 		switch setting {
-			case "strict":
-				expectFailure(status, log, "a strict build of a null String");
-				expectText(log, "Null safety", "a strict build's error");
+			case "strict", null:
+				expectFailure(status, log, 'a $name build of a null String');
+				expectText(log, "Null safety", 'a $name build\'s error');
 			case "warn":
 				expectStatus(status, 0, log, "a warn build of a null String");
 				expectText(log, "Null safety", "a warn build's warning");

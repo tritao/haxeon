@@ -11,7 +11,6 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
-@:nullSafety(Strict)
 class WasmLinearArrays {
 	/** The Wasm value an element of storage type `element` is held in. */
 	public static function elementValue(element:IrType):WasmValueType

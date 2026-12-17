@@ -5,7 +5,6 @@ import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.Type.CompilerType;
 
 /** Resolves instantiated class and interface inheritance through one canonical traversal. */
-@:nullSafety(Strict)
 class NominalInheritance {
 	final declarations:DeclarationIndex;
 

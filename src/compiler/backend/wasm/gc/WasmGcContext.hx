@@ -14,7 +14,6 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 
 /** Module-lifetime configuration and indices for native Wasm GC lowering. */
-@:nullSafety(Strict)
 class WasmGcContext {
 	public final module:WasmModule;
 	public final plan:WasmGcTypePlan;
@@ -64,7 +63,7 @@ class WasmGcContext {
 			adapters = [];
 			for (fn in plan.program.functions)
 				switch fn.kind {
-					case EnumTagAdapter(EnumTag(type), isBox):
+					case EnumTagAdapter(EnumTag(typeSym), isBox): var type = typeSym.name();
 						var entry = adapters.get(type);
 						if (entry == null) {
 							entry = {box: null, unbox: null};

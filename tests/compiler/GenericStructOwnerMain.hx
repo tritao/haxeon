@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.backend.BackendTarget;
@@ -28,14 +29,14 @@ class GenericStructOwnerMain {
 		if (pointerNative < 0 || pointerNativeEnd < 0) throw "missing raw pointer native fixture";
 		pointerSource = pointerSource.substring(0, pointerNative) + pointerSource.substring(pointerNativeEnd + 4);
 		pointerSource = pointerSource.substring(0, pointerSource.indexOf("function main():Int"))
-			+ "function main():Int return PointerBoundaryCensus.prepare(null);";
+			+ "@:nullSafety(Off) function main():Int return PointerBoundaryCensus.prepare(null);";
 		var pointerRuntime = new compiler.Compiler("stdlib");
 		pointerRuntime.update("Main.hx", pointerSource);
 		if (new compiler.ir.inspect.IrInterpreter(pointerRuntime.compile("Main").ir).run("Main.main") != 42)
 			throw "erased pointer writes and checked casts failed in the interpreter";
 		var callbackSource = File.getContent("tests/programs/generic-erased-native-callback.hx");
 		callbackSource = callbackSource.substring(0, callbackSource.indexOf("function main():Int"))
-			+ "function main():Int return checkCallback(null);";
+			+ "@:nullSafety(Off) function main():Int return checkCallback(null);";
 		var callbackRuntime = new compiler.Compiler("stdlib");
 		callbackRuntime.update("Main.hx", callbackSource);
 		if (new compiler.ir.inspect.IrInterpreter(callbackRuntime.compile("Main").ir).run("Main.main") != 42)
@@ -51,8 +52,8 @@ class GenericStructOwnerMain {
 			throw "typed generic interface calls lost their value carriers in the interpreter";
 		var checkedSignatures =
 			Frontend.compile(File.getContent("tests/programs/generic-erased-function-reference-shapes.hx"));
-		var collisionFirst:IrType = Function([Obj("Cba95abb6358835f5")], Bytes),
-			collisionSecond:IrType = Function([Obj("Cefe1ade6cf91fbfe")], Bytes);
+		var collisionFirst:IrType = Function([Obj(SymbolTable.intern("Cba95abb6358835f5"))], Bytes),
+			collisionSecond:IrType = Function([Obj(SymbolTable.intern("Cefe1ade6cf91fbfe"))], Bytes);
 		if (compiler.ir.IrTypeIdentity.id(collisionFirst) != compiler.ir.IrTypeIdentity.id(collisionSecond))
 			throw "closure signature collision fixture no longer collides";
 		if (new compiler.ir.inspect.IrInterpreter(checkedSignatures).run("Main.main") != 42)
@@ -62,8 +63,8 @@ class GenericStructOwnerMain {
 		for (object in program.objects) for (field in object.fields)
 			if (field.name == "value"
 			&& StringTools.startsWith(object.name, '$' + 'generic:$' + 'owner:Box')) switch field.type {
-			case Obj("Payload"): payloadOwner = object.name;
-			case Obj("OtherPayload"): otherOwner = object.name;
+			case Obj(sym) if (sym.name() == "Payload"): payloadOwner = object.name;
+			case Obj(sym) if (sym.name() == "OtherPayload"): otherOwner = object.name;
 			default:
 		}
 		if (payloadOwner == null || otherOwner == null || payloadOwner == otherOwner)
@@ -73,9 +74,9 @@ class GenericStructOwnerMain {
 			if (object.base == payloadOwner) derived = true;
 			if (object.name == payloadOwner) for (method in object.methods) for (fn in program.functions)
 				if (fn.name == method.functionName.name) {
-				if (method.name == "get") get = Type.enumEq(fn.result, Obj("Payload"));
+				if (method.name == "get") get = Type.enumEq(fn.result, Obj(SymbolTable.intern("Payload")));
 				if (method.name == "replace") replace = fn.arguments.length == 2
-					&& Type.enumEq(fn.arguments[1].type, Obj("Payload"));
+					&& Type.enumEq(fn.arguments[1].type, Obj(SymbolTable.intern("Payload")));
 			}
 		}
 		if (!derived || !get
@@ -109,7 +110,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function checkCallbackAllocations():Void {
-		var source = 'class CallbackCensus { static var value:hl.Abstract<"native_callback">; '
+		var source = '@:nullSafety(Off) class CallbackCensus { static var value:hl.Abstract<"native_callback">; '
 			+ 'public static function prepare(callback:hl.Abstract<"native_callback">):Void value=callback; '
 			+ 'public static function perform(n:Int):Int { var count=0; for (_ in 0...n) if (identity(value)==value) count++; return count; } '
 			+ 'static function identity(callback:hl.Abstract<"native_callback">):hl.Abstract<"native_callback"> return callback; } '
@@ -203,7 +204,7 @@ class GenericStructOwnerMain {
 			invalid.select(after);
 			if (isNull) {
 				var matchedNull = invalid.createBlock(), mismatchedNull = invalid.createBlock();
-				invalid.branch(nullMatches, matchedNull, mismatchedNull);
+				invalid.branch(Needed.present(nullMatches, "nullMatches"), matchedNull, mismatchedNull);
 				invalid.select(matchedNull);
 				invalid.returnValue(invalid.constInt(42));
 				invalid.select(mismatchedNull);
@@ -274,7 +275,7 @@ class GenericStructOwnerMain {
 			+ '{ this.number=number; this.owner=owner; } } '
 			+ 'class Box<T> { public var value:T; public function new(value:T) this.value=value; '
 			+ 'public function get():T return value; public function set(value:T):Void this.value=value; } '
-			+ 'class Census { public static var owner:Owner; public static var box:Box<Value>; public static var read:Void->Value; '
+			+ '@:nullSafety(Off) class Census { public static var owner:Owner; public static var box:Box<Value>; public static var read:Void->Value; '
 			+ 'public static var measure:Value->Int; static function number(value:Value):Int return value.number; '
 			+ 'public static function prepare():Void { owner=new Owner(); box=new Box<Value>(new Value(0,owner)); read=box.get; measure=number; '
 			+ 'var escaped:Dynamic=read; if(escaped()==null) throw "missing"; var restored:Void->Value=cast escaped; '

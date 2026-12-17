@@ -5,7 +5,6 @@ import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 
 /** Declaration provenance travels with each generated module, independent of naming policy. */
-@:nullSafety(Strict)
 class HxiSourceOrigins {
 	public static function forModule(plan:HaxeProjectionModel, kind:String):Map<String, SourceSpan> {
 		var result:Map<String, SourceSpan> = [],

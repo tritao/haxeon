@@ -11,7 +11,6 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.core.StdlibNames;
 
 /** Writes to values must reach owned storage, rather than a discarded temporary copy. */
-@:nullSafety(Strict)
 class ValuePlaceRules {
 	public static function requireWritableId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
 			span:SourceSpan):Void {

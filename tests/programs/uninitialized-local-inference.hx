@@ -46,7 +46,7 @@ function guarded():Int {
 	} catch (error:Dynamic) {
 		parsed = -1;
 	}
-	return parsed;
+	return parsed == null ? -1 : parsed;
 }
 
 function main():Int {

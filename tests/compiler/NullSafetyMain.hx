@@ -75,13 +75,15 @@ class NullSafetyMain {
 			+ "@:nullSafety(Strict) class Main { static function main() { var s:Null<String> = null; var e = A(s, s); } }",
 			["2:97 Cannot pass nullable value to not-nullable argument \"value\" of function \"A\"."]);
 
-		// Off unless something turns it on, as in Haxe.
+		// Strict by default; explicit Off rules or metadata opt out.
 		var unchecked = "class Main { static function main() { var s:String = null; trace(s); } }";
-		expectFindings("no metadata, no rule", unchecked, []);
+		expectFindings("no metadata, no rule (Strict by default)", unchecked,
+			["1:39 Cannot assign nullable value here."]);
+		expectFindings("Off rule on the module", unchecked, [], [new NullSafetyRule("Main", Off)]);
 		// Off on a field, an expression or a statement.
 		expectFindings(
 			"Off on a field, an expression and a statement",
-			"@:nullSafety(Strict) class Main { @:nullSafety(Off) static function f() { var s:String = null; }\n"
+			"class Main { @:nullSafety(Off) static function f() { var s:String = null; }\n"
 				+ "static function main() { var t:String = @:nullSafety(Off) (null : Null<String>);\n"
 				+ "@:nullSafety(Off) var u:String = null; var v:String = null; } }",
 			// The Off expression is not checked, but its value is still a Null<String> where the local takes it, as in Haxe.
@@ -91,47 +93,48 @@ class NullSafetyMain {
 			["1:1 Invalid argument for @:nullSafety meta"]);
 
 		// A rule is Haxe's `--macro nullSafety(path, mode, recursive)`, with metadata applied after it.
-		expectFindings("a rule on the module", unchecked, ["1:39 Cannot assign nullable value here."],
-			[new NullSafetyRule("Main", Strict)]);
-		expectFindings("a rule on another package", unchecked, [], [new NullSafetyRule("other", Strict)]);
-		// A module-level function is a static of its module's class, as in Haxe.
+		expectFindings("a Strict rule after an Off rule", unchecked, ["1:39 Cannot assign nullable value here."],
+			[new NullSafetyRule("", Off), new NullSafetyRule("Main", Strict)]);
+		expectFindings("an Off rule on another package leaves Main checked", unchecked,
+			["1:39 Cannot assign nullable value here."], [new NullSafetyRule("other", Off)]);
+		// A module-level function is a static of its module's class, checked by default.
 		var moduleLevel = "function main():Void { var s:String = null; }";
-		expectFindings("a rule on a module-level function", moduleLevel, ["1:24 Cannot assign nullable value here."],
-			[new NullSafetyRule("Main", Strict)]);
-		expectFindings("metadata on a module-level function", "@:nullSafety(Strict) " + moduleLevel,
-			["1:45 Cannot assign nullable value here."]);
+		expectFindings("module-level function checked by default", moduleLevel,
+			["1:24 Cannot assign nullable value here."]);
+		expectFindings("Off rule on a module-level function", moduleLevel, [], [new NullSafetyRule("Main", Off)]);
+		expectFindings("metadata on a module-level function under Off rule", "@:nullSafety(Strict) " + moduleLevel,
+			["1:45 Cannot assign nullable value here."], [new NullSafetyRule("", Off)]);
 		// Any module-level function, the entry's `main` too: it is named after its module (`pack.Mod.f`), as a member of a
 		// type of that name would be, whether the module declares one or not.
 		var helper = "function helper():Void { var s:String = null; }\n";
-		expectFindings("a rule on a module-level function besides main", helper + "function main():Void helper();",
-			["1:26 Cannot assign nullable value here."], [new NullSafetyRule("Main", Strict)]);
-		expectFindings("a module-level function beside its module's class",
+		expectFindings("module-level function besides main checked by default", helper + "function main():Void helper();",
+			["1:26 Cannot assign nullable value here."]);
+		expectFindings("module-level function beside its module's class checked by default",
 			helper + "class Main { static function main():Void helper(); }",
-			["1:26 Cannot assign nullable value here."],
-			[new NullSafetyRule("Main", Strict)]);
-		expectFindings("metadata on a module-level function besides main",
-			"@:nullSafety(Strict) " + helper + "class Main { static function main():Void helper(); }",
-			["1:47 Cannot assign nullable value here."]);
+			["1:26 Cannot assign nullable value here."]);
+		expectFindings("Off metadata on a module-level function besides main",
+			"@:nullSafety(Off) " + helper + "class Main { static function main():Void helper(); }", []);
 		var packaged = ["pack/Util.hx" => "package pack;\n" + helper],
 			callsPack = "class Main { static function main():Void pack.Util.helper(); }",
 			assigned = "Cannot assign nullable value here.";
-		expectFindings("a package rule on a packaged module's function", callsPack, ['2:26 $assigned'],
-			[new NullSafetyRule("pack", Strict)], packaged);
-		expectFindings("another package's rule on a packaged module's function", callsPack, [],
-			[new NullSafetyRule("other", Strict)], packaged);
-		// The standard library is checked only where a rule naming it or its own metadata asks: a rule on every module leaves it
-		// out.
+		expectFindings("a packaged module's function checked by default", callsPack, ['2:26 $assigned'],
+			null, packaged);
+		expectFindings("Off rule on a packaged module's function", callsPack, [],
+			[new NullSafetyRule("pack", Off)], packaged);
+		expectFindings("another package's Off rule leaves packaged module's function checked", callsPack,
+			['2:26 $assigned'], [new NullSafetyRule("other", Off)], packaged);
+		// The standard library is checked strictly by default, and an empty-path Off rule leaves it strict; only a rule
+		// naming its path or its own `@:nullSafety(Off)` metadata opts it out.
 		var library = haxe.io.Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-null-safety-${Date.now().getTime()}']),
 			callsProbe = "class Main { static function main():Void probe.Lib.helper(); }";
 		FileSystem.createDirectory(library + "/probe");
 		File.saveContent(library + "/probe/Lib.hx", "package probe;\n" + helper);
-		expectFindings("std under a rule on every module", callsProbe, [], [new NullSafetyRule("", Strict)], null,
-			library);
-		expectFindings("std under a rule naming it", callsProbe, ['2:26 $assigned'],
-			[new NullSafetyRule("probe", Strict)],
-			null, library);
-		File.saveContent(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Strict) " + helper);
-		expectFindings("std's own metadata", callsProbe, ['2:47 $assigned'], null, null, library);
+		expectFindings("std under an empty-path Off rule stays Strict", callsProbe, ['2:26 $assigned'],
+			[new NullSafetyRule("", Off)], null, library);
+		expectFindings("std under an Off rule naming it", callsProbe, [],
+			[new NullSafetyRule("probe", Off)], null, library);
+		File.saveContent(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Off) " + helper);
+		expectFindings("std's own Off metadata", callsProbe, [], null, null, library);
 		FileTree.remove(library);
 		expectFindings("Off metadata under a rule", "@:nullSafety(Off) " + unchecked, [],
 			[new NullSafetyRule("", Strict)]);
@@ -193,8 +196,8 @@ class NullSafetyMain {
 			+ "}";
 		expectDynamicWarnings("Dynamic to String, Strict", mode(dynamicUses, "Strict"), ["5:18", "6:7"]);
 		expectDynamicWarnings("Dynamic to String, Off", mode(dynamicUses, "Off"), []);
-		expectDynamicWarnings("Dynamic to String, no metadata",
-			StringTools.replace(dynamicUses, "@:nullSafety(MODE) ", ""), []);
+		expectDynamicWarnings("Dynamic to String, no metadata (Strict by default)",
+			StringTools.replace(dynamicUses, "@:nullSafety(MODE) ", ""), ["5:18", "6:7"]);
 		// A type parameter's body is shared by the types it stands for, String and Null<String> alike (a @:generic class's too),
 		// so no check can reject the null there: strict code may not convert a Dynamic to one.
 		var dynamicToParameter = "@:nullSafety(Strict) class Main {\n"

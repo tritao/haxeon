@@ -31,6 +31,7 @@ class JitDynamicCastEdgeMain {
 		Sys.exit(1);
 	}
 
+	@:nullSafety(Off)
 	static function sizeOf(value:Dynamic):Int {
 		var view:View = value;
 		return view == null ? -1 : view.size();

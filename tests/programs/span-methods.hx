@@ -134,7 +134,7 @@ function spans(arena:NativeArena):Int {
 	if (floatsWritten.get(1) != 3.5 || singles.offset(0).load() != 0.5)
 		return 17;
 	var none:Null<Span<Int32>> = null;
-	if (!nullAccess(() -> none.get(0)))
+	if (!nullAccess(() -> @:nullSafety(Off) none.get(0)))
 		return 14;
 	return 0;
 }

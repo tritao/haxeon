@@ -21,7 +21,6 @@ typedef ProcessCaptureResult = {
 }
 
 /** Captures both subprocess streams, optionally capping retained diagnostic text. */
-@:nullSafety(Strict)
 class ProcessOutputCapture {
 	public static inline final defaultDiagnosticLimit = 64 * 1024;
 

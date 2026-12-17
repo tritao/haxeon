@@ -35,7 +35,6 @@ import compiler.ir.reuse.IrFactReader;
  * With `--verify-ir`, generated IR names no optional field slot or helper (`IrVerifier.verifyTargetFree`), and the verifier
  * rejects an operation its stage left.
  */
-@:nullSafety(Strict)
 class IrOptionalFieldPlaces extends IrFunctionPass {
 	public static inline final STAGE = "optional-field-places";
 
@@ -135,7 +134,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		var split = key.indexOf("\n"),
 			parts:Array<String> = cast haxe.Json.parse(key.substr(0, split));
 		return switch declaredType(parts[0], parts[1], parts.slice(2)) {
-			case Nullable(Obj(name)) if (IrTypeIdentity.text(Obj(name)) == key.substr(split + 1)): 1;
+			case Nullable(Obj(nameSym)) if (IrTypeIdentity.text(Obj(nameSym)) == key.substr(split + 1)): 1;
 			default: 0;
 		};
 	}
@@ -202,7 +201,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 			};
 		}
 		var owner = switch body.valueType(body.operand(row, 0)) {
-			case Obj(declaring): declaring;
+			case Obj(declaringSym): var declaring = declaringSym.name(); declaring;
 			default: throw new InternalError('The owner of the optional field place "$name" is no class');
 		};
 		return switch op {
@@ -228,7 +227,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		var type = fieldType(owner, field);
 		for (part in path)
 			type = switch type {
-				case Obj(name), Nullable(Obj(name)): fieldType(name, part);
+				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); fieldType(name, part);
 				default: throw new InternalError('Invalid optional field place path at "$part"');
 			};
 		return type;

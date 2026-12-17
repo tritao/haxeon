@@ -28,7 +28,6 @@ typedef Suite = {
 }
 
 /** The ordered suite list of tests/suites.txt (its header documents the format) and the selection of a mode. */
-@:nullSafety(Strict)
 class SuiteManifest {
 	public static final GROUPS = ["quick", "wave", "ci"];
 	public static final MODES = ["quick", "wave", "ci", "full"];

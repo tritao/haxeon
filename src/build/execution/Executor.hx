@@ -15,7 +15,6 @@ import sys.thread.Thread;
 #end
 
 /** Dependency-aware executor with a deterministic wavefront scheduler. */
-@:nullSafety(Strict)
 class Executor implements ExecutionBackend {
 	final environment:BuildEnvironment;
 	final workerCount:Int;

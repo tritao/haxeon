@@ -1,5 +1,6 @@
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import sys.io.File;
@@ -34,8 +35,10 @@ class MixedArrayLiteralMain {
 		'var d:Dynamic=new Base(); var pick=d==null; var v=pick ? d : {begin:"b",name:"c"}; var w=pick ? {begin:"b",name:"c"} : d; return v!=d && w==d ? 42 : 1;'
 	];
 
-	static function compiler():Compiler {
+	static function compiler(?target:String):Compiler {
 		var c = new Compiler("stdlib");
+		if (target != null)
+			c.configure("mixed-array-" + target, "mixed-array", BackendTargets.defines(target));
 		return c;
 	}
 
@@ -43,20 +46,25 @@ class MixedArrayLiteralMain {
 		return prefix + 'function main():Int { $body }';
 
 	static function main():Void {
-		var warm = compiler();
+		var warm = compiler(),
+			warmWasm32 = compiler("wasm32"),
+			warmWasmGc = compiler("wasm-gc");
 		for (index in 0...cases.length) {
+			var src = source(cases[index]);
 			for (c in [warm, compiler()]) {
-				c.update("Main.hx", source(cases[index]));
+				c.update("Main.hx", src);
 				var result = c.compile("Main");
 				if (GeneratedProgramRunner.exitCode(result) != 42)
 					throw 'Mixed array case $index failed';
-				if (c == warm)
-					for (target in [Wasm32, WasmGc])
-						File.saveBytes(SuiteOutput.path('mixed-array-$target-$index.wasm'),
-							new WasmBackend().compile(result.ir, {
-								target: target,
-								debugNames: true
-							}).bytes);
+			}
+			for (pair in [{target: Wasm32, c: warmWasm32}, {target: WasmGc, c: warmWasmGc}]) {
+				pair.c.update("Main.hx", src);
+				var wasmResult = pair.c.compile("Main");
+				File.saveBytes(SuiteOutput.path('mixed-array-${pair.target}-$index.wasm'),
+					new WasmBackend().compile(wasmResult.ir, {
+						target: pair.target,
+						debugNames: true
+					}).bytes);
 			}
 		}
 		File.saveContent(SuiteOutput.path("mixed-array-count.txt"), Std.string(cases.length));

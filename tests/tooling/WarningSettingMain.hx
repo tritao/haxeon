@@ -69,7 +69,7 @@ class WarningSettingMain {
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			inputs = CompilerInputs.of(project, layout),
-			commandLine = [WarningRule.parse("all=warn")];
+			commandLine = [Needed.present(WarningRule.parse("all=warn"), "warning rule")];
 		function spell(rules:Array<WarningRule>):String
 			return [for (rule in rules) rule.argument()].join(" ");
 		expect(spell(inputs.warnings([])) == "all=error:lib unused-local=off:Main unused-local=off:ui",

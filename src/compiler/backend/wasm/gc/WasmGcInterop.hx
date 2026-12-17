@@ -21,7 +21,6 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 
 /** HXI and C-native ABI conversion for native Wasm GC values. */
-@:nullSafety(Strict)
 class WasmGcInterop implements WasmInteropRepresentation {
 	final gc:WasmGcContext;
 	final plan:WasmGcTypePlan;
@@ -75,7 +74,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 
 	static function isNativePointerType(type:IrType):Bool
 		return switch type {
-			case Abstract("native_pointer"): true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): true;
 			case _: false;
 		};
 
@@ -435,7 +434,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 						case ManagedBytes: false;
 						default: true;
 					}))
-						throw new InternalError('Wasm GC C native "${native.name}" byte input $index has type ${Std.string(arguments[index].type)}');
+						throw new InternalError('Wasm GC C native "${native.name}" byte input $index has type ${compiler.ir.IrTypeIdentity.text(arguments[index].type)}');
 					var bytesLocal = argumentLocals[index],
 						pointer = allocateLocal(I32);
 					bytePointers[index] = pointer;
@@ -544,7 +543,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 						case ManagedBytes: false;
 						default: true;
 					}))
-						throw new InternalError('Wasm GC C native "${native.name}" byte output $index has type ${Std.string(arguments[index].type)}');
+						throw new InternalError('Wasm GC C native "${native.name}" byte output $index has type ${compiler.ir.IrTypeIdentity.text(arguments[index].type)}');
 					var bytesLocal = argumentLocals[index],
 						sizeLocal = argumentLocals[sizeArgument],
 						sizeOffset = allocateLocal(I32),
@@ -585,7 +584,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 						case ManagedBytes: false;
 						default: true;
 					}))
-						throw new InternalError('Wasm GC C native "${native.name}" byte size $index has type ${Std.string(arguments[index].type)}');
+						throw new InternalError('Wasm GC C native "${native.name}" byte size $index has type ${compiler.ir.IrTypeIdentity.text(arguments[index].type)}');
 					var bytesLocal = argumentLocals[index],
 						pointer = allocateLocal(I32);
 					bytePointers[index] = pointer;

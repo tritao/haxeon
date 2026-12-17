@@ -6,7 +6,6 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
 /** Shared static-table lookup emitters for Linear32 runtime helpers (GC trace, `__std_string`, dynamic arrays). */
-@:nullSafety(Strict)
 class WasmLinearTables {
 	/**
 	 * Emits an `O(1)` lookup in a dense `u32` table indexed by `typeId - CLASS_BASE`.

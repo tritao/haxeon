@@ -2,6 +2,7 @@ class NullMapItem {
 	public var value:Int;
 	public function new(value:Int) this.value = value;
 }
+@:nullSafety(Off)
 class NullStringMapCensus {
 	static var values:Map<String, NullMapItem>;
 	public static function prepare():Void values = ["present" => new NullMapItem(1)];
@@ -11,6 +12,7 @@ class NullStringMapCensus {
 		return matched;
 	}
 }
+@:nullSafety(Off)
 function main():Int {
 	var values:Map<String, NullMapItem> = ["present" => new NullMapItem(1)];
 	if (values.get(null) != null || values.exists(null) || values.remove(null)) return 1;

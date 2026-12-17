@@ -34,7 +34,6 @@ enum abstract WarningLevel(String) to String {
  * Levels apply when warnings are reported (`Compiler.warnings`), not when they are found: a compile finds the same warnings
  * whatever the rules say, so changing them rebuilds nothing.
  */
-@:nullSafety(Strict)
 class WarningRule {
 	/** Every warning's name, and the code it reports with. */
 	static final CODES:Array<{name:String, code:DiagnosticCode}> = [
@@ -121,7 +120,6 @@ class WarningRule {
  * reports none of the named warnings inside it, and with no argument none at all. Read from the module's syntax when it is
  * parsed (`ModuleState.warningSuppressions`).
  */
-@:nullSafety(Strict)
 class WarningSuppressions {
 	public static inline final METADATA = "noWarning";
 

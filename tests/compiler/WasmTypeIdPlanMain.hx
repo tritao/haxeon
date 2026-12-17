@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmBackend;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.incremental.WasmPatch;
@@ -11,7 +12,7 @@ class WasmTypeIdPlanMain {
 	static function main():Void run();
 
 	public static function run():Void {
-		var a:IrType = Obj("CaxscQFXbw"), b:IrType = Obj("CVqowVrIwv");
+		var a:IrType = Obj(SymbolTable.intern("CaxscQFXbw")), b:IrType = Obj(SymbolTable.intern("CVqowVrIwv"));
 		if (IrTypeIdentity.id(a) != IrTypeIdentity.id(b)) throw "collision fixture no longer collides";
 		var first = new WasmTypeIdPlan([a, b, Bytes, Array(Dyn)]),
 			reversed = new WasmTypeIdPlan([
@@ -51,8 +52,8 @@ class WasmTypeIdPlanMain {
 		// These array type IDs collide. Both classes exist in the old module;
 		// only the new body mentions the additional array descriptor.
 		var builder = new IrBuilder(), program = new IrProgram("main");
-		builder.typeValue(Array(Obj("ChobQKjKLS")));
-		if (addCollision) builder.typeValue(Array(Obj("CbXKjoemVa")));
+		builder.typeValue(Array(Obj(SymbolTable.intern("ChobQKjKLS"))));
+		if (addCollision) builder.typeValue(Array(Obj(SymbolTable.intern("CbXKjoemVa"))));
 		builder.returnValue(builder.constInt(42));
 		program.functions = [builder.finish("main", I32, Ordinary)];
 		program.objects = [for (name in ["CbXKjoemVa", "ChobQKjKLS"])

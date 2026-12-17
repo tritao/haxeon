@@ -23,7 +23,6 @@ typedef CensusFile = {
  * the innermost frame of the program's own code: not the standard library, the runtime or a generated helper, which are the
  * allocator and the container that did the work. A site's bytes are its samples times `every`.
  */
-@:nullSafety(Strict)
 class AllocationReport {
 	public static final USAGE = "Usage: haxeon heap allocations FILE [--top N]";
 

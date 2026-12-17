@@ -19,7 +19,6 @@ typedef ArgumentTypesResolver = AstFunction->Array<CompilerType>;
 typedef ResultTypeResolver = AstFunction->CompilerType;
 
 /** Projects extern and native declarations into the typed native boundary. */
-@:nullSafety(Strict)
 class ExternTyper {
 	final argumentTypes:ArgumentTypesResolver;
 	final resultType:ResultTypeResolver;

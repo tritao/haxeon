@@ -38,7 +38,6 @@ import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
  * object, which a build makes whenever it changes the module (`SessionState.writableState`), whose record differs from the one the
  * store holds (each record is stored with its digest).
  */
-@:nullSafety(Strict)
 class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** The state to write at the next save (`capture`). */
 	var modules:Null<Map<String, ModuleState>> = null;
@@ -881,7 +880,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 }
 
 /** A module's persisted outline with what its parse told the session (`StoredModules.storedOutline`). */
-@:nullSafety(Strict)
 class StoredOutline {
 	public final outline:ModuleOutline;
 	public final parse:StoredParse;
@@ -893,7 +891,6 @@ class StoredOutline {
 }
 
 /** Where a stored record starts in the segment a load found it in. */
-@:nullSafety(Strict)
 private class StoredRecord {
 	final input:QueryStoreReader;
 	final at:Int;
@@ -917,7 +914,6 @@ private class StoredRecord {
  * What a store holds of a module or the declarations: their record's digest, and what it was written from, or what a build made that
  * writes the same record; null for a record restored, which the build may still change.
  */
-@:nullSafety(Strict)
 private class WrittenRecord<T> {
 	public var state:Null<T>;
 	public final digest:RecordDigest;
@@ -929,7 +925,6 @@ private class WrittenRecord<T> {
 }
 
 /** The four lanes of a record's digest (`QueryStoreWriter.takeDigest`). */
-@:nullSafety(Strict)
 private class RecordDigest {
 	public final first:Int;
 	public final second:Int;
@@ -950,7 +945,6 @@ private class RecordDigest {
 		return first == other.first && second == other.second && third == other.third && fourth == other.fourth;
 }
 
-@:nullSafety(Strict)
 private class RestoredUnit {
 	public final name:String;
 	public final typedBody:Bool;
@@ -977,7 +971,6 @@ private class RestoredUnit {
 	}
 }
 
-@:nullSafety(Strict)
 private class RestoredModule {
 	public final outline:Null<ModuleOutline>;
 	public final parse:StoredParse;

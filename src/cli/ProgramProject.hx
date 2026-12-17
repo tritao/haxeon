@@ -12,7 +12,6 @@ import sys.io.File;
  * state lives in a directory of a cache the CLI keeps for such programs, named by what identifies the program, so its next
  * build is incremental. A directory not used for `UNUSED_SECONDS` is removed.
  */
-@:nullSafety(Strict)
 class ProgramProject {
 	/** The program's directory in its cache: the build goes to `build` below it. No manifest file is written there. */
 	public final root:String;

@@ -31,7 +31,6 @@ import haxe.io.Bytes;
  * `fingerprint` writes what the function does and nothing of where it came from: no name, value names, positions or debug
  * bindings, and lambda ordinals left out of every name (`IrTypeCodec.withoutOrdinals`). Its bytes are hashed, never read back.
  */
-@:nullSafety(Strict)
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
@@ -1612,7 +1611,6 @@ class IrBodyCodec {
 }
 
 /** Reads what `IrBodyCodec` wrote into a new body, checking every section, index and reference as it goes. */
-@:nullSafety(Strict)
 private class IrBodyReader {
 	static inline final MAX_COUNT = IrBodyCodec.MAX_COUNT;
 
@@ -1915,7 +1913,6 @@ private class IrBodyReader {
 }
 
 /** Reads the `KIND` section. */
-@:nullSafety(Strict)
 private class IrKindReader {
 	final identities:IrIdentityReader;
 	final ints:Array<Int>;
@@ -2100,7 +2097,6 @@ private class IrKindReader {
 }
 
 #if hl
-@:nullSafety(Strict)
 private class MissingIdentities {
 	public var types:Null<Array<Int>> = null;
 	public var strings:Null<Array<String>> = null;
@@ -2146,7 +2142,6 @@ private class MissingIdentities {
 	}
 }
 
-@:nullSafety(Strict)
 @:allow(compiler.ir.codec.IrBodyCodec)
 private class SharedCompressWorker {
 	// Slabs only hold completed payloads until the batch is emitted. A worker that only

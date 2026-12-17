@@ -1,5 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.backend.hl.HlValidator;
 import compiler.backend.hl.lower.HlLower;
 import compiler.ir.Ir;
@@ -267,7 +268,7 @@ class NonEscapingLambdaInlineMain {
 			var session = new Compiler("stdlib");
 			session.configure("non-escaping-lambda-inline", "non-escaping-lambda-inline",
 				compiler.backend.BackendTargets.defines("hl"));
-			session.options = new CompileOptions({inlining: inlining, checkReuse: true});
+			session.options = new CompileOptions({inlining: inlining, checkReuse: true, nullSafety: [new NullSafetyRule("", Off)]});
 			session.livePatching = false;
 			session.developmentMetadata = false;
 			session.update("Main.hx", source);

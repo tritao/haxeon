@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.backend.BackendTarget;
@@ -36,7 +37,7 @@ function makeMap(code:Int):Map<Int,Links> {
 	return values;
 }
 function readArray(values:Array<Links>):Int return switch values[0] { case Leaf(code): code; default: 0; };
-function readAction(callback:Links->Int):Int return callback(null);
+function readAction(callback:Links->Int):Int return callback(Leaf(0));
 function readMap(values:Map<Int,Links>):Int return switch values.get(0) { case Leaf(code): code; default: 0; };
 function main():Int return 42;
 ';
@@ -72,13 +73,13 @@ function main():Int return 42;
 			var constructor = index + 1,
 				root = "$reference-cycle:" + index,
 				type = shape.cases[constructor].parameters[0];
-			program.staticFields.push({name: root, type: Obj(shape.valueObject.name)});
+			program.staticFields.push({name: root, type: Obj(SymbolTable.intern(shape.valueObject.name))});
 			var payload = prepare.call(factories[index], [prepare.constInt(42)], type);
 			prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet,
 				[access.construct(prepare, constructor, [payload])], IrSymbol.of(root).id,
 				IrPosition.generated("test"));
 			churn.call(factories[index], [churn.constInt(-1)], type);
-			var saved = probe.freshValue("v", Obj(shape.valueObject.name));
+			var saved = probe.freshValue("v", Obj(SymbolTable.intern(shape.valueObject.name)));
 			probe.rowsIn(probe.currentBlock()).plain(IrOpcode.GlobalGet, saved, IrSymbol.of(root).id,
 				IrPosition.generated("test"));
 			// Copy a case through its actual inline storage, rather than testing only the reference intrinsic.

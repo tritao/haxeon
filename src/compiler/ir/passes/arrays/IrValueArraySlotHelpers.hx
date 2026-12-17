@@ -24,7 +24,6 @@ typedef IrValueArraySubslot = {
 }
 
 /** Field accessors for an array place: each call keeps the array and index live, never a pointer into a lane. */
-@:nullSafety(Strict)
 class IrValueArraySlotHelpers {
 	final namespace:Int;
 	final element:IrType;

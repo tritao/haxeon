@@ -30,7 +30,6 @@ typedef ReflectedEnumUse = {
 	final reflectiveName:String;
 }
 
-@:nullSafety(Strict)
 class ProgramTypeUses {
 	/** The typed object a declaration's uses were made of: a function, the natives, or a class's fields. */
 	public var source(default, null):Null<Any> = null;
@@ -503,7 +502,6 @@ class ProgramTypeUses {
  * `version` (`TypingSession.ownerDecisionsVersion`): in order, each map's class and each owner, with the signatures it was named
  * by. Asking for them again does what deciding them again at the same version does.
  */
-@:nullSafety(Strict)
 private class ResolvedOwners {
 	public final version:Int;
 

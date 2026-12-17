@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
 import compiler.ir.Ir;
@@ -17,8 +18,8 @@ class EnumTagStorageMain {
 
 	static function program():IrProgram {
 		var b = new IrBuilder(),
-			first = b.freshValue("v", EnumTag("Mode")),
-			second = b.freshValue("v", EnumTag("Mode"));
+			first = b.freshValue("v", EnumTag(SymbolTable.intern("Mode"))),
+			second = b.freshValue("v", EnumTag(SymbolTable.intern("Mode")));
 		b.rowsIn(b.currentBlock()).makeEnum(first, "Mode", 0, [], IrPosition.generated("test"));
 		b.rowsIn(b.currentBlock()).makeEnum(second, "Mode", 1, [], IrPosition.generated("test"));
 		var index = b.freshValue("v", I32);
@@ -28,12 +29,12 @@ class EnumTagStorageMain {
 			b.equal(first, first),
 			b.equal(b.equal(first, second), b.constBool(false)),
 			b.equal(b.call(IrScalarWordBits.PACK, [first], I32), b.constInt(1)),
-			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag("Mode"))], I32), b.constInt(0))
+			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag(SymbolTable.intern("Mode")))], I32), b.constInt(0))
 		];
 		// The adapters are called before they exist: the escape rewrite adds what is called.
-		for (value in [first, second, b.constNull(EnumTag("Mode"))]) {
+		for (value in [first, second, b.constNull(EnumTag(SymbolTable.intern("Mode")))]) {
 			var boxed = b.call(IrEnumTagStorage.boxName("Mode"), [value], Dyn),
-				roundtrip = b.call(IrEnumTagStorage.unboxName("Mode"), [boxed], EnumTag("Mode"));
+				roundtrip = b.call(IrEnumTagStorage.unboxName("Mode"), [boxed], EnumTag(SymbolTable.intern("Mode")));
 			checks.push(b.equal(value, roundtrip));
 		}
 		var failed = b.createBlock();
@@ -68,24 +69,24 @@ class EnumTagStorageMain {
 	static function arrayProgram(target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget):IrProgram {
 		var p = program(),
 			b = new IrBuilder(),
-			array = b.call("__array_alloc_ref", [b.constInt(2)], Array(EnumTag("Mode"))),
-			value = b.freshValue("v", EnumTag("Mode"));
+			array = b.call("__array_alloc_ref", [b.constInt(2)], Array(EnumTag(SymbolTable.intern("Mode")))),
+			value = b.freshValue("v", EnumTag(SymbolTable.intern("Mode")));
 		// The bridge must request its own adapters even when no earlier escape did.
 		p.functions = [p.functions[0]];
 		b.rowsIn(b.currentBlock()).makeEnum(value, "Mode", 1, [], IrPosition.generated("test"));
 		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(0), value], 0,
 			IrPosition.generated("test"));
-		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(1), b.constNull(EnumTag("Mode"))], 0,
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(1), b.constNull(EnumTag(SymbolTable.intern("Mode")))], 0,
 			IrPosition.generated("test"));
-		var loaded = b.freshValue("v", EnumTag("Mode")),
-			nil = b.freshValue("v", EnumTag("Mode"));
+		var loaded = b.freshValue("v", EnumTag(SymbolTable.intern("Mode"))),
+			nil = b.freshValue("v", EnumTag(SymbolTable.intern("Mode")));
 		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, loaded, array, b.constInt(0),
 			IrPosition.generated("test"));
 		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, nil, array, b.constInt(1), IrPosition.generated("test"));
 		var owner = b.newObject("Holder");
 		b.fieldSet(owner, "mode", value);
 		b.fieldSet(owner, "number", b.constInt(42));
-		var inField = b.fieldGet(owner, "mode", EnumTag("Mode"));
+		var inField = b.fieldGet(owner, "mode", EnumTag(SymbolTable.intern("Mode")));
 		if (target == HashLink) {
 			p.natives.push({
 				name: "nativeObjectSize",
@@ -95,7 +96,7 @@ class EnumTagStorageMain {
 				result: I32
 			});
 			var sized = b.createBlock(), wrongSize = b.createBlock();
-			b.branch(b.equal(b.call("nativeObjectSize", [b.typeValue(Obj("Holder"))], I32), b.constInt(16)), sized,
+			b.branch(b.equal(b.call("nativeObjectSize", [b.typeValue(Obj(SymbolTable.intern("Holder")))], I32), b.constInt(16)), sized,
 				wrongSize);
 			b.select(wrongSize);
 			b.returnValue(b.constInt(3));
@@ -113,7 +114,7 @@ class EnumTagStorageMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "mode", type: EnumTag("Mode")},
+				{name: "mode", type: EnumTag(SymbolTable.intern("Mode"))},
 				{name: "number", type: I32}
 			]
 		});
@@ -121,7 +122,7 @@ class EnumTagStorageMain {
 		b.branch(b.equal(loaded, value), next, bad);
 		b.select(next);
 		var good = b.createBlock();
-		b.branch(b.equal(nil, b.constNull(EnumTag("Mode"))), good, bad);
+		b.branch(b.equal(nil, b.constNull(EnumTag(SymbolTable.intern("Mode")))), good, bad);
 		b.select(good);
 		b.returnValue(b.constInt(42));
 		b.select(bad);
@@ -132,9 +133,9 @@ class EnumTagStorageMain {
 			library: "haxeon_runtime",
 			symbol: "__array_alloc_ref",
 			arguments: [I32],
-			result: Array(EnumTag("Mode"))
+			result: Array(EnumTag(SymbolTable.intern("Mode")))
 		});
-		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(p, EnumTag("Mode"), target == HashLink ? 64 : 32,
+		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(p, EnumTag(SymbolTable.intern("Mode")), target == HashLink ? 64 : 32,
 			target);
 		IrVerifier.verifyValueArraysLowered(p);
 		return p;
@@ -144,19 +145,19 @@ class EnumTagStorageMain {
 	static function nativeProgram():IrProgram {
 		var p = new IrProgram("main"),
 			b = new IrBuilder(),
-			value = b.freshValue("v", Enum("Mode"));
+			value = b.freshValue("v", Enum(SymbolTable.intern("Mode")));
 		p.enums = [declaration()];
 		p.natives = [
 			{
 				name: "nativeRoundtrip",
 				library: "test",
 				symbol: "roundtrip",
-				arguments: [Enum("Mode")],
-				result: Enum("Mode")
+				arguments: [Enum(SymbolTable.intern("Mode"))],
+				result: Enum(SymbolTable.intern("Mode"))
 			}
 		];
 		b.rowsIn(b.currentBlock()).makeEnum(value, "Mode", 1, [], IrPosition.generated("test"));
-		var returned = b.call("nativeRoundtrip", [value], Enum("Mode")),
+		var returned = b.call("nativeRoundtrip", [value], Enum(SymbolTable.intern("Mode"))),
 			index = b.freshValue("v", I32);
 		b.rowsIn(b.currentBlock()).unary(IrOpcode.EnumIndex, index, returned, IrPosition.generated("test"));
 		b.returnValue(b.add(index, b.constInt(41)));
@@ -166,9 +167,9 @@ class EnumTagStorageMain {
 		// Supply a deterministic boxed-ABI stub so the same wrapper executes on every target.
 		p.natives = [for (native in p.natives) if (native.name != "nativeRoundtrip") native];
 		var stub = new IrBuilder(),
-			input = stub.argument("input", Enum("Mode"));
+			input = stub.argument("input", Enum(SymbolTable.intern("Mode")));
 		stub.returnValue(input);
-		p.functions.push(stub.finish("nativeRoundtrip", Enum("Mode"), Ordinary));
+		p.functions.push(stub.finish("nativeRoundtrip", Enum(SymbolTable.intern("Mode")), Ordinary));
 		return p;
 	}
 
@@ -226,10 +227,10 @@ class EnumTagStorageMain {
 			throw "A function with a tag adapter's name was accepted";
 		var logical = new IrProgram("logical"),
 			body = new IrBuilder(),
-			nominal = body.freshValue("v", Enum("Mode"));
+			nominal = body.freshValue("v", Enum(SymbolTable.intern("Mode")));
 		logical.enums = [declaration()];
 		body.rowsIn(body.currentBlock()).makeEnum(nominal, "Mode", 1, [], IrPosition.generated("test"));
-		var roundtrip = body.safeCast(body.toDyn(nominal), Enum("Mode")),
+		var roundtrip = body.safeCast(body.toDyn(nominal), Enum(SymbolTable.intern("Mode"))),
 			logicalIndex = body.freshValue("v", I32);
 		body.rowsIn(body.currentBlock()).unary(IrOpcode.EnumIndex, logicalIndex, roundtrip,
 			IrPosition.generated("test"));
@@ -240,14 +241,14 @@ class EnumTagStorageMain {
 		IrVerifier.verify(logical);
 		if (new compiler.ir.inspect.IrInterpreter(logical).run() != 42)
 			throw "Logical tag lowering failed";
-		if (IrVerifier.sameType(EnumTag("Mode"), I32) || IrVerifier.sameType(EnumTag("Mode"), EnumTag("Other")))
+		if (IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), I32) || IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), EnumTag(SymbolTable.intern("Other"))))
 			throw "Tag identity erased";
-		var encoded = compiler.ir.codec.IrTypeCodec.encode(Function([Array(EnumTag("Mode"))], EnumTag("Mode")));
+		var encoded = compiler.ir.codec.IrTypeCodec.encode(Function([Array(EnumTag(SymbolTable.intern("Mode")))], EnumTag(SymbolTable.intern("Mode"))));
 		if (!IrVerifier.sameType(compiler.ir.codec.IrTypeCodec.decode(encoded),
-			Function([Array(EnumTag("Mode"))], EnumTag("Mode"))))
+			Function([Array(EnumTag(SymbolTable.intern("Mode")))], EnumTag(SymbolTable.intern("Mode")))))
 			throw "Tag codec lost identity";
 		var nullCheck = program(), checkBody = new IrBuilder();
-		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag("Mode"))], Void);
+		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag(SymbolTable.intern("Mode")))], Void);
 		checkBody.returnValue(checkBody.constInt(42));
 		nullCheck.functions.push(checkBody.finish("nullCheck", I32, Ordinary));
 		IrVerifier.verify(nullCheck);
@@ -273,26 +274,26 @@ class EnumTagStorageMain {
 		IrVerifier.verify(referenceCheck);
 		if (new compiler.ir.inspect.IrInterpreter(referenceCheck).run("referenceCheck") != 42)
 			throw "Interpreter reinterpreted a reference receiver as a numeric tag";
-		reject(EnumTag("Missing"), "requires a payload-free enum");
+		reject(EnumTag(SymbolTable.intern("Missing")), "requires a payload-free enum");
 		for (operation in 0...3) {
 			var malformed = program(),
 				access = new IrBuilder(),
-				array = access.argument("array", Array(EnumTag("Mode"))),
+				array = access.argument("array", Array(EnumTag(SymbolTable.intern("Mode")))),
 				index = access.constInt(0);
 			switch operation {
 				case 0:
 					access.rowsIn(access.currentBlock()).binary(IrOpcode.ArrayGet,
-						access.freshValue("v", EnumTag("Mode")),
+						access.freshValue("v", EnumTag(SymbolTable.intern("Mode"))),
 						array, index, IrPosition.generated("test"));
 				case 1:
 					access.rowsIn(access.currentBlock()).store(IrOpcode.ArraySet, [
 						array,
 						index,
-						access.constNull(EnumTag("Mode"))
+						access.constNull(EnumTag(SymbolTable.intern("Mode")))
 					], 0, IrPosition.generated("test"));
 				case 2:
 					access.rowsIn(access.currentBlock()).unary(IrOpcode.IteratorNew,
-						access.freshValue("v", Iterator(EnumTag("Mode"))), array, IrPosition.generated("test"));
+						access.freshValue("v", Iterator(EnumTag(SymbolTable.intern("Mode")))), array, IrPosition.generated("test"));
 			}
 			access.returnValue(access.constInt(42));
 			malformed.functions.push(access.finish("badLaneAccess", I32, Ordinary));
@@ -304,21 +305,21 @@ class EnumTagStorageMain {
 			if (message.indexOf("ordinary array operation on inline value lanes") < 0)
 				throw "Unlowered tag array operation was accepted";
 		}
-		reject(Nullable(EnumTag("Mode")), "nullability must use tag zero");
+		reject(Nullable(EnumTag(SymbolTable.intern("Mode"))), "nullability must use tag zero");
 		var badPayload = program();
 		badPayload.enums[0].cases[0].params.push(I32);
 		rejected(badPayload, "requires a payload-free enum");
 		var escape = program(),
 			escaped = new IrBuilder(),
-			tag = escaped.argument("value", EnumTag("Mode"));
+			tag = escaped.argument("value", EnumTag(SymbolTable.intern("Mode")));
 		escaped.returnValue(escaped.toDyn(tag));
 		escape.functions.push(escaped.finish("badEscape", Dyn, Ordinary));
 		rejected(escape, "requires a box adapter");
 		var castProgram = program(),
 			caster = new IrBuilder(),
 			input = caster.argument("value", Dyn);
-		caster.returnValue(caster.safeCast(input, EnumTag("Mode")));
-		castProgram.functions.push(caster.finish("badCast", EnumTag("Mode"), Ordinary));
+		caster.returnValue(caster.safeCast(input, EnumTag(SymbolTable.intern("Mode"))));
+		castProgram.functions.push(caster.finish("badCast", EnumTag(SymbolTable.intern("Mode")), Ordinary));
 		rejected(castProgram, "requires an unbox adapter");
 		for (target in [HashLink, Wasm32, WasmGc])
 			for (inlineEnabled in [false, true])
@@ -347,7 +348,7 @@ class EnumTagStorageMain {
 					};
 					var shape = new compiler.ir.passes.values.IrValueLaneLayout(compiler.ir.IrObjectTable.of([]),
 						target == HashLink ? 64 : 32,
-						laneTarget).shape(EnumTag("Mode"));
+						laneTarget).shape(EnumTag(SymbolTable.intern("Mode")));
 					if (shape.scalarStrideBits != 32 || shape.references != 0 || shape.slots.length != 1
 						|| shape.slots[0].isReference)
 						throw "Tag is not a four-byte scalar lane";

@@ -14,7 +14,6 @@ typedef EmbeddedInput = {
 }
 
 /** Reads and records the external text inputs of one module parse. */
-@:nullSafety(Strict)
 class EmbeddedText {
 	var values:Null<Map<String, {input:EmbeddedInput, text:String}>>;
 

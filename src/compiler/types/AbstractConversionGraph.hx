@@ -30,7 +30,6 @@ private typedef ConversionEdge = {
 }
 
 /** Indexed direct conversions plus declaration-time validation for future-safe chaining. */
-@:nullSafety(Strict)
 class AbstractConversionGraph {
 	final declarations:DeclarationIndex;
 	final fromEdges:Array<ConversionEdge> = [];

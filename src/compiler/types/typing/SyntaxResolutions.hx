@@ -17,7 +17,6 @@ import haxe.ds.ObjectMap;
  * started by declaration printing. Workers have separate caches. A body's is kept by its `AstBody`, which the function's
  * copies share; a function typed once resolves its body without keeping it.
  */
-@:nullSafety(Strict)
 class SyntaxResolutions {
 	final initializers = new ObjectMap<AstField, BodyResolution>();
 	final defaults = new ObjectMap<AstArgument, BodyResolution>();

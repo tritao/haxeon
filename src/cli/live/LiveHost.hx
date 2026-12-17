@@ -16,7 +16,6 @@ private typedef FullModule = {
 }
 
 /** Stable process that calls one application pump step at a time. */
-@:nullSafety(Strict)
 class LiveHost {
 	/**
 	 * `haxeon run --watch --strict-live`: an edit that cannot patch is reported and left out instead of reloading the

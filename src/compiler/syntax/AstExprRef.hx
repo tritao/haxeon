@@ -9,7 +9,6 @@ import compiler.syntax.AstBody.AstExprId;
  * One expression of a body as written, as an assignment's value is: typing reads it from its columns, a rule that reads it as
  * syntax decodes it (`syntax`), and syntax the typer builds in its place (`ofSyntax`) is encoded as a body of its own.
  */
-@:nullSafety(Strict)
 final class AstExprRef {
 	public final body:AstBody;
 	public final id:AstExprId;

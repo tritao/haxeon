@@ -185,6 +185,10 @@ function snapshotBeforeLaterArgument(v:Null<Value>):Int {
 		v.n = 9;
 	}));
 }
+@:nullSafety(Off)
+function absentChooser():Chooser return null;
+@:nullSafety(Off)
+function absentProcessor():Processor return null;
 function main():Int {
 	var chooser = new Chooser(),
 		choice = new Choice(42, "managed"),
@@ -215,7 +219,7 @@ function main():Int {
 	var virtualChooser:VirtualChooser = new OtherChooser();
 	if (applyVirtualChoice(virtualChooser, choice) != 43 || applyVirtualChoice(virtualChooser, null) != 1) return 39;
 	try {
-		invokeNullChooser(null, choice);
+		invokeNullChooser(absentChooser(), choice);
 		return 40;
 	} catch (_:Dynamic) {}
 	if (ChoiceEffects.count != 1) return 41;
@@ -342,7 +346,7 @@ function main():Int {
 	if (total != 420000 || allocated > 4096) return 21;
 	if (processor(true).apply(a.value) != 43 || processor(false).apply(a.value) != 42) return 22;
 	#if !wasm
-	var missingProcessor:Processor = null;
+	var missingProcessor:Processor = absentProcessor();
 	try {
 		missingProcessor.apply(a.value);
 		return 23;

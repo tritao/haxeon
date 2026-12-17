@@ -28,7 +28,6 @@ private typedef PendingAreaPhi = {
  * predecessor blocks via SSA `Phi` insertion), is removed, and each load becomes the reaching value. A field of the result
  * nothing reads is then an unused value, which the dead value pass removes with what computed it.
  */
-@:nullSafety(Strict)
 class IrResultAreaPromotion {
 	static inline final FAILED = -2;
 	static inline final VISITING = -3;

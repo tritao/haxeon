@@ -22,7 +22,6 @@ import compiler.syntax.AstBody;
  * (`@:keep`, `@:expose`, `@:pure`); a field added to `AstFunction` is added here. The parts are plain arguments, not a record of
  * overrides, so a copy allocates only the new function.
  */
-@:nullSafety(Strict)
 class AstFunctions {
 	@:processWide("the arguments of released metadata: nothing reads or writes a declaration's expressions after release")
 	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];

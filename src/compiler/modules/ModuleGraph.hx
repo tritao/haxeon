@@ -1,7 +1,6 @@
 package compiler.modules;
 
 /** Directed module-dependency graph used for deterministic invalidation. */
-@:nullSafety(Strict)
 class ModuleGraph {
 	final reverse:Map<String, Array<String>> = [];
 

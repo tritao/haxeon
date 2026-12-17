@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import sys.io.File;
 
 class WorkerNullAccessMain {
@@ -9,7 +10,7 @@ class WorkerNullAccessMain {
 		for (inlineEnabled in [false, true]) {
 			var compiler = new Compiler("stdlib");
 			compiler.configure("worker-null", "test", []);
-			compiler.options = new CompileOptions({inlining: inlineEnabled});
+			compiler.options = new CompileOptions({inlining: inlineEnabled, nullSafety: [new NullSafetyRule("", Off)]});
 			var input = inlineEnabled ? StringTools.replace(source, 'stack.indexOf("resolveTarget") >= 0',
 				"true") : source;
 			for (revision in 0...2) {

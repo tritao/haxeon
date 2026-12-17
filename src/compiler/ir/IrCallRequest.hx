@@ -74,7 +74,6 @@ enum IrCallRequest {
 }
 
 /** Decodes a synthetic `$`-prefixed IR symbol name into its structured `IrCallRequest` once on interning. */
-@:nullSafety(Strict)
 class IrCallRequests {
 	static inline final GENERIC_TYPE_TEST_PREFIX = "$generic-type-test:";
 	static inline final OPTIONAL_VALUE_COPY_PREFIX = "$optional-value:copy:";

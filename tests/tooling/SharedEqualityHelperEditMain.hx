@@ -49,7 +49,8 @@ class SharedEqualityHelperEditMain {
 			if (first != 11)
 				throw '$edited: the first build returned $first, expected 11';
 			File.saveContent(root + "/" + edited,
-				StringTools.replace(files.get(edited), "return haxeon.Equality.equals(a, b);", "return true;"));
+				StringTools.replace(Needed.present(files.get(edited), edited), "return haxeon.Equality.equals(a, b);",
+				"return true;"));
 			// P.same(l, l) is true either way; Q.same(r, other) is false until Q stops comparing.
 			var expected = edited == "Q.hx" ? 111 : 11;
 			var second = build(session, '$edited stops comparing');

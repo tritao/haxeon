@@ -10,7 +10,6 @@ import compiler.ir.reuse.IrFactReader;
  * or rewrites their signatures. Per function (`IrFunctionPass`): a rewrite reads whether its function is exported (`EXPORTED`),
  * so a session keeps last build's exposed function while its input is the same.
  */
-@:nullSafety(Strict)
 class IrExportedFunctions extends IrFunctionPass {
 	/** The fact of a function: 1 when the host calls it by name. */
 	static inline final EXPORTED = 0;

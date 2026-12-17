@@ -4,7 +4,6 @@ import compiler.core.Diagnostic;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.semantic.SemanticModel;
-import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
@@ -14,7 +13,6 @@ import compiler.types.DeclarationTypes.InferredSignature;
  * Incremental artifacts and last-known-good state owned by one source module.
  * Failed edits may update diagnostics but must not replace the last good tree.
  */
-@:nullSafety(Strict)
 class ModuleState {
 	public final name:String;
 	public var source:SourceFile;
@@ -98,6 +96,7 @@ class ModuleState {
 		return record == null ? null : record.bodyReferences.get(name);
 	}
 
+	@:processWide("shared immutable empty resolution-reads sentinel, never mutated")
 	static final EMPTY_RESOLUTION_READS:Array<Int> = [];
 
 	/** The structures each unit the module holds met (`ModuleSessionRecord.structures`), or null for none. */
@@ -173,46 +172,14 @@ class ModuleState {
 	/** The functions the module holds, each with what typing and IR generation made of it. */
 	public var units = new ModuleUnits();
 
-	public var canonicalAllFunctions:Array<AstFunction> = [];
-
-	/** The module-namespace uses of the module's canonical code (AliasTable.ModuleNamespaceUse). */
-	public var canonicalNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse> = [];
-
-	public var canonicalProgramFunctions:Array<AstFunction> = [];
-	public var canonicalAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [];
-	public var canonicalEnums:Array<compiler.syntax.Ast.AstEnum> = [];
-	public var canonicalAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [];
-	public var canonicalInterfaces:Array<compiler.syntax.Ast.AstInterface> = [];
-	public var canonicalClasses:Array<compiler.syntax.Ast.AstClass> = [];
-
-	/** The constructor functions of the module's classes, `Class.new`, of the classes that have one: a declaration fact that outlives the syntax. */
-	public var canonicalConstructors:Array<String> = [];
-	public var canonicalGeneratedFunctions:Array<String> = [];
-	public var canonicalRevision:Int = 0;
-	/** The revision of the alias universe the module was canonicalized against (`LastBuild.aliasUniverseRevision`). */
-	public var canonicalAliasRevision:Int = -1;
-
 	/**
-	 * Releases the bodies this module owns (docs/adr/0038): those of its parses and of its canonical declarations, which the
-	 * semantic assembly and the semantic program share. A later read of one is an internal error.
+	 * Releases the bodies this module's parses own (docs/adr/0038). Canonical declaration bodies live on
+	 * `SessionState.canonicalModules` and are released by `SessionState.releaseBodies`. A later read of one is an internal error.
 	 */
 	public function releaseBodies():Void {
 		for (program in [ast, recoveredAst, lastGoodAst])
 			if (program != null)
 				AstFunctions.releaseBodies(program);
-		for (functions in [canonicalAllFunctions, canonicalProgramFunctions])
-			for (fn in functions)
-				fn.body.release();
-		AstFunctions.releaseDeclared([], canonicalClasses, canonicalInterfaces, canonicalEnums, canonicalAbstracts);
-	}
-
-	/** Releases the declaration-level expressions of this module's canonical declarations once typing no longer needs them. */
-	public function releaseExpressions():Void {
-		for (functions in [canonicalAllFunctions, canonicalProgramFunctions])
-			for (fn in functions)
-				AstFunctions.releaseFunctionExpressions(fn);
-		AstFunctions.releaseDeclaredExpressions([], canonicalClasses, canonicalInterfaces, canonicalEnums,
-			canonicalAbstracts, canonicalAliases);
 	}
 
 	public function new(name, source) {
@@ -282,18 +249,8 @@ class ModuleState {
 		lastGoodSemanticModel = null;
 	}
 
-	/** Releases canonical declarations and resets canonicalization state so a later pass starts over. */
+	/** Releases cached canonical-AST references held by this module's session record. */
 	public function releaseCanonical():Void {
-		canonicalAllFunctions = [];
-		canonicalProgramFunctions = [];
-		canonicalAliases = [];
-		canonicalEnums = [];
-		canonicalAbstracts = [];
-		canonicalInterfaces = [];
-		canonicalClasses = [];
-		canonicalNamespaceUses = [];
-		// Nothing canonical is left to reuse: a later canonicalization starts over.
-		canonicalRevision = -1;
 		var record = sessionRecord;
 		if (record != null && record.structures != null)
 			record.structures.clearCached();
@@ -342,18 +299,6 @@ class ModuleState {
 		var record = sessionRecord;
 		result.sessionRecord = record == null ? null : record.copy();
 		result.units = units.copy();
-		result.canonicalAllFunctions = canonicalAllFunctions;
-		result.canonicalNamespaceUses = canonicalNamespaceUses;
-		result.canonicalProgramFunctions = canonicalProgramFunctions;
-		result.canonicalAliases = canonicalAliases;
-		result.canonicalEnums = canonicalEnums;
-		result.canonicalAbstracts = canonicalAbstracts;
-		result.canonicalInterfaces = canonicalInterfaces;
-		result.canonicalClasses = canonicalClasses;
-		result.canonicalConstructors = canonicalConstructors;
-		result.canonicalGeneratedFunctions = canonicalGeneratedFunctions;
-		result.canonicalRevision = canonicalRevision;
-		result.canonicalAliasRevision = canonicalAliasRevision;
 		return result;
 	}
 }

@@ -10,8 +10,8 @@ function main():Int {
 	var tests = [new TestCase("passes", () -> {
 		Expect.equal(1 + 1, 2);
 		Expect.that(true);
-		Expect.equal(Expect.ok((Ok(3):Result<Int, String>)), 3);
-		Expect.equal(Expect.err((Err("bad"):Result<Int, String>)), "bad");
+		Expect.equal(Expect.ok((Ok(3):Result<Int, String>)) ?? -1, 3);
+		Expect.equal(Expect.err((Err("bad"):Result<Int, String>)) ?? "", "bad");
 		Expect.that(Expect.throws(() -> throw new Exception("boom")) != null);
 	}),
 		new TestCase("fails twice", () -> {

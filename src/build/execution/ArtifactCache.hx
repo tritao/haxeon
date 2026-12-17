@@ -17,7 +17,6 @@ private typedef CachedOutput = {
 }
 
 /** Shared cache for complete, validated process-action outputs. */
-@:nullSafety(Strict)
 class ArtifactCache {
 	final cacheRoot:String;
 

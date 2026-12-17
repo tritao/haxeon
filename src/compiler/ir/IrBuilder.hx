@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.Ir;
@@ -24,7 +25,6 @@ import haxe.ds.ReadOnlyArray;
  * such as a loop header, is made with `createOpenBlock` and sealed by `seal` or when the function is finished. A builder
  * made without locals has none of their state, and its terminators record no edges.
  */
-@:nullSafety(Strict)
 class IrBuilder {
 	/** The function's rows: a builder's own, or with locals the scratch's (`IrBuilderScratch.rows`). */
 	final rows:IrBodyBuilder;
@@ -781,7 +781,7 @@ class IrBuilder {
 	 */
 	static function requireRecord(object:IrValue, what:String):Void
 		switch object.type {
-			case Structure(shape): throw new InternalError('$what on the structure value of shape $shape');
+			case Structure(shapeSym): var shape = shapeSym.name(); throw new InternalError('$what on the structure value of shape $shape');
 			default:
 		}
 
@@ -842,10 +842,10 @@ class IrBuilder {
 	}
 
 	public function valueInit(typeName:String):IrValue
-		return plain(IrOpcode.ValueInit, Obj(typeName), 0);
+		return plain(IrOpcode.ValueInit, Obj(SymbolTable.intern(typeName)), 0);
 
 	public function newObject(typeName:String):IrValue
-		return plain(IrOpcode.NewObject, Obj(typeName), rows.symbolId(typeName));
+		return plain(IrOpcode.NewObject, Obj(SymbolTable.intern(typeName)), rows.symbolId(typeName));
 
 	/** A field of `object`; of a structure value, one `StructureGet` row (`IrStructureAccess`). */
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
@@ -900,7 +900,7 @@ class IrBuilder {
 		if (known == null || IrNullableScalarFlow.inner(type) == null)
 			return null;
 		return switch object.type {
-			case Obj(owner): IrNullableScalarFlow.splitScalar(known, owner, fieldName);
+			case Obj(ownerSym): var owner = ownerSym.name(); IrNullableScalarFlow.splitScalar(known, owner, fieldName);
 			default: null;
 		};
 	}
@@ -921,7 +921,7 @@ class IrBuilder {
 
 	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
 	public function typeDescriptor(declaration:String):IrValue
-		return plain(IrOpcode.TypeDescriptor, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR),
+		return plain(IrOpcode.TypeDescriptor, Obj(SymbolTable.intern(compiler.core.StdlibNames.TYPE_DESCRIPTOR)),
 			rows.symbolId(declaration));
 
 	public function arrayGet(array:IrValue, index:IrValue, type:IrType, nonNull = false):IrValue {
@@ -977,7 +977,7 @@ class IrBuilder {
 
 	/** Case `constructor` of enum `name`, of `arguments`. */
 	public function makeEnum(name:String, constructor:Int, arguments:ReadOnlyArray<IrValue>):IrValue {
-		var out = temporary(Enum(name));
+		var out = temporary(Enum(SymbolTable.intern(name)));
 		writable().makeEnum(out, name, constructor, arguments, here());
 		return out;
 	}

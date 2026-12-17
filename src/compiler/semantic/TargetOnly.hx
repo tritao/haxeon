@@ -33,7 +33,6 @@ typedef LeftOutDeclaration = {
  * `@:only(TARGET, ...)` (ADR 0021): a declaration that exists on the targets it names. On any other target it is taken out of
  * the module as `#if` would take it out, before anything reads it, and remembered (`LeftOutDeclaration`) for errors.
  */
-@:nullSafety(Strict)
 class TargetOnly {
 	static inline final METADATA = "only";
 

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.lower.HlLower;
 import compiler.ir.analysis.IrNonNullFields;
 import compiler.ir.Ir;
@@ -121,15 +122,15 @@ class NonNullArgumentsMain {
 		}
 		var b = new IrBuilder();
 		if (isMethod)
-			b.argument("this", Obj("Box"));
-		var box = b.argument("box", Obj("Box"));
+			b.argument("this", Obj(SymbolTable.intern("Box")));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.fieldGet(box, "value", I32));
 		made.functions.push(b.finish(name, I32, Ordinary, null, false,
 			shape == EXPOSED ? IrRetention.Expose : IrRetention.Reachable));
 		if (shape == METHOD_OVERRIDE_NULL) {
 			b = new IrBuilder();
-			b.argument("this", Obj("SubBox"));
-			var subArg = b.argument("box", Obj("Box"));
+			b.argument("this", Obj(SymbolTable.intern("SubBox")));
+			var subArg = b.argument("box", Obj(SymbolTable.intern("Box")));
 			b.returnValue(b.fieldGet(subArg, "value", I32));
 			made.functions.push(b.finish("SubBox.read", I32, Ordinary));
 		}
@@ -144,35 +145,35 @@ class NonNullArgumentsMain {
 		}
 		if (shape == FORWARDED || shape == FORWARDED_NULL) {
 			b = new IrBuilder();
-			var forwarded = b.argument("box", Obj("Box"));
+			var forwarded = b.argument("box", Obj(SymbolTable.intern("Box")));
 			b.returnValue(b.call(name, [forwarded], I32));
 			made.functions.push(b.finish("forward", I32, Ordinary));
 		}
 		b = new IrBuilder();
 		var fresh = b.newObject("Box"), callee = shape == FORWARDED || shape == FORWARDED_NULL ? "forward" : name;
 		var given = switch shape {
-			case NULL, FORWARDED_NULL: b.constNull(Obj("Box"));
-			case DYNAMIC, FLOW_BRANCH, FLOW_DEREF: b.safeCast(b.call("unknown", [], Dyn), Obj("Box"));
+			case NULL, FORWARDED_NULL: b.constNull(Obj(SymbolTable.intern("Box")));
+			case DYNAMIC, FLOW_BRANCH, FLOW_DEREF: b.safeCast(b.call("unknown", [], Dyn), Obj(SymbolTable.intern("Box")));
 			default: fresh;
 		};
 		if (shape == CLOSURE)
-			b.staticClosure(name, Function([Obj("Box")], I32));
+			b.staticClosure(name, Function([Obj(SymbolTable.intern("Box"))], I32));
 		if (shape == METHOD_VIRTUAL) {
 			b.call(callee, [fresh, fresh], I32);
-			var dynArg = b.safeCast(b.call("unknown", [], Dyn), Obj("Box"));
+			var dynArg = b.safeCast(b.call("unknown", [], Dyn), Obj(SymbolTable.intern("Box")));
 			b.fieldGet(dynArg, "value", I32);
 			b.returnValue(b.methodCall(fresh, "read", [dynArg], I32));
 		} else if (shape == METHOD_OVERRIDE_NULL) {
 			var sub = b.newObject("SubBox");
 			b.methodCall(sub, "read", [fresh], I32);
-			b.returnValue(b.methodCall(fresh, "read", [b.constNull(Obj("Box"))], I32));
+			b.returnValue(b.methodCall(fresh, "read", [b.constNull(Obj(SymbolTable.intern("Box")))], I32));
 		} else if (shape == METHOD_DYNAMIC_REFLECT) {
 			b.call("__reflect_field", [b.toDyn(fresh), b.constString("read")], Dyn);
 			b.returnValue(b.methodCall(fresh, "read", [fresh], I32));
 		} else {
 			b.call(callee, isMethod ? [fresh, fresh] : [fresh], I32);
 			if (shape == FLOW_BRANCH) {
-				var isNull = b.equal(given, b.constNull(Obj("Box"))),
+				var isNull = b.equal(given, b.constNull(Obj(SymbolTable.intern("Box")))),
 					onNull = b.createBlock(),
 					onNonNull = b.createBlock();
 				b.branch(isNull, onNull, onNonNull);
@@ -221,7 +222,7 @@ class NonNullArgumentsMain {
 				fields: [{name: "label", type: Bytes}],
 				methods: []
 			});
-			var b = new IrBuilder(), receiver = b.argument("this", Obj("Holder")), label = b.argument("label", Bytes);
+			var b = new IrBuilder(), receiver = b.argument("this", Obj(SymbolTable.intern("Holder"))), label = b.argument("label", Bytes);
 			b.fieldSet(receiver, "label", label);
 			b.returnValue(b.constVoid());
 			made.functions.push(b.finish("Holder.new", Void, Ordinary));
@@ -258,8 +259,8 @@ class NonNullArgumentsMain {
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		});
 		var b = new IrBuilder();
-		b.argument("this", Obj("Box"));
-		var arg = b.argument("box", Obj("Box"));
+		b.argument("this", Obj(SymbolTable.intern("Box")));
+		var arg = b.argument("box", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.fieldGet(arg, "value", I32));
 		dynProg.functions.push(b.finish("Box.read", I32, Ordinary));
 		b = new IrBuilder();
@@ -280,13 +281,13 @@ class NonNullArgumentsMain {
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		});
 		b = new IrBuilder();
-		b.argument("this", Obj("Box"));
-		arg = b.argument("box", Obj("Box"));
+		b.argument("this", Obj(SymbolTable.intern("Box")));
+		arg = b.argument("box", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.fieldGet(arg, "value", I32));
 		closureProg.functions.push(b.finish("Box.read", I32, Ordinary));
 		b = new IrBuilder();
 		fresh = b.newObject("Box");
-		b.instanceClosure("Box.read", fresh, Function([Obj("Box")], I32));
+		b.instanceClosure("Box.read", fresh, Function([Obj(SymbolTable.intern("Box"))], I32));
 		b.returnValue(b.methodCall(fresh, "read", [fresh], I32));
 		closureProg.functions.push(b.finish("main", I32, Ordinary));
 		expect(IrNonNullFields.of(closureProg).argumentsOf("Box.read").indexOf(1) < 0,
@@ -303,8 +304,8 @@ class NonNullArgumentsMain {
 			methods: [{name: "__compare", functionName: IrSymbol.of("Box.__compare")}]
 		});
 		b = new IrBuilder();
-		b.argument("this", Obj("Box"));
-		arg = b.argument("other", Obj("Box"));
+		b.argument("this", Obj(SymbolTable.intern("Box")));
+		arg = b.argument("other", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.fieldGet(arg, "value", I32));
 		rtProg.functions.push(b.finish("Box.__compare", I32, Ordinary));
 		b = new IrBuilder();
@@ -325,15 +326,15 @@ class NonNullArgumentsMain {
 		// makeBox(): returns a fresh Box.
 		var b = new IrBuilder();
 		b.returnValue(b.newObject("Box"));
-		prog.functions.push(b.finish("makeBox", Obj("Box"), Ordinary));
+		prog.functions.push(b.finish("makeBox", Obj(SymbolTable.intern("Box")), Ordinary));
 		// wrapBox(): transitively returns makeBox().
 		b = new IrBuilder();
-		b.returnValue(b.call("makeBox", [], Obj("Box")));
-		prog.functions.push(b.finish("wrapBox", Obj("Box"), Ordinary));
+		b.returnValue(b.call("makeBox", [], Obj(SymbolTable.intern("Box"))));
+		prog.functions.push(b.finish("wrapBox", Obj(SymbolTable.intern("Box")), Ordinary));
 		// orDefault(x): if (x == null) return new Box(); return x;
 		b = new IrBuilder();
-		var arg = b.argument("x", Obj("Box")),
-			isNull = b.equal(arg, b.constNull(Obj("Box"))),
+		var arg = b.argument("x", Obj(SymbolTable.intern("Box"))),
+			isNull = b.equal(arg, b.constNull(Obj(SymbolTable.intern("Box")))),
 			onNull = b.createBlock(),
 			onNonNull = b.createBlock();
 		b.branch(isNull, onNull, onNonNull);
@@ -341,7 +342,7 @@ class NonNullArgumentsMain {
 		b.returnValue(b.newObject("Box"));
 		b.select(onNonNull);
 		b.returnValue(arg);
-		prog.functions.push(b.finish("orDefault", Obj("Box"), Ordinary));
+		prog.functions.push(b.finish("orDefault", Obj(SymbolTable.intern("Box")), Ordinary));
 		// maybeBox(flag): returns Box or null.
 		b = new IrBuilder();
 		var flag = b.argument("flag", Bool), yes = b.createBlock(), no = b.createBlock();
@@ -349,22 +350,22 @@ class NonNullArgumentsMain {
 		b.select(yes);
 		b.returnValue(b.newObject("Box"));
 		b.select(no);
-		b.returnValue(b.constNull(Obj("Box")));
-		prog.functions.push(b.finish("maybeBox", Obj("Box"), Ordinary));
+		b.returnValue(b.constNull(Obj(SymbolTable.intern("Box"))));
+		prog.functions.push(b.finish("maybeBox", Obj(SymbolTable.intern("Box")), Ordinary));
 		// wrapMaybe(flag): transitively returns maybeBox(flag).
 		b = new IrBuilder();
 		var wflag = b.argument("flag", Bool);
-		b.returnValue(b.call("maybeBox", [wflag], Obj("Box")));
-		prog.functions.push(b.finish("wrapMaybe", Obj("Box"), Ordinary));
+		b.returnValue(b.call("maybeBox", [wflag], Obj(SymbolTable.intern("Box"))));
+		prog.functions.push(b.finish("wrapMaybe", Obj(SymbolTable.intern("Box")), Ordinary));
 		// useProven(): dereferences wrapBox() and orDefault(null) -> 0 NullChecks.
 		b = new IrBuilder();
-		var a = b.call("wrapBox", [], Obj("Box")),
-			c = b.call("orDefault", [b.constNull(Obj("Box"))], Obj("Box"));
+		var a = b.call("wrapBox", [], Obj(SymbolTable.intern("Box"))),
+			c = b.call("orDefault", [b.constNull(Obj(SymbolTable.intern("Box")))], Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.add(b.fieldGet(a, "value", I32), b.fieldGet(c, "value", I32)));
 		prog.functions.push(b.finish("useProven", I32, Ordinary));
 		// useNullable(): dereferences wrapMaybe(false) -> 1 NullCheck.
 		b = new IrBuilder();
-		var d = b.call("wrapMaybe", [b.constBool(false)], Obj("Box"));
+		var d = b.call("wrapMaybe", [b.constBool(false)], Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.fieldGet(d, "value", I32));
 		prog.functions.push(b.finish("useNullable", I32, Ordinary));
 		// main(): calls both.
@@ -395,33 +396,33 @@ class NonNullArgumentsMain {
 				isValue: false,
 				base: null,
 				interfaces: [],
-				fields: [{name: "box", type: Obj("Box")}],
+				fields: [{name: "box", type: Obj(SymbolTable.intern("Box"))}],
 				methods: [{name: "getBox", functionName: IrSymbol.of("Holder.getBox")}]
 			});
 			var b = new IrBuilder();
-			b.returnValue(nullableFactory ? b.constNull(Obj("Box")) : b.newObject("Box"));
-			prog.functions.push(b.finish("makeBox", Obj("Box"), Ordinary));
+			b.returnValue(nullableFactory ? b.constNull(Obj(SymbolTable.intern("Box"))) : b.newObject("Box"));
+			prog.functions.push(b.finish("makeBox", Obj(SymbolTable.intern("Box")), Ordinary));
 
 			b = new IrBuilder();
-			var self = b.argument("this", Obj("Holder"));
-			b.fieldSet(self, "box", b.call("makeBox", [], Obj("Box")));
+			var self = b.argument("this", Obj(SymbolTable.intern("Holder")));
+			b.fieldSet(self, "box", b.call("makeBox", [], Obj(SymbolTable.intern("Box"))));
 			b.returnValue(b.constVoid());
 			prog.functions.push(b.finish("Holder.new", Void, Ordinary));
 
 			b = new IrBuilder();
-			self = b.argument("this", Obj("Holder"));
-			b.returnValue(b.fieldGet(self, "box", Obj("Box")));
-			prog.functions.push(b.finish("Holder.getBox", Obj("Box"), Ordinary));
+			self = b.argument("this", Obj(SymbolTable.intern("Holder")));
+			b.returnValue(b.fieldGet(self, "box", Obj(SymbolTable.intern("Box"))));
+			prog.functions.push(b.finish("Holder.getBox", Obj(SymbolTable.intern("Box")), Ordinary));
 
 			b = new IrBuilder();
-			var boxArg = b.argument("box", Obj("Box"));
+			var boxArg = b.argument("box", Obj(SymbolTable.intern("Box")));
 			b.returnValue(b.fieldGet(boxArg, "value", I32));
 			prog.functions.push(b.finish("readBox", I32, Ordinary));
 
 			b = new IrBuilder();
 			var h = b.newObject("Holder");
 			b.call("Holder.new", [h], Void);
-			var got = b.call("Holder.getBox", [h], Obj("Box"));
+			var got = b.call("Holder.getBox", [h], Obj(SymbolTable.intern("Box")));
 			b.returnValue(b.call("readBox", [got], I32));
 			prog.functions.push(b.finish("main", I32, Ordinary));
 			return prog;
@@ -502,8 +503,8 @@ class NonNullArgumentsMain {
 		});
 		// 1. Negated `$reference:same(x, null) == false` proves `x` non-null on true branch.
 		var b = new IrBuilder();
-		var x = b.argument("x", Obj("Box"));
-		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [x, b.constNull(Obj("Box"))], Bool);
+		var x = b.argument("x", Obj(SymbolTable.intern("Box")));
+		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [x, b.constNull(Obj(SymbolTable.intern("Box")))], Bool);
 		var notNull = b.equal(sameNull, b.constBool(false));
 		var yes = b.createBlock(), no = b.createBlock();
 		b.branch(notNull, yes, no);
@@ -535,7 +536,7 @@ class NonNullArgumentsMain {
 
 		// 4. `try`-bearing function: non-Catch block after `x != null` drops NullCheck; Catch block keeps NullCheck on `x`.
 		b = new IrBuilder();
-		var tx = b.argument("x", Obj("Box"));
+		var tx = b.argument("x", Obj(SymbolTable.intern("Box")));
 		var tryBody = b.createBlock(),
 			nonNullBlock = b.createBlock(),
 			tryEnd = b.createBlock(),
@@ -544,7 +545,7 @@ class NonNullArgumentsMain {
 		b.beginTry(handler, after);
 		b.jump(tryBody);
 		b.select(tryBody);
-		b.branch(b.equal(tx, b.constNull(Obj("Box"))), tryEnd, nonNullBlock);
+		b.branch(b.equal(tx, b.constNull(Obj(SymbolTable.intern("Box")))), tryEnd, nonNullBlock);
 		b.select(nonNullBlock);
 		var v1 = b.fieldGet(tx, "value", I32);
 		b.jump(tryEnd);
@@ -561,10 +562,10 @@ class NonNullArgumentsMain {
 		prog.functions.push(b.finish("tryFlow", I32, Ordinary));
 
 		b = new IrBuilder();
-		b.call("refIdentityNegated", [b.constNull(Obj("Box"))], I32);
+		b.call("refIdentityNegated", [b.constNull(Obj(SymbolTable.intern("Box")))], I32);
 		b.call("stringEqualLiteral", [b.constNull(Bytes)], I32);
 		b.call("concatNonNull", [b.constString("a"), b.constString("b")], I32);
-		b.call("tryFlow", [b.constNull(Obj("Box"))], I32);
+		b.call("tryFlow", [b.constNull(Obj(SymbolTable.intern("Box")))], I32);
 		b.returnValue(b.constInt(0));
 		prog.functions.push(b.finish("main", I32, Ordinary));
 
@@ -586,14 +587,14 @@ class NonNullArgumentsMain {
 	static function checkNonNullGlobals():Void {
 		var prog = new IrProgram("__entry");
 		prog.objects.push(BOX);
-		prog.staticFields.push({name: "Box.INSTANCE", type: Obj("Box")});
-		prog.staticFields.push({name: "Box.COPY", type: Obj("Box")});
-		prog.staticFields.push({name: "Box.MAYBE", type: Obj("Box")});
-		prog.staticFields.push({name: "Box.UNSET", type: Obj("Box")});
+		prog.staticFields.push({name: "Box.INSTANCE", type: Obj(SymbolTable.intern("Box"))});
+		prog.staticFields.push({name: "Box.COPY", type: Obj(SymbolTable.intern("Box"))});
+		prog.staticFields.push({name: "Box.MAYBE", type: Obj(SymbolTable.intern("Box"))});
+		prog.staticFields.push({name: "Box.UNSET", type: Obj(SymbolTable.intern("Box"))});
 
 		var b = new IrBuilder();
 		b.globalSet("Box.INSTANCE", b.newObject("Box"));
-		b.globalSet("Box.COPY", b.globalGet("Box.INSTANCE", Obj("Box")));
+		b.globalSet("Box.COPY", b.globalGet("Box.INSTANCE", Obj(SymbolTable.intern("Box"))));
 		b.globalSet("Box.MAYBE", b.newObject("Box"));
 		b.returnValue(b.constVoid());
 		prog.functions.push(b.finish("__init$part0", Void, Ordinary));
@@ -604,17 +605,17 @@ class NonNullArgumentsMain {
 		prog.functions.push(b.finish("__init", Void, Ordinary));
 
 		b = new IrBuilder();
-		var g1 = b.globalGet("Box.INSTANCE", Obj("Box")), g2 = b.globalGet("Box.COPY", Obj("Box"));
+		var g1 = b.globalGet("Box.INSTANCE", Obj(SymbolTable.intern("Box"))), g2 = b.globalGet("Box.COPY", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.add(b.fieldGet(g1, "value", I32), b.fieldGet(g2, "value", I32)));
 		prog.functions.push(b.finish("readProvenGlobals", I32, Ordinary));
 
 		b = new IrBuilder();
-		var g3 = b.globalGet("Box.MAYBE", Obj("Box")), g4 = b.globalGet("Box.UNSET", Obj("Box"));
+		var g3 = b.globalGet("Box.MAYBE", Obj(SymbolTable.intern("Box"))), g4 = b.globalGet("Box.UNSET", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.add(b.fieldGet(g3, "value", I32), b.fieldGet(g4, "value", I32)));
 		prog.functions.push(b.finish("readNullableGlobals", I32, Ordinary));
 
 		b = new IrBuilder();
-		b.globalSet("Box.MAYBE", b.constNull(Obj("Box")));
+		b.globalSet("Box.MAYBE", b.constNull(Obj(SymbolTable.intern("Box"))));
 		b.call("readProvenGlobals", [], I32);
 		b.call("readNullableGlobals", [], I32);
 		b.returnValue(b.constVoid());
@@ -649,22 +650,22 @@ class NonNullArgumentsMain {
 			base: null,
 			interfaces: [],
 			fields: [
-				{name: "a", type: Obj("Box")},
-				{name: "b", type: Obj("Box")},
-				{name: "c", type: Obj("Box")},
-				{name: "d", type: Obj("Box")}
+				{name: "a", type: Obj(SymbolTable.intern("Box"))},
+				{name: "b", type: Obj(SymbolTable.intern("Box"))},
+				{name: "c", type: Obj(SymbolTable.intern("Box"))},
+				{name: "d", type: Obj(SymbolTable.intern("Box"))}
 			],
 			methods: []
 		});
 		var b = new IrBuilder();
-		b.argument("h", Obj("MultiHolder"));
+		b.argument("h", Obj(SymbolTable.intern("MultiHolder")));
 		b.returnValue(b.constVoid());
 		prog.functions.push(b.finish("escapeHolder", Void, Ordinary));
 
 		b = new IrBuilder();
-		var self = b.argument("this", Obj("MultiHolder")),
-			arg = b.argument("arg", Obj("Box")),
-			isNull = b.equal(arg, b.constNull(Obj("Box"))),
+		var self = b.argument("this", Obj(SymbolTable.intern("MultiHolder"))),
+			arg = b.argument("arg", Obj(SymbolTable.intern("Box"))),
+			isNull = b.equal(arg, b.constNull(Obj(SymbolTable.intern("Box")))),
 			onNull = b.createBlock(),
 			onNonNull = b.createBlock(),
 			join = b.createBlock();
@@ -678,7 +679,7 @@ class NonNullArgumentsMain {
 		b.jump(join);
 		b.select(join);
 		// Reading already-initialized `this.a` does not let `this` escape.
-		b.fieldGet(self, "a", Obj("Box"));
+		b.fieldGet(self, "a", Obj(SymbolTable.intern("Box")));
 		b.fieldSet(self, "b", b.newObject("Box"));
 		// Passing `this` to a call lets `this` escape, so `this.d` set afterward must NOT be proven non-null.
 		b.call("escapeHolder", [self], Void);
@@ -688,7 +689,7 @@ class NonNullArgumentsMain {
 
 		b = new IrBuilder();
 		var h = b.newObject("MultiHolder");
-		b.call("MultiHolder.new", [h, b.constNull(Obj("Box"))], Void);
+		b.call("MultiHolder.new", [h, b.constNull(Obj(SymbolTable.intern("Box")))], Void);
 		b.returnValue(b.constVoid());
 		prog.functions.push(b.finish("main", Void, Ordinary));
 

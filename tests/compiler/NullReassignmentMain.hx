@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
@@ -80,6 +82,7 @@ class NullReassignmentMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		return c;
 	}
 
@@ -99,6 +102,7 @@ class NullReassignmentMain {
 		// standard library differs by target (its natives are HashLink's), so HashLink's IR is not a Wasm program.
 		for (target in [Wasm32, WasmGc]) {
 			var c = new Compiler("stdlib");
+			c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 			c.configure('null-reassignment-$target', "null-reassignment",
 				BackendTargets.defines(target == Wasm32 ? "wasm32" : "wasm-gc"));
 			for (index in 0...valid.length) {

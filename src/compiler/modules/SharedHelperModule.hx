@@ -12,7 +12,6 @@ import compiler.core.Source.SourceFile;
  * else is in it. Its source is empty, no import can name it, and its path is under a directory no file can be in, so neither a
  * source root nor a manifest replaces or removes it. Editors list nothing of it (`ModuleState.isSourceFile`).
  */
-@:nullSafety(Strict)
 class SharedHelperModule {
 	public static inline final NAME = "$shared-helpers";
 

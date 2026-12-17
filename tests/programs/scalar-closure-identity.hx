@@ -14,9 +14,9 @@ function scalarIdentity(value:ClosureIdentityValue):ClosureIdentityValue return 
 function dynamicIdentity(value:Dynamic):Dynamic return value;
 
 class ScalarClosureIdentityCensus {
-	static var typed:ClosureIdentityValue->ClosureIdentityValue;
+	static var typed:ClosureIdentityValue->ClosureIdentityValue = scalarIdentity;
 	static var erased:Dynamic;
-	static var source:ClosureIdentityValue->ClosureIdentityValue;
+	static var source:ClosureIdentityValue->ClosureIdentityValue = scalarIdentity;
 	static var genuine:Dynamic;
 	public static function prepare():Void {
 		source = scalarIdentity;
@@ -56,8 +56,8 @@ function main():Int {
 		roundTrip = view;
 	}
 	if (roundTrip != genuine) return 6;
-	var missing:ClosureIdentityValue->ClosureIdentityValue = null, missingDynamic:Dynamic = missing;
-	var missingRestored:ClosureIdentityValue->ClosureIdentityValue = cast missingDynamic;
+	var missing:Null<ClosureIdentityValue->ClosureIdentityValue> = null, missingDynamic:Dynamic = missing;
+	var missingRestored:Null<ClosureIdentityValue->ClosureIdentityValue> = cast missingDynamic;
 	if (missingRestored != null || missingDynamic != null) return 7;
 	ScalarClosureIdentityCensus.prepare();
 	#if !wasm

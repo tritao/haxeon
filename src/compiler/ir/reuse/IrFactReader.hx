@@ -10,7 +10,6 @@ import compiler.query.QueryDatabase;
  * query being computed, the memo of what the stage makes of the function (`IrFunctionStages.run`); a compile without a session
  * reads the same facts, computed once per run, through the same reader.
  */
-@:nullSafety(Strict)
 class IrFactReader {
 	final facts:Null<IrStageFacts>;
 	final space:Int;

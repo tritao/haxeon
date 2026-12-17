@@ -64,7 +64,7 @@ class Marker {}
 
 		// A typedef that does not refer to itself is named from its fields, exactly as before.
 		var plain = resolve("Plain");
-		expect(nameOf(plain) == SemanticSignature.anonymousTypeName(fieldsOf(plain)),
+		expect(nameOf(plain) == SemanticSignature.anonymousTypeName(Needed.present(fieldsOf(plain), "Plain fields")),
 			'a plain structure keeps its structural name, got ${nameOf(plain)}');
 		expect(SemanticSignature.display(plain) == "{count:Int,name:String}",
 			'a plain structure shows its fields, got ${SemanticSignature.display(plain)}');

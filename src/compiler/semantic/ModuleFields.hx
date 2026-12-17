@@ -11,7 +11,6 @@ import compiler.syntax.Ast.AstVisibility;
  * (ModuleCanonicalizer, through AliasTable.moduleFieldPath) names them where they are stored, so typing, `final` rules,
  * globals and initialization order see ordinary static fields.
  */
-@:nullSafety(Strict)
 class ModuleFields {
 	static inline final SUFFIX = "$fields";
 

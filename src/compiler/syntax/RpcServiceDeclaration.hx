@@ -4,7 +4,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstInterface;
 
-@:nullSafety(Strict)
 class RpcServiceDeclaration {
 	public static function validate(declaration:AstInterface,
 			fail:(String, SourceSpan) -> Void):Void {

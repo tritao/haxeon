@@ -35,10 +35,12 @@ class GeneratedEqualityProvenanceMain {
 			for (path in ["Main.hx", "A.hx", "B.hx", "Value.hx"])
 				for (prefix in [false, true]) {
 					var edited = sources.copy();
-					edited.set(path, prefix ? "\n" + sources.get(path) : sources.get(path) + "\n// comment");
+					var original = Needed.present(sources.get(path), 'source $path');
+					var updated = prefix ? "\n" + original : original + "\n// comment";
+					edited.set(path, updated);
 					var c = create(sources);
 					c.compile("Main");
-					c.update(path, edited.get(path));
+					c.update(path, updated);
 					var warmResult = c.compile("Main");
 					if (valueType.indexOf("height") >= 0) {
 						var generatedOps = 0;

@@ -39,7 +39,6 @@ typedef StructureRewrite<T> = {
  * otherwise matches the fields of the cases that are not `null`. Without a `case null` the test is kept only for a subject
  * whose type can be null (`keepsNullBranch`).
  */
-@:nullSafety(Strict)
 class StructurePatterns {
 	/** Whether a case of the switch is a structure pattern: an object literal, whole or captured. */
 	public static function present(values:Array<AstExpression>):Bool {

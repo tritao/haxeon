@@ -23,10 +23,12 @@ class StructuralIterationMain {
 			return compiler;
 		}
 		var compiler = session(null);
-		var wasmSessions = [Wasm32 => session("wasm32"), WasmGc => session("wasm-gc")];
+		var wasm32Session = session("wasm32"),
+			wasmGcSession = session("wasm-gc");
+		var wasmSessions = [Wasm32 => wasm32Session, WasmGc => wasmGcSession];
 		for (incremental in [false, true]) {
 			if (incremental)
-				for (each in [compiler, wasmSessions[Wasm32], wasmSessions[WasmGc]])
+				for (each in [compiler, wasm32Session, wasmGcSession])
 					each.update("Counter.hx", StringTools.replace(counter, "return 4;", "return 5;"));
 			var result = compiler.compile("Main");
 			var checked = 0;
@@ -47,7 +49,7 @@ class StructuralIterationMain {
 			for (target in [Wasm32, WasmGc]) {
 				File.saveBytes(SuiteOutput.path('structural-iteration-$target-'
 					+ (incremental ? "incremental" : "clean") + ".wasm"),
-					new WasmBackend().compile(wasmSessions[target].compile("Main").ir, {
+					new WasmBackend().compile(Needed.present(wasmSessions[target], "wasm session").compile("Main").ir, {
 						target: target,
 						debugNames: true
 					}).bytes);

@@ -1,7 +1,6 @@
 package compiler.semantic;
 
 import compiler.core.QualifiedName;
-import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 import compiler.types.analysis.NoReturnDeclarations;
@@ -10,9 +9,9 @@ import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.types.analysis.ReceiverMutationInference;
 
-/** What one module contributed to the program purity is inferred over: its canonical declarations, as its state holds them. */
-@:nullSafety(Strict)
+/** What one module contributed to the program purity is inferred over: its canonical declarations (`CanonicalModule`). */
 private class Contribution {
+	public final canonical:CanonicalModule;
 	public final aliases:Array<AstTypeAlias>;
 	public final enums:Array<AstEnum>;
 	public final abstracts:Array<AstAbstract>;
@@ -20,20 +19,19 @@ private class Contribution {
 	public final classes:Array<AstClass>;
 	public final functions:Array<AstFunction>;
 
-	public function new(state:ModuleState) {
-		aliases = state.canonicalAliases;
-		enums = state.canonicalEnums;
-		abstracts = state.canonicalAbstracts;
-		interfaces = state.canonicalInterfaces;
-		classes = state.canonicalClasses;
-		functions = state.canonicalProgramFunctions;
+	public function new(canonical:CanonicalModule) {
+		this.canonical = canonical;
+		aliases = canonical.aliases;
+		enums = canonical.enums;
+		abstracts = canonical.abstracts;
+		interfaces = canonical.interfaces;
+		classes = canonical.classes;
+		functions = canonical.programFunctions;
 	}
 
-	/** Whether `state` holds these declarations still: a module made again holds new ones. */
-	public function heldBy(state:ModuleState):Bool
-		return aliases == state.canonicalAliases && enums == state.canonicalEnums
-			&& abstracts == state.canonicalAbstracts && interfaces == state.canonicalInterfaces
-			&& classes == state.canonicalClasses && functions == state.canonicalProgramFunctions;
+	/** Whether `canonical` is the same canonical module: a module made again holds a new one. */
+	public inline function heldBy(canonical:CanonicalModule):Bool
+		return this.canonical == canonical;
 }
 
 /**
@@ -49,7 +47,6 @@ private class Contribution {
  * where they reach a change through impure nodes, and every node that is found impure makes its pure dependents checked again,
  * which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
  */
-@:nullSafety(Strict)
 class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
 	final facts:DeclarationFacts;
 
@@ -234,14 +231,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * the nodes (`SessionScope.storedPurity`), which the update starts from and gives what changed; null when the compile keeps
 	 * no session, which infers the answers once.
 	 */
-	public function update(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
+	public function update(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
 		walkedNodes = 0;
 		reusedNodes = 0;
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
 		solvedAt = facts.changePoint();
 		if (changes == null) {
-			solveAnew(modules, names, derived, derivedMethods, owners, stored);
+			solveAnew(canonicalOf, names, derived, derivedMethods, owners, stored);
 			return;
 		}
 		if (changes.length > 0 && readers.full)
@@ -250,12 +247,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		// What arrives and what leaves: every module made again, gone or new, and every class whose made methods changed.
 		var present:Map<String, Bool> = [], leaving:Array<String> = [], arriving:Array<String> = [];
 		for (name in names) {
-			var state = modules.get(name);
-			if (state == null)
+			var canonical = canonicalOf(name);
+			if (canonical == null)
 				continue;
 			present.set(name, true);
 			var held = contributed.get(name);
-			if (held != null && held.heldBy(state))
+			if (held != null && held.heldBy(canonical))
 				continue;
 			if (held != null)
 				leaving.push(name);
@@ -283,10 +280,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		// A name declared twice is held as the signature table holds it only when every update starts over.
 		var arrivingKeys:Map<String, Bool> = [], arrivingTypes:Map<String, Bool> = [], clash = false;
 		for (module in arriving) {
-			var state = modules.get(module);
-			if (state == null)
+			var canonical = canonicalOf(module);
+			if (canonical == null)
 				continue;
-			var contribution = new Contribution(state);
+			var contribution = new Contribution(canonical);
 			eachKey(contribution, false, key -> {
 				if (arrivingKeys.exists(key) || signatures.exists(key) && !leavingKeys.exists(key))
 					clash = true;
@@ -309,7 +306,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 		}
 		if (clash) {
-			solveAnew(modules, names, derived, derivedMethods, owners, stored);
+			solveAnew(canonicalOf, names, derived, derivedMethods, owners, stored);
 			return;
 		}
 		// A class whose made methods changed is held again: one given them or losing them, or one whose made method's signature
@@ -374,9 +371,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			hold(name, made ?? contributedClass(name, owners), made != null);
 		}
 		for (module in arriving) {
-			var state = modules.get(module);
-			if (state != null)
-				add(module, state, derived);
+			var canonical = canonicalOf(module);
+			if (canonical != null)
+				add(module, canonical, derived);
 		}
 		for (name in shapes.keys())
 			if (aliases.exists(name) || abstracts.exists(name))
@@ -458,7 +455,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** Infers every answer anew (reusing persisted `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
-	function solveAnew(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
+	function solveAnew(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
 		var previousPure = pure,
 			previousNoReturn = noReturn,
@@ -483,16 +480,16 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		reset();
 		unique = true;
 		// In the signature table's order (`SemanticProgram.fillSignatures`), so that a name declared twice is held as it holds it.
-		var states:Array<ModuleState> = [];
+		var canonicalList:Array<{name:String, canonical:CanonicalModule}> = [];
 		for (name in names) {
-			var state = modules.get(name);
-			if (state != null)
-				states.push(state);
+			var canonical = canonicalOf(name);
+			if (canonical != null)
+				canonicalList.push({name: name, canonical: canonical});
 		}
 		var types:Map<String, Bool> = [];
-		for (state in states) {
-			var contribution = new Contribution(state);
-			contributed.set(state.name, contribution);
+		for (entry in canonicalList) {
+			var contribution = new Contribution(entry.canonical);
+			contributed.set(entry.name, contribution);
 			eachType(contribution, name -> {
 				if (types.exists(name))
 					unique = false;
@@ -503,14 +500,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			for (decl in contribution.enums)
 				enums.set(decl.name, decl);
 		}
-		for (state in states)
-			for (decl in state.canonicalInterfaces) {
+		for (entry in canonicalList)
+			for (decl in entry.canonical.interfaces) {
 				interfaces.set(decl.name, decl);
 				for (method in decl.methods)
 					claim(decl.name + "." + method.name, method);
 			}
-		for (state in states)
-			for (decl in state.canonicalClasses) {
+		for (entry in canonicalList)
+			for (decl in entry.canonical.classes) {
 				var held = derived.get(decl.name) ?? decl;
 				if (held != decl)
 					derivedClasses.set(decl.name, true);
@@ -518,15 +515,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				for (method in held.methods)
 					claim(decl.name + "." + method.name, method);
 			}
-		for (state in states)
-			for (decl in state.canonicalAbstracts) {
+		for (entry in canonicalList)
+			for (decl in entry.canonical.abstracts) {
 				abstracts.set(decl.name, decl);
 				for (method in decl.methods)
 					claim(decl.name + "." + method.name,
 						SemanticProgram.withOwnerTypeParameters(method, decl.typeParameters));
 			}
-		for (state in states)
-			for (fn in state.canonicalProgramFunctions)
+		for (entry in canonicalList)
+			for (fn in entry.canonical.programFunctions)
 				claim(fn.name, fn);
 		var currentInference = newInference();
 		inference = currentInference;
@@ -731,9 +728,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			aliases.remove(decl.name);
 	}
 
-	/** Holds what module `module` contributes (`state`), its classes as `derived` gives them where it does. */
-	function add(module:String, state:ModuleState, derived:Map<String, AstClass>):Void {
-		var contribution = new Contribution(state);
+	/** Holds what module `module` contributes (`canonical`), its classes as `derived` gives them where it does. */
+	function add(module:String, canonical:CanonicalModule, derived:Map<String, AstClass>):Void {
+		var contribution = new Contribution(canonical);
 		contributed.set(module, contribution);
 		for (decl in contribution.aliases)
 			aliases.set(decl.name, decl);
@@ -1334,7 +1331,6 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 }
 
 /** `PurityInference.PurityNames` of a set of declarations, as `ProgramPurity`'s are of those it keeps. */
-@:nullSafety(Strict)
 private class DeclaredPurityNames implements compiler.types.analysis.PurityInference.PurityNames {
 	final signatures:Map<String, AstFunction>;
 	final classes:Map<String, AstClass>;

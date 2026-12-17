@@ -18,7 +18,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * decoding any stored function bodies. Under `--check-reuse`, the pipeline still runs and compares its result against the
  * persisted snapshot.
  */
-@:nullSafety(Strict)
 class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	public static inline final KIND = "pipeline-snapshot";
 

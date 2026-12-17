@@ -6,18 +6,18 @@ class SpecializedMapIncrementalMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Value.hx",
 			"struct Value { public var number:Int; public function new(number:Int) this.number = number; }");
-		compiler.update("Holder.hx", "class Holder { public var entries:Map<Int, Value>; public function new() {} }");
+		compiler.update("Holder.hx", "class Holder { public var entries:Null<Map<Int, Value>>; public function new() {} }");
 		compiler.update("Main.hx",
 			"class Main { static function main():Int { var h = new Holder(); return h == null ? 1 : 42; } }");
 		var first = compiler.compile("Main");
 		if (GeneratedProgramRunner.exitCode(first) != 42) throw "type-only map field changed behavior";
 		assertOwner(first.ir, true);
 		compiler.update("Main.hx",
-			"class Main { static function main():Int { var h = new Holder(); h.entries = new Map(); h.entries.set(1, new Value(42)); var v = h.entries.get(1); return v == null ? 1 : v.number; } }");
+			"class Main { static function main():Int { var h = new Holder(); var entries = new Map(); h.entries = entries; entries.set(1, new Value(42)); var v = entries.get(1); return v == null ? 1 : v.number; } }");
 		var second = compiler.compile("Main");
 		if (GeneratedProgramRunner.exitCode(second) != 42) throw "map operations after edit lost their owner";
 		assertOwner(second.ir, true);
-		compiler.update("Holder.hx", "class Holder { public var entries:Map<Int, Int>; public function new() {} }");
+		compiler.update("Holder.hx", "class Holder { public var entries:Null<Map<Int, Int>>; public function new() {} }");
 		compiler.update("Main.hx",
 			"class Main { static function main():Int { var h = new Holder(); return h == null ? 1 : 42; } }");
 		var third = compiler.compile("Main");

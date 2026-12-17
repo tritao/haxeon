@@ -11,7 +11,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Immutable release metadata used by the registry source adapter. */
-@:nullSafety(Strict)
 class RegistryVersion {
 	public final version:String;
 
@@ -44,10 +43,8 @@ typedef RegistryPackage = {
 }
 
 /** A registry release that is not in the index: a range nothing matches, or a locked version an upgrade removed. */
-@:nullSafety(Strict)
 class MissingRelease extends InternalError {}
 
-@:nullSafety(Strict)
 class RegistryIndex {
 	public final packages:Map<String, Array<RegistryVersion>>;
 

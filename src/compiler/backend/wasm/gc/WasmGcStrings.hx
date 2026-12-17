@@ -21,7 +21,6 @@ import compiler.backend.wasm.runtime.WasmUtf16Strings;
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
-@:nullSafety(Strict)
 class WasmGcStrings {
 	final representation:WasmGcRepresentation;
 	final gc:WasmGcContext;
@@ -711,7 +710,7 @@ class WasmGcStrings {
 				switch body.opcode(row) {
 					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Obj(name): constructed.set(name, true);
+							case Obj(nameSym): var name = nameSym.name(); constructed.set(name, true);
 							default:
 						}
 					case IrOpcode.Call, IrOpcode.CNativeCall:

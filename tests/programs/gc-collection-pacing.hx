@@ -1,7 +1,7 @@
 import std.memory.Collector;
 
 class Cell {
-	public var next:Cell;
+	public var next:Null<Cell> = null;
 	public var value:Int;
 
 	public function new(value:Int) {
@@ -16,7 +16,7 @@ function main():Int {
 	var collectionsBefore = Collector.collections();
 	var allocatedBefore = Collector.allocatedBytes();
 	for (round in 0...64) {
-		var head:Cell = null;
+		var head:Null<Cell> = null;
 		for (i in 0...100000) {
 			var cell = new Cell(i);
 			cell.next = head;

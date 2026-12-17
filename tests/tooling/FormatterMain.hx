@@ -172,7 +172,7 @@ class FormatterMain {
 			}
 		];
 		for (item in cases) {
-			var once = Formatter.format(item.source, FormatConfigTools.make(4, false));
+			var once = Needed.present(Formatter.format(item.source, FormatConfigTools.make(4, false)), "formatted");
 			if (once != item.expected)
 				throw 'Layout of ${item.name}:\n${item.source}\nbecame\n$once';
 			if (Formatter.format(once, FormatConfigTools.make(4, false)) != once)
@@ -197,8 +197,8 @@ class FormatterMain {
 			once = Formatter.format(source, FormatConfigTools.make(4, false));
 		if (once != source)
 			throw 'A leading #! line changed:\n$source\nbecame\n$once';
-		var spaced = Formatter.format("#!/usr/bin/env haxeon\nfunction main(){Sys.println(1);}\n",
-			FormatConfigTools.make(4, false));
+		var spaced = Needed.present(Formatter.format("#!/usr/bin/env haxeon\nfunction main(){Sys.println(1);}\n",
+			FormatConfigTools.make(4, false)), "shebang format");
 		if (!StringTools.startsWith(spaced, "#!/usr/bin/env haxeon\nfunction main() {"))
 			throw 'Code after a #! line was not formatted:\n$spaced';
 	}
@@ -258,7 +258,7 @@ class FormatterMain {
 			"function main():Int {\nvar text = \"{ literal }\"; // }\n/* keep { } */\nif (true) {\nreturn 42;   \n}\n}\n",
 			expected =
 				"function main():Int {\n  var text = \"{ literal }\"; // }\n  /* keep { } */\n  if (true) {\n    return 42;\n  }\n}\n",
-			formatted = Formatter.format(source, FormatConfigTools.make(2, true));
+			formatted = Needed.present(Formatter.format(source, FormatConfigTools.make(2, true)), "formatted");
 		if (formatted != expected || Formatter.format(formatted, FormatConfigTools.make(2, true)) != expected)
 			throw "canonical formatter output was not stable";
 
@@ -284,7 +284,8 @@ class FormatterMain {
 			}
 		if (syntaxCount == 0 || lexical[lexicalIndex].kind != TokenKind.Eof)
 			throw "lossless scanner changed syntax token sequence";
-		var formattedRoundTrip = Formatter.format(file.text, FormatConfigTools.make(2, true)),
+		var formattedRoundTrip = Needed.present(Formatter.format(file.text, FormatConfigTools.make(2, true)),
+				"formatted round-trip"),
 			reformattedLexical = new Lexer(new SourceFile("formatted.hx", formattedRoundTrip)).tokenize(),
 			originalLexical = new Lexer(file).tokenize();
 		lexicalIndex = 0;
@@ -304,7 +305,7 @@ class FormatterMain {
 		for (width in [100, 20, 8]) {
 			var numericConfig = FormatConfigTools.make(2, true);
 			numericConfig.lineWidth = width;
-			var output = Formatter.format(numericSource, numericConfig);
+			var output = Needed.present(Formatter.format(numericSource, numericConfig), "numeric format");
 			for (literal in [
 				"1e-12",
 				"2E+10",
@@ -360,7 +361,7 @@ class FormatterMain {
 		config.lineWidth = 60;
 		var wrappedSource =
 			"function build(name:String,arguments:Array<String>,configuration:Configuration):BuildResult { return computeSomething(firstValue,transform(secondValue),thirdValue); }\n",
-			wrapped = Formatter.format(wrappedSource, config),
+			wrapped = Needed.present(Formatter.format(wrappedSource, config), "wrapped format"),
 			// An over-long list is filled, wrapping as late as it fits: calls continue one level deeper, parameters two.
 			expectedWrapped =
 				"function build(name:String, arguments:Array<String>,\n    configuration:Configuration):BuildResult {\n  return computeSomething(firstValue,\n    transform(secondValue), thirdValue);\n}\n";
@@ -394,7 +395,7 @@ class FormatterMain {
 
 		var switchSource =
 			"function main():Int { switch value { case First: return firstValue; case Second: return secondValue; default: return 0; } return 0; }\n",
-			switchFormatted = Formatter.format(switchSource, config),
+			switchFormatted = Needed.present(Formatter.format(switchSource, config), "switch format"),
 			// Arms written on their case's line stay there.
 			expectedSwitch =
 				"function main():Int {\n  switch value {\n    case First: return firstValue;\n    case Second: return secondValue;\n    default: return 0;\n  }\n  return 0;\n}\n";
@@ -411,14 +412,15 @@ class FormatterMain {
 			expectedExpression =
 				"function main():Int {\n  var result = firstCondition\n    ? firstValue : secondValue;\n  return firstObject.secondObject.thirdObject\n    .compute(firstArgument, secondArgument);\n}\n";
 		expressionConfig.lineWidth = 50;
-		var expressionFormatted = Formatter.format(expressionSource, expressionConfig);
+		var expressionFormatted = Needed.present(Formatter.format(expressionSource, expressionConfig),
+			"expression format");
 		if (expressionFormatted != expectedExpression
 			|| Formatter.format(expressionFormatted, expressionConfig) != expectedExpression)
 			throw "expression chains and ternaries were not formatted canonically";
 
 		var literalSource =
 			"function main():Int { var values=[firstValue,secondValue,thirdValue,fourthValue]; var value={firstValue:firstValue,secondValue:secondValue,thirdValue:thirdValue}; return values[0]; }\n",
-			literalFormatted = Formatter.format(literalSource, expressionConfig),
+			literalFormatted = Needed.present(Formatter.format(literalSource, expressionConfig), "literal format"),
 			expectedLiterals =
 				"function main():Int {\n  var values = [\n    firstValue,\n    secondValue,\n    thirdValue,\n    fourthValue\n  ];\n  var value = {\n    firstValue: firstValue,\n    secondValue: secondValue,\n    thirdValue: thirdValue\n  };\n  return values[0];\n}\n";
 		if (literalFormatted != expectedLiterals

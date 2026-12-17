@@ -22,7 +22,6 @@ import compiler.ir.reuse.IrFunctionValues;
  * one is named: a contribution keeps numbers, and the whole-program step reads them without making a key. A session keeps one
  * with the contributions (`HlFunctionQueries`), which only grows, as the field names of a program do.
  */
-@:nullSafety(Strict)
 class IrFieldKeys {
 	/** Sentinel owner for a direct-call return source (`callKeyBySymbol`), never a class name. */
 	public static inline final CALL_OWNER = "()";
@@ -94,7 +93,6 @@ class IrFieldKeys {
  * stored value is non-null when its definition says so at a glance (`IrNonNullFields.fresh`); one that is a field read is non-null
  * when that field is.
  */
-@:nullSafety(Strict)
 class IrFieldStores {
 	@:processWide("the contribution of a function that stores, makes and reflects nothing, never changed")
 	public static final NONE = new IrFieldStores();
@@ -391,7 +389,6 @@ class IrFieldStores {
  * A call of a constructor on it is followed: the fields that constructor sets count (`IrNonNullFields`), and when the constructor
  * lets nothing see the object, so do the fields set after the call.
  */
-@:nullSafety(Strict)
 class IrObjectInit {
 	/** A set value that is non-null at a glance, rather than a field's (`sources`). */
 	public static inline final FRESH = -1;
@@ -514,7 +511,6 @@ class IrObjectInit {
  * numbers: each declared field of the program is a slot, and so is each argument of a function only called directly, and a
  * contribution's keys resolve to slots once per build.
  */
-@:nullSafety(Strict)
 class IrNonNullFields {
 	static final NONE:SymbolMap<Bool> = new SymbolMap();
 
@@ -1135,7 +1131,7 @@ class IrNonNullFields {
 		var foreign = [for (_ in 0...objects.length) false];
 		function made(type:IrType)
 			switch type {
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					var nameId = SymbolTable.known(name);
 					if (nameId.isNone())
 						return;
@@ -1667,7 +1663,7 @@ class IrNonNullFields {
 				case IrOpcode.FieldSet:
 					var fieldSym = body.symbol(row), name = fieldSym.name, objVal = body.operand(row, 0);
 					switch body.valueType(objVal) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							var value = body.operand(row, 1);
 							if (isReference(body.valueType(value))) {
 								var flowProven = flow != null && flow.isNonNull(value);
@@ -1735,7 +1731,7 @@ class IrNonNullFields {
 						bootActive = false;
 					var objVal = body.operand(row, 0), methodSym = body.symbol(row);
 					switch body.valueType(objVal) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							passedMethodArguments(body, row, objVal, type, methodSym, receiver, keys, flow, made);
 						default:
 							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, methodSym.name);
@@ -1995,7 +1991,7 @@ class IrNonNullFields {
 					owner = "()" + body.symbol(target).name;
 				case IrOpcode.ToDyn:
 					switch body.valueType(body.operand(target, 0)) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							owner = type;
 						default:
 					}
@@ -2323,7 +2319,7 @@ class IrNonNullFields {
 				case IrOpcode.FieldGet:
 					var objVal = body.operand(row, 0);
 					return switch body.valueType(objVal) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							var ownerId = body.valueSymbolId(objVal), fieldSym = body.symbol(row);
 							!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym) : keys.key(type, fieldSym.name);
 						default: NOT_FRESH;
@@ -2351,7 +2347,6 @@ class IrNonNullFields {
 }
 
 /** An object's initialization (`IrObjectInit`) with the index of the function it is in, whose arguments its sources name. */
-@:nullSafety(Strict)
 private class OwnedInit {
 	public final init:IrObjectInit;
 	public final owner:Int;
@@ -2363,7 +2358,6 @@ private class OwnedInit {
 }
 
 /** What tells which candidate fields every object is given (`IrNonNullFields.dropUnset`). */
-@:nullSafety(Strict)
 private class FieldInits {
 	/** By object index, whether something other than the program makes objects of it. */
 	public final foreign:Array<Bool>;
@@ -2385,7 +2379,6 @@ private class FieldInits {
  * What `IrNonNullFields` solved a program from besides the functions' bodies: each function's contribution, copies of the lists
  * of objects, natives, C natives and functions, since a later stage may add to a program's list, and the entry.
  */
-@:nullSafety(Strict)
 private class IrNonNullInputs {
 	final contributions:Array<IrFieldStores>;
 	final objects:Array<IrObject>;

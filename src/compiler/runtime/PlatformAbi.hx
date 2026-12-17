@@ -6,7 +6,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
 /** Host types whose implementation is supplied by the HashLink/Haxe platform. */
-@:nullSafety(Strict)
 class PlatformAbi {
 	static final types:Map<String, Bool> = [
 		StdlibNames.ENCODING => true,

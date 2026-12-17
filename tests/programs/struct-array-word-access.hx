@@ -24,8 +24,8 @@ struct ArrayWordTiny {
 
 /** Exports also serve the paired scalar-lane microbenchmark. Preparation is outside its allocation window. */
 class ArrayWordBench {
-	static var rects:Array<ArrayWordRect>;
-	static var tiny:Array<ArrayWordTiny>;
+	static var rects:Array<ArrayWordRect> = [];
+	static var tiny:Array<ArrayWordTiny> = [];
 	public static function prepare(n:Int):Void {
 		rects = [];
 		tiny = [];

@@ -14,7 +14,6 @@ import compiler.syntax.AstBody.AstStmtKind;
  * What a function (or a constructor) was found to depend on, null for a direct effect, with the declaration facts its walk read
  * (`DeclarationFacts`): its own signature and body, and what it asked of the rest of the program (`PurityInference.record`).
  */
-@:nullSafety(Strict)
 class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedResult {
 	public final dependencies:Null<Map<String, Bool>>;
 
@@ -52,7 +51,6 @@ typedef PurityTables = {
 	final constructors:Map<String, Bool>;
 }
 
-@:nullSafety(Strict)
 class PurityInference {
 	public static inline var TO_STRING = "$to-string";
 	static inline var FRESH_CONSTRUCTOR = "$fresh-constructor:";
@@ -824,7 +822,6 @@ private typedef LocalFact = {
 }
 
 /** Walks one body with lexical locals, collecting callees and rejecting direct effects. */
-@:nullSafety(Strict)
 private class PurityWalker {
 	public final dependencies:Map<String, Bool> = [];
 

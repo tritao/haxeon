@@ -32,7 +32,6 @@ typedef IrIteratorStore = {
  * functions with exception handling are skipped: a handler sees the locals as they were when its try began, which source
  * locals get around by becoming cells, and the position would not.
  */
-@:nullSafety(Strict)
 class IrIteratorReplacement {
 	final body:IrBody;
 

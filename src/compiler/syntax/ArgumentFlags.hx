@@ -11,13 +11,13 @@ import compiler.syntax.Ast.AstArgument;
  * to another argument that does not escape either. `SCOPED` marks a span argument the function only borrows for the call
  * (`@:scoped`, ADR 0029 decision 8): a caller may pass a span whose memory lives only as long as the call.
  */
-@:nullSafety(Strict)
 class ArgumentFlags {
 	public static inline final NONE = 0;
 	public static inline final OPTIONAL = 1;
 	public static inline final ESCAPING = 2;
 	public static inline final SCOPED = 4;
 
+	@:processWide("shared immutable empty argument-flags sentinel, never mutated")
 	static final EMPTY_FLAGS:Array<Int> = [];
 
 	/** The flags of a function declared with `arguments`. */

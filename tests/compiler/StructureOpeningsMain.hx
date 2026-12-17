@@ -67,7 +67,7 @@ class StructureOpeningsMain {
 			"}"
 		]);
 		opens("Dynamic converted into a generic function's parameter", [
-			"function fromDynamic<T>(d:Dynamic):T return d;",
+			"@:nullSafety(Off) function fromDynamic<T>(d:Dynamic):T return d;",
 			"function main():Int {",
 			"	var d:Dynamic = {x: 20, y: 22};",
 			"	var p:Pair = fromDynamic(d);",

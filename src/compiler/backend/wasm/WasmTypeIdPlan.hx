@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
@@ -15,7 +16,6 @@ import compiler.ir.IrTypeTools;
  * collides. `hashOf` gives each id's stable hash back.
  */
 @:allow(compiler.backend.wasm.incremental.WasmUnitCache)
-@:nullSafety(Strict)
 class WasmTypeIdPlan {
 	/** The type id of the class whose class id is 0: ids from here on are class ids, so 0 stays the id of no type. */
 	public static inline final CLASS_BASE = 1;
@@ -52,7 +52,7 @@ class WasmTypeIdPlan {
 				if (key == null)
 					continue;
 				switch key {
-					case Obj(object) if (classIds.exists(object)):
+					case Obj(objectSym) if (classIds.exists(objectSym.name())): var object = objectSym.name();
 						var classId:Int = cast classIds.get(object), id = CLASS_BASE + classId;
 						if (classId < 0 || id == WasmLayout.CLOSURE_TYPE_ID)
 							throw new InternalError('Class id $classId of "$object" has no Wasm type id');
@@ -150,21 +150,21 @@ class WasmTypeIdPlan {
 			Dyn,
 			TypeRef,
 			Array(Dyn),
-			Abstract("native_callback"),
-			Abstract("native_pointer"),
-			Abstract("realtime_bytes"),
-			Abstract("realtime_iterator")
+			Abstract(IrTypeTools.NATIVE_CALLBACK),
+			Abstract(IrTypeTools.NATIVE_POINTER),
+			Abstract(IrTypeTools.REALTIME_BYTES),
+			Abstract(IrTypeTools.REALTIME_ITERATOR)
 		];
 		for (object in program.objects) {
-			types.push(Obj(object.name));
+			types.push(Obj(SymbolTable.intern(object.name)));
 			for (field in object.fields) types.push(IrTypeTools.valueType(field.type));
 		}
 		for (item in program.enums) {
-			types.push(Enum(item.name));
+			types.push(Enum(SymbolTable.intern(item.name)));
 			for (variant in item.cases) for (param in variant.params) types.push(param);
 		}
 		for (item in program.interfaces) {
-			types.push(Virtual(item.name));
+			types.push(Virtual(SymbolTable.intern(item.name)));
 			for (method in item.methods) {
 				for (argument in method.arguments) types.push(argument);
 				types.push(method.result);

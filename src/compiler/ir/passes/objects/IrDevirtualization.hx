@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrExactValues;
@@ -50,7 +51,6 @@ import compiler.ir.reuse.IrStageMemos;
  * - Warm builds (`stageMemos != null`) record exact hierarchy and target-signature facts via `IrFactReader` so
  *   adding or removing subclasses/overrides cleanly invalidates affected callers.
  */
-@:nullSafety(Strict)
 class IrDevirtualization extends IrFunctionPass {
 	public static inline final STAGE = "devirtualization";
 
@@ -384,7 +384,7 @@ class IrDevirtualization extends IrFunctionPass {
 					edited.pushOperand(recv);
 					var toDynRow = edited.endRow(IrOpcode.ToDyn, dynVal, 0, pos);
 					edited.linkBefore(block, row, toDynRow);
-					var castVal = edited.newValue("$devirt-cast", edited.typeId(Obj(castClass)));
+					var castVal = edited.newValue("$devirt-cast", edited.typeId(Obj(SymbolTable.intern(castClass))));
 					edited.beginRow();
 					edited.pushOperand(dynVal);
 					var castRow = edited.endRow(IrOpcode.SafeCast, castVal, IrBuilder.PROVEN_CAST, pos);
@@ -491,7 +491,7 @@ class IrDevirtualization extends IrFunctionPass {
 
 		var receiverType = materialize ? IrTypeIds.type(exactType) : body.valueType(cur);
 		var owner:Null<String> = switch receiverType {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 		var targetName:Null<String>;
@@ -501,7 +501,7 @@ class IrDevirtualization extends IrFunctionPass {
 			if (!isDispatchEntry || hasForeignInterfaceMethod)
 				return false;
 			var interfaceName:Null<String> = switch receiverType {
-				case Virtual(name): name;
+				case Virtual(nameSym): var name = nameSym.name(); name;
 				default: null;
 			};
 			if (interfaceName == null)
@@ -513,7 +513,7 @@ class IrDevirtualization extends IrFunctionPass {
 				return false;
 			castClass = resolved.className;
 			targetName = resolved.targetName;
-			receiverType = Obj(castClass);
+			receiverType = Obj(SymbolTable.intern(castClass));
 		} else {
 			var methodRes = resolutionTable();
 			var objMap = objectsMap();
@@ -631,7 +631,7 @@ class IrDevirtualization extends IrFunctionPass {
 		if (IrTypeIdentity.same(actual, expected))
 			return true;
 		return switch [actual, expected] {
-			case [Obj(actualName), Obj(expectedName)]:
+			case [Obj(actualNameSym), Obj(expectedNameSym)]: var actualName = actualNameSym.name(); var expectedName = expectedNameSym.name();
 				var cur:Null<String> = actualName;
 				var depth = 0;
 				var objMap = objectsMap();
@@ -642,7 +642,7 @@ class IrDevirtualization extends IrFunctionPass {
 					cur = obj == null ? null : obj.base;
 				}
 				false;
-			case [Virtual(actualName), Virtual(expectedName)]:
+			case [Virtual(actualNameSym), Virtual(expectedNameSym)]: var actualName = actualNameSym.name(); var expectedName = expectedNameSym.name();
 				interfaceExtends(actualName, expectedName, 0);
 			case [Array(actualEl), Array(expectedEl)]:
 				switch expectedEl {

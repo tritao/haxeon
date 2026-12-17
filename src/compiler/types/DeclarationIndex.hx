@@ -47,7 +47,6 @@ enum abstract DeclarationKind(String) {
  */
 @:lifetime(permanent)
 @:threadSafe
-@:nullSafety(Strict)
 class DeclarationId {
 	@:processWide("interned names: a name always denotes the same id, and the table only grows")
 	static final byName:Map<String, DeclarationId> = [];
@@ -430,8 +429,8 @@ class DeclarationIndex {
 	/** The local generic functions a worker clone indexed (`indexLocalTypeParameters`), for its parent to take after the wave. */
 	var localOwners:Null<Array<SymbolId>> = null;
 
-	public final inheritance:NominalInheritance;
-	public final conversions:AbstractConversionGraph;
+	@:nullSafety(Off) public final inheritance:NominalInheritance;
+	@:nullSafety(Off) public final conversions:AbstractConversionGraph;
 
 	final aliasSpans:Map<String, SourceSpan>;
 
@@ -439,7 +438,7 @@ class DeclarationIndex {
 	 * Typedefs of an anonymous structure that lie on a cycle of typedef references, found from the declarations alone so
 	 * that a structure's name never depends on which typedef happened to be resolved first.
 	 */
-	final recursiveAliases:SymbolMap<Bool>;
+	var recursiveAliases:SymbolMap<Bool>;
 
 	/** Where a diagnostic about the program as a whole is reported: its first declaration. */
 	public final fallbackSpan:SourceSpan;
@@ -625,48 +624,49 @@ class DeclarationIndex {
 			internalTypes = source.internalTypes;
 			sourcePackages = source.sourcePackages;
 			leftOut = source.leftOut;
+			resolvedAliases = source.resolvedAliases.copy();
 			declaredTypes = source.declaredTypes.workerClone(this);
 			types = declaredTypes;
 			inheritance = new NominalInheritance(this);
 			conversions = new AbstractConversionGraph(this, false);
-			resolvedAliases = source.resolvedAliases.copy();
-			return;
-		}
-		if (program == null)
-			throw new InternalError("Missing AST program");
-		typeEntries = [];
-		aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ALIASES, null, true);
-		enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS, null,
-			true);
-		abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ABSTRACTS, null, true);
-		enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ENUM_ABSTRACTS, null, true);
-		enumAbstractList = [];
-		abstractEqualityOperators = new SymbolMap();
-		interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_INTERFACES, null, true);
-		classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES,
-			null, true);
-		symbols = [];
-		typeConstraints = new SymbolMap();
-		typeParametersByOwner = new SymbolMap();
-		aliasSpans = [];
-		internalTypes = [];
-		resolvedAliases = new SymbolMap();
-		declaredTypes = new DeclaredTypes(this);
-		types = declaredTypes;
-		fallbackSpan = firstSpan(program, emptySpan);
-		aliasList = program.aliases;
-		initialAliases = program.aliases;
-		registerDeclarations(program);
-		recursiveAliases = findRecursiveAliases();
-		inheritance = new NominalInheritance(this);
-		conversions = new AbstractConversionGraph(this, false);
-		if (validate) {
-			connectShapes();
-			validateProgramSignatures(program);
+		} else {
+			if (program == null)
+				throw new InternalError("Missing AST program");
+			typeEntries = [];
+			aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
+				DeclarationFacts.KIND_ALIASES, null, true);
+			enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS,
+				null, true);
+			abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
+				DeclarationFacts.KIND_ABSTRACTS, null, true);
+			enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
+				DeclarationFacts.KIND_ENUM_ABSTRACTS, null, true);
+			enumAbstractList = [];
+			abstractEqualityOperators = new SymbolMap();
+			interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
+				DeclarationFacts.KIND_INTERFACES, null, true);
+			classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape,
+				DeclarationFacts.KIND_CLASSES, null, true);
+			symbols = [];
+			typeConstraints = new SymbolMap();
+			typeParametersByOwner = new SymbolMap();
+			aliasSpans = [];
+			internalTypes = [];
+			resolvedAliases = new SymbolMap();
+			fallbackSpan = firstSpan(program, emptySpan);
+			aliasList = program.aliases;
+			initialAliases = program.aliases;
+			recursiveAliases = new SymbolMap();
+			declaredTypes = new DeclaredTypes(this);
+			types = declaredTypes;
+			registerDeclarations(program);
+			recursiveAliases = findRecursiveAliases();
+			inheritance = new NominalInheritance(this);
+			conversions = new AbstractConversionGraph(this, false);
+			if (validate) {
+				connectShapes();
+				validateProgramSignatures(program);
+			}
 		}
 	}
 
@@ -714,10 +714,11 @@ class DeclarationIndex {
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
 			typeEntries.set(decl.name, new ResolvedTypeEntry(AbstractType(decl), internalSpan));
-			if (decl.values != null) {
+			final values = decl.values;
+			if (values != null) {
 				enumAbstracts.set(decl.name, decl);
 				enumAbstractList.push(decl);
-				for (value in decl.values)
+				for (value in values)
 					declare(DeclarationKind.Member, decl.name + "." + value.name, value.span);
 			}
 			for (method in decl.methods)
@@ -833,14 +834,14 @@ class DeclarationIndex {
 	 * The resolved types of declarations: the declared ones (DeclaredTypes) until the typer binds its table
 	 * (TypingSession.bindSemantic). Every reader of a field's type or a function's signature asks here.
 	 */
-	public var types(default, null):DeclarationTypes;
+	@:nullSafety(Off) public var types(default, null):DeclarationTypes;
 
 	/** Gives the typer's table, which answers for declarations whose type their initializer or body gives. */
 	public function bindTypes(table:DeclarationTypes):Void
 		types = table;
 
 	/** The declared types, as the syntax gives them, which the typer's table falls back on. */
-	public final declaredTypes:DeclaredTypes;
+	@:nullSafety(Off) public final declaredTypes:DeclaredTypes;
 
 	/**
 	 * A field's annotation. An unannotated field has none: its type is its initializer's, which only the typer's table gives
@@ -1551,6 +1552,8 @@ class DeclarationIndex {
 		collectLazyAliasReferences(root.type, root.typeParameters, pending);
 		while (pending.length > 0) {
 			var next = pending.pop();
+			if (next == null)
+				break;
 			if (next == root.name)
 				return true;
 			if (seen.exists(next))
@@ -1604,9 +1607,14 @@ class DeclarationIndex {
 			};
 			if (!anonymous)
 				continue;
-			var seen:Map<String, Bool> = [], pending = edges.get(name).copy();
+			var start = edges.get(name);
+			if (start == null)
+				continue;
+			var seen:Map<String, Bool> = [], pending = start.copy();
 			while (pending.length > 0) {
 				var next = pending.pop();
+				if (next == null)
+					break;
 				if (next == name) {
 					result.set(SymbolTable.intern(name), true);
 					break;
@@ -1614,8 +1622,10 @@ class DeclarationIndex {
 				if (seen.exists(next))
 					continue;
 				seen.set(next, true);
-				for (target in edges.get(next))
-					pending.push(target);
+				var targets = edges.get(next);
+				if (targets != null)
+					for (target in targets)
+						pending.push(target);
 			}
 		}
 		return result;
@@ -2073,6 +2083,8 @@ class DeclarationIndex {
 		var visited = new SymbolMap<Bool>(), pending = inheritance.parents(declaredInstance(owner)).copy();
 		while (pending.length > 0) {
 			var parent = pending.shift();
+			if (parent == null)
+				continue;
 			switch parent {
 				case TInstance(_, parentName, _):
 					if (visited.exists(parentName.symbol))

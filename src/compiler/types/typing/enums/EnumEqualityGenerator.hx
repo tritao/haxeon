@@ -29,7 +29,6 @@ import compiler.types.typing.generators.ValueEqualityGenerator;
  * makes values of an enum known only at run time: the reader of a value's arguments that `Type.enumParameters` calls, and the
  * creator `Type.createEnumIndex` and `Type.allEnums` call on an enum held as a value (`Enum<T>`).
  */
-@:nullSafety(Strict)
 class EnumEqualityGenerator {
 	public static inline final EQUALS_PREFIX = "$enum-equals:";
 	public static inline final REFLECTIVE_PREFIX = "$enum-reflect-equals:";

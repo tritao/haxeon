@@ -21,7 +21,6 @@ import compiler.ir.Ir;
  * checking (HlLower). It is the same kind of fact as IrNonNullFacts, about one class instead of non-null. Every backend lowers
  * `ExactTypeTest` inline: a type load and a compare (HlLower, CFunctionLower, WasmFunctionLower).
  */
-@:nullSafety(Strict)
 class IrExactTypeFacts {
 	/** The body's graph, while it has facts. */
 	var graph:Null<IrBodyGraph> = null;
@@ -114,7 +113,7 @@ class IrExactTypeFacts {
 				var named = definedBy(body, classRows, body.operand(test, 1));
 				if (named >= 0)
 					switch body.typeOperand(named) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							factBlocks.push(yes);
 							factValues.push(body.operand(test, 0));
 							factTypes.push(type);
@@ -126,7 +125,7 @@ class IrExactTypeFacts {
 				var named = definedBy(body, classRows, body.operand(matched, 1));
 				if (named >= 0)
 					switch body.typeOperand(named) {
-						case Obj(type):
+						case Obj(typeSym): var type = typeSym.name();
 							instanceBlocks.push(yes);
 							instanceValues.push(body.operand(matched, 0));
 							instanceTypes.push(type);

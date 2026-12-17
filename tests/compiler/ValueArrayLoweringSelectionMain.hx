@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.AllocationMeter;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -87,8 +88,8 @@ class ValueArrayLoweringSelectionMain {
 		var memos = session(),
 			program = build(1, 64, false),
 			user = new IrBuilder(),
-			values = user.argument("values", Array(Obj("Record0")));
-		user.returnValue(user.fieldGet(user.arrayGet(values, user.constInt(0), Obj("Record0")), "x", I32));
+			values = user.argument("values", Array(Obj(SymbolTable.intern("Record0"))));
+		user.returnValue(user.fieldGet(user.arrayGet(values, user.constInt(0), Obj(SymbolTable.intern("Record0"))), "x", I32));
 		var original = user.finish("user", I32, Ordinary);
 		program.functions.push(original);
 		var count = program.functions.length,
@@ -136,14 +137,14 @@ class ValueArrayLoweringSelectionMain {
 				methods: [],
 				fields: [{name: "x", type: I32}]
 			});
-			program.staticFields.push({name: "values" + i, type: Array(Obj(name))});
+			program.staticFields.push({name: "values" + i, type: Array(Obj(SymbolTable.intern(name)))});
 		}
 		program.objects.push({name: "Ordinary", isValue: false, base: null, interfaces: [], methods: [], fields: []});
 		for (i in 0...functions) {
 			var b = new IrBuilder(), result = b.constInt(i);
 			if (unusedArrayMetadata) {
 				b.argument("unusedDynamic", Array(Dyn));
-				b.argument("unusedReference", Array(Obj("Ordinary")));
+				b.argument("unusedReference", Array(Obj(SymbolTable.intern("Ordinary"))));
 			}
 			for (j in 0...20)
 				result = b.add(result, b.constInt(j));

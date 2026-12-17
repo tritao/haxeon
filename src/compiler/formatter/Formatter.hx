@@ -33,7 +33,6 @@ private typedef Replacement = {
  * drops: the comma that ends the fields of an object literal or initializer (`dropTrailingCommas`). Unbalanced brackets, as in
  * code being typed, are refused, since their layout would only confuse.
  */
-@:nullSafety(Strict)
 final class Formatter {
 	public static function format(source:String, config:FormatConfig, ?rangeStart:Int, ?rangeEnd:Int,
 			?path:String):Null<String> {

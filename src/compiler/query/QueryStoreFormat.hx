@@ -24,7 +24,6 @@ typedef SegmentFrame = {
  * 2. Body: sequential 32-bit aligned sections, verified lazily per `BLOCK_SIZE` (256 KiB) block on first read.
  * 3. Trailer: header Ints, section lengths, per-block body checksums, UTF-8 name table, and `trailerAt` as the final four bytes.
  */
-@:nullSafety(Strict)
 class QueryStoreFormat {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
 	public static inline final VERSION = 68;
@@ -287,7 +286,6 @@ class QueryStoreFormat {
 }
 
 /** Computes per-block `SegmentChecksum` pairs over a stream of body bytes without seeking or buffering the body. */
-@:nullSafety(Strict)
 class BlockChecksum {
 	final sum = new SegmentChecksum();
 	final checksums:Array<Int> = [];

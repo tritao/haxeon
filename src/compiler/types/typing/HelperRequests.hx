@@ -68,7 +68,6 @@ enum HelperRequest {
  * warm builds, which see different requesters, make the same helper in the same module (docs/design/HELPER_OWNERSHIP.md).
  */
 @:lifetime(typed)
-@:nullSafety(Strict)
 class HelperRequests {
 	/** The requests made so far, made with the first one: most units ask for no helper. */
 	var tables:Null<HelperRequestTables> = null;
@@ -193,7 +192,6 @@ class HelperRequests {
 
 /** The helper requests of a `HelperRequests`, by kind and helper name. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 class HelperRequestTables {
 	public final wireCodecs:Map<String, WireCodecRequest> = [];
 	public final jsonCodecs:Map<String, WireCodecRequest> = [];

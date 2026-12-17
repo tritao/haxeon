@@ -103,8 +103,9 @@ class CompilerSessionMain {
 				+ (previousPath == null ? "" : separator + previousPath));
 			expect(Sys.command(runtime, [output]) == expected, "incremental bytecode must execute the edited program");
 			expect(Sys.command(runtime, [fresh]) == expected, "fresh bytecode must execute the same program");
-			Sys.putEnv(variable, previousPath);
-			expect(Sys.getEnv(variable) == previousPath, "runtime library path must be restored exactly");
+			var restoredPath = previousPath ?? "";
+			Sys.putEnv(variable, restoredPath);
+			expect(Sys.getEnv(variable) == restoredPath, "runtime library path must be restored exactly");
 			expect(File.getContent(output + ".functions").indexOf("\tMain.main\n") >= 0,
 				"incremental bytecode must publish its stable function map");
 			expect(File.getContent(fresh + ".functions").indexOf("\tMain.main\n") >= 0,
@@ -329,7 +330,7 @@ class CompilerSessionMain {
 		File.saveContent(shape, "// enum in a comment\ntypedef Shape = { var x:Int; @:optional var y:Int; }");
 		shapeBuild("a comment edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0, "a comment edit must keep the compiler session");
-		Sys.putEnv(variable, previousPath);
+		Sys.putEnv(variable, previousPath ?? "");
 		checkReadGuard(root + "/Guarded-é.hx");
 		checkPhaseCollectionOptions();
 		for (path in FileSystem.readDirectory(root))

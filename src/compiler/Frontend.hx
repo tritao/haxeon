@@ -18,7 +18,6 @@ import compiler.types.TypedAst.TypedProgram;
  * its names resolve as a build resolves them, the prelude and the standard library (`stdlib`, as the command line's default)
  * included, and an error is thrown as a build's is.
  */
-@:nullSafety(Strict)
 class Frontend {
 	/** `source`'s IR for `profile`, portable by default. */
 	public static function compile(source:String, target = DEFAULT_TARGET, ?profile:TargetProfile):IrProgram

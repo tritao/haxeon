@@ -7,7 +7,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** A source-controlled recipe for one C or C++ header import. */
-@:nullSafety(Strict)
 class FfiImportManifest {
 	public final version:Int;
 	public final name:String;
@@ -176,7 +175,6 @@ class FfiImportManifest {
 }
 
 /** FFI manifest paths resolved against the owning package. */
-@:nullSafety(Strict)
 class ResolvedFfiImport {
 	/** The interface this import generates: the manifest's `interface`, else the importer's default for the header. */
 	public function interfaceName():String

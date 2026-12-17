@@ -35,9 +35,9 @@ class CxxHeaderImporterMain {
 			&& model.enums[0].qualifiedName == "nkui::Mode", "enum class semantics should be retained");
 		expect(model.aliases.length == 1
 			&& model.aliases[0].qualifiedName == "nkui::Count", "C++ aliases should be retained in the semantic model");
-		var reset:CxxMethod = null,
-			size:CxxMethod = null,
-			make:CxxMethod = null;
+		var reset:Null<CxxMethod> = null,
+			size:Null<CxxMethod> = null,
+			make:Null<CxxMethod> = null;
 		for (method in model.records[0].methods)
 			switch method.name {
 				case "reset":
@@ -361,7 +361,7 @@ class CxxHeaderImporterMain {
 			["tests/ffi"], "clang++", "cxx_virtual", null,
 			null, null, "c++20", null, null, false, false, true),
 			virtualRenderer = Lambda.find(virtual.model.records, record -> record.qualifiedName == "cxxvirt::Renderer"),
-			virtualDraw:CxxMethod = virtualRenderer == null ? null : Lambda.find(virtualRenderer.methods,
+			virtualDraw:Null<CxxMethod> = virtualRenderer == null ? null : Lambda.find(virtualRenderer.methods,
 				method -> method.name == "draw"),
 			virtualPlan = virtualDraw == null
 				|| virtualDraw.loweredName == null ? null : Lambda.find(virtual.plans,

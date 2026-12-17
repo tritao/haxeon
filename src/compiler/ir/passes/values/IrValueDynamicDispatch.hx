@@ -1,5 +1,6 @@
 package compiler.ir.passes.values;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
@@ -29,7 +30,6 @@ import compiler.ir.reuse.IrWalkTables;
  * dispatcher is derived (`IrDerivedHelpers`): it reads what it dispatches over (`DISPATCH`), so a session keeps last build's
  * while that prints the same.
  */
-@:nullSafety(Strict)
 class IrValueDynamicDispatch extends IrFunctionPass {
 	public static inline final STAGE = "value-dynamic-dispatch";
 
@@ -141,7 +141,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		var registeredValues:Map<String, Bool> = [];
 		function valueType(type:IrType):Null<IrType> return switch type {
 			case Nullable(inner): valueType(inner);
-			case Obj(name) if (values.exists(name)): type;
+			case Obj(nameSym) if (values.exists(nameSym.name())): type;
 			default: null;
 		};
 		// A request per equality a struct declares (`isValueEquality`; two source types can lower to one struct), or one with none,
@@ -149,10 +149,10 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		var found:Array<IrValueDynamicRequest> = [];
 		function register(type:IrType, equality:Null<String>):Void {
 			var name = switch valueType(type) {
-				case Obj(name): name;
+				case Obj(nameSym): var name = nameSym.name(); name;
 				default: throw new InternalError('Dynamic struct boundary "${IrTypeIdentity.text(type)}" has no value type');
 			};
-			found.push({type: Obj(name), equality: equality});
+			found.push({type: Obj(SymbolTable.intern(name)), equality: equality});
 			registeredValues.set(name, true);
 		}
 		// Reflection can box a field without a source-level conversion. Its requested
@@ -160,7 +160,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		for (fn in functions) if ((unreached == null || !unreached.exists(fn.name)) && isValueEquality(fn)
 			&& fn.arguments.length == 2
 			&& (switch fn.arguments[0].type {
-				case Obj(name): values.exists(name);
+				case Obj(nameSym): var name = nameSym.name(); values.exists(name);
 				default: false;
 			}))
 				register(fn.arguments[0].type, fn.name);
@@ -171,7 +171,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		// Still reject equality for a nonconforming reflected struct.
 		for (object in objects) if (object.isValue && !registeredValues.exists(object.name)
 			&& (createdClasses == null || createdClasses.exists(object.name)))
-			register(Obj(object.name), null);
+			register(Obj(SymbolTable.intern(object.name)), null);
 		// In type order; a struct's equalities in the order of their names, which only keeps the order fixed (the first is called).
 		found.sort((a, b) -> {
 			var order = Reflect.compare(IrTypeIdentity.text(a.type), IrTypeIdentity.text(b.type));
@@ -289,7 +289,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	function declaredEquatable(type:IrType):Bool {
 		var map = objectsMap();
 		var current = switch type {
-			case Obj(name): map.get(name);
+			case Obj(nameSym): var name = nameSym.name(); map.get(name);
 			default: null;
 		};
 		while (current != null) {
@@ -333,7 +333,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 						builder.safeCast(right, type)
 					], Bool));
 				} else if (declaredEquatable(type)) {
-					throw new InternalError('internal error: struct "${Std.string(type)}" declares Equatable but has no reached equality provider');
+					throw new InternalError('internal error: struct "${compiler.ir.IrTypeIdentity.text(type)}" declares Equatable but has no reached equality provider');
 				} else {
 					var failBlock = nonEquatable;
 					if (failBlock == null) {

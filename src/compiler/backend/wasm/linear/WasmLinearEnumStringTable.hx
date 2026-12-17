@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmStringPool;
@@ -17,7 +18,6 @@ private typedef LinearEnumStringGroup = {
 }
 
 /** Encode shared enum string descriptors in linear memory. */
-@:nullSafety(Strict)
 class WasmLinearEnumStringTable {
 	public static function place(module:WasmModule, model:EnumStringDescriptors, layout:WasmLayout,
 			pool:WasmStringPool, start:Int):{
@@ -34,7 +34,7 @@ class WasmLinearEnumStringTable {
 					offsets.push(layout.enumField(group.name, index, field).offset);
 				cases.push({name: pool.intern(item.name), descriptor: item.descriptor, offsets: offsets});
 			}
-			groups.push({type: module.runtimeTypeId(Enum(group.name)), cases: cases});
+			groups.push({type: module.runtimeTypeId(Enum(SymbolTable.intern(group.name))), cases: cases});
 		}
 		if (groups.length == 0)
 			return {address: 0, count: 0, end: start};

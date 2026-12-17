@@ -10,7 +10,6 @@ import compiler.types.TypedAst.TypedLocal;
  * A lookup through a loop or an open block needs an output before it knows the inputs. Keep these
  * placeholders in creation order, with a range of input edges only for joins that need one.
  */
-@:nullSafety(Strict)
 class IrPendingPhis {
 	public final blocks:Array<Int> = [];
 	public final variables:Array<Int> = [];
@@ -62,7 +61,6 @@ class IrPendingPhis {
  * function is finished. Lookups are iterative: generated functions can chain thousands of blocks. The tables are kept in
  * `IrBuilderScratch` and reused from function to function.
  */
-@:nullSafety(Strict)
 class IrSsaVariables {
 	final scratch:IrBuilderScratch;
 
@@ -636,7 +634,6 @@ class IrSsaVariables {
 }
 
 /** A map from a (block, variable) pair to a value: open addressing over parallel arrays, cleared at once by a stamp. */
-@:nullSafety(Strict)
 class IrBlockVariableTable {
 	var blocks:Array<Int> = [];
 	var variables:Array<Int> = [];
@@ -724,7 +721,6 @@ typedef IrDebugLocal = {
  * one function to the next so building a function allocates its output and little else. One function is built at a time per
  * scratch: making a builder with it empties it.
  */
-@:nullSafety(Strict)
 class IrBuilderScratch {
 	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
 	public final localTypes:IrLocalTypes = new IrLocalTypes();

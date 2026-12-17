@@ -16,7 +16,6 @@ import compiler.ffi.hxi.HxiSemantics.HxiSemanticParameterKind;
 import compiler.ffi.hxi.HxiSemantics.HxiSemanticResultKind;
 
 /** Decides which Haxe-facing declarations and checked/output wrappers exist. */
-@:nullSafety(Strict)
 class HxiProjectionPlanner {
 	public static function plan(path:String, source:HxiInterface, ?omitted:Map<String, Bool>,
 			?visibleDeclarations:Map<String, HxiDeclaration>,

@@ -58,7 +58,6 @@ typedef HlSymbolState = {
  * Interns constants, types, globals, and dispatch slots into stable arrays.
  * Published prefixes are append-only so patches can validate prior contents.
  */
-@:nullSafety(Strict)
 class HlSymbolTable {
 	public var ints(default, null):Array<Int> = [];
 	public var floats(default, null):Array<Float> = [];
@@ -597,7 +596,7 @@ class HlSymbolTable {
 			var keyId = SymbolTable.known('obj:${object.name}');
 			var found = keyId.isNone() ? null : typeIndices.get(keyId);
 			if (found != null) {
-				var id = IrTypeIds.id(IrType.Obj(object.name));
+				var id = IrTypeIds.id(IrType.Obj(SymbolTable.intern(object.name)));
 				while (typeIndex.length <= id)
 					typeIndex.push(-1);
 				typeIndex[id] = found;
@@ -607,7 +606,7 @@ class HlSymbolTable {
 			var keyId = SymbolTable.known('enum:${enumDecl.name}');
 			var found = keyId.isNone() ? null : typeIndices.get(keyId);
 			if (found != null) {
-				var id = IrTypeIds.id(IrType.Enum(enumDecl.name));
+				var id = IrTypeIds.id(IrType.Enum(SymbolTable.intern(enumDecl.name)));
 				while (typeIndex.length <= id)
 					typeIndex.push(-1);
 				typeIndex[id] = found;
@@ -651,7 +650,7 @@ class HlSymbolTable {
 
 	/** Release-only tags with no boxed use have exactly the ordinary I32 runtime type. */
 	public function internScalarEnumTag(name:String):Void {
-		var key = SymbolTable.intern(typeKey(EnumTag(name)));
+		var key = SymbolTable.intern(typeKey(EnumTag(SymbolTable.intern(name))));
 		if (typeIndices.exists(key)) return;
 		writable(TYPES);
 		typeIndices.set(key, internType(I32));
@@ -679,7 +678,8 @@ class HlSymbolTable {
 			return existing;
 		writable(TYPES);
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym):
+				var name = nameSym.name();
 				var boxedKey = SymbolTable.known('enum:$name');
 				var boxed = boxedKey.isNone() ? null : typeIndices.get(boxedKey);
 				if (boxed == null)
@@ -687,8 +687,7 @@ class HlSymbolTable {
 				var caseCount:Int = switch types[boxed] {
 					case HlTypeDef.Enum(_, _, constructors): constructors.length;
 					default:
-						var nameId = SymbolTable.known(name);
-						var pendingCount = nameId.isNone() ? null : pendingEnumCaseCounts.get(nameId);
+						var pendingCount = nameSym.isNone() ? null : pendingEnumCaseCounts.get(nameSym);
 						if (pendingCount == null)
 							throw new InternalError('Missing enum tag declaration "$name"');
 						var count:Int = pendingCount;
@@ -701,8 +700,8 @@ class HlSymbolTable {
 				return index;
 			case Function(arguments, result):
 				return internFunctionByKey(arguments, result, keyId);
-			case Enum(name):
-				throw new InternalError('Enum type "$name" must be registered before use');
+			case Enum(nameSym):
+				throw new InternalError('Enum type "${nameSym.name()}" must be registered before use');
 			case Virtual(_), Structure(_), SharedRef:
 				// An interface or structure value is its object (docs/design/INTERFACE_VALUES.md, STRUCTURE_VALUES.md), and a
 				// shared reference the reference itself; the interface's own type is what type tests name (`interfaceType`).
@@ -740,7 +739,7 @@ class HlSymbolTable {
 			case RawPtr: HlTypeDef.Simple(HlType.Bytes);
 			case Abstract(_) if (compiler.ir.passes.scalars.IrHlFrameStorage.isArea(type))
 				: HlTypeDef.Simple(HlType.Bytes);
-			case Abstract(name): HlTypeDef.Abstract(internString(name));
+			case Abstract(nameSym): HlTypeDef.Abstract(internString(nameSym.name()));
 			case Iterator(_): HlTypeDef.Abstract(internString("realtime_iterator"));
 			default: HlTypeDef.Simple(switch type {
 					case Void: HlType.Void;
@@ -760,12 +759,12 @@ class HlSymbolTable {
 					case TypeRef: HlType.Type;
 					case Array(_): HlType.Array;
 					case Iterator(_): throw new InternalError('Iterator type must be handled by the outer type switch');
-					case Obj(name): throw new InternalError('Object type "$name" must be registered before use');
-					case Abstract(name): throw new InternalError('Abstract type "$name" must be handled by the outer type switch');
-					case Virtual(name),
-						Structure(name): throw new InternalError('View type "$name" must be registered before use');
+					case Obj(nameSym): throw new InternalError('Object type "${nameSym.name()}" must be registered before use');
+					case Abstract(nameSym): throw new InternalError('Abstract type "${nameSym.name()}" must be handled by the outer type switch');
+					case Virtual(nameSym),
+						Structure(nameSym): throw new InternalError('View type "${nameSym.name()}" must be registered before use');
 					case Function(_, _): throw new InternalError('Function type must be interned with internFunction');
-					case Enum(name): throw new InternalError('Enum type "$name" must be registered before use');
+					case Enum(nameSym): throw new InternalError('Enum type "${nameSym.name()}" must be registered before use');
 				});
 		});
 		typeIndices.set(keyId, index);
@@ -1179,10 +1178,8 @@ class HlSymbolTable {
 	public function internObjectFieldType(type:IrType, valueObjects:Null<SymbolMap<Bool>>,
 			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Int {
 		return switch type {
-			case Obj(name) if (valueObjects != null && {
-				var objId = SymbolTable.known(name);
-				!objId.isNone() && valueObjects.exists(objId);
-			}): var parameter = internType(type), key = SymbolTable.intern('packed:obj:$name');
+			case Obj(objId) if (valueObjects != null && !objId.isNone() && valueObjects.exists(objId)):
+				var parameter = internType(type), key = SymbolTable.intern('packed:obj:${objId.name()}');
 			var existing = typeIndices.get(key);
 			if (existing != null) existing;
 			else {
@@ -1364,7 +1361,7 @@ class HlSymbolTable {
 	public static inline final ENUM_CONSTANT_PREFIX = "$enum:";
 
 	public function internEnumConstant(enumName:String, constructor:Int):Int
-		return internGlobal(ENUM_CONSTANT_PREFIX + enumName + ":" + constructor, IrType.Enum(enumName));
+		return internGlobal(ENUM_CONSTANT_PREFIX + enumName + ":" + constructor, IrType.Enum(SymbolTable.intern(enumName)));
 
 	public function internStringConstant(value:String):Int
 		return internGlobal(STRING_CONSTANT_PREFIX + value, IrType.Bytes);
@@ -1477,10 +1474,10 @@ class HlSymbolTable {
 			case TypeRef: "type";
 			case Array(element): 'array:${typeKey(element)}';
 			case Iterator(_): 'abstract:realtime_iterator';
-			case Obj(name): 'obj:$name';
-			case Abstract(name): 'abstract:$name';
-			case Enum(name): 'enum:$name';
-			case EnumTag(name): 'enum-tag:$name';
+			case Obj(sym): 'obj:${sym.name()}';
+			case Abstract(sym): 'abstract:${sym.name()}';
+			case Enum(sym): 'enum:${sym.name()}';
+			case EnumTag(sym): 'enum-tag:${sym.name()}';
 			// An interface, structure or shared reference value is held as a `dyn`.
 			case Virtual(_), Structure(_), SharedRef: "dyn";
 			case Function(arguments,
@@ -1494,7 +1491,6 @@ class HlSymbolTable {
  * appends here; any other copies its prefix first (`prefix`), which is how a build retracted or rolled back to an older table
  * leaves alone what the newer ones added.
  */
-@:nullSafety(Strict)
 private class HlStringEntries {
 	public final values:Array<String>;
 	public final indices:SymbolMap<Int>;
@@ -1518,7 +1514,6 @@ private class HlStringEntries {
 }
 
 /** The globals of forked tables, shared as `HlStringEntries` shares their strings: each table sees its `globalCount`. */
-@:nullSafety(Strict)
 private class HlGlobalEntries {
 	/** The type of each global. */
 	public final types:Array<Int>;

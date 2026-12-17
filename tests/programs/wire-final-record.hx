@@ -80,12 +80,12 @@ function main():Int {
 		return 3;
 	var observableBytes = JsonWire.encode(new WireFinalObservable("observed"));
 	var effect = new Effect(() -> {});
-	var observed:WireFinalObservable = null;
+	var observed:Null<WireFinalObservable> = null;
 	ReactiveRuntime.withTracking(effect, () -> {
 		observed = JsonWire.decode<WireFinalObservable>(observableBytes).unwrap();
 	});
 	effect.dispose();
-	if (observed.label != "observed")
+	if (observed == null || observed.label != "observed")
 		return 9;
 	var partial = new MessagePackWriter();
 	partial.writeMapHeader(1);

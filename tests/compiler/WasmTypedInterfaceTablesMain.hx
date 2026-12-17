@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -35,10 +36,10 @@ class WasmTypedInterfaceTablesMain {
 			var receiver:WasmValueType = gc ? Ref({nullable: true, heap: Any}) : I32;
 			var signature:WasmFunctionType = {parameters: [receiver], results: [I32]};
 			var program = new IrProgram("main");
-			program.functions.push(declared(dispatch, Virtual("Reader"),
-				Provider(Virtual("Reader"), ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch))));
+			program.functions.push(declared(dispatch, Virtual(SymbolTable.intern("Reader")),
+				Provider(Virtual(SymbolTable.intern("Reader")), ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch))));
 			function entryKind(name:String):IrFunctionKind
-				return Provider(Obj(name), ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, dispatch));
+				return Provider(Obj(SymbolTable.intern(name)), ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, dispatch));
 			functions.set(dispatch, module.addFunction(new WasmFunction(dispatch, signature, [], [
 				I32Const(-100),
 				Return
@@ -63,7 +64,7 @@ class WasmTypedInterfaceTablesMain {
 					I64Const(0),
 					Return
 				])));
-			module.runtimeTypeIds = new WasmTypeIdPlan([for (name in classes.concat(["InvalidSignature"])) Obj(name)]);
+			module.runtimeTypeIds = new WasmTypeIdPlan([for (name in classes.concat(["InvalidSignature"])) Obj(SymbolTable.intern(name))]);
 			var slots = WasmModuleSupport.buildTableSlots(module, functions);
 			WasmTypedInterfaceTables.lower(module, program, functions, slots, gc ? root : null);
 			var query:Null<WasmFunction>= null;
@@ -75,10 +76,10 @@ class WasmTypedInterfaceTablesMain {
 			var path = 'out/typed-method-table-${gc?"gc":"linear"}.wasm';
 			sys.io.File.saveBytes(path, WasmEncoder.encode(standalone));
 			var expected = [for (name in classes) {
-				id: module.runtimeTypeId(Obj(name)),
+				id: module.runtimeTypeId(Obj(SymbolTable.intern(name))),
 				slot: slots.get(IrTypedDispatch.adapterName(dispatch, name))
 			}];
-			var cases = haxe.Json.stringify(expected), missing = module.runtimeTypeId(Obj("InvalidSignature"));
+			var cases = haxe.Json.stringify(expected), missing = module.runtimeTypeId(Obj(SymbolTable.intern("InvalidSignature")));
 			var js =
 				'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1])),{}).exports;const cases=$cases;for(const x of cases)if(e.lookup(x.id)!==x.slot)throw Error("Wrong slot "+x.id);if(e.lookup($missing)!==-1)throw Error("Wrong ABI accepted");const ids=new Set(cases.map(x=>x.id));for(let i=0;i<10000;i++)if(!ids.has(i)&&e.lookup(i)!==-1)throw Error("Unknown class accepted "+i);';
 			var status = Sys.command("node", ["-e", js, path]);

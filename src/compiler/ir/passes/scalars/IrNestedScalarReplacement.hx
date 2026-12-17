@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrPosition;
 import compiler.ir.IrPassScratch.IrValueMarks;
@@ -24,7 +25,6 @@ import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
  * when the replacement does not go through: a value that escapes keeps its layout.
  */
 @:allow(compiler.ir.passes.scalars.IrBodyScalarReplacement)
-@:nullSafety(Strict)
 class IrNestedScalarReplacement {
 	/** The values that are the root or a value field of it, with the path of each from the root and its type's name. */
 	final aliased = new IrValueMarks();
@@ -85,7 +85,7 @@ class IrNestedScalarReplacement {
 		}
 		if (stores == 0)
 			return false;
-		var slots = new IrInlineValueLayout(objects).slots(Obj(typeName));
+		var slots = new IrInlineValueLayout(objects).slots(Obj(SymbolTable.intern(typeName)));
 		for (slot in slots)
 			if (slot.isPresence)
 				return false;
@@ -131,7 +131,7 @@ class IrNestedScalarReplacement {
 		var destination = body.operand(row, 0),
 			fieldSymbol = body.aux(row),
 			provenance = body.position(row),
-			target = body.newValue(IrSymbol.at(fieldSymbol).name, body.typeId(Obj(typeName)));
+			target = body.newValue(IrSymbol.at(fieldSymbol).name, body.typeId(Obj(SymbolTable.intern(typeName))));
 		linkLoad(body, block, row, target, destination, fieldSymbol, provenance);
 		pending.truncate(0);
 		for (slot in slots) {
@@ -247,7 +247,7 @@ class IrNestedScalarReplacement {
 		if (!onlyFieldUses(body, graph, home, allocation,
 			hasHandlers && !unchangedAfterHandlers(body, graph, home)))
 			return false;
-		var slots = new IrInlineValueLayout(objects).slots(Obj(typeName)),
+		var slots = new IrInlineValueLayout(objects).slots(Obj(SymbolTable.intern(typeName))),
 			fields:Array<IrObjectField> = [];
 		for (slot in slots) {
 			if (slot.isPresence)
@@ -449,11 +449,11 @@ class IrNestedScalarReplacement {
 		var object = objects.get(name);
 		if (object == null || !object.isValue) return false;
 		for (field in object.fields) switch IrTypeTools.valueType(field.type) {
-			case Obj(child):
+			case Obj(childSym): var child = childSym.name();
 				var nested = objects.get(child);
 				if (nested == null
 					|| (nested.isValue && !hasFiniteKnownLayout(child, objects, visiting.concat([name])))) return false;
-			case Nullable(Obj(child)):
+			case Nullable(Obj(childSym)): var child = childSym.name();
 				var nested = objects.get(child);
 				if (nested == null || nested.isValue) return false;
 			default:
@@ -470,7 +470,7 @@ class IrNestedScalarReplacement {
 
 	static function valueName(type:IrType, objects:IrObjectTable):Null<String>
 		return switch type {
-			case Obj(name): var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue ? name : null;
 			default: null;
 		};

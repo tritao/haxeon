@@ -151,9 +151,11 @@ class Main {
 		var optional:{?a:Int} = wide;
 		if (optional.a != 5)
 			return 6;
-		var required:{a:Int} = ({}:{?a:Int});
-		if (required.a != 0)
-			return 7;
+		@:nullSafety(Off) {
+			var required:{a:Int} = ({}:{?a:Int});
+			if (required.a != 0)
+				return 7;
+		}
 
 		// A read-only view of a var field aliases it.
 		var readOnly:ReadOnlyA = wide;

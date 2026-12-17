@@ -7,7 +7,6 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 
 /** Serializes semantic type structure while closing recursive anonymous shapes locally. */
-@:nullSafety(Strict)
 class ApiTypeEncoder {
 	public static function encode(type:CompilerType):ApiType
 		return encodeWithin(type, []);

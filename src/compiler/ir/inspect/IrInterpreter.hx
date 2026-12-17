@@ -1,5 +1,6 @@
 package compiler.ir.inspect;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrArrayNatives;
@@ -21,7 +22,6 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.runtime.RuntimeType;
 
 /** Reference executor for the semantic SSA IR, independent of any target ABI. */
-@:nullSafety(Strict)
 class IrInterpreter {
 	final program:IrProgram;
 	final functions:compiler.ir.pipeline.IrFunctionIndex;
@@ -188,7 +188,7 @@ class IrInterpreter {
 						actual = closureView(actual, outType);
 					case Array(element) if (actual != null):
 						checkArrayCast(actual, element);
-					case Obj(target) if (actual != null && !objectIsOfType(actual, target)):
+					case Obj(targetSym) if (actual != null && !objectIsOfType(actual, targetSym.name())): var target = targetSym.name();
 						throw 'Cannot cast to "$target"';
 					case TypeRef if (actual != null && !(actual is InterpTypeRef)):
 						throw "Cannot cast to a type handle";
@@ -337,7 +337,7 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast input(1),
 					value:Dynamic = input(0);
 				switch reference.type {
-					case Obj(target): (value is InterpObject) && cast(value, InterpObject).type == target;
+					case Obj(targetSym): var target = targetSym.name(); (value is InterpObject) && cast(value, InterpObject).type == target;
 					default: false;
 				};
 			case IrOpcode.MakeEnum:
@@ -475,7 +475,7 @@ class IrInterpreter {
 			case "__exit": null;
 			case "__dynamic_object_type_id":
 				(arguments[0] is InterpObject)
-					? IrTypeIdentity.id(Obj(cast(arguments[0], InterpObject).type)) : 0;
+					? IrTypeIdentity.id(Obj(SymbolTable.intern(cast(arguments[0], InterpObject).type))) : 0;
 			// The class id of an object of a numbered class, -1 for any other value.
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID:
 				(arguments[0] is InterpObject)
@@ -484,8 +484,8 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];
 				switch reference.type {
-					case Obj(target): (input is InterpObject) && cast(input, InterpObject).type == target;
-					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
+					case Obj(targetSym): var target = targetSym.name(); (input is InterpObject) && cast(input, InterpObject).type == target;
+					case Enum(targetSym): var target = targetSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == target;
 					// A boxed number is exactly its own type.
 					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
 						var type = numberType(input);
@@ -497,9 +497,9 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast arguments[1],
 					input = arguments[0];
 				switch reference.type {
-					case Obj(target): objectIsOfType(input, target);
-					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
-					case Virtual(target): objectImplements(input, target);
+					case Obj(targetSym): var target = targetSym.name(); objectIsOfType(input, target);
+					case Enum(targetSym): var target = targetSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == target;
+					case Virtual(targetSym): var target = targetSym.name(); objectImplements(input, target);
 					// A boxed number is each type its own widens to (ADR 0024 decision 5): an Int a Float and an Int64.
 					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
 						var type = numberType(input);
@@ -635,7 +635,7 @@ class IrInterpreter {
 	function isInlineValue(type:IrType):Bool
 		return switch type {
 			case Nullable(element): isInlineValue(element);
-			case Obj(name): var declaration = objectDeclaration(name);
+			case Obj(nameSym): var name = nameSym.name(); var declaration = objectDeclaration(name);
 				declaration != null && declaration.isValue;
 			default: false;
 		};
@@ -645,7 +645,7 @@ class IrInterpreter {
 			return null;
 		return switch type {
 			case Nullable(element): copyInlineValue(input, element);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var declaration = objectDeclaration(name);
 				if (declaration == null || !declaration.isValue) input;
 				else {
@@ -666,7 +666,7 @@ class IrInterpreter {
 			initializeObjectFields(object, objectDeclaration(declaration.base));
 		for (field in declaration.fields)
 			object.fields.set(field.name, switch IrTypeTools.valueType(field.type) {
-				case Obj(name): var nested = objectDeclaration(name);
+				case Obj(nameSym): var name = nameSym.name(); var nested = objectDeclaration(name);
 					nested != null && nested.isValue ? newObject(name) : null;
 				default: defaultValue(IrTypeTools.valueType(field.type));
 			});
@@ -858,7 +858,7 @@ class IrInterpreter {
 			return switch type {
 				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Structure(_) | Function(_,
 					_) | Dyn | SharedRef: true;
-				case Obj(name): var object = objectDeclaration(name);
+				case Obj(nameSym): var name = nameSym.name(); var object = objectDeclaration(name);
 					object == null || !object.isValue;
 				default: false;
 			};
@@ -874,9 +874,9 @@ class IrInterpreter {
 			case I64: isInt64(input);
 			case Bytes: (input is String);
 			case ManagedBytes: isBytes(input);
-			case Obj(name): objectIsOfType(input, name);
-			case Virtual(name): objectImplements(input, name);
-			case Enum(name): (input is InterpEnum) && cast(input, InterpEnum).type == name;
+			case Obj(nameSym): var name = nameSym.name(); objectIsOfType(input, name);
+			case Virtual(nameSym): var name = nameSym.name(); objectImplements(input, name);
+			case Enum(nameSym): var name = nameSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == name;
 			case Array(_): (input is InterpArray);
 			case Function(_, _): (input is InterpClosure)
 				&& IrVerifier.sameType(cast(input, InterpClosure).type, type);
@@ -1058,7 +1058,6 @@ class IrInterpreter {
  * A number boxed at a width of its own (ADR 0024 decision 5), as `IrInstructions.toDynSized` boxes one and `ToDyn` a
  * Float32: `held` is the value its compute type holds, an Int, the Int64 of a UInt64's bits, or a Float32's Float.
  */
-@:nullSafety(Strict)
 private class InterpSizedBox {
 	public final width:IrType;
 	public final held:Dynamic;
@@ -1108,7 +1107,6 @@ private class InterpSizedBox {
  * A number as the targets' box readers take it (`WasmNumberBoxes`, HashLink's `hl_box_number`): an integer as an Int64,
  * a UInt64 past the Int64 range as its bits, a Float as a Float.
  */
-@:nullSafety(Strict)
 private class InterpNumber {
 	public static inline final INTEGER = 1;
 	public static inline final FLOAT = 2;
@@ -1151,7 +1149,6 @@ private class InterpNumber {
 			&& integer == other.integer;
 }
 
-@:nullSafety(Strict)
 private class InterpObject {
 	public final type:String;
 	public final fields:Map<String, Dynamic> = [];
@@ -1160,7 +1157,6 @@ private class InterpObject {
 		this.type = type;
 }
 
-@:nullSafety(Strict)
 private class InterpArray {
 	public final values:Array<Dynamic>;
 	public var capacity:Int;
@@ -1173,7 +1169,6 @@ private class InterpArray {
 	}
 }
 
-@:nullSafety(Strict)
 private class InterpIterator {
 	public final values:InterpArray;
 	public var position:Int = 0;
@@ -1182,7 +1177,6 @@ private class InterpIterator {
 		this.values = values;
 }
 
-@:nullSafety(Strict)
 private class InterpScalarRef {
 	public final values:Map<Int, Dynamic>;
 	public final id:Int;
@@ -1193,7 +1187,6 @@ private class InterpScalarRef {
 	}
 }
 
-@:nullSafety(Strict)
 private class InterpEnum {
 	public final type:String;
 	public final constructor:Int;
@@ -1206,7 +1199,6 @@ private class InterpEnum {
 	}
 }
 
-@:nullSafety(Strict)
 private class InterpTypeRef {
 	public final type:compiler.ir.Ir.IrType;
 
@@ -1214,7 +1206,6 @@ private class InterpTypeRef {
 		this.type = type;
 }
 
-@:nullSafety(Strict)
 private class InterpClosure {
 	public final target:Null<IrFunction>;
 	public final receiver:Dynamic;
@@ -1236,7 +1227,6 @@ private class InterpClosure {
  * The record loops over a map walk with (`RuntimeType.WALK_PREFIX`): once the map moved its entries, the positions it
  * dropped, null for every position, and the successor.
  */
-@:nullSafety(Strict)
 private class InterpMapWalk {
 	public var next:Null<InterpMapWalk> = null;
 
@@ -1274,7 +1264,6 @@ private class InterpMapWalk {
 }
 
 /** The interpreter reached an `Unreachable` terminator: a trap, as on the backends. */
-@:nullSafety(Strict)
 class IrInterpreterTrap {
 	public final message:String;
 

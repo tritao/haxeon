@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
@@ -15,7 +16,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
 /** Logical optional copies stay explicit until nonescaping value flow has been planned. */
-@:nullSafety(Strict)
 class IrOptionalValueFlow {
 	static inline final COPY_PREFIX = "$optional-value:copy:";
 	static inline final BOX_PREFIX = "$optional-value:box:";
@@ -87,11 +87,11 @@ class IrOptionalValueFlow {
 			for (name in names)
 				result.push(made(copyName(name), name, () -> {
 					var builder = new IrBuilder(),
-						type:IrType = Nullable(Obj(name)),
+						type:IrType = Nullable(Obj(SymbolTable.intern(name))),
 						value = builder.argument("value", type);
 					builder.returnValue(copyOptional(builder, value, name, declarations));
 					builder.finish(copyName(name), type,
-						Provider(Obj(name), ProviderOperation.OptionalCopy));
+						Provider(Obj(SymbolTable.intern(name)), ProviderOperation.OptionalCopy));
 				}));
 		}
 		if (!Maps.isEmpty(boxes) || !Maps.isEmpty(unboxes)) {
@@ -110,8 +110,8 @@ class IrOptionalValueFlow {
 
 	static function boxHelper(name:String, objects:IrObjectTable, shapes:IrInlineValueLayout):IrFunction {
 		var builder = new IrBuilder(),
-			wrapper = builder.argument("components", Obj(IrOptionalScalarFlow.wrapperName(name))),
-			type:IrType = Nullable(Obj(name)),
+			wrapper = builder.argument("components", Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName(name)))),
+			type:IrType = Nullable(Obj(SymbolTable.intern(name))),
 			present = builder.createBlock(),
 			absent = builder.createBlock(),
 			done = builder.createBlock();
@@ -141,7 +141,7 @@ class IrOptionalValueFlow {
 					}
 				} else
 					switch IrTypeTools.valueType(field.type) {
-						case Obj(child) if (isValueIn(child, objects)):
+						case Obj(childSym) if (isValueIn(childSym.name(), objects)): var child = childSym.name();
 							builder.fieldSet(value, field.name, buildValue(child, fieldPath));
 						default:
 							var found = false;
@@ -169,19 +169,19 @@ class IrOptionalValueFlow {
 			{block: absentBlock.id, value: nil},
 			{block: presentBlock.id, value: boxed}
 		]));
-		return builder.finish(boxName(name), type, Provider(Obj(name), ProviderOperation.OptionalBox));
+		return builder.finish(boxName(name), type, Provider(Obj(SymbolTable.intern(name)), ProviderOperation.OptionalBox));
 	}
 
 	static function unboxHelper(name:String, objects:IrObjectTable, shapes:IrInlineValueLayout):IrFunction {
 		var builder = new IrBuilder(),
-			type:IrType = Nullable(Obj(name)),
+			type:IrType = Nullable(Obj(SymbolTable.intern(name))),
 			input = builder.argument("value", type),
 			wrapper = builder.valueInit(IrOptionalScalarFlow.wrapperName(name)),
 			present = builder.createBlock(),
 			done = builder.createBlock();
 		builder.branch(builder.equal(input, builder.constNull(type)), done, present);
 		builder.select(present);
-		var source = builder.safeCast(input, Obj(name)),
+		var source = builder.safeCast(input, Obj(SymbolTable.intern(name))),
 			slots = shapes.slots(type);
 		builder.fieldSet(wrapper, "$slot0", builder.constBool(true));
 		for (index in 1...slots.length) {
@@ -206,8 +206,8 @@ class IrOptionalValueFlow {
 		builder.jump(done);
 		builder.select(done);
 		builder.returnValue(wrapper);
-		return builder.finish(unboxName(name), Obj(IrOptionalScalarFlow.wrapperName(name)),
-			Provider(Obj(name), ProviderOperation.OptionalUnbox));
+		return builder.finish(unboxName(name), Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName(name))),
+			Provider(Obj(SymbolTable.intern(name)), ProviderOperation.OptionalUnbox));
 	}
 
 	/** Whether `name` is a value class of `objects`. */
@@ -218,7 +218,7 @@ class IrOptionalValueFlow {
 
 	static function isOptionalValue(type:IrType, objects:IrObjectTable):Bool
 		return switch type {
-			case Nullable(Obj(name)):
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
@@ -226,7 +226,7 @@ class IrOptionalValueFlow {
 
 	static function findField(objects:IrObjectTable, type:IrType, field:String):IrObjectField {
 		var name:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError("Invalid optional value field");
 		};
 		while (name != null) {
@@ -242,7 +242,7 @@ class IrOptionalValueFlow {
 	}
 
 	static function copyOptional(builder:IrBuilder, value:IrValue, name:String, objects:IrObjectTable):IrValue {
-		var type:IrType = Nullable(Obj(name)),
+		var type:IrType = Nullable(Obj(SymbolTable.intern(name))),
 			absent = builder.createBlock(),
 			present = builder.createBlock(),
 			done = builder.createBlock();
@@ -252,7 +252,7 @@ class IrOptionalValueFlow {
 			absentBlock = builder.currentBlock();
 		builder.jump(done);
 		builder.select(present);
-		var original = builder.safeCast(value, Obj(name));
+		var original = builder.safeCast(value, Obj(SymbolTable.intern(name)));
 		var clone = copyValue(builder, original, name, objects);
 		var boxed = builder.toDyn(clone, type),
 			presentBlock = builder.currentBlock();
@@ -269,9 +269,9 @@ class IrOptionalValueFlow {
 		for (field in object.fields) {
 			var value = builder.fieldGet(source, field.name, IrTypeTools.valueType(field.type));
 			switch IrTypeTools.valueType(field.type) {
-				case Obj(child) if (isValueIn(child, objects)):
+				case Obj(childSym) if (isValueIn(childSym.name(), objects)): var child = childSym.name();
 					value = copyValue(builder, value, child, objects);
-				case Nullable(Obj(child)) if (isValueIn(child, objects)):
+				case Nullable(Obj(childSym)) if (isValueIn(childSym.name(), objects)): var child = childSym.name();
 					value = copyOptional(builder, value, child, objects);
 				default:
 			}
@@ -282,7 +282,6 @@ class IrOptionalValueFlow {
 }
 
 /** The optional value helpers a pass found called (`IrOptionalValueFlow.appendHelpers`), by kind and value class. */
-@:nullSafety(Strict)
 class IrOptionalHelpers {
 	public static inline final COPY = 0;
 	public static inline final BOX = 1;
@@ -318,7 +317,7 @@ class IrOptionalHelpers {
 								add(kind, value);
 							else if (!asked.exists(sym.name)) {
 								asked.set(sym.name, true);
-								reader.request(kind, Obj(value));
+								reader.request(kind, Obj(SymbolTable.intern(value)));
 							}
 						default:
 					}

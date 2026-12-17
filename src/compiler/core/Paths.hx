@@ -6,7 +6,6 @@ import haxe.io.Path;
  * Canonical path normalization shared by the compiler, language service, and LSP layer so
  * Windows separator and drive-letter/case differences never cause map-key or lookup mismatches.
  */
-@:nullSafety(Strict)
 class Paths {
 	static final windows:Bool = Sys.systemName() == "Windows";
 

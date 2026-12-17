@@ -15,7 +15,6 @@ import sys.io.File;
  * contents, not file times, so a checkout that scrambles times cannot fool it. It finds missing functions, not changed ones: a library
  * built from older sources that differs only in what a function does passes.
  */
-@:nullSafety(Strict)
 class RuntimeLibrary {
 	/** `HAXEON_SKIP_RUNTIME_CHECK=1` turns the check off (a runtime built or installed somewhere the sources do not describe). */
 	public static function skipped():Bool {

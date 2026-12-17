@@ -56,7 +56,7 @@ class Main {
 		if (StringTools.startsWith(a, "hx")) score += 2;
 		if (StringTools.endsWith(b, "on")) score += 4;
 		if (StringTools.isSpace(a, i)) score += 8;
-		return score + a.charCodeAt(i);
+		return score + (a.charCodeAt(i) ?? 0);
 	}
 
 	static function mathAndInt64(x:Float, y:Float, hi:Int, lo:Int):Int {
@@ -71,7 +71,7 @@ class Main {
 		a.push(7);
 		var popped = a.pop();
 		a.resize(0);
-		return popped;
+		return popped ?? 0;
 	}
 
 	static function main():Int {

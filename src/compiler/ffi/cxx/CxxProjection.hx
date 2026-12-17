@@ -23,7 +23,6 @@ typedef CxxProjectionSource = {
 }
 
 /** Emits small Haxe object wrappers over the raw C++ HXI projection. */
-@:nullSafety(Strict)
 class CxxProjection {
 	public static function sources(model:CxxModel, hxi:HxiInterface, ?profile:HxiProjectionProfile,
 			?nativePlans:Array<HxiFunctionAbi>):Array<CxxProjectionSource> {

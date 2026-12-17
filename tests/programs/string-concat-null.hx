@@ -8,6 +8,7 @@ class Main {
 	static function nothing():Null<String>
 		return null;
 
+	@:nullSafety(Off)
 	static function main():Int {
 		var missing:Null<String> = null;
 		var holder = new Holder();

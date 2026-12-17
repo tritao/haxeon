@@ -37,7 +37,6 @@ typedef ProvidedConstructor = {
  * builds and which declares no methods; and a native-layout one (a native scalar field, `@:repr("C")`, or such a struct as
  * a field), since native-layout values cannot be passed as parameters yet.
  */
-@:nullSafety(Strict)
 class ImplicitConstructors {
 	/** The metadata a struct's memberwise constructor carries, by which a call of `with` on the struct knows it. */
 	public static final MEMBERWISE = ":memberwise";

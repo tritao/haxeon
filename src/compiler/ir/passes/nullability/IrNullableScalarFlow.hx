@@ -75,7 +75,6 @@ enum NullableScalarResults {
 	ValuePair;
 }
 
-@:nullSafety(Strict)
 class IrNullableScalarFlow extends IrFunctionPass {
 	public static inline final PREFIX = "$nullable-scalar:require:";
 	public static inline final EQUAL_PREFIX = "$nullable-scalar:equal:";
@@ -630,9 +629,17 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		return builder.finish(name, type, NullableScalar(type, Require));
 	}
 
+	/** Minimum body size above which a candidate's boxed entry forwards to its split specialization instead of duplicating the body. */
+	static inline final FORWARD_ADAPTER_THRESHOLD = 24;
+
 	/** `fn` with its nullable scalars split, or its specialization (`clone`); `fn` itself when nothing changes. */
 	static function rewritten(flow:IrBodyNullableScalars, fn:IrFunction, builder:IrBodyBuilder, clone:Bool):IrFunction {
 		var body = fn.encodedBody();
+		if (!clone && body.instructionCount() > FORWARD_ADAPTER_THRESHOLD) {
+			var shape = flow.forwardingShape(fn);
+			if (shape != 0)
+				return IrFunction.ofOwnedBody(flow.buildForwardingAdapter(body, shape, builder));
+		}
 		flow.analyze(body, clone);
 		if (!clone && !flow.splits())
 			return fn;
@@ -868,7 +875,6 @@ class IrNullableScalarFlow extends IrFunctionPass {
  * boxed to its nullable type, a read of a split field, the split result of a call, a phi of candidates, and, in a
  * specialization, a split argument.
  */
-@:nullSafety(Strict)
 @:access(compiler.ir.passes.nullability.IrNullableScalarFlow)
 class IrBodyNullableScalars {
 	static inline final CANDIDATE = 1;
@@ -1038,7 +1044,7 @@ class IrBodyNullableScalars {
 	function methodCandidate(body:IrBody, row:Int):Null<IrFunction> {
 		var receiverVal = body.operand(row, 0);
 		var receiver = switch body.valueType(receiverVal) {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		if (!mayCall())
@@ -1245,6 +1251,123 @@ class IrBodyNullableScalars {
 	function substituted(id:Int):IrValueId {
 		var replacement = id < substitutions.length ? substitutions[id] : -1;
 		return IrValueId.of(replacement >= 0 ? replacement : id);
+	}
+
+	/** The split shape of `fn` when `fn` itself is a candidate, recording the candidacy read for warm-rebuild memos. */
+	public function forwardingShape(fn:IrFunction):Int {
+		anyRead = false;
+		var called = candidateSymbol(fn.symbol);
+		return called == null ? 0 : shapeOf(called);
+	}
+
+	/**
+	 * A thin boxed entry for `body` that unpacks its split nullable arguments, calls `body`'s split specialization, and re-boxes
+	 * a split result. Used for large candidates whose boxed entry stays live (e.g. vtable/closure) so the body is not duplicated.
+	 */
+	public function buildForwardingAdapter(body:IrBody, shape:Int, builder:IrBodyBuilder):IrBody {
+		var next = body.valueLimit();
+		builder.startFrom(body);
+		var boolType = body.typeId(Bool),
+			where = body.blockCount() > 0 && body.firstRow(0) >= 0 ? body.position(body.firstRow(0))
+				: compiler.ir.IrPosition.generated("nullable-scalar-forward"),
+			callOperands:Array<IrValueId> = [];
+		builder.beginBlock(0);
+		for (index in 0...body.argumentCount()) {
+			var argument = body.argument(index);
+			if (IrNullableScalarFlow.splitsArgument(shape, index)) {
+				var argType = body.valueType(argument),
+					scalar = scalarOf(body, argument),
+					nullValue = IrValueId.of(next++),
+					absent = IrValueId.of(next++),
+					falseValue = IrValueId.of(next++),
+					presentValue = IrValueId.of(next++),
+					payloadValue = IrValueId.of(next++),
+					payloadHelper = IrNullableScalarFlow.helperName(IrNullableScalarFlow.PAYLOAD, scalar);
+				builder.defineValue(nullValue, "$nullable-null", body.typeId(argType));
+				builder.defineValue(absent, "$nullable-absent", boolType);
+				builder.defineValue(falseValue, "$nullable-false", boolType);
+				builder.defineValue(presentValue, "$nullable-present", boolType);
+				builder.defineValue(payloadValue, "$nullable-payload", body.typeId(scalar));
+				builder.row(IrOpcode.ConstNull, nullValue, 0, where);
+				builder.operandId(argument);
+				builder.operandId(nullValue);
+				builder.row(IrOpcode.Equal, absent, 0, where);
+				builder.row(IrOpcode.ConstBool, falseValue, 0, where);
+				builder.operandId(absent);
+				builder.operandId(falseValue);
+				builder.row(IrOpcode.Equal, presentValue, 0, where);
+				need(IrNullableScalarFlow.PAYLOAD, payloadHelper, scalar);
+				builder.operandId(argument);
+				builder.row(IrOpcode.Call, payloadValue, IrSymbol.of(payloadHelper).id, where);
+				callOperands.push(presentValue);
+				callOperands.push(payloadValue);
+			} else
+				callOperands.push(argument);
+		}
+		var splitsRes = IrNullableScalarFlow.splitsResult(shape),
+			usesArea = splitsRes && pass.results == ResultArea,
+			areaValue = IrValueId.of(-1);
+		if (usesArea) {
+			var size = IrValueId.of(next++);
+			builder.defineValue(size, "$hl:result-size", body.typeId(I32));
+			builder.row(IrOpcode.ConstInt, size, IrHlFrameStorage.SLOT_BYTES, where);
+			areaValue = IrValueId.of(next++);
+			builder.defineValue(areaValue, "$hl:result-area", body.typeId(IrHlFrameStorage.AREA));
+			builder.operandId(size);
+			builder.row(IrOpcode.Call, areaValue, IrSymbol.of(IrHlFrameStorage.RESULT_AREA).id, where);
+			callOperands.push(areaValue);
+		}
+		var specSymbol = IrSymbol.of(pass.specializationOf(body.name)).id;
+		if (!splitsRes) {
+			var result = IrValueId.of(next++);
+			builder.defineValue(result, "$nullable-forward",
+				body.typeId(IrTypeTools.valueType(compiler.ir.IrTypeIds.type(body.result))));
+			for (operand in callOperands)
+				builder.operandId(operand);
+			builder.row(IrOpcode.Call, result, specSymbol, where);
+			builder.operandId(result);
+			builder.row(IrOpcode.Return, -1, 0, where);
+		} else {
+			var scalar = IrNullableScalarFlow.inner(compiler.ir.IrTypeIds.type(body.result));
+			if (scalar == null)
+				throw new InternalError('${body.name} returns a split result of no nullable scalar');
+			var flag = IrValueId.of(next++),
+				value = IrValueId.of(next++),
+				boxed = IrValueId.of(next++),
+				makeHelper = IrNullableScalarFlow.helperName(IrNullableScalarFlow.MAKE, scalar);
+			builder.defineValue(flag, "$nullable-present", boolType);
+			builder.defineValue(value, "$nullable-payload", body.typeId(scalar));
+			builder.defineValue(boxed, "$nullable-boxed", body.result);
+			if (usesArea) {
+				for (operand in callOperands)
+					builder.operandId(operand);
+				builder.row(IrOpcode.Call, flag, specSymbol, where);
+				var offset = IrValueId.of(next++);
+				builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
+				builder.row(IrOpcode.ConstInt, offset, 0, where);
+				builder.operandId(areaValue);
+				builder.operandId(offset);
+				builder.row(IrOpcode.Call, value, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where);
+			} else {
+				var pair = IrValueId.of(next++);
+				builder.defineValue(pair, "$nullable-result",
+					body.typeId(Obj(SymbolTable.intern(IrNullableScalarFlow.resultObjectName(scalar)))));
+				for (operand in callOperands)
+					builder.operandId(operand);
+				builder.row(IrOpcode.Call, pair, specSymbol, where);
+				builder.operandId(pair);
+				builder.row(IrOpcode.FieldGet, flag, IrSymbol.of(IrNullableScalarFlow.RESULT_PRESENT).id, where);
+				builder.operandId(pair);
+				builder.row(IrOpcode.FieldGet, value, IrSymbol.of(IrNullableScalarFlow.RESULT_PAYLOAD).id, where);
+			}
+			need(IrNullableScalarFlow.MAKE, makeHelper, scalar);
+			builder.operandId(flag);
+			builder.operandId(value);
+			builder.row(IrOpcode.Call, boxed, IrSymbol.of(makeHelper).id, where);
+			builder.operandId(boxed);
+			builder.row(IrOpcode.Return, -1, 0, where);
+		}
+		return builder.finishAs(body.name, body.kind, body.result, false, body.retention);
 	}
 
 	/**
@@ -1522,7 +1645,7 @@ class IrBodyNullableScalars {
 		}
 		result = IrValueId.of(next++);
 		builder.defineValue(result, "$nullable-result",
-			body.typeId(Obj(IrNullableScalarFlow.resultObjectName(scalar))));
+			body.typeId(Obj(SymbolTable.intern(IrNullableScalarFlow.resultObjectName(scalar)))));
 		builder.row(IrOpcode.Call, result, name, where);
 		if (!out.exists())
 			return next;
@@ -1560,7 +1683,7 @@ class IrBodyNullableScalars {
 		var scalar = IrNullableScalarFlow.inner(compiler.ir.IrTypeIds.type(body.result));
 		if (scalar == null)
 			throw new InternalError('${body.name} returns a split result of no nullable scalar');
-		return Obj(IrNullableScalarFlow.resultObjectName(scalar));
+		return Obj(SymbolTable.intern(IrNullableScalarFlow.resultObjectName(scalar)));
 	}
 
 	/**
@@ -1615,7 +1738,6 @@ class IrBodyNullableScalars {
 }
 
 /** What the nullable scalar flow's choice reads of a function (`IrNullableScalarFlow.CHOICE`): all of it when it may be a candidate. */
-@:nullSafety(Strict)
 class IrNullableCandidateRead {
 	/** A function that may not be a candidate, of which the choice reads nothing. */
 	@:processWide("a shared immutable marker")

@@ -21,7 +21,6 @@ import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
 
 /** Parses modules and derives their normalized source, type, and semantic dependencies. */
-@:nullSafety(Strict)
 class ModuleAnalyzer {
 	final modules:Map<String, ModuleState>;
 	final types:TypeRegistry;
@@ -1184,7 +1183,6 @@ private typedef PrecomputedClassDecl = {
 }
 
 /** A module's source parsed ahead of its own parse, for an import lookup. */
-@:nullSafety(Strict)
 private class LookupParse {
 	public final source:compiler.core.Source.SourceFile;
 	public final defines:Array<String>;

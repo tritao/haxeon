@@ -18,7 +18,6 @@ import compiler.query.WrittenQueryKind;
  * share it: a memo holds only while what it was made from is the same object and what it read has not changed, so what a
  * rolled-back build left is never wrongly reused.
  */
-@:nullSafety(Strict)
 class IrStageMemos {
 	/** The session's database, and its kind of the functions the assembly starts from (`SessionState.irGeneration`). */
 	public final database:compiler.query.QueryDatabase;
@@ -675,7 +674,6 @@ class IrStageMemos {
  * (`ComputedQueryKind.slotOf`) and as long as its, and those most stages leave empty (the summaries, the visits, the requests) are
  * empty until a slot has one.
  */
-@:nullSafety(Strict)
 class IrStageQueries {
 	public final functions:compiler.query.ComputedQueryKind<IrFunction>;
 
@@ -1121,7 +1119,6 @@ class IrStageQueries {
  * The state a stage's run (`IrStageQueries.runState`, unparted or one per `part`) keeps for `IrFunctionStages.run`'s `O(changed)`
  * incremental propagation: a warm cache (`IrStageMemos.stageRuns`), changed in place by each run.
  */
-@:nullSafety(Strict)
 class IrStageRunState {
 	/** The run (`IrStageChanges.producer`) whose output the last run's input was; 0 when not known. */
 	public var received = 0;
@@ -1175,7 +1172,6 @@ class IrStageRunState {
  * contribution without being read (`QuerySummary.holdsFrom`, by `IrFunction.version`), so a run costs a compare per function and the
  * reading of those that changed. A step that runs at two places in the pipeline has a summary for each, as their functions differ.
  */
-@:nullSafety(Strict)
 class IrContributionSummary<T> {
 	final keys:compiler.query.QuerySummary;
 
@@ -1307,7 +1303,6 @@ class IrContributionSummary<T> {
  * How a summary's items are written to a store and read back (`IrContributionSummary.persist`), each beside its text, which is its
  * identity: types through the segment's identities (`IrFunctionTable.typeIndex`).
  */
-@:nullSafety(Strict)
 class IrSummaryItems<T> {
 	public final write:(T, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
 	public final read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader, String) -> T;
@@ -1363,7 +1358,6 @@ class IrSummaryItems<T> {
  * (`IrMemoDeclarations`); the step reaches it through `of`.
  */
 @:generic
-@:nullSafety(Strict)
 class IrKeptKey<V> implements IrContributionDeclaration {
 	final kindName:String;
 	final same:(V, V) -> Bool;
@@ -1408,7 +1402,6 @@ interface IrStepDeclaration {
  * How a step's memo is written to a query store and read back (`IrWalkMemo.persistAs`): its summaries and its result, their
  * functions and types through the store's table (ADR 0025 decision 9).
  */
-@:nullSafety(Strict)
 class IrStepCodec<S, R> {
 	public final writeSummary:(S, compiler.ir.codec.IrFunctionTable,
 		compiler.query.QueryStore.QueryStoreWriter) -> Void;
@@ -1434,7 +1427,6 @@ class IrStepCodec<S, R> {
  * How a walk's or step's result is written to a query store and read back (`IrWalkMemo.persistResultAs`), when its per-function
  * summaries already live in a persisted `IrFunctionValues` or the walk reads no summaries (ADR 0025 decision 9).
  */
-@:nullSafety(Strict)
 class IrResultCodec<R> {
 	public final writeResult:(R, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
 	public final readResult:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R;
@@ -1511,7 +1503,6 @@ class IrResultCodec<R> {
  */
 typedef IrSummaryLookup<S> = IrFunction -> Null<S>;
 
-@:nullSafety(Strict)
 class IrStepKey<S, R> implements IrStepDeclaration {
 	final kindName:String;
 	final same:(S, S) -> Bool;
@@ -1575,7 +1566,6 @@ class IrStepKey<S, R> implements IrStepDeclaration {
  * A whole-program walk that follows each function's edges (`IrWalkSummary`) or signatures alone, declared once by the step that
  * runs it. Persisted through `IrWalkMemo.persistResultAs` using the session's persisted `walkSummaries` (ADR 0025 decision 9).
  */
-@:nullSafety(Strict)
 class IrWalkKey<R> implements IrStepDeclaration {
 	final kindName:String;
 	final resultCodec:IrResultCodec<R>;
@@ -1629,7 +1619,6 @@ interface IrContributionLookup {
 }
 
 @:generic
-@:nullSafety(Strict)
 class IrContributionKey<T> implements IrContributionDeclaration implements IrContributionLookup {
 	final kindName:String;
 	final same:(T, T) -> Bool;
@@ -2075,7 +2064,6 @@ interface IrSummaryDeclaration {
  * A contribution summary (`IrContributionSummary`), declared once by the step that reads it: its name and how its items are written
  * to a store (`IrSummaryItems`). A step that runs at two places in the pipeline declares one for each.
  */
-@:nullSafety(Strict)
 class IrSummaryKey<T> implements IrSummaryDeclaration {
 	final kindName:String;
 	final items:IrSummaryItems<T>;
@@ -2110,7 +2098,6 @@ typedef IrSharedStage = {
  * Everything the session's memos hold, as the pipeline that runs the steps declares it (`IrPipeline.memoDeclarations`): the session
  * registers it all when it starts, and a step reads only what is declared.
  */
-@:nullSafety(Strict)
 class IrMemoDeclarations {
 	/** What whole-program steps read of each function alone (`IrContributionKey`, `IrKeptKey`). */
 	public final contributions:Array<IrContributionDeclaration>;

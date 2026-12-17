@@ -10,7 +10,7 @@ import std.code.Patch;
 class PackedValuePatchMain {
 	static final point = 'struct Point { public var value:Int; public function new(value:Int) this.value=value; }';
 	static final mainSource =
-		'class Holder { public var point:Point; public function new() {} } class Main { static function main():Int { var h=new Holder(); h.point=new Point(40); return h.point.value; } }';
+		'class Holder { public var point:Point; public function new() point = new Point(0); } class Main { static function main():Int { var h=new Holder(); h.point=new Point(40); return h.point.value; } }';
 
 	static function main():Void {
 		for (inlining in [false, true])
@@ -48,7 +48,7 @@ class PackedValuePatchMain {
 			var next = compiler.compile('Main');
 			if (next.requiresReload || next.artifact.hashLink().patchBytes == null)
 				throw 'body edit did not produce a patch';
-			live.apply(new Patch(first.revision, next.revision, next.artifact.hashLink().patchBytes,
+			live.apply(new Patch(first.revision, next.revision, Needed.present(next.artifact.hashLink().patchBytes, "patch bytes"),
 				next.changedFunctions)).unwrap();
 			if (live.callInt(id) != 42)
 				throw 'wrong patched value';

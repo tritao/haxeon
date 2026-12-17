@@ -20,7 +20,6 @@ import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
 
 /** Thrown by `CompilationUnitCodec.decode` when an artifact's bytes are malformed, truncated, or fail verification. */
-@:nullSafety(Strict)
 class CompilationUnitCodecError extends haxe.Exception {}
 
 private typedef SectionSpan = {
@@ -47,7 +46,6 @@ private typedef ValidatedFrame = {
  *
  * All collections are canonically sorted on encode so equal logical artifacts always produce byte-identical output.
  */
-@:nullSafety(Strict)
 class CompilationUnitCodec {
 	public static inline final MAGIC = CompilationUnitArtifact.MAGIC;
 	public static inline final VERSION = CompilationUnitArtifact.FORMAT_VERSION;
@@ -401,7 +399,6 @@ class CompilationUnitCodec {
 }
 
 /** Bounds-checked little-endian binary reader over one section of a compilation unit artifact. */
-@:nullSafety(Strict)
 private class SectionReader {
 	final bytes:Bytes;
 	final end:Int;

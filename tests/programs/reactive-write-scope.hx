@@ -16,9 +16,9 @@ class EqualScopeModel implements Observable {
 	public function equals(other:EqualScopeModel):Bool return true;
 }
 class ScopeCreationCensus {
-	static var effect:Effect;
+	static var effect:Null<Effect> = null;
 	static var runs:Int = 0;
-	static var sink:ScopeModel;
+	static var sink:ScopeModel = new ScopeModel();
 	public static function prepare():Void {
 		runs = 0;
 		effect = new Effect(() -> {
@@ -29,7 +29,9 @@ class ScopeCreationCensus {
 		});
 	}
 	public static function perform(n:Int):Int {
-		for (_ in 0...n) effect.retrack();
+		var active = effect;
+		if (active == null) return -1;
+		for (_ in 0...n) active.retrack();
 		return runs;
 	}
 	public static function baseline(n:Int):Void {
@@ -61,30 +63,36 @@ function main():Int {
 	if (failures != 0) return failures;
 	if (!freshSignalRejected || !cacheAllowed) return 7;
 
-	var outerFresh:ScopeModel = null, innerFresh:ScopeModel = null;
+	var outerFresh:Null<ScopeModel> = null, innerFresh:Null<ScopeModel> = null;
 	var innerRejectedOuter = false, outerRejectedInner = false, outerStillAllowed = false;
 	var nested = new Effect(() -> {
-		outerFresh = new ScopeModel();
+		var outer = new ScopeModel();
+		outerFresh = outer;
 		var inner = new Effect(() -> {
-			try outerFresh.value = 3 catch (_:Dynamic) innerRejectedOuter = true;
-			innerFresh = new ScopeModel();
-			innerFresh.value = 4;
+			try outer.value = 3 catch (_:Dynamic) innerRejectedOuter = true;
+			var innerModel = new ScopeModel();
+			innerFresh = innerModel;
+			innerModel.value = 4;
 		});
 		inner.dispose();
-		try innerFresh.value = 5 catch (_:Dynamic) outerRejectedInner = true;
+		var capturedInner = innerFresh;
+		if (capturedInner != null) try capturedInner.value = 5 catch (_:Dynamic) outerRejectedInner = true;
 		try {
-			outerFresh.value = 6;
-			outerStillAllowed = outerFresh.value == 6;
+			outer.value = 6;
+			outerStillAllowed = outer.value == 6;
 		} catch (_:Dynamic) {}
 	});
 	nested.dispose();
 	if (!innerRejectedOuter || !outerRejectedInner || !outerStillAllowed) return 8;
 
-	var previous:ScopeModel = null, rerunRejected = false, runs = 0;
+	var previous:Null<ScopeModel> = null, rerunRejected = false, runs = 0;
 	var repeated = new Effect(() -> {
 		runs++;
 		if (runs == 1) previous = new ScopeModel();
-		else try previous.value = 7 catch (_:Dynamic) rerunRejected = true;
+		else {
+			var prev = previous;
+			if (prev != null) try prev.value = 7 catch (_:Dynamic) rerunRejected = true;
+		}
 	});
 	repeated.retrack();
 	repeated.dispose();
@@ -98,12 +106,13 @@ function main():Int {
 			created.value = 8;
 			restored = created.value == 8;
 		} catch (_:Dynamic) {}
-		var untracked:ScopeModel = null;
+		var untracked:Null<ScopeModel> = null;
 		ReactiveRuntime.withoutTracking(() -> {
 			old.value = 9;
 			untracked = new ScopeModel();
 		});
-		try untracked.value = 1 catch (_:Dynamic) untrackedCreationRejected = true;
+		var createdUntracked = untracked;
+		if (createdUntracked != null) try createdUntracked.value = 1 catch (_:Dynamic) untrackedCreationRejected = true;
 	});
 	exceptionScope.dispose();
 	if (!restored || !untrackedCreationRejected || old.value != 9) return 10;

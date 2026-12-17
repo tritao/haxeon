@@ -19,7 +19,6 @@ typedef HxiLexResult = {
 }
 
 /** Tokenizes HXI source while preserving source spans and documentation comments. */
-@:nullSafety(Strict)
 class HxiLexer {
 	public static function lex(source:SourceFile):HxiLexResult {
 		var result:Array<HxiToken> = [], comments:Array<DocumentationComment> = [], bytes = source.bytes, position = 0;

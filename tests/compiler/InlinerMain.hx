@@ -148,17 +148,17 @@ class InlinerMain {
 		expect(changed > 0, "the inliner should rewrite at least one function");
 		expect(after.get(named("twice")) == before.get(named("twice")),
 			"a function with no inlinable calls keeps its identity");
-		var mainCalls = callsIn(after.get(named("main")));
+		var mainCalls = callsIn(Needed.present(after.get(named("main")), "after main"));
 		expect(mainCalls.indexOf(named("twice")) < 0, "twice should be inlined into main");
 		expect(mainCalls.indexOf(named("pickFirst")) < 0,
 			"an inline function with several returns should be inlined into main");
 		expect(mainCalls.indexOf("P.twiceA") < 0, "a value class method should be inlined into main");
 		expect(mainCalls.indexOf(named("fib")) >= 0, "a recursive function must stay a call");
 		expect(mainCalls.indexOf(named("withTry")) >= 0, "a callee with exception handling must stay a call");
-		expect(callsIn(after.get(named("fib"))).indexOf(named("fib")) >= 0, "recursion must not be unrolled away");
+		expect(callsIn(Needed.present(after.get(named("fib")), "after fib")).indexOf(named("fib")) >= 0, "recursion must not be unrolled away");
 		expect(before.get(named("main")) != after.get(named("main")),
 			"the original main must be left untouched for the IR cache");
-		expect(callsIn(before.get(named("main"))).indexOf(named("twice")) >= 0,
+		expect(callsIn(Needed.present(before.get(named("main")), "before main")).indexOf(named("twice")) >= 0,
 			"the cached IR of main must still contain the call");
 		// Scalar replacement removes an allocation that never leaves its block, and only then.
 		var scalarProgram =
@@ -175,7 +175,7 @@ class InlinerMain {
 		// Uses spread over branches and loops turn fields into phis. That only pays when the allocation runs repeatedly, so an
 		// object created once keeps its allocation and one created inside a loop loses it.
 		var flowProgram =
-			Frontend.compile("@:value class Acc { public var count:Int; public var total:Int; public function new() {} "
+			Frontend.compile("@:value class Acc { public var count:Int = 0; public var total:Int = 0; public function new() {} "
 			+ "public function add(v:Int):Void { count = count + 1; total = total + v; } } "
 			+ "function keep(a:Acc):Int { var t = 0; for (i in 0...3) t += a.total * i; return t; } "
 			+ "function branches(flag:Bool):Int { var a = new Acc(); a.add(1); if (flag) a.add(2); return a.total; } "
@@ -215,9 +215,9 @@ class InlinerMain {
 		IrVerifier.verify(slotProgram);
 		expect(allocations(programFunction(slotProgram, "H.set")) == 0,
 			"storing a new value into an inline field should not allocate");
-		var nestedSlotSource = "@:value class Inner { public var a:Int; public function new() {} } "
-			+ "@:value class Outer { public var inner:Inner; public function new(a:Int) { inner.a = a; } } "
-			+ "class Holder { public var value:Outer; public function new() {} public function set(a:Int):Void { value = new Outer(a); } } "
+		var nestedSlotSource = "@:value class Inner { public var a:Int = 0; public function new() {} } "
+			+ "@:value class Outer { public var inner:Inner; public function new(a:Int) { inner = new Inner(); inner.a = a; } } "
+			+ "class Holder { public var value:Outer; public function new() value = new Outer(0); public function set(a:Int):Void { value = new Outer(a); } } "
 			+ "function main():Int { var h = new Holder(); h.set(3); return h.value.inner.a; }";
 		var nestedSlotProgram = Frontend.compile(nestedSlotSource);
 		IrInliner.run(nestedSlotProgram, compiler.ir.pipeline.TargetProfile.hashLink);
@@ -430,8 +430,9 @@ class InlinerMain {
 			"functions that did not inline the callee are not reported");
 		// The published encodings are reused: the edited callee reaches the inlined caller, and a repeat reports nothing.
 		var editedMain = programFunction(program, named("main"));
-		expect(editedMain != inlinedMain
-			&& !(IrBodyCodec.encode(editedMain).compare(IrBodyCodec.encode(inlinedMain)) == 0),
+		var prevInlinedMain = Needed.present(inlinedMain, "inlinedMain");
+		expect(editedMain != prevInlinedMain
+			&& !(IrBodyCodec.encode(editedMain).compare(IrBodyCodec.encode(prevInlinedMain)) == 0),
 			"the inlined caller carries the edited callee");
 		program.functions = hybrid;
 		expect(cache.run(program).length == 0,

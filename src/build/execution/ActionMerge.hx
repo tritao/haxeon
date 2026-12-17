@@ -8,7 +8,6 @@ import compiler.core.InternalError;
  * lists only the inputs it knows about, so a match keeps the command and unions the inputs. A node whose
  * command or outputs differ is a conflict, never a silent overwrite.
  */
-@:nullSafety(Strict)
 class ActionMerge {
 	/** Collapses duplicate ids within one lowering, keeping first-seen order. */
 	public static function dedupe(actions:Array<ExecutionAction>):Array<ExecutionAction> {

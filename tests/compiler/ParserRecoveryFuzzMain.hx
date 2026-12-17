@@ -11,7 +11,7 @@ class ParserRecoveryFuzzMain {
 
 	static function main():Void {
 		var source =
-			"class Box { public var value:Int; public function new() {} public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function helper(value:Int):Int return value; function main():Int { var box:Box = new Box(); var values = [1, 2]; var callback = (item:Int) -> item + 1; box.value; return switch (values[0]) { case 1: callback(helper(41)); default: box.read(1); }; }",
+			"class Box { public var value:Int = 0; public function new() {} public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function helper(value:Int):Int return value; function main():Int { var box:Box = new Box(); var values = [1, 2]; var callback = (item:Int) -> item + 1; box.value; return switch (values[0]) { case 1: callback(helper(41)); default: box.read(1); }; }",
 			service = new LanguageService("stdlib");
 		service.update("Main.hx", source);
 		service.analyze("Main");
@@ -47,7 +47,7 @@ class ParserRecoveryFuzzMain {
 		if (service.diagnostics("Main.hx").length != 0 || service.documentSymbols("Main.hx").length == 0)
 			throw "restoring valid source did not clear recovery state";
 		for (symbol in service.documentSymbols("Main.hx"))
-			if (symbol.stale)
+			if (symbol.stale == true)
 				throw "restored valid source retained stale symbols";
 		Sys.println('PASS: $CASES deterministic recovery mutations averaged ${totalMs / CASES}ms, max ${maxMs}ms (valid source ${baselineMs}ms)');
 	}

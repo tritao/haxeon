@@ -18,7 +18,6 @@ private typedef CommentMarkers = {
 	the original bytes once and emits every source slice, leaving compiler
 	lexing unchanged on the validation and compilation hot paths.
  */
-@:nullSafety(Strict)
 class FormatScanner {
 	final file:SourceFile;
 	var source:haxe.io.Bytes;

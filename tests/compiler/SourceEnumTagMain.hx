@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
@@ -34,7 +35,7 @@ class SourceEnumTagMain {
 		if (holder == null
 			|| holder.fields.length != 2
 			|| Lambda.exists(holder.fields,
-			field -> !compiler.ir.IrVerifier.sameType(field.type, EnumTag("Mode"))))
+			field -> !compiler.ir.IrVerifier.sameType(field.type, EnumTag(SymbolTable.intern("Mode")))))
 			throw "Reflected class fields must use four-byte tags, including nullable enum fields";
 		var pair = Lambda.find(program.objects, object -> object.name == "TaggedPair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8

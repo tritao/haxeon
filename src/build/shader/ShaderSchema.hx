@@ -76,7 +76,6 @@ typedef Program = {
 }
 
 /** The boundary between the NativeKit reflection document and typed shader generation. */
-@:nullSafety(Strict)
 class ShaderSchema {
 	public static function read(path:String, target:String):Array<Program> {
 		var root = ManifestObject.tryOf(Json.parse(File.getContent(path)), path);

@@ -18,7 +18,6 @@ typedef HlValidatedPrefix = {
 }
 
 /** Validates an in-memory HashLink module before serialization. */
-@:nullSafety(Strict)
 class HlValidator {
 	/** Validates `code`, or with `since`, what it adds to a module validated before; `checkReuse` validates all of it. */
 	public static function validate(code:HlCode, ?cache:HlValidationMarks, checkReuse:Bool = false,
@@ -561,7 +560,6 @@ class HlValidator {
 }
 
 /** Reusable dense label-id -> instruction-position table for `HlValidator.validateInstructions`. */
-@:nullSafety(Strict)
 private class HlLabelTable {
 	static inline final MAX_DENSE = 65536;
 

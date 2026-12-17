@@ -46,8 +46,12 @@ class FileSystem {
 	}
 
 	/** `path` as an absolute path with its symbolic links resolved: the path of what exists there. */
-	public static function fullPath(path:String):String
-		return FileNatives.absolute(path);
+	public static function fullPath(path:String):String {
+		var resolved = FileNatives.absolute(path);
+		if (resolved == null)
+			throw failed("resolve path", path);
+		return resolved;
+	}
 
 	/** As Haxe's: a relative path joined onto the working directory, whether it exists or not; an absolute one as it is. */
 	public static function absolutePath(relPath:String):String {

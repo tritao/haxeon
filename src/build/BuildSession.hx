@@ -6,7 +6,6 @@ import build.execution.ContentDigestCache;
  * State a long-lived process (`haxeon run --watch`) keeps across its rebuilds, so each one pays only for what changed.
  * One-shot builds pass no session and keep fresh state.
  */
-@:nullSafety(Strict)
 class BuildSession {
 	/** File hashes that survive between builds; see `ContentDigestCache` for how a stale one is ruled out. */
 	public final digests:ContentDigestCache;

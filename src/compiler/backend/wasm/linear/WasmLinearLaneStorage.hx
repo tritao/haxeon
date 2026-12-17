@@ -12,7 +12,6 @@ import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /** Physical storage primitives used by the portable lane policy on Wasm32. */
-@:nullSafety(Strict)
 class WasmLinearLaneStorage {
 	public static function register(context:WasmLinearContext):Void {
 		var allocator = -1, failure = WasmLinearFailure.of(context);

@@ -13,7 +13,6 @@ import compiler.types.TypedAst.TypedProgram;
  * (`RetainedFromPrevious`), so it reads no typed function bodies of the last build: a session keeps these where it keeps the units,
  * and a store can give them back.
  */
-@:nullSafety(Strict)
 class TypedDeclarations {
 	public final classes:Array<TypedClass>;
 	public final enums:Array<TypedEnum>;
@@ -72,7 +71,6 @@ class TypedDeclarations {
  * interfaces (bases and method signatures), and source extern natives. Persisted per module in `StoredModules` so unchanged
  * restored modules carry their declaration headers across restarts.
  */
-@:nullSafety(Strict)
 class ModuleTypedDeclarations {
 	public final classes:Array<TypedClass>;
 	public final enums:Array<TypedEnum>;

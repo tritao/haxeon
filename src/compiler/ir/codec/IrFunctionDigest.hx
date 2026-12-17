@@ -10,7 +10,6 @@ import compiler.query.Digest;
  * Encoding is expensive (see `docs/design/QUERY_ENGINE.md`, Digests): a pass's output is compared with the one kept, only where
  * it was computed again (`ComputedQueryKind`), and this is for an input that is new in a build, check mode and tests.
  */
-@:nullSafety(Strict)
 class IrFunctionDigest {
 	public static function feed(fn:IrFunction, digest:Digest):Void
 		digest.bytes(IrBodyCodec.encode(fn));

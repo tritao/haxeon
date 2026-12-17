@@ -71,7 +71,6 @@ private enum StructureWork {
 }
 
 /** Everything one structured emission shares while it walks a function's dominator tree. */
-@:nullSafety(Strict)
 private class StructuredEmission {
 	public final structurer:WasmStructurer;
 	public final functions:SymbolMap<Int>;
@@ -125,7 +124,6 @@ private class StructuredEmission {
 		});
 }
 
-@:nullSafety(Strict)
 class WasmFunctionLower {
 	final context:WasmFunctionLowerContext;
 
@@ -699,7 +697,7 @@ class WasmFunctionLower {
 	/** `value`, or null when it cannot be null: a value object is never null. */
 	function nullCheckable(value:IrValue):Null<IrValue>
 		return switch value.type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objectNamed(name);
 				object != null && object.isValue ? null : value;
 			default: value;
@@ -910,7 +908,7 @@ class WasmFunctionLower {
 			case IrOpcode.SafeCast:
 				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var provenExact = switch output.type {
-					case Obj(name):
+					case Obj(nameSym): var name = nameSym.name();
 						var obj = objectNamed(name);
 						(obj == null || !obj.isValue)
 							&& (ir.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST
@@ -932,7 +930,7 @@ class WasmFunctionLower {
 					var castId = SymbolTable.known(closureCastName),
 						castIndex = castId.isNone() ? null : functions.get(castId);
 					if (castIndex == null)
-						throw new InternalError('Missing reachable Wasm32 closure cast helper for ${Std.string(output.type)}');
+						throw new InternalError('Missing reachable Wasm32 closure cast helper for ${compiler.ir.IrTypeIdentity.text(output.type)}');
 					// A closure created with another representation is adapted (WasmLinearClosureAdapters).
 					emit(body,
 						[
@@ -987,7 +985,7 @@ class WasmFunctionLower {
 							End
 						])
 					);
-					case RawPtr | TypeRef | Abstract("native_callback") if ((switch (value.type) {
+					case _ if (isHandleScalar(output.type) && (switch (value.type) {
 						case Dyn:
 							true;
 						default:
@@ -1073,7 +1071,7 @@ class WasmFunctionLower {
 					arguments = ir.operandValues(row, 1);
 				var typeInfo = closureTypes.get(IrTypeIds.id(closure.type));
 				if (typeInfo == null)
-					throw new InternalError('Wasm closure type ${Std.string(closure.type)} has no indirect signature');
+					throw new InternalError('Wasm closure type ${compiler.ir.IrTypeIdentity.text(closure.type)} has no indirect signature');
 				var model = context.representation.model;
 				if (model.hasScalarClosure(closure.type)) {
 					if (typeInfo.instanceType == null) throw new InternalError("Scalar closure has no instance ABI");
@@ -1219,7 +1217,7 @@ class WasmFunctionLower {
 					return;
 				}
 				switch object.type {
-					case Obj(objectName):
+					case Obj(objectNameSym): var objectName = objectNameSym.name();
 						var targets = classVirtualTargets(context.program,
 							objectName, methodName, functions),
 							calls = context.representation.calls,
@@ -1263,7 +1261,7 @@ class WasmFunctionLower {
 									[
 										LocalGet(requiredLocal(values, object.id)),
 										I32Load(0),
-										I32Const(typeId(Obj(target.typeName))),
+										I32Const(typeId(Obj(SymbolTable.intern(target.typeName)))),
 										I32Eq,
 										If(null),
 										LocalGet(requiredLocal(values, object.id))
@@ -1283,7 +1281,7 @@ class WasmFunctionLower {
 						}
 					default:
 						// An interface call is a call of its dispatch entry (IrInterfaceDispatch), so no receiver here is an interface value.
-						throw new InternalError('Wasm method call requires an object receiver, not ${Std.string(object.type)} (.$methodName)');
+						throw new InternalError('Wasm method call requires an object receiver, not ${compiler.ir.IrTypeIdentity.text(object.type)} (.$methodName)');
 				}
 			case IrOpcode.ConstString:
 				var output = ir.value(ir.output(row)), value = ir.string(row);
@@ -1332,7 +1330,7 @@ class WasmFunctionLower {
 							I32Const(enumLayout.size),
 							Call(allocator),
 							LocalTee(requiredLocal(values, output.id)),
-							I32Const(typeId(Enum(typeName))),
+							I32Const(typeId(Enum(SymbolTable.intern(typeName)))),
 							I32Store(0),
 							LocalGet(requiredLocal(values, output.id)),
 							I32Const(constructor),
@@ -1387,10 +1385,10 @@ class WasmFunctionLower {
 					requiredLocal(values, value.id));
 				if (emitIfHandled(body, represented)) {} else {
 					var enumType = switch value.type {
-						case Enum(name):
+						case Enum(nameSym): var name = nameSym.name();
 							name;
 						default:
-							throw new InternalError('Wasm enum field access requires an enum value, got ${Std.string(value.type)}');
+							throw new InternalError('Wasm enum field access requires an enum value, got ${compiler.ir.IrTypeIdentity.text(value.type)}');
 					};
 					var fieldLayout = layout.enumField(enumType, constructor, field);
 					emit(body,
@@ -2030,7 +2028,7 @@ class WasmFunctionLower {
 				I32Const(WasmLayout.ITERATOR_SIZE),
 				Call(allocator),
 				LocalTee(iteratorLocal),
-				I32Const(typeId(Abstract("realtime_iterator"))),
+				I32Const(typeId(Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR))),
 				I32Store(0),
 				LocalGet(iteratorLocal),
 				I32Const(typeId(output.type)),
@@ -2339,7 +2337,7 @@ class WasmFunctionLower {
 		switch argument.type {
 			case Bytes, ManagedBytes:
 				body.push(Call(bytesDataPointer));
-			case Abstract("realtime_bytes"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES):
 				body.push(Call(bytesDataPointer));
 			case _:
 		}
@@ -2347,17 +2345,17 @@ class WasmFunctionLower {
 
 	static function objectField(layout:WasmLayout,
 			object:IrValue, fieldName:String):WasmFieldLayout return switch object.type {
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					layout.field(name, fieldName);
 				default:
-					throw new InternalError('Wasm field access requires an object reference, got ${Std.string(object.type)}');
+					throw new InternalError('Wasm field access requires an object reference, got ${compiler.ir.IrTypeIdentity.text(object.type)}');
 			};
 
 	static function arrayElement(array:IrValue):IrType return switch array.type {
 		case Array(element):
 			element;
 		default:
-			throw new InternalError('Wasm array access requires an Array reference, got ${Std.string(array.type)}');
+			throw new InternalError('Wasm array access requires an Array reference, got ${compiler.ir.IrTypeIdentity.text(array.type)}');
 	};
 
 	static function load(type:IrType, offset:Int):WasmInstruction return switch type {
@@ -2378,7 +2376,9 @@ class WasmFunctionLower {
 		if (widen)
 			type = F64;
 		var size = switch type {
-			case I32, Bool, RawPtr, TypeRef, Abstract("native_callback"):
+			case I32, Bool, RawPtr, TypeRef:
+				WasmLayout.DYN_I32_SIZE;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 				WasmLayout.DYN_I32_SIZE;
 			case F64:
 				WasmLayout.DYN_F64_SIZE;
@@ -2398,17 +2398,22 @@ class WasmFunctionLower {
 		].concat(widen ? [F64PromoteF32] : []).concat([
 			store(type, WasmLayout.DYN_PAYLOAD_OFFSET)
 		]);
-		return switch type {
-			case RawPtr, TypeRef, Abstract("native_callback"):
-				[LocalGet(source), I32Eqz, If(null), I32Const(0), LocalSet(destination),
-					Else].concat(box).concat([End]);
-			default:
-				box;
-		};
+		return isHandleScalar(type)
+			? [LocalGet(source), I32Eqz, If(null), I32Const(0), LocalSet(destination), Else].concat(box).concat([End])
+			: box;
 	}
 
+	static inline function isHandleScalar(type:IrType):Bool
+		return switch type {
+			case RawPtr, TypeRef: true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): true;
+			default: false;
+		};
+
 	static function isBoxedPrimitive(type:IrType):Bool return switch type {
-		case I32, Bool, I64, F64, RawPtr, TypeRef, Abstract("native_callback"):
+		case I32, Bool, I64, F64, RawPtr, TypeRef:
+			true;
+		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 			true;
 		default:
 			false;

@@ -90,7 +90,7 @@ class Main {
 		expect(first.get("Nope") == "null", "an unknown module has no identity");
 		var distinct = new Map<String, Bool>();
 		for (name in all)
-			distinct.set(first.get(name), true);
+			distinct.set(Needed.present(first.get(name), 'identity of $name'), true);
 		expect(first.get("X") == first.get("Y"), "modules of an import cycle share one identity");
 		expect([for (_ in distinct) 1].length == all.length - 1, "every other module has its own identity");
 

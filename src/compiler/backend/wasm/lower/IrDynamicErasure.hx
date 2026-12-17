@@ -15,7 +15,6 @@ import compiler.ir.IrValueId;
  * and shared references until the target lowering has sent their arrays' accesses through the natives of any storage
  * (`IrTargetLowering`). Unaffected functions keep their identity for caches.
  */
-@:nullSafety(Strict)
 class IrDynamicErasure {
 	public static function run(program:IrProgram):IrProgram {
 		if (!mentionsErased(program))

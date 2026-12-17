@@ -24,7 +24,7 @@ class ObservableLayoutIncrementalMain {
 			c.update("Child.hx",
 				'class Child extends Base { public var b:Int; public function new() { super(); b = 41; } }');
 			c.update("Noise.hx", 'class Noise implements Observable { @:unobservable public var sentinel:Int = 0; '
-				+ 'public var n0:Int; public var n1:Int; public var n2:Int; public var n3:Int; public var n4:Int; public var n5:Int; public var n6:Int; public function new() {} }');
+				+ 'public var n0:Int = 0; public var n1:Int = 0; public var n2:Int = 0; public var n3:Int = 0; public var n4:Int = 0; public var n5:Int = 0; public var n6:Int = 0; public function new() {} }');
 			c.update("Reader.hx", 'class Reader { public static function read(value:Base):Int return value.a; }');
 			c.update("Main.hx",
 				'function main():Int { var n = new Noise(); var c = new Child(); var result = Reader.read(c) + c.b + n.sentinel; '
@@ -37,7 +37,7 @@ class ObservableLayoutIncrementalMain {
 				+ 'public function new() { super(); x = 0; y = 0; b = 41; } }');
 			var afterChildEdit = new IrInterpreter(c.compile("Main").ir).run("Main.main");
 			if (afterChildEdit != 40942) throw 'edited layout failed: $afterChildEdit (inlining $inlineEnabled)';
-			c.update("Base.hx", 'class Base implements Observable { public var added:Int; public var a:Int; '
+			c.update("Base.hx", 'class Base implements Observable { public var added:Int = 0; public var a:Int; '
 				+ 'public function new() { a = 1; } }');
 			var edited = c.compile("Main");
 			var afterBaseEdit = new IrInterpreter(edited.ir).run("Main.main");

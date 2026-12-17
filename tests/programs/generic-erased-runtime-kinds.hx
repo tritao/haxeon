@@ -5,7 +5,7 @@ struct RuntimeKindAnchor {
 class RuntimeKindBox<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(anchor:A, value:B) {
 		this.anchor = anchor;
 		this.value = value;

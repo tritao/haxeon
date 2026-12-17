@@ -24,7 +24,6 @@ import compiler.types.typing.ProgramTyper.LazyDeclarationSlots;
  * Incremental declaration reuse, `LazyDeclarationSlots` splicing, previous-build carry-over,
  * and parallel class-body worker-delta merging for `ProgramTyper`.
  */
-@:nullSafety(Strict)
 class ProgramTyperReuse {
 	/** Splices freshly typed unkept items into `keptList` at their exact module-order slots (ADR 0025, F5.3c). */
 	public static function spliceLazy<T>(keptList:Array<T>, additions:Array<{at:Int, item:T}>):Array<T> {

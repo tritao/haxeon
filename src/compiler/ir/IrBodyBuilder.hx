@@ -13,7 +13,6 @@ import haxe.ds.ReadOnlyArray;
  * its columns into the body's block at their exact size and `reset` empties them without giving their storage back.
  */
 @:allow(compiler.ir.IrBody)
-@:nullSafety(Strict)
 class IrBodyBuilder {
 	static inline final ROW_STRIDE = IrBody.ROW_STRIDE;
 	static inline final ROW_AUX = IrBody.ROW_AUX;

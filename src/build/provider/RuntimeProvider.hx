@@ -8,7 +8,6 @@ import build.execution.ExecutionAction.ActionKind;
 import haxe.io.Path;
 
 /** Lowers the native HashLink/runtime artifact to its delegated CMake actions. */
-@:nullSafety(Strict)
 class RuntimeProvider {
 	public static function lower(context:LoweringContext):Array<ExecutionAction> {
 		var environment = context.environment,

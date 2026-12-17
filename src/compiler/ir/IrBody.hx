@@ -48,7 +48,6 @@ typedef IrBodyBlock = haxe.io.Bytes;
  */
 @:allow(compiler.ir.IrBodyBuilder)
 @:allow(compiler.ir.codec.IrBodyCodec)
-@:nullSafety(Strict)
 class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/**
 	 * The auxiliary field of an `ArraySet` into storage its function has just made with the array's own element type (a
@@ -214,6 +213,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	// indexes an append-only pair of full-width integers. Copies own their overflow entries.
 	static inline final COUNT_BITS = 8;
 	static inline final COUNT_MASK = (1 << COUNT_BITS) - 1;
+	@:processWide("shared immutable empty range sentinel, never mutated")
 	static final NO_RANGES:Array<Int> = [];
 	var wideRanges:Array<Int> = NO_RANGES;
 
@@ -2104,7 +2104,6 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 }
 
 /** The rows of a body in layout order, block by block, each block's terminator last (`IrBody.rows`). */
-@:nullSafety(Strict)
 class IrBodyRows {
 	final body:IrBody;
 	var block = 0;
@@ -2136,7 +2135,6 @@ class IrBodyRows {
  * change in place.
  */
 @:allow(compiler.ir.IrBody)
-@:nullSafety(Strict)
 class IrBodyTrial {
 	var edited = false;
 	var edits = 0;
@@ -2210,7 +2208,6 @@ class IrBodyColumns {
  * class and take the smallest that fits, so a small block cannot permanently prevent reuse. A slot owns
  * its block exclusively until a growing body takes it. Packed bodies and builder drafts never take a spare.
  */
-@:nullSafety(Strict)
 private class IrEditBlock {
 	static inline final PER_CLASS = 4;
 	static inline final CLASSES = 8;

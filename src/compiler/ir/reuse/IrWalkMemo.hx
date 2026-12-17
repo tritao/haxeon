@@ -38,7 +38,6 @@ enum abstract IrProviderDependency(Int) {
  * its result. A restarted process takes the memo while the program's tables have that digest and it is given those functions, so
  * the step is not run again from their bodies.
  */
-@:nullSafety(Strict)
 class IrWalkMemo<S, R> extends QueryKindBase {
 	var tables:Null<IrWalkTables> = null;
 	var given:Array<String> = [];

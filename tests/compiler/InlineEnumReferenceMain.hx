@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -47,16 +48,16 @@ class InlineEnumReferenceMain {
 			owner = b.valueInit("Payload");
 		b.fieldSet(ref, "code", b.constInt(42));
 		IrInlineEnumReferenceAccess.write(b, owner, 0, ref);
-		var restored = IrInlineEnumReferenceAccess.read(b, owner, 0, Obj("Source"));
-		var picked = b.call("pick", [ref, b.constBool(true)], Obj("Source")),
-			cleared = b.call("pick", [ref, b.constBool(false)], Obj("Source"));
+		var restored = IrInlineEnumReferenceAccess.read(b, owner, 0, Obj(SymbolTable.intern("Source")));
+		var picked = b.call("pick", [ref, b.constBool(true)], Obj(SymbolTable.intern("Source"))),
+			cleared = b.call("pick", [ref, b.constBool(false)], Obj(SymbolTable.intern("Source")));
 		var yes = b.createBlock(),
 			no = b.createBlock(),
 			next = b.createBlock(),
 			next2 = b.createBlock();
 		b.branch(b.equal(picked, ref), next, no);
 		b.select(next);
-		b.branch(b.equal(cleared, b.constNull(Obj("Source"))), next2, no);
+		b.branch(b.equal(cleared, b.constNull(Obj(SymbolTable.intern("Source")))), next2, no);
 		b.select(next2);
 		b.branch(b.equal(ref, restored), yes, no);
 		b.select(yes);
@@ -84,7 +85,7 @@ class InlineEnumReferenceMain {
 		];
 		p.functions = [b.finish("main", I32, Ordinary)];
 		var pick = new IrBuilder(),
-			arg = pick.argument("source", Obj("Source")),
+			arg = pick.argument("source", Obj(SymbolTable.intern("Source"))),
 			keep = pick.argument("keep", Bool),
 			storage = pick.valueInit("Payload");
 		IrInlineEnumReferenceAccess.write(pick, storage, 0, arg);
@@ -104,8 +105,8 @@ class InlineEnumReferenceMain {
 			{block: retained.id, value: present},
 			{block: empty.id, value: absent}
 		]);
-		pick.returnValue(pick.call(IrValueLaneReference.UNPACK, [selected], Obj("Source")));
-		p.functions.push(pick.finish("pick", Obj("Source"), Ordinary));
+		pick.returnValue(pick.call(IrValueLaneReference.UNPACK, [selected], Obj(SymbolTable.intern("Source"))));
+		p.functions.push(pick.finish("pick", Obj(SymbolTable.intern("Source")), Ordinary));
 		var entry = new IrBuilder();
 		entry.call("__exit", [entry.call("main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
@@ -203,7 +204,7 @@ class InlineEnumReferenceMain {
 					fields: [{name: "reference0", type: IrValueLaneReference.type()}]
 				}
 			];
-			p.staticFields = [{name: "root", type: Obj("RootPayload")}];
+			p.staticFields = [{name: "root", type: Obj(SymbolTable.intern("RootPayload"))}];
 			var prepare = new IrBuilder(),
 				source = prepare.newObject("RootSource"),
 				payload = prepare.valueInit("RootPayload");
@@ -213,10 +214,10 @@ class InlineEnumReferenceMain {
 				IrPosition.generated("test"));
 			prepare.returnValue(prepare.constVoid());
 			var check = new IrBuilder(),
-				saved = check.freshValue("v", Obj("RootPayload"));
+				saved = check.freshValue("v", Obj(SymbolTable.intern("RootPayload")));
 			check.rowsIn(check.currentBlock()).plain(IrOpcode.GlobalGet, saved, IrSymbol.of("root").id,
 				IrPosition.generated("test"));
-			var restored = IrInlineEnumReferenceAccess.read(check, saved, 0, Obj("RootSource"));
+			var restored = IrInlineEnumReferenceAccess.read(check, saved, 0, Obj(SymbolTable.intern("RootSource")));
 			check.returnValue(check.fieldGet(restored, "code", I32));
 			p.functions = [
 				prepare.finish("prepareRoot", Void, Ordinary, null, false,

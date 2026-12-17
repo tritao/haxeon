@@ -350,8 +350,8 @@ class AbiMatrixMain {
 			sourceFixture("enum case addition", "enum Reply { Ok; } function main():Int { return 40; }",
 				"enum Reply { Ok; Error; } function main():Int { return 40; }", ReloadFor(EnumChanged("Reply"))),
 			sourceFixture("static field type",
-				"class State { public static var value:Int; } function main():Int { return 40; }",
-				"class State { public static var value:Float; } function main():Int { return 40; }",
+				"class State { public static var value:Int = 0; } function main():Int { return 40; }",
+				"class State { public static var value:Float = 0.0; } function main():Int { return 40; }",
 				ReloadFor(GlobalLayoutChanged("State.value"))),
 			// The running module never ran the initializer of a static nothing read, so the first read reloads it.
 			sourceFixture("static first read",

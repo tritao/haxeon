@@ -42,7 +42,6 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Linear32 Wasm module from the IR its target layer left (`WasmLinearTargetIr`); it rewrites no IR. */
-@:nullSafety(Strict)
 class WasmLinearModuleBuilder {
 	final program:IrProgram;
 	final logicalProgram:IrProgram;
@@ -222,7 +221,7 @@ class WasmLinearModuleBuilder {
 		if (liveNamedObjects != null && usesDynamicArrays)
 			for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
 				switch IrTypeTools.valueType(type) {
-					case Obj(name): liveNamedObjects.set(name, true);
+					case Obj(nameSym): var name = nameSym.name(); liveNamedObjects.set(name, true);
 					default:
 				}
 		for (value in ["null", "true", "false", "Object"]

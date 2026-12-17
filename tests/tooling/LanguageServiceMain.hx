@@ -60,7 +60,7 @@ class LanguageServiceMain {
 			throw "document symbols omitted an inferred field, or its type from its initializer";
 		var formatSource =
 			"function main():Int {\nvar text = \"{ literal }\"; // }\n/* keep { } */\nif (true) {\nreturn 42;   \n}\n}\n",
-			formatted = Formatter.format(formatSource, FormatConfigTools.make(2, true)),
+			formatted = Needed.present(Formatter.format(formatSource, FormatConfigTools.make(2, true)), "formatted"),
 			expectedFormat =
 				"function main():Int {\n  var text = \"{ literal }\"; // }\n  /* keep { } */\n  if (true) {\n    return 42;\n  }\n}\n";
 		if (formatted != expectedFormat || Formatter.format(formatted, FormatConfigTools.make(2, true)) != formatted)
@@ -86,7 +86,7 @@ class LanguageServiceMain {
 			throw "source formatting did not preserve conditional compilation";
 		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
-			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public function new() {} public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
+			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public function new() {} public static var version:Int = 0; public static function make():Int { return 1; } public var active:Int = 0; public function open():Void { return; } } struct Point { public var x:Int = 0; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
 		service.compile("Main");
 		var symbols = service.documentSymbols("Main.hx"),
 			foundClass = false,
@@ -111,7 +111,7 @@ class LanguageServiceMain {
 		}
 		if (!foundClass || !foundMethod || !foundAlias || !foundInterface || !foundEnum || !foundStruct)
 			throw "language service did not expose document symbols";
-		if (symbols[0].revision != 1 || symbols[0].stale)
+		if (symbols[0].revision != 1 || symbols[0].stale == true)
 			throw "language service did not tag the current semantic snapshot";
 		var source = moduleState(service, "Main").source.text,
 			completion = service.complete("Main.hx", source.length),
@@ -249,7 +249,7 @@ class LanguageServiceMain {
 			|| oneIndex <= candidateIndex
 			|| twoIndex <= candidateIndex
 			|| expectedCompletion[twoIndex].insertText != "Two("
-			|| !StringTools.startsWith(expectedCompletion[candidateIndex].sortText, "0_"))
+			|| !StringTools.startsWith(Needed.present(expectedCompletion[candidateIndex].sortText, "sortText"), "0_"))
 			throw "expected-type completion ranking or enum insertion failed";
 		var methodPosition = source.lastIndexOf("open") + 2,
 			definition = service.definition("Main.hx", methodPosition);
@@ -551,7 +551,7 @@ class LanguageServiceMain {
 		var typeService = new LanguageService("stdlib");
 		typeService.update("domain/Entity.hx", "package domain; class Entity {}");
 		var typeSource =
-			"package usecase; import domain.Entity; typedef EntityAlias = Entity; class Child extends Entity {} class Holder { public var entity:Entity; public function get():Entity return entity; } function identity(value:Entity):Entity return value; function main():Int return 0;";
+			"package usecase; import domain.Entity; typedef EntityAlias = Entity; class Child extends Entity {} @:nullSafety(Off) class Holder { public var entity:Entity; public function get():Entity return entity; } function identity(value:Entity):Entity return value; function main():Int return 0;";
 		typeService.update("usecase/Main.hx", typeSource);
 		typeService.compile("usecase.Main");
 		var importedTypes = typeService.semanticTokens("usecase/Main.hx");
@@ -773,9 +773,10 @@ class LanguageServiceMain {
 			staleRename = service.rename("Main.hx", methodPosition, "display");
 		if (recoveredSymbols.length == 0 || recoveredCompletion.length == 0)
 			throw "failed edit discarded the last good language-service snapshot";
-		if (!recoveredSymbols[0].stale || recoveredSymbols[0].revision != 1 || !recoveredCompletion[0].stale)
+		if (recoveredSymbols[0].stale != true || recoveredSymbols[0].revision != 1
+			|| recoveredCompletion[0].stale != true)
 			throw "failed edit did not identify stale semantic query results";
-		if (staleRename.length != 2 || !staleRename[0].stale || !staleRename[1].stale)
+		if (staleRename.length != 2 || staleRename[0].stale != true || staleRename[1].stale != true)
 			throw "rename did not preserve last-good semantic snapshot metadata";
 		var partialService = new LanguageService("stdlib");
 		partialService.update("Partial.hx",
@@ -787,7 +788,7 @@ class LanguageServiceMain {
 		var partialSymbols = partialService.documentSymbols("Partial.hx"),
 			foundVisible = false;
 		for (symbol in partialSymbols)
-			if (symbol.name == "visible" && !symbol.stale)
+			if (symbol.name == "visible" && symbol.stale != true)
 				foundVisible = true;
 		if (!foundVisible)
 			throw "parser recovery did not preserve a valid declaration after malformed declarations";

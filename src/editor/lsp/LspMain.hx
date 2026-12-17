@@ -6,7 +6,6 @@ import haxe.io.Bytes;
 import haxe.io.Eof;
 
 /** Standard Language Server Protocol entry point over stdio: `haxeon lsp`. */
-@:nullSafety(Strict)
 class LspMain {
 	static function main():Void
 		run(Sys.args());

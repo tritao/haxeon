@@ -10,7 +10,6 @@ import compiler.ir.IrTypeIdentity;
  * reads of a function it does not follow, its declaration (`sameDeclaration`). A walk kept across builds holds while the program's
  * tables are the same (`holds`) (`IrWalkMemo`).
  */
-@:nullSafety(Strict)
 class IrWalkTables {
 	final objects:Array<IrObject>;
 	final interfaces:Array<IrInterface>;
@@ -321,7 +320,6 @@ class IrWalkTables {
  * as a 2-level Merkle digest of its canonical per-entry encodings, reusing the 32-byte entry digest of every entry whose
  * immutable reference is unchanged from the last digested list.
  */
-@:nullSafety(Strict)
 private class WalkSectionCache<T> {
 	var items:Array<T> = [];
 	var entryDigests:Null<haxe.io.Bytes> = null;

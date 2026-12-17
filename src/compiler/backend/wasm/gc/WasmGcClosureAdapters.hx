@@ -29,7 +29,6 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * calls the original at its own Wasm signature and converts the result. Two source signatures can share a Wasm
  * signature while requiring different Dynamic boxes for a varargs call or different closure-cast behavior.
  */
-@:nullSafety(Strict)
 class WasmGcClosureAdapters {
 	final plan:WasmGcTypePlan;
 	final module:WasmModule;
@@ -53,14 +52,14 @@ class WasmGcClosureAdapters {
 	public static function signature(module:WasmModule, plan:WasmGcTypePlan, type:IrType):Int
 		return switch type {
 			case Function(_, _): module.typeIndex(plan.closureFunctionType(type));
-			default: throw new InternalError('Wasm GC closure has a non-function type ${Std.string(type)}');
+			default: throw new InternalError('Wasm GC closure has a non-function type ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
 	/** Semantic identity is separate from the Wasm function type: Bool and Int both lower to i32. */
 	public static function signatureId(plan:WasmGcTypePlan, type:IrType):Int
 		return switch type {
 			case Function(_, _): plan.closureSignatureId(type);
-			default: throw new InternalError('Wasm GC closure has a non-function type ${Std.string(type)}');
+			default: throw new InternalError('Wasm GC closure has a non-function type ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
 	/** The function type of an instance closure's target, which takes the receiver first. */
@@ -72,7 +71,7 @@ class WasmGcClosureAdapters {
 					parameters: [Ref({nullable: true, heap: Any})].concat(signature.parameters),
 					results: signature.results
 				});
-			default: throw new InternalError('Wasm GC closure has a non-function type ${Std.string(type)}');
+			default: throw new InternalError('Wasm GC closure has a non-function type ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
 	/**

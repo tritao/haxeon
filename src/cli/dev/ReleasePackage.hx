@@ -44,7 +44,6 @@ typedef ReleasePackageOptions = {
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.
  */
-@:nullSafety(Strict)
 class ReleasePackage {
 	/** Files that publishing by rename leaves beside a program a process still ran (cmake/haxeon-replace.cmake, haxeon-publish.cmake). */
 	static final PUBLISHING_LEFTOVER = ~/\.(new|old|replaced)-[0-9a-z]+$/;
@@ -87,7 +86,8 @@ class ReleasePackage {
 
 	/** Whether a top-level entry of the checkout's `out/sdk` should be copied into a staged release. */
 	public static function shouldCopySdkEntry(entry:String):Bool
-		return entry != Sdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "queries";
+		return entry != Sdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "unit-cache"
+			&& entry != "queries";
 
 	/** Arguments passed to `StdlibStoreBuild.run` to pre-warm `<releaseRoot>/build-cache`. */
 	public static function stdlibCacheArguments(releaseRoot:String):Array<String>

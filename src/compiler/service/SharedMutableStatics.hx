@@ -34,7 +34,6 @@ typedef SharedMutableStatic = {
  * declaration is one outside every brace; a file whose branches open braces they do not close (`#if a class A { #else class B {
  * #end`) reads as more deeply nested, so its module-level declarations go unseen rather than its fields being taken for them.
  */
-@:nullSafety(Strict)
 class SharedMutableStatics {
 	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
 	public static function find(code:Array<FormatToken>):Array<SharedMutableStatic> {

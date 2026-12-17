@@ -11,7 +11,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
 /** Deterministic spelling for resolved semantic types and callable signatures. */
-@:nullSafety(Strict)
 class SemanticSignature {
 	/**
 	 * A structure's name: a digest of its fields' spelling, so that a name stays the same length however deep the structure

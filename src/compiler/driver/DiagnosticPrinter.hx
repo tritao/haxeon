@@ -7,7 +7,6 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /** Renders a compile's diagnostics in the format its request asks for. */
-@:nullSafety(Strict)
 class DiagnosticPrinter {
 	static inline final RESET = "\x1b[0m";
 	static inline final BOLD = "\x1b[1m";

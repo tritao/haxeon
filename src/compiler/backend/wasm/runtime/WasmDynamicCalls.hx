@@ -23,7 +23,6 @@ import compiler.ir.passes.enums.IrInlineEnumEscapes;
  * by its reserved target (linear) or signature -1 (GC); closure casts pack their arguments and call it
  * through VARARGS_CALL at its actual Array<Dynamic> signature, preserving omission versus explicit null.
  */
-@:nullSafety(Strict)
 class WasmDynamicCalls {
 	public static inline final VARARGS_TARGET = "__haxeon_varargs_target";
 	public static inline final VARARGS_CALL = "__haxeon_varargs_call";
@@ -94,7 +93,7 @@ class WasmDynamicCalls {
 					switch body.opcode(row) {
 						case IrOpcode.Call if (makers.exists(body.symbol(row).name)):
 							varargs = true;
-							var capture = cursor.value("wasm-call", Obj(CAPTURE)),
+							var capture = cursor.value("wasm-call", Obj(SymbolTable.intern(CAPTURE))),
 								closure = cursor.value("wasm-call", callbackType());
 							cursor.at(block, row);
 							cursor.emit(IrOpcode.NewObject, capture, IrSymbol.of(CAPTURE).id, []);
@@ -148,7 +147,7 @@ class WasmDynamicCalls {
 				methods: []
 			});
 			var b = new IrBuilder(),
-				capture = b.argument("capture", Obj(CAPTURE)),
+				capture = b.argument("capture", Obj(SymbolTable.intern(CAPTURE))),
 				args = b.argument("arguments", Array(Dyn));
 			b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
 			result.functions.push(b.finish(VARARGS_TARGET, Dyn, Ordinary));
@@ -228,16 +227,16 @@ class WasmDynamicCalls {
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
 		function toDynamic(value:IrValue):IrValue
 			return switch value.type {
-				case EnumTag(name): b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
-				case Obj(storage):
+				case EnumTag(nameSym): var name = nameSym.name(); b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
+				case Obj(storageSym): var storage = storageSym.name();
 					var enumName = inlineEnums.get(storage);
 					enumName != null ? b.call(IrInlineEnumEscapes.boxName(enumName), [value], Dyn) : b.toDyn(value);
 				default: b.toDyn(value);
 			};
 		function fromDynamic(value:IrValue, target:IrType):IrValue
 			return switch target {
-				case EnumTag(name): b.call(IrEnumTagStorage.unboxName(name), [value], target);
-				case Obj(storage):
+				case EnumTag(nameSym): var name = nameSym.name(); b.call(IrEnumTagStorage.unboxName(name), [value], target);
+				case Obj(storageSym): var storage = storageSym.name();
 					var enumName = inlineEnums.get(storage);
 					enumName != null ? b.call(IrInlineEnumEscapes.unboxName(enumName), [value], target) : b.safeCast(value, target);
 				default: b.safeCast(value, target);

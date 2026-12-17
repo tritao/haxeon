@@ -18,7 +18,6 @@ import portable.Lz4;
  *
  * Only `haxe` is imported, so the debugger, which runs on JavaScript, links with the same code.
  */
-@:nullSafety(Strict)
 class HlStaticLink {
 	public static inline final VERSION = 9;
 	static inline final FILE_DEBUG = 1;
@@ -1286,7 +1285,6 @@ private typedef Import = {
 	var resolved:Int;
 }
 
-@:nullSafety(Strict)
 private class Section {
 	public final path:String;
 	public var offset = 0;
@@ -1344,7 +1342,6 @@ private class Section {
 }
 
 /** HLB's encodings, written. */
-@:nullSafety(Strict)
 private class Output {
 	final buffer = new BytesBuffer();
 

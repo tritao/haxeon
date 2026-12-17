@@ -1,7 +1,9 @@
 // ADR 0040: Dynamic converted to a generic type parameter opens any structure shape instantiated for that parameter.
+@:nullSafety(Off)
 function fromDynamic<T>(d:Dynamic):T
 	return d;
 
+@:nullSafety(Off)
 class Box<T> {
 	public function new() {}
 

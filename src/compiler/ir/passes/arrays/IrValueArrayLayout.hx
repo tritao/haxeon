@@ -10,7 +10,6 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 /** Array-specific storage around a value's scalar/reference lanes. */
-@:nullSafety(Strict)
 class IrValueArrayLayout {
 	public final element:IrType;
 	public final storage:IrType;
@@ -25,19 +24,19 @@ class IrValueArrayLayout {
 		var validity = false, stored = element, name:Null<String> = null;
 		switch element {
 			case EnumTag(_):
-			case Obj(value):
+			case Obj(valueSym): var value = valueSym.name();
 				validity = true;
 				name = value;
-			case Nullable(Obj(value)):
+			case Nullable(Obj(valueSym)): var value = valueSym.name();
 				name = value;
 			case Nullable(Enum(_)): throw new InternalError("Nullable enums must use their canonical Enum IR type");
-			case Enum(value):
+			case Enum(valueSym): var value = valueSym.name();
 				var resolved = enums == null ? null : IrInlineEnumStorage.resolve(enums, objects, value);
 				if (resolved == null) throw new InternalError('Enum "$value" has no inline storage');
 				// Enum null is tag zero, not an additional optional wrapper or validity bit.
 				stored = resolved;
 				name = switch resolved {
-					case Obj(record): record;
+					case Obj(recordSym): var record = recordSym.name(); record;
 					default: throw new InternalError("Invalid enum value record");
 				};
 			default: throw new InternalError('A value array requires a struct element');

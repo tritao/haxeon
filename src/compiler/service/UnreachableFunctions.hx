@@ -30,7 +30,6 @@ typedef UnreachableFunction = {
  * fulfils. A function the frontend never typed, which nothing named, is not in the program and so is unreached. Interface
  * methods, extern functions and enum methods are not reported.
  */
-@:nullSafety(Strict)
 class UnreachableFunctions {
 	/**
 	 * The functions of `modules` (module names) that the compile `result` never reaches. A function

@@ -8,7 +8,6 @@ import compiler.ir.IrVerifier;
  * Internal bit transport for nominal scalar carriers; this never performs a source-level cast. A call names it as the intrinsics
  * `ScalarWordPack` and `ScalarWordUnpack` (`IrIntrinsic`); these names are their linkage.
  */
-@:nullSafety(Strict)
 class IrScalarWordBits {
 	public static inline final PACK = "$word:scalar-pack";
 	public static inline final UNPACK = "$word:scalar-unpack";
@@ -18,7 +17,8 @@ class IrScalarWordBits {
 		return intrinsic == IrIntrinsic.ScalarWordPack || intrinsic == IrIntrinsic.ScalarWordUnpack;
 
 	public static function scalar(type:IrType):Bool return switch type {
-		case RawPtr, TypeRef, Abstract("native_callback"): true;
+		case RawPtr, TypeRef: true;
+		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): true;
 		default: false;
 	};
 

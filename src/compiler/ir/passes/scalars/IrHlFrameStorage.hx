@@ -1,10 +1,10 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrPosition;
 
 /** The HashLink frame storage a call's results come back through: result areas and native frame bytes. */
-@:nullSafety(Strict)
 class IrHlFrameStorage {
 	/**
 	 * The results of a call of a scalar clone come back through one area in the caller's frame rather than one reference per
@@ -28,7 +28,7 @@ class IrHlFrameStorage {
 	static inline final AREA_TYPE_NAME = "$hl:result-area";
 
 	/** The type of a result area: HashLink bytes, distinct in the IR so a private callable ABI is recognised by it. */
-	public static final AREA:IrType = Abstract(AREA_TYPE_NAME);
+	public static final AREA:IrType = Abstract(SymbolTable.intern(AREA_TYPE_NAME));
 
 	/**
 	 * The int constant `value` in `body`, made once at the start of its entry block and found there after (`made` holds what was
@@ -50,7 +50,7 @@ class IrHlFrameStorage {
 
 	public static function isArea(type:IrType):Bool
 		return switch type {
-			case Abstract(name): name == AREA_TYPE_NAME;
+			case Abstract(nameSym): var name = nameSym.name(); name == AREA_TYPE_NAME;
 			default: false;
 		};
 }

@@ -45,7 +45,6 @@ typedef PipelineInputs = {
  * build that returns to an earlier state after a rejected one finds the earlier state's root. The database's revisions cannot
  * say that, as the inputs the rejected build gave are not taken back.
  */
-@:nullSafety(Strict)
 class PipelineSnapshot {
 	public final inputs:PipelineInputs;
 	public final ir:IrProgram;

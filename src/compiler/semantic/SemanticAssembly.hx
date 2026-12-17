@@ -28,20 +28,7 @@ private typedef CanonicalModuleJob = {
 	final packageTypes:Null<Array<Map<String, String>>>;
 	final weight:Int;
 	final leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration>;
-}
-
-private typedef CanonicalModuleResult = {
-	final scope:String;
-	final aliases:Array<compiler.syntax.Ast.AstTypeAlias>;
-	final enums:Array<compiler.syntax.Ast.AstEnum>;
-	final abstracts:Array<compiler.syntax.Ast.AstAbstract>;
-	final interfaces:Array<compiler.syntax.Ast.AstInterface>;
-	final classes:Array<AstClass>;
-	final functions:Array<AstFunction>;
-	final programFunctions:Array<AstFunction>;
-	final namespaceUses:Array<AliasTable.ModuleNamespaceUse>;
-	final constructors:Array<String>;
-	final generated:Null<Map<String, Bool>>;
+	final revision:Int;
 }
 
 typedef AssemblyModuleSlice = {
@@ -110,7 +97,7 @@ typedef SemanticAssemblyResult = {
 
 	/**
 	 * Of `functions`, those made from other declarations (an implicit constructor, an interface variable's accessor): the rest are
-	 * their modules' own (`ModuleState.canonicalAllFunctions`).
+	 * their modules' own (`CanonicalModule.functions`).
 	 */
 	final derived:Array<String>;
 
@@ -189,7 +176,6 @@ typedef SemanticAssemblyResult = {
 }
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
-@:nullSafety(Strict)
 class SemanticAssembly {
 	/** Whether this build is a lazy restart with no changed or selected units (the 0-file degenerate case of `lazyRestart`). */
 	public static inline function isSettledLazy(result:SemanticAssemblyResult):Bool
@@ -315,6 +301,24 @@ class SemanticAssembly {
 			session.lastBuild.aliasUniverseRevision = facts.revision;
 		}
 		var aliasRevision = session.lastBuild.aliasUniverseRevision;
+		var aliasSlot = session.aliasUniverse.slotFor(0);
+		session.aliasUniverse.put(session.queries, 0, programNames.universe);
+		var aliasRead = compiler.query.QueryKind.QueryRead.of(session.aliasUniverse.index, aliasSlot);
+		function canonicalReads(moduleId:Int):Array<Int> {
+			var reads = [aliasRead];
+			if (session.inputs.sources.peek(moduleId) != null)
+				reads.push(compiler.query.QueryKind.QueryRead.of(session.inputs.sources.index, moduleId));
+			return reads;
+		}
+		function printReads(moduleId:Int):Array<Int> {
+			var reads = [
+				compiler.query.QueryKind.QueryRead.of(session.canonicalModules.index,
+					session.canonicalModules.slotFor(moduleId))
+			];
+			if (session.inputs.sources.peek(moduleId) != null)
+				reads.push(compiler.query.QueryKind.QueryRead.of(session.inputs.sources.index, moduleId));
+			return reads;
+		}
 		var universeDigest = aliasUniverseDigest(programNames.universe);
 		var sameRestoredUniverse = session.storedModules.sameRestoredUniverse(session, entryModule, universeDigest);
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
@@ -375,8 +379,8 @@ class SemanticAssembly {
 				var state = modules.get(name);
 				if (state == null || state.ast != null)
 					continue;
-				if (state.canonicalRevision == state.revision
-					&& state.canonicalAliasRevision == aliasRevision)
+				var keptCanonical = session.canonicalOf(name);
+				if (keptCanonical != null && keptCanonical.validFor(state.revision, aliasRevision))
 					continue;
 				if (state.lastGoodRevision == state.revision && state.outline != null
 					&& state.typedDeclarations != null
@@ -393,8 +397,8 @@ class SemanticAssembly {
 				var state = modules.get(name);
 				if (state == null || state.ast != null)
 					continue;
-				if (state.canonicalRevision == state.revision
-					&& state.canonicalAliasRevision == aliasRevision)
+				var keptCanonical = session.canonicalOf(name);
+				if (keptCanonical != null && keptCanonical.validFor(state.revision, aliasRevision))
 					continue;
 				unparsed.push(state);
 			}
@@ -437,11 +441,30 @@ class SemanticAssembly {
 				importedTypes: importedTypes,
 				packageTypes: packageTypes,
 				weight: state.source.text.length,
-				leftOut: state.leftOut
+				leftOut: state.leftOut,
+				revision: state.revision
 			};
 		}
-		function runCanonicalJobs(batch:Array<CanonicalModuleJob>):Array<Null<CanonicalModuleResult>> {
-			var batchResults:Array<Null<CanonicalModuleResult>> = [];
+		session.canonicalProvider.compute = (db, moduleId) -> {
+			var modName = session.inputs.moduleName(moduleId);
+			var modState = modules.get(modName);
+			if (modState == null)
+				throw new InternalError('missing module "$modName" while canonicalizing on demand');
+			var parseFn = ensureParsed;
+			if (modState.ast == null && parseFn != null) {
+				parseFn([modState]);
+				modState = modules.get(modName);
+				if (modState == null)
+					throw new InternalError('missing module "$modName" after lazy parse');
+			}
+			session.aliasUniverse.get(db, 0);
+			if (session.inputs.sources.peek(moduleId) != null)
+				db.get(session.inputs.sources, moduleId);
+			return canonicalizeModule(makeCanonicalJob(modName, modState), programNames, requireNameIndex(),
+				aliasRevision);
+		};
+		function runCanonicalJobs(batch:Array<CanonicalModuleJob>):Array<Null<CanonicalModule>> {
+			var batchResults:Array<Null<CanonicalModule>> = [];
 			if (batch.length == 0)
 				return batchResults;
 			batchResults.resize(batch.length);
@@ -462,7 +485,7 @@ class SemanticAssembly {
 				}, (slot, bodyBuilder) -> {
 					var index = order[slot];
 					batchResults[index] = canonicalizeModule(batch[index], programNames, resolvedIndex,
-						bodyBuilder);
+						aliasRevision, bodyBuilder);
 				}, 1);
 				for (builder in builders)
 					builder.release();
@@ -470,51 +493,46 @@ class SemanticAssembly {
 				var bodyBuilder = new compiler.syntax.AstBody.AstBodyBuilder();
 				for (index in 0...batch.length)
 					batchResults[index] = canonicalizeModule(batch[index], programNames, resolvedIndex,
-						bodyBuilder);
+						aliasRevision, bodyBuilder);
 				bodyBuilder.release();
 			}
 			return batchResults;
 		}
 		var missingBeforePrints = false;
 		// Pass the cache explicitly. Lazy callbacks can outlive typing and must not capture it.
-		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult,
-				?resolutions:compiler.types.typing.SyntaxResolutions):Void {
+		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModule,
+				?resolutions:compiler.types.typing.SyntaxResolutions, alreadyStored:Bool = false):Void {
+			var id = session.inputs.moduleId(name);
+			var previousCanonical = alreadyStored ? null : session.canonicalModules.kept(id);
 			var arrivingMap = arriving;
 			var arrivingNow = arrivingMap != null && arrivingMap.get(name) == true,
 				owned = arrivingNow ? null : facts.prints.of(name),
 				before = arrivingNow ? null : (owned ?? facts.prints.validationOf(name)),
-				previousScope = state.canonicalScope(),
+				previousScope = previousCanonical != null ? previousCanonical.scope : state.canonicalScope(),
 				sameScope = previousScope == built.scope
-					&& (state.canonicalAliasRevision == aliasRevision
+					&& ((previousCanonical != null && previousCanonical.aliasRevision == aliasRevision)
 					|| sameRestoredUniverse && previousScope != "");
 			if (before == null)
 				missingBeforePrints = true;
-			var generated = built.generated;
-			state = context.state.writableState(name, rollbackModules);
-			state.canonicalRevision = state.revision;
-			state.canonicalAliasRevision = aliasRevision;
-			state.canonicalAliases = built.aliases;
-			state.canonicalEnums = built.enums;
-			state.canonicalAbstracts = built.abstracts;
-			state.canonicalInterfaces = built.interfaces;
-			state.canonicalClasses = built.classes;
-			state.canonicalConstructors = built.constructors;
-			state.canonicalAllFunctions = built.functions;
-			state.canonicalNamespaceUses = built.namespaceUses;
-			state.canonicalProgramFunctions = built.programFunctions;
-			state.canonicalGeneratedFunctions = generated == null
-				? [] : [for (functionName in generated.keys()) functionName];
+			if (!alreadyStored)
+				session.canonicalModules.put(session.queries, id, built, canonicalReads(id));
 			var currentSession = context.session;
 			if (currentSession != null) {
+				var reads = printReads(id);
 				if (context.options.checkReuse || !sameRestoredUniverse || owned == null
 					|| state.lastGoodRevision != state.revision) {
-					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
+					var update = DeclarationPrints.update(facts, before, built.contribution(), sameScope,
 						state.source, resolutions);
-					facts.prints.set(name, update.prints);
+					facts.prints.set(name, update.prints, reads);
 					if (update.changed && before != null)
 						reachMayDrop = true;
+				} else if (owned != null) {
+					facts.prints.recordDerived(name, owned, reads);
 				}
-				currentSession.moduleRecord(state).canonicalScope = built.scope;
+				if (state.canonicalScope() != built.scope) {
+					var writable = context.state.writableState(name, rollbackModules);
+					currentSession.moduleRecord(writable).canonicalScope = built.scope;
+				}
 			}
 		}
 		var jobs:Array<CanonicalModuleJob> = [],
@@ -535,8 +553,9 @@ class SemanticAssembly {
 				jobIndexForName[i] = -1;
 				continue;
 			}
-			if (state.canonicalRevision == state.revision
-				&& state.canonicalAliasRevision == aliasRevision) {
+			var id = session.inputs.moduleId(name), keptCanonical = session.canonicalModules.kept(id);
+			if (keptCanonical != null && keptCanonical.validFor(state.revision, aliasRevision)) {
+				session.canonicalModules.put(session.queries, id, keptCanonical);
 				jobIndexForName[i] = -1;
 				continue;
 			}
@@ -562,6 +581,24 @@ class SemanticAssembly {
 				var built = results[jobIndex];
 				if (built != null)
 					commitCanonicalModule(name, state, built, syntaxResolutions);
+			} else {
+				var keptCanonical = session.canonicalOf(name);
+				if (keptCanonical != null) {
+					var id = session.inputs.moduleId(name);
+					var arrivingMap = arriving;
+					if (arrivingMap != null && arrivingMap.get(name) == true) {
+						facts.prints.set(name,
+							DeclarationPrints.update(facts, null, keptCanonical.contribution(), false,
+							state.source, syntaxResolutions).prints,
+							printReads(id));
+					} else if (context.session != null && !facts.prints.isDerivedCurrent(name)) {
+						var held = facts.prints.of(name);
+						facts.prints.set(name,
+							DeclarationPrints.update(facts, held, keptCanonical.contribution(), held != null,
+							state.source, syntaxResolutions).prints,
+							printReads(id));
+					}
+				}
 			}
 		}
 		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
@@ -592,22 +629,25 @@ class SemanticAssembly {
 						&& compiler.compilation.FrontendTypingPhase
 						.hasAnyStaticInitializer(state.typedDeclarations.classes))
 						anyEagerStaticInit = true;
-					else if (state.canonicalClasses != null)
-						for (cls in state.canonicalClasses) {
-							for (field in cls.fields)
-								if (field.isStatic && !field.isInline && field.initializer != null) {
-									anyEagerStaticInit = true;
-									break;
-								}
-							if (!anyEagerStaticInit)
-								for (method in cls.methods)
-									if (method.isStatic && method.isDynamic == true) {
+					else {
+						var canonical = session.canonicalOf(name);
+						if (canonical != null)
+							for (cls in canonical.classes) {
+								for (field in cls.fields)
+									if (field.isStatic && !field.isInline && field.initializer != null) {
 										anyEagerStaticInit = true;
 										break;
 									}
-							if (anyEagerStaticInit)
-								break;
-						}
+								if (!anyEagerStaticInit)
+									for (method in cls.methods)
+										if (method.isStatic && method.isDynamic == true) {
+											anyEagerStaticInit = true;
+											break;
+										}
+								if (anyEagerStaticInit)
+									break;
+							}
+					}
 				}
 			}
 			if (stayLazy && dynamicMethodCount > 0
@@ -651,10 +691,10 @@ class SemanticAssembly {
 			for (name in names) {
 				if (lazySet.exists(name))
 					continue;
-				var state = modules.get(name);
-				if (state == null)
+				var canonical = session.canonicalOf(name);
+				if (canonical == null)
 					continue;
-				for (cls in state.canonicalClasses) {
+				for (cls in canonical.classes) {
 					enqueueType(cls.base);
 					for (iface in cls.interfaces)
 						enqueueType(iface);
@@ -668,16 +708,11 @@ class SemanticAssembly {
 				var depState = modules.get(depMod);
 				if (depState == null)
 					continue;
-				var parseFn = ensureParsed;
-				if (depState.ast == null && parseFn != null) {
-					parseFn([depState]);
-					depState = modules.get(depMod);
-					if (depState == null)
-						continue;
-				}
-				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), programNames,
-					requireNameIndex());
-				commitCanonicalModule(depMod, depState, depBuilt, syntaxResolutions);
+				var depBuilt = session.canonicalModules.get(session.queries, session.inputs.moduleId(depMod));
+				depState = modules.get(depMod);
+				if (depState == null)
+					continue;
+				commitCanonicalModule(depMod, depState, depBuilt, syntaxResolutions, true);
 				for (cls in depBuilt.classes) {
 					enqueueType(cls.base);
 					for (iface in cls.interfaces)
@@ -755,6 +790,9 @@ class SemanticAssembly {
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 					continue;
 				}
+				var canonical = session.canonicalOf(name);
+				if (canonical == null)
+					continue;
 				var aliasStart = typeAliases.length,
 					enumStart = enums.length,
 					abstractStart = abstracts.length,
@@ -762,17 +800,17 @@ class SemanticAssembly {
 					classStart = classes.length,
 					fnStart = functions.length,
 					programFnStart = programFunctions.length;
-				for (value in state.canonicalAliases)
+				for (value in canonical.aliases)
 					typeAliases.push(value);
-				for (value in state.canonicalEnums)
+				for (value in canonical.enums)
 					enums.push(value);
-				for (value in state.canonicalAbstracts)
+				for (value in canonical.abstracts)
 					abstracts.push(value);
-				for (value in state.canonicalInterfaces) {
+				for (value in canonical.interfaces) {
 					interfaces.push(value);
 					interfaceModules.set(value.name, name);
 				}
-				for (value in state.canonicalClasses) {
+				for (value in canonical.classes) {
 					classes.push(value);
 					var hasNew = false;
 					for (method in value.methods)
@@ -783,47 +821,34 @@ class SemanticAssembly {
 					if (!hasNew || jobIndexForName[i] >= 0)
 						owners.set(value.name + ".new", name);
 				}
-				for (fn in state.canonicalAllFunctions) {
+				for (fn in canonical.functions) {
 					functions.push(fn);
 					owners.set(fn.name, name);
 				}
-				for (fn in state.canonicalProgramFunctions)
+				for (fn in canonical.programFunctions)
 					programFunctions.push(fn);
-				if (state.canonicalGeneratedFunctions.length > 0)
+				if (canonical.generated.length > 0)
 					generatedByModule.set(name,
-						[for (functionName in state.canonicalGeneratedFunctions) functionName => true]);
+						[for (functionName in canonical.generated) functionName => true]);
 				moduleSlices.set(name, {
 					aliasStart: aliasStart,
-					aliasCount: state.canonicalAliases.length,
+					aliasCount: canonical.aliases.length,
 					enumStart: enumStart,
-					enumCount: state.canonicalEnums.length,
+					enumCount: canonical.enums.length,
 					abstractStart: abstractStart,
-					abstractCount: state.canonicalAbstracts.length,
+					abstractCount: canonical.abstracts.length,
 					interfaceStart: interfaceStart,
-					interfaceCount: state.canonicalInterfaces.length,
+					interfaceCount: canonical.interfaces.length,
 					classStart: classStart,
-					classCount: state.canonicalClasses.length,
+					classCount: canonical.classes.length,
 					fnStart: fnStart,
-					fnCount: state.canonicalAllFunctions.length,
+					fnCount: canonical.functions.length,
 					programFnStart: programFnStart,
-					programFnCount: state.canonicalProgramFunctions.length
+					programFnCount: canonical.programFunctions.length
 				});
-				if (jobIndexForName[i] < 0) {
-					var arrivingMap = arriving;
-					if (arrivingMap != null && arrivingMap.get(name) == true)
-						facts.prints.set(name,
-							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
-							state.source, syntaxResolutions).prints);
-					else if (context.session != null && facts.prints.stale(name)) {
-						// A rollback restored the prints these declarations gave, after a build not taken printed others: printed
-						// again, they give the facts their dependencies back. Made of these declarations, the prints keep every body's.
-						var held = facts.prints.of(name);
-						facts.prints.set(name,
-							DeclarationPrints.update(facts, held, canonicalContribution(state), held != null,
-							state.source, syntaxResolutions).prints);
-					}
+				if (jobIndexForName[i] < 0)
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
-				} else
+				else
 					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 			}
 		}
@@ -836,39 +861,39 @@ class SemanticAssembly {
 		if (canReuseSnap && prevSnap != null) {
 			for (idx in rebuiltIndices) {
 				var name = names[idx],
-					state = modules.get(name),
+					canonical = session.canonicalOf(name),
 					slice = prevSnap.moduleSlices.get(name);
-				if (state == null || slice == null) {
+				if (canonical == null || slice == null) {
 					canReuseSnap = false;
 					break;
 				}
 				// An interface default method's body is copied into implementing classes by InterfaceDefaults.add.
 				var hasInterfaceDefault = false;
-				for (iface in state.canonicalInterfaces)
+				for (iface in canonical.interfaces)
 					for (method in iface.methods)
 						if (method.isDefault == true) {
 							hasInterfaceDefault = true;
 							break;
 						}
 				if (hasInterfaceDefault
-					|| state.canonicalAliases.length != slice.aliasCount
-					|| state.canonicalEnums.length != slice.enumCount
-					|| state.canonicalAbstracts.length != slice.abstractCount
-					|| state.canonicalInterfaces.length != slice.interfaceCount
-					|| state.canonicalClasses.length != slice.classCount
-					|| state.canonicalAllFunctions.length != slice.fnCount
-					|| state.canonicalProgramFunctions.length != slice.programFnCount) {
+					|| canonical.aliases.length != slice.aliasCount
+					|| canonical.enums.length != slice.enumCount
+					|| canonical.abstracts.length != slice.abstractCount
+					|| canonical.interfaces.length != slice.interfaceCount
+					|| canonical.classes.length != slice.classCount
+					|| canonical.functions.length != slice.fnCount
+					|| canonical.programFunctions.length != slice.programFnCount) {
 					canReuseSnap = false;
 					break;
 				}
 				for (j in 0...slice.classCount)
-					if (state.canonicalClasses[j].name != prevSnap.classes[slice.classStart + j].name) {
+					if (canonical.classes[j].name != prevSnap.classes[slice.classStart + j].name) {
 						canReuseSnap = false;
 						break;
 					}
 				if (!canReuseSnap)
 					break;
-				for (fn in state.canonicalAllFunctions)
+				for (fn in canonical.functions)
 					if (prevSnap.owners.get(fn.name) != name) {
 						canReuseSnap = false;
 						break;
@@ -876,7 +901,7 @@ class SemanticAssembly {
 				if (!canReuseSnap)
 					break;
 				var prevGen = prevSnap.canonicalGeneratedByModule.get(name);
-				if (state.canonicalGeneratedFunctions.length == 0) {
+				if (canonical.generated.length == 0) {
 					if (prevGen != null) {
 						canReuseSnap = false;
 						break;
@@ -884,19 +909,19 @@ class SemanticAssembly {
 				} else if (prevGen == null) {
 					canReuseSnap = false;
 					break;
-				} else if (prevGen.length != state.canonicalGeneratedFunctions.length) {
+				} else if (prevGen.length != canonical.generated.length) {
 					canReuseSnap = false;
 					break;
 				} else {
 					var sameGen = true;
 					for (j in 0...prevGen.length)
-						if (prevGen[j] != state.canonicalGeneratedFunctions[j]) {
+						if (prevGen[j] != canonical.generated[j]) {
 							sameGen = false;
 							break;
 						}
 					if (!sameGen) {
 						var prevGenSet:Map<String, Bool> = [for (genName in prevGen) genName => true];
-						for (genName in state.canonicalGeneratedFunctions)
+						for (genName in canonical.generated)
 							if (!prevGenSet.exists(genName)) {
 								canReuseSnap = false;
 								break;
@@ -988,39 +1013,39 @@ class SemanticAssembly {
 			implicitInitConstructors = prevSnap.implicitInitConstructors;
 			for (idx in rebuiltIndices) {
 				var name = names[idx],
-					state = modules.get(name),
+					canonical = session.canonicalOf(name),
 					slice = prevSnap.moduleSlices.get(name);
-				if (state == null || slice == null)
+				if (canonical == null || slice == null)
 					continue;
 				if (slice.aliasCount > 0) {
 					if (typeAliases == prevSnap.typeAliases)
 						typeAliases = prevSnap.typeAliases.copy();
 					for (j in 0...slice.aliasCount)
-						typeAliases[slice.aliasStart + j] = state.canonicalAliases[j];
+						typeAliases[slice.aliasStart + j] = canonical.aliases[j];
 				}
 				if (slice.enumCount > 0) {
 					if (enums == prevSnap.enums)
 						enums = prevSnap.enums.copy();
 					for (j in 0...slice.enumCount)
-						enums[slice.enumStart + j] = state.canonicalEnums[j];
+						enums[slice.enumStart + j] = canonical.enums[j];
 				}
 				if (slice.abstractCount > 0) {
 					if (abstracts == prevSnap.abstracts)
 						abstracts = prevSnap.abstracts.copy();
 					for (j in 0...slice.abstractCount)
-						abstracts[slice.abstractStart + j] = state.canonicalAbstracts[j];
+						abstracts[slice.abstractStart + j] = canonical.abstracts[j];
 				}
 				if (slice.interfaceCount > 0) {
 					if (interfaces == prevSnap.interfaces)
 						interfaces = prevSnap.interfaces.copy();
 					for (j in 0...slice.interfaceCount)
-						interfaces[slice.interfaceStart + j] = state.canonicalInterfaces[j];
+						interfaces[slice.interfaceStart + j] = canonical.interfaces[j];
 				}
 				if (slice.classCount > 0) {
 					if (classes == prevSnap.classes)
 						classes = prevSnap.classes.copy();
 					for (j in 0...slice.classCount) {
-						var cls = state.canonicalClasses[j];
+						var cls = canonical.classes[j];
 						var extra = prevSnap.derivedMethodsByClass.get(cls.name);
 						if (extra != null) {
 							cls = InterfaceFieldAccessors.withMethods(cls, extra);
@@ -1035,13 +1060,13 @@ class SemanticAssembly {
 					if (functions == prevSnap.functions)
 						functions = prevSnap.functions.copy();
 					for (j in 0...slice.fnCount)
-						functions[slice.fnStart + j] = state.canonicalAllFunctions[j];
+						functions[slice.fnStart + j] = canonical.functions[j];
 				}
 				if (slice.programFnCount > 0) {
 					if (programFunctions == prevSnap.programFunctions)
 						programFunctions = prevSnap.programFunctions.copy();
 					for (j in 0...slice.programFnCount)
-						programFunctions[slice.programFnStart + j] = state.canonicalProgramFunctions[j];
+						programFunctions[slice.programFnStart + j] = canonical.programFunctions[j];
 				}
 			}
 			var nowMs = Sys.time() * 1000.0;
@@ -1171,7 +1196,7 @@ class SemanticAssembly {
 		var purity = stayLazy ? context.state.purity : context.state.updatingPurity(),
 			storedPurity = context.session == null ? null : context.session.storedPurity;
 		if (!stayLazy) {
-			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
+			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, storedPurity);
 			if (context.options.checkReuse)
 				checkPurity(purity, storedPurity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 		}
@@ -1356,15 +1381,17 @@ class SemanticAssembly {
 					var state = modules.get(owner);
 					if (state == null)
 						continue;
-					for (fn in state.canonicalAllFunctions)
-						if (!invalid.exists(fn.name)) {
-							// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
-							// function that was typed and lowered from this revision of its module's source has nothing to redo: its
-							// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
-							if (!refreshUnchangedModules && typedAtCurrentRevision(state, fn.name))
-								continue;
-							invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
-						}
+					var canonical = session.canonicalOf(owner);
+					if (canonical != null)
+						for (fn in canonical.functions)
+							if (!invalid.exists(fn.name)) {
+								// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
+								// function that was typed and lowered from this revision of its module's source has nothing to redo: its
+								// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
+								if (!refreshUnchangedModules && typedAtCurrentRevision(state, fn.name))
+									continue;
+								invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+							}
 					var ownedDerived = derivedByModule.get(owner);
 					if (ownedDerived != null)
 						for (name in ownedDerived)
@@ -1438,7 +1465,7 @@ class SemanticAssembly {
 							changedKept.push(fnName);
 			}
 		var walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-			programNames,
+			session.canonicalOf, programNames,
 			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 			invalidModules,
 			false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
@@ -1461,7 +1488,7 @@ class SemanticAssembly {
 		var wholeReach:Null<Map<String, Bool>> = null, checkedReach:Null<Map<String, Bool>> = null;
 		if (!reachMayDrop && context.options.checkReuse)
 			checkedReach = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners,
-				modules,
+				modules, session.canonicalOf,
 				programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept,
 				invalid,
 				invalidModules, true,
@@ -1523,7 +1550,8 @@ class SemanticAssembly {
 							defaultUnits.set(declaration.name + "." + method.name, ifaceMod);
 					}
 			indexClassMetadata();
-			context.state.updatingPurity().update(modules, names, derivedClasses, derived, owners, storedPurity);
+			context.state.updatingPurity().update(session.canonicalOf, names, derivedClasses, derived, owners,
+				storedPurity);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -1542,7 +1570,7 @@ class SemanticAssembly {
 				rebuildEagerProgram();
 			}
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-				programNames,
+				session.canonicalOf, programNames,
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 				invalidModules,
 				true,
@@ -1633,26 +1661,21 @@ class SemanticAssembly {
 				var state = modules.get(moduleName);
 				if (state == null)
 					return;
-				var parseFn = ensureParsed;
-				if (state.ast == null && parseFn != null) {
-					parseFn([state]);
-					state = modules.get(moduleName);
-				}
+				var built = session.queries.untracked(() -> session.canonicalModules.get(session.queries,
+					session.inputs.moduleId(moduleName)));
+				state = modules.get(moduleName);
 				if (state == null)
 					return;
-				var built = canonicalizeModule(makeCanonicalJob(moduleName, state), programNames,
-					requireNameIndex());
-				commitCanonicalModule(moduleName, state, built);
+				commitCanonicalModule(moduleName, state, built, null, true);
 				for (iface in built.interfaces)
 					interfaceModules.set(iface.name, moduleName);
 				for (fn in built.functions)
 					owners.set(fn.name, moduleName);
 				for (cls in built.classes)
 					owners.set(cls.name + ".new", moduleName);
-				var builtGenerated = built.generated;
-				if (builtGenerated != null) {
-					generatedByModule.set(moduleName, builtGenerated);
-					for (lambdaName in builtGenerated.keys())
+				if (built.generated.length > 0) {
+					generatedByModule.set(moduleName, [for (lambdaName in built.generated) lambdaName => true]);
+					for (lambdaName in built.generated)
 						owners.set(lambdaName, moduleName);
 				}
 				// Materialize bases/interfaces of any class in this module that needs derived methods.
@@ -1887,8 +1910,8 @@ class SemanticAssembly {
 
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */
 	static function canonicalizeModule(job:CanonicalModuleJob, programNames:ProgramNames,
-			nameIndex:ProgramNameIndex,
-			?sharedBuilder:compiler.syntax.AstBody.AstBodyBuilder):CanonicalModuleResult {
+			nameIndex:ProgramNameIndex, aliasRevision:Int,
+			?sharedBuilder:compiler.syntax.AstBody.AstBodyBuilder):CanonicalModule {
 		var name = job.name,
 			ast = job.ast,
 			moduleScope = new ModuleScope(name, ast, job.importedTypes, job.packageTypes, job.leftOut, programNames,
@@ -2022,19 +2045,11 @@ class SemanticAssembly {
 		}
 		if (ownedBuilder)
 			bodyBuilder.release();
-		return {
-			scope: scope,
-			aliases: localAliases,
-			enums: localEnums,
-			abstracts: localAbstracts,
-			interfaces: localInterfaces,
-			classes: localClasses,
-			functions: localFunctions,
-			programFunctions: localProgramFunctions,
-			namespaceUses: namespaceUses,
-			constructors: constructors,
-			generated: localGenerated.get(name)
-		};
+		var generatedMap = localGenerated.get(name);
+		var generatedList = generatedMap == null ? [] : [for (functionName in generatedMap.keys()) functionName];
+		return new CanonicalModule(scope, localAliases, localEnums, localAbstracts, localInterfaces, localClasses,
+			localFunctions, localProgramFunctions, namespaceUses, constructors, generatedList, job.revision,
+			aliasRevision);
 	}
 
 	/**
@@ -2234,17 +2249,6 @@ class SemanticAssembly {
 		}
 		return Maps.isEmpty(arrived) ? null : arrived;
 	}
-
-	/** A module's canonical declarations as its state holds them, which `DeclarationPrints` prints. */
-	static function canonicalContribution(state:ModuleState):DeclarationPrints.CanonicalContribution
-		return {
-			aliases: state.canonicalAliases,
-			enums: state.canonicalEnums,
-			abstracts: state.canonicalAbstracts,
-			interfaces: state.canonicalInterfaces,
-			classes: state.canonicalClasses,
-			functions: state.canonicalAllFunctions
-		};
 
 	/**
 	 * What a module's canonical declarations are resolved in besides their own text and the names every module sees (the alias

@@ -47,7 +47,7 @@ struct ConstructorEarly {
 	}
 }
 class ConstructorOwner {
-	var record:ConstructorRecord;
+	var record:ConstructorRecord = new ConstructorRecord([0]);
 	public function new() {}
 	public function install(items:Array<Int>):Void record = new ConstructorRecord(items);
 	public function read():Int return record.a + record.b + record.c + record.d + record.e + record.f;
@@ -57,8 +57,8 @@ class ConstructorHolder {
 	public function new() branch = new ConstructorBranch(new ConstructorLeaf(4, "field", 2), 6, false);
 }
 class ValueConstructorDestination {
-	static var owners:Array<ConstructorOwner>;
-	static var items:Array<Int>;
+	static var owners:Array<ConstructorOwner> = [];
+	static var items:Array<Int> = [];
 	public static function prepare(count:Int):Void {
 		owners = [for (_ in 0...count) new ConstructorOwner()];
 		items = [1];

@@ -18,7 +18,6 @@ import sys.io.File;
  * the module-level functions marked `@:test`, and writes a module that runs them with `std.test.TestCommand`, by module and in
  * declaration order.
  */
-@:nullSafety(Strict)
 class TestEntry {
 	/** The module the entry is: a root module, in a source root of its own under the build directory. */
 	public static inline final MODULE = "TestEntry";

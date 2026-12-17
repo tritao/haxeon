@@ -24,7 +24,6 @@ import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumConformanceMethods;
 
 /** Emits the single compiler-selected hash implementation for each Hashable type. */
-@:nullSafety(Strict)
 class HashGenerator {
 	public static inline final HASH_PREFIX = "$hash$value$equality:";
 

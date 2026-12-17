@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
@@ -41,11 +42,11 @@ class EnumTagEqualityMain {
 					})):
 						if (body.operandCount(row) == 2
 						&& compiler.ir.IrVerifier.sameType(body.valueType(body.operand(row, 0)),
-						EnumTag("Wide")))
+						EnumTag(SymbolTable.intern("Wide"))))
 						throw "Typed tag equality retained a helper call";
 					case IrOpcode.Equal if (same):
 						var left = body.valueType(body.operand(row, 0)), right = body.valueType(body.operand(row, 1));
-						if (!compiler.ir.IrVerifier.sameType(left, EnumTag("Wide"))
+						if (!compiler.ir.IrVerifier.sameType(left, EnumTag(SymbolTable.intern("Wide")))
 							|| !compiler.ir.IrVerifier.sameType(right, left))
 							throw "Tag equality still compares extracted indices";
 						scalarComparisons++;

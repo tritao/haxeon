@@ -2,8 +2,8 @@ import std.reactive.ObservableSource;
 import std.reactive.ReactiveDependencySet;
 
 class ReactiveCaptureCensus {
-	static var capture:ReactiveDependencySet;
-	static var source:ObservableSource;
+	static var capture:ReactiveDependencySet = new ReactiveDependencySet(true);
+	static var source:ObservableSource = new ObservableSource(2);
 	public static function prepare():Void {
 		capture = new ReactiveDependencySet(true);
 		source = new ObservableSource(2);

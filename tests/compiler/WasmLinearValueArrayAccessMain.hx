@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -118,13 +119,13 @@ class WasmLinearValueArrayAccessMain {
 				library: "haxeon_runtime",
 				symbol: "__value_array_read_callback",
 				arguments: [array, I32, I32],
-				result: Abstract("native_callback")
+				result: Abstract(SymbolTable.intern("native_callback"))
 			},
 			{
 				name: "writeCallback",
 				library: "haxeon_runtime",
 				symbol: "__value_array_write_callback",
-				arguments: [array, I32, I32, Abstract("native_callback")],
+				arguments: [array, I32, I32, Abstract(SymbolTable.intern("native_callback"))],
 				result: Void
 			},
 			{
@@ -221,7 +222,7 @@ class WasmLinearValueArrayAccessMain {
 		}
 		if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
 		// Exercise the production allocator and collector with a reference reachable only through the new lane.
-		var ownerType:IrType = Obj("LinearValueArrayOwner"),
+		var ownerType:IrType = Obj(SymbolTable.intern("LinearValueArrayOwner")),
 			init = new IrBuilder(),
 			initArray = init.argument("array", array),
 			owner = init.newObject("LinearValueArrayOwner");

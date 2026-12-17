@@ -13,7 +13,6 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.query.WrittenQueryKind;
 
 /** Direct contributions only. Reachability and the class/interface closure belong to the current run. */
-@:nullSafety(Strict)
 class IrTypeCreationCache {
 	public var run:Int;
 	public final byPosition:Array<Null<Array<String>>>;
@@ -39,8 +38,8 @@ class IrTypeCreationCache {
  * dead optional-feature subtrees (such as `Button` -> `Icon`/`IconData` or unused UI overlays/helpers) and their
  * metadata across all targets.
  */
-@:nullSafety(Strict)
 class IrUninstantiatedTypeNulls extends IrFunctionPass {
+	@:processWide("shared immutable empty creation list sentinel, never mutated")
 	static final NO_CREATIONS:Array<String> = [];
 
 	static inline final TYPE_CREATED = 0;
@@ -187,7 +186,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		}
 		function markType(type:IrType):Void
 			switch type {
-				case Enum(name), EnumTag(name), Obj(name), Virtual(name):
+				case Enum(nameSym), EnumTag(nameSym), Obj(nameSym), Virtual(nameSym): var name = nameSym.name();
 					contribute(name);
 				case Nullable(inner), Array(inner), Iterator(inner):
 					markType(inner);
@@ -307,10 +306,10 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		if (row >= 0 && body.opcode(row) == IrOpcode.ConstNull)
 			return true;
 		return switch body.valueType(value) {
-			case Enum(name) | EnumTag(name) | Nullable(Enum(name)) | Nullable(EnumTag(name)): reader.read(TYPE_CREATED,
+			case Enum(nameSym) | EnumTag(nameSym) | Nullable(Enum(nameSym)) | Nullable(EnumTag(nameSym)): var name = nameSym.name(); reader.read(TYPE_CREATED,
 				name) == 0;
-			case Obj(name): reader.read(CLASS_CREATED, name) == 0;
-			case Virtual(name): reader.read(INTERFACE_CREATED, name) == 0;
+			case Obj(nameSym): var name = nameSym.name(); reader.read(CLASS_CREATED, name) == 0;
+			case Virtual(nameSym): var name = nameSym.name(); reader.read(INTERFACE_CREATED, name) == 0;
 			default: false;
 		};
 	}

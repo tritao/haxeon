@@ -25,7 +25,6 @@ import compiler.types.typing.enums.EnumConformanceMethods;
  * the order they are declared, then their payloads; a type that writes `compare(other):Int` is ordered by it. A Float NaN
  * comes after every number and equals itself, so the order is total; `null` comes before every value.
  */
-@:nullSafety(Strict)
 class CompareGenerator {
 	public static inline final COMPARE_PREFIX = "$compare$value:";
 

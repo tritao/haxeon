@@ -108,8 +108,8 @@ function main():Int {
 	gained.count = 8;
 	if (sorted(open) != "a,count")
 		return 16;
-	var copy:Sparse = Reflect.copy(all[1]);
-	if (sorted(copy) != "a,flag" || Std.string(copy) != "{a : 7, flag : true}")
+	var copy = Reflect.copy(all[1]);
+	if (copy == null || sorted(copy) != "a,flag" || Std.string(copy) != "{a : 7, flag : true}")
 		return 17;
 
 	// A class's variable is always a field, also through a structure that makes it optional.

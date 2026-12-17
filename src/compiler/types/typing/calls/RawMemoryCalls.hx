@@ -26,7 +26,6 @@ import compiler.types.typing.TypingSession;
  * Native memory (`CallResolver`): `RawPtr` methods and operations by the pointee's native layout, frame bytes, and `Span`
  * element access.
  */
-@:nullSafety(Strict)
 class RawMemoryCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

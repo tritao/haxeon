@@ -42,6 +42,12 @@ private class PinnedDocument {
 	@:id(3) public final statuses:Map<PinnedStatus, Int>;
 	@:id(8) public final title:String;
 	@:id(1) public final state:PinnedState;
+
+	public function new(statuses:Map<PinnedStatus, Int>, title:String, state:PinnedState) {
+		this.statuses = statuses;
+		this.title = title;
+		this.state = state;
+	}
 }
 
 function main():Int {

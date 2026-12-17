@@ -197,12 +197,13 @@ class IrProgramDeclarations {
 					[]))
 			});
 		var dynamicSlots:Map<String, Bool> = [];
-		var current = classDecl;
+		var current:Null<compiler.types.TypedAst.TypedClass> = classDecl;
 		while (current != null) {
 			for (field in current.fields)
 				if (!field.isStatic && field.isDynamicMethod == true)
 					dynamicSlots.set(field.name, true);
-			current = current.base == null ? null : classesByName.get(current.base);
+			final base = current.base;
+			current = base == null ? null : classesByName.get(base);
 		}
 		var methods:Array<IrObjectMethod> = [];
 		for (methodDecl in classDecl.methods)
@@ -468,7 +469,6 @@ class IrProgramDeclarations {
  * what each was lowered from (`ProgramFacts` and the typed declarations) holds: a warm body-only edit reuses `natives`,
  * `cNatives`, `interfaces`, `enums`, `staticFields`, and `reflectable` instead of re-lowering and re-sorting them.
  */
-@:nullSafety(Strict)
 class IrDeclarationTablesKept {
 	var nativesFacts:Null<ProgramFacts> = null;
 	var nativesInput:Null<Array<compiler.types.TypedAst.TypedNative>> = null;

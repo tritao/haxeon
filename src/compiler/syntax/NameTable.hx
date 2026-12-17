@@ -7,7 +7,6 @@ import haxe.io.Bytes;
  * Names outlive the syntax they are read from (they become the names of fields, functions and types), so sharing them
  * keeps one copy alive instead of one per occurrence. Identifiers are ASCII, so a name's bytes are its characters.
  */
-@:nullSafety(Strict)
 class NameTable {
 	var names:Array<Null<String>>;
 	var hashes:Array<Int>;

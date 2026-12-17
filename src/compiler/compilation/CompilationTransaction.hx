@@ -6,7 +6,6 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 
 /** Owns snapshot, rollback, and publication boundaries for one compilation. */
-@:nullSafety(Strict)
 class CompilationTransaction {
 	final compiler:Compiler;
 	final entryModule:String;

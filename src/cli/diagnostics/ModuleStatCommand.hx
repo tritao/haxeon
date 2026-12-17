@@ -27,7 +27,6 @@ import sys.io.File;
  *   --link OUT           write the HLB 11 module the loader links a module of sections (HLB 9) into (HlStaticLink), which
  *                        `code_link --compare` checks against the VM's own link
  */
-@:nullSafety(Strict)
 class ModuleStatCommand {
 	/** The usage line, shared with `haxeon help hl-stat` (CliHelp). */
 	public static final USAGE =

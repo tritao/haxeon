@@ -18,7 +18,6 @@ import sys.thread.Mutex;
  * instead of seeing the end of the FIFO; the runtime leaves the GC free to run while a thread waits there. Clients
  * open the FIFO by its path, from MAKEFLAGS. Off on Windows and when built by stock Haxe.
  */
-@:nullSafety(Strict)
 class JobServer {
 	public final path:String;
 	public final tokens:Int;

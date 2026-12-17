@@ -12,7 +12,6 @@ import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
 
 /** Lower plain array element reads and writes after element-place operations have been separated, on a body edited in place. */
-@:nullSafety(Strict)
 class IrValueArrayElementRewrite {
 	/**
 	 * Generated IR's operations on an array of value objects that no array native does for every storage (ADR 0003 layer 4):

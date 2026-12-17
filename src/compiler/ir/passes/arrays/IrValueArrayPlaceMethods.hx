@@ -48,7 +48,6 @@ private typedef ArrayFreshField = {
 }
 
 /** Rewrite a value method's receiver as an array and index, keeping each field access on the live place. */
-@:nullSafety(Strict)
 class IrValueArrayPlaceMethods {
 	static inline final PREFIX = "$value-array:method:";
 
@@ -750,7 +749,7 @@ class IrValueArrayPlaceMethods {
 		if (originals.exists(method))
 			return method;
 		var name:Null<String> = switch receiverType {
-			case Obj(value), Nullable(Obj(value)): value;
+			case Obj(valueSym), Nullable(Obj(valueSym)): var value = valueSym.name(); value;
 			default: throw new InternalError('Invalid array place method receiver $receiverType');
 		};
 		while (name != null) {
@@ -767,14 +766,14 @@ class IrValueArrayPlaceMethods {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(name), Nullable(Obj(name)): var object = objects.get(name);
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};
 
 	function fieldType(type:IrType, field:String):IrType {
 		var name = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError('Cannot project "$field" from $type');
 		};
 		var object = objects.get(name);

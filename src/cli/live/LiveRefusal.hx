@@ -6,7 +6,6 @@ package cli.live;
  * its next build and takes the refused revisions back (`CompilerSession.takeBackRefusedRevisions`), so that build patches
  * the revision the app runs.
  */
-@:nullSafety(Strict)
 class LiveRefusal {
 	public static inline final SUFFIX:String = ".live.refused";
 

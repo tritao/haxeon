@@ -213,11 +213,11 @@ class SymbolTableMain {
 		var enumSym = SymbolTable.intern("SymIdxEnum");
 		var globalSym = SymbolTable.intern("SymIdxGlobal");
 
-		assert(IrTypeIds.symbolId(IrTypeIds.id(Obj("SymIdxBase"))) == baseSym, "Obj type id must map to baseSym");
-		assert(IrTypeIds.symbolId(IrTypeIds.id(Enum("SymIdxEnum"))) == enumSym, "Enum type id must map to enumSym");
-		assert(IrTypeIds.symbolId(IrTypeIds.id(EnumTag("SymIdxEnum"))) == enumSym,
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Obj(SymbolTable.intern("SymIdxBase")))) == baseSym, "Obj type id must map to baseSym");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Enum(SymbolTable.intern("SymIdxEnum")))) == enumSym, "Enum type id must map to enumSym");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(EnumTag(SymbolTable.intern("SymIdxEnum")))) == enumSym,
 			"EnumTag type id must map to enumSym");
-		assert(IrTypeIds.symbolId(IrTypeIds.id(Virtual("SymIdxIface"))) == ifaceSym,
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Virtual(SymbolTable.intern("SymIdxIface")))) == ifaceSym,
 			"Virtual type id must map to ifaceSym");
 
 		var program = new IrProgram("main");

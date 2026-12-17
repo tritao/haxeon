@@ -5,7 +5,6 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
 
 /** Emits the C-facing contract for one typed HashLink native library. */
-@:nullSafety(Strict)
 class CHeaderEmitter {
 	public static function emit(natives:Array<IrNative>, library:String):String {
 		if (library.length == 0)
@@ -98,7 +97,7 @@ class CHeaderEmitter {
 		return switch type {
 			case Void: "Void";
 			case I32: "Int";
-			case EnumTag(name): 'EnumTag<$name>';
+			case EnumTag(symbol): 'EnumTag<${symbol.name()}>';
 			case I64: "Int64";
 			case Bool: "Bool";
 			case F32: "Float32";
@@ -118,11 +117,11 @@ class CHeaderEmitter {
 			case Iterator(element): 'Iterator<${typeName(element)}>';
 			case Function(arguments,
 				result): '(${[for (argument in arguments) typeName(argument)].join(",")})->${typeName(result)}';
-			case Enum(name): 'Enum<$name>';
-			case Obj(name): 'Object<$name>';
-			case Abstract(name): 'Abstract<$name>';
-			case Virtual(name): 'Virtual<$name>';
-			case Structure(name): 'Structure<$name>';
+			case Enum(symbol): 'Enum<${symbol.name()}>';
+			case Obj(symbol): 'Object<${symbol.name()}>';
+			case Abstract(symbol): 'Abstract<${symbol.name()}>';
+			case Virtual(symbol): 'Virtual<${symbol.name()}>';
+			case Structure(symbol): 'Structure<${symbol.name()}>';
 		};
 
 	static function sanitize(value:String, uppercase:Bool = false):String {

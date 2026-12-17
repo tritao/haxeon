@@ -441,7 +441,6 @@ class SourceFile {
  * Chunks never move once allocated, so hot reads (`at`, `overflowField`) need no lock.
  */
 @:threadSafe
-@:nullSafety(Strict)
 @:allow(compiler.core.SourceFile)
 @:allow(compiler.core.SourceSpan)
 private class SourceFileTable {

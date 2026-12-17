@@ -7,7 +7,6 @@ import compiler.core.Source.SourceSpan;
  * source, so no source name can refer to it: the typer finds its binding by the object (`Scope.bindingOfTemporary`).
  * `name` is how diagnostics and generated code name it. Made by a `TemporaryNumbers`.
  */
-@:nullSafety(Strict)
 class TemporaryLocal {
 	public final name:String;
 
@@ -29,7 +28,6 @@ class TemporaryLocal {
  * often its syntax is resolved, and in a warm build as in a cold one. The parser numbers a file's and the typer a body's, its
  * lambdas' included, in ranges kept apart, as a body holds both.
  */
-@:nullSafety(Strict)
 class TemporaryNumbers {
 	/** The parser's range, and that of a function the semantic stage builds, which holds no other temporaries. */
 	public static inline final SYNTAX = -1;
@@ -69,7 +67,6 @@ class TemporaryNumbers {
  * and the name as written when module or import expansion replaced it. A node without one is syntax the typer built, which
  * no source name reached, or a qualified reference left as written.
  */
-@:nullSafety(Strict)
 class AstReference {
 	/** A bare reference whose name is as written. */
 	public static final BARE = new AstReference(true, null);
@@ -183,7 +180,6 @@ enum AstFieldAccess {
  * `extern`), an interface's members public, and an override has the visibility of what it overrides. An interface's member
  * is public whatever it is written; one written `private` is left out of the API.
  */
-@:nullSafety(Strict)
 enum abstract AstVisibility(Int) {
 	var Unwritten;
 	var Public;

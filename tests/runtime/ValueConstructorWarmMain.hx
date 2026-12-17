@@ -8,9 +8,9 @@ class ValueConstructorWarmMain {
 	static final five =
 		'struct Point { public var a:Int; public var b:Int; public var c:Int; public var d:Int; public var e:Int; public var f:Int; public function new(items:Array<Int>) { a=items==null?0:items[0]; b=items==null?0:items[0]; c=items==null?0:items[0]; d=items==null?0:items[0]; e=items==null?0:items[0]; f=items[0]; } }';
 	static final six = StringTools.replace(five, 'f=items[0];', 'f=items==null?0:items[0];');
-	static final changed = StringTools.replace(six, 'public var f:Int;', 'public var f:Int; public var g:Int;');
+	static final changed = StringTools.replace(six, 'public var f:Int;', 'public var f:Int; public var g:Int = 0;');
 	static final mainSource =
-		'class Holder { public var p:Point; public function new() {} } class Main { static var items:Array<Int>; static var holder:Holder; static function main():Int { if(items==null) items=[7]; if(holder==null) holder=new Holder(); var before=hl.Gc.totalAllocated(); var sum=0; for(i in 0...1024) { holder.p=new Point(items); sum+=holder.p.a+holder.p.b+holder.p.c+holder.p.d+holder.p.e+holder.p.f; } if(sum!=43008) return 2; if(hl.Gc.totalAllocated()!=before) return 3; return 42; } }';
+		'class Holder { public var p:Point; public function new() { p=new Point([0]); } } class Main { static var items:Null<Array<Int>> = null; static var holder:Null<Holder> = null; static function main():Int { var items = Main.items; if(items==null) { items=[7]; Main.items=items; } var holder = Main.holder; if(holder==null) { holder=new Holder(); Main.holder=holder; } var before=hl.Gc.totalAllocated(); var sum=0; for(i in 0...1024) { holder.p=new Point(items); sum+=holder.p.a+holder.p.b+holder.p.c+holder.p.d+holder.p.e+holder.p.f; } if(sum!=43008) return 2; if(hl.Gc.totalAllocated()!=before) return 3; return 42; } }';
 	static var useInlining:Bool = false;
 
 	/** Whether the compilers made from here check their reuse (`CompileOptions.checkReuse`). */
@@ -74,7 +74,7 @@ class ValueConstructorWarmMain {
 		var patch = live.compile('Main');
 		if (patch.requiresReload || patch.artifact.hashLink().patchBytes == null)
 			throw 'constructor body edit did not yield a patch';
-		module.apply(new std.code.Patch(initial.revision, patch.revision, patch.artifact.hashLink().patchBytes,
+		module.apply(new std.code.Patch(initial.revision, patch.revision, Needed.present(patch.artifact.hashLink().patchBytes, "patch bytes"),
 			patch.changedFunctions)).unwrap();
 		if (module.callInt(id) != 42)
 			throw 'patched live result differs';

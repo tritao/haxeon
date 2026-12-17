@@ -42,7 +42,6 @@ private typedef CensusRow = {
 }
 
 /** Read-only post-pass census. Weights are static 8^natural-loop-depth, not measured execution counts. */
-@:nullSafety(Strict)
 class IrOpportunityCensus {
 	public static function addOpcode(histogram:Map<String, Int>, opcode:String):Void
 		histogram.set(opcode, (histogram.get(opcode) ?? 0) + 1);
@@ -274,8 +273,8 @@ class IrOpportunityCensus {
 								count(14);
 							default:
 						}
-					case IrOpcode.SafeCast if (Std.string(body.valueType(output))
-						== Std.string(body.valueType(operand(0)))):
+					case IrOpcode.SafeCast if (compiler.ir.IrTypeIdentity.same(body.valueType(output),
+						body.valueType(operand(0)))):
 						count(15);
 					default:
 				}
@@ -382,8 +381,8 @@ class IrOpportunityCensus {
 	/** 1 for a structure's record, 2 for a class instance, 0 for any other receiver. */
 	static function receiverKind(type:IrType):Int
 		return switch type {
-			case Obj(name): compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
-			case Nullable(Obj(name)): compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
+			case Obj(nameSym): var name = nameSym.name(); compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
+			case Nullable(Obj(nameSym)): var name = nameSym.name(); compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
 			default: 0;
 		};
 
@@ -469,7 +468,7 @@ class IrOpportunityCensus {
 		var escape = localUseFailure(body, value), local = escape == null, type = body.valueType(value);
 		var kind = switch type {
 			case Array(_): "arrays are not scalar-replacement candidates";
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object == null) "object layout unavailable";
 				else if (!object.isValue) "ordinary heap objects are not scalar-replacement candidates";
@@ -478,7 +477,7 @@ class IrOpportunityCensus {
 					var nested = false, handlers = false;
 					for (field in object.fields) {
 						var child = switch IrTypeTools.valueType(field.type) {
-							case Obj(childName): objects.get(childName);
+							case Obj(childNameSym): var childName = childNameSym.name(); objects.get(childName);
 							default: null;
 						};
 						if (child != null && child.isValue)
@@ -502,7 +501,7 @@ class IrOpportunityCensus {
 		};
 		return {
 			value: value,
-			type: Std.string(type),
+			type: compiler.ir.IrTypeIdentity.text(type),
 			local: local,
 			reason: kind + (escape == null ? "" : "; locality not proven: " + escape)
 		};

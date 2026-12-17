@@ -69,7 +69,10 @@ class RpcClient {
 		this.connectTimeoutMs = connectTimeoutMs;
 		ceiling = options.offered();
 		retryStep = baseBackoffMs;
-		retryAt = connectDeadline = connectedAt = time.now();
+		var now = time.now();
+		retryAt = now;
+		connectDeadline = now;
+		connectedAt = now;
 	}
 
 	/** The open connection, or null when the client is not connected. */

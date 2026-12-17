@@ -11,7 +11,6 @@ import compiler.ir.passes.objects.IrTypedDispatch;
  * The typed method tables of the classes a typed interface dispatcher (`IrTypedDispatch`) reaches: class-owned private entries,
  * found by the receiver's class in constant time; source methods and interface views retain their semantic ABI.
  */
-@:nullSafety(Strict)
 class HlTypedMethodTables {
 	public static inline final SLOT_NATIVE = "__hl_typed_method_slot";
 	public static inline final ENTRY_NATIVE = "__hl_typed_method_entry";

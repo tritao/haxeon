@@ -13,7 +13,6 @@ import compiler.ir.passes.scalars.IrScalarReplacement.IrBodyScalarReplacement;
  * (the inliner, a backend's lowering) and passes it to each; a pass uses it for the length of its run, and what it leaves
  * there means nothing to the next one. Not for sharing between threads.
  */
-@:nullSafety(Strict)
 class IrPassScratch {
 	@:processWide("per-thread IrPassScratch for parallel IR stages")
 	static final threadScratch = new sys.thread.Tls<IrPassScratch>();
@@ -111,7 +110,6 @@ class IrPassScratch {
 }
 
 /** A set of small non-negative ids that is emptied in constant time: an id is in it when its stamp is the current one. */
-@:nullSafety(Strict)
 class IrValueMarks {
 	final stamps:Array<Int> = [];
 	var stamp = 1;
@@ -143,7 +141,6 @@ class IrValueMarks {
 }
 
 /** The per-value and per-block rows of `IrNonNullFacts`, kept between functions. */
-@:nullSafety(Strict)
 class IrNonNullScratch {
 	static inline final RELEASE_LIMIT = 1024;
 

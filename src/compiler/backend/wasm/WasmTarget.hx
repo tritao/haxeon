@@ -21,7 +21,6 @@ typedef WasmTargetConfig = {
 	final debugNames:Bool;
 }
 
-@:nullSafety(Strict)
 class WasmTarget {
 	public static function forBackend(target:BackendTarget, ?debugNames:Bool = true):WasmTargetConfig {
 		return switch target {
@@ -58,7 +57,7 @@ class WasmTarget {
 
 	public static function isReference(type:IrType):Bool
 		return switch type {
-			case Abstract("native_callback"): false;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): false;
 			case Bytes, ManagedBytes, Dyn, Obj(_), Enum(_), Abstract(_), Virtual(_), Structure(_), Array(_),
 				Iterator(_), Function(_, _), Nullable(_): true;
 			default: false;

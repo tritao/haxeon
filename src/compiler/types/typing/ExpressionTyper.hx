@@ -71,7 +71,6 @@ import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.switches.StructurePatterns;
 
 /** Dispatches source expressions and owns their expression-specific typing rules. */
-@:nullSafety(Strict)
 class ExpressionTyper {
 	final session:TypingSession;
 	final conversionResolver:ConversionResolver;
@@ -1523,6 +1522,10 @@ class ExpressionTyper {
 	}
 
 	/** Type-checks declared annotations on struct declarations and stored fields and records their constant values. */
+	/** Shares the parent typer's prepared annotation values with a class-body worker (immutable after `prepareNativeTypeAnnotations`). */
+	public function shareAnnotationValues(parent:ExpressionTyper):Void
+		typedAnnotationValues = parent.typedAnnotationValues;
+
 	public function prepareNativeTypeAnnotations(program:AstProgram):Void {
 		typedAnnotationValues = [];
 		var structSchemas:Map<String, AstClass> = [],

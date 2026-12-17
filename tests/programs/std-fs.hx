@@ -19,11 +19,11 @@ function failure<T>(result:Result<T, FileError>):String
 
 function paths():Int {
 	var root:Path = "a//b/./c/";
-	if (root.toString() != "a/b/c" || root.name() != "c" || root.parent().toString() != "a/b")
+	if (root.toString() != "a/b/c" || root.name() != "c" || root.parent()?.toString() != "a/b")
 		return 1;
-	if (Path.of("").toString() != "." || Path.of("/").parent() != null || Path.of("c").parent().toString() != ".")
+	if (Path.of("").toString() != "." || Path.of("/").parent() != null || Path.of("c").parent()?.toString() != ".")
 		return 2;
-	if (Path.of("/x").parent().toString() != "/" || Path.of("a/../b").toString() != "a/../b")
+	if (Path.of("/x").parent()?.toString() != "/" || Path.of("a/../b").toString() != "a/../b")
 		return 3;
 	if (root.join("d.txt").toString() != "a/b/c/d.txt" || root.join("/abs").toString() != "/abs"
 		|| Path.of(".").join("e").toString() != "e")

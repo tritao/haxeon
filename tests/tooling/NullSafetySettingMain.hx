@@ -76,9 +76,9 @@ class NullSafetySettingMain {
 			layout = new TargetLayout(environment),
 			inputs = CompilerInputs.of(project, layout),
 			rules = [for (rule in inputs.nullSafety) rule.argument()];
-		// Packages come dependencies first; `plain` opts out with `"off"`, so it has no rule.
-		expect(rules.join(" ") == "warn:lib warn:Example strict:Main strict:Util strict:ui",
-			"each package's rules cover its own paths: " + rules.join(" "));
+		// Packages come dependencies first; `app` uses default `"strict"`, so only non-strict packages emit rules.
+		expect(rules.join(" ") == "warn:lib warn:Example off:plain",
+			"each non-strict package's rules cover its own paths: " + rules.join(" "));
 		var output = layout.hashLinkModulePath("main");
 		function compileArguments(selfHosted:Bool):Array<String> {
 			var plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build,
@@ -91,11 +91,12 @@ class NullSafetySettingMain {
 					selfHosted: selfHosted
 				}));
 			for (action in plan.actions)
-				switch action.action {
-					case Compiler(_, arguments, _, _, _):
-						return arguments;
-					default:
-				}
+				if (StringTools.startsWith(action.id.value, "compile-project:"))
+					switch action.action {
+						case Compiler(_, arguments, _, _, _):
+							return arguments;
+						default:
+					}
 			throw "the plan has no compile";
 		}
 		function nullSafetyFlags(selfHosted:Bool):Array<String>
@@ -103,9 +104,9 @@ class NullSafetySettingMain {
 				"--null-safety=")) argument];
 		var flags = nullSafetyFlags(false);
 		expect(flags.join(" ")
-			== "--null-safety=warn:lib --null-safety=warn:Example --null-safety=strict:Main --null-safety=strict:Util --null-safety=strict:ui",
+			== "--null-safety=warn:lib --null-safety=warn:Example --null-safety=off:plain",
 			"the compile request passes the rules: " + flags.join(" "));
-		expect(CompileOptions.fromArguments(flags).nullSafety.length == 5, "the compiler reads the flags back");
+		expect(CompileOptions.fromArguments(flags).nullSafety.length == 3, "the compiler reads the flags back");
 		expect(nullSafetyFlags(true).join(" ") == flags.join(" "),
 			"a self-hosted compile, by the bootstrap compiler, passes the same rules");
 		// The editor's compiler gets the same rules, so it reports what the build reports.
@@ -118,7 +119,7 @@ class NullSafetySettingMain {
 		service.configure(configuration.id,
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
-		expect(service.compiler.options.nullSafety.length == 5, "the language service's compiler takes them");
+		expect(service.compiler.options.nullSafety.length == 3, "the language service's compiler takes them");
 		FileTree.remove(root);
 	}
 

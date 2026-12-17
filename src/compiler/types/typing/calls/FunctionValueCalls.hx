@@ -39,7 +39,6 @@ import compiler.types.typing.MemberAccess;
  * fields and dynamic methods that hold functions, and methods taken as values (`value.method` bound to its receiver). It
  * also tells closure effects which local a name refers to (`ClosureEffects.ClosureNames`).
  */
-@:nullSafety(Strict)
 class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.ClosureNames {
 	final calls:CallResolver;
 	final session:TypingSession;

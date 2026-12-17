@@ -13,7 +13,6 @@ import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.IrVerifier;
 
 /** Construct and project one case through its overlapping scalar and reference lanes. */
-@:nullSafety(Strict)
 class IrInlineEnumCaseAccess {
 	public static inline final HELPER_PREFIX = "$inline-enum:helper:";
 
@@ -111,7 +110,7 @@ class IrInlineEnumCaseAccess {
 					write(builder, target, entry, path, unwrapped);
 				builder.jump(done);
 				builder.select(done);
-			case Obj(name) if (isValue(value.type)):
+			case Obj(nameSym) if (isValue(value.type)): var name = nameSym.name();
 				var object = requireObject(name);
 				for (field in object.fields)
 					write(builder, target, entry, path.concat([field.name]),
@@ -142,7 +141,7 @@ class IrInlineEnumCaseAccess {
 				builder.jump(done);
 				builder.select(done);
 				builder.phi(type, [{block: absentBlock.id, value: nil}, {block: presentBlock.id, value: wrapped}]);
-			case Obj(name) if (isValue(type)):
+			case Obj(nameSym) if (isValue(type)): var name = nameSym.name();
 				var result = builder.valueInit(name);
 				for (field in requireObject(name).fields)
 					builder.fieldSet(result, field.name,
@@ -189,7 +188,7 @@ class IrInlineEnumCaseAccess {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(name): var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};
@@ -209,7 +208,6 @@ class IrInlineEnumCaseAccess {
 }
 
 /** Traced enum payload slots carry references without materializing Dynamic boxes. */
-@:nullSafety(Strict)
 class IrInlineEnumReferenceAccess {
 	public static function write(builder:IrBuilder, owner:IrValue, index:Int, value:IrValue):Void {
 		if (IrValueLaneReference.isCarrier(value.type)) {

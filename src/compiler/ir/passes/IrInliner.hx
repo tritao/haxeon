@@ -45,7 +45,6 @@ import compiler.query.WrittenQueryKind;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
 /** A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it. */
-@:nullSafety(Strict)
 class IrInlinedForm {
 	@:processWide("the form of every function no caller may splice, only ever read")
 	public static final NONE = new IrInlinedForm(null, null, false, 0);
@@ -110,7 +109,6 @@ class IrInlinedForm {
  * binds its arguments to. Not its source's version: a caller whose call binds reads the callee's form next, which names
  * everything else a splice reads of it.
  */
-@:nullSafety(Strict)
 class IrInlineCallee {
 	/** Sentinel for a call target absent from the program's IR functions (e.g. an `extern` function). */
 	public static final ABSENT = new IrInlineCallee(-1, null);
@@ -173,7 +171,6 @@ class IrInlineCallee {
 }
 
 /** What an object fact's value was worked out from (`IrInlineQueries.objectFacts`). */
-@:nullSafety(Strict)
 class IrObjectFact {
 	public final object:Null<IrObject>;
 	public final subclasses:Null<Array<String>>;
@@ -211,7 +208,6 @@ class IrObjectFact {
  * A value of the session's database written in the build's transaction, so a build that is not taken leaves the last taken build's.
  * Never changed once written: a build writes a new one.
  */
-@:nullSafety(Strict)
 class IrInlineRun {
 	/** By the number of a function's name (`IrSymbol.functionKey`), its id below; -1, or past the end, for none. */
 	public final idsByKey:Array<Int>;
@@ -277,7 +273,6 @@ class IrInlineRun {
  * by function id, its slots in the stage's kinds (`IrInlineQueries.forms`, `callees`) and its component of the call graph, with
  * what the run read of the whole program. Runs over the same functions share it; it is never changed once made.
  */
-@:nullSafety(Strict)
 class IrInlineLayout {
 	public final slots:Array<Int>;
 	public final calleeSlots:Array<Int>;
@@ -325,7 +320,6 @@ class IrInlineLayout {
  * memos (`QueryDatabase.rollBack`), and a column of a slot is read only while the slot's memo is the one it was kept with; what it
  * published is undone with its transaction, so the next build starts from the run of the state it is copied from.
  */
-@:nullSafety(Strict)
 class IrInlineQueries {
 	public final forms:ComputedQueryKind<IrInlinedForm>;
 
@@ -654,7 +648,6 @@ class IrInlineQueries {
 }
 
 /** Per-run scratch arrays reused across warm `IrInliner.run` calls on a session's `IrInlineQueries`. */
-@:nullSafety(Strict)
 private class IrInlinerScratch {
 	public final idsByKey:Array<Int> = [];
 	public final functions:Array<IrFunction> = [];
@@ -729,7 +722,6 @@ private class IrInlinerScratch {
  * caller that changes is rebuilt as a new IrFunction and unchanged callers keep their identity. Decisions depend only
  * on IR content, never on the order of `program.functions`, so an incremental build matches a clean one.
  */
-@:nullSafety(Strict)
 class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
 	/** What each function's source calls (`IrCallEdges`), which the call graph's components read. */
 	@:processWide("a contribution's declaration, only ever read")
@@ -1873,7 +1865,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var takesValue = false;
 			for (argument in functions[id].arguments)
 				switch argument.type {
-					case Obj(name):
+					case Obj(nameSym): var name = nameSym.name();
 						var object = table.get(name);
 						if (object != null && object.isValue) {
 							takesValue = true;
@@ -2388,7 +2380,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** `SymbolId` + `IrSymbol` variant of `resolveMethod` (zero string hashing when not recording object reads). */
 	function resolveMethodById(receiver:IrType, receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		final resolved = methodResolution();
@@ -2415,7 +2407,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		// The answer comes from the shared table; what the walk used to read is recorded for the memo's dependencies: the class
@@ -2790,7 +2782,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (body.opcode(call) != IrOpcode.MethodCall)
 			return false;
 		return switch body.valueType(body.operand(call, 0)) {
-			case Obj(name): var object = objectTable.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objectTable.get(name);
 				object == null || !object.isValue;
 			default: true;
 		};
@@ -2908,7 +2900,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	function resolveMethodReadOnly(resolved:IrMethodResolution, receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		return resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk
@@ -3427,7 +3419,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function resolveMethodMemoWaveById(resolved:IrMethodResolution, workerTable:IrObjectTable, receiver:IrType,
 			receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		var consulted = workerTable.consulted;
@@ -3519,7 +3511,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 }
 
-@:nullSafety(Strict)
 private class IrMemoWaveResult {
 	public final formBody:Null<IrBody>;
 
@@ -3552,7 +3543,6 @@ private class IrMemoWaveResult {
 	}
 }
 
-@:nullSafety(Strict)
 private class IrMemoWaveWorker {
 	public final table:IrObjectTable;
 	public final layout:IrInlineValueLayout;
@@ -3642,7 +3632,6 @@ private class IrMemoWaveWorker {
 	}
 }
 
-@:nullSafety(Strict)
 private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 	final idsByKey:Array<Int>;
 	final functions:Array<IrFunction>;
@@ -3675,7 +3664,7 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		var consulted = workerTable.consulted;
@@ -3714,7 +3703,6 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 	}
 }
 
-@:nullSafety(Strict)
 private class IrWaveWorker {
 	public final layout:IrInlineValueLayout;
 	public var lastBody:Null<IrBody> = null;
@@ -3725,7 +3713,6 @@ private class IrWaveWorker {
 	}
 }
 
-@:nullSafety(Strict)
 private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
 	final idsByKey:Array<Int>;
 	final pristine:Array<Null<IrBody>>;
@@ -3757,7 +3744,7 @@ private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return null;
 		};
 		return resolved.subtreeSizeReadOnly(typeName) > maxWalk
@@ -3773,7 +3760,6 @@ private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
  * and whether it may be inlined at all by its name and size. It depends on the function alone, so a session keeps it while it is given the same function (the components' step,
  * `IrWalkMemo`).
  */
-@:nullSafety(Strict)
 class IrCallEdges {
 	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
 	static final EMPTY_TYPES:haxe.ds.ReadOnlyArray<IrType> = [];

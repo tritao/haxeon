@@ -23,7 +23,6 @@ typedef HxiAuditReport = {
  * share: `portable-abi64` or `portable-abi32`, or `portable` (`HxiInterface.PORTABLE`) for both, which takes targets of
  * each width.
  */
-@:nullSafety(Strict)
 class HxiAudit {
 	static function knownProfile(profile:String):Bool
 		return profile == "portable-abi64" || profile == "portable-abi32" || profile == HxiInterface.PORTABLE;

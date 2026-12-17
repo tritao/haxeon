@@ -42,7 +42,6 @@ private typedef NullRow = {
  * Which constructors a switch covers is checked apart (`TupleSwitch.unmatched`, `enumCaseCovered`); this check only reports a
  * missing null.
  */
-@:nullSafety(Strict)
 class SwitchNullCoverage {
 	/**
 	 * The arm a switch without a default ends with when its subject may be null and no arm matches null: `case null` throwing

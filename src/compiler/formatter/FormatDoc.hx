@@ -10,7 +10,6 @@ enum FormatDoc {
 	Group(content:FormatDoc);
 }
 
-@:nullSafety(Strict)
 class FormatDocTools {
 	public static function fromLine(line:UnwrappedLine, boundaries:Array<Boundary>):FormatDoc {
 		var items:Array<FormatDoc> = [];

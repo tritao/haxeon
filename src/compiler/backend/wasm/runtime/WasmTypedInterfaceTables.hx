@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmTypes;
 import compiler.core.InternalError;
@@ -15,7 +16,6 @@ private typedef Entry = {
 }
 
 /** Static class entries indexed by existing class IDs, with at most two table branches per lookup. */
-@:nullSafety(Strict)
 class WasmTypedInterfaceTables {
 	static function hash(id:Int, seed:Int, bits:Int):Int return bits == 0 ? 0 : (id * seed) >>> (32 - bits);
 	static function bits(size:Int):Int {
@@ -143,7 +143,7 @@ class WasmTypedInterfaceTables {
 				if (targetSlot == null) throw new InternalError("Missing typed method table slot");
 				var slotIndex:Int = targetSlot;
 				seen.set(candidate.object, true);
-				entries.push({id: module.runtimeTypeId(Obj(candidate.object)), slot: slotIndex});
+				entries.push({id: module.runtimeTypeId(Obj(SymbolTable.intern(candidate.object))), slot: slotIndex});
 			}
 			if (entries.length == 0) continue;
 			var query = entries.length == 1

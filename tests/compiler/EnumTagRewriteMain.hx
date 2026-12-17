@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -27,16 +28,16 @@ class EnumTagRewriteMain {
 			var p = new IrProgram("plain0"), originals = [for (i in 0...size) plain("plain" + i, i)];
 			p.enums = [{name: "Mode", cases: [{name: "Off", params: []}, {name: "On", params: []}]}];
 			p.functions = originals.copy();
-			var b = new IrBuilder(), mode = b.argument("mode", Enum("Mode")), number = b.argument("number", I32);
+			var b = new IrBuilder(), mode = b.argument("mode", Enum(SymbolTable.intern("Mode"))), number = b.argument("number", I32);
 			b.add(number, b.constInt(1));
 			b.returnValue(mode);
-			var mixed = b.finish("mixed", Enum("Mode"), Ordinary),
+			var mixed = b.finish("mixed", Enum(SymbolTable.intern("Mode")), Ordinary),
 				scalar = firstShape(mixed);
 			p.functions.push(mixed);
 			var descriptor = new IrBuilder();
-			descriptor.returnValue(descriptor.typeValue(Function([Enum("Mode")], Array(Enum("Mode")))));
+			descriptor.returnValue(descriptor.typeValue(Function([Enum(SymbolTable.intern("Mode"))], Array(Enum(SymbolTable.intern("Mode"))))));
 			p.functions.push(descriptor.finish("descriptor", TypeRef, Ordinary));
-			var escape = new IrBuilder(), input = escape.argument("mode", Enum("Mode"));
+			var escape = new IrBuilder(), input = escape.argument("mode", Enum(SymbolTable.intern("Mode")));
 			escape.constInt(7);
 			escape.call("accept", [input], Void);
 			escape.returnValue(escape.constInt(42));
@@ -51,13 +52,13 @@ class EnumTagRewriteMain {
 			if (changed == mixed || changed.arguments[1].id != number.id
 				|| !IrVerifier.sameType(changed.arguments[1].type, I32)
 				|| firstShape(changed) != scalar
-				|| !IrVerifier.sameType(changed.arguments[0].type, EnumTag("Mode")))
+				|| !IrVerifier.sameType(changed.arguments[0].type, EnumTag(SymbolTable.intern("Mode"))))
 				throw "Tag lowering changed unaffected values or failed to rewrite the changed argument";
 			var described = p.functions[size + 1].body, descriptorRow = described.firstRow(0);
 			if (described.opcode(descriptorRow) != compiler.ir.IrOpcode.TypeValue)
 				throw "Missing descriptor";
 			if (!IrVerifier.sameType(described.typeOperand(descriptorRow),
-				Function([EnumTag("Mode")], Array(EnumTag("Mode")))))
+				Function([EnumTag(SymbolTable.intern("Mode"))], Array(EnumTag(SymbolTable.intern("Mode"))))))
 				throw "A descriptor-only tag use was skipped";
 			IrEnumTagLowering.escapes(p);
 			IrVerifier.verify(p);
@@ -90,7 +91,7 @@ class EnumTagRewriteMain {
 		if (eligibility.words != 0 || eligibility.allowed.keys().hasNext())
 			throw "A tags-only program needs no payload eligibility scan";
 
-		var edge = new IrValue(10, "edge", EnumTag("Missing")), output = new IrValue(11, "phi", I32);
+		var edge = new IrValue(10, "edge", EnumTag(SymbolTable.intern("Missing"))), output = new IrValue(11, "phi", I32);
 		var bad = new IrBuilder();
 		bad.rowsIn(bad.currentBlock()).phi(output, [{block: 0, value: edge}], IrPosition.generated("test"));
 		bad.returnValue(bad.constInt(42));

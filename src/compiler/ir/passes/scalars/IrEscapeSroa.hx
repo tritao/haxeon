@@ -74,7 +74,6 @@ import compiler.ir.reuse.IrStageMemos;
  */
 @:allow(compiler.ir.passes.scalars.IrBodyEscapeSroa)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
-@:nullSafety(Strict)
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
 
@@ -256,7 +255,7 @@ class IrEscapeSroa extends IrFunctionPass {
 				} else if (opcode == IrOpcode.Call && body.output(row).exists() && body.operandCount(row) >= 1
 					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
 					switch body.valueType(body.output(row)) {
-						case Array(Obj(name)) if (!seen.exists(name)):
+						case Array(Obj(nameSym)) if (!seen.exists(nameSym.name())): var name = nameSym.name();
 							seen.set(name, true);
 							reader.read(factKind, name);
 						default:
@@ -264,7 +263,7 @@ class IrEscapeSroa extends IrFunctionPass {
 				} else if (opcode == IrOpcode.EnumField && enumWebs) {
 					// An enum web's payload slot of an object type needs its zero value (`supportedFieldType`).
 					switch body.valueType(body.output(row)) {
-						case Obj(name) if (!seen.exists(name)):
+						case Obj(nameSym) if (!seen.exists(nameSym.name())): var name = nameSym.name();
 							seen.set(name, true);
 							reader.read(factKind, name);
 						default:
@@ -301,7 +300,7 @@ class IrEscapeSroa extends IrFunctionPass {
 			}
 			var held = IrTypeTools.valueType(field.type);
 			switch held {
-				case Obj(nestedName):
+				case Obj(nestedNameSym): var nestedName = nestedNameSym.name();
 					var nested = objects.get(nestedName);
 					buf.add(nested == null || nested.isValue ? ":val" : ":ref");
 				default:
@@ -336,7 +335,7 @@ class IrEscapeSroa extends IrFunctionPass {
 				var nativeTag = native == null ? "" : (":" + native.size + (native.signed ? "s" : "u"));
 				var held = IrTypeTools.valueType(field.type);
 				var valueTag = switch held {
-					case Obj(nestedName):
+					case Obj(nestedNameSym): var nestedName = nestedNameSym.name();
 						var nested = objects.get(nestedName);
 						nested == null || nested.isValue ? ":val" : ":ref";
 					default: "";
@@ -359,7 +358,7 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	static inline function objectTypeName(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 }
@@ -371,7 +370,6 @@ class IrEscapeSroa extends IrFunctionPass {
 @:allow(compiler.ir.passes.scalars.IrEscapeSroa)
 @:allow(compiler.ir.passes.scalars.IrFreshArgumentClones)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
-@:nullSafety(Strict)
 class IrBodyEscapeSroa {
 	static inline final KIND_OBJECT = 0;
 	static inline final KIND_ENUM = 1;
@@ -853,7 +851,7 @@ class IrBodyEscapeSroa {
 					case IrOpcode.NewObject:
 						var object = body.output(row);
 						switch body.valueType(object) {
-							case Obj(typeName):
+							case Obj(typeNameSym): var typeName = typeNameSym.name();
 								var descriptor = objects.getById(body.valueSymbolId(object));
 								if (descriptor != null && !descriptor.isValue) {
 									var idx = candValues.length;
@@ -2595,7 +2593,7 @@ class IrBodyEscapeSroa {
 			case I32, I64, F32, F64, Bool, Dyn, Bytes, ManagedBytes, TypeRef, Array(_), Iterator(_), Virtual(_),
 				Enum(_), EnumTag(_), Nullable(_), Function(_, _):
 				true;
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var nested = objects.get(name);
 				nested != null && !nested.isValue;
 			default:

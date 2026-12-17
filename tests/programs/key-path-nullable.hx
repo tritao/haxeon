@@ -7,8 +7,8 @@ class Root {
 	public function new() point = new Point(1);
 }
 class NullableKeyPath {
-	static var root:Root;
-	static var path:WritableKeyPath<Root, Null<Point>>;
+	static var root:Root = new Root();
+	static var path:WritableKeyPath<Root, Null<Point>> = \Root.point;
 	public static function prepare():Void {
 		root = new Root();
 		var paths = [\Root.point];

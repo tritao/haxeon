@@ -23,7 +23,6 @@ typedef HxiDirectCallBreach = {
 }
 
 /** Performs semantic checks over raw HXI models and their visible dependency declarations. */
-@:nullSafety(Strict)
 class HxiValidator {
 	static function pointerLike(type:HxiType):Bool
 		return switch type {

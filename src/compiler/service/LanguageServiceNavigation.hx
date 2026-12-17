@@ -25,7 +25,6 @@ import compiler.types.Type.CompilerType;
  * Navigation, hover, signature help, and call/type hierarchy queries backed by `LanguageService`.
  */
 @:allow(compiler.service)
-@:nullSafety(Strict)
 class LanguageServiceNavigation {
 	public static function hover(service:LanguageService, path:String, position:Int):Null<String> {
 		var state = service.stateFor(path),

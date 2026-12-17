@@ -24,7 +24,6 @@ import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
 typedef CLayout = ClangRecordLayouts.RecordLayout;
 
 /** Imports the ABI-visible subset of a C header into a raw typed HXI model. */
-@:nullSafety(Strict)
 class CHeaderImporter {
 	/** The headers of the import in progress, by path, as bytes (for doc comments) and as source files (for spans). */
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")

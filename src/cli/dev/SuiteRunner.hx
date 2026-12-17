@@ -42,7 +42,6 @@ private typedef SuiteResult = {
  * 0 only when every suite that ran passed. Each suite has a log in the run directory, and summary.txt there has one line per suite,
  * in the format gate reports quote.
  */
-@:nullSafety(Strict)
 class SuiteRunner {
 	static inline final POOL_LIMIT = 6;
 	static inline final KEPT_RUNS = 5;

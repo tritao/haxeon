@@ -17,7 +17,6 @@ import compiler.semantic.SemanticSignature;
 /** The shared transitive storage reach of Dynamic, reflection, descriptors and host boundaries.
  * Value-layout classification remains with its caller; reference traversal is defined only here.
  */
-@:nullSafety(Strict)
 class IrEnumEscapeReach {
 	/** Each function's closures (`closuresOf`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -229,7 +228,7 @@ class IrEnumEscapeReach {
 
 	function values(type:IrType, output:SymbolMap<Bool>, seenEnums:SymbolMap<Bool>, seenObjects:SymbolMap<Bool>):Void
 		switch type {
-			case Enum(name), EnumTag(name):
+			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 				var id = SymbolTable.intern(name);
 				output.set(id, true);
 				var declaration = declarations.get(id);
@@ -245,7 +244,7 @@ class IrEnumEscapeReach {
 				for (argument in arguments)
 					values(argument, output, seenEnums, seenObjects);
 				values(result, output, seenEnums, seenObjects);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				if (!id.isNone()) {
 					var object = objects.get(id);
@@ -442,7 +441,7 @@ class IrEnumEscapeReach {
 		}
 		function walkReferences(type:IrType):Void {
 			switch type {
-				case Enum(name), EnumTag(name):
+				case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 					var id = SymbolTable.known(name);
 					if (!id.isNone() && !referenceEnums.exists(id)) {
 						referenceEnums.set(id, true);
@@ -454,7 +453,7 @@ class IrEnumEscapeReach {
 									walkReferences(part);
 								}
 					}
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					var id = SymbolTable.known(name);
 					if (id.isNone() || referenceObjects.exists(id))
 						return;
@@ -479,7 +478,7 @@ class IrEnumEscapeReach {
 					if (environments != null)
 						for (environment in environments)
 							walkReferences(environment);
-				case Virtual(name):
+				case Virtual(nameSym): var name = nameSym.name();
 					var id = SymbolTable.intern(name);
 					if (referenceVirtuals.exists(id))
 						return;

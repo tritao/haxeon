@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -12,7 +13,7 @@ class InlinerResolvedEnumCallMain {
 			for (box in [true, false]) {
 				var program = new IrProgram("main");
 				program.enums = [{name: "Choice", cases: [{name: "A", params: []}, {name: "B", params: []}]}];
-				var tag:IrType = EnumTag("Choice"),
+				var tag:IrType = EnumTag(SymbolTable.intern("Choice")),
 					inputType:IrType = box ? tag : Dyn,
 					resultType:IrType = box ? Dyn : tag;
 				program.natives = [

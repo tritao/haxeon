@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -29,7 +30,6 @@ import compiler.semantic.SemanticSignature;
  * through a class or interface type, or reflection by field name) reaches a class's methods only once a reached function constructs
  * that class (rapid type analysis): a class nothing constructs has no instance to receive the call.
  */
-@:nullSafety(Strict)
 class IrReachability {
 	/** The functions reachable from `entry` and `additionalRoots` by calls, closures and method calls. */
 	public static function functions(program:IrProgram, entry:String,
@@ -184,7 +184,7 @@ class IrReachability {
 			case Function(arguments, result):
 				for (part in arguments.concat([result])) {
 					var storage = switch part {
-						case Obj(name), Nullable(Obj(name)): IrInlineEnumLayout.enumOfStorage(name);
+						case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); IrInlineEnumLayout.enumOfStorage(name);
 						default: null;
 					};
 					if (storage != null) {
@@ -199,7 +199,7 @@ class IrReachability {
 	/** Calls `keep` with every class `type` names. */
 	public static function namedClasses(type:IrType, keep:String->Void):Void
 		switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				keep(name);
 			case Array(element), Nullable(element), Iterator(element):
 				namedClasses(element, keep);
@@ -240,7 +240,7 @@ class IrReachability {
 					// A structure access tests its object against the shape's record, which a `Dynamic` alone may have reached.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						switch body.valueType(body.operand(row, 0)) {
-							case Structure(shape): visit(fn.name, Obj(shape));
+							case Structure(shapeSym): var shape = shapeSym.name(); visit(fn.name, Obj(SymbolTable.intern(shape)));
 							default:
 						}
 					default:
@@ -279,7 +279,7 @@ class IrReachability {
 	/** The types a class names: the one it extends and the types of its fields. */
 	public static function objectTypes(object:IrObject, visit:(String, IrType) -> Void):Void {
 		if (object.base != null)
-			visit("class " + object.name, Obj(object.base));
+			visit("class " + object.name, Obj(SymbolTable.intern(object.base)));
 		for (field in object.fields)
 			visit("class " + object.name, IrTypeTools.valueType(field.type));
 	}
@@ -292,7 +292,7 @@ class IrReachability {
 		var present:Map<String, Bool> = [for (object in program.objects) object.name => true];
 		function check(owner:String, type:IrType):Void
 			switch type {
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					if (!present.exists(name))
 						throw new InternalError('trimmed tables: "$owner" names class "$name", which the module written for this build does not have');
 				case Array(element), Nullable(element), Iterator(element):
@@ -330,7 +330,6 @@ class IrReachability {
  * (`blocks`): the walk reads its blocks, and the edges of another function are never the same. A type mentioned again, a class constructed again and a dispatch made again change nothing in a walk, so each is
  * listed once. The trim's part is whether a block ends unreachable and the globals and classes the function names.
  */
-@:nullSafety(Strict)
 class IrBodyEdges {
 	public static inline final MENTION = 0;
 	public static inline final CONSTRUCT = 1;
@@ -364,7 +363,7 @@ class IrBodyEdges {
 	public inline function detailAt(at:Int):Null<IrType>
 		return switch kindAt(at) {
 			case MENTION: IrTypeIds.type(events[at + 1]);
-			case CLASS_DISPATCH | INTERFACE_DISPATCH: Obj(methodAt(at));
+			case CLASS_DISPATCH | INTERFACE_DISPATCH: Obj(SymbolTable.intern(methodAt(at)));
 			default: null;
 		}
 
@@ -485,10 +484,10 @@ class IrBodyEdges {
 					case IrOpcode.MethodCall:
 						var methodSymbol = body.symbol(row), method = methodSymbol.name;
 						switch body.valueType(body.operand(row, 0)) {
-							case Obj(typeName):
+							case Obj(typeNameSym): var typeName = typeNameSym.name();
 								if (once(typeName + "\u0001" + method))
 									summary.add(CLASS_DISPATCH, IrSymbol.of(typeName), methodSymbol.id);
-							case Virtual(interfaceName):
+							case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 								if (once(interfaceName + "\u0002" + method))
 									summary.add(INTERFACE_DISPATCH, IrSymbol.of(interfaceName), methodSymbol.id);
 							default:
@@ -567,7 +566,7 @@ class IrBodyEdges {
 					edges.add(kind, name, IrTypeIds.id(table.typeAt(detail)));
 				case CLASS_DISPATCH | INTERFACE_DISPATCH:
 					switch table.typeAt(detail) {
-						case Obj(method): edges.add(kind, name, IrSymbol.of(method).id);
+						case Obj(methodSym): var method = methodSym.name(); edges.add(kind, name, IrSymbol.of(method).id);
 						default: throw new InternalError("invalid dispatch method in query store");
 					}
 				default:
@@ -598,7 +597,6 @@ class IrBodyEdges {
  * One walk over a program that takes more roots as they appear. Edges are `IrSymbol`s, as the rows hold them, and the walk keys
  * functions, calls and native results by symbol id; `reachable` is its result by name.
  */
-@:nullSafety(Strict)
 class IrReachabilityWalk {
 	public final reachable = new compiler.core.Symbol.SymbolMap<Bool>();
 
@@ -741,9 +739,9 @@ class IrReachabilityWalk {
 						});
 					case IrOpcode.MethodCall if (!keepLiveClasses):
 						switch body.valueType(body.operand(row, 0)) {
-							case Obj(typeName):
+							case Obj(typeNameSym): var typeName = typeNameSym.name();
 								dispatch(typeName, false, body.symbol(row).name, pending);
-							case Virtual(interfaceName):
+							case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 								dispatch(interfaceName, true, body.symbol(row).name, pending);
 							default:
 						}
@@ -803,7 +801,7 @@ class IrReachabilityWalk {
 		var pending:Array<IrSymbol> = [];
 		for (object in program.objects)
 			if (hasInstances(object.name))
-				mention(Obj(object.name), pending);
+				mention(Obj(SymbolTable.intern(object.name)), pending);
 		walk(pending);
 	}
 
@@ -813,7 +811,7 @@ class IrReachabilityWalk {
 			return;
 		instantiated.set(typeName, true);
 		if (reflectsMethods)
-			mention(Obj(typeName), pending);
+			mention(Obj(SymbolTable.intern(typeName)), pending);
 		for (call in dispatches)
 			if (call.isInterface ? index.implementsInterface(typeName, call.type) : index.isObjectSubtype(typeName,
 				call.type))
@@ -846,7 +844,7 @@ class IrReachabilityWalk {
 
 	function mention(type:IrType, pending:Array<IrSymbol>):Void
 		switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var current:Null<String> = name;
 				while (current != null && !liveClasses.exists(current)) {
 					liveClasses.set(current, true);
@@ -899,7 +897,6 @@ class IrReachabilityWalk {
  * native, std native or FFI native bound by the project allocates an object of a class its declaration does not name (`__reflect_copy` copies an
  * instance of its argument's own class, which its caller already constructed).
  */
-@:nullSafety(Strict)
 class IrConstructed {
 	/** Whether the class has instances without any function constructing them. `object` is its table entry, or null when there is none. */
 	public static function withoutConstruction(typeName:String, object:Null<IrObject>):Bool
@@ -911,7 +908,7 @@ class IrConstructed {
 	/** The class a native's result type names (an optional one too), or null when the result is not an object. */
 	public static function resultClass(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			case Nullable(inner): resultClass(inner);
 			default: null;
 		};
@@ -941,7 +938,6 @@ class IrConstructed {
  * type-aware walk (`IrTypeAwareWalk.compare`). The step 1 diagnostic of `docs/design/REACHABILITY_WALK.md`: it changes nothing and is off unless the
  * variable is set. The roots are the entry and every `@:keep` / `@:expose` function.
  */
-@:nullSafety(Strict)
 class IrReachabilityReport {
 	public static function enabled():Bool {
 		var path = Sys.getEnv("HAXEON_REACHABILITY_REPORT");

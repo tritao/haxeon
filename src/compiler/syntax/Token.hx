@@ -201,7 +201,6 @@ enum abstract TokenKind(Int) {
 }
 
 /** One lexical token retaining its original spelling and source location. */
-@:nullSafety(Strict)
 class Token {
 	public final kind:TokenKind;
 	public final text:String;

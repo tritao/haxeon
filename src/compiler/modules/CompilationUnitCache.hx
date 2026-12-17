@@ -25,19 +25,65 @@ private typedef PruneEntry = {
  * and verified on read (magic, version, checksum, unit name, cache key, and interface digest).
  * Corrupt, truncated, stale, or version-mismatched files return `null` cleanly without throwing.
  */
-@:nullSafety(Strict)
 class CompilationUnitCache {
 	public static inline final FILE_EXTENSION = ".hxcu";
+	public static inline final READONLY_ENV = "HAXEON_UNIT_CACHE_READONLY";
 
 	static inline final KEY_DOMAIN = "HXCU-CACHE-KEY-V1";
 	static inline final INTERFACE_DOMAIN = "HXCU-INTERFACE-DIGEST-V1";
 
-	static var tempCounter = 0;
-
 	public final cacheRoot:String;
+	public final readOnlyRoots:Array<String>;
 
-	public function new(cacheRoot:String) {
+	public function new(cacheRoot:String, ?readOnlyRoots:Array<String>) {
 		this.cacheRoot = cacheRoot;
+		this.readOnlyRoots = readOnlyRoots != null ? normalizeReadOnlyRoots(readOnlyRoots, cacheRoot)
+			: defaultReadOnlyRoots(cacheRoot);
+	}
+
+	/**
+	 * Default read-only fallback layers: `HAXEON_UNIT_CACHE_READONLY` followed by `<HAXEON_SDK>/unit-cache`
+	 * when the SDK ships a prebuilt stdlib unit cache.
+	 */
+	public static function defaultReadOnlyRoots(?writableRoot:String):Array<String> {
+		var roots = parseReadOnlyRoots(Sys.getEnv(READONLY_ENV), writableRoot);
+		var sdk = Sys.getEnv("HAXEON_SDK");
+		if (sdk != null && StringTools.trim(sdk) != "") {
+			var sdkUnitCache = Path.join([Path.normalize(StringTools.trim(sdk)), "unit-cache"]);
+			if (FileSystem.exists(sdkUnitCache) && FileSystem.isDirectory(sdkUnitCache))
+				roots = normalizeReadOnlyRoots(roots.concat([sdkUnitCache]), writableRoot);
+		}
+		return roots;
+	}
+
+	/**
+	 * Parses a platform path-list (`:` on Unix, `;` on Windows) of read-only fallback unit cache
+	 * directories (e.g. from `HAXEON_UNIT_CACHE_READONLY`), trimming whitespace, deduplicating,
+	 * and omitting empty entries or entries matching `writableRoot`.
+	 */
+	public static function parseReadOnlyRoots(raw:Null<String>, ?writableRoot:String):Array<String> {
+		if (raw == null || StringTools.trim(raw) == "")
+			return [];
+		var separator = Sys.systemName() == "Windows" ? ";" : ":";
+		return normalizeReadOnlyRoots(raw.split(separator), writableRoot);
+	}
+
+	static function normalizeReadOnlyRoots(roots:Array<String>, ?writableRoot:String):Array<String> {
+		var result:Array<String> = [];
+		var seen:Map<String, Bool> = [];
+		if (writableRoot != null && writableRoot != "")
+			seen.set(Path.normalize(writableRoot), true);
+		for (entry in roots) {
+			var trimmed = StringTools.trim(entry);
+			if (trimmed == "")
+				continue;
+			var normalized = Path.normalize(trimmed);
+			if (seen.exists(normalized))
+				continue;
+			seen.set(normalized, true);
+			result.push(trimmed);
+		}
+		return result;
 	}
 
 	/**
@@ -109,20 +155,38 @@ class CompilationUnitCache {
 		return UnitDigest.ofWideDigest(digest);
 	}
 
-	/** A missing unit directory rules out every key before callers hash the sources. */
+	/** A missing unit directory across both writable and read-only layers rules out every key before hashing sources. */
 	public function hasUnitDirectory(unitName:String):Bool {
-		var path = Path.join([cacheRoot, sanitizeUnitName(unitName)]);
-		return FileSystem.exists(path) && FileSystem.isDirectory(path);
+		var sanitized = sanitizeUnitName(unitName);
+		var path = Path.join([cacheRoot, sanitized]);
+		if (FileSystem.exists(path) && FileSystem.isDirectory(path))
+			return true;
+		for (roRoot in readOnlyRoots) {
+			var roPath = Path.join([roRoot, sanitized]);
+			if (FileSystem.exists(roPath) && FileSystem.isDirectory(roPath))
+				return true;
+		}
+		return false;
 	}
 
-	/** Returns the on-disk path `<cacheRoot>/<unitName>/<cacheKey>.hxcu` for a unit artifact. */
+	/** Returns the on-disk path `<cacheRoot>/<unitName>/<cacheKey>.hxcu` in the writable cache. */
 	public function artifactPath(unitName:String, cacheKey:UnitDigest):String
-		return Path.join([cacheRoot, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
+		return artifactPathIn(cacheRoot, unitName, cacheKey);
 
-	/** Returns true when a file currently exists at the content-addressed location for `(unitName, cacheKey)`. */
+	static function artifactPathIn(root:String, unitName:String, cacheKey:UnitDigest):String
+		return Path.join([root, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
+
+	/** Returns true when a file currently exists in the writable or any read-only layer for `(unitName, cacheKey)`. */
 	public function exists(unitName:String, cacheKey:UnitDigest):Bool {
 		var path = artifactPath(unitName, cacheKey);
-		return FileSystem.exists(path) && !FileSystem.isDirectory(path);
+		if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+			return true;
+		for (roRoot in readOnlyRoots) {
+			var roPath = artifactPathIn(roRoot, unitName, cacheKey);
+			if (FileSystem.exists(roPath) && !FileSystem.isDirectory(roPath))
+				return true;
+		}
+		return false;
 	}
 
 	/**
@@ -135,8 +199,7 @@ class CompilationUnitCache {
 		ensureDirectory(dir);
 
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
-		tempCounter++;
-		var tempPath = finalPath + '.tmp.$tempCounter.${Std.random(1000000000)}';
+		var tempPath = finalPath + '.tmp.${Std.random(1000000000)}.${Std.random(1000000000)}';
 		try {
 			var output = File.write(tempPath, true);
 			try {
@@ -166,12 +229,47 @@ class CompilationUnitCache {
 	}
 
 	/**
-	 * Loads and verifies the artifact for `(unitName, expectedKey)`.
+	 * Loads and verifies the artifact for `(unitName, expectedKey)`, searching the local writable
+	 * `cacheRoot` first and then any configured `readOnlyRoots` in order (ADR 0005 Step 5).
 	 * Returns `null` cleanly when the artifact is missing, unreadable, truncated, corrupt,
 	 * version-mismatched, or fails unit-name / cache-key / interface-digest verification.
 	 */
 	public function load(unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
-		var path = artifactPath(unitName, expectedKey);
+		var local = loadFromPath(artifactPath(unitName, expectedKey), unitName, expectedKey);
+		if (local != null)
+			return local;
+		for (roRoot in readOnlyRoots) {
+			var fallback = loadFromPath(artifactPathIn(roRoot, unitName, expectedKey), unitName, expectedKey);
+			if (fallback != null)
+				return fallback;
+		}
+		return null;
+	}
+
+	/**
+	 * Loads and verifies a `.hxcu` artifact directly from `path` (checksum, magic, version, cache key,
+	 * and interface digest), without needing to know its cache root. Returns `null` on any error.
+	 */
+	public static function loadFile(path:String):Null<CompilationUnitArtifact> {
+		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			return null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Dynamic) null;
+		if (bytes == null)
+			return null;
+		var artifact = CompilationUnitCodec.tryDecode(bytes);
+		if (artifact == null)
+			return null;
+		var expectedKey = computeKey(artifact.header.unitName, artifact.header.compilerVersion,
+			artifact.header.targetProfileKey, artifact.header.optionsKey, artifact.header.sourceDigest,
+			artifact.header.dependencyInterfaces);
+		if (!artifact.header.cacheKey.equals(expectedKey))
+			return null;
+		if (!artifact.header.interfaceDigest.equals(computeInterfaceDigest(artifact.unitInterface)))
+			return null;
+		return artifact;
+	}
+
+	static function loadFromPath(path:String, unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
 		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Dynamic) null;
@@ -352,6 +450,9 @@ class CompilationUnitCache {
 		if (parent != "" && parent != dir && !FileSystem.exists(parent))
 			ensureDirectory(parent);
 		if (!FileSystem.exists(dir))
-			FileSystem.createDirectory(dir);
+			try FileSystem.createDirectory(dir) catch (_:Dynamic) {
+				if (!FileSystem.exists(dir))
+					FileSystem.createDirectory(dir);
+			}
 	}
 }

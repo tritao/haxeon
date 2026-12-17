@@ -27,14 +27,14 @@ class TypedInterfacePatchMain {
 		var appended = compiler.compile("Main");
 		if (appended.requiresReload || appended.artifact.hashLink().patchBytes == null)
 			throw "Adding a typed interface implementation required a reload: " + Std.string(appended.reloadReasons);
-		live.apply(new Patch(first.revision, appended.revision, appended.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, appended.revision, Needed.present(appended.artifact.hashLink().patchBytes, "patch bytes"),
 			appended.changedFunctions)).unwrap();
 		if (live.callInt(main) != 11) throw "Appended typed class entry failed";
 		compiler.update("Main.hx", source(true, 10));
 		var edited = compiler.compile("Main");
 		if (edited.requiresReload
 			|| edited.artifact.hashLink().patchBytes == null) throw "Editing a typed implementation required a reload";
-		live.apply(new Patch(appended.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+		live.apply(new Patch(appended.revision, edited.revision, Needed.present(edited.artifact.hashLink().patchBytes, "patch bytes"),
 			edited.changedFunctions)).unwrap();
 		if (live.callInt(main) != 12) throw "Cached typed class entry ignored a patched implementation";
 		live.dispose();

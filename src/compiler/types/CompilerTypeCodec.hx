@@ -14,7 +14,6 @@ import compiler.types.Type.NominalKind;
  * segment, as a typedef's fields can name the typedef itself; a bound monomorph as what it is bound to. An unbound monomorph has
  * no meaning outside the typing that made it, and writing one is an error. One writer serves one segment.
  */
-@:nullSafety(Strict)
 class CompilerTypeWriter {
 	final output:QueryStoreWriter;
 
@@ -134,7 +133,6 @@ class CompilerTypeWriter {
 }
 
 /** Reads the types a `CompilerTypeWriter` wrote, in the order it wrote them. One reader serves one segment. */
-@:nullSafety(Strict)
 class CompilerTypeReader {
 	final input:QueryStoreReader;
 
@@ -219,7 +217,6 @@ class CompilerTypeReader {
 }
 
 /** The tags a `CompilerTypeWriter` writes before each type: one per kind of type, stable across processes. */
-@:nullSafety(Strict)
 private class CompilerTypeTag {
 	public static inline final INT = 0;
 	public static inline final INT64 = 1;

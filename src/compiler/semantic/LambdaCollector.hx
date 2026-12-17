@@ -7,7 +7,6 @@ import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstStmtId;
 
 /** Discovers compiler-generated lambda functions in canonical syntax trees. */
-@:nullSafety(Strict)
 class LambdaCollector {
 	/** Discovers lambdas in `body`, skipping in O(1) when columnar storage has no lambdas and avoiding decode. */
 	public static function collectBody(body:AstBody, functionName:String, module:String,

@@ -39,9 +39,9 @@ function main():Int {
 		!= '"q\\" b\\\\ s/ \\b\\f\\n\\r\\t Aé 😀 é😀"')
 		return 2;
 	var parsed = Json.parse('{"name": "x", "n": 9007199254740993, "f": 3.5, "list": [10, 20]}').unwrap();
-	if (parsed.field("name").asText() != "x" || parsed.field("n").asInteger() != 9007199254740993
-		|| parsed.field("f").asInteger() != null || parsed.field("f").asNumber() != 3.5 || parsed.field("none") != null
-		|| parsed.field("list").at(1).asInteger() != 20 || parsed.field("list").at(2) != null
+	if (parsed.field("name")?.asText() != "x" || parsed.field("n")?.asInteger() != 9007199254740993
+		|| parsed.field("f")?.asInteger() != null || parsed.field("f")?.asNumber() != 3.5 || parsed.field("none") != null
+		|| parsed.field("list")?.at(1)?.asInteger() != 20 || parsed.field("list")?.at(2) != null
 		|| parsed.asList() != null)
 		return 3;
 	if (!Json.parse("99999999999999999999").unwrap().match(Number(1e20))
@@ -66,7 +66,7 @@ function main():Int {
 		|| tokens("[1 2]") != "ListStart Integer(1) Failed(Unexpected(3))")
 		return 7;
 	var many = [for (index in 0...20) '"k$index": $index'].join(", "), large = Json.parse('{$many}').unwrap();
-	if (large.field("k0").asInteger() != 0 || large.field("k19").asInteger() != 19 || large.field("k20") != null
+	if (large.field("k0")?.asInteger() != 0 || large.field("k19")?.asInteger() != 19 || large.field("k20") != null
 		|| error('{$many, "k7": 0}') == "Ok" || !error('{$many, "k7": 0}').startsWith("DuplicateField(k7,"))
 		return 8;
 	var value = JsonValue.Object(JsonObject.of([

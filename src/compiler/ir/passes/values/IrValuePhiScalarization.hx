@@ -19,7 +19,6 @@ import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 /** Split a value phi into scalar snapshots when every incoming value is known to exist. */
-@:nullSafety(Strict)
 class IrValuePhiScalarization {
 	/** `rewriteBodies` with fresh scratch, the result owned by the next stage. */
 	public static function rewrite(program:IrProgram):Void
@@ -104,7 +103,7 @@ class IrValuePhiScalarization {
 
 	static function valueObject(type:IrType, table:IrObjectTable):Null<String>
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = table.get(name);
 				object != null && object.isValue ? name : null;
 			default: null;
@@ -112,7 +111,6 @@ class IrValuePhiScalarization {
 }
 
 /** Value phi scalarization of one body, in place. */
-@:nullSafety(Strict)
 private class IrBodyValuePhis {
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
@@ -311,7 +309,7 @@ private class IrBodyValuePhis {
 
 	function declared(type:IrType, field:String):IrObjectField {
 		var name:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError("Invalid value phi field");
 		};
 		while (name != null) {
@@ -328,7 +326,7 @@ private class IrBodyValuePhis {
 
 	function optionalValue(field:IrObjectField):Bool
 		return switch IrTypeTools.valueType(field.type) {
-			case Nullable(Obj(name)):
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var object = table.get(name);
 				object != null && object.isValue;
 			default: false;

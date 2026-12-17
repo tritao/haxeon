@@ -11,7 +11,6 @@ import compiler.types.TypedAst.TypedAnonymous;
  * store keeps all but the first three with the build's declarations (`StoredDeclarations`), and a restarted session takes them
  * back (`restore`).
  */
-@:nullSafety(Strict)
 class LastBuild {
 	/**
 	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the

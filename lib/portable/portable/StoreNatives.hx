@@ -74,7 +74,9 @@ class StoreNatives {
 	public static function tryLock(path:String):Null<Void->Void> {
 		#if (haxeon && !wasm)
 		return switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
-			case Ok(lock) if (lock != null): () -> lock.release();
+			case Ok(lock) if (lock != null):
+				final held = lock;
+				() -> held.release();
 			case _: null;
 		};
 		#elseif hl

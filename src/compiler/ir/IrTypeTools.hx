@@ -1,15 +1,22 @@
 package compiler.ir;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 
 /** Rules about IR types that more than one stage needs. */
-@:nullSafety(Strict)
 class IrTypeTools {
+	/** Pre-interned well-known native/runtime abstract symbols. */
+	public static final NATIVE_CALLBACK:SymbolId = SymbolTable.intern("native_callback");
+	public static final NATIVE_POINTER:SymbolId = SymbolTable.intern("native_pointer");
+	public static final REALTIME_BYTES:SymbolId = SymbolTable.intern("realtime_bytes");
+	public static final REALTIME_ITERATOR:SymbolId = SymbolTable.intern("realtime_iterator");
+
 	/** The nominal class of a verified value initializer. */
 	public static function valueObjectName(type:IrType):String
 		return switch type {
-			case Obj(name): name;
+			case Obj(symbol): symbol.name();
 			default: throw new InternalError('Value initializer requires an object type');
 		};
 	/** Whether values currently use a boxed dynamic representation: `Dyn` or a nullable. */
@@ -35,7 +42,7 @@ class IrTypeTools {
 	 * can view those records without changing the array's element type or its write checks. */
 	public static function isRecordStorage(element:IrType):Bool
 		return switch element {
-			case Obj(name): compiler.semantic.SemanticSignature.isAnonymousName(name);
+			case Obj(symbol): compiler.semantic.SemanticSignature.isAnonymousName(symbol.name());
 			default: false;
 		};
 

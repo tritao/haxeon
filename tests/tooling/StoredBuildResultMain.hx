@@ -14,8 +14,8 @@ import cli.dev.StdlibStoreBuild;
  * its output files, a source or the output it writes to is another. The store keeps the last build's result only.
  */
 class StoredBuildResultMain {
-	static final MAIN = "class Main { public static function main():Int { var counts = new Map<String, Int>(); "
-		+ "var missing:Int = counts.get(\"none\"); return Lib.value() + missing; } }";
+	static final MAIN = "class Main { public static function main():Int { var unused = 0; "
+		+ "return Lib.value(); } }";
 
 	static function main():Void {
 		var root = FileSystem.fullPath(".") + "/out/stored-build-result-" + Std.random(0x3fffffff);

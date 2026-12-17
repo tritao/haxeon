@@ -27,7 +27,6 @@ import compiler.types.typing.BodyTyper;
 
 /** Closed integer sets have value-returning operations; no reader or mutation wrapper is needed. */
 @:access(compiler.types.typing.BodyTyper)
-@:nullSafety(Strict)
 class FlagsGenerator {
 	public static inline final PREFIX = "$flags:";
 

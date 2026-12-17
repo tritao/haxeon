@@ -17,7 +17,6 @@ private enum FuelControl {
  * Adds one host-backed charge at every defined function entry and Wasm loop back-edge, except in `hostQueries`: functions
  * a host calls to inspect the module, which must answer after the host refused fuel.
  */
-@:nullSafety(Strict)
 class WasmFuelMetering {
 	public static function instrument(module:WasmModule, fuelFunction:Int, hostQueries:Array<Int>):Void {
 		for (offset in 0...module.functions.length) {

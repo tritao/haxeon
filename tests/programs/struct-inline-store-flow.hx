@@ -47,6 +47,7 @@ class MutableHolder {
 	public var value:Mutable;
 	public function new() value = new Mutable("initial", 0);
 }
+@:nullSafety(Off)
 function copyThenEdit(holder:MutableHolder, flag:Bool):Int {
 	var value = new Mutable("snapshot", 1);
 	if (flag) holder.value = value;
@@ -71,6 +72,8 @@ function ordered():Void->Int {
 	if (Events.mark(2) == 2) return () -> value.number + value.child.text.length + extra;
 	return () -> 0;
 }
+@:nullSafety(Off)
+function absentMutableHolder():MutableHolder return null;
 function main():Int {
 	var holder = new Holder(), before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) total += save(holder, (i & 1) == 0, 1);
@@ -102,7 +105,7 @@ function main():Int {
 	if (copyThenEdit(mutable, false) != 19 || mutable.value.text != "snapshot") return 10;
 	#if !wasm
 	try {
-		copyThenEdit(null, true);
+		copyThenEdit(absentMutableHolder(), true);
 		return 11;
 	} catch (_:Dynamic) {}
 	#end

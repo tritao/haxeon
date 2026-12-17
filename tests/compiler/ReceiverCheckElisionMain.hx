@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -30,7 +31,7 @@ class ReceiverCheckElisionMain {
 		return result;
 	}
 	static function main():Void {
-		var b = new IrBuilder(), receiver = b.argument("receiver", Obj("Box")), fresh = b.newObject("Box");
+		var b = new IrBuilder(), receiver = b.argument("receiver", Obj(SymbolTable.intern("Box"))), fresh = b.newObject("Box");
 		check(b, fresh);
 		check(b, receiver);
 		check(b, receiver);
@@ -59,7 +60,7 @@ class ReceiverCheckElisionMain {
 		expect(threw, "first check must still reject null");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		condition = b.argument("condition", Bool);
 		yes = b.createBlock();
 		no = b.createBlock();
@@ -83,7 +84,7 @@ class ReceiverCheckElisionMain {
 		expect(threw, "unchecked branch must retain its null failure");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		condition = b.argument("condition", Bool);
 		var header = b.createBlock(), body = b.createBlock(), exit = b.createBlock();
 		check(b, receiver);
@@ -102,7 +103,7 @@ class ReceiverCheckElisionMain {
 		IrVerifier.verify(program(optimized));
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		condition = b.argument("condition", Bool);
 		header = b.createBlock();
 		body = b.createBlock();
@@ -126,7 +127,7 @@ class ReceiverCheckElisionMain {
 		expect(threw, "zero iterations still check the receiver");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var checked = check(b, receiver);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
@@ -143,7 +144,7 @@ class ReceiverCheckElisionMain {
 		expect(checks(optimized) == 1, "a debug-referenced check remains defined");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var next = b.createBlock();
 		check(b, receiver);
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));

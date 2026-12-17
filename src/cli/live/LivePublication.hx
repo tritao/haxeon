@@ -13,7 +13,6 @@ typedef LiveDescription = {
 }
 
 /** Publication compatibility is checked before the live host invokes the runtime patcher. */
-@:nullSafety(Strict)
 class LivePublication {
 	public static function canPatch(current:LiveDescription, candidate:LiveDescription):Bool
 		return candidate.moduleIdentity == current.moduleIdentity

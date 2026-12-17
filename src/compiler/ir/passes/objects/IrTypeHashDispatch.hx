@@ -5,7 +5,6 @@ import compiler.ir.IrBlockId;
 import compiler.ir.IrBuilder;
 
 /** Balanced dispatch on stable type hashes. Arms must resolve hash collisions by exact type tests. */
-@:nullSafety(Strict)
 class IrTypeHashDispatch {
 	public static function emit(builder:IrBuilder, hash:IrValue, hashes:Array<Int>, arm:Int->Void,
 			missing:IrBlockId):Void {

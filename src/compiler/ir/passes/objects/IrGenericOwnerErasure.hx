@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -32,7 +33,6 @@ typedef IrErasureRequest = {
 }
 
 /** Operations through G<Dynamic> dispatch to the physical owner without changing object identity. */
-@:nullSafety(Strict)
 class IrGenericOwnerErasure {
 	/** How a summary of requests is stored (`IrStageMemos.summary`). */
 	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrErasureRequest>
@@ -396,7 +396,7 @@ class IrGenericOwnerErasure {
 		for (arm in plan.arms) {
 			if ((arm.field == null && arm.method == null) || (skipOwn && arm.object == plan.owner))
 				continue;
-			var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(arm.object);
+			var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(SymbolTable.intern(arm.object));
 			builder.branch(builder.exactTypeTest(receiver, type), matched,
 				next);
 			builder.select(matched);
@@ -404,7 +404,7 @@ class IrGenericOwnerErasure {
 			builder.select(next);
 		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
-		return builder.finish(functionName, plan.result, Provider(Obj(plan.owner), detail), null, inlineHint);
+		return builder.finish(functionName, plan.result, Provider(Obj(SymbolTable.intern(plan.owner)), detail), null, inlineHint);
 	}
 
 	/** Direct straight-line accessor when every candidate layout inherits `Obj(plan.owner)` directly. */
@@ -418,7 +418,7 @@ class IrGenericOwnerErasure {
 				for (index in 1...plan.arguments.length)
 					direct.argument('argument$index', plan.arguments[index])
 			],
-			ownType:IrType = Obj(plan.owner);
+			ownType:IrType = Obj(SymbolTable.intern(plan.owner));
 		emitArm(direct, plan, name, arguments, own, direct.safeCast(receiver, ownType), byName);
 		return direct.finish(name, plan.result, Provider(ownType,
 			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
@@ -438,13 +438,13 @@ class IrGenericOwnerErasure {
 			],
 			matched = fast.createBlock(),
 			other = fast.createBlock(),
-			ownType:IrType = Obj(plan.owner);
+			ownType:IrType = Obj(SymbolTable.intern(plan.owner));
 		fast.branch(fast.exactTypeTest(fastReceiver, ownType), matched, other);
 		fast.select(matched);
 		emitArm(fast, plan, name, fastArguments, own, fast.safeCast(fastReceiver, ownType), byName);
 		fast.select(other);
 		fast.returnValue(fast.call(dispatch, [fastReceiver].concat(fastArguments), plan.result));
-		return fast.finish(name, plan.result, Provider(Obj(plan.owner),
+		return fast.finish(name, plan.result, Provider(Obj(SymbolTable.intern(plan.owner)),
 			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
 			true);
 	}
@@ -482,14 +482,14 @@ class IrGenericOwnerErasure {
 					var next = builder.createBlock();
 					builder.branch(builder.call(exact ? "__std_is_exact_type" : "__std_is_of_type", [
 						value,
-						builder.typeValue(Obj(candidate))
+						builder.typeValue(Obj(SymbolTable.intern(candidate)))
 					], Bool), matched, next);
 					builder.select(next);
 				}
 				builder.returnValue(builder.constBool(false));
 				builder.select(matched);
 				builder.returnValue(builder.constBool(true));
-				builder.finish(name, Bool, Provider(Obj(owner),
+				builder.finish(name, Bool, Provider(Obj(SymbolTable.intern(owner)),
 					ProviderOperations.detailed(ProviderOperation.GenericTypeTest, exact ? "exact" : "instance")));
 			}));
 		}
@@ -501,7 +501,7 @@ class IrGenericOwnerErasure {
 	 */
 	public static function conversionText(type:IrType, objects:IrObjectTable):String {
 		var named = switch type {
-			case Obj(name), Array(Obj(name)), Array(Nullable(Obj(name))): name;
+			case Obj(nameSym), Array(Obj(nameSym)), Array(Nullable(Obj(nameSym))): var name = nameSym.name(); name;
 			default: null;
 		}, text = IrTypeIdentity.text(type);
 		if (named == null)
@@ -537,7 +537,7 @@ class IrGenericOwnerErasure {
 			if (checks.length > 0) {
 				var nullable = switch type {
 					case Nullable(_): true;
-					case Obj(name): var declaration = objects.get(name);
+					case Obj(nameSym): var name = nameSym.name(); var declaration = objects.get(name);
 						declaration == null || !declaration.isValue;
 					case Virtual(_) | Structure(_) | Enum(_) | Bytes | ManagedBytes | RawPtr | TypeRef | Abstract(_)
 						| Iterator(_) | Array(_) | Function(_, _): true;
@@ -559,7 +559,7 @@ class IrGenericOwnerErasure {
 					if (next != rejected) builder.select(next);
 				}
 				builder.select(rejected);
-				builder.throwValue(builder.toDyn(builder.constString('Invalid value for ${Std.string(type)}')));
+				builder.throwValue(builder.toDyn(builder.constString('Invalid value for ${compiler.ir.IrTypeIdentity.text(type)}')));
 				builder.select(accepted);
 			}
 		}
@@ -579,7 +579,7 @@ class IrGenericOwnerErasure {
 			default: type;
 		};
 		return switch element {
-			case Obj(name): var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};

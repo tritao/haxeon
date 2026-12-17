@@ -57,7 +57,6 @@ private typedef OptionalClosure = {
  * each derived (`IrFunctionStages.derived`) from what it reads the same way. The choice stays the whole fixpoint, kept as a
  * session step (`CHOICE`): its rewrites, not its run, are what scale with the program, and they read it per callee.
  */
-@:nullSafety(Strict)
 class IrOptionalScalarFlow extends IrFunctionPass {
 	public static inline final PREFIX = "$optional-scalar:";
 	public static inline final WRAPPER = "$optional-components:";
@@ -227,7 +226,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	static function nullableObject(type:IrType):Null<String>
 		return switch type {
-			case Nullable(Obj(name)): name;
+			case Nullable(Obj(nameSym)): var name = nameSym.name(); name;
 			default: null;
 		};
 
@@ -374,13 +373,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function mayBeCandidate(fn:IrFunction):Bool {
-		switch fn.kind {
-			case OptionalScalar(_, _):
-				return false;
-			case Provider(_, operation) if (IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)):
-				return false;
-			default:
-		}
+		if (fn.kind.match(OptionalScalar(_, _)))
+			return false;
 		if (optional(fn.result) != null)
 			return true;
 		for (arg in fn.arguments)
@@ -491,7 +485,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var current = reading;
 		if (current != null && !askedNow.exists(kind + ":" + name)) {
 			askedNow.set(kind + ":" + name, true);
-			current.request(kind, Obj(name));
+			current.request(kind, Obj(SymbolTable.intern(name)));
 		}
 	}
 
@@ -528,11 +522,16 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		});
 	}
 
-	/** Value-class methods keep their body so `IrValueArrayPlaceMethods` can rewrite their receiver in place. */
+	/** Value-class methods keep their body for `IrValueArrayPlaceMethods`, and typed interface dispatchers keep theirs as `DynamicDispatch` providers. */
 	function canForward(fn:IrFunction):Bool {
+		switch fn.kind {
+			case Provider(_, operation) if (IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)):
+				return false;
+			default:
+		}
 		if (fn.arguments.length > 0)
 			switch fn.arguments[0].type {
-				case Obj(name) if (isValueName(name)):
+				case Obj(nameSym) if (isValueName(nameSym.name())):
 					return false;
 				default:
 			}
@@ -549,12 +548,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (valueName != null) {
 				ask(WRAPPER_REQUEST, valueName);
 				declareWrapper(valueName);
-				callArgs.push(b.call(IrOptionalValueFlow.unboxName(valueName), [param], Obj(WRAPPER + valueName)));
+				callArgs.push(b.call(IrOptionalValueFlow.unboxName(valueName), [param], Obj(SymbolTable.intern(WRAPPER + valueName))));
 			} else
 				callArgs.push(param);
 		}
 		var resultName = optional(fn.result),
-			callResultType = resultName != null ? Obj(WRAPPER + resultName) : fn.result,
+			callResultType = resultName != null ? Obj(SymbolTable.intern(WRAPPER + resultName)) : fn.result,
 			called = b.call(PREFIX + fn.name, callArgs, callResultType);
 		if (resultName != null) {
 			ask(WRAPPER_REQUEST, resultName);
@@ -567,7 +566,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
 		var value = switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: throw new InternalError("An optional scalar request names no class");
 		};
 		switch kind {
@@ -625,7 +624,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (object != null)
 				for (field in object.fields)
 					switch IrTypeTools.valueType(field.type) {
-						case Obj(held), Nullable(Obj(held)) if (isValueName(held) && found.indexOf(held) < 0):
+						case Obj(heldSym), Nullable(Obj(heldSym)) if (isValueName(heldSym.name()) && found.indexOf(heldSym.name()) < 0): var held = heldSym.name();
 							found.push(held);
 						default:
 					}
@@ -726,7 +725,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** Whether `type` is the value class `optionalType` holds when present. */
 	function holds(optionalType:IrType, type:IrType):Bool {
 		var name = optional(optionalType);
-		return name != null && Type.enumEq(type, Obj(name));
+		return name != null && Type.enumEq(type, Obj(SymbolTable.intern(name)));
 	}
 
 	/** Whether a call of the closure `binding` passes a candidate's values or an alias. */
@@ -735,7 +734,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function optional(type:IrType):Null<String>
 		return switch type {
-			case Nullable(Obj(name)) if (isValueName(name)): name;
+			case Nullable(Obj(nameSym)) if (isValueName(nameSym.name())): var name = nameSym.name(); name;
 			default: null;
 		};
 
@@ -759,7 +758,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function slots(name:String):Array<IrInlineValueSlot> {
 		record(LAYOUT, name);
-		return layoutsTable().slots(Nullable(Obj(name)));
+		return layoutsTable().slots(Nullable(Obj(SymbolTable.intern(name))));
 	}
 
 	public static function wrapperName(name:String):String
@@ -859,7 +858,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (exact.exists(receiver))
 			return method(exact.get(receiver), name);
 		var typeName = switch receiverType {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		var root = declaration(typeName);
@@ -890,14 +889,14 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** The receiver check `name` of `typeName`: made of its name alone. */
 	static function receiverCheckFunction(name:String, typeName:String):IrFunction {
 		var b = new IrBuilder(),
-			receiver = b.argument("receiver", Obj(typeName));
+			receiver = b.argument("receiver", Obj(SymbolTable.intern(typeName)));
 		var missing = b.createBlock(), present = b.createBlock();
 		b.branch(b.equal(receiver, b.constNull(receiver.type)), missing, present);
 		b.select(missing);
 		b.throwValue(b.toDyn(b.constString("Null access")));
 		b.select(present);
 		b.returnValue(b.constVoid());
-		return b.finish(name, Void, Provider(Obj(typeName), ProviderOperation.ReceiverCheck));
+		return b.finish(name, Void, Provider(Obj(SymbolTable.intern(typeName)), ProviderOperation.ReceiverCheck));
 	}
 
 	/** The rows of `body`, linked, in block order. */
@@ -916,7 +915,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** Whether a value of `type` can be a place: a value class, or an optional one. */
 	function isPlaceType(type:IrType):Bool
 		return switch type {
-			case Obj(name) if (isValueName(name)): true;
+			case Obj(nameSym) if (isValueName(nameSym.name())): true;
 			case Nullable(Obj(_)) if (optional(type) != null): true;
 			default: false;
 		};
@@ -978,7 +977,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				switch body.opcode(row) {
 					case IrOpcode.SafeCast if (!places.exists(body.operand(row, 0))):
 						var source = body.operand(row, 0), name = optional(body.valueType(source));
-						if (name != null && IrTypeIdentity.same(body.valueType(out), Obj(name))
+						if (name != null && IrTypeIdentity.same(body.valueType(out), Obj(SymbolTable.intern(name)))
 							&& !result.exists(out)) {
 							// Haxe's checker types a literal's field by its value's declared type, not by the test above.
 							result.set(out, {root: source, path: [], typeName: (name: String)});
@@ -986,7 +985,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						}
 					case IrOpcode.FieldGet if (result.exists(body.operand(row, 0))):
 						switch body.valueType(out) {
-							case Obj(name) if (isValueName(name) && !result.exists(out)):
+							case Obj(nameSym) if (isValueName(nameSym.name()) && !result.exists(out)):
 								var parent:OptionalAlias = cast result.get(body.operand(row, 0));
 								result.set(out, {
 									root: parent.root,
@@ -1005,7 +1004,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function physicalField(type:IrType, physicalName:String):Null<{path:Array<String>, presence:Bool}> {
 		var name:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		while (name != null) {
@@ -1026,7 +1025,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function declaredField(type:IrType, field:String):Null<IrObjectField> {
 		var name:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		while (name != null) {
@@ -1070,7 +1069,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				if (body.opcode(row) == IrOpcode.FieldGet && roots.exists(body.operand(row, 0))
 					&& !roots.exists(body.output(row)))
 					switch body.valueType(body.output(row)) {
-						case Obj(name) if (isValueName(name)):
+						case Obj(nameSym) if (isValueName(nameSym.name())):
 							roots.set(body.output(row), true);
 							changed = true;
 						default:
@@ -1091,7 +1090,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function aliasMethod(receiverType:IrType, name:String):Null<String>
 		return switch receiverType {
-			case Obj(typeName): method(typeName, name);
+			case Obj(typeNameSym): var typeName = typeNameSym.name(); method(typeName, name);
 			default: null;
 		};
 
@@ -1194,7 +1193,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						return false;
 					if (physical == null && declared != null)
 						switch declared.type {
-							case Obj(name) if (isValueName(name)): return false;
+							case Obj(nameSym) if (isValueName(nameSym.name())): return false;
 							case Nullable(Obj(_)) if (optional(declared.type) == null): return false;
 							default:
 						}
@@ -1252,7 +1251,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			bindings = closureBindings(source, rows),
 			exact = exactTypes(source, rows);
 		var resultName = optional(fn.result),
-			resultType = IrTypeIds.id(resultName == null ? fn.result : Obj(wrapper(resultName).name));
+			resultType = IrTypeIds.id(resultName == null ? fn.result : Obj(SymbolTable.intern(wrapper(resultName).name)));
 		var body = clone ? source.thawAs(PREFIX + fn.name, OptionalScalar(fn.name, fn.kind), resultType,
 			source.inlineHint,
 			Reachable,
@@ -1307,7 +1306,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (body.opcode(row) == IrOpcode.FieldSet && alias.exists(body.operand(row, 0))) {
 				var root = (cast alias.get(body.operand(row, 0)):OptionalAlias).root;
 				if (!holders.exists(root))
-					holders.set(root, define("$optional-place", Obj(wrapper(typeName(IrValueId.of(root))).name)));
+					holders.set(root, define("$optional-place", Obj(SymbolTable.intern(wrapper(typeName(IrValueId.of(root))).name))));
 			}
 
 		// Where the next rows go: before row `at` of block `block` (-1: at the block's end), at position `where`.
@@ -1390,7 +1389,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		}
 		function field(type:IrType, name:String):IrObjectField {
 			var owner:Null<String> = switch type {
-				case Obj(value): value;
+				case Obj(valueSym): var value = valueSym.name(); value;
 				default: throw new InternalError("Invalid value field owner");
 			};
 			while (owner != null) {
@@ -1407,7 +1406,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		function aliasValue(value:IrValueId):IrValueId {
 			var a:OptionalAlias = cast alias.get(value), root = partsAt(IrValueId.of(a.root));
 			function build(name:String, path:Array<String>):IrValueId {
-				var result = define("$optional-alias-copy", Obj(name)), object = declaration(name);
+				var result = define("$optional-alias-copy", Obj(SymbolTable.intern(name))), object = declaration(name);
 				if (object == null)
 					throw new InternalError('Missing optional alias value "$name"');
 				emit(IrOpcode.ValueInit, result, 0, []);
@@ -1419,7 +1418,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 								root[slotIndex(a.typeName, pathField.concat(slot.path), slot.isPresence)]);
 					} else
 						switch entry.type {
-							case Obj(childName) if (isValueName(childName)):
+							case Obj(childNameSym) if (isValueName(childNameSym.name())): var childName = childNameSym.name();
 								fieldSet(result, entry.name, build(childName, pathField));
 							default:
 								fieldSet(result, entry.name, root[slotIndex(a.typeName, pathField, false)]);
@@ -1428,7 +1427,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				return result;
 			}
 			return switch typeOf(value) {
-				case Obj(name): build(name, a.path);
+				case Obj(nameSym): var name = nameSym.name(); build(name, a.path);
 				default: throw new InternalError("Invalid optional alias value");
 			};
 		}
@@ -1457,7 +1456,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			}
 		}
 		function aggregate(name:String, parts:Array<IrValueId>):IrValueId {
-			var target = define("$optional-components", Obj(wrapper(name).name));
+			var target = define("$optional-components", Obj(SymbolTable.intern(wrapper(name).name)));
 			emit(IrOpcode.ValueInit, target, 0, []);
 			for (i in 0...parts.length)
 				fieldSet(target, "$slot" + i, parts[i]);
@@ -1471,7 +1470,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return result;
 		}
 		function unbox(value:IrValueId, output:IrValueId):Void {
-			var name = typeName(output), packed = define("$optional-unboxed", Obj(wrapper(name).name));
+			var name = typeName(output), packed = define("$optional-unboxed", Obj(SymbolTable.intern(wrapper(name).name)));
 			call(packed, IrOptionalValueFlow.unboxName(name), [value]);
 			var parts = component(output);
 			for (i in 0...parts.length)
@@ -1483,7 +1482,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					components.exists(argument) ? aggregate(typeName(argument), partsAt(argument)) : argument
 			];
 			if (components.exists(output)) {
-				var result = define("$optional-result", Obj(wrapper(typeName(output)).name));
+				var result = define("$optional-result", Obj(SymbolTable.intern(wrapper(typeName(output)).name)));
 				call(result, PREFIX + name, expanded);
 				var parts = component(output);
 				for (i in 0...parts.length)
@@ -1518,7 +1517,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				arguments.push(argument);
 				continue;
 			}
-			var aggregate = define(body.valueName(argument), Obj(wrapper(name).name)), parts = component(argument);
+			var aggregate = define(body.valueName(argument), Obj(SymbolTable.intern(wrapper(name).name))), parts = component(argument);
 			arguments.push(aggregate);
 			for (i in 0...parts.length)
 				fieldGet(parts[i], aggregate, "$slot" + i);
@@ -1687,7 +1686,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						// Method arguments have already been evaluated; preserve the null error at the original call.
 						if (!exact.exists(receiver))
 							switch typeOf(receiver) {
-								case Obj(typeName): call(define("$optional-receiver-check", Void),
+								case Obj(typeNameSym): var typeName = typeNameSym.name(); call(define("$optional-receiver-check", Void),
 									receiverCheck(typeName), [receiver]);
 								default:
 							}
@@ -1786,7 +1785,6 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 }
 
 /** What the candidate choice of `IrOptionalScalarFlow` reads of one function: the function when its signature names an optional value, else nothing. */
-@:nullSafety(Strict)
 class IrOptionalCandidateRead {
 	@:processWide("a shared immutable marker")
 	public static final NONE = new IrOptionalCandidateRead(null);

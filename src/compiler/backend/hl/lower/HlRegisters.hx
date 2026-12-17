@@ -4,7 +4,6 @@ import compiler.backend.hl.HlBody.HlBodyBuilder;
 import compiler.backend.hl.HlOp;
 
 /** The registers an instruction names, with whether it writes them, and in-place register renaming on `HlBodyBuilder`. */
-@:nullSafety(Strict)
 class HlRegisters {
 	/** Calls `use` with each register instruction `index` names, `written` for the one it defines. Reads come before the write. */
 	public static function each(body:HlBodyBuilder, index:Int, use:(register:Int, written:Bool) -> Void):Void {

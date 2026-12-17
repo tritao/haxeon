@@ -9,6 +9,7 @@ enum ArtifactKind {
 
 	HashLinkPatch;
 	WasmModule;
+	CompilationUnit;
 	NativeObject;
 	NativeStaticLibrary;
 	NativeSharedLibrary;
@@ -19,7 +20,6 @@ enum ArtifactKind {
 }
 
 /** A logical output and its artifact-level requirements. */
-@:nullSafety(Strict)
 class Artifact {
 	public final id:ArtifactId;
 	public final dependencies:Array<ArtifactId>;
@@ -42,6 +42,7 @@ class Artifact {
 			case CModule: "CModule";
 			case HashLinkPatch: "HashLinkPatch";
 			case WasmModule: "WasmModule";
+			case CompilationUnit: "CompilationUnit";
 			case NativeObject: "NativeObject";
 			case NativeStaticLibrary: "NativeStaticLibrary";
 			case NativeSharedLibrary: "NativeSharedLibrary";

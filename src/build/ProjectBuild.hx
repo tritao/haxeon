@@ -93,7 +93,6 @@ typedef ProjectBuildOptions = {
  * Project-facing structured build path shared by CLI build and run, for the host, Wasm and Android. An Android build compiles
  * the module Gradle packages and the project's native libraries (docs/design/ANDROID_BUILD.md).
  */
-@:nullSafety(Strict)
 class ProjectBuild {
 	/**
 	 * The project's build directory. The instrumented flavor builds into its own (`build-instrument` beside `build`), so

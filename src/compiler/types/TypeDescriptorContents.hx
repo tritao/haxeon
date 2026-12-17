@@ -9,7 +9,6 @@ import compiler.syntax.Ast.AstClass;
  * listed with the base that declares it and a property without storage not listed; its class fields are its statics in
  * declaration order; an enum's are its cases.
  */
-@:nullSafety(Strict)
 class TypeDescriptorContents {
 	/** Runtime representations are private. Standard library declarations opt in with @:keep. */
 	public static function resolvable(name:String, span:compiler.core.Source.SourceSpan,

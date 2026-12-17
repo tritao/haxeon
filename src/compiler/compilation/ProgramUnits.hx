@@ -13,7 +13,6 @@ import compiler.types.typing.SpecializationMembers;
  * one before it; never written once made. It holds the units that are `Unit` facts, as a set of their ids: a unit without one (a
  * lambda) is part of its function's, and only its marking needs it.
  */
-@:nullSafety(Strict)
 class ProgramUnitsMark {
 	final facts:compiler.semantic.DeclarationFacts;
 	final words:Array<Int>;
@@ -151,7 +150,6 @@ typedef ProgramUnitsBuild = {
  * Adding units and edges cannot take a unit out, so a build that can lose none extends the last build's mark from what it typed and
  * recorded; one that can (`lost`) marks afresh. `--check-reuse` marks afresh in every build and compares.
  */
-@:nullSafety(Strict)
 class ProgramUnits {
 	final build:ProgramUnitsBuild;
 	final modules:Map<String, ModuleState>;

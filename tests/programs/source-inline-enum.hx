@@ -31,7 +31,7 @@ class EnumCensus {
 	static final callback:Void->Null<Packet> = () -> slot.value;
 	static var root:Null<Packet>;
 	static final rootSlot = new Slot();
-	static var rootArray:Array<Packet>;
+	static var rootArray:Array<Packet> = [];
 
 	@:expose public static function prepareRoots():Void {
 		root = Text(text, new Owner(40));
@@ -93,7 +93,10 @@ class EnumCensus {
 		var optionals:Array<Null<Packet>> = [null, Text(text, owner)];
 		if (score(optionals[0]) != 0 || score(optionals[1]) != 42)
 			return false;
-		var nested = Wrapped(optionals[1]);
+		var present = optionals[1];
+		if (present == null)
+			return false;
+		var nested = Wrapped(present);
 		if ((switch nested {
 			case Wrapped(value): score(value);
 		}) != 42)

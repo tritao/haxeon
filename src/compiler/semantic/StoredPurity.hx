@@ -25,7 +25,6 @@ class StoredPurityNode {
  * add-module or remove-module edit, unchanged modules' nodes are verified via `DeclarationFacts.currentSince` and reused
  * without re-walking their AST bodies.
  */
-@:nullSafety(Strict)
 class StoredPurity extends compiler.query.QueryKind.QueryKindBase {
 	public static inline final KIND = "program-purity";
 

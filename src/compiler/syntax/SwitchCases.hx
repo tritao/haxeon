@@ -6,7 +6,6 @@ import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 
 /** The patterns of switch cases, for the stages that look at each (docs/design/SWITCH_CASES.md). */
-@:nullSafety(Strict)
 class SwitchCases {
 	/** Every pattern of `cases`, in order. */
 	public static function patterns(cases:Array<AstSwitchCase>):Array<AstExpression>

@@ -99,7 +99,7 @@ class GenericDelimiterMain {
 		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
 			code = child.exitCode();
 		child.close();
-		if (code != 42 && code != 43)
+		if (code == null || (code != 42 && code != 43))
 			throw 'Generic delimiter program returned $code: $output';
 		return code;
 	}

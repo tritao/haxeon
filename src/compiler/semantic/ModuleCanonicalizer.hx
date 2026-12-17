@@ -314,7 +314,6 @@ private final class ColumnarPatcher {
 }
 
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
-@:nullSafety(Strict)
 class ModuleCanonicalizer {
 	public static function canonicalFunction(fn:AstFunction, module:String, moduleLocals:LocalScope,
 			?explicitName:String, ?moduleAliases:AliasTable, ?bodyBuilder:AstBodyBuilder):AstFunction {

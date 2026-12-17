@@ -69,7 +69,7 @@ function main():Int {
 		failures |= 16;
 
 	// A value can be null through the view.
-	var empty:Box<Item> = new Box<Item>(null);
+	var empty:Box<Null<Item>> = new Box<Null<Item>>(null);
 	if (peek(empty) != null)
 		failures |= 32;
 

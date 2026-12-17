@@ -62,7 +62,6 @@ import compiler.types.typing.calls.DefaultArguments;
 typedef StaticFieldInfo = {owner:String, type:CompilerType};
 
 /** Types declarations, exits, and structured control flow within a body context. */
-@:nullSafety(Strict)
 class StatementTyper {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;

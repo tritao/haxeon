@@ -15,7 +15,6 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.TypingSession;
 
 /** Structural collection contracts. Concrete loops retain the receiver's own representation. */
-@:nullSafety(Strict)
 class IterationProtocol {
 	public static function contract(name:String, element:CompilerType):CompilerType {
 		var fields:Array<AnonymousField> = name == "Iterator" ? [

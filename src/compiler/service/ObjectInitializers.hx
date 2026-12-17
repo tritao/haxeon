@@ -32,7 +32,6 @@ typedef ObjectInitializerCandidate = {
  * Opt-in rule (`--only object-initializer`): Haxeon-native code (`packages/ui`, apps) can use it directly; stock-Haxe
  * targets cannot. Skips any sequence containing comments, duplicate fields, or right-hand sides that reference `x`.
  */
-@:nullSafety(Strict)
 class ObjectInitializers {
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<ObjectInitializerCandidate> {

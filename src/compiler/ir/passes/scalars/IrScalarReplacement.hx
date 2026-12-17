@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrPosition;
 import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrBody.IrBodyTrial;
@@ -31,7 +32,6 @@ import compiler.ir.passes.scalars.IrNestedScalarReplacement.IrNestedScalarReplac
  */
 @:allow(compiler.ir.passes.scalars.IrBodyScalarReplacement)
 @:allow(compiler.ir.passes.scalars.IrNestedScalarReplacement)
-@:nullSafety(Strict)
 class IrScalarReplacement {
 	/**
 	 * Replaces the candidates of `body` in place (with phis wherever fields meet when `forcePhis`, else only where that pays),
@@ -79,7 +79,7 @@ class IrScalarReplacement {
 	static function parentSlotTypeIsInline(destination:IrType, field:String, typeName:String,
 			objects:IrObjectTable):Bool {
 		var parentName = switch destination {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: return false;
 		};
 		var parent = objects.get(parentName);
@@ -88,7 +88,7 @@ class IrScalarReplacement {
 		for (candidate in parent.fields)
 			if (candidate.name == field)
 				return switch candidate.type {
-					case Obj(name): name == typeName;
+					case Obj(nameSym): var name = nameSym.name(); name == typeName;
 					default: false;
 				};
 		return false;
@@ -98,7 +98,7 @@ class IrScalarReplacement {
 	static function hasValueField(descriptor:IrObject, objects:IrObjectTable):Bool {
 		for (field in descriptor.fields)
 			switch IrTypeTools.valueType(field.type) {
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					var nested = objects.get(name);
 					if (nested == null || nested.isValue)
 						return true;
@@ -115,7 +115,6 @@ class IrScalarReplacement {
  */
 @:allow(compiler.ir.passes.scalars.IrScalarReplacement)
 @:allow(compiler.ir.passes.scalars.IrNestedScalarReplacement)
-@:nullSafety(Strict)
 class IrBodyScalarReplacement {
 	var body:Null<IrBody> = null;
 	var objects:Null<IrObjectTable> = null;
@@ -893,7 +892,7 @@ class IrBodyScalarReplacement {
 			row = body.nextRow(row);
 		}
 		var provenance = body.position(store);
-		var slot = body.newValue(IrSymbol.at(storeField).name, body.typeId(Obj(descriptor.name)));
+		var slot = body.newValue(IrSymbol.at(storeField).name, body.typeId(Obj(SymbolTable.intern(descriptor.name))));
 		body.beginRow();
 		body.pushOperand(storeDestination);
 		body.linkBefore(block, store, body.endRow(IrOpcode.FieldGet, slot, storeField, provenance));

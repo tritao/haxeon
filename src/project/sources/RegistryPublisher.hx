@@ -17,7 +17,6 @@ import sys.io.File;
  * what builds: the package's files (those Git tracks, submodules included, when it is in a repository), its `publish.vendor`
  * directories copied in, less its `publish.exclude`; and its manifest as `publishedManifest` writes it.
  */
-@:nullSafety(Strict)
 class RegistryPublisher {
 	/**
 	 * Publishes the package of `manifestPath` into `registryDirectory` as `name` at `version`. `registryPackages` are the packages its

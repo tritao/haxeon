@@ -36,7 +36,6 @@ typedef WatchChange = {
 }
 
 /** Host edit loop for a resolved Haxeon project. A failed build keeps the live process. */
-@:nullSafety(Strict)
 class WatchRun {
 	static inline final RESET = "\x1b[0m";
 	static inline final DIM = "\x1b[2m";

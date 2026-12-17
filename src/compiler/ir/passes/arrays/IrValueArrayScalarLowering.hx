@@ -19,7 +19,6 @@ import compiler.ir.IrVerifier;
  * helper of the element reads, for each, the version the helper had as the stage started (`HELPER`), so it is expanded again
  * only when it or a helper it calls changed.
  */
-@:nullSafety(Strict)
 class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final STAGE = "value-array-scalar";
 

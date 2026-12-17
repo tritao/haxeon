@@ -25,7 +25,6 @@ import compiler.backend.wasm.incremental.WasmUnitCache;
 
 /** Encodes the small Wasm module model into standard WebAssembly binary format. */
 @:allow(compiler.backend.wasm.incremental.WasmUnitCache)
-@:nullSafety(Strict)
 class WasmEncoder {
 	/** Export name of the module's exception tag. */
 	public static inline final EXCEPTION_TAG_EXPORT = "__haxeon_exception";

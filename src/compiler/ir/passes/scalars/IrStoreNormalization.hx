@@ -7,7 +7,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 
 /** Preserve storage semantics when replacing a field or array element with a register. */
-@:nullSafety(Strict)
 class IrStoreNormalization {
 	/** An I32 constant or a nonnegative AND mask proves a bound without assuming anything about other stores. */
 	public static function fitsInt(body:IrBody, value:IrValueId, storage:IrScalarStorage):Bool {

@@ -50,7 +50,6 @@ typedef DeclaredMember = {
  * may, which is where Haxe's `private` is decided (`canAccess`: the declaring class and its subclasses, `@:allow`, `@:access`,
  * `@:privateAccess`). A site the compiler generates, or one that reads a member for its own reasons, does not call them.
  */
-@:nullSafety(Strict)
 class MemberAccess {
 	/**
 	 * The field `name` of class `className`: an instance field of it or of the nearest base class declaring it, or a static field of

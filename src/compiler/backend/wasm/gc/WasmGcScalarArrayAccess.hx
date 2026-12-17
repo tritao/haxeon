@@ -11,7 +11,6 @@ import compiler.backend.wasm.gc.WasmGcValueArrayAccessors.WasmGcValueArrayScalar
 import compiler.backend.wasm.gc.WasmGcValueArrays.WasmGcFailure;
 
 /** Word operations for typed scalar places and genuinely untyped native accesses. */
-@:nullSafety(Strict)
 class WasmGcScalarArrayAccess {
 	public static function build(plan:WasmGcTypePlan, native:IrNative, failures:WasmGcFailure,
 			spec:Null<WasmGcValueArrayScalarAccess>):WasmFunction {

@@ -24,7 +24,6 @@ typedef StdlibStoreBuildOptions = {
  * the SDK's compiler for each requested `(target, build-mode)` pair. Cold project builds using this SDK auto-detect
  * `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
  */
-@:nullSafety(Strict)
 class StdlibStoreBuild {
 	/** All backend targets supported for stdlib base cache prebuilding. */
 	public static final ALL_TARGETS = ["hl", "hlc", "wasm32", "wasm-gc"];
@@ -150,10 +149,10 @@ class StdlibStoreBuild {
 		return Path.join([workDir, 'seed-$target-$buildMode$suffix']);
 	}
 
-	/** Compiler arguments for compiling `StdlibSeed` into `cacheDir` for one `(target, buildMode)` pair. */
+/** Compiler arguments for compiling `StdlibSeed` into `cacheDir` (and optional `unitCacheDir`) for one `(target, buildMode)` pair. */
 	public static function seedCompileArguments(target:String, buildMode:String, workDir:String, stdlib:String,
-			cacheDir:String, seedSource:String):Array<String>
-		return [
+			cacheDir:String, seedSource:String, ?unitCacheDir:String):Array<String> {
+		var args = [
 			"--target=" + target,
 			"--build-mode=" + buildMode,
 			"--entry=StdlibSeed",
@@ -162,9 +161,13 @@ class StdlibStoreBuild {
 			"--session=fresh",
 			"--build-cache=" + cacheDir,
 			"--base-cache=off",
-			"--output=" + seedOutputPath(workDir, target, buildMode),
-			seedSource
+			"--output=" + seedOutputPath(workDir, target, buildMode)
 		];
+		if (unitCacheDir != null && unitCacheDir != "")
+			args.push("--unit-cache=" + unitCacheDir);
+		args.push(seedSource);
+		return args;
+	}
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
@@ -185,6 +188,8 @@ class StdlibStoreBuild {
 			workDir = Path.join([home, "out", ".stdlib-store-seed-" + nonce]),
 			seedSource = Path.join([workDir, "StdlibSeed.hx"]),
 			stagingOutput = options.output + ".tmp-" + nonce,
+			unitCacheOutput = Path.join([Path.directory(options.output), "unit-cache"]),
+			stagingUnitCache = unitCacheOutput + ".tmp-" + nonce,
 			startedAt = Sys.time();
 
 		try {
@@ -193,17 +198,20 @@ class StdlibStoreBuild {
 			Directories.ensure(Path.directory(options.output));
 			removeTree(stagingOutput);
 			Directories.ensure(stagingOutput);
+			removeTree(stagingUnitCache);
+			Directories.ensure(stagingUnitCache);
 			for (target in options.targets) {
 				for (buildMode in options.buildModes) {
 					var pairStartedAt = Sys.time();
 					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, stagingOutput,
-						seedSource);
+						seedSource, stagingUnitCache);
 					var status = CompilerClient.runOneShotServer(vm, sources, compileArgs, workDir,
 						() -> CompilerClient.runOneShot(vm, sources, compileArgs, workDir,
 						CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
 						null, true);
 					if (status != 0) {
 						removeTree(stagingOutput);
+						removeTree(stagingUnitCache);
 						removeTree(workDir);
 						return status;
 					}
@@ -213,12 +221,15 @@ class StdlibStoreBuild {
 			}
 			removeTree(options.output);
 			FileSystem.rename(stagingOutput, options.output);
+			removeTree(unitCacheOutput);
+			FileSystem.rename(stagingUnitCache, unitCacheOutput);
 			removeTree(workDir);
 			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
-			Sys.println('Built stdlib build cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
+			Sys.println('Built stdlib build cache in ${options.output} and unit cache in $unitCacheOutput (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:Dynamic) {
 			removeTree(stagingOutput);
+			removeTree(stagingUnitCache);
 			removeTree(workDir);
 			throw error;
 		}

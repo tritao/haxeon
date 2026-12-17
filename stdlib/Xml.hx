@@ -67,6 +67,7 @@ enum abstract XmlType(Int) {
 
 	@see https://haxe.org/manual/std-Xml.html
 **/
+@:nullSafety(Off)
 class Xml {
 	/**
 		XML element type.

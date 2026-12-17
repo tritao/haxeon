@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -141,7 +142,7 @@ class IrLicmMain {
 
 	static function makeHelperOpaque():IrFunction {
 		var b = new IrBuilder();
-		var _box = b.argument("box", Obj("Box"));
+		var _box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.constInt(0));
 		return b.finish("opaque_box", I32, Ordinary);
 	}
@@ -334,7 +335,7 @@ class IrLicmMain {
 
 	static function testHoistFieldGetNonMutating():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var n = b.argument("n", I32);
 		var preheader = b.createBlock();
 		var header = b.createBlock();
@@ -343,7 +344,7 @@ class IrLicmMain {
 		var bail = b.createBlock();
 
 		// Guard box != null so box is provably non-null at preheader
-		var isNull = b.equal(box, b.constNull(Obj("Box")));
+		var isNull = b.equal(box, b.constNull(Obj(SymbolTable.intern("Box"))));
 		b.branch(isNull, bail, preheader);
 
 		b.select(bail);
@@ -506,7 +507,7 @@ class IrLicmMain {
 
 	static function testNoHoistFieldGetWhenWritten():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var n = b.argument("n", I32);
 		var preheader = b.createBlock();
 		var header = b.createBlock();
@@ -514,7 +515,7 @@ class IrLicmMain {
 		var exit = b.createBlock();
 		var bail = b.createBlock();
 
-		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+		b.branch(b.equal(box, b.constNull(Obj(SymbolTable.intern("Box")))), bail, preheader);
 
 		b.select(bail);
 		b.returnValue(b.constInt(-1));
@@ -558,7 +559,7 @@ class IrLicmMain {
 
 	static function testNoHoistFieldGetWithCall():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var n = b.argument("n", I32);
 		var preheader = b.createBlock();
 		var header = b.createBlock();
@@ -566,7 +567,7 @@ class IrLicmMain {
 		var exit = b.createBlock();
 		var bail = b.createBlock();
 
-		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+		b.branch(b.equal(box, b.constNull(Obj(SymbolTable.intern("Box")))), bail, preheader);
 
 		b.select(bail);
 		b.returnValue(b.constInt(-1));
@@ -689,7 +690,7 @@ class IrLicmMain {
 
 	static function testNoHoistConditionalFieldGetOnNullable():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var n = b.argument("n", I32);
 		var cond = b.argument("cond", Bool);
 		var entry = b.currentBlock();
@@ -737,7 +738,7 @@ class IrLicmMain {
 		// Calling with box=null and cond=false MUST return 0 without crashing!
 		var driver = new IrBuilder();
 		driver.returnValue(driver.call("no_hoist_cond_null",
-			[driver.constNull(Obj("Box")), driver.constInt(3), driver.constBool(false)], I32));
+			[driver.constNull(Obj(SymbolTable.intern("Box"))), driver.constInt(3), driver.constBool(false)], I32));
 		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_cond_null");
 	}
 
@@ -845,7 +846,7 @@ class IrLicmMain {
 	static function testHoistArraySizeWithNullCheckAndRuntimeCalls():Void {
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var s = b.argument("s", Bytes);
 		var entry = b.currentBlock();
 		var header = b.createBlock();
@@ -867,7 +868,7 @@ class IrLicmMain {
 		b.branch(b.less(i, len), bodyBlock, exit);
 
 		b.select(bodyBlock);
-		var isNull = b.equal(box, b.constNull(Obj("Box")));
+		var isNull = b.equal(box, b.constNull(Obj(SymbolTable.intern("Box"))));
 		b.branch(isNull, latch, addBlock);
 
 		b.select(addBlock);
@@ -907,7 +908,7 @@ class IrLicmMain {
 
 	static function testHoistFieldGetWithArrayPushAndRuntimeCalls():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var out = b.argument("out", Array(I32));
 		var s1 = b.argument("s1", Bytes);
 		var s2 = b.argument("s2", Bytes);
@@ -918,7 +919,7 @@ class IrLicmMain {
 		var exit = b.createBlock();
 		var bail = b.createBlock();
 
-		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+		b.branch(b.equal(box, b.constNull(Obj(SymbolTable.intern("Box")))), bail, preheader);
 
 		b.select(bail);
 		b.returnValue(b.constInt(-1));
@@ -1192,7 +1193,7 @@ class IrLicmMain {
 
 	static function testHoistEnumIndexAcrossOpaqueCall():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var n = b.argument("n", I32);
 		var entry = b.currentBlock();
 		var header = b.createBlock();
@@ -1243,7 +1244,7 @@ class IrLicmMain {
 	static function testNoHoistGuardedClassIdOnNullable():Void {
 		function build(name:String, fromNewObject:Bool):{fn:IrFunction, entry:Int} {
 			var b = new IrBuilder();
-			var argument = b.argument("stage", Obj("Box"));
+			var argument = b.argument("stage", Obj(SymbolTable.intern("Box")));
 			var n = b.argument("n", I32);
 			var entry = b.currentBlock();
 			var header = b.createBlock();
@@ -1265,7 +1266,7 @@ class IrLicmMain {
 			b.branch(b.less(i, n), bodyBlock, exit);
 
 			b.select(bodyBlock);
-			b.branch(b.equal(stage, b.constNull(Obj("Box"))), latch, thenBlock);
+			b.branch(b.equal(stage, b.constNull(Obj(SymbolTable.intern("Box")))), latch, thenBlock);
 
 			b.select(thenBlock);
 			var added = b.add(sum, b.classId(stage));
@@ -1296,13 +1297,13 @@ class IrLicmMain {
 		var guarded = build("no_hoist_class_id", false);
 		expect(countOpcodeInBlock(guarded.fn.encodedBody(), guarded.entry, IrOpcode.ClassId) == 0,
 			"ClassId under a null test on a possibly-null value must NOT be hoisted");
-		run(guarded.fn, driver -> driver.constNull(Obj("Box")), 0, "no_hoist_class_id null");
+		run(guarded.fn, driver -> driver.constNull(Obj(SymbolTable.intern("Box"))), 0, "no_hoist_class_id null");
 		run(guarded.fn, driver -> driver.newObject("Box"), 15, "no_hoist_class_id object");
 
 		var allocated = build("hoist_class_id", true);
 		expect(countOpcodeInBlock(allocated.fn.encodedBody(), allocated.entry, IrOpcode.ClassId) == 1,
 			"ClassId of a new object should be hoisted");
-		run(allocated.fn, driver -> driver.constNull(Obj("Box")), 15, "hoist_class_id");
+		run(allocated.fn, driver -> driver.constNull(Obj(SymbolTable.intern("Box"))), 15, "hoist_class_id");
 	}
 
 	public static function main():Void {

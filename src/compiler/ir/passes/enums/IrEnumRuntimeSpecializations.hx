@@ -11,12 +11,11 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
-@:nullSafety(Strict)
 class IrEnumRuntimeSpecializations {
 	/** The enum `type` names, each added to `names` once; `materialize` filters to specializations (`declaration != null`). */
 	static function mentions(type:IrType, names:Array<String>):Void
 		switch type {
-			case Enum(name), EnumTag(name):
+			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 				if (names.indexOf(name) < 0)
 					names.push(name);
 			case Array(element), Iterator(element), Nullable(element):
@@ -105,7 +104,7 @@ class IrEnumRuntimeSpecializations {
 			}
 		}
 		function visit(type:IrType):Void switch type {
-			case Enum(name), EnumTag(name):
+			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 				require(name);
 			case Array(element), Iterator(element), Nullable(element): visit(element);
 			case Function(arguments, result): for (argument in arguments) visit(argument);

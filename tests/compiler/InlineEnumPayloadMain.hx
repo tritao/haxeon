@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -41,7 +42,7 @@ class InlineEnumPayloadMain {
 			methods: [],
 			fields: [
 				{name: "tiny", type: I8},
-				{name: "owner", type: Obj("Source")}
+				{name: "owner", type: Obj(SymbolTable.intern("Source"))}
 			]
 		};
 		var declarations:Array<IrEnum> = [
@@ -49,11 +50,11 @@ class InlineEnumPayloadMain {
 				name: "Mixed",
 				cases: [
 					{name: "Empty", params: []},
-					{name: "Payload", params: [I32, Obj("Small"), Nullable(I32), Nullable(Obj("Small")), F32]},
-					{name: "Wide", params: [F64, RawPtr, TypeRef, Abstract("native_callback")]}
+					{name: "Payload", params: [I32, Obj(SymbolTable.intern("Small")), Nullable(I32), Nullable(Obj(SymbolTable.intern("Small"))), F32]},
+					{name: "Wide", params: [F64, RawPtr, TypeRef, Abstract(SymbolTable.intern("native_callback"))]}
 				]
 			},
-			{name: "Outer", cases: [{name: "Wrapped", params: [Enum("Mixed")]}]}
+			{name: "Outer", cases: [{name: "Wrapped", params: [Enum(SymbolTable.intern("Mixed"))]}]}
 		];
 		var planner = new IrInlineEnumLayout(declarations, [source, small], target == HashLink ? 64 : 32, target);
 		var mixed = planner.shape("Mixed"), outer = planner.shape("Outer");
@@ -70,13 +71,13 @@ class InlineEnumPayloadMain {
 		b.fieldSet(record, "owner", owner);
 		var f32 = b.constFloat(-0.125, F32),
 			raw = b.call(compiler.ir.passes.scalars.IrScalarWordBits.UNPACK, [b.constInt(0x12345678, I64)], RawPtr),
-			type = b.typeValue(Obj("Source")),
-			callback = b.constNull(Abstract("native_callback"));
+			type = b.typeValue(Obj(SymbolTable.intern("Source"))),
+			callback = b.constNull(Abstract(SymbolTable.intern("native_callback")));
 		var optional = b.toDyn(b.constInt(-7), Nullable(I32)),
-			none = b.constNull(Nullable(Obj("Small")));
+			none = b.constNull(Nullable(Obj(SymbolTable.intern("Small"))));
 		var value = access.construct(b, 1, [b.constInt(1234), record, optional, none, f32]);
 		var relayed = b.call(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "forward", [value],
-			Obj(mixed.valueObject.name));
+			Obj(SymbolTable.intern(mixed.valueObject.name)));
 		var wrapped = outside.construct(b, 0, [relayed]),
 			restored = outside.field(b, wrapped, 0, 0);
 		var restoredRecord = access.field(b, restored, 1, 1),
@@ -86,19 +87,19 @@ class InlineEnumPayloadMain {
 		var checks = [
 			b.equal(access.field(b, restored, 1, 0), b.constInt(1234)),
 			b.equal(b.fieldGet(restoredRecord, "tiny", I32), b.constInt(-2)),
-			b.equal(b.fieldGet(restoredRecord, "owner", Obj("Source")), owner),
+			b.equal(b.fieldGet(restoredRecord, "owner", Obj(SymbolTable.intern("Source"))), owner),
 			b.equal(b.safeCast(restoredOptional, I32), b.constInt(-7)),
-			b.equal(restoredNone, b.constNull(Nullable(Obj("Small")))),
+			b.equal(restoredNone, b.constNull(Nullable(Obj(SymbolTable.intern("Small"))))),
 			b.equal(b.fieldGet(empty, "tag", I32), b.constInt(1)),
 			b.equal(b.fieldGet(nil, "tag", I32), b.constInt(0))
 		];
 		checks.push(b.equal(b.call("__f32_to_i32_bits", [access.field(b, restored, 1, 4)], I32),
 			b.call("__f32_to_i32_bits", [f32], I32)));
-		var someRecord = b.toDyn(record, Nullable(Obj("Small")));
+		var someRecord = b.toDyn(record, Nullable(Obj(SymbolTable.intern("Small"))));
 		var other = access.construct(b, 1, [b.constInt(4321), record, b.constNull(Nullable(I32)), someRecord, f32]);
-		var otherRecord = b.safeCast(access.field(b, other, 1, 3), Obj("Small"));
+		var otherRecord = b.safeCast(access.field(b, other, 1, 3), Obj(SymbolTable.intern("Small")));
 		checks.push(b.equal(b.fieldGet(otherRecord, "tiny", I32), b.constInt(-2)));
-		checks.push(b.equal(b.fieldGet(otherRecord, "owner", Obj("Source")), owner));
+		checks.push(b.equal(b.fieldGet(otherRecord, "owner", Obj(SymbolTable.intern("Source"))), owner));
 		checks.push(b.equal(access.field(b, other, 1, 2), b.constNull(Nullable(I32))));
 		for (number in [-12.5, -0.0, Math.NaN]) {
 			var floating = b.constFloat(number),
@@ -109,7 +110,7 @@ class InlineEnumPayloadMain {
 						type,
 						callback
 					])],
-					Obj(mixed.valueObject.name));
+					Obj(SymbolTable.intern(mixed.valueObject.name)));
 			checks.push(b.equal(b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [access.field(b, wide, 2, 1)],
 				I64),
 				b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [raw], I64)));
@@ -122,8 +123,8 @@ class InlineEnumPayloadMain {
 			for (index in 0...mixed.references)
 				checks.push(b.equal(compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess.read(b,
 					wide, index,
-					Obj("Source")),
-					b.constNull(Obj("Source"))));
+					Obj(SymbolTable.intern("Source"))),
+					b.constNull(Obj(SymbolTable.intern("Source")))));
 		}
 		var bad = b.createBlock();
 		for (check in checks) {
@@ -139,23 +140,23 @@ class InlineEnumPayloadMain {
 		p.functions = [b.finish("main", I32, Ordinary)];
 		p.natives = compiler.ir.passes.enums.IrInlineEnumWordAccess.natives();
 		var relay = new IrBuilder(),
-			input = relay.argument("value", Obj(mixed.valueObject.name)),
+			input = relay.argument("value", Obj(SymbolTable.intern(mixed.valueObject.name))),
 			output = relay.valueInit(mixed.valueObject.name);
 		for (field in mixed.valueObject.fields)
 			relay.fieldSet(output, field.name, relay.fieldGet(input, field.name, field.type));
 		relay.returnValue(output);
 		p.functions.push(relay.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
-			Obj(mixed.valueObject.name), Provider(Obj(mixed.valueObject.name),
+			Obj(SymbolTable.intern(mixed.valueObject.name)), Provider(Obj(SymbolTable.intern(mixed.valueObject.name)),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"relay"))));
 		var forward = new IrBuilder(),
-			input = forward.argument("value", Obj(mixed.valueObject.name));
+			input = forward.argument("value", Obj(SymbolTable.intern(mixed.valueObject.name)));
 		forward.returnValue(forward.call(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
 			[input],
-			Obj(mixed.valueObject.name)));
+			Obj(SymbolTable.intern(mixed.valueObject.name))));
 		p.functions.push(forward.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "forward",
-			Obj(mixed.valueObject.name), Provider(Obj(mixed.valueObject.name),
+			Obj(SymbolTable.intern(mixed.valueObject.name)), Provider(Obj(SymbolTable.intern(mixed.valueObject.name)),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"forward"))));

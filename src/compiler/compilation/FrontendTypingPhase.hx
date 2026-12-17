@@ -61,7 +61,6 @@ private typedef ModuleRetentionSummary = {
  * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: holds per-module helper/retention summaries and
  * reference-counted root retained generated types across warm builds, refreshing modules whose state or unit table changed.
  */
-@:nullSafety(Strict)
 class RetentionCache {
 	public var declarations:compiler.types.TypedDeclarations;
 	public final declarationsChangedAt:Int;
@@ -105,7 +104,6 @@ class RetentionCache {
  * program typing, retained generated types from previous builds, tolerated diagnostics relocation,
  * and semantic index rebuilding / recovery indexing.
  */
-@:nullSafety(Strict)
 class FrontendTypingPhase {
 	/**
 	 * Semantic analysis (or the previous build's, with the new bodies, when no declaration changed) and typing of the selected
@@ -576,7 +574,8 @@ class FrontendTypingPhase {
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null && state.structures() != null)
-				for (entry in ModuleStructures.listed(state, semanticAssembly.owners))
+				for (entry in ModuleStructures.listed(state, semanticAssembly.owners,
+					context.state.canonicalClassesOf(name)))
 					expectedAnon.set(entry.name, true);
 		}
 		var expectedAnonNames = [for (k in expectedAnon.keys()) k];
@@ -782,7 +781,7 @@ class FrontendTypingPhase {
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null && state.structures() != null)
-				for (entry in ModuleStructures.listed(state, owners))
+				for (entry in ModuleStructures.listed(state, owners, context.state.canonicalClassesOf(name)))
 					if (!anonymousByName.exists(entry.name))
 						anonymousByName.set(entry.name, entry);
 		}
@@ -1490,12 +1489,13 @@ class FrontendTypingPhase {
 			if (module == null)
 				continue;
 			var id = state.inputs.moduleId(name), kept = kind.kept(id);
+			var canonical = state.canonicalModules.kept(id) ?? compiler.semantic.CanonicalModule.EMPTY;
 			if (kept == null
-				|| !kept.madeFrom(module.canonicalClasses, module.canonicalAbstracts, module.canonicalEnums,
-				module.canonicalInterfaces, module.canonicalProgramFunctions))
-				kept = new compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys(module.canonicalClasses,
-					module.canonicalAbstracts, module.canonicalEnums, module.canonicalInterfaces,
-					module.canonicalProgramFunctions);
+				|| !kept.madeFrom(canonical.classes, canonical.abstracts, canonical.enums,
+				canonical.interfaces, canonical.programFunctions))
+				kept = new compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys(canonical.classes,
+					canonical.abstracts, canonical.enums, canonical.interfaces,
+					canonical.programFunctions);
 			moduleKeys.push(kind.put(state.queries, id, kept));
 		}
 		var modules = state.modules;

@@ -20,7 +20,6 @@ typedef ClangInvocationOptions = {
 }
 
 /** Builds the stable, diagnostic-friendly command line shared by C and C++. */
-@:nullSafety(Strict)
 class ClangInvocation {
 	final options:ClangInvocationOptions;
 

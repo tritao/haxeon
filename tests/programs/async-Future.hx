@@ -66,7 +66,7 @@ function main():Int {
 	// A callback that throws null still fails the completion, after the other callbacks ran.
 	var failing = new Promise<Int>();
 	var later = 0, rethrown = false;
-	failing.future.onComplete(_ -> throw null);
+	failing.future.onComplete(_ -> @:nullSafety(Off) throw null);
 	failing.future.onComplete(_ -> later++);
 	try failing.complete(1) catch (_:Dynamic) rethrown = true;
 	return rethrown && later == 1 ? 42 : 7;

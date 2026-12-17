@@ -39,7 +39,6 @@ import compiler.ir.reuse.IrFactReader;
  */
 @:allow(compiler.ir.passes.arrays.IrBodyBoundsCheckElimination)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
-@:nullSafety(Strict)
 class IrBoundsCheckElimination extends IrFunctionPass {
 	public static inline final STAGE = "bounds-check-elim";
 
@@ -194,7 +193,6 @@ class IrBoundsCheckElimination extends IrFunctionPass {
  */
 @:allow(compiler.ir.passes.arrays.IrBoundsCheckElimination)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
-@:nullSafety(Strict)
 class IrBodyBoundsCheckElimination {
 	static inline final INT32_MAX = 0x7FFFFFFF;
 

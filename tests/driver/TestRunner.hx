@@ -97,7 +97,10 @@ class TestRunner {
 	public function new(root:String) {
 		this.root = root;
 		var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
-		hl = Path.join([Sys.getEnv("HAXEON_SDK"), "bin", "hl" + suffix]);
+		var sdk = Sys.getEnv("HAXEON_SDK");
+		if (sdk == null || sdk == "")
+			throw "HAXEON_SDK is not set";
+		hl = Path.join([sdk, "bin", "hl" + suffix]);
 		var server = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (server == null || !FileSystem.exists(server))
 			throw 'HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`';
@@ -114,6 +117,8 @@ class TestRunner {
 			var temp = Sys.getEnv("TMPDIR");
 			if (temp == null || temp == "")
 				temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
+			if (temp == null || temp == "")
+				temp = "/tmp";
 			current = new CompileWorkers(serverCommand, Path.join([
 				temp,
 				'haxeon-compile-workers-${Std.random(0x3fffffff)}'
@@ -218,6 +223,8 @@ class TestRunner {
 			temp = Sys.getEnv("TMPDIR");
 		if (temp == null || temp == "")
 			temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
+		if (temp == null || temp == "")
+			temp = "/tmp";
 		var directory = Path.join([
 			temp,
 			'haxeon-warm-edit-${run.test.name}${run.plain ? "" : "-live"}-${Std.random(0x3fffffff)}'
@@ -836,7 +843,10 @@ class TestRunner {
 	function configureRuntimeLibraryPath():Void {
 		// "out" is relative, so a run finds the out of the directory it starts in first; the checkout's own out follows, for a
 		// program a test starts in another directory (a watched app in its project).
-		var paths = ["out", Path.join([root, "out"]), Path.join([Sys.getEnv("HAXEON_SDK"), "bin"])];
+		var sdk = Sys.getEnv("HAXEON_SDK");
+		var paths = ["out", Path.join([root, "out"])];
+		if (sdk != null && sdk != "")
+			paths.push(Path.join([sdk, "bin"]));
 		var variable = Sys.systemName() == "Windows"
 			? "PATH" : (Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
 		var existing = Sys.getEnv(variable);

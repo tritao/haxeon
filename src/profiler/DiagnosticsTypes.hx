@@ -3,7 +3,6 @@ package profiler;
 import haxe.Int64;
 import haxe.io.Bytes;
 
-@:nullSafety(Strict)
 class DiagnosticsHello {
 	public final version:Int;
 	public final capabilities:Int;
@@ -18,7 +17,6 @@ class DiagnosticsHello {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsStatus {
 	public final active:Bool;
 	public final sources:Int;
@@ -38,7 +36,6 @@ class DiagnosticsStatus {
 }
 
 /** A frame the runtime pushed (flag bit 2). */
-@:nullSafety(Strict)
 class DiagnosticsFrame {
 	public final type:Int;
 	public final flags:Int;
@@ -51,7 +48,6 @@ class DiagnosticsFrame {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsSessionInfo {
 	public final version:Int;
 	public final sources:Int;
@@ -68,7 +64,6 @@ class DiagnosticsSessionInfo {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsClockPair {
 	public final ticks:Int64;
 	public final monotonicNs:Int64;
@@ -81,7 +76,6 @@ class DiagnosticsClockPair {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsDataFrame {
 	public final threadId:Int;
 	public final flags:Int;
@@ -98,7 +92,6 @@ class DiagnosticsDataFrame {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsStats {
 	public final chunksInUse:Int;
 	public final chunkCount:Int;
@@ -118,7 +111,6 @@ class DiagnosticsStats {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsSourceLine {
 	public final offset:Int;
 	public final endOffset:Int;
@@ -137,7 +129,6 @@ class DiagnosticsSourceLine {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsSymbol {
 	public final moduleId:Int64;
 	public final revision:Int;
@@ -176,7 +167,6 @@ class DiagnosticsSymbol {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsMetadata {
 	public final schema:Int;
 	public final symbols:Array<DiagnosticsSymbol>;
@@ -189,7 +179,6 @@ class DiagnosticsMetadata {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsRecord {
 	public final kind:Int;
 	public final flags:Int;

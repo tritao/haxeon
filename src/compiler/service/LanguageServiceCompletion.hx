@@ -24,7 +24,6 @@ import compiler.types.TypeRelations;
  * Code completion and completion-item resolution backed by `LanguageService`'s compiler snapshot.
  */
 @:allow(compiler.service)
-@:nullSafety(Strict)
 class LanguageServiceCompletion {
 	static inline final MAX_COMPLETION_ITEMS = 200;
 

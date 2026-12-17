@@ -11,7 +11,7 @@ class Grouped {
 	public var c:Null<Int>;
 	public var d:Null<Int>;
 	public var e:Null<Int>;
-	public var link:Grouped;
+	public var link:Null<Grouped> = null;
 	public var start:Null<Float>;
 	public var end:Null<Float>;
 
@@ -20,11 +20,11 @@ class Grouped {
 
 class Separated {
 	public var a:Null<Int>;
-	public var x:Float;
+	public var x:Float = 0.0;
 	public var b:Null<Float>;
-	public var y:Int;
+	public var y:Int = 0;
 	public var c:Null<Int>;
-	public var link:Separated;
+	public var link:Null<Separated> = null;
 
 	public function new() {}
 }
@@ -58,22 +58,23 @@ function main():Int {
 	sample.a = -2147483647 - 1;
 	sample.x = 2.5;
 	sample.y = 42;
-	sample.link = new Separated();
-	sample.link.c = 2147483647;
+	var linkedSample = new Separated();
+	linkedSample.c = 2147483647;
+	sample.link = linkedSample;
 	var values:Dynamic = sample;
 	values.b = 0.0;
 	Reflect.setField(sample, "c", 0);
 	if (Reflect.fields(sample).join(",") != "a,x,b,y,c,link")
 		return 17;
-	var copy:Separated = Reflect.copy(sample);
+	var copy = Reflect.copy(sample);
 	Reflect.setField(sample, "b", null);
 	sample.a = null;
 	sample.link = null;
 	#if hl
 	Collector.collectFully();
 	#end
-	if (copy.a != -2147483647 - 1 || copy.b != 0.0 || copy.c != 0 || copy.x != 2.5 || copy.y != 42
-		|| copy.link.c != 2147483647 || sample.a != null || sample.b != null || sample.c != 0)
+	if (copy == null || copy.a != -2147483647 - 1 || copy.b != 0.0 || copy.c != 0 || copy.x != 2.5 || copy.y != 42
+		|| copy.link?.c != 2147483647 || sample.a != null || sample.b != null || sample.c != 0)
 		return 18;
 
 	var group = new Grouped();
@@ -81,8 +82,9 @@ function main():Int {
 	group.c = 2147483647;
 	group.d = 0;
 	group.e = -1;
-	group.link = new Grouped();
-	group.link.b = 42;
+	var linkedGroup = new Grouped();
+	linkedGroup.b = 42;
+	group.link = linkedGroup;
 	group.start = -1.5;
 	group.end = 0.0;
 	if (Reflect.fields(group).join(",") != "a,b,c,d,e,link,start,end")
@@ -91,13 +93,13 @@ function main():Int {
 	access.b = 0;
 	Reflect.setField(group, "d", null);
 	Reflect.setField(group, "start", null);
-	var saved:Grouped = Reflect.copy(group);
+	var saved = Reflect.copy(group);
 	group.b = null;
 	#if hl
 	Collector.collectFully();
 	#end
-	if (saved.a != -2147483647 - 1 || saved.b != 0 || saved.c != 2147483647 || saved.d != null
-		|| saved.e != -1 || saved.link.b != 42 || saved.start != null || saved.end != 0.0 || group.b != null)
+	if (saved == null || saved.a != -2147483647 - 1 || saved.b != 0 || saved.c != 2147483647 || saved.d != null
+		|| saved.e != -1 || saved.link?.b != 42 || saved.start != null || saved.end != 0.0 || group.b != null)
 		return 15;
 
 	var reading = new Reading();
@@ -130,9 +132,9 @@ function main():Int {
 	if (fieldNames(reading) != "count,label,ready,time,token")
 		return 7;
 
-	var copy:Reading = Reflect.copy(reading);
+	var copy = Reflect.copy(reading);
 	reading.count = 1;
-	if (copy.count != 8 || copy.ready != true || copy.time != null)
+	if (copy == null || copy.count != 8 || copy.ready != true || copy.time != null)
 		return 8;
 
 	var sample = new Sample();
@@ -150,7 +152,7 @@ function main():Int {
 
 	var total:Null<Float> = null;
 	var add = function():Null<Float> {
-		total = (total == null ? 0.0 : total) + 1.0;
+		total = (total ?? 0.0) + 1.0;
 		return total;
 	};
 	add();

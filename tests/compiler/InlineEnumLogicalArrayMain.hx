@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -35,7 +36,7 @@ class InlineEnumLogicalArrayMain {
 		};
 		var declaration:IrEnum = {
 			name: "Element",
-			cases: [{name: "Empty", params: []}, {name: "Data", params: [I32, Obj("Owner")]}]
+			cases: [{name: "Empty", params: []}, {name: "Data", params: [I32, Obj(SymbolTable.intern("Owner"))]}]
 		};
 		var planner = new compiler.ir.passes.enums.IrInlineEnumLayout([declaration], [owner],
 			target == HashLink ? 64 : 32, target),
@@ -43,7 +44,7 @@ class InlineEnumLogicalArrayMain {
 		var declarations:Array<IrEnum>= [{name: declaration.name, cases: declaration.cases,
 			inlineStorage: packet.name}];
 		var table = compiler.ir.IrObjectTable.of([owner.name => owner, packet.name => packet]),
-			type:IrType = Enum("Element"),
+			type:IrType = Enum(SymbolTable.intern("Element")),
 			arrayType:IrType = Array(type);
 		var factory = new compiler.ir.passes.arrays.IrValueArrayFactory(table, type, target == HashLink ? 64 : 32,
 			target, 0,
@@ -69,17 +70,17 @@ class InlineEnumLogicalArrayMain {
 			reference = b.call(IrValueLaneReference.UNPACK, [b.call(helpers.getter(helpers.slot(["reference0"])), [
 				array,
 				b.constInt(0)
-			], IrValueLaneReference.type())], Obj("Owner")),
+			], IrValueLaneReference.type())], Obj(SymbolTable.intern("Owner"))),
 			index = b.constInt(0),
 			carrier = b.call(IrValueLaneReference.PACK, [reference], IrValueLaneReference.type());
 		b.call(helpers.setter(helpers.slot(["tag"])), [array, index, b.constInt(2)], Void);
 		b.call(helpers.setter(helpers.slot(["reference0"])), [array, index, carrier], Void);
 		b.call("__value_array_mark", [array, index], Void);
 		var loaded = b.call(helpers.getter(helpers.slot(["reference0"])), [array, index], IrValueLaneReference.type());
-		var restored = b.call(IrValueLaneReference.UNPACK, [loaded], Obj("Owner")),
+		var restored = b.call(IrValueLaneReference.UNPACK, [loaded], Obj(SymbolTable.intern("Owner"))),
 			yes = b.createBlock(),
 			no = b.createBlock();
-		var copy = b.freshValue("v", Obj(packet.name));
+		var copy = b.freshValue("v", Obj(SymbolTable.intern(packet.name)));
 		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, copy, array, index, IrPosition.generated("test"));
 		b.fieldSet(copy, "scalar0", b.constInt(99));
 		var original = b.call(helpers.getter(helpers.slot(["scalar0"])), [array, index], I32), copyOK = b.createBlock();
@@ -100,7 +101,7 @@ class InlineEnumLogicalArrayMain {
 		// A recursive declaration in the same program remains boxed and keeps reference-array operations.
 		p.enums.push({
 			name: "BoxedElement",
-			cases: [{name: "Empty", params: []}, {name: "Next", params: [Enum("BoxedElement")]}],
+			cases: [{name: "Empty", params: []}, {name: "Next", params: [Enum(SymbolTable.intern("BoxedElement"))]}],
 			isRecursive: true
 		});
 		p.functions = [
@@ -108,16 +109,16 @@ class InlineEnumLogicalArrayMain {
 			b.finish("main", I32, Ordinary)
 		];
 		var boxedRead = new IrBuilder(),
-			boxedArray = boxedRead.argument("array", Array(Enum("BoxedElement"))),
-			boxedValue = boxedRead.freshValue("v", Enum("BoxedElement"));
+			boxedArray = boxedRead.argument("array", Array(Enum(SymbolTable.intern("BoxedElement")))),
+			boxedValue = boxedRead.freshValue("v", Enum(SymbolTable.intern("BoxedElement")));
 		boxedRead.rowsIn(boxedRead.currentBlock()).binary(IrOpcode.ArrayGet, boxedValue, boxedArray,
 			boxedRead.constInt(0), IrPosition.generated("test"));
 		boxedRead.returnValue(boxedValue);
-		p.functions.push(boxedRead.finish("boxedRead", Enum("BoxedElement"), Ordinary, null, false,
+		p.functions.push(boxedRead.finish("boxedRead", Enum(SymbolTable.intern("BoxedElement")), Ordinary, null, false,
 			compiler.ir.IrFunction.IrRetention.Expose));
 		var mutation = new IrBuilder(), mutationOwner = mutation.newObject("Owner");
 		mutation.fieldSet(mutationOwner, "code", mutation.constInt(42));
-		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(planner.shape("Element"),
+		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"),
 			table).construct(mutation,
 			1, [
 				mutation.constInt(37),
@@ -132,8 +133,8 @@ class InlineEnumLogicalArrayMain {
 		mutation.call("__array_push_ref", [mutationArray, mutationValue], I32);
 		mutation.call("__array_unshift_ref", [mutationArray, mutationValue], I32);
 		mutation.call("__array_insert_ref", [mutationArray, mutation.constInt(1), mutationValue], Void);
-		var popped = mutation.call("__array_pop_ref", [mutationArray], Obj(packet.name)),
-			shifted = mutation.call("__array_shift_ref", [mutationArray], Obj(packet.name)),
+		var popped = mutation.call("__array_pop_ref", [mutationArray], Obj(SymbolTable.intern(packet.name))),
+			shifted = mutation.call("__array_shift_ref", [mutationArray], Obj(SymbolTable.intern(packet.name))),
 			mutationGood = mutation.createBlock(),
 			mutationBad = mutation.createBlock(),
 			mutationDone = mutation.createBlock();
@@ -158,14 +159,14 @@ class InlineEnumLogicalArrayMain {
 			[dynamicCheck.call(helpers.getter(helpers.slot(["reference0"])), [
 				dynamicArray,
 				zero
-			], IrValueLaneReference.type())], Obj("Owner"));
+			], IrValueLaneReference.type())], Obj(SymbolTable.intern("Owner")));
 		dynamicCheck.call("__array_set_any", [dynamicArray, zero, dynamicCheck.constNull(Dyn)], Void);
 		var empty = dynamicCheck.call("__array_get_any", [dynamicArray, zero], Dyn),
 			good = dynamicCheck.createBlock(),
 			bad = dynamicCheck.createBlock();
 		dynamicCheck.branch(dynamicCheck.equal(empty, dynamicCheck.constNull(Dyn)), good, bad);
 		dynamicCheck.select(good);
-		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(planner.shape("Element"), table);
+		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"), table);
 		var boxed = dynamicCheck.call(compiler.ir.passes.enums.IrInlineEnumEscapes.boxName("Element"),
 			[caseAccess.construct(dynamicCheck, 1, [
 				dynamicCheck.constInt(37),
@@ -176,7 +177,7 @@ class InlineEnumLogicalArrayMain {
 			[dynamicCheck.call("__array_get_any", [
 				dynamicArray,
 				zero
-			], Dyn)], Obj(packet.name)),
+			], Dyn)], Obj(SymbolTable.intern(packet.name))),
 			number = caseAccess.field(dynamicCheck, escaped, 1, 0);
 		// Simulate a native producer's ordinary Array<Enum>, then migrate it without changing aliases.
 		var nativeArray = dynamicCheck.call("__array_alloc_typed_ref", [
@@ -189,7 +190,7 @@ class InlineEnumLogicalArrayMain {
 			[dynamicCheck.call("__array_get_any", [
 				migrated,
 				zero
-			], Dyn)], Obj(packet.name)),
+			], Dyn)], Obj(SymbolTable.intern(packet.name))),
 			migratedNumber = caseAccess.field(dynamicCheck, migratedValue, 1, 0);
 		var migratedOK = dynamicCheck.createBlock();
 		dynamicCheck.branch(dynamicCheck.equal(migratedNumber, dynamicCheck.constInt(37)), migratedOK, bad);
@@ -216,7 +217,7 @@ class InlineEnumLogicalArrayMain {
 			[build.call(helpers.getter(helpers.slot(["reference0"])), [
 				baseArray,
 				build.constInt(0)
-			], IrValueLaneReference.type())], Obj("Owner"));
+			], IrValueLaneReference.type())], Obj(SymbolTable.intern("Owner")));
 		var outputArray = build.call("__array_alloc_ref", [count], arrayType),
 			initial = build.currentBlock(),
 			fill = build.createBlock(),
@@ -228,7 +229,7 @@ class InlineEnumLogicalArrayMain {
 		var indices:Array<IrPhiInput>= [{block: initial.id, value: start}], position = build.phi(I32, indices);
 		build.branch(build.less(position, count), fillBody, filled);
 		build.select(fillBody);
-		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(planner.shape("Element"), table),
+		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"), table),
 			value = caseAccess.construct(build, 1, [
 				build.constInt(37),
 				ownerValue
@@ -258,7 +259,7 @@ class InlineEnumLogicalArrayMain {
 			sum = build.phi(I32, sums);
 		build.branch(build.less(readIndex, count), readBody, doneRead);
 		build.select(readBody);
-		var entryValue = build.freshValue("v", Obj(packet.name));
+		var entryValue = build.freshValue("v", Obj(SymbolTable.intern(packet.name)));
 		build.rowsIn(build.currentBlock()).unary(IrOpcode.IteratorNext, entryValue, iterator,
 			IrPosition.generated("test"));
 		var nextSum = build.add(sum, build.fieldGet(entryValue, "scalar0", I32)),

@@ -19,7 +19,6 @@ import compiler.types.TypedBody.TypedExprId;
  * (`value is T`), and they are values themselves. One rule, so the test and the value agree, and every other name is
  * rejected for the reason it has none, with one diagnostic.
  */
-@:nullSafety(Strict)
 class RuntimeTypes {
 	/**
 	 * The runtime type `name` names, as a type test reads it: a class, interface or enum with its generic arguments erased (a

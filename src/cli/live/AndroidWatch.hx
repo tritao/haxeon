@@ -35,7 +35,6 @@ typedef AndroidEdit = {
  * The edit is compiled into `edit/` beside the module, by the compiler worker that built the module: while the baseline is
  * the one that worker last wrote, it builds on what it holds instead of loading the baseline again.
  */
-@:nullSafety(Strict)
 class AndroidWatch {
 	/** The loopback port the Android host (MainActivity) serves; forwarded to the same port here. */
 	static inline final PATCH_PORT = 39817;

@@ -51,8 +51,8 @@ struct IdentityRecord implements Equatable {
 }
 
 class IdentityClassCensus {
-  static var left:IdentityObject;
-  static var right:IdentityObject;
+  static var left:IdentityObject = new IdentityObject(0);
+  static var right:IdentityObject = new IdentityObject(0);
   public static function prepare():Void {
     left = new IdentityObject(7);
     right = new IdentityObject(7);

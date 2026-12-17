@@ -13,7 +13,6 @@ private enum WalkToken {
 	FileDigest(path:String);
 }
 
-@:nullSafety(Strict)
 private class FingerprintFields {
 	final buffer:StringBuf = new StringBuf();
 
@@ -34,7 +33,6 @@ private class FingerprintFields {
 }
 
 /** Conservative project-local fingerprints for process actions. */
-@:nullSafety(Strict)
 class ActionFingerprint {
 	public static function compute(action:ExecutionAction, buildRoot:String, target:String,
 			dependencies:Array<Null<String>>,

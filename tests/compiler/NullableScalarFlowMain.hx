@@ -9,7 +9,7 @@ import compiler.ir.IrVerifier;
 class NullableScalarFlowMain {
 	static function checkLayout():Void {
 		var program = Frontend.compile('class Packed { public var a:Null<Int>; public var b:Null<Int>; '
-			+ 'public var c:Null<Int>; public var d:Null<Int>; public var link:Packed; '
+			+ 'public var c:Null<Int>; public var d:Null<Int>; public var link:Null<Packed>; '
 			+ 'public var x:Null<Float>; public var y:Null<Float>; public function new() {} } '
 			+ 'function main():Int { var p = new Packed(); p.a = 42; return p.a == null ? 0 : p.a; }');
 		var expected = [];
@@ -84,7 +84,7 @@ class NullableScalarFlowMain {
 		checkMixedLayout();
 		var program = Frontend.compile('function identity(value:Null<Int>):Int return value == null ? 7 : value; '
 			+ 'function sum(a:Null<Int>, b:Null<Int>):Int return a != null && b != null ? a + b : -1; '
-			+ 'function other(a:Null<Int>, b:Null<Int>):Int return a == null ? 7 : b; '
+			+ '@:nullSafety(Off) function other(a:Null<Int>, b:Null<Int>):Int return a == null ? 7 : b; '
 			+ 'function exercise(flag:Bool):Int { var x:Null<Int> = flag ? 21 : null; return sum(x, x) + other(x, x); } '
 			+ 'function forward(value:Null<Int>):Int return identity(value); '
 			+ 'function choose(flag:Bool):Int { var value:Null<Int> = flag ? 42 : null; return forward(value); } '

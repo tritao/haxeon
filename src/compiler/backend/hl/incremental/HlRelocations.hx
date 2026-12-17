@@ -206,7 +206,6 @@ class HlLoweredTables {
  * declarations read the same part by part (`IrDeclarationEquality`) keeps it, with the tables it filled, and lowers none of them.
  * Nothing changes any of it once made.
  */
-@:nullSafety(Strict)
 class HlLoweredDeclarations {
 	public final objectTypes:Map<String, Int>;
 	public final enumTypes:Map<String, Int>;

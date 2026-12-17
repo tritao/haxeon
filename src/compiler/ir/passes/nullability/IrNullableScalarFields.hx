@@ -19,7 +19,6 @@ import compiler.ir.IrTypeTools;
  * Preserve the payload width of a nullable native scalar on every field store. On IR bodies (docs/design/IR_CORE_COLUMNS.md,
  * migration): a store is preceded in place by a call of the width's normalizer, whose functions are built and encoded later.
  */
-@:nullSafety(Strict)
 class IrNullableScalarFields {
 	final objectList:Array<IrObject>;
 	final objects:IrObjectTable;
@@ -65,7 +64,7 @@ class IrNullableScalarFields {
 		var type = body.valueType(body.operand(row, 0)), name = body.symbol(row).name;
 		if (reader != null)
 			switch type {
-				case Obj(object):
+				case Obj(objectSym): var object = objectSym.name();
 					reader.read(IrNullableScalarFieldsPass.FIELD, object + "\u0001" + name);
 				default:
 			}
@@ -75,7 +74,7 @@ class IrNullableScalarFields {
 
 	/** The fact of a store into `name` of an object of class `object`: 0 when it keeps no nullable scalar, else its storage. */
 	public function storageCode(object:String, name:String):Int {
-		var field = findField(Obj(object), name), storage = field == null ? null : IrFieldStorage.nullable(field.type);
+		var field = findField(Obj(SymbolTable.intern(object)), name), storage = field == null ? null : IrFieldStorage.nullable(field.type);
 		if (field == null || storage == null)
 			return 0;
 		var wide = switch IrTypeTools.valueType(field.type) {
@@ -160,7 +159,7 @@ class IrNullableScalarFields {
 
 	function findField(type:IrType, name:String):Null<IrObjectField> {
 		var objectName:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		while (objectName != null) {
@@ -182,7 +181,6 @@ class IrNullableScalarFields {
  * nullable Int at all; the rewrite reads, for each field it stores to, the field's nullable scalar storage (`FIELD`), and asks for
  * the normalizer of each width it stores.
  */
-@:nullSafety(Strict)
 class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final FIELD = 0;
 

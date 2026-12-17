@@ -18,7 +18,6 @@ import sys.io.File;
  * This class is the one place that knows the layout: every path below an SDK, or below the checkout it was built from, is
  * found through it.
  */
-@:nullSafety(Strict)
 class Sdk {
 	/** The manifest at an SDK's root. */
 	public static inline final MANIFEST = "haxeon-sdk.toml";
@@ -107,6 +106,10 @@ class Sdk {
 	/** The SDK's optional prebuilt read-only base build cache (`build-cache/`, built by `haxeon dev build-stdlib-cache`). */
 	public static function buildCache(home:String):String
 		return Path.join([home, "build-cache"]);
+
+	/** The SDK's optional prebuilt read-only compilation unit cache (`unit-cache/`, built by `haxeon dev build-stdlib-cache`). */
+	public static function unitCache(home:String):String
+		return Path.join([home, "unit-cache"]);
 
 	/** Legacy path for the SDK's prebuilt read-only base build cache (`queries/`); kept for backwards compatibility. */
 	public static function queryStore(home:String):String

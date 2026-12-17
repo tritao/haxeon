@@ -20,7 +20,6 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstFunction;
 import compiler.core.CancellationToken;
 
-@:nullSafety(Strict)
 abstract SemanticSymbolId(String) from String to String {
 	public inline function new(module:String, declaration:String)
 		this = module + ":" + declaration;
@@ -76,7 +75,6 @@ private typedef CaptureSource = {
  * of besides its own module's tokens and typing, so a model kept across input revisions (`EditorModels`) is still what indexing
  * it again would make while each name resolves as it did.
  */
-@:nullSafety(Strict)
 class SemanticResolutions {
 	/** By name, the symbol a use, a call or a typed signature resolved to (`SemanticWorkspace.resolveSymbolId`), or null for none. */
 	final symbols:Map<String, Null<SemanticSymbolId>> = [];
@@ -143,7 +141,6 @@ class SemanticResolutions {
 }
 
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
-@:nullSafety(Strict)
 class SemanticIndex {
 	public final revision:Int;
 	public final symbols:Map<String, IndexedSemanticSymbol> = [];

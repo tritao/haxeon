@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -119,11 +120,11 @@ class ScalarClosureCarrierMain {
 			name = compiler.ir.passes.scalars.IrScalarArguments.PREFIX + "carrier-callback";
 		var p = new IrProgram("main");
 		p.objects = [owner];
-		p.staticFields = [{name: "owner", type: Obj(owner.name)}, {name: "callback", type: signature}];
+		p.staticFields = [{name: "owner", type: Obj(SymbolTable.intern(owner.name))}, {name: "callback", type: signature}];
 		var call = new IrBuilder(),
 			tag = call.argument("tag", I32),
 			reference = call.argument("reference", carrier),
-			restored = call.call(IrValueLaneReference.UNPACK, [reference], Obj(owner.name));
+			restored = call.call(IrValueLaneReference.UNPACK, [reference], Obj(SymbolTable.intern(owner.name)));
 		call.returnValue(call.add(tag, call.fieldGet(restored, "number", I32)));
 		p.functions = [call.finish(name, I32, ScalarArguments("carrier-callback", GeneratedHelper))];
 		var prepare = new IrBuilder(), value = prepare.newObject(owner.name);
@@ -152,7 +153,7 @@ class ScalarClosureCarrierMain {
 		b.branch(b.less(index, count), body, done);
 		b.select(body);
 		var fn = global(b, "callback", signature),
-			payload = b.call(IrValueLaneReference.PACK, [global(b, "owner", Obj(owner.name))], carrier),
+			payload = b.call(IrValueLaneReference.PACK, [global(b, "owner", Obj(SymbolTable.intern(owner.name)))], carrier),
 			result = b.callClosure(fn, [
 				b.constInt(2),
 				payload

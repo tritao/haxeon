@@ -17,7 +17,6 @@ import compiler.ir.Ir;
  * A live session's ids can therefore differ from a fresh build's; the check that a warm live build equals a fresh one starts the fresh build
  * from the same state (`Compiler.withClassIdsOf`).
  */
-@:nullSafety(Strict)
 class IrClassIds {
 	/** The ids of `classes` given the `previous` assignment (null for a cold build) and the next free id it had reached. */
 	public static function assign(previous:Null<IrClassIdState>, classes:Array<String>):IrClassIdState {

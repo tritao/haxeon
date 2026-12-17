@@ -6,7 +6,6 @@ package compiler.abi;
  * signature changed, which leaves its slot behind (`HlModuleAssembler`). No build ever names a function like this, so nothing
  * is compared with a retired function or patched into it, and a fresh module drops them all (`HlFunctionCache.dropRetired`).
  */
-@:nullSafety(Strict)
 class RetiredName {
 	static inline final MARK:String = "~retired";
 

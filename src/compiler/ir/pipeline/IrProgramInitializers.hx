@@ -24,7 +24,6 @@ import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedTypeMap;
 
 /** Boot functions required to restore the stripped initializers of a set of modules. */
-@:nullSafety(Strict)
 class UnitInitializers {
 	final probes:Map<String, Bool> = [];
 	final outside:Map<String, Bool> = [];
@@ -77,7 +76,6 @@ class UnitInitializers {
  * Synthesizes compiler-generated IR functions for static initialization (`__init`), live field
  * migration (`__liveinit`), and anonymous structure printing (`__string`).
  */
-@:nullSafety(Strict)
 class IrProgramInitializers {
 	public static inline final PROBE = "__init$probe:";
 	public static inline final PART = "__init$part";
@@ -243,7 +241,7 @@ class IrProgramInitializers {
 			for (field in classDecl.fields) {
 				var initializer = field.initializer;
 				var publishedName = switch generator.lowerType(field.type) {
-					case Nullable(Obj(name)) if (values.exists(name)):
+					case Nullable(Obj(nameSym)) if (values.exists(nameSym.name())):
 						IrInlineValueLayout.slotName(field.name, [], true);
 					case type if (IrNullableScalarFlow.inner(type) != null
 						&& IrProgramDeclarations.selectedNativeLayout(classDecl.nativeLayouts,

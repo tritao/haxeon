@@ -1,6 +1,5 @@
 package project.sources;
 
-@:nullSafety(Strict)
 class PackageSourceTools {
 	public static function describe(source:PackageSource):String
 		return switch source {

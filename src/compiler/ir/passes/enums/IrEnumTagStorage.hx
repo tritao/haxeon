@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -9,7 +10,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** Nominal I32 storage is available only when the entire enum has no payload. */
-@:nullSafety(Strict)
 class IrEnumTagStorage {
 	/** What the names of the tag adapters start with: reserved for them, so a call names its adapter by the enum alone. */
 	static inline final ADAPTER_PREFIX = "$enum-tag-";
@@ -50,7 +50,7 @@ class IrEnumTagStorage {
 			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX))
 				switch [fn.symbol.request, fn.kind] {
 					case [TagAdapter(adapted, box),
-						EnumTagAdapter(EnumTag(type), boxes)] if (type == adapted && boxes == box):
+						EnumTagAdapter(EnumTag(typeSym), boxes)] if (typeSym.name() == adapted && boxes == box):
 					default:
 						throw new InternalError('Function "${fn.name}" has the name of an enum tag adapter but is not one');
 				}
@@ -109,7 +109,7 @@ class IrEnumTagStorage {
 	/** The adapter `boxName` that boxes a tag of `declaration` as its nominal enum, null for the absent tag. */
 	public static function boxAdapter(declaration:IrEnum, boxName:String):IrFunction {
 		var name = adapted(declaration),
-			storage:IrType = EnumTag(name),
+			storage:IrType = EnumTag(SymbolTable.intern(name)),
 			box = new IrBuilder(),
 			value = box.argument("value", storage),
 			tag = box.call(IrScalarWordBits.PACK, [value], I32),
@@ -133,7 +133,7 @@ class IrEnumTagStorage {
 	/** The adapter `unboxName` that unboxes a Dynamic holding `declaration`'s enum (or null) to its tag. */
 	public static function unboxAdapter(declaration:IrEnum, unboxName:String):IrFunction {
 		var name = adapted(declaration),
-			storage:IrType = EnumTag(name),
+			storage:IrType = EnumTag(SymbolTable.intern(name)),
 			unbox = new IrBuilder(),
 			input = unbox.argument("value", Dyn),
 			nil = unbox.createBlock(),
@@ -143,11 +143,11 @@ class IrEnumTagStorage {
 		unbox.returnValue(unbox.constNull(storage));
 		unbox.select(populated);
 		var accepted = unbox.createBlock(), rejected = unbox.createBlock();
-		unbox.branch(unbox.call("__std_is_exact_type", [input, unbox.typeValue(Enum(name))], Bool), accepted, rejected);
+		unbox.branch(unbox.call("__std_is_exact_type", [input, unbox.typeValue(Enum(SymbolTable.intern(name)))], Bool), accepted, rejected);
 		unbox.select(rejected);
 		unbox.throwValue(unbox.toDyn(unbox.constString("Invalid cast")));
 		unbox.select(accepted);
-		var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
+		var checked = unbox.safeCast(input, Enum(SymbolTable.intern(name))), index = unbox.enumIndex(checked);
 		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));
 		return unbox.finish(unboxName, storage, EnumTagAdapter(storage, false));
 	}
@@ -228,7 +228,7 @@ class IrEnumTagStorage {
 
 	static function checkType(type:IrType, isTag:String->Bool):Void {
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				if (!isTag(name))
 					throw new InternalError('IR tag storage requires a payload-free enum "$name"');
 			case Nullable(EnumTag(_)):

@@ -21,7 +21,6 @@ import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 
 /** Adapts scalar closures only at Dynamic and exported host boundaries. */
-@:nullSafety(Strict)
 class WasmScalarClosureEscapes {
 	public static inline final RESTORE_CALL_PREFIX = "$wasm:closure-restore-call:";
 
@@ -172,7 +171,7 @@ class WasmScalarClosureEscapes {
 
 	function isInlineEnumStorage(type:IrType):Bool
 		return switch type {
-			case Obj(name): inlineEnums.exists(name);
+			case Obj(nameSym): var name = nameSym.name(); inlineEnums.exists(name);
 			case EnumTag(_): true;
 			default: false;
 		};
@@ -184,12 +183,12 @@ class WasmScalarClosureEscapes {
 		if (IrTypeTools.isIntegerStorage(type))
 			boxesSized = true;
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 			default:
 		}
 		var enumName = switch type {
-			case Obj(name): inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? IrInstructions.toDynSized(builder, value,
@@ -198,12 +197,12 @@ class WasmScalarClosureEscapes {
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
 			default:
 		}
 		var enumName = switch type {
-			case Obj(name): inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? builder.safeCast(value,
@@ -278,7 +277,7 @@ class WasmScalarClosureEscapes {
 		adapter(type);
 		var b = new IrBuilder(),
 			closure = b.argument("closure", Dyn),
-			probeType:IrType = Function([Obj(environment)].concat([for (_ in arguments) Dyn]), Dyn),
+			probeType:IrType = Function([Obj(SymbolTable.intern(environment))].concat([for (_ in arguments) Dyn]), Dyn),
 			probe = b.staticClosure(invoke, probeType),
 			found = b.call(receiverQuery("$wasm:closure-receiver:signature:" + suffix, Dyn, probeType),
 				[closure, probe], Dyn);
@@ -348,7 +347,7 @@ class WasmScalarClosureEscapes {
 			methods: []
 		});
 		var call = new IrBuilder(),
-			receiver = call.argument("receiver", Obj(environment)),
+			receiver = call.argument("receiver", Obj(SymbolTable.intern(environment))),
 			arguments = [
 				for (index in 0...signature.arguments.length)
 					call.argument('argument$index', Dyn)
@@ -379,7 +378,7 @@ class WasmScalarClosureEscapes {
 		make.select(present);
 		var restoredEnvironment = "$wasm:closure-restored:" + suffix,
 			restoredInvoke = RESTORE_CALL_PREFIX + suffix,
-			probeType:IrType = Function([Obj(restoredEnvironment)].concat(signature.arguments), signature.result),
+			probeType:IrType = Function([Obj(SymbolTable.intern(restoredEnvironment))].concat(signature.arguments), signature.result),
 			probe = make.staticClosure(restoredInvoke, probeType),
 			matchedReceiver = make.call(receiverQuery("$wasm:closure-receiver:typed:" + suffix, type, probeType), [
 				original,
@@ -390,7 +389,7 @@ class WasmScalarClosureEscapes {
 			erasedType:IrType = Function([for (_ in signature.arguments) Dyn], Dyn);
 		make.branch(make.equal(matchedReceiver, make.constNull(Dyn)), allocate, unwrap);
 		make.select(unwrap);
-		make.returnValue(make.toDyn(make.fieldGet(make.safeCast(matchedReceiver, Obj(restoredEnvironment)), "closure",
+		make.returnValue(make.toDyn(make.fieldGet(make.safeCast(matchedReceiver, Obj(SymbolTable.intern(restoredEnvironment))), "closure",
 			erasedType)));
 		make.select(allocate);
 		var captured = make.newObject(environment);
@@ -450,7 +449,7 @@ class WasmScalarClosureEscapes {
 			methods: []
 		});
 		var call = new IrBuilder(),
-			receiver = call.argument("receiver", Obj(environment)),
+			receiver = call.argument("receiver", Obj(SymbolTable.intern(environment))),
 			arguments = [
 				for (index in 0...signature.arguments.length)
 					call.argument('argument$index', signature.arguments[index])
@@ -484,7 +483,7 @@ class WasmScalarClosureEscapes {
 		make.select(present);
 		var escapedEnvironment = "$wasm:closure-escape:" + suffix,
 			escapedInvoke = "$wasm:closure-escape-call:" + suffix,
-			probeType:IrType = Function([Obj(escapedEnvironment)].concat([for (_ in signature.arguments) Dyn]), Dyn),
+			probeType:IrType = Function([Obj(SymbolTable.intern(escapedEnvironment))].concat([for (_ in signature.arguments) Dyn]), Dyn),
 			probe = make.staticClosure(escapedInvoke, probeType),
 			matchedReceiver = make.call(receiverQuery("$wasm:closure-receiver:erased:" + suffix, Dyn, probeType), [
 				original,
@@ -494,7 +493,7 @@ class WasmScalarClosureEscapes {
 			unwrap = make.createBlock();
 		make.branch(make.equal(matchedReceiver, make.constNull(Dyn)), allocate, unwrap);
 		make.select(unwrap);
-		make.returnValue(make.fieldGet(make.safeCast(matchedReceiver, Obj(escapedEnvironment)), "closure", type));
+		make.returnValue(make.fieldGet(make.safeCast(matchedReceiver, Obj(SymbolTable.intern(escapedEnvironment))), "closure", type));
 		make.select(allocate);
 		var decoded = make.safeCast(original, dynamicType),
 			captured = make.newObject(environment);

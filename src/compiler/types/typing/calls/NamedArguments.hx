@@ -15,7 +15,6 @@ import compiler.syntax.AstPredicates;
  * parameters it passes, in the order they are declared. A parameter it skips before a named one must be optional and takes
  * its default; trailing ones are omitted as without names. Evaluation follows the order written, which is the parameters'.
  */
-@:nullSafety(Strict)
 class NamedArguments {
 	/** Whether a call names any of its arguments. */
 	public static inline function any(arguments:AstExprList):Bool

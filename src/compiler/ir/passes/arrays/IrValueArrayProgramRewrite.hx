@@ -28,7 +28,6 @@ import compiler.ir.IrVerifier;
 import compiler.ir.IrVerifier.IrValueArrayLanes;
 
 /** What a function's body says about value arrays: the element indices its types name, and whether it has dynamic views. */
-@:nullSafety(Strict)
 private class ValueArraySummary {
 	public final source:IrFunction;
 	public final elements:Null<Map<Int, Bool>>;
@@ -47,7 +46,6 @@ private class ValueArraySummary {
  * only the functions naming arrays of that element and those with dynamic views left, not every function to learn it is not
  * selected.
  */
-@:nullSafety(Strict)
 private class ValueArrayFunctionIndex {
 	/** The keys of a type that names none, shared by every such type. */
 	final none:Array<Int> = [];
@@ -84,13 +82,13 @@ private class ValueArrayFunctionIndex {
 		this.positions = [for (_ in 0...elements.length) []];
 		for (index in 0...elements.length)
 			switch elements[index] {
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					objectKeys.set(SymbolTable.intern(name), index);
-				case Nullable(Obj(name)):
+				case Nullable(Obj(nameSym)): var name = nameSym.name();
 					optionalKeys.set(SymbolTable.intern(name), index);
-				case Enum(name):
+				case Enum(nameSym): var name = nameSym.name();
 					enumKeys.set(SymbolTable.intern(name), index);
-				case EnumTag(name):
+				case EnumTag(nameSym): var name = nameSym.name();
 					tagKeys.set(SymbolTable.intern(name), index);
 				default:
 			}
@@ -102,16 +100,16 @@ private class ValueArrayFunctionIndex {
 
 	function key(type:IrType):Int
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (objectKeys.get(id) ?? -1);
-			case Nullable(Obj(name)):
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (optionalKeys.get(id) ?? -1);
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (enumKeys.get(id) ?? -1);
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (tagKeys.get(id) ?? -1);
 			default: -1;
@@ -359,7 +357,6 @@ private class ValueArrayFunctionIndex {
  * (docs/design/IR_CORE_COLUMNS.md, migration). The rewrites of a function edit a copy of its body, so the originals a place
  * method clones stay as they were; the helpers it generates are built as functions and encoded.
  */
-@:nullSafety(Strict)
 class IrValueArrayProgramRewrite {
 	/** The stage of each element's rewrite, which runs once per element type, each a part of it (`IrFunctionStages.run`). */
 	public static inline final STAGE = "value-array-rewrite";
@@ -381,7 +378,7 @@ class IrValueArrayProgramRewrite {
 	 */
 	public static function holdsValueObjects(element:IrType, isValue:String->Bool):Bool
 		return switch element {
-			case Obj(name), Nullable(Obj(name)): isValue(name);
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); isValue(name);
 			default: false;
 		};
 
@@ -390,10 +387,10 @@ class IrValueArrayProgramRewrite {
 			case Array(element), Iterator(element):
 				(switch element {
 					case EnumTag(_): true;
-					case Enum(name):
+					case Enum(nameSym): var name = nameSym.name();
 						var id = SymbolTable.known(name);
 						!id.isNone() && inlineEnums.exists(id);
-					case Obj(name), Nullable(Obj(name)):
+					case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
 						var id = SymbolTable.known(name);
 						!id.isNone() && values.exists(id);
 					default: false;
@@ -598,13 +595,13 @@ class IrValueArrayProgramRewrite {
 			switch type {
 				case Array(element):
 					switch element {
-						case EnumTag(name):
+						case EnumTag(nameSym): var name = nameSym.name();
 							register(element, seenTags, SymbolTable.intern(name));
-						case Enum(name):
+						case Enum(nameSym): var name = nameSym.name();
 							var id = SymbolTable.known(name);
 							if (!id.isNone() && inlineEnums.exists(id))
 								register(element, seenEnums, id);
-						case Obj(name), Nullable(Obj(name)):
+						case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
 							var id = SymbolTable.known(name);
 							if (!id.isNone() && values.exists(id))
 								register(element, element.match(Nullable(_)) ? seenOptionalValues : seenValues, id);
@@ -932,7 +929,7 @@ class IrValueArrayProgramRewrite {
 			beforeObjects = program.objects.length,
 			beforeFunctions = program.functions.length;
 		switch element {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				var tagId = SymbolTable.intern(name),
 					exactTypeId = SymbolTable.intern("__std_is_exact_type");
 				if ((shared.tagAdaptersPresent.get(tagId) ?? 0) != 3
@@ -967,7 +964,7 @@ class IrValueArrayProgramRewrite {
 			if (IrVerifier.sameType(type, elements.storage))
 				dynamicCasts.set(id, true);
 		var optional:Null<IrValueArrayOptionalComponents> = switch element {
-			case Nullable(Obj(name)):
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var wrapperId = SymbolTable.known(IrOptionalScalarFlow.wrapperName(name));
 				!wrapperId.isNone() && declarationsById.exists(wrapperId)
 					? new IrValueArrayOptionalComponents(objects, element, factory.helpers) : null;
@@ -1378,7 +1375,6 @@ class IrValueArrayProgramRewrite {
  * element's layout, from the value objects, the enums and the target), and asks for the helpers it calls through the element's
  * registries (`IrValueArrayRequests`); any other is left as it is, and reused unread at the same version.
  */
-@:nullSafety(Strict)
 private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final ELEMENT = 0;
 
@@ -1444,7 +1440,6 @@ private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass 
  * The helpers a value array rewrite asks the element's registries for (the place checks, the place methods and accessors, the
  * iterator), recorded as requests while a memoized rewrite runs, so a function reused unread asks for them again (`replay`).
  */
-@:nullSafety(Strict)
 class IrValueArrayRequests {
 	static inline final CHECK = 0;
 	static inline final CHECK_SELF = 1;
@@ -1533,7 +1528,6 @@ class IrValueArrayRequests {
 }
 
 /** Per-build summary of program functions and natives shared across value-array elements, avoiding repeated O(N) scans. */
-@:nullSafety(Strict)
 private class ValueArrayProgramState {
 	public var nextSlotNamespace = 0;
 	/** The enum tag unbox adapters, by symbol, with the type each declares. */
@@ -1567,7 +1561,7 @@ private class ValueArrayProgramState {
 				if (!isBox)
 					tagUnboxes.set(fn.symbol.symbolId(), type);
 				switch type {
-					case EnumTag(name):
+					case EnumTag(nameSym): var name = nameSym.name();
 						var id = SymbolTable.intern(name);
 						tagAdaptersPresent.set(id, (tagAdaptersPresent.get(id) ?? 0) | (isBox ? 1 : 2));
 					default:

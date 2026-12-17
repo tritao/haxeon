@@ -18,7 +18,6 @@ typedef Utf8String = {
 }
 
 /** UTF-16 coordinates over the UTF-8 storage shared by the Wasm string ABIs. */
-@:nullSafety(Strict)
 class WasmUtf16Strings {
 	/** The string's length in UTF-16 units, which it holds. */
 	public static function length(text:Utf8String, allocate:Void->Int, destination:Int):Array<WasmInstruction>

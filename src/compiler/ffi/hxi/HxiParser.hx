@@ -22,7 +22,6 @@ import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
 
 /** Builds a raw typed HXI model and reports syntax errors. */
-@:nullSafety(Strict)
 class HxiParser {
 	static final primitives = [
 		"void",

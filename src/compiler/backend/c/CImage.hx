@@ -11,7 +11,6 @@ import compiler.core.InternalError;
  * the files' pointers from, and the layouts the runtime checks. It is written last, from the tables of `module` once every
  * function is written, and is the one file that depends on table positions.
  */
-@:nullSafety(Strict)
 class CImage {
 	final module:CModule;
 	final code:HlCode;

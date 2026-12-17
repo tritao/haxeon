@@ -13,7 +13,12 @@ class WasmWireNumbers {
 	@:id(4)
 	public var byName:Map<String, Int64>;
 
-	public function new() {}
+	public function new() {
+		small = Int64.ofInt(0);
+		large = Int64.ofInt(0);
+		values = [];
+		byName = [];
+	}
 }
 
 function main():Int {

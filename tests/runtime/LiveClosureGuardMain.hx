@@ -145,7 +145,7 @@ class LiveClosureGuardMain {
 		expect(session.live.callInt(session.mainId), 2 * 100 + 10, "the UI's handlers before the edit");
 		var changed = compileEdit(session, ui(["x -> x * 10"]), "a handler the UI holds deleted");
 		var patch = new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes,
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"),
 			changed.changedFunctions);
 		// Without letting go first, the UI's closure strands the patch.
 		mention(closuresHeld(session.live.apply(patch), "the UI still held the deleted handler"), "Ui.handlers[0]",
@@ -177,7 +177,7 @@ class LiveClosureGuardMain {
 		var changed = compileEdit(session, ui(["x -> x * 10"]), "a handler the UI holds deleted");
 		var hookErrors:Array<String> = [];
 		_ = closuresHeld(session.live.applyRebuilding(new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions),
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"), changed.changedFunctions),
 			session.live.requireFunctionId("Main.liveRelease"),
 			session.live.requireFunctionId("Main.liveRebuild"),
 			(rebuilding, error) -> hookErrors.push((rebuilding ? "rebuild: " : "release: ") + error)),
@@ -227,7 +227,7 @@ class LiveClosureGuardMain {
 		expect(session.live.callInt(session.mainId), 2, "the UI before the edit");
 		var changed = compileEdit(session, ui("x -> x + 5"), "a handler's body edited");
 		var patch = new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes,
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"),
 			changed.changedFunctions);
 		if (patch.hasGuards())
 			throw 'editing a handler body produced a patch with guards';
@@ -384,7 +384,7 @@ class LiveClosureGuardMain {
 		expect(session.live.callInt(session.live.requireFunctionId("Main.start")), 0, "starting the thread");
 		var changed = compileEdit(session, program(false), "the handler a thread holds deleted");
 		var edit = new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions);
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"), changed.changedFunctions);
 		var refusal = closuresHeld(session.live.apply(edit), "a running thread held the deleted handler");
 		mention(refusal, "handleTick", "the refusal");
 		mention(refusal, "held by a running thread", "the refusal");
@@ -453,7 +453,7 @@ class LiveClosureGuardMain {
 			source:String, label:String):Void {
 		var changed = compileEdit(session, source, label);
 		switch session.live.apply(new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)) {
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"), changed.changedFunctions)) {
 			case Ok(_):
 			case Err(error): throw '$label: the runtime refused the patch: ${error.describe()}';
 		}
@@ -465,7 +465,7 @@ class LiveClosureGuardMain {
 			source:String, label:String):String {
 		var changed = compileEdit(session, source, label);
 		return closuresHeld(session.live.apply(new Patch(session.build.revision, changed.revision,
-			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)),
+			Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"), changed.changedFunctions)),
 			'$label: a stored closure reaches what it drops');
 	}
 

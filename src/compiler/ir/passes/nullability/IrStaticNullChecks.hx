@@ -31,7 +31,6 @@ import compiler.ir.Ir;
  * rewrite reads whether the function is reached (`REACHED`) and whether each receiver's object is a value (`VALUE`), and asks for
  * the check of each static by its name and the receiver's type; the checks come last, by name.
  */
-@:nullSafety(Strict)
 class IrStaticNullChecks extends IrFunctionPass {
 	public static inline final STAGE = "static-null-checks";
 
@@ -233,7 +232,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 						continue;
 					var receiverType = body.valueType(receiver),
 						valueType = switch receiverType {
-							case Obj(typeName) if (reader.read(VALUE, typeName) == 1): receiverType;
+							case Obj(typeNameSym) if (reader.read(VALUE, typeNameSym.name()) == 1): receiverType;
 							default: null;
 						};
 					reader.request(valueType == null ? ANY : OF_VALUE, valueType ?? Dyn, name);
@@ -340,7 +339,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** The name of the check of the static `name`, for a receiver of `valueType` (a value object) or any other (null). */
 	static function helperName(name:String, valueType:Null<IrType>):String
 		return valueType == null ? "__static$nonnull$" + name : "$static$nonnull$value$"
-			+ haxe.Json.stringify([name, Std.string(valueType)]);
+			+ haxe.Json.stringify([name, compiler.ir.IrTypeIdentity.text(valueType)]);
 
 	/** By value id, the static each value of `body` holds: what a static's read gives, through SSA casts and joins. */
 	static function staticOrigins(body:IrBody):Map<Int, String> {

@@ -8,7 +8,6 @@ import compiler.semantic.DeclarationFacts.FactAspect;
  * for (`programUnits`). A unit typed inside another (a shared unit, a declaration typed on demand) records its own reads in a
  * frame of its own, and the unit that needed it reads it as a `Unit` fact.
  */
-@:nullSafety(Strict)
 class DeclarationReads {
 	public final facts:DeclarationFacts;
 

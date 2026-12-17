@@ -164,7 +164,7 @@ class HxiAbiMain {
 		var opaqueNative = HxiProjection.cNatives(opaqueModel)[0];
 		expect(opaqueNative.signature == "11>0", "opaque handle identity must not change the C pointer ABI signature");
 		switch opaqueNative.arguments[0] {
-			case Abstract("native_pointer"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER):
 			case _:
 				throw "opaque Haxe handles should retain the generic native pointer ABI representation";
 		}
@@ -172,7 +172,7 @@ class HxiAbiMain {
 		expect(opaqueResultNative.signature == ">11",
 			"opaque pointer results must keep the generic C pointer ABI signature");
 		switch opaqueResultNative.result {
-			case Abstract("native_pointer"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER):
 			case _:
 				throw "opaque Haxe handle results should retain the generic native pointer ABI representation";
 		}

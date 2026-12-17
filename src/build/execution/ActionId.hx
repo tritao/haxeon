@@ -2,7 +2,6 @@ package build.execution;
 
 import compiler.core.InternalError;
 
-@:nullSafety(Strict)
 class ActionId {
 	public final value:String;
 

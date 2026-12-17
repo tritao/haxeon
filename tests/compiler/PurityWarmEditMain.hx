@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 
 /**
  * A warm build after an edit that changes what purity inference finds gives the bytes of a fresh build, with the reuse checks on:
@@ -312,7 +313,7 @@ class PurityWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check});
+		compiler.options = new CompileOptions({checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

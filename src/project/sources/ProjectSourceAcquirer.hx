@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import project.PackageId;
 
 /** Selects the acquisition implementation appropriate for each package source. */
-@:nullSafety(Strict)
 class ProjectSourceAcquirer implements SourceAcquirer {
 	final path:PathSourceAcquirer;
 	final git:GitSourceAcquirer;

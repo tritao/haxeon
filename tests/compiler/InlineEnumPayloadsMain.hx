@@ -263,7 +263,7 @@ class InlineEnumPayloadsMain {
 								case IrOpcode.NewObject | IrOpcode.ValueInit:
 									var outType = body.valueType(body.output(row));
 									switch outType {
-										case Obj("Span") | Obj("Outer"):
+										case Obj(sym) if (sym.name() == "Span" || sym.name() == "Outer"):
 											throw '${fn.name} (inlining=$inlining) still allocates a box of $outType';
 										default:
 									}

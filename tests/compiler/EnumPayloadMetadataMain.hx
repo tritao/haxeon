@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.ir.Ir;
@@ -72,8 +73,8 @@ class EnumPayloadMetadataMain {
 			if (entry.name == treeIntName) {
 				treeChecked = true;
 				if (!IrVerifier.sameType(entry.cases[0].params[0], I32)
-					|| !IrVerifier.sameType(entry.cases[1].params[0], Enum(entry.name))
-					|| !IrVerifier.sameType(entry.cases[1].params[1], Enum(entry.name)))
+					|| !IrVerifier.sameType(entry.cases[1].params[0], Enum(SymbolTable.intern(entry.name)))
+					|| !IrVerifier.sameType(entry.cases[1].params[1], Enum(SymbolTable.intern(entry.name))))
 					throw 'Regular recursive generic enum should keep typed slots: ${entry.name} cases=${Std.string(entry.cases)}';
 			}
 			if (origin == "Growing" && entry.name != "Growing") {
@@ -144,9 +145,9 @@ class EnumPayloadMetadataMain {
 		Sys.println("PASS: concrete enum payload types and recursive decisions survive cached callers and canonical IR");
 	}
 
-	static function name(argument:CompilerType):String return EnumRuntimeType.name(TInstance(NominalKind.Enum,
+	static function name(argument:CompilerType):String return Needed.present(EnumRuntimeType.name(TInstance(NominalKind.Enum,
 		DeclarationId.of("Value"),
-		[argument]));
+		[argument])), "enum runtime type name");
 
 	static function check(program:IrProgram, boxedRecursive = false, erasedPayloads = false):Void {
 		for (argument in [TInt, TString, TFloat]) {
@@ -166,7 +167,7 @@ class EnumPayloadMetadataMain {
 				|| !IrVerifier.sameType(declaration.cases[3].params[0], erasedPayloads ? Dyn : Array(expected)))
 				throw 'Wrong concrete payload types for $argument';
 			if (boxedRecursive && !erasedPayloads
-				&& !IrVerifier.sameType(declaration.cases[4].params[0], Enum(declaration.name)))
+				&& !IrVerifier.sameType(declaration.cases[4].params[0], Enum(SymbolTable.intern(declaration.name))))
 				throw 'Regular recursive slot was erased for $argument';
 		}
 	}

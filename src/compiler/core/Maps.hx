@@ -4,7 +4,6 @@ package compiler.core;
  * Map cardinality without copying entries: Haxeon's maps count their entries, and `keys()` copies the keys out first, even to
  * answer `hasNext()` once. Stock Haxe's maps only iterate.
  */
-@:nullSafety(Strict)
 class Maps {
 	public static inline function size<K, V>(map:Map<K, V>):Int {
 		#if haxeon

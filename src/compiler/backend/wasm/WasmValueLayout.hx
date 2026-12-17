@@ -13,7 +13,6 @@ import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 import compiler.ir.IrObjectTable;
 
 /** The scalar storage shape shared by Wasm GC fields and value calling conventions. */
-@:nullSafety(Strict)
 class WasmValueLayout {
 	final objects:SymbolMap<IrObject>;
 	final layout:IrInlineValueLayout;
@@ -33,7 +32,7 @@ class WasmValueLayout {
 	/** Optional values retain their existing reference representation at value boundaries. */
 	public function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objectOf(name);
 				object != null && object.isValue;
 			default: false;
@@ -63,7 +62,7 @@ class WasmValueLayout {
 	function composedNativeLayout(field:IrObjectField,
 			slot:IrInlineValueSlot):Null<compiler.ir.Ir.IrObjectFieldNativeLayout> {
 		var root = switch IrTypeTools.valueType(field.type) {
-			case Obj(name): objectOf(name);
+			case Obj(nameSym): var name = nameSym.name(); objectOf(name);
 			default: null;
 		};
 		if (field.nativeLayout == null && (root == null || root.nativeLayout == null)) return slot.nativeLayout;
@@ -72,7 +71,7 @@ class WasmValueLayout {
 			leaf:Null<compiler.ir.Ir.IrObjectFieldNativeLayout> = null;
 		for (part in slot.path) {
 			var name = switch type {
-				case Obj(value): value;
+				case Obj(valueSym): var value = valueSym.name(); value;
 				default: throw new InternalError('Invalid native value path ${slot.path.join(".")}');
 			},
 				object = objectOf(name), found:Null<IrObjectField> = null;

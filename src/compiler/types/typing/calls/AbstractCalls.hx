@@ -28,7 +28,6 @@ import compiler.types.typing.MemberAccess;
  * Calls on abstracts (`CallResolver`): an overloaded operator's method, an instance method or property accessor called on an
  * abstract value, and the raw value of an enum abstract.
  */
-@:nullSafety(Strict)
 class AbstractCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

@@ -300,7 +300,7 @@ class WarmEditCatalogueMain {
 				kind: "remove the last use of a project type whose field has a library type",
 				files: [
 					"Holder.hx"
-						=> "class Holder { public var it:std.builtin.IteratorMethods.FilterIterator<Int>; public function new() {} }",
+						=> "class Holder { public var it:Null<std.builtin.IteratorMethods.FilterIterator<Int>>; public function new() {} }",
 					"Main.hx"
 						=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next(); }"
 				],

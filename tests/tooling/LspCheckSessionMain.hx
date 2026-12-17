@@ -788,9 +788,8 @@ class LspCheckSessionMain {
 			manifest:String):Void {
 		var protocol = openProject(app, true),
 			configuration = protocol.project.configurations[0],
-			linkPath = configuration.checkSession;
+			linkPath = Needed.present(configuration.checkSession, "check session path");
 		expectLocalModules("a language server that has only found its project", protocol, false);
-		expect(linkPath != null, "a project with an entry names where its check session is linked");
 		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
 		expect(CompilerClient.checkSessionPath(Path.directory(Path.directory(linkPath))) == linkPath,
 			"the language server and the check agree on where the link is");
@@ -908,8 +907,8 @@ class LspCheckSessionMain {
 		expectStatus("a check after a buffer that removes the documentation", request(statePath, Compile(check)), 0);
 		expectUndocumented("the documented library's session", analyze(statePath, check, files, []), tool, 0);
 
-		var protocol = openProject(library, true), linkPath = protocol.project.configurations[0].checkSession;
-		expect(linkPath != null, "a library that requires its documentation names where its check session is linked");
+		var protocol = openProject(library, true),
+			linkPath = Needed.present(protocol.project.configurations[0].checkSession, "library check session path");
 		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
 		var uri = FileUri.fromPath(tool);
 		open(protocol, uri, DOCUMENTED_TOOL.join("\n"));

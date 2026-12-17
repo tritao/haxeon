@@ -2,9 +2,11 @@
 function take(x:Int):Int
 	return x;
 
+@:nullSafety(Off)
 function give(m:Map<String, Int>):Int
 	return m.get("missing");
 
+@:nullSafety(Off)
 function main():Int {
 	var m = new Map<String, Int>();
 	m.set("a", 40);
@@ -27,6 +29,7 @@ function main():Int {
 }
 
 /** Operators read a nullable number or Bool as the plain value, null as its default, as Haxe does; == still sees null. */
+@:nullSafety(Off)
 function operators():Int {
 	var n:Null<Int> = null, p:Null<Int> = 3, f:Null<Float> = null, b:Null<Bool> = null, t = 5;
 	t += n;

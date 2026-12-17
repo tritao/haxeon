@@ -35,7 +35,6 @@ import compiler.ir.IrValueId;
  * tables grow to the largest body it met, so a body after another allocates nothing. Facts describe the body as `reset` saw
  * it: a pass that changes what a value is defined by resets.
  */
-@:nullSafety(Strict)
 class IrExactValues {
 	/** Not solved yet. */
 	static inline final UNSET = -4;

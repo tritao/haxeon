@@ -7,7 +7,6 @@ import build.shader.ShaderSchema.ShaderImage;
 import compiler.core.UsageError;
 import haxe.Json;
 
-@:nullSafety(Strict)
 class ShaderModule {
 	static final targets = [
 		"glsl410" => "Glsl410",

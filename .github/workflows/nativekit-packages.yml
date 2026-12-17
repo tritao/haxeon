@@ -6,10 +6,19 @@ jobs:
   bindings:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - name: Install build dependencies
         run: >-
           sudo apt-get update && sudo apt-get install -y
@@ -63,10 +72,19 @@ jobs:
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - name: Install UI build dependencies
         run: >-
           sudo apt-get update && sudo apt-get install -y
@@ -163,10 +181,19 @@ jobs:
   ui-wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
       - name: Build the VM
         run: ./scripts/build-native.sh
@@ -185,10 +212,19 @@ jobs:
         runner: [ubuntu-latest, windows-2022, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
       - name: Build the VM
         if: runner.os != 'Windows'
@@ -263,10 +299,19 @@ jobs:
         runner: [windows-2022, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-host
       - name: No error dialogs
         if: runner.os == 'Windows'
@@ -290,10 +335,19 @@ jobs:
   audio:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
       - name: Install audio build dependencies
         run: >-
           sudo apt-get update && sudo apt-get install -y

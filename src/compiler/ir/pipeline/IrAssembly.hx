@@ -15,7 +15,6 @@ import compiler.ir.IrFunction;
  * The program `IrProgramAssembler.assemble` builds while the stages of `IrPipeline.assembly` run: the functions and the tables, and
  * what one stage leaves for a later one, null until the stage that makes it has run. The last stages turn it into `program`.
  */
-@:nullSafety(Strict)
 class IrAssembly {
 	public final generator:IrGenerator;
 	public var functions:Array<IrFunction>;

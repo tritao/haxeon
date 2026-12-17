@@ -3,7 +3,7 @@ import compiler.core.Diagnostic.CompileError;
 
 class PrimitiveMapEffectsMain {
 	static final support =
-		'import Main.View; class Support { public static var view:View; var flags:Map<String,Bool> = ["x"=>true]; '
+		'import Main.View; class Support { public static var view:Null<View>; var flags:Map<String,Bool> = ["x"=>true]; '
 		+ 'public function new() {} public function has(key:String):Bool return flags.exists(key); }';
 	static final mainSource = 'class Box { public var value:Int = 7; public function new() {} } '
 		+ 'class View { public var provider:Null<Box>; var support:Support = new Support(); '
@@ -31,7 +31,7 @@ class PrimitiveMapEffectsMain {
 
 	static function loops():Void {
 		var source = 'class Box { public var value:Int = 7; public function new() {} } '
-			+ 'class View { public static var current:View; public var provider:Null<Box>; public function new() { provider = new Box(); current = this; } '
+			+ 'class View { public static var current:Null<View>; public var provider:Null<Box>; public function new() { provider = new Box(); current = this; } '
 			+ 'public function run(flags:Map<String,Bool>):Int { if (provider == null) return 0; var total = 0; '
 			+ 'for (i in 0...2) if (flags.exists("x")) total += provider.value; return total; } } '
 			+ 'function main():Int return new View().run(["x"=>true]);';
@@ -40,7 +40,7 @@ class PrimitiveMapEffectsMain {
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 14)
 			throw "loop lost a fact across a typed map read";
 		var fake =
-			'class FakeMap { public function new() {} public function exists(key:String):Bool { View.current.provider = null; return true; } } ';
+			'class FakeMap { public function new() {} public function exists(key:String):Bool { if (View.current != null) View.current.provider = null; return true; } } ';
 		result.update("Main.hx",
 			fake + StringTools.replace(source, 'for (i in 0...2) if (flags.exists("x")) total += provider.value;',
 			'for (i in 0...2) { var flags:FakeMap = new FakeMap(); if (flags.exists("x")) total += provider.value; }'));
@@ -109,7 +109,7 @@ class PrimitiveMapEffectsMain {
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "wrong primitive map helper result";
 		var impure = StringTools.replace(support, "return flags.exists(key);",
-			"{ view.provider = null; return flags.exists(key); }");
+			"{ if (view != null) view.provider = null; return flags.exists(key); }");
 		result.update("Support.hx", impure);
 		if (!rejected(result) || !rejected(compiler(impure)))
 			throw "map helper mutation retained a field fact";
@@ -119,7 +119,7 @@ class PrimitiveMapEffectsMain {
 		var fake = StringTools.replace(StringTools.replace(support, 'Map<String,Bool> = ["x"=>true]',
 			'FakeMap = new FakeMap()'),
 			'class Support',
-			'class FakeMap { public function new() {} public function exists(key:String):Bool { Support.view.provider = null; return true; } } class Support');
+			'class FakeMap { public function new() {} public function exists(key:String):Bool { if (Support.view != null) Support.view.provider = null; return true; } } class Support');
 		if (!rejected(compiler(fake)))
 			throw "user-defined exists was assumed to be a map read";
 		Sys.println("PASS: primitive map read effects, runtime, user-method rejection and incremental invalidation");

@@ -60,7 +60,7 @@ function main():Int {
 	var none:Null<Int> = null;
 	if (some == null || none != null || some != 0)
 		return 5;
-	var text:String = null;
+	var text:Null<String> = null;
 	var word = "w";
 	if (text != null || word == null || (text == null && word != null) == false)
 		return 6;

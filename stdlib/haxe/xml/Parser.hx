@@ -99,6 +99,7 @@ class XmlParserException {
 }
 
 /** The XML reader `Xml.parse` uses. */
+@:nullSafety(Off)
 class Parser {
 	static var escapes:Map<String, String> = {var h = new Map<String, String>();
 	h.set("lt", "<");

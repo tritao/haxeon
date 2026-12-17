@@ -3,7 +3,6 @@ package compiler.backend.wasm;
 import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The Wasm part of the `IrOpportunityCensus`: what the module builders emitted. */
-@:nullSafety(Strict)
 class WasmOpportunityCensus {
 	/** Report the final Wasm instruction model; linked pre-encoded functions are explicitly marked opaque. */
 	public static function report(module:WasmModule, target:String, enabled = false):Void {

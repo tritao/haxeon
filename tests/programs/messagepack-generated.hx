@@ -5,11 +5,11 @@ import std.wire.MessagePackWriter;
 @:wire
 class WireUser {
 	@:id(1)
-	public var id:Int;
+	public var id:Int = 0;
 	@:id(3)
-	public var active:Bool;
+	public var active:Bool = false;
 	@:id(2)
-	public var name:String;
+	public var name:String = "";
 
 	public function new() {}
 }
@@ -39,25 +39,25 @@ class WireEnvelope {
 	@:id(3)
 	public var count:Null<Int>;
 	@:id(4)
-	public var tags:Array<String>;
+	public var tags:Array<String> = [];
 	@:id(5)
-	public var users:Array<WireUser>;
+	public var users:Array<WireUser> = [];
 	@:id(6)
-	public var optionalCounts:Array<Null<Int>>;
+	public var optionalCounts:Array<Null<Int>> = [];
 	@:id(7)
-	public var usersByName:Map<String, WireUser>;
+	public var usersByName:Map<String, WireUser> = [];
 	@:id(8)
-	public var optionalCountsByName:Map<String, Null<Int>>;
+	public var optionalCountsByName:Map<String, Null<Int>> = [];
 	@:id(9)
-	public var countsById:Map<Int, Null<Int>>;
+	public var countsById:Map<Int, Null<Int>> = [];
 	@:id(10)
-	public var status:WireStatus;
+	public var status:WireStatus = Idle;
 	@:id(11)
 	public var optionalStatus:Null<WireStatus>;
 	@:id(12)
-	public var statuses:Array<WireStatus>;
+	public var statuses:Array<WireStatus> = [];
 	@:id(13)
-	public var statusesByName:Map<String, WireStatus>;
+	public var statusesByName:Map<String, WireStatus> = [];
 
 	public function new() {}
 }
@@ -74,12 +74,14 @@ class WireDefaults {
 	public var scores:Map<String, Int> = [];
 }
 
+@:nullSafety(Off)
 @:wire
 class WireRequiredRecord {
 	@:id(1)
 	public var child:WireUser;
 }
 
+@:nullSafety(Off)
 @:wire
 class WireRequiredEnum {
 	@:id(1)

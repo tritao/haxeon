@@ -101,7 +101,7 @@ class IrVerifier {
 	/** Whether the class of `type` or a base declares `field`: a nullable scalar's slot is declared (ADR 0023), an optional field's is not yet. */
 	static function declares(declarations:IrObjectTable, type:IrType, field:String):Bool {
 		var name:Null<String> = switch type {
-			case Obj(owner): owner;
+			case Obj(ownerSym): var owner = ownerSym.name(); owner;
 			default: null;
 		};
 		while (name != null) {
@@ -160,7 +160,7 @@ class IrVerifier {
 			return null;
 		function forbidden(type:IrType):Null<String>
 			return switch type {
-				case Enum(name):
+				case Enum(nameSym): var name = nameSym.name();
 					var id = SymbolTable.known(name);
 					!id.isNone() && selected.exists(id) ? name : null;
 				case Array(element), Iterator(element): switch element {
@@ -192,7 +192,7 @@ class IrVerifier {
 			nativeSymbols.set(SymbolTable.intern(native.name), native.symbol);
 		var selectedTypes = new SymbolMap<IrEnum>();
 		for (id => declaration in selected)
-			selectedTypes.set(SymbolTable.intern(TypeKey.of(Enum(id.name())).toString()), declaration);
+			selectedTypes.set(SymbolTable.intern(TypeKey.of(Enum(SymbolTable.intern(id.name()))).toString()), declaration);
 		// The escape helpers are providers: with the functions' flags (`functionFlags`), only those are read.
 		var functions = program.functions;
 		for (position in 0...functions.length) {
@@ -203,12 +203,13 @@ class IrVerifier {
 				case Provider(subject, operation):
 					var subjectId = SymbolTable.known(TypeKey.of(subject).toString());
 					var declaration = subjectId.isNone() ? null : selectedTypes.get(subjectId);
-					if (declaration != null) {
+					var inlineStorage = declaration == null ? null : declaration.inlineStorage;
+					if (inlineStorage != null) {
 						var box = operation == compiler.core.Provides.ProviderOperations
 							.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper, "box"),
 							unbox = operation == compiler.core.Provides.ProviderOperations
 								.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper, "unbox"),
-							storage:IrType = Obj(declaration.inlineStorage);
+							storage:IrType = Obj(SymbolTable.intern(inlineStorage));
 						if ((box || unbox)
 							&& fn.arguments.length == 1
 							&& sameType(fn.arguments[0].type, box ? storage : Dyn)
@@ -298,7 +299,8 @@ class IrVerifier {
 			// A descriptor of a forbidden type may only be the second argument of the calls that allocate or test by it; `row` is the
 			// use's row, or -1 for a use that is not an operand (a binding, a phi input, a terminator's).
 			function descriptorUse(value:IrValueId, row:Int):Void {
-				var type = descriptors.get(value);
+				var table = descriptors;
+				var type = table == null ? null : table.get(value);
 				if (type == null)
 					return;
 				var valid = false;
@@ -321,7 +323,7 @@ class IrVerifier {
 					else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
 						&& testsByEnumDescriptor(fn))
 						valid = switch type {
-							case Enum(name):
+							case Enum(nameSym): var name = nameSym.name();
 								var expected = fn.kind.match(EnumDynamicEquality(_)) ? 2 : 1,
 									allDynamic = fn.arguments.length == expected;
 								for (argument in fn.arguments)
@@ -359,7 +361,7 @@ class IrVerifier {
 				if (opcode == IrOpcode.MakeEnum) {
 					var enumName = body.symbol(row).name, enumId = SymbolTable.known(enumName);
 					if (!enumId.isNone() && selected.exists(enumId))
-						check(Enum(enumName), 'boxed constructor ${fn.name}');
+						check(Enum(SymbolTable.intern(enumName)), 'boxed constructor ${fn.name}');
 				}
 			}
 		});
@@ -470,28 +472,29 @@ class IrVerifier {
 				var name = object.name + ".new",
 					fn = functionsByName.find(name);
 				if (fn != null) {
-					if (!sameType(fn.result, Obj(object.name)))
+					if (!sameType(fn.result, Obj(SymbolTable.intern(object.name))))
 						throw new InternalError('IR value constructor "$name" must return its value');
 					if (fn.arguments.length > 0 && fn.arguments[0].name == "this")
 						throw new InternalError('IR value constructor "$name" must not take a receiver');
 				} else {
 					var nameId = SymbolTable.known(name);
 					var constructor = nameId.isNone() ? null : natives.get(nameId);
-					if (constructor != null && !sameType(constructor.result, Obj(object.name)))
+					if (constructor != null && !sameType(constructor.result, Obj(SymbolTable.intern(object.name))))
 						throw new InternalError('IR value constructor "$name" must return its value');
 				}
 			}
 		// A method slot has one physical signature, its topmost declaration's. An override in it with another one is handed
 		// values it does not expect when called through the slot (IrOverrideBridges gives such overrides a bridge). Calls are
 		// checked against their receiver's own entry, so with every entry agreeing with its slot, calls agree with it too.
-		for (object in program.objects)
-			if (object.base != null)
+		for (object in program.objects) {
+			final objectBase = object.base;
+			if (objectBase != null)
 				for (method in object.methods) {
 					var ownFn = functionsByName.findSymbol(method.functionName);
 					if (ownFn != null) {
 						var slotFn:Null<IrFunction> = null,
 							slotNative:Null<IrSignature> = null,
-							current = objects.get(object.base);
+							current = objects.get(objectBase);
 						while (current != null) {
 							for (baseMethod in current.methods)
 								if (baseMethod.name == method.name) {
@@ -508,7 +511,8 @@ class IrVerifier {
 										}
 									}
 								}
-							current = current.base == null ? null : objects.get(current.base);
+							final currentBase = current.base;
+							current = currentBase == null ? null : objects.get(currentBase);
 						}
 						if (slotFn != null) {
 							if (ownFn != slotFn && !sameFunctionSlotSignature(ownFn, slotFn)) {
@@ -526,10 +530,11 @@ class IrVerifier {
 					var own = ownId.isNone() ? null : natives.get(ownId);
 					if (own == null)
 						continue;
-					var slot = slotSignature(objectTable, object.base, method.name, signature);
+					var slot = slotSignature(objectTable, objectBase, method.name, signature);
 					if (slot != null && !sameSlotSignature(own, slot))
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
+		}
 		// Private enum records and values containing opaque references need logical escape adapters.
 		for (object in program.objects) {
 			var roles = (object.boxedValue != null ? 1 : 0) + (object.inlineEnum != null ? 1 : 0)
@@ -662,7 +667,10 @@ class IrVerifier {
 			!id.isNone() && closureCasts.exists(id);
 		}, (id:SymbolId) -> closureCasts.get(id)),
 			new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
-			(key:String) -> classIds == null ? null : classIds.get(key),
+			(key:String) -> {
+				var table = classIds;
+				table == null ? null : table.get(key);
+			},
 			(key:String) -> false));
 	}
 
@@ -725,7 +733,7 @@ class IrVerifier {
 	/** The text of the target type `fn` casts closures to, when it is a closure cast: no two functions may cast to one type. */
 	static function closureCastKey(fn:IrFunction):Null<String>
 		return switch fn.kind {
-			case ClosureCast(target): Std.string(target);
+			case ClosureCast(target): IrTypeIdentity.text(target);
 			default: null;
 		};
 
@@ -764,7 +772,7 @@ class IrVerifier {
 			return null;
 		var fieldFound = false;
 		var stored = switch access.element {
-			case Enum(name), Nullable(Enum(name)):
+			case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name();
 				var resolved = IrInlineEnumStorage.resolve(enumList, objectTable, name);
 				if (resolved == null)
 					throw new InternalError("Lane carrier accessor requires inline enum storage");
@@ -801,7 +809,7 @@ class IrVerifier {
 		};
 		var element = declared.element, operation = declared.operation, array:IrType = Array(element);
 		var wrapper:Null<IrType> = !IrValueArrayElements.isOptionalBoundary(operation) ? null : switch element {
-			case Nullable(Obj(name)): Obj(IrOptionalScalarFlow.wrapperName(name));
+			case Nullable(Obj(nameSym)): var name = nameSym.name(); Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName(name)));
 			default: throw invalid("an optional boundary serves an array of optional value objects");
 		};
 		// A type the declaration gives is in the signature as declared, or as the Wasm backends' Dynamic erasure represents it: it
@@ -817,7 +825,8 @@ class IrVerifier {
 			for (index in 0...types.length) {
 				var type = expected[index];
 				if (type == null) {
-					if (types[index].match(Void) || (wrapper != null && !represents(wrapper, types[index])))
+					final wrap = wrapper;
+					if (types[index].match(Void) || (wrap != null && !represents(wrap, types[index])))
 						return false;
 				} else if (!represents(type, types[index]))
 					return false;
@@ -912,7 +921,7 @@ class IrVerifier {
 			};
 		function environmentClosure(type:IrType):Null<IrType> {
 			var object = switch type {
-				case Obj(name): objects.get(name);
+				case Obj(nameSym): var name = nameSym.name(); objects.get(name);
 				default: null;
 			};
 			if (object == null || object.isValue || object.fields.length != 1 || object.fields[0].name != "closure")
@@ -968,7 +977,7 @@ class IrVerifier {
 		// ABI (`IrScalarArguments`) rewrite signatures and keep the declarations.
 		function represents(declared:IrType, type:IrType):Bool
 			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type) || switch [declared, type] {
-				case [Enum(name), EnumTag(tag)]: name == tag;
+				case [Enum(nameSym), EnumTag(tagSym)]: var name = nameSym.name(); var tag = tagSym.name(); name == tag;
 				case [Function(_, _), Function(_, _)]: true;
 				case [Nullable(inner), Nullable(other)]: represents(inner, other);
 				default: false;
@@ -1012,7 +1021,7 @@ class IrVerifier {
 			return new InternalError('Invalid enum helper "${fn.name}": $why');
 		function declared(type:IrType):IrEnum {
 			var found = switch type {
-				case Enum(name):
+				case Enum(nameSym): var name = nameSym.name();
 					var id = SymbolTable.known(name);
 					id.isNone() ? null : enums.get(id);
 				default: null;
@@ -1023,8 +1032,8 @@ class IrVerifier {
 		}
 		function represents(declared:IrType, type:IrType):Bool
 			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type) || switch [declared, type] {
-				case [Enum(name), EnumTag(tag)]: name == tag;
-				case [Enum(name), Obj(storage)]:
+				case [Enum(nameSym), EnumTag(tagSym)]: var name = nameSym.name(); var tag = tagSym.name(); name == tag;
+				case [Enum(nameSym), Obj(storageSym)]: var name = nameSym.name(); var storage = storageSym.name();
 					var id = SymbolTable.known(name);
 					var found = id.isNone() ? null : enums.get(id);
 					found != null && found.inlineStorage == storage;
@@ -1057,7 +1066,7 @@ class IrVerifier {
 				var found = declared(type), storage = found.inlineStorage;
 				if (storage == null)
 					throw invalid('its enum has no inline storage: ${found.name}');
-				var record:IrType = Obj(storage);
+				var record:IrType = Obj(SymbolTable.intern(storage));
 				function inCase(constructor:Int):Bool
 					return constructor >= 0 && constructor < found.cases.length;
 				switch role {
@@ -1097,7 +1106,7 @@ class IrVerifier {
 			return new InternalError('Invalid optional helper "${fn.name}": $why');
 		function declaredClass(type:IrType):IrObject {
 			var found = switch type {
-				case Obj(name): objects.get(name);
+				case Obj(nameSym): var name = nameSym.name(); objects.get(name);
 				default: null;
 			};
 			if (found == null)
@@ -1106,7 +1115,7 @@ class IrVerifier {
 		}
 		function valueClass(type:IrType):Null<IrObject> {
 			var found = switch type {
-				case Obj(name): objects.get(name);
+				case Obj(nameSym): var name = nameSym.name(); objects.get(name);
 				default: null;
 			};
 			return found != null && found.isValue ? found : null;
@@ -1127,7 +1136,7 @@ class IrVerifier {
 				if (value == null)
 					throw invalid('it is not declared for a value class: ${IrTypeIdentity.text(subject)}');
 				var optional:IrType = Nullable(subject),
-					wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName(value.name));
+					wrapper:IrType = Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName(value.name)));
 				switch IrProviders.base(operation) {
 					case ProviderOperation.OptionalCopy: fits([optional], optional);
 					case ProviderOperation.OptionalBox: fits([wrapper], optional);
@@ -1475,7 +1484,7 @@ class IrVerifier {
 	static function verifyExactCast(fn:IrFunction, body:IrBody, row:Int, blockId:Int, exact:IrExactTypeFacts,
 			classIds:IrVerifyTable<Int>):Void {
 		var expected = switch body.valueType(body.output(row)) {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 		if (expected == null || !exact.isExactly(blockId, body.operand(row, 0), expected, classIds.get))
@@ -1540,7 +1549,7 @@ class IrVerifier {
 
 	static function requiresLogicalValueAdapter(type:IrType, values:IrVerifyTable<Bool>):Bool
 		return switch type {
-			case Obj(name): values.exists(name);
+			case Obj(nameSym): var name = nameSym.name(); values.exists(name);
 			case Nullable(element), Array(element), Iterator(element): requiresLogicalValueAdapter(element, values);
 			case Function(arguments, result):
 				var found = requiresLogicalValueAdapter(result, values);
@@ -1581,7 +1590,7 @@ class IrVerifier {
 			fn.result);
 		if (!sameType(target, actualTarget))
 			return false;
-		var castName = closureCasts.get(Std.string(source));
+		var castName = closureCasts.get(IrTypeIdentity.text(source));
 		if (castName == null)
 			return false;
 		var castSignature = signatures.get(castName);
@@ -1692,7 +1701,7 @@ class IrVerifier {
 				case IrOpcode.Call:
 					intrinsic == IrIntrinsic.LaneReferencePack || intrinsic == IrIntrinsic.AreaLoad
 						|| callee == IrValueLaneReference.READ
-						|| carrierSlots.exists(callee) && carrierSlots.get(callee) == false;
+						|| (callee != null && carrierSlots.exists(callee) && carrierSlots.get(callee) == false);
 				default: false;
 			};
 			if (!made)
@@ -1706,8 +1715,8 @@ class IrVerifier {
 					var allowed = switch opcode {
 						case IrOpcode.FieldSet: index == 1;
 						case IrOpcode.Call:
-							scalarFunctions.exists(callee)
-								|| carrierSlots.exists(callee) && carrierSlots.get(callee) == true
+							(callee != null && scalarFunctions.exists(callee))
+								|| (callee != null && carrierSlots.exists(callee) && carrierSlots.get(callee) == true)
 								|| intrinsic == IrIntrinsic.AreaStore && count == 3 && index == 2
 								|| intrinsic == IrIntrinsic.LaneReferenceUnpack && count == 1
 								|| callee == IrValueLaneReference.WRITE && count == 4 && index == 3;
@@ -1732,7 +1741,7 @@ class IrVerifier {
 						case IrOpcode.Call:
 							(intrinsic == IrIntrinsic.AreaLoad && count == 2 || intrinsic == IrIntrinsic.AreaStore
 								&& count == 3) && index == 0
-								|| scalarFunctions.exists(callee);
+								|| (callee != null && scalarFunctions.exists(callee));
 						case IrOpcode.CallClosure:
 							index > 0 && scalarClosureArgument(body.valueType(body.operand(row, 0)), body, row, index);
 						default: false;
@@ -1880,21 +1889,22 @@ class IrVerifier {
 					throw new InternalError('IR catch value must be Dyn');
 			case IrOpcode.GlobalGet:
 				var name = body.symbol(row).name;
-				if (!globals.exists(name))
-					throw new InternalError('Unknown IR static field "$name"');
 				var type = globals.get(name);
+				if (type == null)
+					throw new InternalError('Unknown IR static field "$name"');
 				if (!sameType(outType, type))
-					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(outType)})');
+					throw new InternalError('Mismatched IR static field "$name" (declared=${IrTypeIdentity.text(type)}, actual=${IrTypeIdentity.text(outType)})');
 			case IrOpcode.TypeDescriptor:
-				if (!sameType(outType, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR)))
+				if (!sameType(outType, Obj(SymbolTable.intern(compiler.core.StdlibNames.TYPE_DESCRIPTOR))))
 					throw new InternalError('IR type descriptor of "${body.symbol(row).name}" must be Obj(${compiler.core.StdlibNames.TYPE_DESCRIPTOR})');
 			case IrOpcode.GlobalSet:
 				var name = body.symbol(row).name;
-				if (!globals.exists(name))
+				var type = globals.get(name);
+				if (type == null)
 					throw new InternalError('Unknown IR static field "$name"');
-				var type = globals.get(name), valueType = body.valueType(body.operand(row, 0));
+				var valueType = body.valueType(body.operand(row, 0));
 				if (!sameType(valueType, type))
-					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(valueType)})');
+					throw new InternalError('Mismatched IR static field "$name" (declared=${IrTypeIdentity.text(type)}, actual=${IrTypeIdentity.text(valueType)})');
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div:
 				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
 				if (!sameType(outType, a) || !sameType(a, b)
@@ -2043,7 +2053,7 @@ class IrVerifier {
 				var typeName = body.symbol(row).name;
 				if (!isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
-				var object:IrObject = objects.getById(body.valueSymbolId(out));
+				var object:Null<IrObject> = objects.getById(body.valueSymbolId(out));
 				if (object == null)
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
 				if (object.isValue)
@@ -2062,7 +2072,7 @@ class IrVerifier {
 				else {
 					var field = findField(objectType, fieldName, objects);
 					if (field == null || !sameType(outType, IrTypeTools.valueType(field.type)))
-						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=$outType, declared=${field == null ? "missing" : Std.string(field.type)}');
+						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=${IrTypeIdentity.text(outType)}, declared=${field == null ? "missing" : IrTypeIdentity.text(field.type)}');
 				}
 			case IrOpcode.FieldSet:
 				placeResolved(fn, body, row);
@@ -2079,14 +2089,14 @@ class IrVerifier {
 				var fieldName = IrStructureAccess.fieldName(body, row),
 					structReceiver = body.operand(row, 0),
 					shape = switch body.valueType(structReceiver) {
-						case Structure(name): name;
+						case Structure(nameSym): var name = nameSym.name(); name;
 						default: throw new InternalError('A structure field "$fieldName" accessed on a value that is not a structure');
 					},
 						record = objects.getById(body.valueSymbolId(structReceiver)),
 						field = record == null ? null : findField(record, fieldName, objects),
 						accessed = opcode == IrOpcode.StructureGet ? outType : body.valueType(body.operand(row, 1));
 				if (field == null || !sameType(accessed, IrTypeTools.valueType(field.type)))
-					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as $accessed, declared ${field == null ? "missing" : Std.string(field.type)}');
+					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as ${IrTypeIdentity.text(accessed)}, declared ${field == null ? "missing" : IrTypeIdentity.text(field.type)}');
 			case IrOpcode.ArrayGet:
 				var aux = body.aux(row);
 				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.NON_NULL_ELEMENT) != 0)
@@ -2237,7 +2247,7 @@ class IrVerifier {
 						default: false;
 					};
 					if (!valid)
-						throw new InternalError('Reference identity requires class or interface references, got ${Std.string(type)}');
+						throw new InternalError('Reference identity requires class or interface references, got ${IrTypeIdentity.text(type)}');
 				}
 			case IrIntrinsic.ReceiverCheck:
 				if (count != 1 || !sameType(out, Void) || (!isReference(argumentType(0)) && !(switch argumentType(0) {
@@ -2306,12 +2316,12 @@ class IrVerifier {
 				throw new InternalError('Wrong IR argument type for "$name" at argument $index: got ${argumentType(index)}, expected ${signature.arguments[index]}');
 		if (!sameType(out, IrTypeTools.valueType(signature.result))
 			&& !trustedNativeResult(name, out, signature.result))
-			throw new InternalError('Wrong IR result type for "$name"');
+			throw new InternalError('Wrong IR result type for "$name": got ${IrTypeIdentity.text(out)}, expected ${IrTypeIdentity.text(signature.result)}');
 	}
 
 	static function requireObject(body:IrBody, value:IrValueId, objects:IrVerifyTable<IrObject>):IrObject {
 		return switch body.valueType(value) {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.getById(body.valueSymbolId(value));
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
@@ -2322,14 +2332,14 @@ class IrVerifier {
 
 	static function isObjectType(type:IrType, name:String):Bool
 		return switch type {
-			case Obj(value): value == name;
+			case Obj(valueSym): var value = valueSym.name(); value == name;
 			default: false;
 		};
 
 	static function isEnumType(type:IrType, name:String, enums:IrVerifyTable<IrEnum>):Bool
 		return switch type {
-			case Enum(value): value == name && enums.exists(name);
-			case EnumTag(value): value == name && enums.exists(name);
+			case Enum(valueSym): var value = valueSym.name(); value == name && enums.exists(name);
+			case EnumTag(valueSym): var value = valueSym.name(); value == name && enums.exists(name);
 			default: false;
 		};
 
@@ -2339,7 +2349,7 @@ class IrVerifier {
 	 */
 	static function expectSpan(type:IrType, symbol:SymbolId, objects:IrVerifyTable<IrObject>):Void {
 		var name = switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: throw new InternalError('IR span read of a value of type $type, which is no object');
 		};
 		var root = objects.getById(symbol);
@@ -2428,14 +2438,14 @@ class IrVerifier {
 				kind:IrFunctionKind
 			}> {
 		return switch type {
-			case Obj(objectName):
+			case Obj(objectNameSym): var objectName = objectNameSym.name();
 				var object = objects.getById(receiverSymbol);
 				if (object == null)
 					throw new InternalError('Unknown IR object "$objectName"');
 				var functionName = findMethodFunction(object, name, objects);
 				if (functionName == null || !signatures.exists(functionName)) null;
 				else signatures.get(functionName);
-			case Virtual(interfaceName):
+			case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 				var interfaceDecl = interfaces.getById(receiverSymbol);
 				if (interfaceDecl == null) null;
 				else {
@@ -2443,7 +2453,7 @@ class IrVerifier {
 					if (method == null)
 						null;
 					else {
-						var arguments:Array<IrType> = [Virtual(interfaceName)];
+						var arguments:Array<IrType> = [Virtual(SymbolTable.intern(interfaceName))];
 						arguments = arguments.concat(method.arguments);
 						{
 							arguments:arguments, result:method.result, kind:Ordinary
@@ -2472,7 +2482,7 @@ class IrVerifier {
 
 	static function requireObjectType(type:IrType, objects:IrVerifyTable<IrObject>):IrObject {
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
@@ -2571,7 +2581,7 @@ class IrVerifier {
 
 	static function isIdentityReference(type:IrType, objects:IrVerifyTable<IrObject>):Bool
 		return switch type {
-			case Obj(name): var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && !object.isValue;
 			case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_): true;
 			case Nullable(inner): isIdentityReference(inner, objects);
@@ -2623,19 +2633,19 @@ class IrVerifier {
 		if (abiCompatible(actual, expected))
 			return true;
 		return switch actual {
-			case Obj(actualName): switch expected {
+			case Obj(actualNameSym): var actualName = actualNameSym.name(); switch expected {
 					case Obj(_):
 						var object = objects.get(actualName);
 						if (object == null) false;
 						else {
 							var base = object.base;
-							base != null && compatible(Obj(base), expected, objects, interfaces);
+							base != null && compatible(Obj(SymbolTable.intern(base)), expected, objects, interfaces);
 						}
 					case Dyn: true;
 					default: false;
 				};
-			case Virtual(actualName): switch expected {
-					case Virtual(expectedName): interfaceExtends(actualName, expectedName, interfaces);
+			case Virtual(actualNameSym): var actualName = actualNameSym.name(); switch expected {
+					case Virtual(expectedNameSym): var expectedName = expectedNameSym.name(); interfaceExtends(actualName, expectedName, interfaces);
 					case Dyn: true;
 					default: false;
 				};
@@ -2732,7 +2742,6 @@ class IrVerifyValues {
  * natives), and the check that no ordinary array operation of a function addresses one (`IrVerifier.verifyValueArraysLowered`); the
  * value array lowering checks each function it lowers, reading `key` as a fact (`IrArrayFactoryPass`).
  */
-@:nullSafety(Strict)
 class IrValueArrayLanes {
 	final valueObjects = new SymbolMap<Bool>();
 	final valueEnums = new SymbolMap<Bool>();
@@ -2808,10 +2817,10 @@ class IrValueArrayLanes {
 
 	function isLaneArrayType(type:IrType):Bool
 		return switch type {
-			case Array(Obj(name)) | Array(Nullable(Obj(name))):
+			case Array(Obj(nameSym)) | Array(Nullable(Obj(nameSym))): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				!id.isNone() && valueObjects.exists(id);
-			case Array(Enum(name)) | Array(Nullable(Enum(name))):
+			case Array(Enum(nameSym)) | Array(Nullable(Enum(nameSym))): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				!id.isNone() && valueEnums.exists(id);
 			case Array(EnumTag(_)): true;
@@ -2921,7 +2930,6 @@ class IrVerifyFunctions {
 			objectTable:IrObjectTable, eagerSignatures:Bool) {
 		this.functions = functions.copy();
 		this.index = index;
-		distinct = distinctKeys(functions);
 		this.natives = natives;
 		this.enums = enums;
 		this.objectTable = objectTable;
@@ -2929,6 +2937,7 @@ class IrVerifyFunctions {
 		objectList = program.objects;
 		enumList = program.enums;
 		laneValues = new IrInlineValueLayout(objectTable);
+		distinct = distinctKeys(functions);
 		// Parallel cold verification reads every signature from a table made up front, so worker threads never write a shared map.
 		if (eagerSignatures)
 			materialize();

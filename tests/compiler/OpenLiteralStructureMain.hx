@@ -62,7 +62,7 @@ class OpenLiteralStructureMain {
 			"		var c = {name: \"c\"};",
 			"		var d:{name:String, ?level:Int} = c;",
 			"		d.level = 29;",
-			"		return count(arguments) + c.level + helper() + (before == 2 ? 0 : 100);",
+			"		return count(arguments) + (c.level ?? 0) + (helper() ?? 0) + (before == 2 ? 0 : 100);",
 			"	}",
 			"}"
 		], 42);

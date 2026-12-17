@@ -23,7 +23,6 @@ import sys.io.File;
  * Every key is optional. `indentWidth` is the width of one indentation level: the number of spaces, or the columns a tab counts for
  * when lines are measured. A nested manifest without a `format` section (a package's tests) takes its enclosing project's.
  */
-@:nullSafety(Strict)
 class ProjectFormat {
 	/** The manifest names, as project.PackageManifest.find looks for them (which also refuses a directory with both). */
 	static final MANIFESTS = ["haxeon.toml", "haxeon.json"];

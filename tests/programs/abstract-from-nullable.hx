@@ -32,6 +32,7 @@ abstract Amount(Holder) {
 function read(amount:Amount):Float
 	return amount.total();
 
+@:nullSafety(Off)
 function sum(first:Source, ?second:Source):Float {
 	var total = read(first);
 	if (first != null)

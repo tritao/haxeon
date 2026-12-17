@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -47,7 +48,7 @@ class PostInlineStructureFoldMain {
 			isValue: false,
 			interfaces: [],
 			methods: [],
-			fields: [{name: "small", type: I8}, {name: "held", type: Obj("Held")}]
+			fields: [{name: "small", type: I8}, {name: "held", type: Obj(SymbolTable.intern("Held"))}]
 		};
 		var held:IrObject = {
 			name: "Held",
@@ -85,9 +86,9 @@ class PostInlineStructureFoldMain {
 	/** A field stored at its own width, and one holding a value object, are no plain slot: their accesses stay. */
 	static function keepsOtherStorage():Void {
 		var b = new IrBuilder();
-		var mixed = b.toVirtual(b.newObject("Mixed"), Structure("Mixed"));
+		var mixed = b.toVirtual(b.newObject("Mixed"), Structure(SymbolTable.intern("Mixed")));
 		var small = get(b, mixed, "small", I32);
-		get(b, mixed, "held", Obj("Held"));
+		get(b, mixed, "held", Obj(SymbolTable.intern("Held")));
 		b.returnValue(small);
 		var out = cleanup(b.finish("narrow", I32, Ordinary));
 		expect(IrRows.count(out, IrOpcode.StructureGet) == 2,
@@ -97,7 +98,7 @@ class PostInlineStructureFoldMain {
 
 	/** An argument is no record made here: its accesses stay. */
 	static function keepsInexactObjects():Void {
-		var b = new IrBuilder(), point = b.argument("point", Structure("Point"));
+		var b = new IrBuilder(), point = b.argument("point", Structure(SymbolTable.intern("Point")));
 		b.returnValue(get(b, point, "x", I32));
 		var out = cleanup(b.finish("argument", I32, Ordinary));
 		expect(IrRows.count(out, IrOpcode.StructureGet) == 1, "an access to a structure argument stays");
@@ -109,7 +110,7 @@ class PostInlineStructureFoldMain {
 		var point = structureOf(b, b.newObject("Point"));
 		set(b, point, "x", a);
 		b.returnValue(point);
-		var out = cleanup(b.finish("escaping", Structure("Point"), Ordinary));
+		var out = cleanup(b.finish("escaping", Structure(SymbolTable.intern("Point")), Ordinary));
 		expect(IrRows.count(out, IrOpcode.StructureSet) == 0, "an access to an escaping literal still folds");
 		expect(IrRows.count(out, IrOpcode.FieldSet) == 1, "the folded write stays on the escaping record");
 		expect(IrRows.count(out, IrOpcode.ToVirtual) == 1, "the conversion of an escaping literal stays");
@@ -137,7 +138,7 @@ class PostInlineStructureFoldMain {
 		var second = literal(b, c, b.constInt(100));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure("Point"), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("joined", I32, Ordinary));
 		for (opcode in [
@@ -172,7 +173,7 @@ class PostInlineStructureFoldMain {
 			points:Array<IrPhiInput> = [{block: entry.id, value: start}];
 		b.jump(header);
 		b.select(header);
-		var counted = b.phi(I32, counts), current = b.phi(Structure("Point"), points);
+		var counted = b.phi(I32, counts), current = b.phi(Structure(SymbolTable.intern("Point")), points);
 		b.branch(b.less(counted, n), body, exit);
 		b.select(body);
 		var step = b.add(counted, b.constInt(1));
@@ -216,7 +217,7 @@ class PostInlineStructureFoldMain {
 		var second = record(b, b.constInt(30), b.constInt(40));
 		b.jump(merge);
 		b.select(merge);
-		var records = b.phi(Obj("Point"), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var records = b.phi(Obj(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
 		var point = structureOf(b, records);
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("converted", I32, Ordinary));
@@ -247,7 +248,7 @@ class PostInlineStructureFoldMain {
 		var second = literal(b, b.constInt(30), b.constInt(40));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure("Point"), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
 		set(b, point, "x", b.constInt(5));
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("written", I32, Ordinary));
@@ -273,10 +274,10 @@ class PostInlineStructureFoldMain {
 		var made = literal(b, b.constInt(1), b.constInt(2));
 		b.jump(merge);
 		b.select(right);
-		var none = b.constNull(Structure("Point"));
+		var none = b.constNull(Structure(SymbolTable.intern("Point")));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure("Point"), [{block: left.id, value: made}, {block: right.id, value: none}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: made}, {block: right.id, value: none}]);
 		b.returnValue(get(b, point, "x", I32));
 		var out = cleanup(b.finish("nullable", I32, Ordinary));
 		expect(IrRows.count(out, IrOpcode.StructureGet) == 1,
@@ -289,7 +290,7 @@ class PostInlineStructureFoldMain {
 	static function keepsInexactPhiWebs():Void {
 		var b = new IrBuilder(),
 			condition = b.argument("condition", Bool),
-			other = b.argument("other", Structure("Point")),
+			other = b.argument("other", Structure(SymbolTable.intern("Point"))),
 			left = b.createBlock(),
 			right = b.createBlock(),
 			merge = b.createBlock();
@@ -300,7 +301,7 @@ class PostInlineStructureFoldMain {
 		b.select(right);
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure("Point"), [{block: left.id, value: made}, {block: right.id, value: other}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: made}, {block: right.id, value: other}]);
 		set(b, point, "y", b.constInt(3));
 		b.returnValue(get(b, point, "x", I32));
 		var out = cleanup(b.finish("mixed", I32, Ordinary));
@@ -340,7 +341,7 @@ class PostInlineStructureFoldMain {
 
 	/** A literal's structure value: its record converted, as IR generation makes it. */
 	static function structureOf(b:IrBuilder, record:IrValue):IrValue
-		return b.toVirtual(record, Structure("Point"));
+		return b.toVirtual(record, Structure(SymbolTable.intern("Point")));
 
 	static function get(b:IrBuilder, structure:IrValue, field:String, type:IrType):IrValue
 		return b.fieldGet(structure, field, type);

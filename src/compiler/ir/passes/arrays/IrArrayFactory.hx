@@ -17,7 +17,6 @@ import compiler.ir.pipeline.IrProgramAssembler;
  * Lane factories consume their own requests; this factory emits ordinary physical arrays afterwards.
  * There is no erased temporary or reflective descriptor in a logical allocation.
  */
-@:nullSafety(Strict)
 class IrArrayFactory {
 	public static inline final NAME = "$array:allocate";
 
@@ -92,12 +91,12 @@ class IrArrayFactory {
 			case U16: "u16";
 			case U32: "u32";
 			case U64: "u64";
-			case Obj(name): "obj:" + name;
-			case Enum(name): "enum:" + name;
-			case Abstract(name): "abs:" + name;
-			case Virtual(name): "virt:" + name;
-			case Structure(name): "struct:" + name;
-			case EnumTag(name): "etag:" + name;
+			case Obj(nameSym): var name = nameSym.name(); "obj:" + name;
+			case Enum(nameSym): var name = nameSym.name(); "enum:" + name;
+			case Abstract(nameSym): var name = nameSym.name(); "abs:" + name;
+			case Virtual(nameSym): var name = nameSym.name(); "virt:" + name;
+			case Structure(nameSym): var name = nameSym.name(); "struct:" + name;
+			case EnumTag(nameSym): var name = nameSym.name(); "etag:" + name;
 			case Nullable(element): "null<" + typeKey(element) + ">";
 			case Array(element): "arr<" + typeKey(element) + ">";
 			case Iterator(element): "iter<" + typeKey(element) + ">";

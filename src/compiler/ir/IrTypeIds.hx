@@ -2,7 +2,6 @@ package compiler.ir;
 
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
-import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 import sys.thread.Mutex;
 
@@ -13,7 +12,6 @@ import sys.thread.Mutex;
  * compiles. The table only grows.
  */
 @:threadSafe
-@:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */
 	public static inline final SIMPLE_COUNT = 18;
@@ -158,8 +156,8 @@ class IrTypeIds {
 			case _: type;
 		}
 		var sym = switch own {
-			case Obj(name) | Enum(name) | EnumTag(name) | Virtual(name) | Abstract(name) | Structure(name):
-				SymbolTable.intern(name);
+			case Obj(s) | Enum(s) | EnumTag(s) | Virtual(s) | Abstract(s) | Structure(s):
+				s;
 			case _:
 				SymbolId.NONE;
 		}

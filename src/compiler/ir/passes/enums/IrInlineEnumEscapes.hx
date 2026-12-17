@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -11,7 +12,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrVerifier;
 
 /** Materialize the nominal boxed enum only at a genuine Dynamic/reflection/native boundary. */
-@:nullSafety(Strict)
 class IrInlineEnumEscapes {
 	/** The provider that boxes the inline storage of the enum `name` as its nominal enum, which a boundary calls directly. */
 	public static function boxName(name:String):String
@@ -39,13 +39,13 @@ class IrInlineEnumEscapes {
 		var made = derive ?? (_, _, make) -> make();
 		function converted(builder:IrBuilder, value:IrValue, logical:IrType, toStorage:Bool):IrValue {
 			var nested = switch logical {
-				case Enum(name), Nullable(Enum(name)): declarations.get(name);
+				case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name(); declarations.get(name);
 				default: null;
 			};
 			var nestedStorage = nested == null ? null : nested.inlineStorage;
 			if (nested != null && nestedStorage != null) {
 				if (toStorage) return builder.call(unboxName(nested.name), [builder.toDyn(value)],
-					Obj(nestedStorage));
+					Obj(SymbolTable.intern(nestedStorage)));
 				return builder.safeCast(builder.call(boxName(nested.name), [value], Dyn), logical);
 			}
 			if (!IrVerifier.sameType(value.type, logical))
@@ -60,7 +60,7 @@ class IrInlineEnumEscapes {
 			if (shape == null || storageName == null || shape.valueObject.name != storageName)
 				throw new InternalError('Invalid enum escape storage for "$name"');
 			IrInlineEnumStorage.validate(declaration, objects);
-			var storage:IrType = Obj(storageName), access = new IrInlineEnumCaseAccess(shape, objects);
+			var storage:IrType = Obj(SymbolTable.intern(storageName)), access = new IrInlineEnumCaseAccess(shape, objects);
 			result.push(made(boxName(name), name, () -> {
 				var box = new IrBuilder(),
 					value = box.argument("value", storage),
@@ -82,7 +82,7 @@ class IrInlineEnumEscapes {
 					box.select(boxNext);
 				}
 				box.throwValue(box.toDyn(box.constString("Invalid inline enum tag")));
-				box.finish(boxName(name), Dyn, Provider(Enum(name),
+				box.finish(boxName(name), Dyn, Provider(Enum(SymbolTable.intern(name)),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")));
 			}));
 			result.push(made(unboxName(name), name, () -> {
@@ -94,7 +94,7 @@ class IrInlineEnumEscapes {
 				unbox.select(absent);
 				unbox.returnValue(access.nullValue(unbox));
 				unbox.select(populated);
-				var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
+				var checked = unbox.safeCast(input, Enum(SymbolTable.intern(name))), index = unbox.enumIndex(checked);
 				for (constructor in 0...declaration.cases.length) {
 					var unboxCase = unbox.createBlock(), unboxNext = unbox.createBlock();
 					unbox.branch(unbox.equal(index, unbox.constInt(constructor)), unboxCase, unboxNext);
@@ -109,7 +109,7 @@ class IrInlineEnumEscapes {
 					unbox.select(unboxNext);
 				}
 				unbox.throwValue(unbox.toDyn(unbox.constString("Invalid enum case index")));
-				unbox.finish(unboxName(name), storage, Provider(Enum(name),
+				unbox.finish(unboxName(name), storage, Provider(Enum(SymbolTable.intern(name)),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")));
 			}));
 		}

@@ -11,7 +11,6 @@ enum TargetKind {
  * no ambient target state. IR generation reads none of it (ADR 0003 layer 4): what a target makes of generated IR is the target
  * lowering's (`IrTargetLowering`), the first of the passes.
  */
-@:nullSafety(Strict)
 class TargetProfile {
 	public final kind:TargetKind;
 

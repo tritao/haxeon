@@ -107,13 +107,13 @@ class FlagsMain {
 		// Reference-valued maps use native primitives; the interpreter validates the core flags above.
 		// Exercise the typed cursor-cache key shape and its read allocations on the three runtimes.
 		var mapped = source.replace("class Probe {",
-			'enum NativeShape:Int { Arrow=0; Text=1; } class Probe { public static var cache:Map<NativeShape,Holder>; public static var states:Map<Int,Access>;');
+			'enum NativeShape:Int { Arrow=0; Text=1; } class Probe { public static var cache:Map<NativeShape,Holder> = new Map(); public static var states:Map<Int,Access> = new Map();');
 		mapped = mapped.replace("total+=read(result);",
 			'var cached=cache.get(NativeShape.Text); if(cached==null || cached.code!=Access.Read || !cached.initial.isEmpty())return -3; total+=read(result);');
 		mapped = mapped.replace("if(Probe.perform(32)!=32)",
 			'Probe.states=new Map(); Probe.states.set(0,Access.empty()); Probe.cache=new Map(); Probe.cache.set(NativeShape.Text,holder); if(Probe.perform(32)!=32)');
-		mapped = mapped.replace("public static var states:Map<Int,Access>;",
-			'public static var states:Map<Int,Access>; @:expose public static function scalarChecks(count:Int, checked:Bool):Int { var total=0; for(i in 0...count) { if(checked) { if(!states.exists(0))return -4; var state:Access=states.get(0); if(!state.isEmpty())return -4; } else { var state:Access=cast states.get(0); if(!state.isEmpty())return -4; } total++; } return total; }');
+		mapped = mapped.replace("public static var states:Map<Int,Access> = new Map();",
+			'public static var states:Map<Int,Access> = new Map(); @:expose public static function scalarChecks(count:Int, checked:Bool):Int { var total=0; for(i in 0...count) { if(checked) { if(!states.exists(0))return -4; var state:Access=states.get(0); if(!state.isEmpty())return -4; } else { var state:Access=cast states.get(0); if(!state.isEmpty())return -4; } total++; } return total; }');
 		c.update("Main.hx", mapped);
 		p = c.compile("Main").ir;
 		var holder = Lambda.find(p.objects, o -> o.name == "Holder");

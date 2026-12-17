@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
@@ -46,7 +47,7 @@ class StaticNullCheckReuseMain {
 	// A function that reads a field of a static, so it gets a check and a shared helper.
 	static function reader(name:String, global:String, offset:Int):IrFunction {
 		var b = new IrBuilder();
-		var g = new IrValue(100, "g", Obj("Box"));
+		var g = new IrValue(100, "g", Obj(SymbolTable.intern("Box")));
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, g, IrSymbol.of(global).id,
 			IrPosition.generated("test"));
 		var v = b.fieldGet(g, "v", I32);
@@ -127,7 +128,7 @@ class StaticNullCheckReuseMain {
 			boxed = IrRows.has(read, IrOpcode.ToDyn),
 			typedHelper = IrRows.has(read, IrOpcode.Call,
 				(body, row) -> StringTools.startsWith(body.symbol(row).name, "$static$nonnull$value$")
-				&& Type.enumEq(body.valueType(body.operand(row, 0)), Obj("Box")));
+				&& Type.enumEq(body.valueType(body.operand(row, 0)), Obj(SymbolTable.intern("Box"))));
 		expect(!boxed && typedHelper, "value static checks keep their typed reference without a dynamic box");
 		var referenceObject:IrObject = {
 			name: "Box",
@@ -140,7 +141,7 @@ class StaticNullCheckReuseMain {
 		var referenceChecked = build(sources, [referenceObject]);
 		expect(byName(referenceChecked).exists("__static$nonnull$S.a"),
 			"changing a value to a reference rewrites the functions that read one");
-		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj("Box")), src = new IrValue(101, "src", Obj("Box"));
+		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj(SymbolTable.intern("Box"))), src = new IrValue(101, "src", Obj(SymbolTable.intern("Box")));
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, dst, IrSymbol.of("S.dst").id,
 			IrPosition.generated("test"));
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
@@ -149,8 +150,8 @@ class StaticNullCheckReuseMain {
 			Void);
 		b.returnValue(b.constVoid());
 		var init = b.finish("__init", Void, Ordinary),
-			checked = byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init");
-		var checkedBody = Needed.present(checked, "checked").body,
+			checked = Needed.present(byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init"), "checked");
+		var checkedBody = checked.body,
 			checks:Array<String> = [
 				for (row in IrRows.of(checked, IrOpcode.Call))
 					if (StringTools.startsWith(checkedBody.symbol(row).name, "__static$nonnull$"))

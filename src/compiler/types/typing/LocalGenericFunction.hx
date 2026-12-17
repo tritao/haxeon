@@ -27,7 +27,6 @@ typedef LocalLambdaParts = {
 }
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
-@:nullSafety(Strict)
 class LocalGenericFunction {
 	public final signature:AstFunction;
 	public final parameters:Array<String>;

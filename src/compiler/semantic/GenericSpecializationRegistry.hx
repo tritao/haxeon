@@ -32,7 +32,6 @@ typedef GenericSpecializationRequest = {
 	final constants:Map<String, String>;
 }
 
-@:nullSafety(Strict)
 class GenericSpecializationRegistry {
 	var names:Map<String, String> = [];
 

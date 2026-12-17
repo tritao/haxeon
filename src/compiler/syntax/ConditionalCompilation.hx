@@ -24,11 +24,9 @@ private typedef ConditionalFrame = {
 }
 
 /** An active `#error`: the source says it cannot be compiled with these defines. */
-@:nullSafety(Strict)
 class ErrorDirective extends CompileError {}
 
 /** Source-offset-preserving evaluation of Haxe conditional directives. */
-@:nullSafety(Strict)
 class ConditionalCompilation {
 	/** The defines `values` names (`NAME` or `NAME=VALUE`), by name; a define without a value is `"1"`. */
 	public static function defineMap(values:Array<String>):Map<String, String> {
@@ -375,7 +373,6 @@ class ConditionalCompilation {
 	}
 }
 
-@:nullSafety(Strict)
 private class DefineExpression {
 	final expression:String;
 	final defines:Map<String, String>;

@@ -206,7 +206,7 @@ class TyperStateMain {
 		"public function get():Null<V> return kind.last; public function both(other:Kind<V>):Array<Kind<V>> return [kind, other]; }");
 
 	static final bumpedUsesSource = "import Kind; class Uses { public static function all():Int "
-		+ "return (new Holder<Int>().get() == null ? 1 : 0) + bump(1); public static function bump(n:Int):Int return n + 1; }";
+		+ "return (new Holder<Int>().get() == null ? 1 : 0) + new Holder<Int>().both(new Kind<Int>()).length + bump(1); public static function bump(n:Int):Int return n + 1; }";
 
 	/**
 	 * Edits a warm session builds, in which a kept specialization is registered as the build that typed it registered it

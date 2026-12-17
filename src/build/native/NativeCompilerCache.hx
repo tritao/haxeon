@@ -18,7 +18,6 @@ import sys.FileSystem;
  * preprocessed source. Otherwise a source whose preprocessed output names a file that is not there (HarfBuzz's generated
  * parsers carry `#line` markers for their Ragel grammars) is never cached, and its 11 s compile is repeated every build.
  */
-@:nullSafety(Strict)
 class NativeCompilerCache {
 	/**
 	 * The ccache executable to launch compilers through, or null when it is turned off or not installed: on Windows the one the

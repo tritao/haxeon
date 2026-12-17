@@ -61,7 +61,6 @@ enum NullSafetyUse {
  * findings are errors (`E1005`), or warnings (`W1003`) for a package whose setting is `warn`; the errors are kept until the
  * typing ends, so one body reports all of its own.
  */
-@:nullSafety(Strict)
 class NullSafety {
 	public static final ERROR = DiagnosticCode.NAME_OR_MEMBER;
 	public static final WARNING = DiagnosticCode.NULL_SAFETY_WARNING;
@@ -201,10 +200,8 @@ class NullSafety {
 				mode:NullSafetyMode,
 				warns:Bool
 			} {
-		// Haxe's `safety_mode` over the rules, then the type's metadata, then the member's: Off anywhere wins, Strict and
-		// StrictThreaded override, and Loose applies only when nothing came before. Folded as met, as every body asks. The
-		// standard library is checked only where its own metadata or a rule naming a path asks, as stock Haxe's: a rule on every
-		// module (the empty path) leaves it out.
+		// Rules, then the type's metadata, then the member's; strict null safety is the default when nothing overrides it.
+		// An empty-path rule leaves the standard library out, so `--null-safety=off` keeps stdlib strict.
 		fold.reset();
 		if (rules.length > 0)
 			fold.resume(rulesFold(owner, declaration.span));
@@ -214,8 +211,7 @@ class NullSafety {
 		for (entry in memberMetadata)
 			if (entry.name == "nullSafety")
 				fold.add(metadataMode(entry));
-		var found = fold.result();
-		return found == null ? OFF : found;
+		return fold.result();
 	}
 
 	/** The fold of the rules that reach the type `owner`, declared at `span`: made once per type and file. */
@@ -768,7 +764,6 @@ private typedef CheckedDeclaration = {
 }
 
 /** A `ModeFold`'s state after the rules that reach one type, declared in the file at `path` (`NullSafety.rulesFold`). */
-@:nullSafety(Strict)
 private class RuleFold {
 	public final path:String;
 	public final off:Bool;
@@ -784,9 +779,10 @@ private class RuleFold {
 }
 
 /** Haxe's `safety_mode` over the modes a body's rules and metadata state, in order (`NullSafety.resolve`). */
-@:nullSafety(Strict)
 private class ModeFold {
 	/** The results `result` gives, shared: every body asks for one. */
+	static final OFF:{mode:NullSafetyMode, warns:Bool} = {mode: Off, warns: false};
+
 	static final STRICT:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: false};
 
 	static final STRICT_WARNS:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: true};
@@ -816,23 +812,35 @@ private class ModeFold {
 	public function save(path:String):RuleFold
 		return new RuleFold(path, off, mode, warnsOnly);
 
-	/** Off anywhere wins; Strict and StrictThreaded override Warn. */
+	/** Later scopes override `Off`; `Strict` and `StrictThreaded` override `Warn`. */
 	public function add(entry:NullSafetyMode):Void
 		switch entry {
 			case Off:
 				off = true;
+				mode = null;
+				warnsOnly = true;
 			case Warn:
-				mode = Strict;
-			case Strict, StrictThreaded:
-				mode = entry;
+				off = false;
+				if (mode == null)
+					mode = Strict;
+			case Strict:
+				off = false;
+				if (mode != StrictThreaded)
+					mode = Strict;
+				warnsOnly = false;
+			case StrictThreaded:
+				off = false;
+				mode = StrictThreaded;
 				warnsOnly = false;
 		}
 
-	/** The mode found, or null when it is Off. */
-	public function result():Null<{mode:NullSafetyMode, warns:Bool}> {
+	/** The mode found, defaulting to `Strict` when nothing explicitly turned it off or changed it. */
+	public function result():{mode:NullSafetyMode, warns:Bool} {
+		if (off)
+			return OFF;
 		var found = mode;
-		if (off || found == null)
-			return null;
+		if (found == null)
+			return STRICT;
 		return switch found {
 			case StrictThreaded: warnsOnly ? STRICT_THREADED_WARNS : STRICT_THREADED;
 			case Strict: warnsOnly ? STRICT_WARNS : STRICT;

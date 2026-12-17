@@ -23,7 +23,6 @@ typedef WasmGcValueArrayScalarAccess = {
 }
 
 /** Specialize scalar runtime calls using their typed array and constant field operands. */
-@:nullSafety(Strict)
 class WasmGcValueArrayAccessors {
 	public final accesses:Map<String, WasmGcValueArrayScalarAccess> = [];
 	public final program:IrProgram;
@@ -142,10 +141,10 @@ class WasmGcValueArrayAccessors {
 			default: return null;
 		};
 		switch element {
-			case Obj(name), Nullable(Obj(name)):
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object == null || !object.isValue) return null;
-			case Enum(name), Nullable(Enum(name)):
+			case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name();
 				if (compiler.ir.passes.enums.IrInlineEnumStorage.resolve(enums, objects, name) == null) return null;
 			default: return null;
 		}

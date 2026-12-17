@@ -37,7 +37,6 @@ private typedef SourceRead = {
 }
 
 /** One reusable semantic compiler, reset whenever its source/FFI configuration changes. */
-@:nullSafety(Strict)
 class CompilerSession {
 	var compiler:Null<Compiler>;
 	var configuration:Null<String>;
@@ -796,6 +795,22 @@ class CompilerSession {
 			return;
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
 		CompilationUnitSession.saveUnits(request, active, unitCacheDir, version);
+	}
+
+	/**
+	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)
+	 * into `request.unitCache`.
+	 */
+	public function saveSingleUnitCache(request:CompilerRequest,
+			unitName:String):Null<compiler.modules.CompilationUnitArtifact> {
+		var unitCacheDir = request.unitCache;
+		var active = compiler;
+		if (unitCacheDir == null || active == null)
+			return null;
+		if (!active.options.keepSession)
+			return null;
+		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
+		return CompilationUnitSession.saveSingleUnit(request, active, unitCacheDir, version, unitName);
 	}
 
 	/**

@@ -18,7 +18,6 @@ typedef StabilizedAssignmentTarget = {
  * Normalizes writable expressions while preserving source evaluation order. The temporaries of one target are named
  * `<name>:receiver` and `<name>:index`, `name` numbered within the function (`TemporaryNumbers.name`, `Parser.temporaryName`).
  */
-@:nullSafety(Strict)
 class AssignmentTarget {
 	/** With the typer's numbers, which are the function's, so they name the temporaries too. */
 	public static function stabilize(target:AstExpression, spanOf:AstExpression->compiler.core.Source.SourceSpan,

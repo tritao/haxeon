@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -31,7 +32,6 @@ import compiler.ir.Ir;
  * throughout (`IrPipeline.numbersClasses`): a reload hands it objects whose ids an earlier build gave. A session keeps each helper
  * with the ranges it was made from (`PLANS`), with the store, so a build whose ranges hold makes none again, after a restart too.
  */
-@:nullSafety(Strict)
 class IrClassTypeTests extends IrFunctionPass {
 	public static inline final STAGE = "class-type-tests";
 	/** Each helper with the ranges it was made from, by the helper's name, kept with the store. */
@@ -115,9 +115,9 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	static function helperName(kind:Int, type:IrType):String
 		return PREFIX + TESTS[kind] + ":" + switch type {
-			case Obj(name): "class:" + name;
-			case Virtual(name): "interface:" + name;
-			default: throw new InternalError('No type test helper for ${Std.string(type)}');
+			case Obj(nameSym): var name = nameSym.name(); "class:" + name;
+			case Virtual(nameSym): var name = nameSym.name(); "interface:" + name;
+			default: throw new InternalError('No type test helper for ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
 	static function kindOf(symbol:String):Int
@@ -133,8 +133,8 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	static function keyOf(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): "class:" + name;
-			case Virtual(name): "interface:" + name;
+			case Obj(nameSym): var name = nameSym.name(); "class:" + name;
+			case Virtual(nameSym): var name = nameSym.name(); "interface:" + name;
 			default: null;
 		};
 
@@ -171,8 +171,8 @@ class IrClassTypeTests extends IrFunctionPass {
 				colon = inner.indexOf(":"),
 				name = inner.substr(colon + 1);
 			var type:Null<IrType> = switch inner.substr(0, colon) {
-				case "class": Obj(name);
-				case "interface": Virtual(name);
+				case "class": Obj(SymbolTable.intern(name));
+				case "interface": Virtual(SymbolTable.intern(name));
 				default: null;
 			};
 			if (type == null)
@@ -298,15 +298,15 @@ class IrClassTypeTests extends IrFunctionPass {
 			type:IrType):Array<Int> {
 		var ranges:Array<Int> = [];
 		switch type {
-			case Obj(name) if (exact):
+			case Obj(nameSym) if (exact): var name = nameSym.name();
 				var id = classIds.get(name);
 				if (id != null)
 					ranges = [id, id + 1];
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var subtree = subtrees.get(name);
 				if (subtree != null && subtree.first < subtree.end)
 					ranges = [subtree.first, subtree.end];
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				var ids:Array<Int> = [];
 				for (object in index.implementorsOf(name)) {
 					var id = object.isValue ? null : classIds.get(object.name);
@@ -334,14 +334,14 @@ class IrClassTypeTests extends IrFunctionPass {
 	 */
 	function holds(ranges:Array<Int>, kind:Int, type:IrType):Bool {
 		switch type {
-			case Obj(name) if (kind == EXACT):
+			case Obj(nameSym) if (kind == EXACT): var name = nameSym.name();
 				var id = classIds.get(name);
 				return id == null ? ranges.length == 0 : ranges.length == 2 && ranges[0] == id && ranges[1] == id + 1;
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var subtree = subtrees.get(name);
 				return subtree == null || subtree.first == subtree.end ? ranges.length == 0 : ranges.length == 2
 					&& ranges[0] == subtree.first && ranges[1] == subtree.end;
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				var covered = 0, matched = 0, at = 0;
 				while (at < ranges.length) {
 					covered += ranges[at + 1] - ranges[at];
@@ -456,7 +456,6 @@ class IrClassTypeTests extends IrFunctionPass {
 }
 
 /** A type test helper and the ranges it was made from (`IrClassTypeTests.holds`). */
-@:nullSafety(Strict)
 class IrClassTypeTestPlan {
 	public final ranges:Array<Int>;
 	public final helper:IrFunction;

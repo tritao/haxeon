@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
@@ -31,7 +32,6 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
  * element type on the first concrete view (`__array_check_cast`), after every element has been
  * validated, so a rejected element leaves the array untouched.
  */
-@:nullSafety(Strict)
 class WasmLinearDynamicArrays {
 	static final OPERATIONS = [
 		"__array_alloc_typed_ref",
@@ -131,7 +131,7 @@ class WasmLinearDynamicArrays {
 			var id = module.runtimeTypeId(type),
 				classIndex = id - WasmTypeIdPlan.CLASS_BASE,
 				inClassTable = classIndex >= 0 && classIndex < denseCount && (switch type {
-					case Obj(objectName): objectNames.exists(objectName);
+					case Obj(objectNameSym): var objectName = objectNameSym.name(); objectNames.exists(objectName);
 					default: false;
 				});
 			if (inClassTable)
@@ -147,9 +147,9 @@ class WasmLinearDynamicArrays {
 		for (object in program.objects)
 			if (!WasmModuleSupport.isSyntheticRuntimeObject(object)
 				&& (liveObjects == null || liveObjects.exists(object.name)))
-				add(Obj(object.name), WasmModuleSupport.runtimeClassName(object.name));
+				add(Obj(SymbolTable.intern(object.name)), WasmModuleSupport.runtimeClassName(object.name));
 		for (enumDecl in program.enums)
-			add(Enum(enumDecl.name), enumDecl.name);
+			add(Enum(SymbolTable.intern(enumDecl.name)), enumDecl.name);
 		for (type in viewedElementTypes(program, reachable))
 			add(type, staticTypeName(type));
 		if (entries.length == 0)
@@ -250,8 +250,8 @@ class WasmLinearDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(name): WasmLinearRuntime.runtimeClassName(name);
-			case Enum(name), Virtual(name), Abstract(name): name;
+			case Obj(nameSym): var name = nameSym.name(); WasmLinearRuntime.runtimeClassName(name);
+			case Enum(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name(); name;
 			default: "Object";
 		};
 
@@ -795,7 +795,7 @@ class WasmLinearDynamicArrays {
 	function nominal(type:IrType):Bool
 		return switch type {
 			case Obj(_): true;
-			case Virtual(name): Lambda.exists(program.interfaces, candidate -> candidate.name == name);
+			case Virtual(nameSym): var name = nameSym.name(); Lambda.exists(program.interfaces, candidate -> candidate.name == name);
 			default: false;
 		};
 

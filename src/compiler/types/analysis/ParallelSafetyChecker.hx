@@ -56,7 +56,6 @@ class ParallelSafetyCache {
  * 2. No unsynchronized access to mutable `static var` fields or mutation of mutable `static final` objects across the direct
  *    call graph reachable from the `@:parallel` closure (unless marked `@:threadSafe`).
  */
-@:nullSafety(Strict)
 class ParallelSafetyChecker {
 	final parallelParams:Map<String, Array<Int>>;
 	final threadSafeClasses:SymbolMap<Bool>;

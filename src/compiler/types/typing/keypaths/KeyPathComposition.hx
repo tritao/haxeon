@@ -14,7 +14,6 @@ import compiler.types.typing.TypingSession;
 import compiler.types.typing.AnonymousTypeRegistry;
 
 /** Concatenation owns its closures; dispatch itself only passes typed values. */
-@:nullSafety(Strict)
 class KeyPathComposition {
 	public static function createId(session:TypingSession, b:TypedBodyBuilder, leftId:TypedExprId,
 			rightId:TypedExprId, root:CompilerType, middle:CompilerType, value:CompilerType, writable:Bool,

@@ -12,7 +12,7 @@ class Exact {
 }
 class Events {
 	public static var order:Int = 0;
-	public static var victim:Holder;
+	public static var victim:Holder = new Holder(null);
 	public static function first():Value {
 		order = order * 10 + 1;
 		return victim.value;

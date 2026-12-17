@@ -17,7 +17,6 @@ import sys.io.Process;
  * comments do not count, and every branch of a file's conditional compilation does, read once for each combination of
  * the defines the file tests.
  */
-@:nullSafety(Strict)
 class HostBindings {
 	/** The places a binding may be, by path prefix, and why. */
 	static final EXEMPT = [

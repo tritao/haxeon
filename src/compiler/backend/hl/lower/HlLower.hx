@@ -79,7 +79,6 @@ typedef MeasuredHlCode = {
 }
 
 /** Lowers verified SSA IR into indexed HashLink types, registers, and opcodes. */
-@:nullSafety(Strict)
 class HlLower {
 	@:processWide("the arguments of every function type without any: IR types are values, never changed")
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
@@ -530,8 +529,8 @@ class HlLower {
 						IrType.RawPtr,
 						IrType.RawPtr
 					]).concat([for (_ in 0...arity) IrType.Dyn]),
-					result: pointerResult ? IrType.Abstract("native_pointer") : (bytesResult || aggregateResult)
-						? IrType.Abstract("realtime_bytes") : utf8Result ? IrType.Bytes : IrType.Dyn
+					result: pointerResult ? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
+						? IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_BYTES) : utf8Result ? IrType.Bytes : IrType.Dyn
 				});
 			}
 		}
@@ -616,14 +615,14 @@ class HlLower {
 				library: "std",
 				symbol: "typed_method_slot",
 				arguments: [IrType.TypeRef],
-				result: IrType.Abstract(HlTypedMethodTables.SLOT_TYPE)
+				result: IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.SLOT_TYPE))
 			}, changed);
 			addNative(runtimeNatives, byName, {
 				name: HlTypedMethodTables.ENTRY_NATIVE,
 				library: "std",
 				symbol: "typed_method_entry",
-				arguments: [IrType.Dyn, IrType.Abstract(HlTypedMethodTables.SLOT_TYPE)],
-				result: IrType.Abstract(HlTypedMethodTables.ENTRY_TYPE)
+				arguments: [IrType.Dyn, IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.SLOT_TYPE))],
+				result: IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.ENTRY_TYPE))
 			}, changed);
 		}
 		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
@@ -695,9 +694,9 @@ class HlLower {
 				if (sizedNative != null)
 					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
 			case IrOpcode.IteratorNew:
-				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn], IrType.Abstract("realtime_iterator"));
+				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn], IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR));
 			case IrOpcode.IteratorHasNext:
-				ensureNative(runtimeNatives, "__iterator_has_next", [IrType.Abstract("realtime_iterator")],
+				ensureNative(runtimeNatives, "__iterator_has_next", [IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
 					IrType.Bool);
 			case IrOpcode.Call if (body.aux(row) == valueArrayRead && body.operandCount(row) == 5
 				&& HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
@@ -711,7 +710,7 @@ class HlLower {
 					native.symbol);
 			case IrOpcode.IteratorNext:
 				var nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(body.output(row)));
-				ensureNative(runtimeNatives, nextNative.name, [IrType.Abstract("realtime_iterator")],
+				ensureNative(runtimeNatives, nextNative.name, [IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
 					nextNative.result);
 			default:
 		}
@@ -2076,7 +2075,9 @@ class HlLower {
 
 	function objectTypeReady(type:IrType):Bool
 		return switch type {
-			case Obj(name): objectTypeIndices.exists(name) || symbols.hasType('obj:$name');
+			case Obj(nameSym):
+				var name = nameSym.name();
+				objectTypeIndices.exists(name) || symbols.hasType('obj:$name');
 			case Function(arguments, result):
 				var ready = objectTypeReady(result);
 				for (argument in arguments)
@@ -2255,7 +2256,7 @@ class HlLower {
 		var nested = HlLoweringDecisions.nestedArrayElement(type);
 		if (nested == null) {
 			instructions.emit(HlOp.LoadType, destination, switch type {
-				case Virtual(name): interfaceType(name);
+				case Virtual(nameSym): interfaceType(nameSym.name());
 				default: internType(type);
 			});
 			return;
@@ -2798,11 +2799,11 @@ class HlLower {
 		var name = body.name, argumentCount = body.argumentCount(), result = IrTypeIds.type(body.result);
 		var key = view.typedInterfaceKeyById(fnSymbol);
 		if (key != null) {
-			var handleType = IrType.Abstract(HlTypedMethodTables.SLOT_TYPE),
+			var handleType = IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.SLOT_TYPE)),
 				handle = temporaryRegister(handleType, registerTypes),
 				keyRegister = temporaryRegister(IrType.TypeRef, registerTypes),
 				receiver = temporaryRegister(IrType.Dyn, registerTypes),
-				entry = temporaryRegister(IrType.Abstract(HlTypedMethodTables.ENTRY_TYPE), registerTypes),
+				entry = temporaryRegister(IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.ENTRY_TYPE)), registerTypes),
 				callable = temporaryRegister(IrType.Function([IrType.Dyn]
 					.concat([for (i in 1...argumentCount) body.valueType(body.argument(i))]), result),
 					registerTypes),
@@ -2816,7 +2817,7 @@ class HlLower {
 			fast.emit(HlOp.JumpNull, handle, initialize);
 			fast.emit(HlOp.Jump, ready);
 			fast.emit(HlOp.Label, initialize);
-			fast.emit(HlOp.LoadType, keyRegister, internType(IrType.Abstract(key)));
+			fast.emit(HlOp.LoadType, keyRegister, internType(IrType.Abstract(SymbolTable.intern(key))));
 			fast.emit(HlOp.Call1, handle, requireFunction(HlTypedMethodTables.SLOT_NATIVE), keyRegister);
 			fast.emit(HlOp.GlobalSet, global, handle);
 			fast.emit(HlOp.Label, ready);
@@ -3040,8 +3041,10 @@ class HlLower {
 					// The typer proved the value of this type (`IrBuilder.provenCast`): a HashLink reference is itself as any type.
 					case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST): true;
 					// A value object is copied out of its box by the checked cast, which a class test does not make unneeded.
-					case Obj(name): (exactTypes.exactType(block, value) == name
-						|| exactTypes.isInstance(block, value, name)) && !isValueObject(output, name);
+					case Obj(nameSym):
+						var name = nameSym.name();
+						(exactTypes.exactType(block, value) == name
+							|| exactTypes.isInstance(block, value, name)) && !isValueObject(output, name);
 					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object. A
 					// `Dynamic` becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
 					case Virtual(_), Structure(_): true;
@@ -3517,7 +3520,7 @@ class HlLower {
 					throw new InternalError("Invalid scalar word transport signature");
 				var scalar = functionSym.intrinsic() == compiler.ir.IrIntrinsic.ScalarWordPack
 					? body.valueType(body.operand(row, 0)) : body.valueType(output);
-				if (compiler.ir.IrVerifier.sameType(scalar, IrType.Abstract("native_callback")))
+				if (compiler.ir.IrVerifier.sameType(scalar, IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)))
 					throw new InternalError("HashLink callbacks belong in the reference lane");
 				instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers));
@@ -3930,7 +3933,7 @@ class HlLower {
 	/** The shape of the structure value `object`: the name of its record. */
 	function structureShape(object:IrValueId):String
 		return switch requireBody().valueType(object) {
-			case Structure(shape): shape;
+			case Structure(shapeSym): shapeSym.name();
 			default: throw new InternalError('IR value ${(object : Int)} is not a structure');
 		};
 
@@ -4985,10 +4988,10 @@ class HlLower {
 			throw new HlMissingEntity('Unknown IR object "$name"');
 		var reqLog = requestLog;
 		if (reqLog != null)
-			reqLog.recordType(IrTypeIds.id(IrType.Obj(name)), index);
+			reqLog.recordType(IrTypeIds.id(IrType.Obj(SymbolTable.intern(name))), index);
 		var keys = recordedKeys;
 		if (keys != null)
-			requestKeys.recordType(IrTypeIds.id(IrType.Obj(name)), index, keys, recordedAnswers);
+			requestKeys.recordType(IrTypeIds.id(IrType.Obj(SymbolTable.intern(name))), index, keys, recordedAnswers);
 		return index;
 	}
 
@@ -5022,7 +5025,7 @@ class HlLower {
 
 	function requireEnumConstructor(typeName:String, type:IrType, constructor:Int, ?id:SymbolId):Int {
 		var name = switch type {
-			case Enum(value): value;
+			case Enum(valueSym): valueSym.name();
 			default: throw new InternalError('IR value is not an enum');
 		};
 		if (name != typeName)
@@ -5038,7 +5041,7 @@ class HlLower {
 
 	function requireObjectField(objectType:IrType, object:IrValueId, fieldSym:IrSymbol):Int {
 		var typeName = switch objectType {
-			case Obj(value): value;
+			case Obj(valueSym): valueSym.name();
 			default: throw new InternalError('IR value ${(object : Int)} is not an object');
 		};
 		return requireObjectFieldByType(requireBody().valueSymbolId(object), typeName, fieldSym);
@@ -5157,8 +5160,7 @@ class HlLower {
 		while (pending.length > 0) {
 			var type = pending.pop();
 			switch type {
-				case Obj(name):
-					var id = SymbolTable.known(name);
+				case Obj(id):
 					var object = id.isNone() ? null : byId.get(id);
 					while (object != null && !visible.exists(id)) {
 						visible.set(id, true);
@@ -5187,7 +5189,7 @@ class HlLower {
 	function objectFieldNativeLayout(objectType:IrType, object:IrValueId,
 			name:String):Null<compiler.ir.Ir.IrScalarStorage> {
 		var typeName = switch objectType {
-			case Obj(value): value;
+			case Obj(valueSym): valueSym.name();
 			default: return null;
 		};
 		return objectFieldNativeLayoutForType(typeName, name, requireBody().valueSymbolId(object));
@@ -5213,7 +5215,7 @@ class HlLower {
 	/** The implementing function of `name` when `value` is an instance of a value class, whose methods are not virtual. */
 	function valueMethodFunction(valueType:IrType, object:IrValueId, name:String):Null<String> {
 		var typeName = switch valueType {
-			case Obj(objectName): objectName;
+			case Obj(objectSym): objectSym.name();
 			default: return null;
 		};
 		var descriptor = view.objectById(requireBody().valueSymbolId(object), typeName);
@@ -5232,7 +5234,7 @@ class HlLower {
 	 */
 	function addedMethodFunction(valueType:IrType, name:String):Null<String> {
 		var typeName = switch valueType {
-			case Obj(objectName): objectName;
+			case Obj(objectSym): objectSym.name();
 			default: return null;
 		};
 		var slots = symbols.objectMethodSlots(typeName), reqLog = requestLog;
@@ -5260,9 +5262,9 @@ class HlLower {
 
 	function requireObjectMethod(valueType:IrType, value:IrValueId, name:String):Int {
 		var typeName = switch valueType {
-			case Obj(value): value;
-			case Virtual(interfaceName):
-				throw new InternalError('The interface call $interfaceName.$name reached HashLink: it calls its dispatch entry (IrInterfaceDispatch)');
+			case Obj(valueSym): valueSym.name();
+			case Virtual(interfaceSym):
+				throw new InternalError('The interface call ${interfaceSym.name()}.$name reached HashLink: it calls its dispatch entry (IrInterfaceDispatch)');
 			default: throw new InternalError('IR value ${(value : Int)} is not an object');
 		};
 		var slot = symbols.requireObjectMethodIndex(typeName, name), reqLog = requestLog;

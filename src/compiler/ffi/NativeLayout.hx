@@ -10,7 +10,6 @@ import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.ffi.hxi.HxiAbi;
 
 /** C record layout of source-declared native values, by the same HxiAbi rules that lay out HXI structs. */
-@:nullSafety(Strict)
 class NativeLayout {
 	/** The tag of the native scalar type named `name` (`UInt8` is "u8"), or null when it names none. */
 	public static function scalarTag(name:String):Null<String>

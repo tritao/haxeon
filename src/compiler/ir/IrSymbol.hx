@@ -18,7 +18,6 @@ import sys.thread.Mutex;
  * the order of anything a compile writes: iterate in program order and look up by id.
  */
 @:lifetime(permanent)
-@:nullSafety(Strict)
 final class IrSymbol {
 	/** Symbol is `IrReceiverCheck.NAME` (`$receiver:check`). */
 	public static inline final FLAG_RECEIVER_CHECK = 1;

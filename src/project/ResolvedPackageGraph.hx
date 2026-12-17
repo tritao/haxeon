@@ -2,7 +2,6 @@ package project;
 
 import compiler.core.InternalError;
 
-@:nullSafety(Strict)
 class ResolvedPackageGraph {
 	/** Dependency-first deterministic order. */
 	public final packages:Array<ResolvedPackage>;

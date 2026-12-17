@@ -7,7 +7,7 @@ class WasmGcObjectBase {
 }
 
 class WasmGcObjectChild extends WasmGcObjectBase {
-	public var other:WasmGcObjectChild;
+	public var other:Null<WasmGcObjectChild> = null;
 
 	public function new() {
 		super();
@@ -15,7 +15,7 @@ class WasmGcObjectChild extends WasmGcObjectBase {
 }
 
 class WasmGcObjectRegistry {
-	public static var current:WasmGcObjectChild;
+	public static var current:Null<WasmGcObjectChild> = null;
 }
 
 function main():Int {

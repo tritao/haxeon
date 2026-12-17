@@ -5,7 +5,6 @@ package compiler.semantic;
  * shadows it). A nested scope is a node over its parent, so binding the names of a block or a parameter list costs only those names;
  * it used to copy the whole enclosing scope (the module's every name) for each one.
  */
-@:nullSafety(Strict)
 private class LocalScopeNode {
 	public final parent:Null<LocalScopeNode>;
 	public final own:Map<String, Bool>;
@@ -16,7 +15,6 @@ private class LocalScopeNode {
 	}
 }
 
-@:nullSafety(Strict)
 abstract LocalScope(LocalScopeNode) {
 	inline function new(node:LocalScopeNode)
 		this = node;

@@ -14,5 +14,5 @@ function main():Int {
 	var values:Null<ReadOnlyArray<ContextVector>> = [for (i in 0...2) {
 		x: i, y: 10, z: 0
 	}];
-	return motion.path[1].y == 10 && values[1].x == 1 ? 42 : 1;
+	return motion.path[1].y == 10 && values != null && values[1].x == 1 ? 42 : 1;
 }

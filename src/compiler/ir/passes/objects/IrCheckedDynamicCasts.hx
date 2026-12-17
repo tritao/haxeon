@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -27,7 +28,6 @@ import compiler.ir.Ir;
  * on IR bodies: the rewrite reads, for each cast it meets, what the program declares of the object it casts to (`DECLARATION`),
  * and asks for the cast's helper. In a session the helpers are derived from that declaration (`IrFunctionStages.derived`).
  */
-@:nullSafety(Strict)
 class IrCheckedDynamicCasts extends IrFunctionPass {
 	public static inline final PREFIX = "$checked-dynamic-cast:";
 	static inline final CHECK_NULLABLE = "$checked-dynamic-cast:check-nullable";
@@ -145,7 +145,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	/** The object whose declaration decides a cast to `type`; empty for a type that names none. */
 	static function castObject(type:IrType):String
 		return switch type {
-			case Obj(name), Nullable(Obj(name)): name;
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); name;
 			default: "";
 		};
 
@@ -231,7 +231,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			return false;
 		return switch req.checked {
 			case Function(_, _): false;
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var decl = declarations.get(name);
 				decl != null && !decl.isValue;
 			default: true;
@@ -272,17 +272,17 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	/** What a checked cast from `Dyn` to `type` tests: the type, its name and whether null passes; null when it is not checked. */
 	function target(type:IrType):Null<{checked:IrType, name:String, allowNull:Bool}>
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var declaration = declarations.get(name);
 				declaration != null && (checkObjects || (checkValueObjects && declaration.isValue)) ? {
 					checked: type,
 					name: name,
 					allowNull: !declaration.isValue
 				} : null;
-			case Nullable(Obj(name)):
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var declaration = declarations.get(name);
 				checkValueObjects && declaration != null && declaration.isValue ? {
-					checked: Obj(name),
+					checked: Obj(SymbolTable.intern(name)),
 					name: name,
 					allowNull: true
 				} : null;
@@ -292,16 +292,16 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				{checked: type, name: IrTypeIdentity.text(type), allowNull: false};
 			case Nullable(inner = Function(_, _)) if (checkFunctionCasts):
 				{checked: inner, name: IrTypeIdentity.text(inner), allowNull: true};
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				{checked: type, name: name, allowNull: true};
 			// Where the target checks no cast itself, every reference a Dynamic can hold is checked as an object is.
 			case Bytes if (checkObjects):
 				{checked: type, name: "String", allowNull: true};
 			case Nullable(Bytes) if (checkObjects):
 				{checked: Bytes, name: "String", allowNull: true};
-			case Enum(name) if (checkObjects):
+			case Enum(nameSym) if (checkObjects): var name = nameSym.name();
 				{checked: type, name: name, allowNull: true};
-			case Nullable(inner = Enum(name)) if (checkObjects):
+			case Nullable(inner = Enum(nameSym)) if (checkObjects): var name = nameSym.name();
 				{checked: inner, name: name, allowNull: true};
 			default: null;
 		};

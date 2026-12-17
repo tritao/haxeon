@@ -2,7 +2,9 @@ import compiler.Compiler;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.query.QueryDatabase;
+import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.DeclarationPrints.ModulePrints;
 import compiler.semantic.DeclarationReads;
@@ -20,6 +22,8 @@ class DeclarationChangesMain {
 		refreshedReadsAfterRestart();
 		projectedUnitReads();
 		validationRollback();
+		canonicalRollbackConsistency();
+		lazyRestartCanonicalOnDemand();
 		enumShapeChanges();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
@@ -74,8 +78,9 @@ class DeclarationChangesMain {
 			worker.read(ClassField, "pkg.Lib.missing");
 			worker.readMember(ClassField, "pkg.Other", "missing");
 			var reads = worker.endShared();
+			var localNames = worker.workerLocalNames;
 			if (reads.join(",") != [raw, indexed, count, count + 1].join(",") || facts.factCount() != count
-				|| worker.workerLocalNames.join(",") != "pkg.Lib.missing,pkg.Other.missing")
+				|| localNames == null || localNames.join(",") != "pkg.Lib.missing,pkg.Other.missing")
 				throw new InternalError("Worker member reads changed fact identity or modified the parent");
 		}
 		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
@@ -234,6 +239,73 @@ class DeclarationChangesMain {
 		readers(old, [a]);
 		readers(next, []);
 		readers(shared[shared.length - 1], [a, b, c]);
+	}
+
+	/** An untaken build rolled back through `QueryDatabase` keeps `canonicalModules` and prints consistent. */
+	static function canonicalRollbackConsistency():Void {
+		var compiler = new Compiler("stdlib");
+		var useSource = "import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
+		var mainSource = "class Main { static function main():Int return Use.size({name: \"ab\"}); }";
+		compiler.update("Shapes.hx", "typedef Named = {name:String}; typedef Counted = {count:Int};");
+		compiler.update("Use.hx", useSource);
+		compiler.update("Main.hx", mainSource);
+		compiler.compile("Main");
+		var facts = compiler.state.declarationFacts;
+		var signature = facts.existing(FactAspect.Signature, "Use.size");
+		function goesThrough(type:String):Bool {
+			var through = facts.dependenciesOf(signature), kind = facts.existing(FactAspect.TypeKind, type);
+			return through != null && kind >= 0 && through.indexOf(kind) >= 0;
+		}
+		if (compiler.state.canonicalOf("Use") == null || compiler.state.canonicalOf("Shapes") == null
+			|| !facts.prints.isDerivedCurrent("Use") || !goesThrough("Named"))
+			throw new InternalError("initial build did not populate canonicalModules and derived prints");
+		var takenPrints = facts.prints.of("Use");
+		compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.length",
+			"(value:Counted):Int return value.count"), "Main");
+		if (facts.prints.of("Use") != takenPrints)
+			throw new InternalError("rollback did not restore Use prints");
+		if (compiler.state.canonicalOf("Use") != null)
+			throw new InternalError("rollback did not drop canonicalModules for module edited in untaken build");
+		if (compiler.state.canonicalOf("Shapes") == null || compiler.state.canonicalOf("Main") == null)
+			throw new InternalError("rollback dropped canonicalModules for untouched modules");
+		if (facts.prints.isDerivedCurrent("Use"))
+			throw new InternalError("rollback left derived prints current for rolled-back module");
+		if (!facts.prints.isDerivedCurrent("Shapes") || !facts.prints.isDerivedCurrent("Main"))
+			throw new InternalError("rollback invalidated derived prints for untouched modules");
+		compiler.update("Main.hx", mainSource + "\n");
+		compiler.compile("Main");
+		if (compiler.state.canonicalOf("Use") == null || !facts.prints.isDerivedCurrent("Use")
+			|| !goesThrough("Named") || goesThrough("Counted"))
+			throw new InternalError("subsequent build did not restore canonicalModules and fact dependencies for Use");
+	}
+
+	/** A lazy restart computes `canonicalModules` only for touched or demanded modules. */
+	static function lazyRestartCanonicalOnDemand():Void {
+		var identity = "canonical-lazy-restart";
+		var usedSource = "class Used { public static function compute(n:Int):Int return n + 1; }";
+		var unrelatedSource = "class Unrelated { public static function value():Int return 10; }";
+		var mainSource = "function main():Int return Used.compute(3) + Unrelated.value();";
+		var first = new Compiler("stdlib");
+		first.livePatching = false;
+		first.update("Used.hx", usedSource);
+		first.update("Unrelated.hx", unrelatedSource);
+		first.update("Main.hx", mainSource);
+		first.compile("Main", null, false);
+		first.state.storedModules.capture(first.state);
+		var storeBytes = first.state.queries.save(identity, true).bytes();
+
+		var restarted = new Compiler("stdlib", null, null, new StoredQueries(identity, [storeBytes], true));
+		restarted.livePatching = false;
+		if (!restarted.storeLoaded)
+			throw new InternalError("restarted compiler did not load query store");
+		restarted.update("Used.hx", StringTools.replace(usedSource, "n + 1", "n + 5"));
+		restarted.update("Unrelated.hx", unrelatedSource);
+		restarted.update("Main.hx", mainSource);
+		restarted.compile("Main", null, false);
+		if (restarted.state.canonicalOf("Used") == null)
+			throw new InternalError("lazy restart did not compute canonicalModules for touched module Used");
+		if (restarted.state.canonicalOf("Unrelated") != null || restarted.state.canonicalOf("Main") != null)
+			throw new InternalError("lazy restart eagerly computed canonicalModules for untouched modules");
 	}
 
 	/** Builds `before`, then `after`, and checks whether the second build changed a declaration. */

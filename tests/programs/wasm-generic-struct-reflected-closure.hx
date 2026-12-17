@@ -17,8 +17,8 @@ class Holder {
 }
 
 class Main {
-	static var owner:Owner;
-	static var callback:Void->Value;
+	static var owner:Owner = new Owner();
+	static var callback:Void->Value = read;
 	static function read():Value return new Value(owner);
 	static function readOther():Value {
 		var value = new Value(owner);

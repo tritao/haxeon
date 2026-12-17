@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
@@ -44,9 +45,9 @@ class IrVerifyStageMain {
 	/** A function whose argument and code hold a tag of the payload-free enum `Mode`. */
 	static function tagged():IrFunction {
 		var builder = new IrBuilder();
-		builder.argument("mode", EnumTag("Mode"));
+		builder.argument("mode", EnumTag(SymbolTable.intern("Mode")));
 		builder.rowsIn(builder.currentBlock()).plain(IrOpcode.TypeValue, builder.freshValue("v", TypeRef),
-			IrTypeIds.id(EnumTag("Mode")), IrPosition.generated("test"));
+			IrTypeIds.id(EnumTag(SymbolTable.intern("Mode"))), IrPosition.generated("test"));
 		builder.returnValue(builder.constInt(0));
 		return builder.finish("t", I32, Ordinary);
 	}

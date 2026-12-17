@@ -3,7 +3,6 @@ package compiler.types.typing;
 import compiler.types.Type.CompilerType;
 
 /** Records structural types discovered while bodies are typed. */
-@:nullSafety(Strict)
 class AnonymousTypeRegistry {
 	final session:TypingSession;
 

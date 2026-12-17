@@ -3,7 +3,6 @@ package project;
 import compiler.core.InternalError;
 
 /** Checks shared by the parsers of manifests, lockfiles and registry indexes. */
-@:nullSafety(Strict)
 class ManifestSchema {
 	/** Whether `value` is a table: `Reflect.isObject` is true of a string and an array too. */
 	public static function isObject(value:Dynamic):Bool
@@ -34,7 +33,6 @@ class ManifestSchema {
  *
  * A field counts as left out when it is missing or null, except for `has`, which says whether the table names it at all.
  */
-@:nullSafety(Strict)
 class ManifestObject {
 	final raw:Dynamic;
 

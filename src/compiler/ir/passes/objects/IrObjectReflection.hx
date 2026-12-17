@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.Ir;
@@ -43,7 +44,6 @@ private typedef ReflectedLayout = {
  * that tests the value against every reflectable object type, most derived first, and calls that
  * layout's generated function to compare field names. HashLink reflects through its own runtime and never declares these natives.
  */
-@:nullSafety(Strict)
 class IrObjectReflection {
 	public static inline final STAGE = "object-reflection";
 
@@ -440,7 +440,7 @@ class IrObjectReflection {
 
 	static function needsLogicalReflection(type:IrType, values:Map<String, Bool>, projectValues:Bool):Bool
 		return switch type {
-			case Obj(name): values.exists(name);
+			case Obj(nameSym): var name = nameSym.name(); values.exists(name);
 			case EnumTag(_): false;
 			case Nullable(inner): needsLogicalReflection(inner, values, projectValues);
 			case Function(arguments, result): projectValues
@@ -483,7 +483,7 @@ class IrObjectReflection {
 							recordObservableCreation(inner, result);
 						if (entry.payload != null)
 							inner.fieldSet(result, IrValueInterfaceBoxes.PAYLOAD,
-								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD, Obj(entry.payload)));
+								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD, Obj(SymbolTable.intern(entry.payload))));
 						else
 							for (field in entry.fields)
 								writeField(inner, entry, result, field, readField(inner, entry, source, field));
@@ -602,7 +602,7 @@ class IrObjectReflection {
 				recordObservableCreation(builder, result);
 			if (layout.payload != null)
 				builder.fieldSet(result, IrValueInterfaceBoxes.PAYLOAD,
-					builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD, Obj(layout.payload)));
+					builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD, Obj(SymbolTable.intern(layout.payload))));
 			else
 				for (field in layout.fields)
 					writeField(builder, layout, result, field, readField(builder, layout, typed, field));
@@ -709,7 +709,7 @@ class IrObjectReflection {
 		var bit = bits == null || fid.isNone() ? null : bits.get(fid);
 		if (bit == null)
 			return;
-		var source = builder.fieldGet(object, "$haxeonObservableState", Obj(StdlibNames.OBSERVABLE_SOURCE));
+		var source = builder.fieldGet(object, "$haxeonObservableState", Obj(SymbolTable.intern(StdlibNames.OBSERVABLE_SOURCE)));
 		var status = builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
 			source,
 			builder.constInt(bit),
@@ -754,7 +754,7 @@ class IrObjectReflection {
 
 	static function logicalObject(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue):IrValue
 		return layout.payload == null ? typed : builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD,
-			Obj(layout.payload));
+			Obj(SymbolTable.intern(layout.payload)));
 
 	static function fieldName(native:IrNative, layouts:Array<ReflectedLayout>, functions:Array<IrFunction>,
 			derived:IrDerivedHelpers):IrFunction
@@ -804,7 +804,7 @@ class IrObjectReflection {
 	 */
 	static function holdsNull(type:IrType, objects:IrObjectTable):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object == null || !object.isValue;
 			case Nullable(_), Dyn, SharedRef, Bytes, Structure(_), Virtual(_), Function(_, _), Array(_), Iterator(_),
@@ -864,9 +864,9 @@ class IrObjectReflection {
 			reader.read(NATIVE, native.name);
 			reader.read(LAYOUT, layout.name);
 			var layoutBuilder = new IrBuilder(),
-				dynamicObject = layoutBuilder.argument("object", dynamicReceiver ? Dyn : Obj(layout.name)),
+				dynamicObject = layoutBuilder.argument("object", dynamicReceiver ? Dyn : Obj(SymbolTable.intern(layout.name))),
 				layoutObject = dynamicReceiver ? layoutBuilder.safeCast(dynamicObject,
-					Obj(layout.name)) : dynamicObject;
+					Obj(SymbolTable.intern(layout.name))) : dynamicObject;
 			body(layoutBuilder, layout, layoutObject, [
 				for (parameter in parameters)
 					layoutBuilder.argument(parameter.name, parameter.type)
@@ -913,7 +913,7 @@ class IrObjectReflection {
 	static function forEachLayout(builder:IrBuilder, object:IrValue, layouts:Array<ReflectedLayout>,
 			body:(ReflectedLayout, IrValue) -> Void):Void
 		for (layout in layouts) {
-			var type:IrType = Obj(layout.name),
+			var type:IrType = Obj(SymbolTable.intern(layout.name)),
 				matched = builder.createBlock(),
 				next = builder.createBlock();
 			builder.branch(builder.call("__std_is_of_type", [object, builder.typeValue(type)], Bool), matched, next);

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
@@ -38,7 +39,7 @@ class WasmScalarClosureKeyMain {
 	}
 
 	static function main():Void {
-		var keyId = compiler.core.Symbol.SymbolTable.intern(IrTypeIdentity.text(Function([Obj("R"), I32], I32)));
+		var keyId = compiler.core.Symbol.SymbolTable.intern(IrTypeIdentity.text(Function([Obj(SymbolTable.intern("R")), I32], I32)));
 		if (!plan(false).scalarClosures.exists(keyId)) throw "Internal value closure should use scalar ABI";
 		if (plan(true).scalarClosures.exists(keyId)) throw "Exposed value closure must keep its boundary ABI";
 		if (plan(true, true).scalarClosures.exists(keyId)) throw "Nullable exposed closure must keep its boundary ABI";

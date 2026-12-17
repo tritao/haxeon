@@ -5,6 +5,7 @@ class NullableItems {
 		return [21].iterator();
 }
 
+@:nullSafety(Off)
 function twice(values:Null<Array<Int>>):Array<Int>
 	return [for (value in values) value * 2];
 

@@ -127,7 +127,6 @@ enum abstract AstStmtKind(Int) from Int to Int {
 
 /** Columnar catch arm belonging to an `STry` statement. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodyCatch {
 	public final name:Int;
 	public final nameSpan:Int;
@@ -148,7 +147,6 @@ final class AstBodyCatch {
 
 /** Columnar switch statement case belonging to an `SSwitch` statement. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodySwitchCase {
 	public final patternsStart:Int;
 	public final patternsCount:Int;
@@ -170,7 +168,6 @@ final class AstBodySwitchCase {
 
 /** Columnar switch expression case belonging to a `KSwitchExpression`. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodySwitchExprCase {
 	public final patternsStart:Int;
 	public final patternsCount:Int;
@@ -189,7 +186,6 @@ final class AstBodySwitchExprCase {
 
 /** Columnar parameter of a `KLambda` expression. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodyArgument {
 	public final name:Int;
 	public final type:Int;
@@ -220,7 +216,6 @@ final class AstBodyArgument {
 
 /** Columnar metadata for a `KLambda` expression. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodyLambda {
 	public final arguments:Array<AstBodyArgument>;
 	public final identity:Int;
@@ -240,7 +235,6 @@ final class AstBodyLambda {
 
 /** Cold side-tables allocated only for bodies that contain types, temporaries, catches, switches, or lambdas. */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBodyCold {
 	public final types:Null<Array<AstType>>;
 	public final temporaries:Null<Array<TemporaryLocal>>;
@@ -277,7 +271,6 @@ final class AstBodyCold {
  * - `cold`: sparse side-tables allocated only when the body contains types, temporaries, catches, switches, or lambdas.
  */
 @:lifetime(syntax)
-@:nullSafety(Strict)
 final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
@@ -1355,7 +1348,6 @@ typedef AstBodyMark = {
  * Reusable scratch builder for encoding `AstStatement` / `AstExpression` trees (or emitting directly) into compact
  * columnar `AstBody` instances.
  */
-@:nullSafety(Strict)
 final class AstBodyBuilder {
 	final exprKinds = new AstByteBuffer();
 	final stmtKinds = new AstByteBuffer();
@@ -2635,7 +2627,6 @@ final class AstBodyBuilder {
 /** Mutable 1-byte scratch buffer used by `AstBodyBuilder` and `ModuleCanonicalizer.ColumnarPatcher`. */
 @:allow(compiler.syntax)
 @:allow(compiler.semantic)
-@:nullSafety(Strict)
 abstract AstByteBuffer(AstByteBufferStorage) {
 	public var length(get, never):Int;
 
@@ -2684,7 +2675,6 @@ abstract AstByteBuffer(AstByteBufferStorage) {
 /** Mutable 32-bit int scratch buffer used by `AstBodyBuilder` and `ModuleCanonicalizer.ColumnarPatcher`. */
 @:allow(compiler.syntax)
 @:allow(compiler.semantic)
-@:nullSafety(Strict)
 abstract AstIntBuffer(AstIntBufferStorage) {
 	public var length(get, never):Int;
 
@@ -2747,7 +2737,6 @@ abstract AstIntBuffer(AstIntBufferStorage) {
 
 /** Mutable 64-bit `SourceSpan` scratch buffer used by `AstBodyBuilder`. */
 @:allow(compiler.syntax)
-@:nullSafety(Strict)
 abstract AstSpanBuffer(AstSpanBufferStorage) {
 	public var length(get, never):Int;
 
@@ -2782,7 +2771,6 @@ abstract AstSpanBuffer(AstSpanBufferStorage) {
 }
 
 #if haxeon
-@:nullSafety(Strict)
 private final class AstByteBufferStorage {
 	public var base:RawPtr<UInt8> = RawPtr.nullPtr();
 	public var length:Int = 0;
@@ -2848,7 +2836,6 @@ private final class AstByteBufferStorage {
 	}
 }
 
-@:nullSafety(Strict)
 private final class AstIntBufferStorage {
 	public var base:RawPtr<Int> = RawPtr.nullPtr();
 	public var length:Int = 0;
@@ -2969,7 +2956,6 @@ private final class AstIntBufferStorage {
 	}
 }
 
-@:nullSafety(Strict)
 private final class AstSpanBufferStorage {
 	public var base:RawPtr<haxe.Int64> = RawPtr.nullPtr();
 	public var length:Int = 0;

@@ -29,7 +29,6 @@ typedef WasmFunctionGcRootState = {
 }
 
 /** Invocation state that exists only while lowering one Wasm function. */
-@:nullSafety(Strict)
 class WasmFunctionLowerContext {
 	public final module:WasmModule;
 	public final irFunction:IrFunction;

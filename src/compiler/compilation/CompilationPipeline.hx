@@ -11,7 +11,6 @@ import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
 
 /** Executes the mutable frontend, IR, ABI-planning, and backend candidate phases. */
-@:nullSafety(Strict)
 class CompilationPipeline {
 	/**
 	 * Writes why an incremental compile redid its work to the compiler's standard error (the worker's log): how many artifacts

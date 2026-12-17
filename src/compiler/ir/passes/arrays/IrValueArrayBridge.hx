@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.codec.IrTypeCodec;
@@ -20,7 +21,6 @@ private typedef IrValueArraySnapshot = {
 }
 
 /** Dynamic escapes materialize a value; ordinary typed lane access never calls these helpers. */
-@:nullSafety(Strict)
 class IrValueArrayBridge {
 	public final storage:IrType;
 
@@ -83,8 +83,8 @@ class IrValueArrayBridge {
 			}
 			var loaded = readValue(read, readArray, readIndex, storage, []);
 			read.returnValue(switch valueType(element) {
-				case EnumTag(name): read.call(IrEnumTagStorage.boxName(name), [loaded], Dyn);
-				case Enum(name): read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
+				case EnumTag(nameSym): var name = nameSym.name(); read.call(IrEnumTagStorage.boxName(name), [loaded], Dyn);
+				case Enum(nameSym): var name = nameSym.name(); read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
 				default: read.toDyn(loaded);
 			});
 			provider(readName(), read, Dyn, ProviderOperation.ValueArrayBridgeRead);
@@ -100,8 +100,8 @@ class IrValueArrayBridge {
 				return provider(writeName(), write, Void, ProviderOperation.ValueArrayBridgeWrite);
 			}
 			var converted = switch valueType(element) {
-				case EnumTag(name): write.call(IrEnumTagStorage.unboxName(name), [input], storage);
-				case Enum(name): write.call(IrInlineEnumEscapes.unboxName(name), [input], storage);
+				case EnumTag(nameSym): var name = nameSym.name(); write.call(IrEnumTagStorage.unboxName(name), [input], storage);
+				case Enum(nameSym): var name = nameSym.name(); write.call(IrInlineEnumEscapes.unboxName(name), [input], storage);
 				default: write.safeCast(input, element);
 			};
 			var leaves = snapshot(write, converted, storage, []),
@@ -156,7 +156,7 @@ class IrValueArrayBridge {
 		var accepts = new IrBuilder(),
 			value = accepts.argument("value", Dyn),
 			logical = switch valueType(element) {
-				case EnumTag(name): Enum(name);
+				case EnumTag(nameSym): var name = nameSym.name(); Enum(SymbolTable.intern(name));
 				default: valueType(element);
 			},
 				type = accepts.typeValue(logical);
@@ -183,7 +183,7 @@ class IrValueArrayBridge {
 	 */
 	function holdsPrivateLanes(type:IrType, seen:Array<String>):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && (object.inlineEnum != null
 					|| object.isValue && !seen.contains(name)
@@ -243,7 +243,7 @@ class IrValueArrayBridge {
 							])
 					};
 				}];
-			case Obj(name) if (isValue(type)):
+			case Obj(nameSym) if (isValue(type)): var name = nameSym.name();
 				var leaves:Array<IrValueArraySnapshot> = [];
 				for (field in requireObject(name).fields)
 					leaves = leaves.concat(snapshot(b, b.fieldGet(value, field.name, IrTypeTools.valueType(field.type)),
@@ -289,7 +289,7 @@ class IrValueArrayBridge {
 				builder.jump(done);
 				builder.select(done);
 				builder.phi(type, [{block: absentBlock.id, value: nil}, {block: presentBlock.id, value: boxed}]);
-			case Obj(className) if (isValue(type)):
+			case Obj(classNameSym) if (isValue(type)): var className = classNameSym.name();
 				var result = builder.valueInit(className),
 					object = requireObject(className);
 				for (field in object.fields)
@@ -320,7 +320,7 @@ class IrValueArrayBridge {
 					writeValue(builder, array, index, unwrapped, inner, path);
 				builder.jump(done);
 				builder.select(done);
-			case Obj(className) if (isValue(type)):
+			case Obj(classNameSym) if (isValue(type)): var className = classNameSym.name();
 				for (field in requireObject(className).fields)
 					writeValue(builder, array, index, builder.fieldGet(value, field.name,
 						IrTypeTools.valueType(field.type)), IrTypeTools.valueType(field.type),
@@ -332,7 +332,7 @@ class IrValueArrayBridge {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(name): var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};

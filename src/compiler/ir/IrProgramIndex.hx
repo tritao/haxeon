@@ -26,7 +26,6 @@ import compiler.ir.analysis.IrEntryPrune;
  * build made (`IrIndexTablesKept`): a warm build hands on last build's declaration for everything nothing changed, and its stages
  * find their tables made.
  */
-@:nullSafety(Strict)
 class IrProgramIndex {
 	/** The program whose tables are indexed, or the assembly's (`IrAssembly`) before there is one: one of the two. */
 	final program:Null<IrProgram>;
@@ -585,7 +584,6 @@ class IrProgramIndex {
 }
 
 /** Published after construction. A miss must never resize a map other workers are reading. */
-@:nullSafety(Strict)
 class IrImplementors {
 	static final EMPTY:haxe.ds.ReadOnlyArray<IrObject> = [];
 	final byInterface:SymbolMap<Array<IrObject>>;
@@ -612,7 +610,6 @@ class IrImplementors {
  * for those elements whatever later happens to the arrays: every index whose tables hold the same elements shares them (`holds`).
  * Nothing may write what they give.
  */
-@:nullSafety(Strict)
 class IrClassTables {
 	final objects:Array<IrObject>;
 	final interfaces:Array<IrInterface>;
@@ -886,7 +883,6 @@ class IrClassTables {
 }
 
 /** The enums by name and by `SymbolId` over a copy of one list of them, shared as `IrClassTables` are. */
-@:nullSafety(Strict)
 class IrEnumTables {
 	final enums:Array<IrEnum>;
 	final table = new IrNameTable<IrEnum>(entry -> entry.name);
@@ -914,7 +910,6 @@ class IrEnumTables {
  * made (`IrProgramIndex.keptIn`). Tables no index of the last build used are let go when a build starts. A build that checks its
  * reuse makes its own.
  */
-@:nullSafety(Strict)
 class IrIndexTablesKept {
 	final lock = new sys.thread.Mutex();
 	var classes:Array<IrClassTables> = [];

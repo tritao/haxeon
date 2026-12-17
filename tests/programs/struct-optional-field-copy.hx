@@ -24,7 +24,7 @@ class Derived extends Holder {
 }
 class State {
 	public static var order = "";
-	public static var victim:Holder;
+	public static var victim:Holder = new Holder();
 }
 function destination(value:Holder):Holder {
 	State.order += "d";
@@ -44,6 +44,8 @@ function fail(value:Holder):Holder {
 	if (State.order == "de") throw "expected";
 	return value;
 }
+@:nullSafety(Off)
+function absentHolder():Holder return null;
 function copy(target:Holder, input:Holder):Void target.first = input.first;
 function main():Int {
 	var a = new Holder(), b = new Derived();
@@ -82,7 +84,7 @@ function main():Int {
 			|| b.first.child.number != 11) return 8;
 	}
 	#if !wasm
-	var missing:Holder = null;
+	var missing:Holder = absentHolder();
 	State.order = "";
 	try {
 		destination(b).first = source(missing).first;

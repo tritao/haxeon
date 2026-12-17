@@ -33,7 +33,6 @@ typedef IrTypedDispatchRequest = {
 }
 
 /** A place in the pipeline the typed dispatchers are made at, with the summary of what each function asks for there. */
-@:nullSafety(Strict)
 class IrTypedDispatchSite {
 	/** The stage's name, which the helpers it derives are a part of (`IrDerivedHelpers`). */
 	public final name:String;
@@ -48,7 +47,6 @@ class IrTypedDispatchSite {
 }
 
 /** Closed-world typed entry points for value interface calls and specialized generic contracts. */
-@:nullSafety(Strict)
 class IrTypedDispatch {
 	/** The dispatchers the inline enum lowering asks for. */
 	@:processWide("a step's declaration, only ever read")
@@ -96,7 +94,7 @@ class IrTypedDispatch {
 	 */
 	public static function entryOf(kind:IrFunctionKind):Null<{dispatch:String, object:String}>
 		return switch IrFunction.declarationOf(kind) {
-			case Provider(Obj(object), operation):
+			case Provider(Obj(objectSym), operation): var object = objectSym.name();
 				IrProviders.hasBase(operation, ProviderOperation.TypedDispatchEntry)
 					? {dispatch: IrProviders.detail(operation), object: object} : null;
 			default: null;
@@ -136,7 +134,7 @@ class IrTypedDispatch {
 				switch body.opcode(row) {
 					case IrOpcode.MethodCall:
 						switch body.valueType(body.operand(row, 0)) {
-							case Virtual(name):
+							case Virtual(nameSym): var name = nameSym.name();
 								var output = body.valueType(body.output(row)), carriesValue = isValue(output);
 								for (index in 1...body.operandCount(row))
 									if (isValue(body.valueType(body.operand(row, index))))
@@ -157,8 +155,8 @@ class IrTypedDispatch {
 						if (!StringTools.startsWith(name, PREFIX) && separator >= 0
 							&& isContract(name.substr(0, separator)))
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
-								case [Virtual(owner), Function(arguments, result)]
-									if (isValue(result) || Lambda.exists(arguments, isValue)):
+								case [Virtual(ownerSym), Function(arguments, result)]
+									if (isValue(result) || Lambda.exists(arguments, isValue)): var owner = ownerSym.name();
 									changed = true;
 									if (edit)
 										body.setAux(row, IrSymbol.of(callName(owner, name.substr(separator + 1),
@@ -392,7 +390,7 @@ class IrTypedDispatch {
 		}
 		function isManagedReference(type:IrType):Bool {
 			return switch type {
-				case Obj(name): var object = byName.get(name);
+				case Obj(nameSym): var name = nameSym.name(); var object = byName.get(name);
 					object == null || !object.isValue;
 				case Nullable(I32 | I64 | F32 | F64 | Bool): true;
 				case Nullable(inner): isManagedReference(inner);
@@ -442,7 +440,7 @@ class IrTypedDispatch {
 					throw new InternalError('Invalid typed dispatch "$name"');
 			}
 			var receiverType = signature.arguments[0];
-			if (!IrVerifier.sameType(receiverType, Virtual(contract)))
+			if (!IrVerifier.sameType(receiverType, Virtual(SymbolTable.intern(contract))))
 				throw new InternalError('Invalid typed dispatch receiver for "$name"');
 			var existing = byFunction.get(name);
 			if (existing != null) {
@@ -520,13 +518,13 @@ class IrTypedDispatch {
 					else if (targetField != null)
 						IrInterfaceDispatch.accessField(entry, signature, entryArgs,
 							targetValueName ?? candidate.name, targetField,
-							entry.safeCast(dynamicValue, Obj(candidate.name)), byName);
+							entry.safeCast(dynamicValue, Obj(SymbolTable.intern(candidate.name))), byName);
 					else {
 						var implementation:IrFunction = cast targetImplementation,
-							concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
+							concrete = entry.safeCast(dynamicValue, Obj(SymbolTable.intern(candidate.name))),
 							receiver = targetValueName == null ? concrete : entry.fieldGet(concrete,
 								IrValueInterfaceBoxes.PAYLOAD,
-								Obj(targetValueName)),
+								Obj(SymbolTable.intern(targetValueName))),
 							adapted = [for (index in 0...entryArgs.length)
 								IrGenericOwnerErasure.convert(entry, entryArgs[index],
 								implementation.arguments[index + 1].type, byName)],
@@ -536,7 +534,7 @@ class IrTypedDispatch {
 							default: false;
 						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
 					}
-					entry.finish(entryName, signature.result, Provider(Obj(candidate.name),
+					entry.finish(entryName, signature.result, Provider(Obj(SymbolTable.intern(candidate.name)),
 						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, name)));
 				}));
 			}
@@ -551,7 +549,7 @@ class IrTypedDispatch {
 					var matched = builder.createBlock(), next = builder.createBlock();
 					builder.branch(builder.call("__std_is_of_type", [
 						dynamicReceiver,
-						builder.typeValue(Obj(target.candidate.name))
+						builder.typeValue(Obj(SymbolTable.intern(target.candidate.name)))
 					], Bool), matched, next);
 					builder.select(matched);
 					builder.returnValue(builder.call(adapterName(name, target.candidate.name),
@@ -642,7 +640,7 @@ class IrTypedDispatch {
 			named:Map<String, Bool> = [];
 		function note(type:IrType):Void
 			switch type {
-				case Obj(name): named.set(name, true);
+				case Obj(nameSym): var name = nameSym.name(); named.set(name, true);
 				case Nullable(inner): note(inner);
 				default:
 			}
@@ -688,7 +686,6 @@ class IrTypedDispatch {
  * `IrTypedDispatch.rewriteValueCalls` per function (`IrFunctionPass`): the rewrite reads, for each object a call's types
  * name, whether it is a value object (`VALUE`), and for each method value's interface whether it is one (`CONTRACT`).
  */
-@:nullSafety(Strict)
 class IrTypedInterfaceCalls extends IrFunctionPass {
 	static inline final VALUE = 0;
 	static inline final CONTRACT = 1;
@@ -752,7 +749,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		function isValue(type:IrType):Bool
 			return switch type {
-				case Obj(name): reader.read(VALUE, name) == 1;
+				case Obj(nameSym): var name = nameSym.name(); reader.read(VALUE, name) == 1;
 				default: false;
 			};
 		function isContract(name:String):Bool

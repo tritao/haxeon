@@ -16,7 +16,6 @@ import compiler.types.TypedBody.TypedExprId;
  * compound assignment or an increment, is an error: code (and the optimiser, which shares objects whose fields are all final)
  * relies on the field not changing.
  */
-@:nullSafety(Strict)
 class FinalFieldRules {
 	/** The class declaring instance field `name` as final, or null when the field is not final or not a class field. */
 	public static function finalInstanceFieldOwner(session:TypingSession, type:CompilerType, name:String):Null<String> {

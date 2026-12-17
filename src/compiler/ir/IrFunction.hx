@@ -271,7 +271,6 @@ interface IrBodySource {
  * stage after the one that made it owns it (`ofOwnedBody`) and edits it in place, and a function made from the edited body
  * replaces this one, which is not read again. A stage given a frozen body edits a copy.
  */
-@:nullSafety(Strict)
 class IrFunction {
 	public final name:String;
 	/** Immutable after construction. A rewrite with the same signature can share this array. */

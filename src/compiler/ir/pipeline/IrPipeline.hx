@@ -74,7 +74,6 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
  * at the cost of a whole-program decision or another version of every function, and `checksPrune` when the early prune's check mode
  * must hold after it.
  */
-@:nullSafety(Strict)
 class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [

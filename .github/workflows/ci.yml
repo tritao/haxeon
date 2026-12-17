@@ -61,6 +61,7 @@ jobs:
       TEST_JOBS: ${{ matrix.test_jobs }}
       # The perf guard and the edit replay run in compiler-guards.yml, on the changes they guard.
       SKIP_COMPILER_GUARDS: 1
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +76,14 @@ jobs:
         run: test "$(uname -m)" = arm64
 
       - uses: ./.github/actions/setup-host
+
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Node.js runtime
         if: matrix.platform == 'test'
@@ -252,6 +261,7 @@ jobs:
       ANDROID_API_LEVEL: '36'
       ANDROID_IMAGE_TARGET: google_apis
       ANDROID_IMAGE_ARCH: x86_64
+      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -269,6 +279,14 @@ jobs:
 
       # The native build in setup-host includes the Android host library once the pinned toolchain is in place.
       - uses: ./.github/actions/setup-host
+
+      - name: Restore compilation unit cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/haxeon-unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build and stage the Haxeon SDK
         run: |

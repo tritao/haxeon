@@ -32,7 +32,6 @@ import compiler.ir.passes.scalars.IrScalarArguments;
  * descriptors; bound closures keep their signature in the existing header. A Dynamic cast to a
  * different signature creates an adapter, as on the other runtimes (see `generate` for its shape).
  */
-@:nullSafety(Strict)
 class WasmLinearClosureAdapters {
 	public static inline final SIGNATURE_FUNCTION = "__haxeon_closure_signature";
 	static inline final ARITY_FUNCTION = "__haxeon_closure_arity";
@@ -75,7 +74,7 @@ class WasmLinearClosureAdapters {
 	public function signatureId(type:IrType):Int {
 		var id = signatureIds.get(IrTypeIdentity.text(type));
 		if (id == null)
-			throw new InternalError('Unplanned Wasm32 closure signature ${Std.string(type)}');
+			throw new InternalError('Unplanned Wasm32 closure signature ${compiler.ir.IrTypeIdentity.text(type)}');
 		return id;
 	}
 
@@ -102,14 +101,14 @@ class WasmLinearClosureAdapters {
 			case Function(arguments, result):
 				!IrScalarArguments.isPrivateClosureType(type) && crossesDynamic(result)
 					&& !Lambda.exists(arguments, argument -> !crossesDynamic(argument));
-			case Obj(name) if (inlineEnums.exists(name)): true;
+			case Obj(nameSym) if (inlineEnums.exists(nameSym.name())): true;
 			case _: !holdsPacket(type);
 		};
 
 	/** Whether a value of `type` holds an inline enum's packet, which only a value of the storage itself converts. */
 	function holdsPacket(type:IrType):Bool
 		return switch type {
-			case Obj(name): packetHolders.exists(name);
+			case Obj(nameSym): var name = nameSym.name(); packetHolders.exists(name);
 			case Nullable(inner), Array(inner), Iterator(inner): holdsPacket(inner);
 			case Function(arguments, result): holdsPacket(result) || Lambda.exists(arguments, holdsPacket);
 			default: false;
@@ -573,12 +572,12 @@ class WasmLinearClosureAdapters {
 
 	function toDynamic(builder:IrBuilder, value:IrValue):IrValue {
 		switch value.type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 			default:
 		}
 		var enumName = switch value.type {
-			case Obj(name): inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? builder.toDyn(value) : builder.call(IrInlineEnumEscapes.boxName(enumName), [value],
@@ -587,12 +586,12 @@ class WasmLinearClosureAdapters {
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
 			default:
 		}
 		var enumName = switch type {
-			case Obj(name): inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? builder.safeCast(value, type) : builder.call(IrInlineEnumEscapes.unboxName(enumName),

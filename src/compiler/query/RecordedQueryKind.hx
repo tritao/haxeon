@@ -4,7 +4,6 @@ import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
 /** A result a stage computed outside the database (`RecordedQueryKind`): the revision it was computed at and what it read. */
-@:nullSafety(Strict)
 class RecordedResult {
 	/** It is current while nothing it read changed after this revision. */
 	public final revision:Int;
@@ -67,7 +66,6 @@ class RecordedResult {
  * whose reads were added when it was written, so the index answers for every result held, one a rollback restores among them
  * (`readersOf`).
  */
-@:nullSafety(Strict)
 class RecordedQueryKind extends QueryKindBase {
 	/** The database the kind is registered in, whose revision its walks are memoized for. */
 	public final database:QueryDatabase;

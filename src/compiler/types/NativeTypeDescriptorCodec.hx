@@ -13,7 +13,6 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Versioned container for the descriptors emitted by a compiled program. */
-@:nullSafety(Strict)
 class NativeTypeDescriptorCodec {
 	public static inline final FORMAT_VERSION:Int = 4;
 	static inline final MAGIC = "HTD";

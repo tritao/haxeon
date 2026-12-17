@@ -44,24 +44,27 @@ class SharedWireHelperEditMain {
 					File.saveContent(root + "/" + name, text);
 				var session = new CompilerSession();
 				build(session, 42);
+				var editedSource = Needed.present(codecFiles.get(edited), edited),
+					mainSource = Needed.present(codecFiles.get("Main.hx"), "Main.hx"),
+					innerSource = Needed.present(codecFiles.get("Inner.hx"), "Inner.hx");
 				File.saveContent(root + "/" + edited,
-					StringTools.replace(codecFiles.get(edited), "return 0;", "return 1;"));
+					StringTools.replace(editedSource, "return 0;", "return 1;"));
 				build(session, 43);
-				var withoutCaller = StringTools.replace(codecFiles.get("Main.hx"),
+				var withoutCaller = StringTools.replace(mainSource,
 					edited == "P.hx" ? "P.round(l).inner.value" : "switch Q.round(r)",
 					edited == "P.hx" ? "21" : "switch r");
 				withoutCaller = StringTools.replace(withoutCaller, edited == "P.hx" ? "P.bump()" : "Q.bump()", "0");
 				File.saveContent(root + "/Main.hx", withoutCaller);
 				build(session, 42);
-				File.saveContent(root + "/Main.hx", codecFiles.get("Main.hx"));
+				File.saveContent(root + "/Main.hx", mainSource);
 				File.saveContent(root + "/" + edited,
-					StringTools.replace(codecFiles.get(edited),
+					StringTools.replace(editedSource,
 					"return std.wire." + codec + ".decode(std.wire." + codec + ".encode(v));", "return v;"));
 				build(session, 42);
-				File.saveContent(root + "/" + edited, codecFiles.get(edited));
+				File.saveContent(root + "/" + edited, editedSource);
 				build(session, 42);
 				File.saveContent(root + "/Inner.hx",
-					StringTools.replace(codecFiles.get("Inner.hx"), "value:Int", "value:String"));
+					StringTools.replace(innerSource, "value:Int", "value:String"));
 				var rejected = false;
 				try {
 					CompilerDriver.compile(CompilerArguments.parse(args.concat(paths)), _ -> {}, session);
@@ -72,7 +75,7 @@ class SharedWireHelperEditMain {
 				}
 				if (!rejected)
 					throw "Changed wire schema incorrectly accepted stale integer values";
-				File.saveContent(root + "/Inner.hx", codecFiles.get("Inner.hx"));
+				File.saveContent(root + "/Inner.hx", innerSource);
 				build(session, 42);
 			}
 		}

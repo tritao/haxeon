@@ -1,7 +1,9 @@
 package compiler.compilation;
 
 import compiler.modules.ModuleState;
+import compiler.semantic.CanonicalModule;
 import compiler.semantic.InitializerUnit;
+import compiler.semantic.ModuleCanonicalizer;
 import compiler.syntax.Ast.AstClass;
 import compiler.types.TypedAst.TypedAnonymous;
 
@@ -16,7 +18,6 @@ import compiler.types.TypedAst.TypedAnonymous;
  * changes, for the declarations it was made under: a build that changes nothing of the module lists it without reading the units. A module has a few units with a record, so they are two arrays rather than a map.
  */
 @:allow(compiler.modules.StoredModules)
-@:nullSafety(Strict)
 class ModuleStructures {
 	final units:Array<String>;
 	final types:Array<Array<TypedAnonymous>>;
@@ -81,15 +82,17 @@ class ModuleStructures {
 	}
 
 	/** The structures the units of `state` the program still has met, each once. */
-	public static function listed(state:ModuleState, owners:Map<String, String>):Array<TypedAnonymous> {
+	public static function listed(state:ModuleState, owners:Map<String, String>,
+			?classes:Array<AstClass>):Array<TypedAnonymous> {
 		var structures = state.structures();
 		if (structures == null)
 			return [];
+		var resolved = classes ?? CanonicalModule.EMPTY.classes;
 		var all = structures.all;
-		if (all == null || !madeUnder(structures, state)) {
-			all = union(structures, state, owners);
+		if (all == null || !madeUnder(structures, resolved)) {
+			all = union(structures, state, owners, resolved);
 			structures.all = all;
-			structures.classes = state.canonicalClasses;
+			structures.classes = resolved;
 		}
 		return all;
 	}
@@ -98,35 +101,64 @@ class ModuleStructures {
 	 * Whether the program still has `unit` of `state`: a declared function, a field's initializer (`Class.__init.x`), or a function
 	 * the module holds (a generated one stays while a build keeps it). Read only of the module's declarations and functions.
 	 */
-	static function exists(state:ModuleState, unit:String, owners:Map<String, String>):Bool
-		return declared(state, unit, owners) || state.units.hasTyped(unit);
+	static function exists(state:ModuleState, unit:String, owners:Map<String, String>,
+			classes:Null<Array<AstClass>>):Bool
+		return declared(state, unit, owners, classes) || state.units.hasTyped(unit);
 
 	/** Whether `state` declares `unit`: a function the program owns, or the initializer of a field one of its classes declares. */
-	public static function declared(state:ModuleState, unit:String, owners:Map<String, String>):Bool {
+	public static function declared(state:ModuleState, unit:String, owners:Map<String, String>,
+			?classes:Array<AstClass>):Bool {
 		if (owners.exists(unit))
 			return true;
 		var owner = InitializerUnit.ownerClass(unit), field = InitializerUnit.field(unit);
 		if (owner == null || field == null)
 			return false;
 		var name = field.substr(field.lastIndexOf(".") + 1);
-		for (classDecl in state.canonicalClasses)
-			if (classDecl.name == owner) {
-				for (candidate in classDecl.fields)
-					if (candidate.name == name && candidate.initializer != null)
-						return true;
-				return false;
-			}
+		var structures = state.structures();
+		var canonicalClasses = classes ?? (structures != null ? structures.classes : null);
+		if (canonicalClasses != null) {
+			for (classDecl in canonicalClasses)
+				if (classDecl.name == owner) {
+					for (candidate in classDecl.fields)
+						if (candidate.name == name && candidate.initializer != null)
+							return true;
+					return false;
+				}
+			return false;
+		}
+		var ast = state.ast;
+		if (ast != null) {
+			for (classDecl in ast.classes)
+				if (ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+					classDecl.visibility) == owner) {
+					for (candidate in classDecl.fields)
+						if (candidate.name == name && candidate.initializer != null)
+							return true;
+					return false;
+				}
+			return false;
+		}
+		var decls = state.typedDeclarations;
+		if (decls != null) {
+			for (classDecl in decls.classes)
+				if (classDecl.name == owner) {
+					for (candidate in classDecl.fields)
+						if (candidate.name == name && candidate.initializer != null)
+							return true;
+					return false;
+				}
+		}
 		return false;
 	}
 
-	static function madeUnder(structures:ModuleStructures, state:ModuleState):Bool
-		return structures.classes == state.canonicalClasses;
+	static function madeUnder(structures:ModuleStructures, classes:Array<AstClass>):Bool
+		return structures.classes == classes;
 
-	static function union(structures:ModuleStructures, state:ModuleState,
-			owners:Map<String, String>):Array<TypedAnonymous> {
+	static function union(structures:ModuleStructures, state:ModuleState, owners:Map<String, String>,
+			classes:Array<AstClass>):Array<TypedAnonymous> {
 		var all:Array<TypedAnonymous> = [], seen:Map<String, Bool> = [];
 		for (index in 0...structures.units.length)
-			if (exists(state, structures.units[index], owners))
+			if (exists(state, structures.units[index], owners, classes))
 				for (type in structures.types[index])
 					if (!seen.exists(type.name)) {
 						seen.set(type.name, true);
@@ -136,14 +168,18 @@ class ModuleStructures {
 	}
 
 	/** Check mode: the structures kept for `state` are those of the units the program still has. */
-	public static function check(state:ModuleState, owners:Map<String, String>):Void {
+	public static function check(state:ModuleState, owners:Map<String, String>,
+			?classes:Array<AstClass>):Void {
 		var structures = state.structures();
-		if (structures == null || !madeUnder(structures, state))
+		if (structures == null)
+			return;
+		var resolved = classes ?? structures.classes;
+		if (resolved == null || !madeUnder(structures, resolved))
 			return;
 		var all = structures.all;
 		if (all == null)
 			return;
-		var expected = [for (type in union(structures, state, owners)) type.name => true],
+		var expected = [for (type in union(structures, state, owners, resolved)) type.name => true],
 			listed = [for (type in all) type.name => true];
 		for (name in expected.keys())
 			if (!listed.exists(name))

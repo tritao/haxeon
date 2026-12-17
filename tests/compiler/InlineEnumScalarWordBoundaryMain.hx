@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -28,7 +29,7 @@ class InlineEnumScalarWordBoundaryMain {
 			b.call(IrScalarWordBits.PACK, [b.constNull(Dyn)], I64);
 		}, "Invalid scalar word transport signature");
 		reject("scalar bits decoded as managed object", b -> {
-			b.call(IrScalarWordBits.UNPACK, [b.constInt(0, I64)], Obj("Owner"));
+			b.call(IrScalarWordBits.UNPACK, [b.constInt(0, I64)], Obj(SymbolTable.intern("Owner")));
 		}, "Invalid scalar word transport signature");
 		reject("wrong scalar word arity", b -> {
 			b.call(IrScalarWordBits.PACK, [], I64);
@@ -37,7 +38,7 @@ class InlineEnumScalarWordBoundaryMain {
 			b.cNativeCall(IrScalarWordBits.UNPACK, [b.constInt(0, I64)], RawPtr);
 		}, "Scalar word transport is not a C native");
 		var b = new IrBuilder();
-		b.call(IrScalarWordBits.PACK, [b.constNull(Abstract("native_callback"))], I64);
+		b.call(IrScalarWordBits.PACK, [b.constNull(Abstract(SymbolTable.intern("native_callback")))], I64);
 		b.returnValue(b.constInt(42));
 		var p = new IrProgram("main");
 		p.functions = [b.finish("main", I32, Ordinary)];

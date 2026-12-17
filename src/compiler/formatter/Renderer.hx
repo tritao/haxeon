@@ -5,7 +5,6 @@ import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.LayoutSolver.LineLayout;
 
 /** Renders a solved logical line without consulting the original whitespace. */
-@:nullSafety(Strict)
 class Renderer {
 	public static function render(line:UnwrappedLine, layout:LineLayout, boundaries:Array<Boundary>,
 			config:FormatConfig):Array<String> {

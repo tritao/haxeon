@@ -29,7 +29,6 @@ typedef ModuleNamespaceUse = {
  * table. That is the order the maps were filled in before: a layer was added only for names nothing earlier had, so
  * `attach` must be called at the point where the names would have been copied in.
  */
-@:nullSafety(Strict)
 class AliasTable {
 	static inline final SMALL_LOCAL_LIMIT = 8;
 	static inline final LAYER_ANY = 0;

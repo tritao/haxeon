@@ -5,7 +5,7 @@ struct CallbackAnchor {
 class CallbackHolder<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(anchor:A, value:B) {
 		this.anchor = anchor;
 		this.value = value;
@@ -19,12 +19,14 @@ class CallbackHolder<A, B> {
 	"nativeCallbackIndex") extern function callbackIndex(value:hl.Abstract<"native_callback">):Int;
 #else
 @:hlNative("haxeon_runtime", "native_callback_create") extern function createCallback(signature:haxe.io.Bytes,
-		sizes:haxe.io.Bytes, nullable:haxe.io.Bytes, callback:Dynamic):hl.Abstract<"native_callback">;
+		sizes:Null<haxe.io.Bytes>, nullable:Null<haxe.io.Bytes>, callback:Dynamic):hl.Abstract<"native_callback">;
 @:hlNative("haxeon_runtime",
 	"native_callback_close") extern function closeCallback(callback:hl.Abstract<"native_callback">):Bool;
 #end
+@:nullSafety(Off)
+function nullCallback():hl.Abstract<"native_callback"> return null;
 class CallbackCensus {
-	static var value:hl.Abstract<"native_callback">;
+	static var value:hl.Abstract<"native_callback"> = nullCallback();
 	public static function prepare(callback:hl.Abstract<"native_callback">):Void value = callback;
 	public static function perform(n:Int):Int {
 		var count = 0;
@@ -52,7 +54,7 @@ function checkCallback(value:hl.Abstract<"native_callback">):Int {
 	return 42;
 }
 function main():Int {
-	if (checkCallback(null) != 42) return 5;
+	if (checkCallback(nullCallback()) != 42) return 5;
 	#if wasm
 	var callback = callbackOf(123);
 	if (checkCallback(callback) != 42 || callbackIndex(callback) != 123) return 6;

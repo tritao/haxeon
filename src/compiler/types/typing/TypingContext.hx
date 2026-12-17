@@ -6,7 +6,6 @@ import compiler.types.analysis.BindingStoragePlan;
 import compiler.types.analysis.Scope;
 
 /** Mutable state owned by one function or lambda while its body is checked. */
-@:nullSafety(Strict)
 class TypingContext {
 	/** Shared empty substitution map for non-generic bodies; never mutated. */
 	public static final EMPTY_SUBSTITUTIONS:Map<String, CompilerType> =

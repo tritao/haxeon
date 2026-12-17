@@ -29,7 +29,6 @@ typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, In
  * them at the caller, calls `same` through an adapter that casts both arguments, and compares two values dynamically.
  */
 @:generic
-@:nullSafety(Strict)
 class ComputedQueryKind<V> extends QueryKindBase {
 	final same:(V, V) -> Bool;
 	final compute:Null<(QueryDatabase, Int) -> V>;

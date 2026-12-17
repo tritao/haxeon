@@ -12,7 +12,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Lazy-loaded query store kind for `WasmBuildManifest` (`wasm-manifest`), with `IrFunctionTable` as its required table so
  * `sources` reload with exact `IrFunction` identities. Non-Wasm builds never deserialize this kind.
  */
-@:nullSafety(Strict)
 class StoredWasmManifest extends QueryKindBase {
 	public static inline final KIND = "wasm-manifest";
 

@@ -19,9 +19,10 @@ class ClosureBox<T> {
 }
 
 class ClosureCensus {
-	static var owner:ClosureOwner;
-	static var read:Void->ClosureValue;
-	static var number:ClosureValue->Int;
+	static var owner:ClosureOwner = new ClosureOwner(0);
+	static var read:Void->ClosureValue = defaultRead;
+	static var number:ClosureValue->Int = extract;
+	static function defaultRead():ClosureValue return new ClosureValue(0, owner);
 	static function extract(value:ClosureValue):Int return value.number + value.owner.number;
 	public static function prepare():Void {
 		owner = new ClosureOwner(4);

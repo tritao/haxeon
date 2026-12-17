@@ -25,12 +25,13 @@ class PointerGcGarbage {
 	}
 }
 class PointerGcLeafCensus {
-	static var victim:PointerGcVictim;
+	static var victim:Null<PointerGcVictim> = null;
 	static var pointer:Dynamic;
-	static var garbage:PointerGcGarbage;
+	static var garbage:Null<PointerGcGarbage> = null;
 	public static function make():PointerGcVictim {
-		victim = new PointerGcVictim();
-		return victim;
+		var created = new PointerGcVictim();
+		victim = created;
+		return created;
 	}
 	public static function hold(value:hl.Bytes):Void {
 		pointer = value;
@@ -44,12 +45,13 @@ class PointerGcLeafCensus {
 @:hlNative("haxeon_runtime",
 	"nativeCallbackFromIndex") extern function callbackOf(index:Int):hl.Abstract<"native_callback">;
 class CallbackGcLeafCensus {
-	static var victim:PointerGcVictim;
+	static var victim:Null<PointerGcVictim> = null;
 	static var callback:Dynamic;
-	static var garbage:PointerGcGarbage;
+	static var garbage:Null<PointerGcGarbage> = null;
 	public static function make():PointerGcVictim {
-		victim = new PointerGcVictim();
-		return victim;
+		var created = new PointerGcVictim();
+		victim = created;
+		return created;
 	}
 	public static function hold(index:Int):Void {
 		callback = callbackOf(index);

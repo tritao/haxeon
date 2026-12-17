@@ -12,7 +12,6 @@ import compiler.syntax.AstFunctions;
  * type of property `x`. It is a declared rule, not an inference from the body, so it is applied to the syntax before anything is
  * typed, as an annotation would be (docs/design/LAZY_DECLARATION_TYPING.md, semantics 7).
  */
-@:nullSafety(Strict)
 class AccessorSignatures {
 	/** `program` with each unannotated accessor of an annotated property given the property's type. */
 	public static function withPropertyTypes(program:AstProgram):AstProgram {

@@ -3,8 +3,8 @@ class FunctionGlobalOwner {
 	public function new(number:Int) this.number = number;
 }
 class FunctionGlobals {
-	public static var read:Void->Int;
-	public static var apply:Int->Int;
+	public static var read:Null<Void->Int>;
+	public static var apply:Null<Int->Int>;
 	public static function prepare():Void {
 		var owner = new FunctionGlobalOwner(40);
 		read = () -> owner.number;
@@ -18,6 +18,7 @@ class FunctionGlobals {
 	}
 	public static function total():Int {
 		var readValue = read, transform = apply;
+		if (readValue == null || transform == null) return -1;
 		return transform(readValue());
 	}
 }
@@ -34,7 +35,7 @@ function main():Int {
 	#if !wasmgc
 	std.memory.Collector.collectFully();
 	#end
-	if (FunctionGlobals.read != null || saved() != 40) return 3;
+	if (FunctionGlobals.read != null || saved == null || saved() != 40) return 3;
 	FunctionGlobals.read = saved;
 	for (count in [8, 1024]) {
 		#if !wasm

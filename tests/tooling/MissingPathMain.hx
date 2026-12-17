@@ -10,7 +10,7 @@ import sys.io.File;
 class MissingPathMain {
 	static function main():Void {
 		var root = Path.join([
-			Sys.getEnv("TMPDIR") == null ? "/tmp" : Sys.getEnv("TMPDIR"),
+			Sys.getEnv("TMPDIR") ?? "/tmp",
 			'haxeon-missing-path-${Std.random(1000000)}'
 		]),
 			repository = Path.join([root, "repository"]);

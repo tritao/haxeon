@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.AllocationMeter;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -27,7 +28,7 @@ class FieldStorageSelectionMain {
 						interfaces: [],
 						methods: [],
 						fields: [
-							{name: "maybe", type: Nullable(Obj("Value"))},
+							{name: "maybe", type: Nullable(Obj(SymbolTable.intern("Value")))},
 							{name: "narrow", type: Nullable(I8)}
 						]
 					},
@@ -41,10 +42,10 @@ class FieldStorageSelectionMain {
 					}
 				];
 				var b = new IrBuilder(),
-					owner = b.argument("owner", Obj(inherited ? "Derived" : "Holder")),
+					owner = b.argument("owner", Obj(SymbolTable.intern(inherited ? "Derived" : "Holder"))),
 					n = b.argument("n", Nullable(I32));
 				b.fieldSet(owner, "narrow", n);
-				b.fieldGet(owner, "maybe", Nullable(Obj("Value")));
+				b.fieldGet(owner, "maybe", Nullable(Obj(SymbolTable.intern("Value"))));
 				b.returnValue(b.constInt(42));
 				p.functions.push(b.finish("main", I32, Ordinary));
 				for (i in 0...count) {
@@ -92,10 +93,10 @@ class FieldStorageSelectionMain {
 				base: null,
 				interfaces: [],
 				methods: [],
-				fields: [{name: "maybe", type: Nullable(Obj("Value"))}]
+				fields: [{name: "maybe", type: Nullable(Obj(SymbolTable.intern("Value")))}]
 			}
 		];
-		var b = new IrBuilder(), owner = b.argument("owner", Obj("Holder"));
+		var b = new IrBuilder(), owner = b.argument("owner", Obj(SymbolTable.intern("Holder")));
 		b.call(IrOptionalFieldPlaces.copyName("Holder", "missing", "Holder", "maybe"), [owner, owner], Void);
 		b.returnValue(b.constInt(42));
 		var fn = b.finish("badCopy", I32, Ordinary), caught = false;

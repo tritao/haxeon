@@ -38,7 +38,6 @@ private typedef EnumDynamicRequest = {
  * by the enum type. A box or view of an enum is already a call of its helper (`boxName`, `viewName`), which generated IR makes
  * before the helper exists: the stage reads its requests from those calls and makes the helpers they call.
  */
-@:nullSafety(Strict)
 class IrEnumDynamicDispatch extends IrFunctionPass {
 	public static inline final STAGE = "enum-dynamic-dispatch";
 
@@ -489,10 +488,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			var roots:Array<Int> = [];
 			if (usedReflection) {
 				var reflectable = reflectableObjects;
-				if (reflectable != null) for (name in reflectable) roots.push(IrTypeIds.id(Obj(name)));
+				if (reflectable != null) for (name in reflectable) roots.push(IrTypeIds.id(Obj(SymbolTable.intern(name))));
 				for (object in program.objects)
 					if (compiler.semantic.SemanticSignature.isAnonymousName(object.name))
-						roots.push(IrTypeIds.id(Obj(object.name)));
+						roots.push(IrTypeIds.id(Obj(SymbolTable.intern(object.name))));
 			}
 			for (native in program.natives) if (!IrArrayRuntimeNatives.isStorage(native.name)) {
 				for (argument in native.arguments) IrEnumEscapeReach.addNativeRoot(roots, argument);
@@ -506,7 +505,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			for (fn in functions) switch fn.kind {
 				case EnumEquality(_) if (fn.arguments.length == 2):
 					switch fn.arguments[0].type {
-						case Enum(name):
+						case Enum(nameSym): var name = nameSym.name();
 							var enumId = SymbolTable.known(name);
 							if (!enumId.isNone() && observed.exists(enumId)) register(fn.arguments[0].type);
 						default:
@@ -997,13 +996,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>,
 			enums:Null<SymbolMap<IrEnum>>):Array<IrType> {
 		var targetName = switch type {
-			case Enum(value): value;
+			case Enum(valueSym): var value = valueSym.name(); value;
 			default: "";
 		},
 			declaration = enumDeclarationOf(targetName, enums), family = declaration == targetName;
 		return [for (request in requested) {
 			var candidate = request.type, candidateName = switch candidate {
-				case Enum(value): value;
+				case Enum(valueSym): var value = valueSym.name(); value;
 				default: "";
 			};
 			if (IrVerifier.sameType(candidate, type)

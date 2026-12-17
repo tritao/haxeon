@@ -25,6 +25,7 @@ class Segment {
 	}
 }
 
+@:nullSafety(Off)
 class Loose {
 	public var point:Point;
 	public var other:Point;

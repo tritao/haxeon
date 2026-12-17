@@ -12,7 +12,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Lazy-loaded query store kind for `HlSectionManifest` (direct subclass of `QueryKindBase`, with `IrFunctionTable` as its
  * required table so `sources` reload with exact `IrFunction` identities).
  */
-@:nullSafety(Strict)
 class StoredHlManifest extends QueryKindBase {
 	public static inline final KIND = "hl-section-manifest";
 

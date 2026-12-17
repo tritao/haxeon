@@ -73,7 +73,6 @@ typedef NativeTypeDescriptorData = {
 }
 
 /** Stable, recursively length-prefixed content hashing for compiler-emitted type descriptors. */
-@:nullSafety(Strict)
 class NativeTypeDescriptor {
 	public static inline final VERSION = 5;
 

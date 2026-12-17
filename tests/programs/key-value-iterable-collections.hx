@@ -97,14 +97,22 @@ class Main {
 		var records = new ObjectMap<Key, {count:Int}>();
 		records.set(first, record);
 		records.set(second, {count: 2});
-		var stored:{count:Int} = records.get(first);
+		var stored = records.get(first);
+		if (stored == null) {
+			Sys.exit(1);
+			return;
+		}
 		stored.count = 5;
 		lines.push(record.count + "," + (stored == record));
 		records.remove(first);
-		var remaining:{count:Int} = records.get(second);
+		var remaining = records.get(second);
+		if (remaining == null) {
+			Sys.exit(1);
+			return;
+		}
 		lines.push(records.exists(first) + "," + remaining.count);
 		var recordMap:Map<Key, {count:Int}> = [first => record];
-		var fromMap:{count:Int} = recordMap.get(first);
+		var fromMap = recordMap.get(first);
 		lines.push(Std.string(fromMap == record));
 
 		// Expected output from stock Haxe 4.3.7.

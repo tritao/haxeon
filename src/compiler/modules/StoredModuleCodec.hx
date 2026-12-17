@@ -49,7 +49,6 @@ typedef RestoredDeclarations = {
  * Binary codecs for per-module source declaration headers (`ModuleTypedDeclarations`) and session-wide generated declarations
  * (`StoredDeclarations`), plus the `--check-reuse` structural comparators on source declaration headers (`StoredModules`).
  */
-@:nullSafety(Strict)
 class StoredModuleCodec {
 	/** Structural equality on persisted source-declaration headers (independent of `Array<AnonymousField>` object sharing). */
 	public static function sameModuleDeclarations(left:ModuleTypedDeclarations, right:ModuleTypedDeclarations):Bool {
@@ -755,7 +754,6 @@ class StoredModuleCodec {
  * What a store holds of a build's declarations (`StoredModuleCodec.writeDeclarations`): the classes no source declares, the enum
  * specializations, the owner aliases, purity answers, runtime type descriptors, and session build metadata.
  */
-@:nullSafety(Strict)
 class StoredDeclarations {
 	/** Whether a build had declarations at all. */
 	public final present:Bool;
@@ -928,7 +926,6 @@ class StoredDeclarations {
  * it too: the defines its conditional compilation read (`Compiler.configure` renders the module again when one changes), the files
  * `@:embed` read with their digests (`Compiler.refreshInputs`), and the declarations that say `@:noWarning`.
  */
-@:nullSafety(Strict)
 @:access(compiler.WarningRule.WarningSuppressions)
 class StoredParse {
 	public final conditionalDefines:Array<String>;

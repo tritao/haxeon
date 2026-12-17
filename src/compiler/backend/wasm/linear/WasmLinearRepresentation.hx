@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.StdlibNames;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrSymbol;
@@ -30,7 +31,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
 import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
 
 /** Linear32 representation: managed references remain i32 pointers into the custom heap. */
-@:nullSafety(Strict)
 class WasmLinearRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmInteropRepresentation implements WasmModelRepresentation {
 	final layout:WasmLayout;
 	final allocator:Int;
@@ -275,7 +275,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			]);
 		body = body.concat([
 			LocalGet(destination),
-			I32Const(layout.runtimeTypeIds.id(Obj(typeName))),
+			I32Const(layout.runtimeTypeIds.id(Obj(SymbolTable.intern(typeName)))),
 			I32Store(0)
 		]);
 		return body;
@@ -529,7 +529,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (receiver == null)
 			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
 		var name = switch receiver.type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError("Invalid scalar receiver");
 		}, candidate = scalarLocals == null ? null : scalarLocals.get(receiver), result:Array<WasmInstruction> = [];
 		for (field in physicalFields(name)) {
@@ -654,7 +654,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError('Missing scalar virtual target "${target.clone}"');
 			body.push(LocalGet(receiverLocal));
 			body.push(I32Load(0));
-			body.push(I32Const(layout.runtimeTypeIds.id(Obj(target.typeName))));
+			body.push(I32Const(layout.runtimeTypeIds.id(Obj(SymbolTable.intern(target.typeName)))));
 			body.push(I32Eq);
 			body.push(If(null));
 			body.push(LocalGet(receiverLocal));
@@ -682,7 +682,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			return nativeFieldSet(field, objectLocal, valueLocal);
 		}
 		var valueName = switch IrTypeTools.valueType(field.type) {
-			case Obj(name) if (valueObjects.exists(name)): name;
+			case Obj(nameSym) if (valueObjects.exists(nameSym.name())): var name = nameSym.name(); name;
 			default: null;
 		};
 		if (valueName != null)
@@ -737,7 +737,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var next = visiting.concat([name]);
 		for (field in layout.object(name).fields) {
 			var childName = switch IrTypeTools.valueType(field.type) {
-				case Obj(child) if (valueObjects.exists(child)): child;
+				case Obj(childSym) if (valueObjects.exists(childSym.name())): var child = childSym.name(); child;
 				default: null;
 			};
 			if (childName != null)
@@ -806,7 +806,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		}) && native.size == 8)
 			load = [F64Load(0)];
 		else
-			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(IrTypeTools.valueType(field.type))}');
+			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(IrTypeTools.valueType(field.type))}');
 		return body.concat(load).concat([LocalSet(destination)]);
 	}
 
@@ -860,7 +860,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		}) && native.size == 8)
 			body.push(F64Store(0));
 		else
-			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(IrTypeTools.valueType(field.type))}');
+			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(IrTypeTools.valueType(field.type))}');
 		return body;
 	}
 
@@ -869,7 +869,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (native == null)
 			throw new InternalError('Inline flat Wasm field "${field.name}" is missing layout metadata');
 		var childName = switch IrTypeTools.valueType(field.type) {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			case _: throw new InternalError('Inline flat Wasm field "${field.name}" is not a source struct');
 		};
 		var body = newObject(childName, destination);
@@ -1138,8 +1138,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	function objectField(object:IrValue, name:String):WasmFieldLayout {
 		return switch object.type {
-			case Obj(objectName): layout.field(objectName, name);
-			default: throw new InternalError('Wasm field access requires an object reference, got ${Std.string(object.type)}');
+			case Obj(objectNameSym): var objectName = objectNameSym.name(); layout.field(objectName, name);
+			default: throw new InternalError('Wasm field access requires an object reference, got ${compiler.ir.IrTypeIdentity.text(object.type)}');
 		};
 	}
 
@@ -1164,7 +1164,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		switch argument.type {
 			case Bytes, ManagedBytes:
 				body.push(Call(runtime.runtimeFunction("__haxeon_bytes_data_pointer")));
-			case Abstract("realtime_bytes"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES):
 				body.push(I32Const(WasmLayout.STRING_DATA_OFFSET));
 				body.push(I32Add);
 			case _:

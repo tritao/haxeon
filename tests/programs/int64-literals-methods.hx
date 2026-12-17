@@ -47,6 +47,7 @@ function main():Int {
 	return 42;
 }
 
+@:nullSafety(Off)
 function parseFailure(text:Null<String>):String {
 	try {
 		haxe.Int64.parseString(text);

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -23,32 +24,32 @@ class EnumEscapeReachMain {
 	static function main():Void {
 		var program = new IrProgram("main");
 		program.objects = [
-			object("Leaf", [{name: "tag", type: EnumTag("Tag")}, {name: "payload", type: Enum("Payload")}]),
-			object("Branch", [{name: "children", type: Array(Obj("Leaf"))}]),
-			object("Impl", [{name: "extra", type: EnumTag("DerivedTag")}], "Branch", ["ChildContract"]),
-			object("Capture", [{name: "leaf", type: Obj("Leaf")}])
+			object("Leaf", [{name: "tag", type: EnumTag(SymbolTable.intern("Tag"))}, {name: "payload", type: Enum(SymbolTable.intern("Payload"))}]),
+			object("Branch", [{name: "children", type: Array(Obj(SymbolTable.intern("Leaf")))}]),
+			object("Impl", [{name: "extra", type: EnumTag(SymbolTable.intern("DerivedTag"))}], "Branch", ["ChildContract"]),
+			object("Capture", [{name: "leaf", type: Obj(SymbolTable.intern("Leaf"))}])
 		];
 		program.interfaces = [
 			{name: "Contract", bases: [], methods: []},
 			{name: "ChildContract", bases: ["Contract"], methods: []}
 		];
 		var builder = new IrBuilder(),
-			receiver = builder.argument("receiver", Obj("Capture")),
+			receiver = builder.argument("receiver", Obj(SymbolTable.intern("Capture"))),
 			closure = builder.freshValue("v", Function([], Void));
 		builder.rowsIn(builder.currentBlock()).unaryAux(IrOpcode.InstanceClosure, closure, receiver,
 			IrSymbol.of("capture").id, IrPosition.generated("test"));
 		builder.returnValue(builder.constVoid());
 		program.functions = [builder.finish("capture", Void, Ordinary)];
-		program.staticFields = [{name: "Branch.staticPayload", type: Enum("StaticPayload")}];
+		program.staticFields = [{name: "Branch.staticPayload", type: Enum(SymbolTable.intern("StaticPayload"))}];
 		var reach = new IrEnumEscapeReach(program);
-		for (root in [Obj("Branch"), Virtual("Contract"), Function([], Void)]) {
+		for (root in [Obj(SymbolTable.intern("Branch")), Virtual(SymbolTable.intern("Contract")), Function([], Void)]) {
 			var result = reach.collect([IrTypeIds.id(root)], _ -> false);
 			if (!result.exists("Tag") || !result.exists("Payload"))
 				throw "Lost transitive enum reach: " + Std.string(root);
 		}
-		if (!reach.collect([IrTypeIds.id(Obj("Branch"))], _ -> false).exists("DerivedTag"))
+		if (!reach.collect([IrTypeIds.id(Obj(SymbolTable.intern("Branch")))], _ -> false).exists("DerivedTag"))
 			throw "Lost derived-class field reach";
-		if (!reach.collect([IrTypeIds.id(Virtual("Contract"))], _ -> false).exists("StaticPayload"))
+		if (!reach.collect([IrTypeIds.id(Virtual(SymbolTable.intern("Contract")))], _ -> false).exists("StaticPayload"))
 			throw "Lost inherited static layout";
 		if (compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage("__array_user_extension"))
 			throw "Array classification must fail closed";
@@ -57,7 +58,7 @@ class EnumEscapeReachMain {
 			{name: "Payload", cases: [{name: "Value", params: [I32]}]}
 		];
 		var escaped = new IrBuilder(),
-			owner = escaped.argument("owner", Obj("Impl"));
+			owner = escaped.argument("owner", Obj(SymbolTable.intern("Impl")));
 		escaped.toDyn(owner);
 		escaped.returnValue(escaped.constInt(42));
 		program.functions.push(escaped.finish("escape", I32, Ordinary));
@@ -67,10 +68,10 @@ class EnumEscapeReachMain {
 			throw "Inline eligibility ignored transitive escape";
 		var projected = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
 		if (!compiler.ir.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
-			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag("Tag")))
+			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag(SymbolTable.intern("Tag"))))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<Int> = [];
-		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract("probe-handle"));
+		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract(SymbolTable.intern("probe-handle")));
 		if (nativeRoots.length != 0)
 			throw "An opaque native handle became a reach root";
 		checkSharedValueGraph();
@@ -88,11 +89,11 @@ class EnumEscapeReachMain {
 			program.enums.push({
 				name: "Shared" + index,
 				cases: [
-					{name: "Pair", params: [Enum("Shared" + (index + 1)), Enum("Shared" + (index + 1))]}
+					{name: "Pair", params: [Enum(SymbolTable.intern("Shared" + (index + 1))), Enum(SymbolTable.intern("Shared" + (index + 1)))]}
 				]
 			});
 		program.enums.push({name: "Shared32", cases: [{name: "End", params: []}]});
-		var reached = new IrEnumEscapeReach(program).collect([IrTypeIds.id(Enum("Shared0"))], _ -> false);
+		var reached = new IrEnumEscapeReach(program).collect([IrTypeIds.id(Enum(SymbolTable.intern("Shared0")))], _ -> false);
 		for (index in 0...33)
 			if (!reached.exists("Shared" + index))
 				throw "Lost shared value graph leaf " + index;
@@ -106,12 +107,12 @@ class EnumEscapeReachMain {
 				name: "__array_user_extension",
 				library: "probe",
 				symbol: "array_extension",
-				arguments: [Array(EnumTag("Tag")), Dyn],
+				arguments: [Array(EnumTag(SymbolTable.intern("Tag"))), Dyn],
 				result: Void
 			}
 		];
-		var array = builder.argument("array", Array(EnumTag("Tag"))),
-			tag = builder.argument("tag", EnumTag("Tag"));
+		var array = builder.argument("array", Array(EnumTag(SymbolTable.intern("Tag")))),
+			tag = builder.argument("tag", EnumTag(SymbolTable.intern("Tag")));
 		builder.call("__array_user_extension", [array, tag], Void);
 		builder.returnValue(builder.constVoid());
 		program.functions = [builder.finish("main", Void, Ordinary)];
@@ -127,7 +128,7 @@ class EnumEscapeReachMain {
 	static function checkFactory():Void {
 		var program = new IrProgram("main"), builder = new IrBuilder();
 		program.enums = [{name: "Tag", cases: [{name: "Only", params: []}]}];
-		var array = builder.call(IrArrayFactory.NAME, [builder.constInt(3)], Array(EnumTag("Tag")));
+		var array = builder.call(IrArrayFactory.NAME, [builder.constInt(3)], Array(EnumTag(SymbolTable.intern("Tag"))));
 		// No erased allocation, descriptor or adjacent instruction protocol exists to match.
 		builder.constString("unrelated instruction");
 		var size = builder.freshValue("v", I32);

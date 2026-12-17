@@ -10,7 +10,6 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /** Checks direct, lexical escapes of scoped bindings without treating calls as ownership contracts. */
-@:nullSafety(Strict)
 class ScopedEscapeChecker extends BindingWalker {
 	final scopedDepth:Map<Int, Int> = [];
 

@@ -24,6 +24,7 @@ function kindOf(run:() -> Void):Null<RuntimeErrorKind> {
 	return null;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var ints = [1, 2], points = [new Point(1)];
 	if (kindOf(() -> ints[2] = 3) != IndexOutOfBounds || kindOf(() -> ints[-1]) != IndexOutOfBounds)

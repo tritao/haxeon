@@ -22,7 +22,7 @@ class AbstractTypeDependencyMain {
 		compiler.update("Main.hx", "import pkg.Api; function main():Int return 42;");
 		compiler.compile("Main");
 		compiler.update("pkg/Sibling.hx",
-			"package pkg; class Sibling { public var changed:String; public function new() {} }");
+			"package pkg; class Sibling { public var changed:String = \"\"; public function new() {} }");
 		compiler.compile("Main");
 		compiler = new Compiler("stdlib");
 		compiler.update("pkg/Storage.hx", "package pkg; class Storage { public function new() {} }");

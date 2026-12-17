@@ -18,7 +18,6 @@ import haxe.io.BytesOutput;
  * `call` targets and block types are renumbered for the module, and nothing else needs to change because the
  * runtime has no globals, table or data of its own.
  */
-@:nullSafety(Strict)
 class WasmRuntimeLinker {
 	public static inline final GUEST_MODULE = "haxeon_guest";
 

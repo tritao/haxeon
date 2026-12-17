@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
@@ -13,9 +14,9 @@ class InterfaceValueDispatchMain {
 		// A dispatcher and its entries declare what they are; a copy in another ABI, also a copy of one, stands for what its
 		// original declares, whatever it is named. A fresh-arguments specialization stands for neither.
 		var dispatch = IrTypedDispatch.PREFIX + "6:Reader:read:key",
-			dispatcher:IrFunctionKind = Provider(Virtual("Reader"),
+			dispatcher:IrFunctionKind = Provider(Virtual(SymbolTable.intern("Reader")),
 				ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch)),
-			entry:IrFunctionKind = Provider(Obj("Owner"),
+			entry:IrFunctionKind = Provider(Obj(SymbolTable.intern("Owner")),
 				ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, dispatch));
 		for (pair in [
 			{dispatcher: dispatcher, entry: entry},
@@ -51,7 +52,7 @@ class InterfaceValueDispatchMain {
 			isValue: false,
 			base: null,
 			interfaces: ["Derived"],
-			fields: [{name: "value", type: Obj("Value")}],
+			fields: [{name: "value", type: Obj(SymbolTable.intern("Value"))}],
 			methods: [
 				{name: "read", functionName: compiler.ir.IrSymbol.of("Owner.read")},
 				{name: "accept", functionName: compiler.ir.IrSymbol.of("Owner.accept")},
@@ -63,9 +64,9 @@ class InterfaceValueDispatchMain {
 				name: "Base",
 				bases: [],
 				methods: [
-					{name: "read", arguments: [], result: Obj("Value")}, {
+					{name: "read", arguments: [], result: Obj(SymbolTable.intern("Value"))}, {
 						name: "accept",
-						arguments: [Obj("Value")],
+						arguments: [Obj(SymbolTable.intern("Value"))],
 						result: Void
 					}, {
 						name: "plain",
@@ -76,25 +77,25 @@ class InterfaceValueDispatchMain {
 			},
 			{name: "Derived", bases: ["Base"], methods: []}
 		];
-		var read = new IrBuilder(), self = read.argument("this", Obj("Owner"));
-		read.returnValue(read.fieldGet(self, "value", Obj("Value")));
+		var read = new IrBuilder(), self = read.argument("this", Obj(SymbolTable.intern("Owner")));
+		read.returnValue(read.fieldGet(self, "value", Obj(SymbolTable.intern("Value"))));
 		var accept = new IrBuilder();
-		accept.argument("this", Obj("Owner"));
-		accept.argument("value", Obj("Value"));
+		accept.argument("this", Obj(SymbolTable.intern("Owner")));
+		accept.argument("value", Obj(SymbolTable.intern("Value")));
 		accept.returnValue(accept.constVoid());
 		var plain = new IrBuilder();
-		plain.argument("this", Obj("Owner"));
+		plain.argument("this", Obj(SymbolTable.intern("Owner")));
 		plain.returnValue(plain.constInt(42));
 		var b = new IrBuilder(),
-			receiver = b.argument("reader", Virtual("Derived")),
-			result = b.methodCall(receiver, "read", [], Obj("Value"));
+			receiver = b.argument("reader", Virtual(SymbolTable.intern("Derived"))),
+			result = b.methodCall(receiver, "read", [], Obj(SymbolTable.intern("Value")));
 		b.methodCall(receiver, "accept", [result], Void);
-		b.instanceClosure("Base.read", receiver, Function([], Obj("Value")));
-		b.instanceClosure("Base.accept", receiver, Function([Obj("Value")], Void));
+		b.instanceClosure("Base.read", receiver, Function([], Obj(SymbolTable.intern("Value"))));
+		b.instanceClosure("Base.accept", receiver, Function([Obj(SymbolTable.intern("Value"))], Void));
 		b.returnValue(b.methodCall(receiver, "plain", [], I32));
 		var main = b.finish("main", I32, Ordinary),
 			original = [
-				read.finish("Owner.read", Obj("Value"), Ordinary),
+				read.finish("Owner.read", Obj(SymbolTable.intern("Value")), Ordinary),
 				accept.finish("Owner.accept", Void, Ordinary),
 				plain.finish("Owner.plain", I32, Ordinary), main
 			];

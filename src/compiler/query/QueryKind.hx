@@ -7,7 +7,6 @@ import compiler.query.QueryErrors.QueryReuseMismatch;
  * A recorded read: a kind's index and a key in one Int (of a computed kind, the key's slot, `ComputedQueryKind.slotOf`), so that a
  * memo's reads are one array of Ints. A kind registered first has index 0, so its reads are its keys.
  */
-@:nullSafety(Strict)
 class QueryRead {
 	public static inline final KEY_BITS = 24;
 	public static inline final KEY_MASK = 0xFFFFFF;
@@ -37,7 +36,6 @@ class QueryRead {
  * What the database needs of a kind without knowing its value type. A class, not an interface: HashLink calls an interface method
  * by name, a class method through its table.
  */
-@:nullSafety(Strict)
 class QueryKindBase {
 	public var kindName(default, null):String;
 
@@ -280,7 +278,6 @@ class QueryKindBase {
  * What reading one segment's keys left in a kind (`QueryKindBase.captureKeyState`), for a multi-segment deferred load: a later
  * segment's keys overwrite it, so it is restored before that segment's memos are read.
  */
-@:nullSafety(Strict)
 final class QueryKeyState {
 	/** By key as the segment saved it, what the kind reads it as here: its key, slot or fact id. */
 	public final keys:Array<Int>;
@@ -302,7 +299,6 @@ final class QueryKeyState {
 	}
 }
 
-@:nullSafety(Strict)
 class Memo<V> {
 	public var value:V;
 	public var first:Int;
@@ -332,7 +328,6 @@ class Memo<V> {
  * the database. Keys are dense ids; a kind with richer keys interns them first. Values are owned (ADR 0003 decision 14) and
  * never mutated once returned.
  */
-@:nullSafety(Strict)
 class QueryKind<V> extends QueryKindBase {
 	final compute:Null<(QueryDatabase, Int) -> V>;
 	final digestValue:(V, Digest) -> Void;

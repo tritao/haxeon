@@ -34,7 +34,6 @@ enum abstract DeclaredLambda(String) to String {
 	var Rpc = "rpc";
 }
 
-@:nullSafety(Strict)
 class LambdaName {
 	public static inline final PREFIX:String = "$lambda:";
 

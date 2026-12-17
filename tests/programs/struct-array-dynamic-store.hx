@@ -22,11 +22,11 @@ struct StoreValue {
 }
 
 class DynamicStoreCensus {
-	static var items:Array<StoreValue>;
-	static var view:Array<Dynamic>;
+	static var items:Array<StoreValue> = [];
+	static var view:Array<Dynamic> = [];
 	static var present:Dynamic;
 	static var absent:Dynamic;
-	static var owner:StoreOwner;
+	static var owner:StoreOwner = new StoreOwner(0);
 	public static function prepare():Void {
 		owner = new StoreOwner(2);
 		present = new StoreValue(40, new StoreInner(owner, 7));

@@ -10,7 +10,6 @@ import compiler.types.TypedBody;
  * reports. A build that keeps a session finds them in each function it types and each body it checks alone, and keeps them with
  * the unit (`LintFact.IntegerText`), so a lint of a warm session reads them without the bodies.
  */
-@:nullSafety(Strict)
 class IntegerTextUses {
 	/** Adds the uses in `fn`'s body to `out`, as written in `unit`. */
 	public static function inFunction(fn:TypedFunction, unit:String, out:Array<IntegerTextUse>):Void

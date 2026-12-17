@@ -131,8 +131,8 @@ class SharedHelperOwnershipMain {
 		omega.compile("Main");
 		ownedBySubject(omega, 'Omega asking alone (check: $check)');
 		var both = program(asking, asking);
-		alpha.update("Omega.hx", both.get("Omega.hx"));
-		omega.update("Alpha.hx", both.get("Alpha.hx"));
+		alpha.update("Omega.hx", Needed.present(both.get("Omega.hx"), "Omega.hx"));
+		omega.update("Alpha.hx", Needed.present(both.get("Alpha.hx"), "Alpha.hx"));
 		var where = 'both asking (check: $check)',
 			fromAlpha = alpha.compile("Main"),
 			fromOmega = omega.compile("Main"),
@@ -261,7 +261,7 @@ class SharedHelperOwnershipMain {
 				held = heldFunctions(compiler, other);
 			var retyped = if (step.compile) {
 				var result = compiler.compile(entry), module = bytes(result);
-				if (module.compare(fresh.get(entry)) != 0)
+				if (module.compare(Needed.present(fresh.get(entry), 'fresh $entry')) != 0)
 					throw 'the warm module differs from a fresh one: $where';
 				run(module, path, where);
 				result.retyped;
@@ -290,7 +290,7 @@ class SharedHelperOwnershipMain {
 			noJoins(restarted, where);
 			heldOnce(restarted, where);
 			var module = bytes(result);
-			if (module.compare(fresh.get(entry)) != 0)
+			if (module.compare(Needed.present(fresh.get(entry), 'fresh $entry')) != 0)
 				throw 'the restarted module differs from a fresh one: $where';
 			run(module, path, where);
 		}

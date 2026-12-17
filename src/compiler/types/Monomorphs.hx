@@ -14,7 +14,6 @@ import compiler.types.Type.MonomorphCell;
  * replaced by its type throughout what the body made (`TypedTypeMap`), and one still empty becomes Dynamic, as in Haxe
  * (`BodyTyper.settleFrame`).
  */
-@:nullSafety(Strict)
 class Monomorphs {
 	/**
 	 * The prefix of the provisional name an object literal's structure has while its unit is typed and it can still gain optional

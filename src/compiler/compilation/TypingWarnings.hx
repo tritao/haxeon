@@ -14,7 +14,6 @@ import haxe.ds.ReadOnlyArray;
 	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings, the
 	parser's (`ModuleState.parseWarnings`) first.
 **/
-@:nullSafety(Strict)
 class TypingWarnings {
 	/**
 	 * `defaultCopies` and `defaultUnits` are the program's interface default copies and defaults (`SemanticAssemblyResult`): a copy

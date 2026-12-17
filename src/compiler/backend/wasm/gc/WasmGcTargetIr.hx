@@ -19,7 +19,6 @@ import compiler.ir.passes.scalars.IrScalarReplacement;
  * decisions the module builder reads from them. Closure escapes, the scalar ABI, field flattening, the lane runtime and scalar
  * replacement all happen here; `WasmGcModuleBuilder` emits `program` (each function from its `bodies` entry) and never rewrites IR.
  */
-@:nullSafety(Strict)
 class WasmGcTargetIr {
 	/** The program as the backend gave it, which the patch manifest describes. */
 	public final source:IrProgram;

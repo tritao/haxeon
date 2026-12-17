@@ -1,5 +1,6 @@
 package compiler.ir.passes.values;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectFieldNativeLayout;
@@ -28,7 +29,6 @@ typedef IrInlineValueSlot = {
  * objects expand recursively. Optional values contribute a presence slot followed by their payload slots. Keeping the
  * source path separate from the generated physical name lets field-place lowering preserve aliases and diagnostics.
  */
-@:nullSafety(Strict)
 class IrInlineValueLayout {
 	final objects:IrObjectTable;
 
@@ -85,7 +85,7 @@ class IrInlineValueLayout {
 		var parts:Array<String> = [], seen:Map<String, Bool> = [];
 		function reach(type:IrType):Void
 			switch type {
-				case Obj(object):
+				case Obj(objectSym): var object = objectSym.name();
 					var declaration = objects.get(object);
 					if (declaration == null || !declaration.isValue || seen.exists(object))
 						return;
@@ -97,7 +97,7 @@ class IrInlineValueLayout {
 					reach(inner);
 				default:
 			}
-		reach(Obj(name));
+		reach(Obj(SymbolTable.intern(name)));
 		return parts.join("\n");
 	}
 
@@ -127,7 +127,7 @@ class IrInlineValueLayout {
 	function append(declared:IrType, path:Array<String>, visiting:Array<String>,
 			nativeLayout:Null<IrObjectFieldNativeLayout>, result:Array<IrInlineValueSlot>):Void {
 		switch declared {
-			case Nullable(Obj(name)) if (isValue(name)):
+			case Nullable(Obj(nameSym)) if (isValue(nameSym.name())): var name = nameSym.name();
 				result.push({
 					path: path.copy(),
 					type: Bool,
@@ -135,8 +135,8 @@ class IrInlineValueLayout {
 					nativeLayout: null,
 					declared: Bool
 				});
-				append(Obj(name), path, visiting, null, result);
-			case Obj(name) if (isValue(name)):
+				append(Obj(SymbolTable.intern(name)), path, visiting, null, result);
+			case Obj(nameSym) if (isValue(nameSym.name())): var name = nameSym.name();
 				if (visiting.indexOf(name) >= 0)
 					throw new InternalError('Value layout contains a by-value cycle at "$name"');
 				var object = objects.get(name);

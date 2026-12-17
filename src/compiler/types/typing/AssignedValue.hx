@@ -15,7 +15,6 @@ import compiler.types.TypedBody.TypedStmtId;
  * converted to the target's type, to `bindId`, which binds it to a local the store then writes; a store through a setter hands
  * the setter's call to `setterId`.
  */
-@:nullSafety(Strict)
 class AssignedValue {
 	final session:TypingSession;
 	final span:SourceSpan;

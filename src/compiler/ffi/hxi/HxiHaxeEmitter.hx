@@ -49,7 +49,6 @@ typedef QueriedOutput = {
 }
 
 /** Projects bridgeable HXI functions into a synthetic, source-visible module. */
-@:nullSafety(Strict)
 class HxiHaxeEmitter {
 	public static function declarationName(declaration:HxiDeclaration):String
 		return switch declaration {
@@ -3701,8 +3700,8 @@ class HxiHaxeEmitter {
 			case 15: Bool;
 			case 7 | 8: I64;
 			case 9 | 10: F64;
-			case 11: result ? Abstract("native_pointer") : nativeAbstract == null
-				? ManagedBytes : Abstract(nativeAbstract);
+			case 11: result ? Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : nativeAbstract == null
+				? ManagedBytes : Abstract(compiler.core.Symbol.SymbolTable.intern(nativeAbstract));
 			case 12: ManagedBytes;
 			case 13: Bytes;
 			default: I32;

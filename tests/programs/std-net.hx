@@ -60,7 +60,7 @@ function main():Int {
 		return 11;
 	if (new SocketAddress(v6, 80).toString() != "[::1]:80" || new SocketAddress(v4, 80).toString() != "127.0.0.1:80")
 		return 12;
-	if (IpAddress.parse("::ffff:1.2.3.4").toString() != "::ffff:1.2.3.4" || !IpAddress.loopback().equals(v4))
+	if (IpAddress.parse("::ffff:1.2.3.4")?.toString() != "::ffff:1.2.3.4" || !IpAddress.loopback().equals(v4))
 		return 13;
 	// Names.
 	var resolved = Dns.resolve("localhost").unwrap();

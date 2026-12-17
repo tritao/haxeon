@@ -15,7 +15,6 @@ import sys.io.File;
  * given the owners released before it. This leaves the worker unusable: it has dropped the caches and the modules a build needs, so
  * a diagnostic run is one build followed by the census, and the worker is then discarded.
  */
-@:nullSafety(Strict)
 class CompilerMemoryCensus {
 	@:processWide("a diagnostic run is one build and one census per process")
 	static var done = false;

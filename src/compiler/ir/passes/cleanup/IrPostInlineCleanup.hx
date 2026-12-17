@@ -34,7 +34,6 @@ import compiler.ir.reuse.IrStageMemos;
  * is thawed lazily at most once—only when the first pass that actually needs to mutate it runs.
  * Subsequent passes mutate that same thawed `IrBody` in place.
  */
-@:nullSafety(Strict)
 class IrPostInlineCleanup extends IrFunctionPass {
 	public static inline final STAGE = "post-inline-cleanup";
 

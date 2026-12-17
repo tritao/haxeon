@@ -53,7 +53,7 @@ class AmbiguousEnumAbstractValueMain {
 		expect(local != null && local.indexOf('Ambiguous enum abstract value "Red"') >= 0
 			&& local.indexOf('"r.Left"') >= 0
 			&& local.indexOf('"r.Right"') >= 0, 'two abstracts of the module must be ambiguous and named, got: $local');
-		expect(local.indexOf('"r.Left.Red"') >= 0, 'the error must show how to qualify the value, got: $local');
+		expect(local != null && local.indexOf('"r.Left.Red"') >= 0, 'the error must show how to qualify the value, got: $local');
 
 		// An abstract of the using package is not in scope without an import either; qualified values always are.
 		var samePackage = failure([

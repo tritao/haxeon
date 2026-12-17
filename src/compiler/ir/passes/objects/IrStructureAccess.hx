@@ -40,7 +40,6 @@ import compiler.ir.reuse.IrStageMemos;
  * Per function (`IrFunctionPass`): a rewrite depends on the function alone and the record declarations, which do not change
  * within a build.
  */
-@:nullSafety(Strict)
 class IrStructureAccess extends IrFunctionPass {
 	public static inline final STAGE = "structure-readers";
 
@@ -172,7 +171,7 @@ class IrStructureAccess extends IrFunctionPass {
 
 	static function holdsValue(objects:IrObjectTable, type:IrType):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && object.isValue;
 			case Nullable(inner), Array(inner): holdsValue(objects, inner);

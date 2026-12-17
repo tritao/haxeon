@@ -16,16 +16,17 @@ import compiler.CompileOptions;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import project.CompilerInputs;
+import project.PackageManifest.ClosureParameters;
 import project.ResolvedProject;
 import project.ShaderInputs;
 import sys.io.File;
 
 /** One project-level request to the persistent Haxeon compiler service. */
-@:nullSafety(Strict)
 class CompilerProvider {
 	public static function action(project:ResolvedProject, context:LoweringContext, actionId:ActionId,
 			dependencies:Array<ActionId>,
-			output:String, aheadOfTime:Bool = false, ?shaderRoot:String):ExecutionAction {
+			output:String, aheadOfTime:Bool = false, ?shaderRoot:String,
+			?unitInputs:Array<String>):ExecutionAction {
 		if (project == null)
 			throw new InternalError("CompilerProvider requires a resolved project");
 		// A description of a library's API has no program to start: it types the package's modules themselves. A check of a
@@ -184,6 +185,11 @@ class CompilerProvider {
 			arguments.push("--base-cache=" + context.baseCache);
 		if (context.unitCache != null && !context.selfHosted)
 			arguments.push("--unit-cache=" + context.unitCache);
+		if (unitInputs != null && !context.selfHosted)
+			for (unitInput in unitInputs) {
+				arguments.push("--unit-input=" + unitInput);
+				inputs.push(unitInput);
+			}
 		var baseline = context.baseline;
 		if (baseline != null) {
 			arguments.push("--baseline=" + baseline);
@@ -282,5 +288,151 @@ class CompilerProvider {
 			'Compile Haxe package "${project.rootPackage.name}" -> $output',
 			Compiler(command, argumentsWithLauncher, directory, environment, invoke),
 			new ActionFlags().orderOnly().content(contentInputs));
+	}
+
+	/**
+	 * Lowers a single dependency package `CompilationUnit` artifact into an `ExecutionAction` invoking
+	 * `--compile-unit=<pkg> --unit-cache=<dir>` (ADR 0005 Migration Step 4).
+	 *
+	 * The action's command line and outputs depend only on `resolvedPackage`, its transitive dependency
+	 * packages, the target/build-mode, and `context.extraDefines` — never on whichever root project
+	 * requested it — so `WorkspaceBuild.lower` (`ActionMerge.combine`) deduplicates shared library
+	 * unit compilations across workspace members.
+	 */
+	public static function unitAction(resolvedPackage:project.ResolvedPackage, project:ResolvedProject,
+			context:LoweringContext, actionId:ActionId, dependencies:Array<ActionId>,
+			aheadOfTime:Bool = false):ExecutionAction {
+		var home = context.compilerHome,
+			source = Sdk.source(home),
+			stdlib = Sdk.stdlib(home),
+			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+			compilerSourcePath = compilerSource == null
+				|| compilerSource == "" ? AotCompiler.sources(home) : compilerSource,
+			compilerDigest = new SourcesDigest(home, compilerSourcePath,
+				context.session == null ? null : context.session.digests),
+			unitPackages = transitiveUnitPackages(resolvedPackage, project),
+			target = aheadOfTime ? "hlc" : CompilerInputs.compilerTarget(context.environment.target),
+			stampPath = context.layout.compilationUnitStampPath(resolvedPackage.name),
+			unitCacheDir = CompilerClient.resolvedUnitCache(context.unitCache, context.environment.buildRoot),
+			sourceManifest = stampPath + ".sources.txt",
+			arguments:Array<String> = [
+				"--compile-unit=" + resolvedPackage.name,
+				"--unit-cache=" + unitCacheDir,
+				"--unit-stamp=" + stampPath,
+				"--target=" + target,
+				"--build-mode=" + (context.developmentMetadata ? "development" : "release")
+			],
+			inputs:Array<String> = [],
+			contentInputs:Array<String> = [],
+			sourcePaths:Array<String> = [];
+
+		if (aheadOfTime && !context.developmentMetadata && context.environment.target.os == TargetOs.Linux)
+			arguments.push(CompileOptions.INLINE_ALLOCATION);
+
+		for (pkg in unitPackages) {
+			var srcPkg = new compiler.SourcePackages.SourcePackage(pkg.name, pkg.root, pkg.manifest.friends);
+			arguments.push(CompileOptions.SOURCE_PACKAGE + srcPkg.argument());
+			for (friend in srcPkg.friends)
+				arguments.push(CompileOptions.PACKAGE_FRIEND + srcPkg.name + "=" + friend);
+		}
+		for (pkg in unitPackages) {
+			for (sourceRoot in pkg.sourceRoots) {
+				arguments.push("--root=" + sourceRoot);
+				arguments.push("--dependency-root=" + sourceRoot);
+				if (pkg.manifest.scopeSourceRoots && pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0)
+					arguments.push('--package-root=${pkg.name}=$sourceRoot');
+			}
+			for (projection in pkg.ffiProjections) {
+				arguments.push("--ffi-projection=" + projection);
+				inputs.push(projection);
+			}
+			for (interfacePath in pkg.ffiInterfaces) {
+				arguments.push("--ffi-interface=" + interfacePath);
+				inputs.push(interfacePath);
+			}
+			for (ffi in pkg.ffiImports) {
+				var ifacePath = context.layout.ffiInterfacePath(pkg.name, ffi.config.name);
+				arguments.push("--ffi-interface=" + ifacePath);
+				inputs.push(ifacePath);
+				if (ffi.config.projection) {
+					var projRoot = context.layout.ffiProjectionPath(pkg.name, ffi.config.name),
+						projManifest = context.layout.ffiProjectionManifestPath(pkg.name, ffi.config.name);
+					arguments.push("--root=" + projRoot);
+					arguments.push("--dependency-root=" + projRoot);
+					arguments.push("--sources-file=" + projManifest);
+					inputs.push(projManifest);
+				}
+			}
+			for (src in pkg.sources) {
+				sourcePaths.push(src);
+				inputs.push(src);
+			}
+			if (pkg.manifest.closureParameters == ClosureParameters.Escaping)
+				for (sourceRoot in pkg.sourceRoots)
+					arguments.push(CompileOptions.ESCAPING_CLOSURES + sourceRoot);
+			for (rule in pkg.manifest.nullSafetyRules)
+				arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
+		}
+		sourcePaths.sort(Reflect.compare);
+		arguments.push("--sources-file=" + sourceManifest);
+		var defines:Array<String> = [];
+		for (pkg in unitPackages)
+			for (d in pkg.manifest.defines)
+				if (defines.indexOf(d) < 0)
+					defines.push(d);
+		for (d in context.extraDefines)
+			if (defines.indexOf(d) < 0)
+				defines.push(d);
+		for (d in defines)
+			arguments.push("--define=" + d);
+		arguments.push("--stdlib=" + stdlib);
+
+		var prebuilt = source == null ? AotCompiler.program(home) : null,
+			command = source == null && prebuilt != null ? prebuilt.command[0] : build.HashLinkPath.executable(home),
+			environment = new Map<String, String>(),
+			directory = home;
+		inputs.push(command);
+		if (compilerSourcePath != null) {
+			contentInputs.push("compiler-sources:" + compilerDigest.value());
+			if (AotCompiler.programOf(compilerDigest) == null)
+				inputs.push(build.CompilerSources.builder(compilerSourcePath));
+		} else
+			inputs.push(stdlib);
+
+		var reported = arguments.concat(context.reportStyle.arguments());
+		var invoke = function():Int {
+			Directories.ensure(haxe.io.Path.directory(sourceManifest));
+			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+			var status = CompilerClient.compile(command, compilerDigest, reported, context.environment.buildRoot,
+				resolvedPackage.root, stampPath, target, context.session, context.compilerProfilePort);
+			if (status == 0 && !sys.FileSystem.exists(stampPath)) {
+				Directories.ensure(haxe.io.Path.directory(stampPath));
+				File.saveContent(stampPath, resolvedPackage.name + "\n");
+			}
+			return status;
+		};
+		return ExecutionAction.create(actionId, dependencies, inputs, [stampPath],
+			'Compile Haxe unit "${resolvedPackage.name}"',
+			Compiler(command, arguments, directory, environment, invoke),
+			new ActionFlags().orderOnly().content(contentInputs));
+	}
+
+	/** Returns `resolvedPackage` and its transitive dependencies in deterministic dependency-first order. */
+	static function transitiveUnitPackages(resolvedPackage:project.ResolvedPackage,
+			project:ResolvedProject):Array<project.ResolvedPackage> {
+		var needed = new Map<String, Bool>();
+		var queue:Array<String> = [resolvedPackage.name];
+		while (queue.length > 0) {
+			var name = queue.shift();
+			if (name == null || needed.exists(name))
+				continue;
+			needed.set(name, true);
+			var pkg = project.packages.get(name);
+			if (pkg != null)
+				for (dep in pkg.dependencies)
+					if (!needed.exists(dep))
+						queue.push(dep);
+		}
+		return [for (pkg in project.packages.packages) if (needed.exists(pkg.name)) pkg];
 	}
 }

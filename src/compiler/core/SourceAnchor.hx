@@ -14,7 +14,6 @@ import sys.thread.Mutex;
  */
 @:lifetime(permanent)
 @:threadSafe
-@:nullSafety(Strict)
 class SourceAnchor {
 	/** By path, then by name in the file: a map per file, so the path is not spelled again in every declaration's key. */
 	@:processWide("interned anchors: a path and name always denote the same anchor, and the table only grows")
@@ -109,7 +108,6 @@ class SourceAnchor {
  * their tables' chunks until either writes one, which it copies first: a failed build leaves the last one's as they were.
  */
 @:threadSafe
-@:nullSafety(Strict)
 class SourceAnchors {
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
@@ -401,7 +399,6 @@ class SourceAnchors {
  * Where a session's builds last placed each anchor (`SourceAnchors`), by anchor id: the place of the code a live module keeps
  * after an edit removed its declaration, as the last text that had it put it.
  */
-@:nullSafety(Strict)
 class SourceAnchorHistory {
 	final offsets:Array<Int> = [];
 	final lines:Array<Int> = [];

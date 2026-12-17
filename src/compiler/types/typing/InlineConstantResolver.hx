@@ -9,7 +9,6 @@ import compiler.types.InlineConstantEvaluator;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
 
 /** Resolves inline fields, detects cycles, and memoizes their typed constant values. */
-@:nullSafety(Strict)
 class InlineConstantResolver {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;

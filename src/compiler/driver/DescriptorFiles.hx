@@ -12,7 +12,6 @@ import sys.io.File;
  * those written (`CompilerServer`), so files left unwritten keep the published ones. Only the hashes are kept; the published
  * files are the encodings.
  */
-@:nullSafety(Strict)
 class DescriptorFiles {
 	var published:Null<String> = null;
 	var hashes:Array<String> = [];

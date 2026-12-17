@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;
@@ -23,7 +24,6 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.StdlibNames;
 
-@:nullSafety(Strict)
 class WasmLinearRuntime {
 	public static function addImports(context:WasmLinearContext, used:Map<String, Bool>):Void {
 		var module = context.module, program = context.program;
@@ -273,7 +273,7 @@ class WasmLinearRuntime {
 					|| !compiler.ir.IrVerifier.sameType(native.arguments[0], Dyn)
 					|| !compiler.ir.IrVerifier.sameType(native.result, Bool))
 					throw new InternalError("Invalid Wasm32 enum kind query signature");
-				var ids = [for (declaration in program.enums) module.runtimeTypeId(Enum(declaration.name))];
+				var ids = [for (declaration in program.enums) module.runtimeTypeId(Enum(SymbolTable.intern(declaration.name)))];
 				ids.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 				var body:Array<WasmInstruction> = ids.length == 0 ? [] : [
 					LocalGet(0),
@@ -1764,7 +1764,7 @@ class WasmLinearRuntime {
 			value = builder.parameter("value", 0);
 		for (object in program.objects) {
 			builder.localGet(value);
-			builder.i32Const(module.runtimeTypeId(Obj(object.name)));
+			builder.i32Const(module.runtimeTypeId(Obj(SymbolTable.intern(object.name))));
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
 				builder.i32Const(1);
@@ -1773,7 +1773,7 @@ class WasmLinearRuntime {
 		}
 		for (enumDecl in program.enums) {
 			builder.localGet(value);
-			builder.i32Const(module.runtimeTypeId(Enum(enumDecl.name)));
+			builder.i32Const(module.runtimeTypeId(Enum(SymbolTable.intern(enumDecl.name))));
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
 				builder.i32Const(1);
@@ -1798,7 +1798,7 @@ class WasmLinearRuntime {
 			module.runtimeTypeId(Bool),
 			module.runtimeTypeId(RawPtr),
 			module.runtimeTypeId(TypeRef),
-			module.runtimeTypeId(Abstract("native_callback")),
+			module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)),
 			module.runtimeTypeId(Bytes),
 			module.runtimeTypeId(ManagedBytes)
 		].concat(familyIds(module, I32)).concat(familyIds(module, I64)).concat(familyIds(module, F64))) {
@@ -1864,7 +1864,7 @@ class WasmLinearRuntime {
 								builder.if_(builder -> {
 									builder.localGet(value);
 									builder.emit(I32Load(0));
-									builder.i32Const(module.runtimeTypeId(Abstract("realtime_iterator")));
+									builder.i32Const(module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)));
 									builder.emit(I32Eq);
 									builder.localGet(value);
 									builder.emit(I32Load(WasmLayout.ITERATOR_TYPE_OFFSET));
@@ -1906,11 +1906,11 @@ class WasmLinearRuntime {
 					// An object with a class id was answered above.
 					if (classIds != null && classIds.ids.exists(object.name))
 						continue;
-					var accepted = [module.runtimeTypeId(Obj(object.name))];
+					var accepted = [module.runtimeTypeId(Obj(SymbolTable.intern(object.name)))];
 					var interfaceNames:Array<String> = object.interfaces.copy();
 					var base = object.base;
 					while (base != null) {
-						accepted.push(module.runtimeTypeId(Obj(base)));
+						accepted.push(module.runtimeTypeId(Obj(SymbolTable.intern(base))));
 						var next:Null<String> = null;
 						for (candidate in program.objects)
 							if (candidate.name == base) {
@@ -1928,7 +1928,7 @@ class WasmLinearRuntime {
 						if (interfaceName == null || visited.exists(interfaceName))
 							continue;
 						visited.set(interfaceName, true);
-						accepted.push(module.runtimeTypeId(Virtual(interfaceName)));
+						accepted.push(module.runtimeTypeId(Virtual(SymbolTable.intern(interfaceName))));
 						for (declaration in program.interfaces)
 							if (declaration.name == interfaceName)
 								for (parent in declaration.bases)
@@ -1936,7 +1936,7 @@ class WasmLinearRuntime {
 					}
 					builder.localGet(value);
 					builder.emit(I32Load(0));
-					builder.i32Const(module.runtimeTypeId(Obj(object.name)));
+					builder.i32Const(module.runtimeTypeId(Obj(SymbolTable.intern(object.name))));
 					builder.emit(I32Eq);
 					builder.if_(builder -> {
 						for (index in 0...accepted.length) {
@@ -3128,7 +3128,7 @@ class WasmLinearRuntime {
 		for (object in program.objects) {
 			var method = IrReachability.stringMethod(program, object.name),
 				methodIndex = method == null ? null : functions.get(method),
-				id = module.runtimeTypeId(Obj(object.name)),
+				id = module.runtimeTypeId(Obj(SymbolTable.intern(object.name))),
 				inClassTable = classNameCount > 0 && id >= compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE
 					&& id < compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE + classNameCount;
 			var className = runtimeClassName(object.name);
@@ -3436,7 +3436,7 @@ class WasmLinearRuntime {
 		for (object in program.objects) {
 			if (isSyntheticRuntimeObject(object) || (liveObjects != null && !liveObjects.exists(object.name)))
 				continue;
-			var id = module.runtimeTypeId(Obj(object.name)),
+			var id = module.runtimeTypeId(Obj(SymbolTable.intern(object.name))),
 				classIndex = id - compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE;
 			if (classIndex >= 0 && classIndex < count) {
 				bytes.setInt32(classIndex * 4, pool.intern(runtimeClassName(object.name)) + 1);
@@ -3856,7 +3856,7 @@ class WasmLinearRuntime {
 						}, builder -> {
 							// The other boxes with an i32 payload are equal when it is.
 							idIn(builder, builder -> builder.localGet(leftType), [
-								for (type in ([RawPtr, TypeRef, Abstract("native_callback"), Bool]:Array<IrType>))
+								for (type in ([RawPtr, TypeRef, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK), Bool]:Array<IrType>))
 									module.runtimeTypeId(type)
 							]);
 							builder.ifElse(builder -> {
@@ -3890,7 +3890,7 @@ class WasmLinearRuntime {
 			if (nullary.length == 0)
 				continue;
 			builder.localGet(leftType);
-			builder.i32Const(module.runtimeTypeId(Enum(enumDecl.name)));
+			builder.i32Const(module.runtimeTypeId(Enum(SymbolTable.intern(enumDecl.name))));
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
 				builder.localGet(left);

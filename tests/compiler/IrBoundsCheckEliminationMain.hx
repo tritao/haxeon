@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
@@ -847,8 +848,8 @@ class IrBoundsCheckEliminationMain {
 	static function testNoElimObjectEqualInsideLoop():Void {
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
-		var objA = b.argument("a", Obj("Foo"));
-		var objB = b.argument("b", Obj("Foo"));
+		var objA = b.argument("a", Obj(SymbolTable.intern("Foo")));
+		var objB = b.argument("b", Obj(SymbolTable.intern("Foo")));
 		var entry = b.currentBlock();
 		var header = b.createBlock();
 		var bodyBlock = b.createBlock();

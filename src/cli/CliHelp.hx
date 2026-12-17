@@ -18,7 +18,6 @@ private typedef CommandGroup = {
 }
 
 /** The CLI's help: the global overview, grouped by task, and each command's own (`haxeon help build`, `haxeon build --help`). */
-@:nullSafety(Strict)
 class CliHelp {
 	static final BUILD_OPTIONS = [
 		"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml or haxeon.json)",
@@ -112,13 +111,15 @@ class CliHelp {
 				},
 				{
 					name: "setup",
-					summary: "Install an optional target toolchain (android)",
+					summary: "Install an optional target toolchain (android, zig)",
 					details: [
-						"Usage: haxeon setup android",
+						"Usage: haxeon setup <android|zig>",
 						"",
-						"Downloads the pinned Android command-line tools (if absent) and installs the pinned",
-						"platform-tools, Android platform, build-tools, NDK, and CMake into ANDROID_HOME",
-						"(or .tools/android-sdk when ANDROID_HOME is not set)."
+						"  android  Downloads the pinned Android command-line tools (if absent) and installs",
+						"           platform-tools, Android platform, build-tools, NDK, and CMake into",
+						"           ANDROID_HOME (or .tools/android-sdk when ANDROID_HOME is not set).",
+						"  zig      Downloads the pinned Zig C/C++ toolchain (zig cc / zig c++) with SHA-256",
+						"           verification into HAXEON_ZIG_HOME (or .tools/zig) and creates CMake wrappers."
 					]
 				},
 				{

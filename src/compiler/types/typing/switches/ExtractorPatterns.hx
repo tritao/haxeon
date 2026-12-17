@@ -69,7 +69,6 @@ enum PatternParent {
  * it is not one already (a tuple's elements each in its own). `name = expression => pattern` binds what it reads to `name` in the
  * case's guard and body.
  */
-@:nullSafety(Strict)
 class ExtractorPatterns {
 	/** Whether a case of the switch has an extractor, as the whole case or in its pattern. */
 	public static function present(values:Array<AstExpression>):Bool {

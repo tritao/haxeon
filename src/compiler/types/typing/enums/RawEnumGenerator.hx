@@ -22,7 +22,6 @@ import compiler.types.typing.TypingSession;
 
 /** A raw-value enum's `rawValue`, `fromRaw()` and `toString()`, synthesized from its cases, never from runtime reflection. */
 @:access(compiler.types.typing.BodyTyper)
-@:nullSafety(Strict)
 class RawEnumGenerator {
 	public static inline final PREFIX = "$raw-enum:";
 

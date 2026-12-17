@@ -3,9 +3,10 @@ import native_enums.*;
 class CaseProbe {
 	static var record:Null<Record>;
 	@:expose public static function prepare():Void {
-		record = new Record();
-		record.set_mode(Mode.Off);
-		record.set_modes(0, Mode.On);
+		var r = new Record();
+		r.set_mode(Mode.Off);
+		r.set_modes(0, Mode.On);
+		record = r;
 	}
 	@:expose public static function clearRoots():Void record = null;
 	@:expose public static function churn(count:Int):Void {

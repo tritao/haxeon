@@ -8,7 +8,6 @@ typedef RecordLayout = {
 }
 
 /** Parser for Clang's human-readable record-layout dump. */
-@:nullSafety(Strict)
 class ClangRecordLayouts {
 	public static function parse(text:String):Map<String, RecordLayout> {
 		var result:Map<String, RecordLayout> = [],

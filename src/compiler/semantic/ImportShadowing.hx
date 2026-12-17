@@ -14,7 +14,6 @@ import compiler.syntax.Ast.AstProgram;
  * name the module never uses is never reported. Importing a type by name (`import a.B;`, `import a.B as C;`) is a deliberate choice
  * and still shadows, as do the module's own declarations.
  */
-@:nullSafety(Strict)
 class ImportShadowing {
 	/**
 	 * The names `importedTypes` would silently take from the package's types (`packageTypes`, layers looked up nearest first),

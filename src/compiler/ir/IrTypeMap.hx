@@ -6,12 +6,10 @@ import compiler.ir.Ir.IrType;
  * A map keyed by an IR type's structure. Keys are hashed structurally and compared with `IrTypeIdentity.same`.
  * Open addressing over parallel arrays, linear probing, never more than half full.
  */
-@:nullSafety(Strict)
 class IrTypeMap<V> {
 	var keys:Array<Null<IrType>>;
 	var values:Array<Null<V>>;
 	var hashes:Array<Int>;
-	var nameHashes:Map<String, Int> = [];
 	var count = 0;
 
 	public function new() {
@@ -35,7 +33,7 @@ class IrTypeMap<V> {
 		return find(type, hash(type)) >= 0;
 
 	public function set(type:IrType, value:V):Void {
-		var code = hash(type, true), slot = find(type, code);
+		var code = hash(type), slot = find(type, code);
 		if (slot >= 0) {
 			values[slot] = value;
 			return;
@@ -51,14 +49,12 @@ class IrTypeMap<V> {
 		result.keys = keys.copy();
 		result.values = values.copy();
 		result.hashes = hashes.copy();
-		result.nameHashes = nameHashes.copy();
 		result.count = count;
 		return result;
 	}
 
 	public function clear():Void {
 		allocate(16);
-		nameHashes.clear();
 		count = 0;
 	}
 
@@ -102,7 +98,7 @@ class IrTypeMap<V> {
 	}
 
 	/** A hash of the type's structure, consistent with `IrTypeIdentity.same`. */
-	function hash(type:IrType, rememberNames:Bool = false):Int
+	function hash(type:IrType):Int
 		return mix(switch type {
 			case Void: 1;
 			case I32: 2;
@@ -122,34 +118,21 @@ class IrTypeMap<V> {
 			case U16: 24;
 			case U32: 25;
 			case U64: 26;
-			case Nullable(element): mix(12) ^ hash(element, rememberNames);
-			case Array(element): mix(13) ^ hash(element, rememberNames);
-			case Iterator(element): mix(14) ^ hash(element, rememberNames);
-			case Enum(name): mix(15) ^ nameHash(name, rememberNames);
-			case EnumTag(name): mix(16) ^ nameHash(name, rememberNames);
-			case Obj(name): mix(17) ^ nameHash(name, rememberNames);
-			case Abstract(name): mix(18) ^ nameHash(name, rememberNames);
-			case Virtual(name): mix(19) ^ nameHash(name, rememberNames);
-			case Structure(name): mix(31) ^ nameHash(name, rememberNames);
+			case Nullable(element): mix(12) ^ hash(element);
+			case Array(element): mix(13) ^ hash(element);
+			case Iterator(element): mix(14) ^ hash(element);
+			case Enum(symbol): mix(15) ^ mix(symbol.toInt());
+			case EnumTag(symbol): mix(16) ^ mix(symbol.toInt());
+			case Obj(symbol): mix(17) ^ mix(symbol.toInt());
+			case Abstract(symbol): mix(18) ^ mix(symbol.toInt());
+			case Virtual(symbol): mix(19) ^ mix(symbol.toInt());
+			case Structure(symbol): mix(31) ^ mix(symbol.toInt());
 			case Function(arguments, result):
-				var code = mix(20) ^ hash(result, rememberNames);
+				var code = mix(20) ^ hash(result);
 				for (argument in arguments)
-					code = mix(code) ^ hash(argument, rememberNames);
+					code = mix(code) ^ hash(argument);
 				code;
 		});
-
-	function nameHash(value:String, remember:Bool):Int {
-		var known = nameHashes.get(value);
-		if (known != null)
-			return known;
-		var code = -2128831035;
-		for (index in 0...value.length)
-			code = (code ^ StringTools.fastCodeAt(value, index)) * 16777619;
-		// Retain names only from entries, so unsuccessful lookups cannot grow the cache.
-		if (remember)
-			nameHashes.set(value, code);
-		return code;
-	}
 
 	static inline function mix(value:Int):Int {
 		var code = value * -1640531535;

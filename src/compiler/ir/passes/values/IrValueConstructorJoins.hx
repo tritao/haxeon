@@ -21,7 +21,6 @@ import compiler.ir.reuse.IrStageMemos;
  * while running both transforms under a single `IrFunctionStages.programStage` boundary so `IrStageMemos` freezes
  * and retains at most one output `IrBody` per function instead of two.
  */
-@:nullSafety(Strict)
 class IrValueConstructorJoins extends IrValueConstructors {
 	public static inline final STAGE = "value-constructor-joins";
 
@@ -91,7 +90,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		if (mayBeAccessor(fn))
 			return true;
 		return switch fn.result {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var obj = table.get(name);
 				obj != null && obj.isValue && fn.name == name + ".new";
 			default: false;
@@ -175,7 +174,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 
 	static inline function objectName(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 

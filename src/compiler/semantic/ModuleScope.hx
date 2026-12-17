@@ -12,7 +12,6 @@ import compiler.syntax.Ast.AstProgram;
  * What the names written in one module mean, from its imports, its package, its own declarations and the program. A module
  * canonicalized whole and one whose changed bodies the editor types alone resolve their names through it, so both agree.
  */
-@:nullSafety(Strict)
 class ModuleScope {
 	public final aliases:AliasTable;
 

@@ -49,7 +49,6 @@ import compiler.ir.reuse.IrFactReader;
  * its uses stay as they are. With `--verify-ir` each function is checked first to name nothing this stage makes
  * (`IrVerifier.verifyTargetFree`).
  */
-@:nullSafety(Strict)
 @:allow(compiler.ir.passes)
 class IrTargetLowering extends IrFunctionPass {
 	public static inline final STAGE = "target-lowering";
@@ -295,7 +294,7 @@ class IrTargetLowering extends IrFunctionPass {
 	/** The value class `type` holds (itself, or its `Null`), read through the fact; null for any other type. */
 	static function valueClassOf(type:IrType, reader:IrFactReader):Null<String>
 		return switch type {
-			case Obj(name), Nullable(Obj(name)): reader.read(VALUE_CLASS, name) == 1 ? name : null;
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); reader.read(VALUE_CLASS, name) == 1 ? name : null;
 			default: null;
 		};
 
@@ -327,7 +326,6 @@ private enum abstract TargetRewrite(Int) {
 }
 
 /** One function's body lowered for the target, in place (`IrTargetLowering`). */
-@:nullSafety(Strict)
 private class IrTargetBodyLowering {
 	final lowering:IrTargetLowering;
 	final profile:TargetProfile;

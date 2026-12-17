@@ -16,7 +16,6 @@ import compiler.ir.IrPassScratch.IrNonNullScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
 
 /** Must facts at instruction entry; SSA values are never invalidated by a call or a store. */
-@:nullSafety(Strict)
 class IrNonNullFacts {
 	/**
 	 * The rows of the scratch the analysis ran in: per block id, where its run of words starts in `provenWords` (-1 for a block
@@ -138,7 +137,7 @@ class IrNonNullFacts {
 		if (object == null || object.isValue || body.argumentCount() == 0)
 			return false;
 		switch body.valueType(body.argument(0)) {
-			case Obj(name) if (name == object.name):
+			case Obj(nameSym) if (nameSym.name() == object.name):
 			default:
 				return false;
 		}
@@ -155,7 +154,7 @@ class IrNonNullFacts {
 	/** The class `body`'s first argument names, the one `isMethodReceiver` asks about; null for any other first argument. */
 	public static function receiverClass(body:IrBody):Null<String>
 		return body.argumentCount() == 0 ? null : switch body.valueType(body.argument(0)) {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 
@@ -190,13 +189,11 @@ class IrNonNullFacts {
 }
 
 /** Read-only view of the values proven non-null on entry to the current row during `IrNonNullFacts.walkFlow`. */
-@:nullSafety(Strict)
 interface IrNonNullFlowQuery {
 	function isNonNull(value:IrValueId):Bool;
 }
 
 /** The analysis of one body: per row, whether its receiver is proven non-null on entry. */
-@:nullSafety(Strict)
 private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final body:IrBody;
 	final graph:IrBodyGraph;

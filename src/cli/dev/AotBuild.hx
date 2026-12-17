@@ -26,7 +26,6 @@ import sys.io.File;
  * CMake's build stay in `out/aot`, so a rebuild after an edit compiles only the C files that changed, and a rebuild with the
  * sources unchanged reuses the C (its stamp is `haxeon-aot.c.sources`) and only checks CMake's build.
  */
-@:nullSafety(Strict)
 class AotBuild {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var toolchain:Null<String> = null, publish = true;
@@ -157,9 +156,14 @@ class AotBuild {
 
 	/** Builds the executable `output` from its C with CMake, in `directory`/build; only the C files that changed compile. */
 	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
+		if (toolchain == null && build.native.ZigToolchain.isRequestedByEnv())
+			toolchain = "zig";
 		if (toolchain == null && msvcSdk(sdk))
 			toolchain = "clang-cl";
 		var binary = Path.join([directory, "build"]);
+		var compilerArgs = toolchain == null ? []
+			: toolchain.toLowerCase() == "zig" ? build.native.ZigToolchain.cmakeArguments(sdk, false)
+			: ['-DCMAKE_C_COMPILER=$toolchain'];
 		var status = ProcessRunner.run("cmake", [
 			"-S",
 			Path.join([home, "cmake", "aot"]),
@@ -171,7 +175,7 @@ class AotBuild {
 			'-DHaxeon_DIR=${build.Sdk.cmakeDirectory(sdk)}',
 			'-DC_SOURCES=$output.c',
 			'-DOUTPUT=$output'
-		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, new Map());
+		].concat(compilerArgs), home, new Map());
 		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, new Map()) : status;
 	}
 

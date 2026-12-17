@@ -7,7 +7,6 @@ import project.PackageId;
 import sys.FileSystem;
 
 /** Resolves package sources already present in the local filesystem. */
-@:nullSafety(Strict)
 class PathSourceAcquirer implements SourceAcquirer {
 	public function new() {}
 

@@ -10,7 +10,6 @@ import haxe.io.BytesBuffer;
  * process output (ProcessRunner); the console output itself is unchanged. Lines are delivered one at a time, in order,
  * from whichever thread printed them.
  */
-@:nullSafety(Strict)
 class OutputCapture {
 	/** A line longer than this is delivered in pieces. */
 	public static inline final MAX_LINE = 16 * 1024;

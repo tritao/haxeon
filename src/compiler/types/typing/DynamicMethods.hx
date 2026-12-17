@@ -20,7 +20,6 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** A dynamic method has a virtual implementation for initial binding and a field for its current value. */
-@:nullSafety(Strict)
 class DynamicMethods {
 	public static function declaration(session:TypingSession, owner:String, name:String,
 			isStatic:Bool):Null<AstFunction> {

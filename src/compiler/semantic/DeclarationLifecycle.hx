@@ -13,7 +13,6 @@ enum abstract DeclarationStage(Int) from Int to Int {
 }
 
 /** Candidate-local declaration state machine. */
-@:nullSafety(Strict)
 class DeclarationLifecycle {
 	/** The identities and their stages side by side, so advancing all of them walks arrays rather than a map's iterator. */
 	final ids:Array<String>;

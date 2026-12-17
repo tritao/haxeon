@@ -3,7 +3,6 @@ package compiler.core;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 
-@:nullSafety(Strict)
 private class PoolWorker {
 	public final wake = new Lock();
 	public var job:Null<() -> Void> = null;
@@ -80,7 +79,6 @@ private class PoolWorker {
  * then sees the same results whatever the scheduling. The first exception a piece throws stops the pieces not yet started and is
  * rethrown to the caller once every thread is done.
  */
-@:nullSafety(Strict)
 class Parallel {
 	@:processWide("synchronizes access to the shared worker pool")
 	static final poolLock = new Mutex();

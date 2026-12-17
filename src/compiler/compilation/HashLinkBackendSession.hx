@@ -31,7 +31,6 @@ import compiler.backend.hl.persistence.HlRuntimeIdentity;
  * database (`HlFunctionQueries.lowered`). A build assembles on the candidate's copy (`forCandidate`), so a failed build leaves
  * them as they were.
  */
-@:nullSafety(Strict)
 class HashLinkBackendSession implements BackendSession {
 	/** The assembler of the last successful build. */
 	public var assembler:HlModuleAssembler;

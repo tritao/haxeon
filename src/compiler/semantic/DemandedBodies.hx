@@ -33,7 +33,6 @@ import compiler.syntax.Ast.AstType;
  * found them (`ModuleSessionRecord.bodyReferences`) and scanning one that has none. Every scan's references are given back
  * (`DemandedWalk.scanned`) for the modules to keep.
  */
-@:nullSafety(Strict)
 class DemandedBodies {
 	final program:AstProgram;
 	final functionList:Array<AstFunction>;
@@ -49,6 +48,7 @@ class DemandedBodies {
 	final names:ProgramNames;
 	final owners:Map<String, String>;
 	final modules:Map<String, ModuleState>;
+	final canonicalOf:String->Null<CanonicalModule>;
 	final extensions:StaticExtensionTable;
 
 	/** The bodies and modules this build found changed, which are not settled whatever their state says. */
@@ -91,9 +91,9 @@ class DemandedBodies {
 
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
-			modules:Map<String, ModuleState>, names:ProgramNames, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool, scanned:Map<String, StoredReferences>,
-			retainScanned:Bool) {
+			modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>, names:ProgramNames,
+			invalid:Map<String, Bool>, invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool,
+			scanned:Map<String, StoredReferences>, retainScanned:Bool) {
 		this.whole = whole;
 		this.lowers = lowers;
 		var pendingIr = false;
@@ -114,6 +114,7 @@ class DemandedBodies {
 		this.invalid = invalid;
 		this.invalidModules = invalidModules;
 		this.modules = modules;
+		this.canonicalOf = canonicalOf;
 		this.extensions = names.staticExtensions;
 	}
 
@@ -167,7 +168,7 @@ class DemandedBodies {
 			}
 			derivedByModule = byModule;
 		}
-		found = new ModuleLookup(state, byModule.get(module));
+		found = new ModuleLookup(canonicalOf(module) ?? CanonicalModule.EMPTY, byModule.get(module));
 		lookups.set(module, found);
 		return found;
 	}
@@ -191,15 +192,14 @@ class DemandedBodies {
 	 * changed, which are not settled.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
-			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
-			exported:Array<String>,
+			owners:Map<String, String>, modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>,
+			names:ProgramNames, entryPoint:Null<String>, exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
 			?derivedNamesByModule:Map<String, Array<String>>):DemandedWalk {
-		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules,
-			whole, lowers,
-			scanned ?? [], retainScanned);
+		var walk = new DemandedBodies(program, functionList, derived, owners, modules, canonicalOf, names, invalid,
+			invalidModules, whole, lowers, scanned ?? [], retainScanned);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule);
 		return {reached: walk.reached, scanned: walk.scanned};
@@ -219,13 +219,15 @@ class DemandedBodies {
 				if (state == null)
 					continue;
 				var isRootModule = !state.packageCode || rootModules.exists(module);
-				for (fn in state.canonicalAllFunctions) {
-					var name = fn.name;
-					if (settled(name))
-						continue;
-					if (isRootModule || kept(fn.metadata))
-						reach(name);
-				}
+				var canonical = canonicalOf(module);
+				if (canonical != null)
+					for (fn in canonical.functions) {
+						var name = fn.name;
+						if (settled(name))
+							continue;
+						if (isRootModule || kept(fn.metadata))
+							reach(name);
+					}
 				var ownedDerived = derivedNamesByModule == null ? null : derivedNamesByModule.get(module);
 				if (ownedDerived != null)
 					for (name in ownedDerived) {
@@ -268,10 +270,12 @@ class DemandedBodies {
 				var state = modules.get(module);
 				if (state == null || settledModule(module))
 					continue;
-				for (declaration in state.canonicalClasses)
-					for (field in declaration.fields)
-						if (field.isStatic && field.initializer != null)
-							scanField(field, declaration.typeParameters, declaration.name, false);
+				var canonical = canonicalOf(module);
+				if (canonical != null)
+					for (declaration in canonical.classes)
+						for (field in declaration.fields)
+							if (field.isStatic && field.initializer != null)
+								scanField(field, declaration.typeParameters, declaration.name, false);
 			}
 		} else {
 			for (declaration in program.classes) {
@@ -635,7 +639,6 @@ class DemandedBodies {
 }
 
 /** What `DemandedBodies` looks up in one module: its functions by name, its types' members, its declarations. */
-@:nullSafety(Strict)
 private class ModuleLookup {
 	public final functions:Map<String, AstFunction> = [];
 
@@ -665,21 +668,21 @@ private class ModuleLookup {
 		return named.get(name);
 	}
 
-	public function new(state:ModuleState, derived:Null<Array<AstFunction>>) {
-		for (fn in state.canonicalAllFunctions)
+	public function new(canonical:CanonicalModule, derived:Null<Array<AstFunction>>) {
+		for (fn in canonical.functions)
 			add(fn);
 		if (derived != null)
 			for (fn in derived)
 				add(fn);
-		for (declaration in state.canonicalClasses)
+		for (declaration in canonical.classes)
 			classes.set(declaration.name, declaration);
-		for (declaration in state.canonicalEnums)
+		for (declaration in canonical.enums)
 			enums.set(declaration.name, declaration);
-		for (declaration in state.canonicalAbstracts)
+		for (declaration in canonical.abstracts)
 			abstracts.set(declaration.name, declaration);
-		for (declaration in state.canonicalInterfaces)
+		for (declaration in canonical.interfaces)
 			interfaces.set(declaration.name, declaration);
-		for (declaration in state.canonicalAliases)
+		for (declaration in canonical.aliases)
 			aliases.set(declaration.name, declaration);
 	}
 

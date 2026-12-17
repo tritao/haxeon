@@ -19,7 +19,6 @@ import compiler.types.TypedTypeMap;
  * erased methods, each owner specialization's and each specialization of a generic function, abstract member or enum method
  * are made by it (ADR 0032).
  */
-@:nullSafety(Strict)
 class GenericElaboration extends TypedTypeMap {
 	final owners:Array<String>;
 	final substitutions:Map<String, CompilerType>;
@@ -256,7 +255,6 @@ class GenericElaboration extends TypedTypeMap {
  * structure is rebuilt only when a field mentions a substituted parameter; one that contains itself is rebuilt once, its fields
  * reaching the rebuilt structure.
  */
-@:nullSafety(Strict)
 private class ParameterSubstitution {
 	final owners:Null<Array<String>>;
 	final substitutions:Map<String, CompilerType>;

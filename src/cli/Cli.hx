@@ -197,7 +197,6 @@ private typedef CommandCapture = {
 }
 
 /** Project-facing build and launch commands for Haxeon applications. */
-@:nullSafety(Strict)
 class Cli {
 	/** The directory the user started the CLI from: a launched program runs in its project's directory and learns this one from `HAXEON_INVOKED_FROM`. */
 	static var invokedFrom = "";
@@ -656,21 +655,39 @@ class Cli {
 	}
 
 	static function setup(arguments:Array<String>):Int {
-		if (arguments.length != 1 || arguments[0] != "android")
-			throw new UsageError("Usage: haxeon setup android");
-		var java = javaExecutable();
-		if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), new Map(), false) != 0)
-			throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
-		var home = haxeonHome(),
-			script = Path.join([home, "cmake", "haxeon-android-toolchain.cmake"]);
-		if (!FileSystem.exists(script)) {
-			var source = Sdk.source(home);
-			if (source != null)
-				script = Path.join([source, "cmake", "haxeon-android-toolchain.cmake"]);
+		if (arguments.length != 1)
+			throw new UsageError("Usage: haxeon setup <android|zig>");
+		var home = haxeonHome();
+		switch arguments[0] {
+			case "android":
+				var java = javaExecutable();
+				if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), new Map(), false) != 0)
+					throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
+				var script = setupScript(home, "haxeon-android-toolchain.cmake");
+				if (script == null)
+					throw new InternalError('Android toolchain installer script is missing in $home');
+				return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
+			case "zig":
+				var script = setupScript(home, "haxeon-zig-toolchain.cmake");
+				if (script == null)
+					throw new InternalError('Zig toolchain installer script is missing in $home');
+				return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
+			default:
+				throw new UsageError("Usage: haxeon setup <android|zig>");
 		}
-		if (!FileSystem.exists(script))
-			throw new InternalError('Android toolchain installer script is missing at $script');
-		return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
+	}
+
+	static function setupScript(home:String, fileName:String):Null<String> {
+		var script = Path.join([home, "cmake", fileName]);
+		if (FileSystem.exists(script))
+			return script;
+		var source = Sdk.source(home);
+		if (source != null) {
+			var fromSource = Path.join([source, "cmake", fileName]);
+			if (FileSystem.exists(fromSource))
+				return fromSource;
+		}
+		return null;
 	}
 
 	static function platforms(arguments:Array<String>):Int {

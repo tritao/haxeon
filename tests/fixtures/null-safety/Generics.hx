@@ -19,7 +19,7 @@
 		return s.length;
 	}
 }
-class Main {
+@:nullSafety(Off) class Main {
 	static function main() {
 		var n:Null<String> = null;
 		var r = G4.id(n);

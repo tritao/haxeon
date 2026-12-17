@@ -21,16 +21,16 @@ struct CallbackLayout {
 
 class CallbackField {
 	public var onEdit:Null<(TextIntent, CallbackLayout) -> Bool>;
-	public var owner:CallbackOwner;
+	public var owner:CallbackOwner = new CallbackOwner();
 
 	public function new() {}
 }
 
 class Census {
-	static var field:CallbackField;
-	static var owners:Map<Int, CallbackField>;
-	static var payload:String;
-	static var handleText:String->Bool;
+	static var field:CallbackField = new CallbackField();
+	static var owners:Map<Int, CallbackField> = new Map();
+	static var payload:String = "";
+	static var handleText:Null<String->Bool> = null;
 
 	@:expose public static function prepare():Void {
 		payload = "retained text payload";

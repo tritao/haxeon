@@ -11,7 +11,6 @@ import compiler.query.QueryKind.QueryRead;
  * for every result written since it was built, a result a rollback restores among them. A false yes costs an exact check of the
  * group's members. The owner builds the filters again (`rebuild`) once more reads were added than they were built for (`full`).
  */
-@:nullSafety(Strict)
 class ReadFilter {
 	// Each group's bits in `bits`, from `starts[group]`, `sizes[group]` of them; a group past `starts` has none yet and may hold
 	// any key.

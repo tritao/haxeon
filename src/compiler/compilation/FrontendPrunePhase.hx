@@ -38,7 +38,6 @@ typedef FreshPrune = {
  * specializations, and unreached library bodies via `ProgramUnits`), incremental prune reuse,
  * and `--check-reuse` prune verification.
  */
-@:nullSafety(Strict)
 class FrontendPrunePhase {
 	/**
 	 * Bumps the type version of the modules typing touched, and drops each module's cached functions that no longer belong to it. A
@@ -265,12 +264,13 @@ class FrontendPrunePhase {
 			derived:Map<String, Array<String>>):Array<String> {
 		var owners = build.semanticAssembly.owners,
 			name = state.name;
-		if (state.canonicalRevision != state.revision)
+		var canonical = build.context.state.canonicalOf(name);
+		if (canonical == null || canonical.moduleRevision != state.revision)
 			return [
 				for (unitName => unit in state.units.all)
 					if (unit.typed != null && owners.get(unitName) == name) unitName
 			];
-		var owned = [for (fn in state.canonicalAllFunctions) if (owners.get(fn.name) == name) fn.name];
+		var owned = [for (fn in canonical.functions) if (owners.get(fn.name) == name) fn.name];
 		var made = derived.get(name);
 		if (made != null)
 			for (functionName in made)
@@ -489,7 +489,8 @@ class FrontendPrunePhase {
 			return owners.exists(origin);
 		var module = owners.get(initialized + ".new"),
 			holder = module == null ? null : build.context.state.modules.get(module);
-		return holder != null && ModuleStructures.declared(holder, origin, owners);
+		return holder != null
+			&& ModuleStructures.declared(holder, origin, owners, build.context.state.canonicalClassesOf(holder.name));
 	}
 
 	/** Whether `origin` (or its enclosing dispatch target, lambda, or non-specialization/non-shared origin chain) is reached by `ProgramUnits`. */
@@ -656,9 +657,11 @@ class FrontendPrunePhase {
 					valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
 		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
-		for (constructor in state.canonicalConstructors)
-			if (owners.get(constructor) == name && (!state.packageCode || readSpecializations.has(constructor)))
-				valid.set(constructor, true);
+		var canonical = build.context.state.canonicalOf(name);
+		if (canonical != null)
+			for (constructor in canonical.constructors)
+				if (owners.get(constructor) == name && (!state.packageCode || readSpecializations.has(constructor)))
+					valid.set(constructor, true);
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
 		// functions belong to that same retired body, even when its generic source method is unchanged.
 		var retired:Map<String, Bool> = [], foundRetired = false;

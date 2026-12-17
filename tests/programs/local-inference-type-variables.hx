@@ -112,6 +112,7 @@ typedef ToolRequest = {main:String, classPaths:Array<String>, defines:Array<Stri
 // The arrays are fixed by the nullable values `shift` returns, and an array of `Null<String>` is the `Array<String>` the
 // returned structure expects, as in Haxe: an object literal returned as a `Null<ToolRequest>` is a present one, whose
 // fields are the structure's.
+@:nullSafety(Off)
 function toolRequest(arguments:Array<String>):Null<ToolRequest> {
 	var classPaths = [], defines = [];
 	while (arguments.length > 0) {

@@ -15,6 +15,7 @@ class CastOther {
 	public function new() {}
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var child:Dynamic = new CastChild();
 	var base:CastBase = cast child;

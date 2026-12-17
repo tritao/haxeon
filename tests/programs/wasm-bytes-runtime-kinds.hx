@@ -5,7 +5,7 @@ struct BytesKindAnchor {
 class BytesKindHolder<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(anchor:A, value:B) {
 		this.anchor = anchor;
 		this.value = value;
@@ -13,7 +13,7 @@ class BytesKindHolder<A, B> {
 	}
 }
 class BytesIteratorCensus {
-	static var numbers:Array<Int>;
+	static var numbers:Array<Int> = [];
 	public static function prepare():Void numbers = [7, 8, 9];
 	public static function iterate(count:Int):Int {
 		var sum = 0;

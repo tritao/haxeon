@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
@@ -54,7 +55,6 @@ private typedef EnumPayloadPlan = {
  * fields are never exposed. Boxed enums that cross true FFI/host boundaries (`cNatives`, external natives, `@:expose`, or
  * the entry point signature) keep their original constructor parameters unchanged.
  */
-@:nullSafety(Strict)
 class IrInlineEnumPayloads extends IrFunctionPass {
 	/** Each function's payload-escape record (`IrEnumPayloadEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -147,7 +147,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			for (enumCase in entry.cases)
 				for (param in enumCase.params)
 					switch param {
-						case Obj(name) if (values.exists(name)):
+						case Obj(nameSym) if (values.exists(nameSym.name())):
 							return true;
 						default:
 					}
@@ -173,7 +173,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 
 	function flattenableSlots(type:IrType):Null<Array<IrInlineValueSlot>>
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object == null || !object.isValue || object.nativeLayout != null)
 					return null;
@@ -432,7 +432,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 								touchesPlan = true;
 						case IrOpcode.EnumField:
 							switch body.valueType(body.operand(row, 0)) {
-								case Enum(enumName):
+								case Enum(enumNameSym): var enumName = enumNameSym.name();
 									reader.read(PLAN, enumName);
 									var plan = plans.get(enumName);
 									if (plan != null && plan.cases[body.auxInt(row, 0)].changed)
@@ -508,7 +508,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					case IrOpcode.EnumField if (touchesPlan):
 						var input = body.operand(row, 0),
 							enumName = switch body.valueType(input) {
-								case Enum(name): name;
+								case Enum(nameSym): var name = nameSym.name(); name;
 								default: "";
 							},
 								constructor = body.auxInt(row, 0),
@@ -566,7 +566,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 
 	function fieldOf(ownerType:IrType, name:String):IrObjectField {
 		var ownerName = switch ownerType {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError('Expected value object for inline enum payload field "$name"');
 		};
 		var object = table.get(ownerName);
@@ -645,7 +645,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	 */
 	function mentionsInlineEnum(type:IrType, visited:Map<String, Bool>):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				if (visited.exists(name))
 					return false;
 				visited.set(name, true);
@@ -689,7 +689,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		function mayReachIncluded(type:IrType):Bool
 			return switch type {
 				case Dyn: true;
-				case Enum(name): included.exists(name);
+				case Enum(nameSym): var name = nameSym.name(); included.exists(name);
 				case Array(inner) | Iterator(inner) | Nullable(inner): mayReachIncluded(inner);
 				default: false;
 			};
@@ -724,7 +724,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	function buildEnumTextFunction(entry:IrEnum, plan:Null<EnumPayloadPlan>,
 			enumsByName:Map<String, IrEnum>):IrFunction {
 		var fn = new IrBuilder(),
-			input = fn.argument("value", Enum(entry.name));
+			input = fn.argument("value", Enum(SymbolTable.intern(entry.name)));
 		if (entry.cases.length == 0) {
 			fn.returnValue(fn.constString(""));
 			return fn.finish(ENUM_TEXT_PREFIX + entry.name, Bytes, GeneratedHelper);
@@ -756,7 +756,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 						paramValue = fn.enumField(input, caseIndex, physStart, valueType);
 					else {
 						var structName = switch valueType {
-							case Obj(name): name;
+							case Obj(nameSym): var name = nameSym.name(); name;
 							default: throw new InternalError('Expected value object for enum stringifier of "${entry.name}"');
 						};
 						var reconstructed = fn.valueInit(structName);
@@ -791,7 +791,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		return switch type {
 			case Dyn:
 				fn.call(STD_STRING_WRAPPER_NAME, [value], Bytes);
-			case EnumTag(tagName):
+			case EnumTag(tagNameSym): var tagName = tagNameSym.name();
 				formatEnumTag(fn, value, tagName, enumsByName);
 			default:
 				fn.call(STD_STRING_WRAPPER_NAME, [fn.toDyn(value)], Bytes);
@@ -805,7 +805,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			present = fn.createBlock(),
 			done = fn.createBlock(),
 			inputs:Array<IrPhiInput> = [];
-		fn.branch(fn.equal(value, fn.constNull(EnumTag(tagName))), isNull, present);
+		fn.branch(fn.equal(value, fn.constNull(EnumTag(SymbolTable.intern(tagName)))), isNull, present);
 		fn.select(isNull);
 		inputs.push({block: isNull.id, value: fn.constString("null")});
 		fn.jump(done);
@@ -890,9 +890,9 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		fn.select(nonNull);
 		for (enumName in stringified) {
 			var matched = fn.createBlock(), next = fn.createBlock();
-			fn.branch(fn.call("__std_is_exact_type", [input, fn.typeValue(Enum(enumName))], Bool), matched, next);
+			fn.branch(fn.call("__std_is_exact_type", [input, fn.typeValue(Enum(SymbolTable.intern(enumName)))], Bool), matched, next);
 			fn.select(matched);
-			fn.returnValue(fn.call(ENUM_TEXT_PREFIX + enumName, [fn.safeCast(input, Enum(enumName))], Bytes));
+			fn.returnValue(fn.call(ENUM_TEXT_PREFIX + enumName, [fn.safeCast(input, Enum(SymbolTable.intern(enumName)))], Bytes));
 			fn.select(next);
 		}
 		if (isHashLink) {
@@ -912,7 +912,6 @@ class IrInlineEnumPayloads extends IrFunctionPass {
  * boxing opcodes), for `IrInlineEnumPayloads`. `Dynamic` escapes, `Std.string`, `Type.enumParameters`, `Type.enumEq`,
  * `Type.createEnum`, and `Reflect` are safe and no longer block flattening.
  */
-@:nullSafety(Strict)
 class IrEnumPayloadEscapeRecord {
 	static final NONE = new IrEnumPayloadEscapeRecord();
 

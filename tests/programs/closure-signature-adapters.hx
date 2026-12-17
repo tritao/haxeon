@@ -19,8 +19,11 @@ enum AdapterColor {
 
 // Each source shares one argument and its result with the target and differs in the first argument, so the shared
 // values cross the adapter through Dynamic. Float32 is not yet a runtime value type, so no closure can take one.
+@:nullSafety(Off)
 function sharedBytes(first:Int, value:haxe.io.Bytes):haxe.io.Bytes return value.length == first ? value : null;
+@:nullSafety(Off)
 function sharedRaw(first:Int, value:hl.Bytes):hl.Bytes return first == 1 ? value : null;
+@:nullSafety(Off)
 function sharedAbstract(first:Int, value:hl.Abstract<"adapter_handle">):hl.Abstract<"adapter_handle"> return first == 1
 	? value : null;
 function sharedTag(first:Int, value:AdapterColor):AdapterColor return first == 1 ? value : Red;
@@ -43,7 +46,7 @@ function sharedTypes():Int {
 	#end
 	var dynamicAbstract:Dynamic = sharedAbstract;
 	var abstractView:(Dynamic, hl.Abstract<"adapter_handle">) -> hl.Abstract<"adapter_handle"> = cast dynamicAbstract;
-	if (abstractView(1, null) != null) return 22;
+	if (@:nullSafety(Off) abstractView(1, null) != null) return 22;
 	var dynamicTag:Dynamic = sharedTag;
 	var tagView:(Dynamic, AdapterColor) -> AdapterColor = cast dynamicTag;
 	if (tagView(1, Blue) != Blue || tagView(2, Green) != Red) return 23;

@@ -12,7 +12,6 @@ import compiler.syntax.Ast;
  *
  * A subclass does not inherit its parent's group; a generic class's specializations share its declaration's.
  */
-@:nullSafety(Strict)
 class LifetimeGroups {
 	/** The most groups a program names; the VM has a page class for each. */
 	public static inline final LIMIT = 8;

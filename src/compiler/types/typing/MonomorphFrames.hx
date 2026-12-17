@@ -19,7 +19,6 @@ import compiler.types.analysis.ClosureConversion.ClosureConversionMark;
  * settled: it gets its name from its final fields and is registered then (docs/design/STRUCTURE_VALUES.md, "Open literal
  * structures").
  */
-@:nullSafety(Strict)
 class OpenStructure {
 	/** The provisional name (`Monomorphs.OPEN_STRUCTURE_PREFIX`), never emitted. */
 	public final name:String;
@@ -59,7 +58,6 @@ class OpenStructure {
 typedef KnownTypeUse = {type:CompilerType, use:CompilerType->Void};
 
 /** The type variables one function body made, and what it added that may mention them. */
-@:nullSafety(Strict)
 class MonomorphFrame {
 	/** What the body added, made with its first entry: most bodies make no type variable. */
 	var contents:Null<MonomorphFrameContents> = null;
@@ -92,7 +90,6 @@ class MonomorphFrame {
 }
 
 /** What one function body's frame holds (`MonomorphFrame`). */
-@:nullSafety(Strict)
 class MonomorphFrameContents {
 	public final cells:Array<MonomorphCell> = [];
 
@@ -119,7 +116,6 @@ class MonomorphFrameContents {
  * helpers named provisionally (`knownName`), and the values of the provisional locals written for values (`knownValue`,
  * `settledValue`). `TypedTypeMap` writes them into every body typed in the frame.
  */
-@:nullSafety(Strict)
 class FrameSettlement {
 	public final names:Map<String, String> = [];
 
@@ -133,7 +129,6 @@ class FrameSettlement {
  * The type variables (`Monomorphs`) of the function bodies being typed, innermost last. A body begins a frame; the type
  * variables made while it is typed, its lambdas' included, belong to it, and are settled when it ends.
  */
-@:nullSafety(Strict)
 class MonomorphFrames {
 	final frames:Array<MonomorphFrame> = [];
 

@@ -49,7 +49,7 @@ class AddedLambdaPatchMain {
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'Adding a lambda required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
-		live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		// The kept panel's two closures: 11, and the edited 31. A new panel: 11 + 6 + 31.
 		var after = live.callInt(mainId);

@@ -34,7 +34,6 @@ typedef HlcCachedUnit = {
  * verified by a 128-bit process-independent `BackendUnitFingerprint` and records its `HlcUsage` by settled C symbol names so
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
-@:nullSafety(Strict)
 class CUnitCache {
 	public static inline final FORMAT = "hlc-unit-v4";
 

@@ -24,7 +24,6 @@ import compiler.ir.reuse.IrStageMemos;
  * at most one output `IrBody` per function instead of two, and functions rewritten by phi scalarization are
  * immediately scalar-replaced in place on the same thawed `IrBody`.
  */
-@:nullSafety(Strict)
 class IrValueScalarReplacement extends IrFunctionPass {
 	public static inline final STAGE = "value-scalar-replacement";
 
@@ -73,7 +72,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 
 	static inline function objectName(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 

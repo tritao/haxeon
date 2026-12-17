@@ -35,7 +35,7 @@ class TypedRuntimeModulesMain {
 		expectSameProgram(compile(hex), compile("import std.bytes.BytesHex; " + hex), "Bytes.toHex");
 
 		var fieldSource = value
-			+ "class Holder { public var entries:Map<Int, Value>; public function new() {} } "
+			+ "class Holder { public var entries:Null<Map<Int, Value>>; public function new() {} } "
 			+ "function main():Int { var holder = new Holder(); return holder == null ? 1 : 42; }";
 		expectSameProgram(compile(fieldSource), compile("import std.collections.HashMap; " + fieldSource),
 			"A specialized map field");

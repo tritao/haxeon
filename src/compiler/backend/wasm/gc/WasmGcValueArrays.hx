@@ -16,7 +16,6 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 /** Fails a runtime check with a failure: the instructions that throw its message, or a trap. */
 typedef WasmGcFailure = WasmRuntimeFailure->Array<WasmInstruction>;
 /** Runtime operations over the GC value-array wrapper and its scalar/reference lanes. */
-@:nullSafety(Strict)
 class WasmGcValueArrays {
 	public static function supports(symbol:String):Bool return switch symbol {
 		case "__value_array_alloc", "__value_array_set_bridge", "__value_array_retype", "__value_array_read_ref",
@@ -179,7 +178,7 @@ class WasmGcValueArrays {
 			], Void));
 		var enumStorage:Array<{id:Int, storage:Int}> = [];
 		for (element in plan.arrayElementTypes()) switch element {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				for (declaration in plan.program.enums) if (declaration.name == name
 					&& declaration.inlineStorage != null)
 					enumStorage.push({id: plan.runtimeTypeIds.id(element), storage: plan.arrayStorageType(element)});

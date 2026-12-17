@@ -14,7 +14,6 @@ import compiler.types.typing.ProgramTypeUses.ReflectedEnumUse;
 import compiler.types.typing.TypingSession;
 
 /** A Dynamic escape carries the concrete enum type needed by equality and reflection. */
-@:nullSafety(Strict)
 class EnumDynamicBox {
 	public static function enumType(type:CompilerType):Null<CompilerType>
 		return switch type {

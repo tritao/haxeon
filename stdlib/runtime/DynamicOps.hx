@@ -85,7 +85,7 @@ class DynamicOps {
 	public static function index(value:Dynamic, index:Int):Dynamic {
 		if (value == null)
 			throw "Null access";
-		var array:Array<Dynamic> = value;
+		var array:Array<Dynamic> = cast value;
 		return index >= array.length ? null : array[index];
 	}
 
@@ -96,7 +96,7 @@ class DynamicOps {
 	public static function setIndex(value:Dynamic, index:Int, element:Dynamic):Void {
 		if (value == null)
 			throw "Null access";
-		var array:Array<Dynamic> = value;
+		var array:Array<Dynamic> = cast value;
 		array[index] = element;
 	}
 

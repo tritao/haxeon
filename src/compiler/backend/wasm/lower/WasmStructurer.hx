@@ -15,7 +15,6 @@ import compiler.ir.IrBodyGraph;
  * requirements, and the IR verifier holds every body to both (`IrVerifier.verifyHandlers`): any shape of nested loops,
  * early exits, `break`, `continue` and try regions structures.
  */
-@:nullSafety(Strict)
 class WasmStructurer {
 	public final functionName:String;
 

@@ -9,7 +9,6 @@ import sys.io.File;
 import sys.io.Process;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
-@:nullSafety(Strict)
 class HeapInspector {
 	public static function run(arguments:Array<String>):Int {
 		if (arguments.length == 0 || arguments.shift() != "inspect")

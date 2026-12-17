@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Maps;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -31,7 +32,6 @@ private typedef IrInlineEnumDecision = {
 }
 
 /** Conservative first source subset. A rejected enum keeps its nominal storage everywhere in the program. */
-@:nullSafety(Strict)
 class IrInlineEnumEligibility {
 	/** Each function's uses of enums (`IrInlineEnumUses`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -300,7 +300,7 @@ class IrInlineEnumEligibility {
 		for (field in program.staticFields)
 			containerCallable(IrTypeTools.valueType(field.type));
 		for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) {
-			if (nativePayload(Enum(declaration.name)))
+			if (nativePayload(Enum(SymbolTable.intern(declaration.name))))
 				block(declaration.name, "canonical native payload layout");
 			else if (planner.shape(declaration.name) == null)
 				block(declaration.name, "recursive or disproportionate layout");
@@ -464,14 +464,14 @@ class IrInlineEnumEligibility {
 
 	function isSelectedEnumDescriptor(type:IrType):Bool
 		return switch type {
-			case Enum(name): planner.shape(name) != null;
+			case Enum(nameSym): var name = nameSym.name(); planner.shape(name) != null;
 			default: false;
 		};
 
 	/** A class type check consumes nominal identity without observing the class's field layout. */
 	function isReferenceTypeDescriptor(type:IrType):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && !object.isValue;
 			default: false;
@@ -482,8 +482,8 @@ class IrInlineEnumEligibility {
 	// layout: the enums that reach one are found once (`nativeEnums`), as a walk of each enum's paths would visit them again.
 	function nativePayload(type:IrType):Bool
 		return switch type {
-			case Enum(name): nativeEnumNames().exists(name);
-			case Obj(name): var object = objects.get(name);
+			case Enum(nameSym): var name = nameSym.name(); nativeEnumNames().exists(name);
+			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
 				object != null && object.isValue && (object.nativeLayout != null
 					|| Lambda.exists(object.fields, field -> nativePayload(IrTypeTools.valueType(field.type))));
 			case Nullable(inner): nativePayload(inner);
@@ -528,15 +528,15 @@ class IrInlineEnumEligibility {
 
 	function depend(parent:Int, type:IrType):Void
 		switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				edge(parent, named(enumNodes, name));
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				// Ordinary classes are reference leaves in every value layout. Their fields and methods matter only when
 				// that class itself crosses a Dynamic/reflection or typed-call boundary.
 				if (object != null && object.isValue)
 					edge(parent, named(objectNodes, name));
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				edge(parent, named(interfaceNodes, name));
 			case Array(inner), Iterator(inner), Nullable(inner):
 				depend(parent, inner);
@@ -608,8 +608,8 @@ class IrInlineEnumEligibility {
 		var found = false;
 		for (part in parts)
 			switch part {
-				case Enum(name) if (planner.shape(name) != null && isBaseEnum(name)
-					&& !nativePayload(Enum(name))):
+				case Enum(nameSym) if (planner.shape(nameSym.name()) != null && isBaseEnum(nameSym.name())
+					&& !nativePayload(Enum(nameSym))):
 					found = true;
 				default:
 					if (hasSelectedEnum(part, [])) return false;
@@ -624,11 +624,11 @@ class IrInlineEnumEligibility {
 
 	function hasSelectedEnum(type:IrType, seenValues:Array<String>):Bool
 		return switch type {
-			case Enum(name): planner.shape(name) != null;
+			case Enum(nameSym): var name = nameSym.name(); planner.shape(name) != null;
 			case Nullable(inner), Array(inner), Iterator(inner): hasSelectedEnum(inner, seenValues);
 			case Function(arguments, result): Lambda.exists(arguments,
 				argument -> hasSelectedEnum(argument, seenValues)) || hasSelectedEnum(result, seenValues);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && object.isValue && !seenValues.contains(name)
 					&& Lambda.exists(object.fields,
@@ -637,7 +637,7 @@ class IrInlineEnumEligibility {
 		};
 
 	function reflectedUnsupportedEnums(reflected:Map<String, Bool>):compiler.core.Symbol.SymbolMap<Bool> {
-		var roots = [for (name in reflected.keys()) IrTypeIds.id(Obj(name))];
+		var roots = [for (name in reflected.keys()) IrTypeIds.id(Obj(SymbolTable.intern(name)))];
 		return escapeReach().collectWalked(REFLECTED, roots, supportsCallableEscape, stageMemos);
 	}
 
@@ -671,11 +671,11 @@ class IrInlineEnumEligibility {
 
 	function value(type:IrType, reason:String):Void
 		switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				block(name, reason);
 			case Nullable(inner):
 				value(inner, reason);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
@@ -699,7 +699,7 @@ class IrInlineEnumEligibility {
 				callableValue(type, "nominal callable payload");
 			case Nullable(inner), Array(inner), Iterator(inner):
 				callablePayload(inner);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
@@ -723,7 +723,6 @@ class IrInlineEnumEligibility {
  * them; its type descriptors with their uses by kind; and the closures it makes, which the escape reach follows.
  * It depends on the body alone, so a session's eligibility reads it again only of a function that is not the object it was.
  */
-@:nullSafety(Strict)
 class IrInlineEnumUses {
 	public static inline final ESCAPE = 0;
 
@@ -963,7 +962,7 @@ class IrInlineEnumUses {
 						closures.push(recvType);
 						switch body.valueType(body.operand(row, 0)) {
 							case Virtual(_):
-							case Obj(name) if (StringTools.startsWith(name,
+							case Obj(nameSym) if (StringTools.startsWith(nameSym.name(),
 								compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
 							default:
 								addUse(VALUE, recvType, 4);
@@ -1033,7 +1032,6 @@ class IrInlineEnumUses {
 }
 
 /** Per-worker reusable scratch buffers for `IrInlineEnumUses.read`, avoiding per-function map and array churn. */
-@:nullSafety(Strict)
 class IrInlineEnumUsesScratch {
 	public static inline final LINEAR_LIMIT = 16;
 

@@ -9,7 +9,6 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
-@:nullSafety(Strict)
 class MutableIterationAliases extends GenericTypeWalker {
 	final types:Null<Array<AstType>>;
 	// Only the union of sources matters, including reads nested inside closures or other initializers.

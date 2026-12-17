@@ -63,7 +63,6 @@ typedef GroupAlignment = {
  * The result renames the running module's names to the new build's. Function adapters (`$function-adapter:`) are not
  * renamed; their groups patch only while every name keeps its function (`keepsNames`).
  */
-@:nullSafety(Strict)
 class LambdaAlignment {
 	/**
 	 * The tag `PatchPlanner` aligns with. The planner reads only which groups are renamed or refused; the names it would retire

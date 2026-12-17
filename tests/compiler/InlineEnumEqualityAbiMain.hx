@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -42,14 +43,14 @@ class InlineEnumEqualityAbiMain {
 		},
 			declaration:IrEnum = {
 				name: "EqualityValue",
-				cases: [{name: "Empty", params: []}, {name: "Code", params: [I32, Obj(owner.name)]}]
+				cases: [{name: "Empty", params: []}, {name: "Code", params: [I32, Obj(SymbolTable.intern(owner.name))]}]
 			},
 			planner = new IrInlineEnumLayout([declaration], [owner], target == HashLink ? 64 : 32, target),
-			shape = planner.shape(declaration.name),
+			shape = Needed.present(planner.shape(declaration.name), "shape"),
 			objects = [owner].concat(planner.generatedObjects()),
 			table = IrObjectTable.of([for (object in objects) object.name => object]),
 			access = new IrInlineEnumCaseAccess(shape, table),
-			storage:IrType = Obj(Needed.present(shape, "shape").valueObject.name),
+			storage:IrType = Obj(SymbolTable.intern(shape.valueObject.name)),
 			logical = compiler.types.Type.CompilerType.TInstance(compiler.types.Type.NominalKind.Enum,
 				DeclarationId.of(declaration.name),
 				[]),
@@ -64,7 +65,7 @@ class InlineEnumEqualityAbiMain {
 			name: declaration.name,
 			cases: declaration.cases,
 			isRecursive: false,
-			inlineStorage: Needed.present(shape, "shape").valueObject.name
+			inlineStorage: shape.valueObject.name
 		}];
 		program.staticFields = [for (name in ["first", "same", "different", "empty", "nil"]) {
 			name: name, type: storage
@@ -79,7 +80,7 @@ class InlineEnumEqualityAbiMain {
 			b.returnValue(result);
 			program.functions.push(b.finish(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
 				result.type, compiler.ir.IrFunction.IrFunctionKind
-				.Provider(Obj(Needed.present(shape, "shape").valueObject.name),
+				.Provider(Obj(SymbolTable.intern(Needed.present(shape, "shape").valueObject.name)),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 				field))));
@@ -105,8 +106,8 @@ class InlineEnumEqualityAbiMain {
 			b.select(payload);
 			b.branch(b.equal(b.call(numberName, [a], I32), b.call(numberName, [z], I32)), owners, different);
 			b.select(owners);
-			b.returnValue(b.equal(b.call(ownerName, [a], Obj(owner.name)), b.call(ownerName, [z], Obj(owner.name))));
-			program.functions.push(b.finish(name, Bool, Provider(Enum(declaration.name),
+			b.returnValue(b.equal(b.call(ownerName, [a], Obj(SymbolTable.intern(owner.name))), b.call(ownerName, [z], Obj(SymbolTable.intern(owner.name)))));
+			program.functions.push(b.finish(name, Bool, Provider(Enum(SymbolTable.intern(declaration.name)),
 				name == equality
 				? compiler.core.Provides.ProviderOperation.Equals
 				: compiler.core.Provides.ProviderOperation.ReflectEquals)));
@@ -148,7 +149,7 @@ class InlineEnumEqualityAbiMain {
 					storage);
 			}
 			var ownerAlive = b.createBlock();
-			b.branch(b.equal(b.fieldGet(b.call(ownerName, [first], Obj(owner.name)), "id", I32), b.constInt(2)),
+			b.branch(b.equal(b.fieldGet(b.call(ownerName, [first], Obj(SymbolTable.intern(owner.name))), "id", I32), b.constInt(2)),
 				ownerAlive, failure);
 			b.select(ownerAlive);
 			for (name in [equality, reflective]) {

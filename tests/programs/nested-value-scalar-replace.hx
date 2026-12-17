@@ -1,55 +1,64 @@
 struct Insets {
-	public var left:Int;
-	public var top:Int;
+	public var left:Int = 0;
+	public var top:Int = 0;
 	public function new() {}
 }
 
 struct Color {
-	public var red:Int;
-	public var green:Int;
+	public var red:Int = 0;
+	public var green:Int = 0;
 	public function new() {}
 }
 
 struct Style {
 	public var padding:Insets;
 	public var color:Color;
-	public function new() {}
+	public function new() {
+		padding = new Insets();
+		color = new Color();
+	}
 }
 
 struct Layout {
 	public var style:Style;
 	public var offset:Insets;
-	public function new() {}
+	public function new() {
+		style = new Style();
+		offset = new Insets();
+	}
 }
 
 struct Small {
-	public var byte:UInt8;
-	public var signed:Int16;
+	public var byte:UInt8 = 0;
+	public var signed:Int16 = 0;
 	public var ratio:Float32;
-	public function new() {}
+	public function new() {
+		ratio = cast 0.0;
+	}
 }
 
 struct SmallHolder {
-	public var value:Small;
+	public var value:Small = new Small();
 	public function new() {}
 }
 
 struct Pair {
-	public var first:Insets;
-	public var second:Insets;
+	public var first:Insets = new Insets();
+	public var second:Insets = new Insets();
 	public function new() {}
 }
 
 struct Constructed {
 	public var inner:Insets;
 	public function new(n:Int) {
+		inner = new Insets();
 		inner.left = n;
 		inner.top = n + 1;
 	}
 }
 
 class Holder {
-	public var value:Constructed;
+	public var value:Constructed = new Constructed(0);
 	public function new() {}
 	public function set(n:Int):Void {
 		value = new Constructed(n);

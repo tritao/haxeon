@@ -1,6 +1,7 @@
 package build;
 
 import build.Artifact.ArtifactKind.CModule;
+import build.Artifact.ArtifactKind.CompilationUnit;
 import build.Artifact.ArtifactKind.Diagnostics;
 import build.Artifact.ArtifactKind.Executable;
 import build.Artifact.ArtifactKind.FfiInterface;
@@ -16,7 +17,6 @@ import compiler.core.InternalError;
 import project.ResolvedProject;
 
 /** Pure entry points for producing the first logical build graphs. */
-@:nullSafety(Strict)
 class BuildPlanner {
 	public static function nativeRuntime(environment:BuildEnvironment, ?variant:String):BuildPlan {
 		var id = new ArtifactId("haxeon", NativeRuntime, environment.target,
@@ -41,6 +41,7 @@ class BuildPlanner {
 		var artifacts:Array<Artifact> = [],
 			nativeShared = new Map<String, ArtifactId>(),
 			nativeStatic = new Map<String, ArtifactId>(),
+			ffiByPackage = new Map<String, Array<ArtifactId>>(),
 			ffiArtifacts:Array<ArtifactId> = [],
 			ffiNativeLibraries:Array<ArtifactId> = [];
 		for (resolvedPackage in project.packages.packages)
@@ -51,6 +52,12 @@ class BuildPlanner {
 					"name" => ffi.config.name
 				]));
 				ffiArtifacts.push(ffiId);
+				var pkgFfi = ffiByPackage.get(resolvedPackage.name);
+				if (pkgFfi == null) {
+					pkgFfi = [];
+					ffiByPackage.set(resolvedPackage.name, pkgFfi);
+				}
+				pkgFfi.push(ffiId);
 			}
 		for (resolvedPackage in project.packages.packages) {
 			var thunkImports = [for (ffi in resolvedPackage.ffiImports) if (ffi.config.cxxThunks) ffi];
@@ -139,8 +146,32 @@ class BuildPlanner {
 		var kind = target.isWasm() ? WasmModule : aheadOfTime ? CModule : HashLinkModule;
 		if (intent == Check)
 			kind = Diagnostics;
+		// Emit per-package CompilationUnit artifacts for dependency packages in topological order (ADR 0005 Step 4),
+		// wired according to their package dependency DAG and FFI interface dependencies.
+		var unitArtifacts:Array<ArtifactId> = [];
+		if (kind != Diagnostics) {
+			var unitIds = new Map<String, ArtifactId>();
+			for (resolvedPackage in project.packages.packages) {
+				if (resolvedPackage.name == project.rootPackage.name || resolvedPackage.sources.length == 0)
+					continue;
+				var unitDeps:Array<ArtifactId> = [];
+				for (depName in resolvedPackage.dependencies) {
+					var depUnit = unitIds.get(depName);
+					if (depUnit != null)
+						unitDeps.push(depUnit);
+				}
+				var ownFfi = ffiByPackage.get(resolvedPackage.name);
+				if (ownFfi != null)
+					for (ffiId in ownFfi)
+						unitDeps.push(ffiId);
+				var unitId = new ArtifactId(resolvedPackage.name, CompilationUnit, target);
+				artifacts.push(new Artifact(unitId, unitDeps, ["unit" => resolvedPackage.name]));
+				unitIds.set(resolvedPackage.name, unitId);
+				unitArtifacts.push(unitId);
+			}
+		}
 		var moduleId = new ArtifactId(project.rootPackage.name, kind, target);
-		artifacts.push(new Artifact(moduleId, libraryRequirements.concat(ffiArtifacts),
+		artifacts.push(new Artifact(moduleId, libraryRequirements.concat(ffiArtifacts).concat(unitArtifacts),
 			["entry" => project.manifest.entry == null ? "" : project.manifest.entry]));
 		if (kind == CModule && consoleProgram) {
 			var executable = new ArtifactId(project.rootPackage.name, Executable, target);

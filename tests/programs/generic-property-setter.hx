@@ -5,8 +5,11 @@ class Box<T> {
 
 	public function new() {}
 
-	function get_value():T
+	function get_value():T {
+		if (stored == null)
+			throw "empty";
 		return stored;
+	}
 
 	function set_value(value:T):T {
 		stored = value;

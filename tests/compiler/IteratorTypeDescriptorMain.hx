@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
@@ -162,8 +163,8 @@ class IteratorTypeDescriptorMain {
 				check = new IrBuilder(),
 				first = check.call("LaneCensus.first", [], Dyn),
 				second = check.call("LaneCensus.second", [], Dyn),
-				a = check.typeValue(Iterator(Obj("LaneA"))),
-				b = check.typeValue(Iterator(Obj("LaneB"))),
+				a = check.typeValue(Iterator(Obj(SymbolTable.intern("LaneA")))),
+				b = check.typeValue(Iterator(Obj(SymbolTable.intern("LaneB")))),
 				firstMatches = check.call("__std_is_of_type", [first, a], Bool),
 				firstMismatch = check.call("__std_is_of_type", [first, b], Bool),
 				secondMatches = check.call("__std_is_of_type", [second, b], Bool),

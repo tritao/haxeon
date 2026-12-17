@@ -5,7 +5,7 @@ struct ByteShapeAnchor {
 class ByteShapeHolder<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(a:A, b:B) {
 		anchor = a;
 		value = b;

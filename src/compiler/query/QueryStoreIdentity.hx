@@ -6,7 +6,6 @@ import haxe.io.Bytes;
 /**
  * Store identity matching helpers (exact and layered `--query-store-base` prefix matching).
  */
-@:nullSafety(Strict)
 class QueryStoreIdentity {
 	/** Whether `storedIdentity` matches `expected`, either exactly or as a base-store prefix when `prefixMatch` is set. */
 	public static inline function matchesIdentity(expected:String, storedIdentity:String, prefixMatch:Bool):Bool
@@ -37,7 +36,6 @@ class QueryStoreIdentity {
  * Segment-scoped name table deduplication for `QueryStoreWriter`: assigns each distinct string one dense index and caches
  * key-to-name-index mappings per `QueryNames` so each key's name is resolved at most once per segment.
  */
-@:nullSafety(Strict)
 class NameTableWriter {
 	final strings = new compiler.core.StringInterner();
 
@@ -88,7 +86,6 @@ class NameTableWriter {
  * slice, materializes UTF-8 strings lazily on first access into on-demand 256-entry pages, and caches `QueryNames` resolution per
  * segment so each name is resolved at most once per `QueryNames`.
  */
-@:nullSafety(Strict)
 class NameTableReader {
 	static inline final PAGE_SHIFT = 8;
 	static inline final PAGE_SIZE = 1 << PAGE_SHIFT;

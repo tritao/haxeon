@@ -1,7 +1,6 @@
 package compiler.ir.gen;
 
 /** Converts compiler storage names into names suitable for source-level debugging. */
-@:nullSafety(Strict)
 class DebugNames {
 	/** Whether `name` has a source name (`sourceLocal` is not null), without making it. */
 	public static function hasSourceLocal(name:String):Bool

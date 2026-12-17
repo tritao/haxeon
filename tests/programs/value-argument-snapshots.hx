@@ -22,7 +22,7 @@ class ArgumentHolder {
 }
 
 class ArgumentState {
-	public static var holder:ArgumentHolder;
+	public static var holder:ArgumentHolder = new ArgumentHolder(new ArgumentValue(0, new ArgumentOwner(0)));
 	public static var escaped:Dynamic;
 	public static function mutate():ArgumentValue {
 		var owner = holder.value.owner;
@@ -41,8 +41,8 @@ function escapeArgument(value:ArgumentValue):Int {
 }
 
 class ValueArgumentCensus {
-	static var first:ArgumentValue;
-	static var second:ArgumentValue;
+	static var first:ArgumentValue = new ArgumentValue(0, new ArgumentOwner(0));
+	static var second:ArgumentValue = new ArgumentValue(0, new ArgumentOwner(0));
 	public static function prepare():Void {
 		var owner = new ArgumentOwner(2);
 		first = new ArgumentValue(20, owner);

@@ -18,7 +18,6 @@ typedef PhaseAllocation = {
 }
 
 /** Lightweight counters at compiler phase boundaries. */
-@:nullSafety(Strict)
 class AllocationMeter {
 	public static function sample():AllocationSnapshot {
 		return {

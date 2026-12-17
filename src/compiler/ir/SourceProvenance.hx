@@ -8,7 +8,6 @@ import compiler.core.InternalError;
  * location says nothing about where its declaration sits in the file, and text moved above the declaration changes no function;
  * whatever writes positions out finds the anchor in its build's sources (`SourceAnchors`).
  */
-@:nullSafety(Strict)
 class SourceLocation {
 	public final anchor:Int;
 	public final start:Int;
@@ -44,7 +43,6 @@ enum SourceOrigin {
 }
 
 /** Source ownership carried by CFG and SSA operations through transformations. */
-@:nullSafety(Strict)
 class SourceProvenance {
 	public final location:Null<SourceLocation>;
 	public final origin:SourceOrigin;

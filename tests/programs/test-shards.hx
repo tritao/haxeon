@@ -37,8 +37,9 @@ function main():Int {
 				owned.set(name, shard);
 				ownedCount++;
 				var index = Std.parseInt(name.substr(5));
-				expect(index > previous, "a shard keeps the groups in their listed order");
-				previous = index;
+				expect(index != null && index > previous, "a shard keeps the groups in their listed order");
+				if (index != null)
+					previous = index;
 			}
 		}
 		expect(ownedCount == groups.length, "a shard count left a group out");
@@ -52,8 +53,12 @@ function main():Int {
 		var heaviest = 0.0;
 		for (shard in 1...count + 1) {
 			var load = 0.0;
-			for (name in Shards.assignment(groups, shard, count))
-				load += weights[Std.parseInt(name.substr(5))];
+			for (name in Shards.assignment(groups, shard, count)) {
+				var index = Std.parseInt(name.substr(5));
+				expect(index != null, "group name has an index");
+				if (index != null)
+					load += weights[index];
+			}
 			heaviest = Math.max(heaviest, load);
 		}
 		expect(heaviest <= total / count + 9.0, "a shard is overloaded");

@@ -29,7 +29,6 @@ import compiler.ir.Ir;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /** Select nominal scalar storage independently of payload-enum escape eligibility. */
-@:nullSafety(Strict)
 class IrEnumTagLowering {
 	/** Lowers the tag-stored enums of `program` (`IrEnumTagLoweringPass`), without a memo. */
 	public static function run(program:IrProgram):IrProgram {
@@ -164,7 +163,6 @@ class IrEnumTagLowering {
  * directly and the adapters recorded as needed. The stage fills the tables in its `prepare` (`prepareEscapes`); its own facts are
  * numbered from `FIRST_OWN`. A class, not an interface, as `IrFunctionPass` is.
  */
-@:nullSafety(Strict)
 class IrTagEscapeReader extends IrFunctionPass {
 	// Facts.
 	static inline final TAGS = 0;
@@ -228,7 +226,7 @@ class IrTagEscapeReader extends IrFunctionPass {
 		adapterNameEnums = adaptedByName(boxNames, unboxNames);
 		for (fn in functions)
 			switch fn.kind {
-				case EnumTagAdapter(EnumTag(name), _):
+				case EnumTagAdapter(EnumTag(nameSym), _): var name = nameSym.name();
 					adapterEnums.set(fn.symbol.symbolId(), name);
 				default:
 			}
@@ -312,14 +310,14 @@ class IrTagEscapeReader extends IrFunctionPass {
 	/** The object type of a fact key: `O` for a class, `V` for an interface, then the name. */
 	static function typeKey(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): "O" + name;
-			case Virtual(name): "V" + name;
+			case Obj(nameSym): var name = nameSym.name(); "O" + name;
+			case Virtual(nameSym): var name = nameSym.name(); "V" + name;
 			default: null;
 		};
 
 	static function keyType(key:String):IrType {
 		var name = key.substr(1);
-		return key.charAt(0) == "V" ? Virtual(name) : Obj(name);
+		return key.charAt(0) == "V" ? Virtual(SymbolTable.intern(name)) : Obj(SymbolTable.intern(name));
 	}
 
 	/** Whether the program has tag adapters. */
@@ -424,14 +422,14 @@ class IrTagEscapeReader extends IrFunctionPass {
 			var askedSet = seen != null ? seen : asked;
 			if (!askedSet.exists(id)) {
 				askedSet.set(id, true);
-				active.request(ADAPTERS, EnumTag(enumName));
+				active.request(ADAPTERS, EnumTag(SymbolTable.intern(enumName)));
 			}
 		}
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
 		switch type {
-			case EnumTag(name): required.set(SymbolTable.intern(name), true);
+			case EnumTag(nameSym): var name = nameSym.name(); required.set(SymbolTable.intern(name), true);
 			default: throw new InternalError("An enum tag adapter request names no tag");
 		}
 
@@ -465,7 +463,6 @@ class IrTagEscapeReader extends IrFunctionPass {
  * inliner (`IrBodyTagEscapes`), per function (`IrFunctionPass`) on bodies: a function that changes becomes its edited body, owned
  * by the next stage. The rewrite reads what `IrTagEscapeReader` reads; it asks for the adapters it needs, which `finish` adds.
  */
-@:nullSafety(Strict)
 class IrTagEscapesPass extends IrTagEscapeReader {
 	final program:IrProgram;
 	final builder:IrBodyBuilder;
@@ -616,7 +613,6 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 }
 
 /** The types an escape check expects where a value leaves its function: arguments of calls, fields, globals. Memoized by symbol id. */
-@:nullSafety(Strict)
 class IrTagEscapeSignatures {
 	final functions:IrFunctionIndex;
 
@@ -708,7 +704,7 @@ class IrTagEscapeSignatures {
 	/** The declared type of `field` on an object of `type`, inherited ones included, or null. */
 	public function fieldType(type:IrType, field:String):Null<IrType> {
 		var name = switch type {
-			case Obj(name) | Structure(name):
+			case Obj(nameSym) | Structure(nameSym): var name = nameSym.name();
 				name;
 			default:
 				return null;
@@ -812,10 +808,10 @@ class IrTagEscapeSignatures {
 	/** The argument types, receiver left out, of `method` called on a value of `type`, or null. */
 	public function methodArguments(type:IrType, method:String):Null<Array<IrType>> {
 		var name = switch type {
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				var ifaceId = SymbolTable.known(name);
 				return ifaceId.isNone() ? null : interfaceArguments(ifaceId, SymbolTable.intern(method), method);
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				name;
 			default:
 				return null;
@@ -872,7 +868,6 @@ class IrTagEscapeSignatures {
  * reads of the program is read through `reads` (`IrTagEscapeReader`), which records it, and so are the adapters it needs. A walk
  * that does not `edit` only says whether one that does would change the body.
  */
-@:nullSafety(Strict)
 class IrBodyTagEscapes {
 	final reads:IrTagEscapeReader;
 	final reader:Null<IrFactReader>;
@@ -918,7 +913,7 @@ class IrBodyTagEscapes {
 
 	static function tagName(type:IrType):Null<String>
 		return switch type {
-			case EnumTag(name): name;
+			case EnumTag(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 
@@ -1100,7 +1095,6 @@ class IrBodyTagEscapes {
  * needs. The program's tables, the native wrappers, the adapters and the dropping of tag equalities nothing calls are the
  * whole-program steps around it.
  */
-@:nullSafety(Strict)
 class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	public static inline final STAGE = "enum-tag-lowering";
 
@@ -1221,7 +1215,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	function changes(type:IrType, ?current:IrFactReader):Bool
 		return switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				eligible(name, current);
 			case Array(inner), Iterator(inner), Nullable(inner):
 				changes(inner, current);
@@ -1239,10 +1233,10 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	function mapped(type:IrType, ?current:IrFactReader):IrType
 		return switch type {
-			case Enum(name) if (eligible(name, current)):
-				EnumTag(name);
-			case Nullable(Enum(name)) if (eligible(name, current)):
-				EnumTag(name);
+			case Enum(nameSym) if (eligible(nameSym.name(), current)): var name = nameSym.name();
+				EnumTag(SymbolTable.intern(name));
+			case Nullable(Enum(nameSym)) if (eligible(nameSym.name(), current)): var name = nameSym.name();
+				EnumTag(SymbolTable.intern(name));
 			case Array(inner) if (changes(inner, current)):
 				Array(mapped(inner, current));
 			case Iterator(inner) if (changes(inner, current)):
@@ -1257,7 +1251,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	static function addEnums(type:IrType, names:Array<String>):Void
 		switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				if (names.indexOf(name) < 0)
 					names.push(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
@@ -1474,8 +1468,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			if (summaries[position] & EQUALITY != 0) {
 				var fn = functions[position];
 				switch mapped(fn.arguments[0].type) {
-					case EnumTag(name):
-						if (IrVerifier.sameType(mapped(fn.arguments[1].type), EnumTag(name))) {
+					case EnumTag(nameSym): var name = nameSym.name();
+						if (IrVerifier.sameType(mapped(fn.arguments[1].type), EnumTag(SymbolTable.intern(name)))) {
 							tagEqualities.set(fn.symbol.symbolId(), true);
 							equalityIndices.push(position);
 						}
@@ -1626,13 +1620,13 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				physical = mapped(logical),
 				value = b.argument('argument$index', physical);
 			converted.push(switch physical {
-				case EnumTag(enumName): b.safeCast(b.call(IrEnumTagStorage.boxName(enumName), [value], Dyn), logical);
+				case EnumTag(enumNameSym): var enumName = enumNameSym.name(); b.safeCast(b.call(IrEnumTagStorage.boxName(enumName), [value], Dyn), logical);
 				default: value;
 			});
 		}
 		var called = cNative ? b.cNativeCall(name, converted, result) : b.call(name, converted, result);
 		var returned = switch mapped(result) {
-			case EnumTag(enumName): b.call(IrEnumTagStorage.unboxName(enumName), [b.toDyn(called)], mapped(result));
+			case EnumTag(enumNameSym): var enumName = enumNameSym.name(); b.call(IrEnumTagStorage.unboxName(enumName), [b.toDyn(called)], mapped(result));
 			default: called;
 		};
 		b.returnValue(returned);
@@ -2035,7 +2029,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 							var unboxed = unboxOf(sym, current), output = body.output(row);
 							if (unboxed != null)
 								switch mapped(body.valueType(output), current) {
-									case EnumTag(enumName):
+									case EnumTag(enumNameSym): var enumName = enumNameSym.name();
 										if (!IrVerifier.sameType(unboxed, body.valueType(output)))
 											throw new InternalError("Malformed enum unbox signature");
 										body.setOperation(row, IrOpcode.Call,

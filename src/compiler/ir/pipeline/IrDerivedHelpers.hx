@@ -13,7 +13,6 @@ import compiler.ir.reuse.IrStageMemos;
  * (`print`, the stage's text of the declaration of a kind and key, interned). In a session a helper whose declarations print the same
  * is last build's; without one, nothing is printed.
  */
-@:nullSafety(Strict)
 class IrDerivedHelpers extends IrFunctionPass {
 	final stage:String;
 	final stageMemos:Null<IrStageMemos>;

@@ -7,7 +7,7 @@ class InterpreterClosureCastMain {
 		var source =
 			'
 struct Anchor { public final x:Int; public function new(x:Int) this.x=x; }
-class Holder<A,B> { public var a:A; public var value:B; public var values:Array<B>; public function new(a:A,value:B) { this.a=a; this.value=value; values=null; } }
+class Holder<A,B> { public var a:A; public var value:B; public var values:Null<Array<B>>; public function new(a:A,value:B) { this.a=a; this.value=value; values=null; } }
 function text(value:String):String return value;
 function array(value:Array<Int>):Array<Int> return value;
 function two(value:Int):Int return 2;

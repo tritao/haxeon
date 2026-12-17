@@ -10,7 +10,6 @@ import compiler.types.DeclarationTypes.InferredSignature;
  * session has none (`ModuleState.sessionRecord` is null) and nothing of it to release. It goes with its module: a module copied
  * for a build copies it (`ModuleState.copy`), and a module that leaves the session takes it along.
  */
-@:nullSafety(Strict)
 class ModuleSessionRecord {
 	/**
 	 * The type each unannotated declaration of the module was typed with when it was last typed, spelled by `SemanticSignature`: the

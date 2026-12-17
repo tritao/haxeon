@@ -19,7 +19,6 @@ import compiler.query.QueryKind.QueryRead;
  *
  * `@:generic`: one per value type, whose values are a typed column.
  */
-@:nullSafety(Strict)
 @:generic
 class IrFunctionValues<V> extends QueryKindBase {
 	final database:QueryDatabase;

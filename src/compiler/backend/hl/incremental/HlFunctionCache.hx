@@ -32,7 +32,6 @@ typedef HlFunctionCacheState = {
  * Owns append-only user-function slots. Removed names retain their slots until an explicit assembler compaction. The runtime's
  * stable ids are the loader's: each function's slot, which a rename keeps.
  */
-@:nullSafety(Strict)
 class HlFunctionCache {
 	public var userSlots(default, null):Map<String, Int> = [];
 	public var slots(default, null):Array<String> = [];

@@ -11,7 +11,6 @@ package cli.live;
 
 	Without threads (the interpreter) each line is appended as it comes, as before.
 **/
-@:nullSafety(Strict)
 class WatchEventLines {
 	public static inline final FLUSH_SECONDS = 0.1;
 

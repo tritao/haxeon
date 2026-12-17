@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Maps;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -26,7 +27,6 @@ import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
 /** HashLink's scalar argument/result convention applied to typed, non-erased closures. */
-@:nullSafety(Strict)
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** What each function's rows do with closures (`IrClosureUses`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -659,13 +659,13 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function inlineEnum(type:IrType, reader:compiler.ir.reuse.IrFactReader):Null<String>
 		return switch type {
-			case Obj(name): reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnumMap().get(name);
+			case Obj(nameSym): var name = nameSym.name(); reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnumMap().get(name);
 			default: null;
 		};
 
 	function toDynamic(builder:IrBuilder, value:IrValue, type:IrType, reader:compiler.ir.reuse.IrFactReader):IrValue {
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 			default:
 		}
@@ -676,7 +676,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType, reader:compiler.ir.reuse.IrFactReader):IrValue {
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
 			default:
 		}
@@ -964,7 +964,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The closure type a receiver query compares with: `type` taking the environment `environment` first. */
 	static function probeOf(type:IrType, environment:String, what:String):IrType
 		return switch type {
-			case Function(args, result): Function([Obj(environment)].concat(args), result);
+			case Function(args, result): Function([Obj(SymbolTable.intern(environment))].concat(args), result);
 			default: throw new InternalError('Expected $what closure');
 		};
 
@@ -1069,7 +1069,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				unwrap = make.createBlock();
 			make.branch(make.equal(found, make.constNull(Dyn)), allocate, unwrap);
 			make.select(unwrap);
-			make.returnValue(make.fieldGet(make.safeCast(found, Obj(restoredEnvironment)), "closure",
+			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(restoredEnvironment))), "closure",
 				erasedType(type)));
 			make.select(allocate);
 			var captured = make.newObject(environment);
@@ -1090,7 +1090,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			readTypeKeys(type, reader);
 			var logical = logicalOf(type, "erasure"),
 				body = new IrBuilder(),
-				receiver = body.argument("receiver", Obj(environment)),
+				receiver = body.argument("receiver", Obj(SymbolTable.intern(environment))),
 				arguments = [for (index in 0...logical.arguments.length) body.argument('argument$index', Dyn)],
 				adapted = [for (index in 0...logical.arguments.length)
 					(switch (logical.arguments[index]) {
@@ -1207,7 +1207,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				unwrap = make.createBlock();
 			make.branch(make.equal(found, make.constNull(Dyn)), allocate, unwrap);
 			make.select(unwrap);
-			make.returnValue(make.fieldGet(make.safeCast(found, Obj(erasedEnvironment)), "closure", physical));
+			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(erasedEnvironment))), "closure", physical));
 			make.select(allocate);
 			var decoded = make.safeCast(boxed, erasedType(type)),
 				captured = make.newObject(environment);
@@ -1225,7 +1225,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		var scalarOwn = candidates.exists(key(type)),
 			logical = logicalOf(type, "restoration"),
 			call = new IrBuilder(),
-			receiver = call.argument("receiver", Obj(environment)),
+			receiver = call.argument("receiver", Obj(SymbolTable.intern(environment))),
 			arguments:Array<IrValue> = [];
 		for (index in 0...logical.arguments.length) {
 			var argument = logical.arguments[index];
@@ -1234,7 +1234,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				continue;
 			}
 			var name = switch argument {
-				case Obj(value): value;
+				case Obj(valueSym): var value = valueSym.name(); value;
 				default: throw new InternalError("Invalid scalar closure argument");
 			}, record = call.valueInit(name);
 			for (slot in slots(argument)) {
@@ -1308,7 +1308,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objectsMap().get(name);
 				object != null && object.isValue;
 			default: false;
@@ -1319,7 +1319,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError("Invalid scalar closure field owner");
 		}, object = objectsMap().get(objectName);
 		if (object != null)
@@ -1350,7 +1350,6 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
  * receiver's type), whose candidacy depends on the program. It depends on the body alone, so a session keeps it by the function,
  * with the store (`IrScalarClosures.USES`).
  */
-@:nullSafety(Strict)
 class IrClosureUses {
 	public static inline final NOTE = 0;
 	public static inline final EXCLUDE = 1;

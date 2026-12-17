@@ -10,7 +10,6 @@ import compiler.core.TextDigest;
  * its name, a native by its library and name. A source change that adds or removes a type, a global or a native then leaves the
  * names of the others as they were, so only the C files that use what changed are written and compiled again.
  */
-@:nullSafety(Strict)
 class CStableNames {
 	/** The longest name part kept as it is; a longer one is cut and given a digest of the whole. */
 	static inline final MAX_LENGTH = 64;

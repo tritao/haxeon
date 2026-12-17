@@ -5,7 +5,7 @@ struct ShapeAnchor {
 class ShapeHolder<A, B> {
 	public var a:A;
 	public var value:B;
-	public var values:Array<B>;
+	public var values:Null<Array<B>>;
 	public function new(a:A, value:B) {
 		this.a = a;
 		this.value = value;

@@ -12,7 +12,6 @@ import runtime.memory.Span;
  * storing 1 byte per entry in a pointer-free collector block (`Span<UInt8>` on Haxeon,
  * `Array<Int>` on stock Haxe).
  */
-@:nullSafety(Strict)
 abstract IrByteColumn(IrByteColumnStorage) {
 	public var length(get, never):Int;
 
@@ -89,7 +88,6 @@ abstract IrByteColumn(IrByteColumnStorage) {
 }
 
 #if haxeon
-@:nullSafety(Strict)
 private class IrByteColumnStorage extends Span<UInt8> {
 	public var capacity = 0;
 

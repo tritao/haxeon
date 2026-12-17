@@ -69,7 +69,6 @@ private typedef Located = {
  * compilations and `--each` gives the arguments before it to every one. Everything Haxeon does not build (another target,
  * macros, `--interp`, ...) is one usage error that lists each.
  */
-@:nullSafety(Strict)
 class HaxeArguments {
 	/** Haxe's flags that take a value, by their long name: an unsupported one is skipped with its value. */
 	static final VALUED = [

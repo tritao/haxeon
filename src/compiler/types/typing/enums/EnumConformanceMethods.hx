@@ -25,7 +25,6 @@ import compiler.types.typing.TypingSession;
  * An enum's methods lower to statically dispatched functions: an instance method takes the enum value first, a static one
  * takes only its arguments.
  */
-@:nullSafety(Strict)
 class EnumConformanceMethods {
 	public static function method(session:TypingSession, type:CompilerType, name:String):Null<AstFunction> {
 		return switch type {

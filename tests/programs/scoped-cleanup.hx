@@ -95,12 +95,12 @@ enum EnumResource implements Disposable {
 }
 class ScopedCensus {
 	public static var count:Int = 0;
-	public static var resource:CensusResource;
-	public static var valueResource:CensusValue;
+	public static var resource:CensusResource = new CensusResource();
+	public static var valueResource:CensusValue = new CensusValue(0);
 	public static var nullableValueResource:Null<CensusValue>;
-	public static var mutableValueResource:MutableCensusValue;
+	public static var mutableValueResource:MutableCensusValue = new MutableCensusValue(0);
 	public static var nullableMutableValueResource:Null<MutableCensusValue>;
-	public static var compositeResource:CompositeCensusValue;
+	public static var compositeResource:CompositeCensusValue = new CompositeCensusValue();
 	public static var retained:Dynamic;
 	public static function prepare():Void {
 		resource = new CensusResource();

@@ -30,7 +30,6 @@ typedef IrInlineEnumShape = {
 }
 
 /** Plans inline enum payloads using the same packing rules as struct arrays. */
-@:nullSafety(Strict)
 class IrInlineEnumLayout {
 	public static inline final CANONICAL_ABI = "portable-abi64";
 	public static inline final VALUE_PREFIX = "$inline-enum:";
@@ -219,7 +218,7 @@ class IrInlineEnumLayout {
 	function lanesOf(name:String, cases:Array<{name:String, object:IrObject}>):IrInlineEnumLanes {
 		var memos = stageMemos,
 			kind = laneMemos,
-			key = compiler.ir.IrTypeIds.id(Enum(name)),
+			key = compiler.ir.IrTypeIds.id(Enum(SymbolTable.intern(name))),
 			kept:Null<IrInlineEnumLanes> = kind == null ? null : kind.kept(key);
 		if (memos != null && kind != null && kept != null && kept.holds(objectOf, cases.length) && !memos.checks)
 			return kind.put(memos.database, key, kept);
@@ -227,8 +226,8 @@ class IrInlineEnumLayout {
 		if (kind != null)
 			table.consulted = consulted;
 		var lanes = new IrValueLaneLayout(table, pointerBits, target), wordBits = canonical ? 64 : 32;
-		for (entry in cases) if (lanes.shape(Obj(entry.object.name)).scalarWordBits == 64) wordBits = 64;
-		var payloads = [for (entry in cases) lanes.shape(Obj(entry.object.name), wordBits)];
+		for (entry in cases) if (lanes.shape(Obj(SymbolTable.intern(entry.object.name))).scalarWordBits == 64) wordBits = 64;
+		var payloads = [for (entry in cases) lanes.shape(Obj(SymbolTable.intern(entry.object.name)), wordBits)];
 		if (memos == null || kind == null)
 			return new IrInlineEnumLanes(wordBits, payloads, [], []);
 		var names = [for (read in consulted.keys()) read],
@@ -259,21 +258,21 @@ class IrInlineEnumLayout {
 
 	/** Nested inline enum values contribute their complete tag and payload as value fields. */
 	public function payloadType(type:IrType):IrType return switch type {
-		case Enum(name): var nested = shape(name);
-			nested == null ? type : Obj(nested.valueObject.name);
-		case Nullable(Enum(name)): var nested = shape(name);
-			nested == null ? type : Obj(nested.valueObject.name);
+		case Enum(nameSym): var name = nameSym.name(); var nested = shape(name);
+			nested == null ? type : Obj(SymbolTable.intern(nested.valueObject.name));
+		case Nullable(Enum(nameSym)): var name = nameSym.name(); var nested = shape(name);
+			nested == null ? type : Obj(SymbolTable.intern(nested.valueObject.name));
 		// Containers and closures are reference leaves. Preserve their semantic element
 		// and call types; a private payload record must not become their public ABI.
 		case Array(_), Iterator(_), Function(_, _): type;
-		case Obj(name):
+		case Obj(nameSym): var name = nameSym.name();
 			var object = objectOf(name);
 			if (object == null || !object.isValue) type;
-			else Obj(payloadValueObject(object));
-		case Nullable(Obj(name)):
+			else Obj(SymbolTable.intern(payloadValueObject(object)));
+		case Nullable(Obj(nameSym)): var name = nameSym.name();
 			var object = objectOf(name);
 			if (object == null || !object.isValue) type;
-			else Nullable(Obj(payloadValueObject(object)));
+			else Nullable(Obj(SymbolTable.intern(payloadValueObject(object))));
 		case Nullable(inner): Nullable(payloadType(inner));
 		// A sized payload is held in its compute type.
 		default: IrTypeTools.valueType(type);
@@ -321,10 +320,10 @@ class IrInlineEnumLayout {
 
 	function contains(root:String, type:IrType, seenEnums:Array<String>,
 			seenObjects:Array<String>):Bool return switch type {
-				case Enum(name): name == root
+				case Enum(nameSym): var name = nameSym.name(); name == root
 					|| (seenEnums.indexOf(name) < 0 && recursive(root, name, seenEnums, seenObjects));
 				case Nullable(inner): contains(root, inner, seenEnums, seenObjects);
-				case Obj(name):
+				case Obj(nameSym): var name = nameSym.name();
 					var object = objectOf(name), found = false;
 					if (object != null && object.isValue && seenObjects.indexOf(name) < 0)
 						for (field in object.fields) if (contains(root, IrTypeTools.valueType(field.type), seenEnums,
@@ -338,7 +337,6 @@ class IrInlineEnumLayout {
  * The lanes `IrInlineEnumLayout.shape` laid out for the cases of one enum: the payload word width, each case's payload, and the
  * objects the layout read by name (null where none was found), which it is a function of besides the pointer width and target.
  */
-@:nullSafety(Strict)
 class IrInlineEnumLanes {
 	public final wordBits:Int;
 	public final payloads:Array<IrValueLaneShape>;

@@ -37,7 +37,6 @@ import compiler.types.TypedAst.TypedProgram;
  * descriptors a program has is read from its functions, with the bases of their classes, whose descriptors a class's names;
  * what each holds is read from its declaration (`TypeDescriptorContents`). So a warm build has the ones a fresh build has.
  */
-@:nullSafety(Strict)
 class IrTypeDescriptors {
 	/** The boot functions that make the descriptors, before any static initializer reads one, are named this and a number. */
 	public static inline final INITIALIZER = "__init$type-descriptors";
@@ -128,7 +127,7 @@ class IrTypeDescriptors {
 			return null;
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
-			type = builder.argument("type", Obj(StdlibNames.TYPE_DESCRIPTOR)),
+			type = builder.argument("type", Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))),
 			exact = builder.argument("exact", Bool);
 		for (descriptor in descriptors) {
 			var target = typeOf(descriptor.name);
@@ -366,7 +365,7 @@ class IrTypeDescriptors {
 					arms.set(SymbolTable.intern(layout.name), (builder, value) -> builder.constNull(result));
 			for (fn in programFunctions)
 				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
-					case [Serves(_, operation), Enum(name)] if (IrProviders.base(operation) == ReflectParameters):
+					case [Serves(_, operation), Enum(nameSym)] if (IrProviders.base(operation) == ReflectParameters): var name = nameSym.name();
 						var helper = fn.name, result = fn.result;
 						arms.set(SymbolTable.intern(name), (builder, value) -> builder.call(helper, [value], result));
 					default:
@@ -402,7 +401,7 @@ class IrTypeDescriptors {
 		});
 		for (name in names) {
 			var matched = builder.createBlock(), next = builder.createBlock();
-			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(name))], Bool), matched,
+			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(SymbolTable.intern(name)))], Bool), matched,
 				next);
 			builder.select(matched);
 			var armId = SymbolTable.known(name);
@@ -410,7 +409,7 @@ class IrTypeDescriptors {
 			if (arm == null)
 				builder.throwValue(builder.toDyn(builder.constString('No reader of the enum "${enums.get(name) ?? name}"')));
 			else
-				builder.returnValue(arm(builder, builder.safeCast(value, Enum(name))));
+				builder.returnValue(arm(builder, builder.safeCast(value, Enum(SymbolTable.intern(name)))));
 			builder.select(next);
 		}
 		builder.throwValue(builder.toDyn(builder.constString("Not an enum value")));
@@ -554,7 +553,7 @@ class IrTypeDescriptors {
 		for (entry in tested) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			declarations.set(SymbolTable.intern(entry.declaration), true);
-			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(entry.name))], Bool),
+			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(SymbolTable.intern(entry.name)))], Bool),
 				matched,
 				next);
 			builder.select(matched);
@@ -579,7 +578,7 @@ class IrTypeDescriptors {
 		for (object in objects) {
 			var declaration = object.isValue ? null : classes.get(object.name);
 			if (declaration != null) {
-				var hash = IrTypeIdentity.id(Obj(object.name)), group = byHash.get(hash);
+				var hash = IrTypeIdentity.id(Obj(SymbolTable.intern(object.name))), group = byHash.get(hash);
 				if (group == null) {
 					group = [];
 					byHash.set(hash, group);
@@ -597,7 +596,7 @@ class IrTypeDescriptors {
 			group.sort((left, right) -> Reflect.compare(left.name, right.name));
 			for (entry in group) {
 				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(entry.name))], Bool),
+				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(SymbolTable.intern(entry.name)))], Bool),
 					matched,
 					next);
 				builder.select(matched);
@@ -730,7 +729,7 @@ class IrTypeDescriptors {
 	public static function staticFields(descriptors:Array<TypeDescriptorContents>):Array<IrStaticField>
 		return [
 			for (descriptor in descriptors)
-				{name: global(descriptor.name), type: Obj(StdlibNames.TYPE_DESCRIPTOR)}
+				{name: global(descriptor.name), type: Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))}
 		];
 
 	/**
@@ -760,8 +759,8 @@ class IrTypeDescriptors {
 		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk) {
 			var base = descriptor.base;
 			if (base != null)
-				builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(StdlibNames.TYPE_DESCRIPTOR)), "base",
-					builder.globalGet(global(base), Obj(StdlibNames.TYPE_DESCRIPTOR)));
+				builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))), "base",
+					builder.globalGet(global(base), Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))));
 		});
 		return parts;
 	}
@@ -781,7 +780,6 @@ typedef ClassOf = {
  * `IrProgramAssembler.staticInitializersFrom`), kept in `IrStageMemos` while what each was made from holds: a no-op rebuild or a body
  * edit that changes no declaration or descriptor reference reuses them instead of building the lookup trees and boot chunks again.
  */
-@:nullSafety(Strict)
 class IrTypeDescriptorsKept {
 	// One lookup function per resolver native. A body edit usually leaves every path unchanged.
 	final resolvers = new SymbolMap<{names:Array<String>, fn:IrFunction}>();
@@ -935,7 +933,7 @@ class IrTypeDescriptorsKept {
 		if (left.length != right.length)
 			return false;
 		for (i in 0...left.length)
-			if (left[i].name != right[i].name || left[i].symbol != right[i].symbol)
+			if (!compiler.ir.IrDeclarationEquality.sameNative(left[i], right[i]))
 				return false;
 		return true;
 	}

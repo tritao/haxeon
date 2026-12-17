@@ -31,7 +31,6 @@ typedef LoadedCompilationUnit = {
  * On any cache miss, key mismatch, version mismatch, or corrupted/incomplete payload, every method
  * returns `null` cleanly so the caller falls back to compiling from source.
  */
-@:nullSafety(Strict)
 class CompilationUnitLoader {
 	/** Reserved unit name for composite multi-unit seed bundles combining multiple validated `.hxcu` units. */
 	public static inline final BUNDLE_UNIT_NAME = "_bundle";
@@ -65,8 +64,13 @@ class CompilationUnitLoader {
 	 *
 	 * When multiple units matched, first looks up the content-addressed `_bundle` artifact keyed by the
 	 * exact set of validated unit cache keys and interface digests so a fresh `Compiler` restores every
-	 * matched unit (`stdlib` + all matched dependency packages) in one load. Falls back cleanly to the
-	 * best individual unit segment when no bundle exists yet or the bundle is unreadable.
+	 * matched unit (`stdlib` + all matched dependency packages) in one load.
+	 *
+	 * When no `_bundle` exists yet (for example immediately after parallel `--compile-unit` builds) or
+	 * the bundle is unreadable, selects the richest individual validated unit segment via `selectBestUnit`
+	 * (each standalone `.hxcu` segment is a self-contained whole `QueryStore` snapshot whose object table
+	 * starts at index 0, so passing multiple independent whole segments directly to `QueryDatabase.load`
+	 * requires coordinated multi-segment table-offset support in `QueryDatabase` + `IrFunctionTable`).
 	 */
 	public static function loadMultiUnitSeed(cache:CompilationUnitCache, units:Array<CompilationUnitArtifact>,
 			compilerVersion:String, targetProfileKey:String, optionsKey:String,
@@ -84,8 +88,25 @@ class CompilationUnitLoader {
 			bundleDigest, deps, shifted);
 		if (bundle != null)
 			return bundle.stored;
-		// Fallback to the richest individual validated unit segment (preferring the most exported modules,
-		// breaking ties in favor of non-stdlib packages and deterministic unit name order).
+		var segments:Array<Bytes> = [];
+		for (unit in units) {
+			var seg = extractSegmentBytes(unit);
+			if (seg != null)
+				segments.push(seg);
+		}
+		if (segments.length == 0)
+			return null;
+		if (segments.length == 1)
+			return toStoredQueries(units[0], shifted);
+		return new StoredQueries(CompilationUnitBuilder.STORE_IDENTITY_PREFIX, segments, shifted, true, true);
+	}
+
+	/**
+	 * Selects the single richest validated unit from `units` when no composite `_bundle` is available:
+	 * prefers the unit with the most exported modules, breaking ties in favor of non-stdlib packages
+	 * and deterministic unit name order.
+	 */
+	public static function selectBestUnit(units:Array<CompilationUnitArtifact>):Null<CompilationUnitArtifact> {
 		var best:Null<CompilationUnitArtifact> = null;
 		var bestScore = -1;
 		for (unit in units) {
@@ -100,7 +121,7 @@ class CompilationUnitLoader {
 				bestScore = score;
 			}
 		}
-		return best == null ? null : toStoredQueries(best, shifted);
+		return best;
 	}
 	/**
 	 * Looks up and validates the cached artifact for `(unitName, compilerVersion, targetProfileKey,
@@ -225,7 +246,7 @@ class CompilationUnitLoader {
 		};
 	}
 
-	static function extractSegmentBytes(artifact:CompilationUnitArtifact):Null<Bytes> {
+	public static function extractSegmentBytes(artifact:CompilationUnitArtifact):Null<Bytes> {
 		for (blob in artifact.implementation.irPayloads)
 			if (blob.name == CompilationUnitBuilder.QUERY_SEGMENT_BLOB && blob.bytes.length > 0)
 				return blob.bytes;

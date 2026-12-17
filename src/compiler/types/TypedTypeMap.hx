@@ -12,7 +12,6 @@ import haxe.ds.ReadOnlyArray;
  * patterns and catches, and the types inside the functions a body made (its lambdas). The typer uses it to replace the type
  * variables a body filled (`Monomorphs`) once the body is typed, so no type variable reaches what follows the typer.
  */
-@:nullSafety(Strict)
 class TypedTypeMap {
 	/** Identity map used to raw-copy a columnar expression subtree from one `TypedBody` into a `TypedBodyBuilder`. */
 	static final IDENTITY = new TypedTypeMap(type -> type);

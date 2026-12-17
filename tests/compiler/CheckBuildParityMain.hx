@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Diagnostic;
 
 /**
@@ -96,6 +98,7 @@ class CheckBuildParityMain {
 
 	static function fresh(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		var names = [for (name in files.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names)

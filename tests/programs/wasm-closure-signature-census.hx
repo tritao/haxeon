@@ -5,8 +5,8 @@ class ClosureSignatureReceiver {
 }
 function closureSignatureText(value:String):String return value;
 class ClosureSignatureCensus {
-	static var staticFunction:String->String;
-	static var boundFunction:String->String;
+	static var staticFunction:String->String = closureSignatureText;
+	static var boundFunction:String->String = closureSignatureText;
 	static var staticDynamic:Dynamic;
 	static var boundDynamic:Dynamic;
 	public static function prepare():Void {

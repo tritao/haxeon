@@ -68,14 +68,14 @@ class PluginMain {
 			else if (!StringTools.startsWith(name, pluginPrefix)
 				&& !StringTools.startsWith(name, "$lambda:" + pluginPrefix))
 				throw 'Plugin body edit invalidated another module function "$name"';
-		live.apply(new Patch(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, bodyEdit.revision, Needed.present(bodyEdit.artifact.hashLink().patchBytes, "patch bytes"),
 			bodyEdit.changedFunctions)).unwrap();
 		compiler.acknowledgePublication(bodyEdit.revision);
 		var patchedCommand = call(live, "Main.runCommand"),
 			patchedCursor = call(live, "Main.cursor");
 		if (patchedCommand != 7 || patchedCursor != 7)
 			throw 'Body patch did not preserve plugin state or update callback behavior ($patchedCommand/$patchedCursor)';
-		if (!live.apply(new Patch(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
+		if (!live.apply(new Patch(first.revision, bodyEdit.revision, Needed.present(bodyEdit.artifact.hashLink().patchBytes, "patch bytes"),
 			bodyEdit.changedFunctions)).match(Err(StalePatch(_))))
 			throw "Stale plugin patch unexpectedly succeeded";
 
@@ -166,7 +166,7 @@ class PluginMain {
 		if (afterReloadPatch.requiresReload || afterReloadPatch.artifact.hashLink().patchBytes == null)
 			throw "Post-reload plugin body edit did not produce a patch";
 		replacement.apply(new Patch(structural.revision, afterReloadPatch.revision,
-			afterReloadPatch.artifact.hashLink().patchBytes,
+			Needed.present(afterReloadPatch.artifact.hashLink().patchBytes, "patch bytes"),
 			afterReloadPatch.changedFunctions)).unwrap();
 		compiler.acknowledgePublication(afterReloadPatch.revision);
 		if (call(replacement, "Main.runCommand") != 10)

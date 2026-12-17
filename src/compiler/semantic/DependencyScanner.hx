@@ -11,7 +11,6 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** Collects qualified source dependencies referenced by syntax trees. */
-@:nullSafety(Strict)
 class DependencyScanner {
 	/** Scans all statements of `body`, walking columnar `AstBody` directly without decoding when columnar. */
 	public static function scanBody(body:AstBody, dependencies:ScannedDependencies,

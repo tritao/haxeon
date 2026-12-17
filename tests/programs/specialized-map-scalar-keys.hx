@@ -27,7 +27,7 @@ class ScalarMapEffects {
 }
 
 class ScalarMapCensus {
-	static var values:Map<Float, ScalarMapValue>;
+	static var values:Map<Float, ScalarMapValue> = new Map();
 	public static function prepare():Void {
 		values = new Map();
 		values.set(Math.NaN, new ScalarMapValue(7));

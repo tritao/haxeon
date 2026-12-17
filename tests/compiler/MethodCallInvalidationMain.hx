@@ -36,7 +36,7 @@ class MethodCallInvalidationMain {
 		compiler.update("Calls.hx", "function call(box:Box):Int return box.answer();");
 		compiler.update("Main.hx", "function main():Int return Reads.read(new Box()) + Calls.call(new Box());");
 		compiler.compile("Main", null, false);
-		for (extra in ["public var unused:Int;", "public function unused():Int return 0;"]) {
+		for (extra in ["public var unused:Int = 0;", "public function unused():Int return 0;"]) {
 			box(extra, "Int = 21", "Int return 21");
 			var edit = compiler.compile("Main", null, false);
 			for (name in ["Main.main", "Reads.read", "Calls.call"])
@@ -60,14 +60,14 @@ class MethodCallInvalidationMain {
 		function holder(field:String):Void
 			compiler.update("Holder.hx", "class Holder<T> { public var value:T; public var " + field
 				+ "; public function new(v:T) { value = v; } public function map<U>(f:T->U):Holder<U> return new Holder(f(value)); }");
-		holder("first:Int");
+		holder("first:Int = 0");
 		compiler.update("Main.hx", "function main():Int return new Holder(21).map(v -> v * 2).value;");
 		compiler.compile("Main", null, false);
-		holder("other:Int");
+		holder("other:Int = 0");
 		var rename = compiler.compile("Main", null, false);
 		if (rename.retyped.contains("Main.main"))
 			throw 'unrelated generic field rename retyped main: ${rename.retyped}';
-		holder("other:T");
+		holder("other:Null<T>");
 		if (!compiler.compile("Main", null, false).retyped.contains("Main.main"))
 			throw "generic parameter usage changed without rechecking main";
 	}

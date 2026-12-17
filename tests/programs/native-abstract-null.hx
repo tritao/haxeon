@@ -1,3 +1,4 @@
+@:nullSafety(Off)
 function empty():hl.Abstract<"test_handle">
 	return null;
 

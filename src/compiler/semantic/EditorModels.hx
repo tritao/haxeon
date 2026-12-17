@@ -127,7 +127,6 @@ private class EditorModel {
  * buffer lexes again only the modules whose text it changed, and indexes again only those whose typing or resolution it changed.
  * Off until an editor queries the session (`enable`): a session no editor reads makes and keeps none.
  */
-@:nullSafety(Strict)
 class EditorModels {
 	/** Whether models are made on demand: from an editor's first query of the session until the session is reset. */
 	public var enabled(default, null) = false;

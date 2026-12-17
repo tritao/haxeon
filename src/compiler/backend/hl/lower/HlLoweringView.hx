@@ -19,7 +19,6 @@ typedef HlLoweringInputs = {
  * keeps them with its lowered functions (`HlFunctionQueries`): a fact keeps its value while its answer is the same, and takes another
  * when it is not.
  */
-@:nullSafety(Strict)
 class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public final objects:Array<Null<IrObject>> = [];
 	/** By fact id, the non-null field names for `NON_NULL` facts. */
@@ -66,7 +65,6 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
  * every fact it read has the value it read. A fact's value is a number that keeps while its answer is the same part by part as the
  * one it was last worked out from (`IrDeclarationEquality.sameObject`, or a text), and changes otherwise.
  */
-@:nullSafety(Strict)
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/**
 	 * The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings,

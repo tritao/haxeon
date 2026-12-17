@@ -18,7 +18,6 @@ import compiler.core.InternalError;
 import project.ShaderInputs;
 
 /** Orchestrates provider lowering without owning provider-specific commands. */
-@:nullSafety(Strict)
 class PlanLowerer {
 	public static function lower(plan:BuildPlan, context:LoweringContext):ExecutionPlan {
 		var actions:Array<ExecutionAction> = [],
@@ -78,6 +77,40 @@ class PlanLowerer {
 					actions.push(prune);
 			}
 
+			var lowerUnits = !context.selfHosted && !context.checkOnly && !context.live
+				&& !context.environment.target.isAndroid()
+				&& build.execution.CompilerClient.resolvedUnitCache(context.unitCache,
+					context.environment.buildRoot) != "off";
+			var aheadOfTimePlan = false;
+			for (artifact in plan.artifacts)
+				if (artifact.id.kind == ArtifactKind.CModule) {
+					aheadOfTimePlan = true;
+					break;
+				}
+			var unitStamps:Array<String> = [];
+			if (lowerUnits) {
+				for (artifact in plan.artifacts)
+					if (artifact.id.kind == ArtifactKind.CompilationUnit) {
+						var resolvedPackage = project.packages.get(artifact.id.packageId);
+						if (resolvedPackage == null)
+							throw new InternalError('No resolved package "${artifact.id.packageId}" for compilation unit ${artifact.id}');
+						var unitDeps:Array<ActionId> = [];
+						for (dependency in artifact.dependencies) {
+							var loweredDependency = artifactActions.get(dependency.key());
+							if (loweredDependency == null)
+								throw new InternalError('No lowered action for required artifact $dependency');
+							if (dependency.kind == ArtifactKind.CompilationUnit
+								|| dependency.kind == ArtifactKind.FfiInterface)
+								unitDeps = unitDeps.concat(loweredDependency);
+						}
+						var actionId = new ActionId('compile-unit:${artifact.id.key()}');
+						artifactActions.set(artifact.id.key(), [actionId]);
+						unitStamps.push(context.layout.compilationUnitStampPath(resolvedPackage.name));
+						actions.push(CompilerProvider.unitAction(resolvedPackage, project, context, actionId,
+							unitDeps, aheadOfTimePlan));
+					}
+			}
+
 			for (artifact in plan.artifacts)
 				switch artifact.id.kind {
 					case HashLinkModule | WasmModule | CModule:
@@ -86,10 +119,13 @@ class PlanLowerer {
 						// runs the module waits for the whole build of its project (see `WorkspaceBuild.withTests`).
 						var dependencies:Array<ActionId> = [];
 						for (dependency in artifact.dependencies) {
+							if (dependency.kind == ArtifactKind.CompilationUnit && !lowerUnits)
+								continue;
 							var loweredDependency = artifactActions.get(dependency.key());
 							if (loweredDependency == null)
 								throw new InternalError('No lowered action for required artifact $dependency');
-							if (dependency.kind == ArtifactKind.FfiInterface)
+							if (dependency.kind == ArtifactKind.FfiInterface
+								|| dependency.kind == ArtifactKind.CompilationUnit)
 								dependencies = dependencies.concat(loweredDependency);
 						}
 						if (shaders != null)
@@ -101,8 +137,8 @@ class PlanLowerer {
 						artifactActions.set(artifact.id.key(), [actionId]);
 						actions.push(CompilerProvider.action(project, context, actionId, dependencies,
 							destination, artifact.id.kind == ArtifactKind.CModule,
-							shaders == null ? null : shaderRoot));
-					case FfiInterface | Executable:
+							shaders == null ? null : shaderRoot, unitStamps.length > 0 ? unitStamps : null));
+					case FfiInterface | CompilationUnit | Executable:
 					default:
 						if (artifact.id.kind != ArtifactKind.NativeRuntime
 							&& artifact.id.kind != ArtifactKind.NativeObject

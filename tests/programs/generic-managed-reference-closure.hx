@@ -13,7 +13,7 @@ struct ManagedClosureValue {
 class ManagedClosureHolder<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(anchor:A, value:B) {
 		this.anchor = anchor;
 		this.value = value;
@@ -22,8 +22,10 @@ class ManagedClosureHolder<A, B> {
 }
 function managedClosureIdentity(value:ManagedClosureValue):ManagedClosureValue return value;
 class ManagedClosureCensus {
-	static var holder:ManagedClosureHolder<ManagedClosureAnchor, ManagedClosureValue -> ManagedClosureValue>;
-	static var expected:String;
+	static var holder:ManagedClosureHolder<ManagedClosureAnchor, ManagedClosureValue -> ManagedClosureValue> =
+		new ManagedClosureHolder<ManagedClosureAnchor, ManagedClosureValue -> ManagedClosureValue>(new ManagedClosureAnchor(0),
+		managedClosureIdentity);
+	static var expected:String = "";
 	public static function prepare():Void {
 		expected = "value";
 		holder =

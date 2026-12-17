@@ -144,7 +144,6 @@ typedef DemandOwner = {
 }
 
 /** Coordinates the program-level typing phases and their lifecycle transitions. */
-@:nullSafety(Strict)
 class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	final bodyTyper:BodyTyper;
 	final session:TypingSession;
@@ -1441,7 +1440,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				ownerSpecializations[owner.record] = {
 					typed: replaced,
 					output: cacheable ? record.output : null,
-					methodOutputs: cacheable && recordOutputs != null ? recordOutputs.concat(outputs) : null
+					methodOutputs: cacheable && recordOutputs != null ? recordOutputs.concat(outputs) : null,
+					registration: cacheable ? assembler.registerSpecialization(replaced, null) : null
 				};
 			}
 		}
@@ -3101,6 +3101,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function createClassBodyWorker():ProgramTyper {
 		var workerSession = session.workerClone(),
 			workerBodyTyper = BodyTyper.fromSession(workerSession);
+		workerBodyTyper.expressionTyper.shareAnnotationValues(bodyTyper.expressionTyper);
 		workerSession.bindWorkerTypes(requiredTypes(), workerBodyTyper.defaultValueType);
 		var workerTyper = new ProgramTyper(workerBodyTyper, false, null, session.recordsLambdaTrailingValues);
 		workerTyper.requiredTypes().bindTyping(workerTyper);
@@ -4089,7 +4090,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
  * the constructors it calls, and every method of a class it constructs and of that class's bases, as the reachability walk
  * keeps a created class whole.
  */
-@:nullSafety(Strict)
 class ReachedBodies {
 	final created:Map<String, Bool> = [];
 	final walkedGenerated:Map<String, Bool> = [];

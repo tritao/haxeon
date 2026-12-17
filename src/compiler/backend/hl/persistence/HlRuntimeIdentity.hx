@@ -22,7 +22,6 @@ typedef HlPersistentIdentity = {
 }
 
 /** Encodes runtime manifests and persistent compiler identity state. */
-@:nullSafety(Strict)
 class HlRuntimeIdentity {
 	/** Version 13: object types list the interfaces they implement, in place of a cache field each.
 	 * Version 12: the session's class ids, which the running module's types carry.

@@ -19,7 +19,6 @@ import compiler.ir.IrValueId;
  * before `IrBoundsCheckElimination`, `IrLicm`, and `IrGvn`. Purely intra-procedural and `@:parallel`-safe via
  * thread-local scratch (`IrSccp.worker()`).
  */
-@:nullSafety(Strict)
 class IrSccp {
 	static inline final TOP = 0;
 	static inline final CONST_I32 = 1;

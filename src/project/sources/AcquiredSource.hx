@@ -4,7 +4,6 @@ import project.PackageCompatibility;
 import project.PackageManifest;
 
 /** Result of acquisition, including the immutable identity used by a lockfile. */
-@:nullSafety(Strict)
 class AcquiredSource {
 	public final root:String;
 	public final source:PackageSource;

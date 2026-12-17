@@ -43,6 +43,7 @@ class SpecRoot {
 		optional = null;
 	}
 }
+@:nullSafety(Off)
 class SpecMissing {
 	public var child:SpecNode;
 	public function new() {}
@@ -85,8 +86,8 @@ class SpecPointers {
 	}
 }
 class SpecEffects {
-	public static var root:SpecRoot;
-	public static var point:SpecPoint;
+	public static var root:SpecRoot = new SpecRoot();
+	public static var point:SpecPoint = new SpecPoint();
 	public static var log:Int = 0;
 	public static var indices:Int = 0;
 	public static function path():WritableKeyPath<SpecRoot, Int> {
@@ -274,8 +275,8 @@ function main():Int {
 }
 
 class SpecNullReads {
-	static var root:SpecMissing;
-	static var path:KeyPath<SpecMissing, Int>;
+	static var root:SpecMissing = new SpecMissing();
+	static var path:KeyPath<SpecMissing, Int> = \SpecMissing.child.width;
 	public static function prepare():Void {
 		root = new SpecMissing();
 		path = \SpecMissing.child.width;

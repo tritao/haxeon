@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -87,7 +88,7 @@ class InlineEnumCarrierBoundaryMain {
 						}
 					];
 					var b = new IrBuilder(),
-						value = array ? b.argument("array", Array(Obj(name))) : b.valueInit(name);
+						value = array ? b.argument("array", Array(Obj(SymbolTable.intern(name)))) : b.valueInit(name);
 					b.returnValue(b.toDyn(value));
 					p.functions = [b.finish("main", Dyn, Ordinary)];
 				}, "requires a logical Dynamic adapter");
@@ -107,7 +108,7 @@ class InlineEnumCarrierBoundaryMain {
 					base: null,
 					interfaces: [],
 					methods: [],
-					fields: [{name: "packet", type: Obj("Packet")}]
+					fields: [{name: "packet", type: Obj(SymbolTable.intern("Packet"))}]
 				};
 				p.objects = [packet, outer];
 				var b = new IrBuilder(), value = b.valueInit("Packet");
@@ -132,7 +133,7 @@ class InlineEnumCarrierBoundaryMain {
 				}
 			];
 			var b = new IrBuilder();
-			b.safeCast(b.constNull(Dyn), Obj("Packet"));
+			b.safeCast(b.constNull(Dyn), Obj(SymbolTable.intern("Packet")));
 			b.returnValue(b.constInt(42));
 			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "requires a logical cast adapter");
@@ -140,19 +141,19 @@ class InlineEnumCarrierBoundaryMain {
 			var b = new IrBuilder();
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				b.finish("main", I32, ValueArraySlot(-1, Obj("Packet"), Read(0, [], false)))
+				b.finish("main", I32, ValueArraySlot(-1, Obj(SymbolTable.intern("Packet")), Read(0, [], false)))
 			];
 		}, "Invalid value-array slot namespace");
 		reject("negative slot index", p -> {
 			var b = new IrBuilder();
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				b.finish("main", I32, ValueArraySlot(0, Obj("Packet"), Read(-1, [], false)))
+				b.finish("main", I32, ValueArraySlot(0, Obj(SymbolTable.intern("Packet")), Read(-1, [], false)))
 			];
 		}, "Invalid value-array slot");
 		for (wrongPath in [false, true])
 			reject(wrongPath ? "forged lane field path" : "wrong lane array signature", p -> {
-				var element:IrType = Obj("Packet");
+				var element:IrType = Obj(SymbolTable.intern("Packet"));
 				var packet:IrObject = {
 					name: "Packet",
 					isValue: true,

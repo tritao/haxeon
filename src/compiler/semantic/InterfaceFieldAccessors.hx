@@ -28,7 +28,6 @@ import compiler.syntax.Ast.AstType;
  * where the program is assembled (`add`), as `ImplicitConstructors` adds constructors, since they depend on the interfaces of
  * other modules. A class records a layout dependency on each interface it implements, so a change to one retypes them.
  */
-@:nullSafety(Strict)
 class InterfaceFieldAccessors {
 	/** The metadata that marks an accessor an interface implies, not declared in source. */
 	public static inline final GENERATED = "compilerGenerated";

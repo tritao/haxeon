@@ -13,6 +13,7 @@ struct Axis {
 }
 
 /** Records which fields were set since construction, as UI styles do. */
+@:nullSafety(Off)
 struct Style {
 	public var width(default, set):Axis;
 	public var gap(default, set):Float;

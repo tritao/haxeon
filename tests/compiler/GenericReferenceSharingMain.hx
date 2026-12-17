@@ -14,11 +14,16 @@ import sys.io.File;
  */
 class GenericReferenceSharingMain {
 	static function main():Void {
-		var program = Frontend.compile(File.getContent("tests/programs/generic-reference-sharing.hx"));
-		// Generated IR names nothing only a target makes, whatever its arrays of shared references.
-		var declarations = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
-		for (fn in program.functions)
-			compiler.ir.IrVerifier.verifyTargetFree(fn, declarations);
+		var source = File.getContent("tests/programs/generic-reference-sharing.hx");
+		// Generated IR names nothing only a target or later pass makes, whatever its arrays of shared references.
+		var typed = Frontend.type(source),
+			bare = compiler.ir.gen.IrGenerator.forProgram(typed),
+			generatedObjects = compiler.ir.pipeline.IrProgramAssembler.objectsFrom(bare, typed),
+			generator = bare.withObjects(generatedObjects),
+			declarations = compiler.ir.IrObjectTable.of([for (object in generatedObjects) object.name => object]);
+		for (typedFunction in typed.functions)
+			compiler.ir.IrVerifier.verifyTargetFree(generator.generateFunction(typedFunction), declarations);
+		var program = Frontend.compile(source);
 		var made:Array<String> = [];
 		for (object in program.objects) {
 			var at = object.name.indexOf("$owner:");

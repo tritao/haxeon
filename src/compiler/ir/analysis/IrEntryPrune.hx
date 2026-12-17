@@ -52,7 +52,6 @@ typedef IrPruneResult = {
  * What the early prune removed, which check mode (`--check-reuse`) watches the passes after it for: a lookup of a removed function, or
  * a method lookup that visits a removed table entry, is a decision made on something that is gone.
  */
-@:nullSafety(Strict)
 class IrPruneWatch {
 	final functions:compiler.core.Symbol.SymbolMap<Bool>;
 	final methods:Map<String, Bool>;
@@ -71,7 +70,6 @@ class IrPruneWatch {
 			throw new InternalError('early prune: a lookup of method "$method" visited class "$className", whose entry the prune removed');
 }
 
-@:nullSafety(Strict)
 class IrEntryPrune {
 	/** The walk of the dispatch decisions, a session's walk (`IrTypeAwareWalk.runKept`). */
 	@:processWide("a step's declaration, only ever read")

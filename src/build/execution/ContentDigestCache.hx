@@ -52,7 +52,6 @@ private typedef StattedPath = {
  * Behind every cache is a `DigestStore`, which keeps the digests of settled files (by the same rule) across processes: a file
  * this cache has not hashed yet is looked up there before it is read.
  */
-@:nullSafety(Strict)
 class ContentDigestCache {
 	final entries:Map<String, DigestEntry> = [];
 	final persistent:Bool;

@@ -32,7 +32,6 @@ typedef HxiTypeLayout = {size:Int, align:Int}
 typedef HxiRecordLayout = {size:Int, align:Int, offsets:Array<Int>}
 
 /** Resolves target-dependent C types without conflating them with fixed-width types. */
-@:nullSafety(Strict)
 class HxiAbi {
 	public final target:String;
 	public final interfaceName:Null<String>;

@@ -11,7 +11,6 @@ import sys.FileSystem;
  * the file they started from. Program cases compile in compile servers prebuilt to HashLink (`HAXEON_COMPILER_SERVER_HL`), and
  * both tools come from the tool cache unless `HAXEON_BUILD_HL` or `HAXEON_COMPILER_SERVER_HL` pin a build.
  */
-@:nullSafety(Strict)
 class TestDriverCommand {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var jobs = "4", options = arguments;

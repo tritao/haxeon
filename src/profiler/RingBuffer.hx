@@ -4,7 +4,6 @@ package profiler;
 	A bounded FIFO: pushing past `capacity` drops the oldest value in O(1). Index 0 is the oldest value kept. A capacity
 	of zero keeps nothing.
 **/
-@:nullSafety(Strict)
 class RingBuffer<T> {
 	public var capacity(default, null):Int;
 	public var length(get, never):Int;
@@ -77,7 +76,6 @@ class RingBuffer<T> {
 		return new RingBufferIterator(this);
 }
 
-@:nullSafety(Strict)
 class RingBufferIterator<T> {
 	final buffer:RingBuffer<T>;
 	var index = 0;

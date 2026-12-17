@@ -10,7 +10,6 @@ package compiler.core;
  * declaration in the standard library to move. Nor is the Haxe source the FFI binding generator writes, which names the
  * standard library as any source does.
  */
-@:nullSafety(Strict)
 class StdlibNames {
 	// The prelude's declarations (ADR 0007, section 2): the interfaces a type conforms to, and the types the compiler checks for.
 

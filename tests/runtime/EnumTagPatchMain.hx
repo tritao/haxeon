@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode.HlTypeDef;
@@ -40,15 +41,15 @@ class EnumTagPatchMain {
 			symbols.fork(),
 			HlSymbolStateCodec.restore(HlSymbolStateCodec.encode(symbols.exportState()))
 		])
-			view.internType(IrType.EnumTag("Mode"));
-		var tagType = symbols.internType(IrType.EnumTag("Mode"));
+			view.internType(IrType.EnumTag(SymbolTable.intern("Mode")));
+		var tagType = symbols.internType(IrType.EnumTag(SymbolTable.intern("Mode")));
 		if (tagType == symbols.internType(IrType.I32))
 			throw "HashLink erased the nominal tag type";
 		var persisted = HlSymbolStateCodec.encode(symbols.exportState());
 		var restored = HlSymbolStateCodec.restore(persisted);
 		if (HlSymbolStateCodec.encode(restored.exportState()).compare(persisted) != 0)
 			throw "Nominal enum type metadata lost during persistence";
-		var boxedType = symbols.internType(IrType.Enum("Mode"));
+		var boxedType = symbols.internType(IrType.Enum(SymbolTable.intern("Mode")));
 		for (malformed in [
 			HlTypeDef.EnumTag(symbols.internType(IrType.I32), [0, 1]),
 			HlTypeDef.EnumTag(boxedType, []),
@@ -105,7 +106,7 @@ class EnumTagPatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body patch changed scalar enum layout";
-		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		hl.Gc.major();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -73,7 +74,7 @@ class AuditVerifierMain {
 			return program;
 		}
 		for (operation in ["get", "set", "iterator", "push", "alias", "concat-second"]) {
-			for (element in [Obj("S"), Nullable(Obj("S"))]) {
+			for (element in [Obj(SymbolTable.intern("S")), Nullable(Obj(SymbolTable.intern("S")))]) {
 				var rejected = false;
 				try
 					IrVerifier.verifyValueArraysLowered(make(operation, element, true))
@@ -85,7 +86,7 @@ class AuditVerifierMain {
 				if (!rejected)
 					throw 'Verifier accepted $operation on $element lanes';
 			}
-			IrVerifier.verifyValueArraysLowered(make(operation, Obj("S"), false));
+			IrVerifier.verifyValueArraysLowered(make(operation, Obj(SymbolTable.intern("S")), false));
 			IrVerifier.verifyValueArraysLowered(make(operation, Dyn, true));
 		}
 	}
@@ -173,9 +174,9 @@ class AuditVerifierMain {
 			scalarClosureHelper("restore", [Dyn], callable, ScalarClosure(callable, Restore)),
 			scalarClosureHelper("restore-nullable", [Dyn], Nullable(callable),
 				ScalarClosure(Nullable(callable), Restore)),
-			scalarClosureHelper("erased-call", [Obj("erased-environment"), Dyn], Dyn,
+			scalarClosureHelper("erased-call", [Obj(SymbolTable.intern("erased-environment")), Dyn], Dyn,
 				ScalarClosure(callable, ErasedCall)),
-			scalarClosureHelper("restored-call", [Obj("restored-environment"), I32], I32,
+			scalarClosureHelper("restored-call", [Obj(SymbolTable.intern("restored-environment")), I32], I32,
 				ScalarClosure(callable, RestoredCall))
 		]));
 		for (malformed in [
@@ -204,17 +205,17 @@ class AuditVerifierMain {
 				expected: "only erasures and restorations"
 			},
 			{
-				helper: scalarClosureHelper("erased-call", [Obj("erased-environment")], Dyn,
+				helper: scalarClosureHelper("erased-call", [Obj(SymbolTable.intern("erased-environment"))], Dyn,
 					ScalarClosure(callable, ErasedCall)),
 				expected: "an erased call takes"
 			},
 			{
-				helper: scalarClosureHelper("erased-call", [Obj("restored-environment"), I32], Dyn,
+				helper: scalarClosureHelper("erased-call", [Obj(SymbolTable.intern("restored-environment")), I32], Dyn,
 					ScalarClosure(callable, ErasedCall)),
 				expected: "an erased call takes"
 			},
 			{
-				helper: scalarClosureHelper("restored-call", [Obj("erased-environment"), I32], I32,
+				helper: scalarClosureHelper("restored-call", [Obj(SymbolTable.intern("erased-environment")), I32], I32,
 					ScalarClosure(callable, RestoredCall)),
 				expected: "a restored call takes"
 			}
@@ -225,11 +226,11 @@ class AuditVerifierMain {
 
 	/** The declared value array helpers: a program of each operation verifies, and each malformed declaration is rejected. */
 	static function verifyValueArrayDeclarations():Void {
-		var element:IrType = Obj("P"),
+		var element:IrType = Obj(SymbolTable.intern("P")),
 			array:IrType = Array(element),
-			optional:IrType = Nullable(Obj("P")),
+			optional:IrType = Nullable(Obj(SymbolTable.intern("P"))),
 			optionalArray:IrType = Array(optional),
-			wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName("P"));
+			wrapper:IrType = Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName("P")));
 		function helper(name:String, arguments:Array<IrType>, result:IrType, subject:IrType,
 				operation:ProviderOperation):IrFunction {
 			var builder = new IrBuilder();
@@ -419,7 +420,7 @@ class AuditVerifierMain {
 		])
 			if (IrSymbol.of(expected.name).intrinsic() != expected.intrinsic)
 				throw 'The symbol ${expected.name} does not declare its intrinsic';
-		var reference:IrType = Obj("Reference");
+		var reference:IrType = Obj(SymbolTable.intern("Reference"));
 		function program(build:IrBuilder->Void):IrProgram {
 			var made = new IrProgram("main"), builder = new IrBuilder();
 			made.objects.push({
@@ -486,7 +487,7 @@ class AuditVerifierMain {
 	 * program of each operation verifies, and each malformed declaration is rejected.
 	 */
 	static function verifyDynamicHelperDeclarations():Void {
-		var value:IrType = Obj("P"), box:IrType = Obj("Box"), contract:IrType = Virtual("I");
+		var value:IrType = Obj(SymbolTable.intern("P")), box:IrType = Obj(SymbolTable.intern("Box")), contract:IrType = Virtual(SymbolTable.intern("I"));
 		function helper(name:String, arguments:Array<IrType>, result:IrType, subject:IrType,
 				operation:ProviderOperation):IrFunction {
 			var builder = new IrBuilder();
@@ -531,9 +532,9 @@ class AuditVerifierMain {
 		IrVerifier.verify(program([
 			helper("cast", [Dyn], I32, I32, ProviderOperation.CheckedCast),
 			// The closed enum tag ABI carries the enum as its tag and keeps the declaration.
-			helper("enum-cast", [Dyn], EnumTag("E"), Enum("E"), ProviderOperation.CheckedCast),
+			helper("enum-cast", [Dyn], EnumTag(SymbolTable.intern("E")), Enum(SymbolTable.intern("E")), ProviderOperation.CheckedCast),
 			// The scalar closure ABI rewrites a closure's signature (e.g. a struct result area) and keeps the declaration.
-			helper("closure-cast", [Dyn], Function([Abstract("$hl:result-area")], I32), Function([], value),
+			helper("closure-cast", [Dyn], Function([Abstract(SymbolTable.intern("$hl:result-area"))], I32), Function([], value),
 				ProviderOperation.CheckedCast),
 			helper("unbox", [Dyn], value, value, ProviderOperation.InterfaceUnbox),
 			helper("interface-cast", [Dyn], contract, contract, ProviderOperation.InterfaceCast),
@@ -555,7 +556,7 @@ class AuditVerifierMain {
 			{helper: helper("cast", [Dyn], Bool, I32, ProviderOperation.CheckedCast), expected: misfit},
 			{helper: helper("cast", [I32], I32, I32, ProviderOperation.CheckedCast), expected: misfit},
 			{
-				helper: helper("enum-cast", [Dyn], EnumTag("F"), Enum("E"), ProviderOperation.CheckedCast),
+				helper: helper("enum-cast", [Dyn], EnumTag(SymbolTable.intern("F")), Enum(SymbolTable.intern("E")), ProviderOperation.CheckedCast),
 				expected: misfit
 			},
 			{
@@ -609,10 +610,10 @@ class AuditVerifierMain {
 	 * is, or copies a typed dispatcher or entry but takes another receiver, is rejected.
 	 */
 	static function verifyCopyDeclarations():Void {
-		var contract:IrType = Virtual("I"), dispatch = "$typed-dispatch:1:I:m";
+		var contract:IrType = Virtual(SymbolTable.intern("I")), dispatch = "$typed-dispatch:1:I:m";
 		var dispatcher:IrFunctionKind = Provider(contract,
 			ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch)),
-			entry:IrFunctionKind = Provider(Obj("Box"),
+			entry:IrFunctionKind = Provider(Obj(SymbolTable.intern("Box")),
 				ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry,
 				dispatch));
 		function made(name:String, arguments:Array<IrType>, kind:IrFunctionKind):IrFunction {
@@ -697,7 +698,7 @@ class AuditVerifierMain {
 	 * malformed declaration is rejected.
 	 */
 	static function verifyEnumHelperDeclarations():Void {
-		var record:IrType = Obj("$inline-enum:L");
+		var record:IrType = Obj(SymbolTable.intern("$inline-enum:L"));
 		function helper(name:String, arguments:Array<IrType>, result:IrType, kind:IrFunctionKind):IrFunction {
 			var builder = new IrBuilder();
 			for (index in 0...arguments.length)
@@ -706,7 +707,7 @@ class AuditVerifierMain {
 				case Void: builder.constVoid();
 				case Bool: builder.constBool(false);
 				case I32: builder.constInt(0);
-				case Obj(name) if (name == "$inline-enum:L"):
+				case Obj(nameSym) if (nameSym.name() == "$inline-enum:L"): var name = nameSym.name();
 					var made = builder.valueInit(name);
 					builder.fieldSet(made, "tag", builder.constInt(0));
 					builder.fieldSet(made, "scalar0", builder.constInt(0));
@@ -741,51 +742,51 @@ class AuditVerifierMain {
 		}
 		var dynamicArray:IrType = Array(Dyn);
 		IrVerifier.verify(program([
-			helper("box", [Enum("E")], Dyn, EnumDynamicBox(Enum("E"), false)),
+			helper("box", [Enum(SymbolTable.intern("E"))], Dyn, EnumDynamicBox(Enum(SymbolTable.intern("E")), false)),
 			// The closed enum tag ABI carries the enum as its tag and keeps the declaration.
-			helper("tag-box", [EnumTag("E")], Dyn, EnumDynamicBox(Enum("E"), false)),
-			helper("view", [dynamicArray], dynamicArray, EnumDynamicBox(Enum("E"), true)),
-			helper("unbox", [Dyn], Enum("E"), EnumDynamicUnbox(Enum("E"))),
-			helper("test", [Dyn], Bool, EnumDynamicTest(Enum("E"), false)),
-			helper("exact-test", [Dyn], Bool, EnumDynamicTest(Enum("E"), true)),
+			helper("tag-box", [EnumTag(SymbolTable.intern("E"))], Dyn, EnumDynamicBox(Enum(SymbolTable.intern("E")), false)),
+			helper("view", [dynamicArray], dynamicArray, EnumDynamicBox(Enum(SymbolTable.intern("E")), true)),
+			helper("unbox", [Dyn], Enum(SymbolTable.intern("E")), EnumDynamicUnbox(Enum(SymbolTable.intern("E")))),
+			helper("test", [Dyn], Bool, EnumDynamicTest(Enum(SymbolTable.intern("E")), false)),
+			helper("exact-test", [Dyn], Bool, EnumDynamicTest(Enum(SymbolTable.intern("E")), true)),
 			helper("equal", [Dyn, Dyn], Bool, EnumDynamicEquality(false)),
 			helper("reflect", [Dyn, Dyn], Bool, EnumDynamicEquality(true)),
-			helper("construct-none", [], record, InlineEnumCase(Enum("L"), Construct(0))),
-			helper("construct-some", [I32], record, InlineEnumCase(Enum("L"), Construct(1))),
-			helper("field", [record], I32, InlineEnumCase(Enum("L"), Field(1, 0))),
-			helper("null", [], record, InlineEnumCase(Enum("L"), NullValue)),
-			helper("index", [record], I32, InlineEnumCase(Enum("L"), Index)),
-			helper("is-null", [record], Bool, InlineEnumCase(Enum("L"), IsNull))
+			helper("construct-none", [], record, InlineEnumCase(Enum(SymbolTable.intern("L")), Construct(0))),
+			helper("construct-some", [I32], record, InlineEnumCase(Enum(SymbolTable.intern("L")), Construct(1))),
+			helper("field", [record], I32, InlineEnumCase(Enum(SymbolTable.intern("L")), Field(1, 0))),
+			helper("null", [], record, InlineEnumCase(Enum(SymbolTable.intern("L")), NullValue)),
+			helper("index", [record], I32, InlineEnumCase(Enum(SymbolTable.intern("L")), Index)),
+			helper("is-null", [record], Bool, InlineEnumCase(Enum(SymbolTable.intern("L")), IsNull))
 		]));
 		final misfit = "its signature does not fit its declaration";
 		for (malformed in [
-			{helper: helper("box", [I32], Dyn, EnumDynamicBox(Enum("E"), false)), expected: misfit},
-			{helper: helper("box", [Enum("E")], Bool, EnumDynamicBox(Enum("E"), false)), expected: misfit},
-			{helper: helper("tag-box", [EnumTag("F")], Dyn, EnumDynamicBox(Enum("E"), false)), expected: misfit},
-			{helper: helper("view", [Enum("E")], dynamicArray, EnumDynamicBox(Enum("E"), true)), expected: misfit},
-			{helper: helper("unbox", [Dyn], I32, EnumDynamicUnbox(Enum("E"))), expected: misfit},
-			{helper: helper("test", [Dyn], I32, EnumDynamicTest(Enum("E"), false)), expected: misfit},
-			{helper: helper("test", [Dyn, Dyn], Bool, EnumDynamicTest(Enum("E"), true)), expected: misfit},
+			{helper: helper("box", [I32], Dyn, EnumDynamicBox(Enum(SymbolTable.intern("E")), false)), expected: misfit},
+			{helper: helper("box", [Enum(SymbolTable.intern("E"))], Bool, EnumDynamicBox(Enum(SymbolTable.intern("E")), false)), expected: misfit},
+			{helper: helper("tag-box", [EnumTag(SymbolTable.intern("F"))], Dyn, EnumDynamicBox(Enum(SymbolTable.intern("E")), false)), expected: misfit},
+			{helper: helper("view", [Enum(SymbolTable.intern("E"))], dynamicArray, EnumDynamicBox(Enum(SymbolTable.intern("E")), true)), expected: misfit},
+			{helper: helper("unbox", [Dyn], I32, EnumDynamicUnbox(Enum(SymbolTable.intern("E")))), expected: misfit},
+			{helper: helper("test", [Dyn], I32, EnumDynamicTest(Enum(SymbolTable.intern("E")), false)), expected: misfit},
+			{helper: helper("test", [Dyn, Dyn], Bool, EnumDynamicTest(Enum(SymbolTable.intern("E")), true)), expected: misfit},
 			{helper: helper("equal", [Dyn], Bool, EnumDynamicEquality(false)), expected: misfit},
 			{
 				helper: helper("box", [Dyn], Dyn, EnumDynamicBox(I32, false)),
 				expected: "it is not declared for an enum of the program"
 			},
 			{
-				helper: helper("test", [Dyn], Bool, EnumDynamicTest(Enum("F"), false)),
+				helper: helper("test", [Dyn], Bool, EnumDynamicTest(Enum(SymbolTable.intern("F")), false)),
 				expected: "it is not declared for an enum of the program"
 			},
 			{
-				helper: helper("construct", [record], record, InlineEnumCase(Enum("E"), NullValue)),
+				helper: helper("construct", [record], record, InlineEnumCase(Enum(SymbolTable.intern("E")), NullValue)),
 				expected: "its enum has no inline storage"
 			},
-			{helper: helper("construct", [], record, InlineEnumCase(Enum("L"), Construct(1))), expected: misfit},
-			{helper: helper("construct", [], record, InlineEnumCase(Enum("L"), Construct(2))), expected: misfit},
-			{helper: helper("field", [record], I32, InlineEnumCase(Enum("L"), Field(0, 0))), expected: misfit},
-			{helper: helper("field", [I32], I32, InlineEnumCase(Enum("L"), Field(1, 0))), expected: misfit},
-			{helper: helper("null", [record], record, InlineEnumCase(Enum("L"), NullValue)), expected: misfit},
-			{helper: helper("index", [record], Bool, InlineEnumCase(Enum("L"), Index)), expected: misfit},
-			{helper: helper("is-null", [], Bool, InlineEnumCase(Enum("L"), IsNull)), expected: misfit}
+			{helper: helper("construct", [], record, InlineEnumCase(Enum(SymbolTable.intern("L")), Construct(1))), expected: misfit},
+			{helper: helper("construct", [], record, InlineEnumCase(Enum(SymbolTable.intern("L")), Construct(2))), expected: misfit},
+			{helper: helper("field", [record], I32, InlineEnumCase(Enum(SymbolTable.intern("L")), Field(0, 0))), expected: misfit},
+			{helper: helper("field", [I32], I32, InlineEnumCase(Enum(SymbolTable.intern("L")), Field(1, 0))), expected: misfit},
+			{helper: helper("null", [record], record, InlineEnumCase(Enum(SymbolTable.intern("L")), NullValue)), expected: misfit},
+			{helper: helper("index", [record], Bool, InlineEnumCase(Enum(SymbolTable.intern("L")), Index)), expected: misfit},
+			{helper: helper("is-null", [], Bool, InlineEnumCase(Enum(SymbolTable.intern("L")), IsNull)), expected: misfit}
 		])
 			rejected(program([malformed.helper]), "Invalid enum helper \"" + malformed.helper.name + "\": "
 				+ malformed.expected);
@@ -797,12 +798,12 @@ class AuditVerifierMain {
 	 * malformed declaration is rejected.
 	 */
 	static function verifyOptionalHelperDeclarations():Void {
-		var value:IrType = Obj("V"),
-			optional:IrType = Nullable(Obj("V")),
-			inner:IrType = Obj("W"),
-			optionalInner:IrType = Nullable(Obj("W")),
-			owner:IrType = Obj("O"),
-			wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName("V"));
+		var value:IrType = Obj(SymbolTable.intern("V")),
+			optional:IrType = Nullable(Obj(SymbolTable.intern("V"))),
+			inner:IrType = Obj(SymbolTable.intern("W")),
+			optionalInner:IrType = Nullable(Obj(SymbolTable.intern("W"))),
+			owner:IrType = Obj(SymbolTable.intern("O")),
+			wrapper:IrType = Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName("V")));
 		function helper(name:String, arguments:Array<IrType>, result:IrType, kind:IrFunctionKind):IrFunction {
 			var builder = new IrBuilder();
 			for (index in 0...arguments.length)
@@ -811,13 +812,13 @@ class AuditVerifierMain {
 				case Void: builder.constVoid();
 				case Bool: builder.constBool(false);
 				case I32: builder.constInt(0);
-				case Obj("V"):
+				case Obj(sym) if (sym.name() == "V"):
 					var made = builder.valueInit("V");
 					builder.fieldSet(made, "x", builder.constInt(0));
 					builder.fieldSet(made, "inner", builder.constNull(optionalInner));
 					builder.fieldSet(made, "pair", builder.valueInit("W"));
 					made;
-				case Obj("W"):
+				case Obj(sym) if (sym.name() == "W"):
 					var made = builder.valueInit("W");
 					builder.fieldSet(made, "y", builder.constInt(0));
 					made;
@@ -917,7 +918,7 @@ class AuditVerifierMain {
 			},
 			{
 				helper: helper("read", [owner], optional,
-					OptionalField(Obj("Z"), "f", [], IrOptionalFieldRole.FieldRead)),
+					OptionalField(Obj(SymbolTable.intern("Z")), "f", [], IrOptionalFieldRole.FieldRead)),
 				expected: "it is not declared for a class of the program"
 			},
 			{
@@ -1081,7 +1082,7 @@ class AuditVerifierMain {
 				expected: "is not a value of its flag and payload"
 			},
 			{
-				object: pair("pair:String", [present, {name: "payload", type: Obj("String")}], Obj("String")),
+				object: pair("pair:String", [present, {name: "payload", type: Obj(SymbolTable.intern("String"))}], Obj(SymbolTable.intern("String"))),
 				expected: "is not a value of its flag and payload"
 			},
 			{
@@ -1164,7 +1165,7 @@ class AuditVerifierMain {
 		valid.valueInit(value.name);
 		valid.returnValue(valid.constInt(42));
 		var legacy = new IrBuilder();
-		legacy.argument("this", Obj(value.name));
+		legacy.argument("this", Obj(SymbolTable.intern(value.name)));
 		legacy.returnValue(legacy.constVoid());
 		oldProgram.functions = [
 			valid.finish("main", I32, Ordinary),
@@ -1172,9 +1173,9 @@ class AuditVerifierMain {
 		];
 		rejected(oldProgram, 'IR value constructor "ShapeValue.new" must return its value');
 		var receiverConstructor = new IrBuilder(),
-			receiver = receiverConstructor.argument("this", Obj(value.name));
+			receiver = receiverConstructor.argument("this", Obj(SymbolTable.intern(value.name)));
 		receiverConstructor.returnValue(receiver);
-		oldProgram.functions[1] = receiverConstructor.finish("ShapeValue.new", Obj(value.name), Ordinary);
+		oldProgram.functions[1] = receiverConstructor.finish("ShapeValue.new", Obj(SymbolTable.intern(value.name)), Ordinary);
 		rejected(oldProgram, 'IR value constructor "ShapeValue.new" must not take a receiver');
 		oldProgram.functions.pop();
 		IrVerifier.verify(oldProgram);
@@ -1189,7 +1190,7 @@ class AuditVerifierMain {
 	static function verifyStaleDebugBindings():Void {
 		var builder = new IrBuilder(),
 			input = builder.argument("input", I32),
-			dropped = new IrValue(40, "dropped", Obj("Gone"));
+			dropped = new IrValue(40, "dropped", Obj(SymbolTable.intern("Gone")));
 		builder.returnValue(input);
 		function binding(value:IrValue):compiler.ir.IrFunction.IrDebugBinding
 			return {
@@ -1225,7 +1226,7 @@ class AuditVerifierMain {
 		verifyOptionalHelperDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
-		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));
+		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum(SymbolTable.intern("Example"))), [invalidInput], Dyn));
 		var boxMain = boxBuilder.finish("main", Dyn, Ordinary);
 		var dispatchRejected = false;
 		try
@@ -1238,15 +1239,15 @@ class AuditVerifierMain {
 		if (!dispatchRejected)
 			throw "Enum Dynamic dispatch accepted an invalid typed box";
 		var validBox = new IrBuilder(),
-			enumInput = validBox.argument("value", Enum("Example"));
-		validBox.returnValue(validBox.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [enumInput], Dyn));
+			enumInput = validBox.argument("value", Enum(SymbolTable.intern("Example")));
+		validBox.returnValue(validBox.call(IrEnumDynamicDispatch.boxName(Enum(SymbolTable.intern("Example"))), [enumInput], Dyn));
 		var reserved = new IrBuilder();
 		reserved.returnValue(reserved.constVoid());
 		var collisionRejected = false;
 		try
 			IrEnumDynamicDispatch.rewrite([
 				validBox.finish("main", Dyn, Ordinary),
-				reserved.finish(IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
+				reserved.finish(IrEnumDynamicDispatch.boxName(Enum(SymbolTable.intern("Example"))), Void, Ordinary)
 			])
 		catch (error:InternalError) {
 			if (error.message.indexOf("has the name of the enum Dynamic helper") < 0)
@@ -1256,7 +1257,7 @@ class AuditVerifierMain {
 		if (!collisionRejected)
 			throw "Enum Dynamic dispatch renamed around a function with its helper's name";
 		var invalidAdapter = new IrProgram("main");
-		invalidAdapter.functions.push(boxMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
+		invalidAdapter.functions.push(boxMain.copyAs("main", EnumTagAdapter(EnumTag(SymbolTable.intern("Example")), true), Dyn));
 		rejected(invalidAdapter, "Invalid enum tag adapter signature");
 		var areaBuilder = new IrBuilder(),
 			area = areaBuilder.call(IrHlFrameStorage.RESULT_AREA, [areaBuilder.constInt(IrHlFrameStorage.SLOT_BYTES)],

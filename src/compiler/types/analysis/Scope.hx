@@ -69,7 +69,6 @@ typedef LocalBinding = {
  * The locals a scope defines, in definition order, found by name or by local. Most scopes define a few, which a scan finds
  * sooner than a hash; a scope with more gets maps.
  */
-@:nullSafety(Strict)
 private class ScopeDefinitions {
 	static inline final SCAN_LIMIT = 8;
 
@@ -182,7 +181,6 @@ private class ScopeDefinitions {
  * Locals assigned in one scope. Most scopes assign a few locals, so flat parallel arrays avoid allocating an
  * `ObjectMap` and its iterators; a scope with more than `SCAN_LIMIT` promotes to a map.
  */
-@:nullSafety(Strict)
 private class ScopeAssigned {
 	static inline final SCAN_LIMIT = 8;
 
@@ -297,7 +295,6 @@ private class ScopeAssigned {
 }
 
 /** The locals a scope (a lambda's) captures, and how they are stored. */
-@:nullSafety(Strict)
 private class ScopeCaptures {
 	public final captures:Map<TypedLocal, Bool> = [];
 	public final storageTypes:Map<TypedLocal, CompilerType> = [];
@@ -329,7 +326,6 @@ typedef LoopLocals = {
 	final primitiveMaps:Array<String>;
 }
 
-@:nullSafety(Strict)
 class Scope {
 	final parent:Null<Scope>;
 	final facts:FlowFacts;

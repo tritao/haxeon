@@ -13,7 +13,6 @@ import compiler.query.QueryDatabase;
  * helper last build made under the name, so what was made from it (a stage's memo, a lowering) holds, after a restart too. With
  * `--check-reuse` a helper taken is made again and compared. One no build asked for since the last sweep goes.
  */
-@:nullSafety(Strict)
 class IrNamedHelpers {
 	final database:QueryDatabase;
 	final kind:ComputedQueryKind<IrFunction>;

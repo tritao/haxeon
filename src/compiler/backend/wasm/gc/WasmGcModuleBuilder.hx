@@ -50,7 +50,6 @@ import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Wasm GC module from the IR its target layer left (`WasmGcTargetIr`); it rewrites no IR. */
-@:nullSafety(Strict)
 class WasmGcModuleBuilder {
 	/** Emits the module of `lowered`, the program as the target layer left it (`WasmGcTargetIr`). */
 	public static function compile(lowered:WasmGcTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
@@ -1139,14 +1138,14 @@ class WasmGcModuleBuilder {
 			case ManagedBytes if (native.pointerLength != null):
 				if (native.pointerOwnership != "borrowed" && native.pointerOwnership != "owned")
 					throw new InternalError('Wasm GC C native "${native.name}" requires borrowed or owned pointer metadata');
-			case Abstract("native_pointer")
-				if (native.pointerLength == null
+			case Abstract(sym)
+				if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER && native.pointerLength == null
 				&& (native.pointerOwnership == "borrowed"
 				|| (native.pointerOwnership == "owned" && native.pointerRelease != null))):
-			case Abstract("native_pointer"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER):
 				throw new InternalError('Wasm GC C native "${native.name}" requires borrowed or releasable owned opaque pointer metadata');
 			case _:
-				throw new InternalError('Wasm GC C native "${native.name}" has unsupported result type ${Std.string(native.result)}');
+				throw new InternalError('Wasm GC C native "${native.name}" has unsupported result type ${compiler.ir.IrTypeIdentity.text(native.result)}');
 		}
 	}
 
@@ -1200,7 +1199,8 @@ class WasmGcModuleBuilder {
 
 	static function isGcNativePointerArgument(type:IrType):Bool
 		return switch type {
-			case ManagedBytes | Abstract("native_pointer"): true;
+			case ManagedBytes: true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): true;
 			case _: false;
 		};
 
@@ -1210,9 +1210,8 @@ class WasmGcModuleBuilder {
 			case I64: I64;
 			case F32: F32;
 			case F64: F64;
-			case Abstract("native_pointer"): I32;
-			case Abstract("native_callback"): I32;
-			case _: throw new InternalError('Wasm GC C ABI supports scalar arguments only, got ${Std.string(type)}');
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER || sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): I32;
+			case _: throw new InternalError('Wasm GC C ABI supports scalar arguments only, got ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
 	static function addGcCNativeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
@@ -1398,7 +1397,7 @@ class WasmGcModuleBuilder {
 			if (existing.instanceType == null)
 				existing.instanceType = instanceType;
 			else if (existing.instanceType != instanceType)
-				throw new InternalError('Wasm GC closure signature ${Std.string(closureType)} has conflicting instance call types');
+				throw new InternalError('Wasm GC closure signature ${compiler.ir.IrTypeIdentity.text(closureType)} has conflicting instance call types');
 		}
 	}
 
@@ -1420,9 +1419,9 @@ class WasmGcModuleBuilder {
 			if (target == null || target.arguments.length == 0)
 				throw new InternalError('Wasm GC instance closure target "$targetName" has no receiver parameter');
 			var receiverType:Null<String> = switch target.arguments[0].type {
-				case Obj(name): name;
+				case Obj(nameSym): var name = nameSym.name(); name;
 				case Dyn | Virtual(_) | Structure(_): null;
-				default: throw new InternalError('Wasm GC instance closure target "$targetName" has unsupported receiver type ${Std.string(target.arguments[0].type)}');
+				default: throw new InternalError('Wasm GC instance closure target "$targetName" has unsupported receiver type ${compiler.ir.IrTypeIdentity.text(target.arguments[0].type)}');
 			}, thunkName = gcClosureThunkName(targetName), functionIndex = functions.get(targetName);
 			if (functionIndex == null)
 				throw new InternalError('Wasm GC instance closure target "$targetName" is not reachable');

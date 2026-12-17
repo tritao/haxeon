@@ -38,7 +38,6 @@ private typedef RenderedFile = {
  * `<platform>/` for customization, and `--update-runner` updates ejected runners in place while preserving user edits
  * (docs/design/PROJECT_BUILDS.md).
  */
-@:nullSafety(Strict)
 class ProjectCreator {
 	public static final TEMPLATES = ["app", "console", "package", "native-package"];
 

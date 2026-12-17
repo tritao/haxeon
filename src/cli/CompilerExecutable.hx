@@ -31,7 +31,6 @@ import haxe.io.Path;
  * executable is what a release ships. The CLI and the compiler are built from the same sources, so one stamp says whether
  * the executable is current for both.
  */
-@:nullSafety(Strict)
 class CompilerExecutable {
 	/** The CLI's bytecode beside the VM, which the native build publishes (`HAXEON_CLI_BYTECODE` in CMakeLists.txt). */
 	static inline final CLI_BYTECODE = "haxeon-cli.hl";

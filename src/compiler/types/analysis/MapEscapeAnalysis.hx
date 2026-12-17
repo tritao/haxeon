@@ -19,7 +19,6 @@ import compiler.types.analysis.BindingWalker.BindingKind;
  * entry. Declarations are told apart by `BindingWalker`, so the same name in a sibling block, or shadowed by a loop or
  * lambda variable, is a different map.
  */
-@:nullSafety(Strict)
 class MapEscapeAnalysis {
 	public static final MAP_OPERATIONS = [
 		"get",

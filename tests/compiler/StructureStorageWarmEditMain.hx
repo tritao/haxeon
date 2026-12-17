@@ -102,7 +102,7 @@ class StructureStorageWarmEditMain {
 	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>,
 			?after:(session:Compiler, warm:CompileResult, index:Int, check:Bool,
 		before:Int) -> Void):Void {
-		var initial = files.get(path);
+		var initial = Needed.present(files.get(path), 'initial $path');
 		for (check in [false, true]) {
 			files.set(path, initial);
 			var session = newCompiler(files, check);

@@ -256,7 +256,10 @@ class AstBodyRoundTripMain {
 	static function assertOptExprEq(a:Null<AstExpression>, b:Null<AstExpression>, ctx:String):Void {
 		if (a == null && b == null)
 			return;
-		assert(a != null && b != null, '$ctx: Null<AstExpression> mismatch');
+		if (a == null || b == null) {
+			assert(false, '$ctx: Null<AstExpression> mismatch');
+			return;
+		}
 		assertExprEq(a, b, ctx);
 	}
 

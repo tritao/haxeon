@@ -19,7 +19,6 @@ import compiler.ir.reuse.IrFactReader;
  * A fact's value is a number that changes when its answer does, compared part by part with the answer it was last worked out from
  * (`IrVerifyAnswers`), never by its text.
  */
-@:nullSafety(Strict)
 class IrVerifyStage extends IrFunctionPass {
 	final program:IrProgram;
 	final checkBodies:Bool;
@@ -190,7 +189,6 @@ class IrVerifyStage extends IrFunctionPass {
  * the prints of their answers (`IrFactPrints`): a fact loaded from one, of which this process has no answer, compares the print of the
  * answer it gets with the one stored.
  */
-@:nullSafety(Strict)
 class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	/** The verifier's space of the session's facts (`IrStageFacts.run`), the stage's name. */
 	public static inline final SPACE = "verifier";
@@ -571,7 +569,6 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 }
 
 /** One table's kept answers, of its type, by place (`IrVerifyAnswers.placeIn`), with how two of them read the same and print. */
-@:nullSafety(Strict)
 class IrVerifyAnswerColumn<V> {
 	final answers:Array<Null<V>> = [];
 	final free:Array<Int> = [];

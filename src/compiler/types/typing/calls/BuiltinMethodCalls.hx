@@ -42,7 +42,6 @@ import compiler.types.typing.ConversionResolver;
  * The methods of the built-in types the compiler implements (`CallResolver`): `Array`, `String`, `Map`, `Iterator` and
  * `Int64` methods expanded in place or called on their standard library module, and how loops walk maps.
  */
-@:nullSafety(Strict)
 class BuiltinMethodCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

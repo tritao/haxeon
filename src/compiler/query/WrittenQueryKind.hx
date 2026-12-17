@@ -35,7 +35,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * `@:generic`: one per value type, whose values are a typed column.
  */
 @:generic
-@:nullSafety(Strict)
 class WrittenQueryKind<V> extends QueryKindBase {
 	/** By key, its value as written so far, committed or not; null for none. */
 	var values:Array<Null<V>> = [];

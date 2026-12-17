@@ -64,9 +64,9 @@ class Thrice implements Scaler {
 /*OVERRIDE*/
 
 class Census {
-	public static var base:Base;
-	public static var shape:Shape;
-	public static var scaler:Scaler;
+	public static var base:Base = new Derived();
+	public static var shape:Shape = new Circle();
+	public static var scaler:Scaler = new Thrice();
 
 	public static function prepare():Void {
 		base = new Derived();

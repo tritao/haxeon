@@ -14,10 +14,12 @@ function main():Int {
 	if (total != 6)
 		return 1;
 	var wide:Map<Int, Array<UInt32>> = [1 => [4000000000, 1]];
-	if (wide[1][0] != 4000000000)
+	var wideFirst = wide[1];
+	if (wideFirst == null || wideFirst[0] != 4000000000)
 		return 2;
 	var maybe:Map<Int, Null<Array<UInt8>>> = [1 => [7], 2 => null];
-	if (maybe[1][0] != 7 || maybe[2] != null)
+	var maybeFirst = maybe[1];
+	if (maybeFirst == null || maybeFirst[0] != 7 || maybe[2] != null)
 		return 3;
 	var holder = new Holder();
 	var owned:Map<Holder, UInt8> = [holder => 200];

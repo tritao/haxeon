@@ -36,7 +36,6 @@ enum TrackedValue {
 }
 
 /** Something recorded per tracked value: locals by their local, captures by their field. */
-@:nullSafety(Strict)
 final class Tracked<T> {
 	// Most bodies track no capture, and many no local, so each table is made with its first entry.
 	var locals:Null<Map<TypedLocal, T>> = null;
@@ -124,7 +123,6 @@ final class Tracked<T> {
  * meets. A lambda's own analysis is summarized for the body that writes it (`TypingContext.lambdaKeeps`): which of its captures
  * it keeps.
  */
-@:nullSafety(Strict)
 class ClosureEscapes {
 	final tracked:Tracked<Bool>;
 	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
@@ -417,7 +415,6 @@ class ClosureEscapes {
  * Finds the local functions a body declares, with the lambdas bound to each (`ClosureEscapes.localFunctions`). Its visits are
  * bound once, so walking a body makes no closure per node.
  */
-@:nullSafety(Strict)
 private class LocalFunctionFinder {
 	public final locals = new Tracked<Array<TypedExpression>>();
 

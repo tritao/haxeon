@@ -16,7 +16,6 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
  * (`IrBodyGraph`), which the caller has made. The loops are found when a proof first needs them, and the tables are kept
  * from one body to the next (`IrLoopBoundsTables`), so a backend asks of every access at little cost.
  */
-@:nullSafety(Strict)
 class IrLoopBounds {
 	static inline final INT32_MAX = 0x7FFFFFFF;
 
@@ -1258,7 +1257,6 @@ class IrLoopBounds {
  * What the loop proofs (`IrLoopBounds`) of one body after another share: the native calls that resize no array, and tables each
  * body's proofs fill again, kept so a backend that reads every function allocates them once.
  */
-@:nullSafety(Strict)
 class IrLoopBoundsTables {
 	/** The calls of natives that resize no array, by symbol id (`IrLoopBounds.pureNativeCalls`). */
 	public final pureCalls:Map<Int, Bool>;

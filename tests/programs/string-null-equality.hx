@@ -1,7 +1,9 @@
+@:nullSafety(Off)
 function same(left:String, right:String):Bool {
 	return left == right;
 }
 
+@:nullSafety(Off)
 function different(left:String, right:String):Bool {
 	return left != right;
 }
@@ -10,6 +12,7 @@ function defaulted(?value:String):String {
 	return value == null ? "fallback" : value;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	if (!same(null, null))
 		return 1;

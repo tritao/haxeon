@@ -67,7 +67,6 @@ typedef ScalarMapRecordPair = {
 };
 
 /** A walk for generic enums through owners' members: the owners and aliases on its path, and the methods it read. */
-@:nullSafety(Strict)
 private class EnumUseWalk {
 	public final seen:Array<String> = [];
 	public final methods:Array<String> = [];
@@ -77,7 +76,6 @@ private class EnumUseWalk {
 
 /** A search of a body for a type that reaches a generic enum through an owner's type parameter (`enumContainsParameter`). */
 @:access(compiler.types.typing.TypeRepresentation)
-@:nullSafety(Strict)
 private class ParameterEnumUsage extends compiler.types.analysis.GenericTypeWalker {
 	final representation:TypeRepresentation;
 	final parameter:String;
@@ -101,7 +99,6 @@ private class ParameterEnumUsage extends compiler.types.analysis.GenericTypeWalk
  * Walks an unannotated instance member's body or field initializer to detect whether it constructs a structure
  * holding a generic owner's type parameter `parameter` (e.g. `function wrap(key:Int) return {key: key, value: item};`).
  */
-@:nullSafety(Strict)
 private class ParameterStructureUsage extends compiler.types.analysis.BindingWalker {
 	final parameter:String;
 	final paramNames:Map<String, Bool>;
@@ -188,7 +185,6 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
  * them again, as working it out again would, so what a unit reads does not depend on which unit asked first. The reads are fact ids
  * of `recorder`, the recorder of the units that asked first; null when nothing recorded then.
  */
-@:nullSafety(Strict)
 private class KeptAnswer {
 	public final found:Bool;
 	public final reads:Array<Int>;
@@ -210,7 +206,6 @@ private class KeptAnswer {
  * in shared bodies. Keeping both values here prevents individual typing
  * paths from making independent Dynamic decisions.
  */
-@:nullSafety(Strict)
 class TypeRepresentation {
 	/** Bound polymorphic owner recursion before it can exhaust the compiler. */
 	static inline var MAX_OWNER_TYPE_DEPTH:Int = 64;

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.ir.Ir;
@@ -14,15 +15,15 @@ class GenericStructFunctionMain {
 		for (fn in program.functions) {
 			if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
 				var type = body.valueType(body.operand(row, 0));
-				Type.enumEq(type, Obj("ManagedPoint")) || Type.enumEq(type, Obj("ManagedOther"));
+				Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint"))) || Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
 			}))
 				throw "a generic struct call crossed an erased Dynamic ABI";
 			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {
 				if (fn.arguments.length != 1 || !Type.enumEq(fn.arguments[0].type, fn.result))
 					throw "generic value identity lost its concrete ABI";
 				switch fn.result {
-					case Obj("ManagedPoint"): point = true;
-					case Obj("ManagedOther"): other = true;
+					case Obj(sym) if (sym.name() == "ManagedPoint"): point = true;
+					case Obj(sym) if (sym.name() == "ManagedOther"): other = true;
 					default: throw "unexpected layout-specialized identity: " + fn.name;
 				}
 			} else if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[shape]")) {
@@ -31,7 +32,7 @@ class GenericStructFunctionMain {
 				reference = true;
 			} else if (StringTools.startsWith(fn.name,
 				"$generic:" + Frontend.functionName("measure") + "[constrained]")) {
-				constrained = Type.enumEq(fn.arguments[0].type, Obj("ManagedPoint"));
+				constrained = Type.enumEq(fn.arguments[0].type, Obj(SymbolTable.intern("ManagedPoint")));
 			}
 		}
 		if (!point || !other || !reference || !constrained)

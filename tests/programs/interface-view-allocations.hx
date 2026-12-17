@@ -48,7 +48,7 @@ class Mounts {
 	static var widgets:Array<Widget> = [];
 	static var mountables:Array<Mountable> = [];
 	static var labels:Array<Labelled> = [];
-	static var spacer:Spacer;
+	static var spacer:Spacer = new Spacer();
 
 	public static function prepare(count:Int):Void {
 		spacer = new Spacer();

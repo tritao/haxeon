@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -25,7 +26,7 @@ class TrimTablesMain {
 
 	static function main():Void {
 		var builder = new IrBuilder();
-		builder.typeValue(Obj("Named"));
+		builder.typeValue(Obj(SymbolTable.intern("Named")));
 		// A native call whose declared signature names classes that no value of the function has the type of.
 		builder.call("calledNative", [builder.constNull(Dyn)], Dyn);
 		builder.returnValue(builder.constInt(0));
@@ -43,8 +44,8 @@ class TrimTablesMain {
 				name: "calledNative",
 				library: "std",
 				symbol: "called_native",
-				arguments: [Obj("Declared")],
-				result: Obj("Returned")
+				arguments: [Obj(SymbolTable.intern("Declared"))],
+				result: Obj(SymbolTable.intern("Returned"))
 			}
 		];
 		program.staticFields = [{name: "Unused.global", type: I32}];

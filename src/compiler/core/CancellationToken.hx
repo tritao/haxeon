@@ -1,7 +1,6 @@
 package compiler.core;
 
 /** Cooperative cancellation shared by compiler and editor-service requests. */
-@:nullSafety(Strict)
 class CancellationToken {
 	public var cancelled(get, never):Bool;
 

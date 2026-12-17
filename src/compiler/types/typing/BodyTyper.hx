@@ -94,7 +94,6 @@ import compiler.types.typing.enums.EnumReflection;
 @:allow(compiler.types.typing.DeclaredConformance)
 @:allow(compiler.types.typing.enums.EnumEqualityGenerator)
 @:allow(compiler.types.typing.enums.EnumConformanceMethods)
-@:nullSafety(Strict)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
 	/** Encoding finishes before typing can recurse. Each finished body owns its columns. */
@@ -3502,7 +3501,7 @@ class BodyTyper implements BodyTyping {
 			}
 		} else {
 			switch objType {
-				case TInstance(NominalKind.Class, className, _):
+				case TInstance(NominalKind.Class, className, _), TInstance(NominalKind.Interface, className, _):
 					if (DynamicMethods.declarationById(session, className, name, false) != null) {
 						var dynamicMethodId = DynamicMethods.readId(session, b, objId, name, span);
 						if (dynamicMethodId != TypedExprId.NONE)
@@ -5680,7 +5679,6 @@ class BodyTyper implements BodyTyping {
 }
 
 /** One position of a switch arm's pattern, as `BodyTyper.enumCaseCovered` reads it. */
-@:nullSafety(Strict)
 private class CoverageNode {
 	/** The value matched there: `enum:N` for a constructor, a constant's key; null for a wildcard or binding. */
 	public var key:Null<String> = null;

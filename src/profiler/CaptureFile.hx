@@ -9,7 +9,6 @@ import sys.io.File;
 import sys.io.FileOutput;
 
 /** Streaming writer for the native hlprof-live HLPC/2 capture format: the pushed frames, written as they arrive. */
-@:nullSafety(Strict)
 class CaptureFile {
 	static inline final TYPE_COMPLETE = 3;
 

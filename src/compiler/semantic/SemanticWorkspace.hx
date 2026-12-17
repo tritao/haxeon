@@ -35,7 +35,6 @@ enum WorkspaceResolution {
  * Shared cross-module name and member resolution over current or last-good models. In a session whose builds make no models, those
  * an editor's query reads are made on demand (`EditorModels`): what it scans of every module, of its declarations only.
  */
-@:nullSafety(Strict)
 class SemanticWorkspace {
 	final modules:Map<String, ModuleState>;
 

@@ -19,7 +19,6 @@ import sys.io.File;
  * fail today or need what CI does not have. A listed file that something runs, or that does not exist, is an error too, so the list
  * cannot go stale.
  */
-@:nullSafety(Strict)
 class TestRegistration {
 	static final SCRIPT_EXTENSIONS = ["sh", "py", "ps1", "hxml"];
 

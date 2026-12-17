@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction.IrFunctionKind;
@@ -41,7 +42,7 @@ class ScalarAbiEligibilityMain {
 			ScalarArguments("original", OptionalScalar("source", Ordinary)),
 			FreshArguments("original"),
 			NullableScalarArguments(true),
-			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldRead),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.FieldRead),
 			NullableScalar(I32, IrNullableScalarRole.Require)
 		]) check(kind, false, false);
 		var source:IrType = Function([I32], I32), target:IrType = Function([Dyn], Dyn);

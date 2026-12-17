@@ -13,7 +13,6 @@ enum RetentionGroup {
 }
 
 /** Flat edges read from every module when the index is unavailable or being checked. */
-@:nullSafety(Strict)
 class RetentionScan {
 	public final roots:Array<RetentionEntry> = [];
 	public final requests:Array<Int> = [];
@@ -40,7 +39,6 @@ class RetentionScan {
  * the full scan supply roots and member lookups. Each reached unit is queued once, before
  * following its requests, so recursive calls cannot keep an unrooted cycle alive.
  */
-@:nullSafety(Strict)
 class RetentionDemand {
 	final facts:DeclarationFacts;
 	public final classes:Map<String, Bool> = [];

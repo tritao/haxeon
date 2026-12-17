@@ -16,7 +16,6 @@ import compiler.ir.Ir.IrProgram;
  * the four operations that call the per-layout function through the slot it finds. Memory-free, and independent of how
  * many classes the program has.
  */
-@:nullSafety(Strict)
 class WasmGcReflection {
 	static final ENTRY_FUNCTION = "__reflect_object_entry";
 

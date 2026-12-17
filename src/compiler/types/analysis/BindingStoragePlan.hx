@@ -10,7 +10,6 @@ private typedef StorageCandidate = {
 }
 
 /** Resolves declaration-site storage requests, by declaration identity (`BindingWalker`), to the typed locals they bind. */
-@:nullSafety(Strict)
 class BindingStoragePlan {
 	// Each table is made with its first entry: most functions need no cell.
 	var candidates:Null<Map<Int, StorageCandidate>> = null;
@@ -156,7 +155,6 @@ class BindingStoragePlan {
 }
 
 /** The cells a `BindingStoragePlan` bound locals to, with each cell's value type and storage kind. */
-@:nullSafety(Strict)
 private class BoundCells {
 	public final cells:Map<TypedLocal, String> = [];
 	public final types:Map<TypedLocal, CompilerType> = [];

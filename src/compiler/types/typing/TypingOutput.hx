@@ -42,7 +42,6 @@ private typedef UnitUse = {
  * user (in that order) used it. The program's output is also where typing outside any unit writes directly.
  */
 @:lifetime(typed)
-@:nullSafety(Strict)
 class TypingOutput {
 	/** Whether this is the output of a shared unit, typed for the first body that used it. */
 	public final shared:Bool;
@@ -376,7 +375,6 @@ class TypingOutput {
 
 /** The generic owners and enum specializations a unit's code needs, each once by name, in the order they were found. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 private class UnitDiscoveries {
 	public final owners:Array<GenericOwnerRepresentation> = [];
 	public final ownerNames:Map<String, Bool> = [];

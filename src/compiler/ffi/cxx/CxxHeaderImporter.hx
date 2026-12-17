@@ -39,7 +39,6 @@ private typedef CxxSelectionClosure = {
 }
 
 /** Imports the supported C++ source semantics and immediately lowers them to HXI. */
-@:nullSafety(Strict)
 class CxxHeaderImporter {
 	public static function importHeader(header:String, target:String, includes:Array<String>, clang:String = "clang++",
 			?library:String,
@@ -83,7 +82,6 @@ class CxxHeaderImporter {
 	}
 }
 
-@:nullSafety(Strict)
 private class CxxAstBuilder {
 	final sourcePath:String;
 	final roots:Array<String>;

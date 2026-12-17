@@ -5,7 +5,6 @@ package cli.lint;
  * `haxeon lint --only RULE FILE...` runs this tool with the rule and the files (`cli.lint.TypedLint`), and
  * `haxeon lint --fix` with `function-lambda` and the files whose lambdas only their types show an arrow writes the same.
  */
-@:nullSafety(Strict)
 class LintMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));

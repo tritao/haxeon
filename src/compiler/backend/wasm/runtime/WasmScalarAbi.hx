@@ -40,7 +40,6 @@ typedef WasmScalarVirtual = {
 }
 
 /** Expands direct value calls before field flattening. Dynamic and method boundaries retain their reference ABI. */
-@:nullSafety(Strict)
 class WasmScalarAbi {
 	public static inline final RETURN_MARKER = compiler.ir.IrIntrinsic.WASM_SCALAR_RETURN;
 	public static inline final RESULT_FIELD_PREFIX = "$wasm:scalar-result:";
@@ -276,8 +275,8 @@ class WasmScalarAbi {
 					continue;
 				seen.set(keyId, true);
 				var possible:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
-					case Obj(name): index.subtypesOf(name);
-					case Virtual(name): index.implementorsOf(name);
+					case Obj(nameSym): var name = nameSym.name(); index.subtypesOf(name);
+					case Virtual(nameSym): var name = nameSym.name(); index.implementorsOf(name);
 					default: [];
 				};
 				var targets:Array<WasmScalarVirtualTarget> = [],
@@ -518,9 +517,9 @@ class WasmScalarAbi {
 				// A typed virtual call transports the same closure reference. Its scalar callable ABI is safe
 				// only when every possible implementation accepts the exact declared signature at that position.
 				var index = IrProgramIndex.of(program),
-					targets = switch body.valueType(body.operand(row, 0)) {
-						case Obj(name): index.subtypesOf(name);
-						case Virtual(name): index.implementorsOf(name);
+					targets:haxe.ds.ReadOnlyArray<compiler.ir.Ir.IrObject> = switch body.valueType(body.operand(row, 0)) {
+						case Obj(nameSym): index.subtypesOf(nameSym.name());
+						case Virtual(nameSym): index.implementorsOf(nameSym.name());
 						default: [];
 					},
 						method = body.symbol(row).name,
@@ -572,7 +571,7 @@ class WasmScalarAbi {
 
 	function lookupField(type:IrType, name:String):Null<IrObjectField> {
 		var owner:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: null;
 		};
 		while (owner != null) {
@@ -1413,7 +1412,7 @@ class WasmScalarAbi {
 
 	static function objectName(type:IrType):String
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: throw new InternalError('Expected a value object, got $type');
 		};
 

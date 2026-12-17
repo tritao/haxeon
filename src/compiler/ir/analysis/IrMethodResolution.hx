@@ -15,7 +15,6 @@ import compiler.ir.IrSymbol;
  * function. A method is found up the base chain in each class's own list (`find`), with no table of what a class inherits. A
  * table is kept on the index of the objects it answers for while they are the same (`IrProgramIndex`), whose maps it reads.
  */
-@:nullSafety(Strict)
 class IrMethodResolution {
 	final objects:Map<String, IrObject>;
 	var objectsById:Null<SymbolMap<IrObject>> = null;

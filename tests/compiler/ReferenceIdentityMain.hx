@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
@@ -84,7 +85,7 @@ class ReferenceIdentityMain {
 				rejects('class Box<T:' + capability + '> { public function new() {} } '
 					+ 'function main():Int { var box=new Box<' + capability + '>(); return 42; }', capability);
 		}
-		for (type in [I32, Obj("Value")]) invalidIdentity(type);
+		for (type in [I32, Obj(SymbolTable.intern("Value"))]) invalidIdentity(type);
 		Sys.println("PASS: classes and other interfaces compare by identity, Equatable interfaces by value; value bounds reject classes and identity rejects value carriers");
 	}
 }

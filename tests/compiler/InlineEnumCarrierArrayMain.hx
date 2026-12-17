@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -37,7 +38,7 @@ class InlineEnumCarrierArrayMain {
 			]
 		};
 		var table = compiler.ir.IrObjectTable.of([owner.name => owner, packet.name => packet]),
-			type:IrType = Obj(packet.name),
+			type:IrType = Obj(SymbolTable.intern(packet.name)),
 			arrayType:IrType = Array(type);
 		var factory = new compiler.ir.passes.arrays.IrValueArrayFactory(table, type, target == HashLink ? 64 : 32,
 			target, 0),
@@ -58,14 +59,14 @@ class InlineEnumCarrierArrayMain {
 		prepare.returnValue(prepare.constVoid());
 		var b = new IrBuilder(),
 			array = global(b, "array", arrayType),
-			reference = global(b, "owner", Obj("Owner")),
+			reference = global(b, "owner", Obj(SymbolTable.intern("Owner"))),
 			index = b.constInt(0),
 			carrier = b.call(IrValueLaneReference.PACK, [reference], IrValueLaneReference.type());
 		b.call(helpers.setter(helpers.slot(["tag"])), [array, index, b.constInt(7)], Void);
 		b.call(helpers.setter(helpers.slot(["reference0"])), [array, index, carrier], Void);
 		b.call("__value_array_mark", [array, index], Void);
 		var loaded = b.call(helpers.getter(helpers.slot(["reference0"])), [array, index], IrValueLaneReference.type());
-		var restored = b.call(IrValueLaneReference.UNPACK, [loaded], Obj("Owner")),
+		var restored = b.call(IrValueLaneReference.UNPACK, [loaded], Obj(SymbolTable.intern("Owner"))),
 			yes = b.createBlock(),
 			no = b.createBlock();
 		b.branch(b.equal(restored, reference), yes, no);
@@ -75,7 +76,7 @@ class InlineEnumCarrierArrayMain {
 		b.returnValue(b.constInt(1));
 		var p = new IrProgram("main");
 		p.objects = [owner, packet];
-		p.staticFields = [{name: "array", type: arrayType}, {name: "owner", type: Obj("Owner")}];
+		p.staticFields = [{name: "array", type: arrayType}, {name: "owner", type: Obj(SymbolTable.intern("Owner"))}];
 		p.functions = [
 			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.IrFunction.IrRetention.Expose),
 			b.finish("main", I32, Ordinary)

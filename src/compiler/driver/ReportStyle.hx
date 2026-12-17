@@ -6,7 +6,6 @@ import compiler.driver.DiagnosticFormat;
  * How a compile presents what it says (`--verbosity=`, `--diagnostic-format=`, `--color=`, `--diagnostic-directory=`). A build
  * gives these when the compile runs, never in the action it fingerprints, since they change no output.
  */
-@:nullSafety(Strict)
 class ReportStyle {
 	public static final DEFAULT = new ReportStyle(Verbosity.Normal, DiagnosticFormat.Short, false, null);
 

@@ -1,3 +1,4 @@
+@:nullSafety(Off)
 @:value
 class Acc {
 	public var count:Int;

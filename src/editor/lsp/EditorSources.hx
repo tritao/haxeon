@@ -19,7 +19,6 @@ private typedef EditorSource = {
  * language server whose analyses and queries a check session serves (`CheckSessions`) never loads its workspace a second time. Until
  * then the modules, their files and their text are known here, which is all the server needs to send a session.
  */
-@:nullSafety(Strict)
 class EditorSources {
 	final sources:Map<String, EditorSource> = [];
 	final pathByModule:Map<String, String> = [];

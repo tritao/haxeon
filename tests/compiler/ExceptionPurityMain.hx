@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 
 /**
@@ -35,6 +37,7 @@ class ExceptionPurityMain {
 
 	static function compile(source:String):Void {
 		var c = new Compiler("stdlib");
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		c.update("Main.hx", source);
 		c.analyze("Main");
 	}

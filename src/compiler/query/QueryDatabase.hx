@@ -20,7 +20,6 @@ typedef QuerySnapshotSection = {
  * written in a transaction: a build that is taken commits them (`commit`), and a state the session returns to rolls back what
  * was written after it (`rollBack`).
  */
-@:nullSafety(Strict)
 class QueryDatabase {
 	/** Starts at 1 and advances when an input changes and when a build begins (`newRevision`). */
 	public var revision(default, null) = 1;
@@ -71,6 +70,7 @@ class QueryDatabase {
 
 	/** Segments of a loaded store held while any persisted kind's load is deferred. */
 	var loadedSegments:Array<LoadedSegment> = [];
+	var loadedIndependent:Bool = false;
 
 	/** Kinds participating in the current deferred store load, to clean up segment key maps once all finish. */
 	var segmentKinds:Array<QueryKindBase> = [];
@@ -296,10 +296,11 @@ class QueryDatabase {
 	 * (`ComputedQueryKind`). Returns false, loading nothing, when a segment is not a store of this
 	 * version or of `identity`, or the segments are not in order.
 	 */
-	public function load(identity:String, segments:Array<haxe.io.Bytes>, prefixMatch:Bool = false):Bool {
+	public function load(identity:String, segments:Array<haxe.io.Bytes>, prefixMatch:Bool = false,
+			independentSegments:Bool = false):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
-		var readers:Array<compiler.query.QueryStore.QueryStoreReader> = [], last = 0;
+		var readers:Array<compiler.query.QueryStore.QueryStoreReader> = [], last = 0, maxRev = 0, maxInputRev = 1;
 		for (bytes in segments) {
 			var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
 			if (input == null)
@@ -309,13 +310,18 @@ class QueryDatabase {
 				throw new compiler.core.InternalError("invalid query store header");
 			var storedIdentity = input.text();
 			var matches = QueryStoreIdentity.matchesIdentity(identity, storedIdentity, prefixMatch);
-			if (header[0] <= last || !matches)
+			if ((!independentSegments && header[0] <= last) || !matches)
 				return false;
 			last = header[0];
+			if (header[0] > maxRev)
+				maxRev = header[0];
+			if (header[1] > maxInputRev)
+				maxInputRev = header[1];
 			readers.push(input);
 		}
 		if (readers.length == 0)
 			return false;
+		loadedIndependent = independentSegments;
 		var byName = new Map<String, QueryKindBase>(),
 			eagerLoaded = new Map<String, QueryKindBase>(),
 			seenKinds = new Map<Int, Bool>(),
@@ -396,9 +402,9 @@ class QueryDatabase {
 			finishAllLazyLoads();
 		// A revision of its own, after every one the store's memos were verified at: nothing loaded is current without verifying it.
 		var header = readers[readers.length - 1].header;
-		savedAt = header[0];
-		revision = header[0] + 1;
-		inputRevision = header[1];
+		savedAt = independentSegments ? maxRev : header[0];
+		revision = savedAt + 1;
+		inputRevision = independentSegments ? maxInputRev : header[1];
 		buildRevision = revision;
 		commitRevisions[0] = revision;
 		return true;
@@ -421,6 +427,7 @@ class QueryDatabase {
 		var multi = loadedSegments.length > 1;
 		for (tableIdx in tablesLoadedCount...count) {
 			var table = tables[tableIdx];
+			table.independentLoad = loadedIndependent;
 			for (seg in loadedSegments) {
 				var input = seg.input, savedPos = input.tell();
 				if (tableIdx == 0)
@@ -508,7 +515,7 @@ class QueryDatabase {
 			ensureTablesLoaded(reqTables);
 		var multi = loadedSegments.length > 1;
 		var latest = -1;
-		if (multi && kind.replacesEarlierSegments())
+		if (multi && !loadedIndependent && kind.replacesEarlierSegments())
 			for (seg in loadedSegments)
 				if (seg.sectionStarts[kind.index] >= 0)
 					latest = seg.index;
@@ -598,6 +605,19 @@ class QueryDatabase {
 			input.seek(start + length);
 		}
 		return null;
+	}
+
+	/** Runs `fn` without recording its reads into any enclosing recording frame. */
+	public function untracked<T>(fn:Void->T):T {
+		enter(-1, -1, false);
+		try {
+			var result = fn();
+			leave();
+			return result;
+		} catch (error:Dynamic) {
+			leave();
+			throw error;
+		}
 	}
 
 	/** Starts a frame recording what a stage computing outside the database reads, until the matching `endRecording`. */
@@ -754,7 +774,6 @@ class QueryDatabase {
 }
 
 /** Per-segment metadata kept by `QueryDatabase` while any persisted kind's load is deferred. */
-@:nullSafety(Strict)
 private class LoadedSegment {
 	public final index:Int;
 	public final input:compiler.query.QueryStore.QueryStoreReader;

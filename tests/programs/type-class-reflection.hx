@@ -75,6 +75,7 @@ function check(failures:Array<String>, label:String, actual:Dynamic, expected:St
 		failures.push(label + ": " + Std.string(actual) + " != " + expected);
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var failures:Array<String> = [];
 	check(failures, "class name", Type.getClassName(Child), "Child");

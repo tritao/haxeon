@@ -19,7 +19,6 @@ private typedef GenerationRecord = {
 	final output:String;
 }
 
-@:nullSafety(Strict)
 class ShaderBuild {
 	public static function run(args:Array<String>, home:String):Int {
 		if (args.length != 6)

@@ -26,7 +26,6 @@ import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 
 /** First self-hosted Wasm backend: scalar lowering with explicit CFG fallback. */
-@:nullSafety(Strict)
 class WasmBackend implements Backend {
 	/**
 	 * The whole-program passes a Wasm build runs before its module builder, in order. `logical` runs on the program the session

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrObjectTable;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
@@ -45,19 +46,19 @@ class InlineEnumLayoutMain {
 					{name: "Wide", params: [F64, Bytes]}
 				]
 			},
-			declaration("Wrapped", [Enum("Paint")]),
-			declaration("StructWrapped", [Obj("Holder")]),
+			declaration("Wrapped", [Enum(SymbolTable.intern("Paint"))]),
+			declaration("StructWrapped", [Obj(SymbolTable.intern("Holder"))]),
 			declaration("Containers", [
-				Array(Enum("Paint")),
-				Function([Enum("Paint")], Enum("Paint"))
+				Array(Enum(SymbolTable.intern("Paint"))),
+				Function([Enum(SymbolTable.intern("Paint"))], Enum(SymbolTable.intern("Paint")))
 			]),
-			declaration("Optional", [Nullable(Obj("OptionalFields"))]),
-			declaration("Recursive", [Enum("Recursive")]),
-			declaration("RecursiveArray", [Array(Enum("RecursiveArray"))]),
-			declaration("RecursiveIterator", [Iterator(Enum("RecursiveIterator"))]),
-			declaration("RecursiveFunction", [Function([Enum("RecursiveFunction")], Void)]),
-			declaration("MutualA", [Enum("MutualB")]), declaration("MutualB", [Enum("MutualA")]),
-			declaration("BoxedChild", [Enum("Recursive")]),
+			declaration("Optional", [Nullable(Obj(SymbolTable.intern("OptionalFields")))]),
+			declaration("Recursive", [Enum(SymbolTable.intern("Recursive"))]),
+			declaration("RecursiveArray", [Array(Enum(SymbolTable.intern("RecursiveArray")))]),
+			declaration("RecursiveIterator", [Iterator(Enum(SymbolTable.intern("RecursiveIterator")))]),
+			declaration("RecursiveFunction", [Function([Enum(SymbolTable.intern("RecursiveFunction"))], Void)]),
+			declaration("MutualA", [Enum(SymbolTable.intern("MutualB"))]), declaration("MutualB", [Enum(SymbolTable.intern("MutualA"))]),
+			declaration("BoxedChild", [Enum(SymbolTable.intern("Recursive"))]),
 			declaration("EightWords", [for (_ in 0...16) I32]),
 			declaration("NineWords", [for (_ in 0...17) I32]),
 			declaration("Balanced", [for (_ in 0...10) I64], [for (_ in 0...5) I64]),
@@ -65,8 +66,8 @@ class InlineEnumLayoutMain {
 			declaration("EightReferences", [for (_ in 0...8) Bytes]),
 			declaration("NineReferences", [for (_ in 0...9) Bytes]),
 			declaration("Pointers", [for (_ in 0...9) RawPtr]),
-			declaration("FlatPointers", [Obj("NinePointers")]),
-			declaration("SmallFlatPointers", [Obj("EightPointers")]),
+			declaration("FlatPointers", [Obj(SymbolTable.intern("NinePointers"))]),
+			declaration("SmallFlatPointers", [Obj(SymbolTable.intern("EightPointers"))]),
 			{
 				name: "SinglePayload",
 				cases: [{name: "Some", params: [I32]}]
@@ -79,7 +80,7 @@ class InlineEnumLayoutMain {
 				base: null,
 				interfaces: [],
 				methods: [],
-				fields: [{name: "paint", type: Enum("Paint")}, {name: "count", type: I32}]
+				fields: [{name: "paint", type: Enum(SymbolTable.intern("Paint"))}, {name: "count", type: I32}]
 			},
 			{
 				name: "OptionalFields",
@@ -104,12 +105,12 @@ class InlineEnumLayoutMain {
 				throw "nested enums must include the tag and complete payload";
 			var holder = layout.shape("StructWrapped"), mapped = layout.mappedObject("Holder");
 			if (holder == null || holder.references != 1 || mapped == null
-				|| !IrVerifier.sameType(mapped.fields[0].type, Obj(paint.valueObject.name)))
+				|| !IrVerifier.sameType(mapped.fields[0].type, Obj(SymbolTable.intern(paint.valueObject.name))))
 				throw "struct payloads must preserve their nominal name and map nested enum fields";
-			var containers = layout.shape("Containers"), value:IrType = Obj(paint.valueObject.name);
+			var containers = layout.shape("Containers"), value:IrType = Obj(SymbolTable.intern(paint.valueObject.name));
 			if (containers == null || containers.references != 2
-				|| !IrVerifier.sameType(containers.cases[1].parameters[0], Array(Enum("Paint")))
-				|| !IrVerifier.sameType(containers.cases[1].parameters[1], Function([Enum("Paint")], Enum("Paint"))))
+				|| !IrVerifier.sameType(containers.cases[1].parameters[0], Array(Enum(SymbolTable.intern("Paint"))))
+				|| !IrVerifier.sameType(containers.cases[1].parameters[1], Function([Enum(SymbolTable.intern("Paint"))], Enum(SymbolTable.intern("Paint")))))
 				throw "reference payloads must retain their semantic array and closure types";
 			var optional = layout.shape("Optional");
 			if (optional == null || optional.references != 1 || optional.cases[1].payload.slots.length != 4
@@ -157,13 +158,13 @@ class InlineEnumLayoutMain {
 				sorted = names.copy();
 			sorted.sort(Reflect.compare);
 			if (names.join(",") != sorted.join(",")) throw "generated declarations must have deterministic order";
-			if (!IrVerifier.sameType(layout.payloadType(Nullable(Enum("Paint"))), value))
+			if (!IrVerifier.sameType(layout.payloadType(Nullable(Enum(SymbolTable.intern("Paint")))), value))
 				throw "null uses tag zero rather than an additional optional wrapper";
 		}
 		var table = IrObjectTable.of(["Holder" => objects[0], "OptionalFields" => objects[1]]);
 		var lanes = new IrValueLaneLayout(table, 64, HashLink);
-		if (lanes.shape(Obj("OptionalFields")).scalarWordBits != 32
-			|| lanes.shape(Obj("OptionalFields"), 64).scalarWordBits != 64)
+		if (lanes.shape(Obj(SymbolTable.intern("OptionalFields"))).scalarWordBits != 32
+			|| lanes.shape(Obj(SymbolTable.intern("OptionalFields")), 64).scalarWordBits != 64)
 			throw "a requested shared word width must not change default struct layouts";
 		for (width in [16, 128]) {
 			var rejected = false;

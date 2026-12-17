@@ -22,7 +22,6 @@ typedef FormatToken = {
 	final end:Int;
 }
 
-@:nullSafety(Strict)
 class FormatTokenTools {
 	/** The index of the nearest code token before `index`, or -1: comments, whitespace and line breaks are skipped. */
 	public static function previousSyntax(tokens:Array<FormatToken>, index:Int):Int {

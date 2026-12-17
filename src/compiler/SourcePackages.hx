@@ -7,7 +7,6 @@ import haxe.io.Path;
  * A package and its directory: the package `name` owns every source under `root` (`--source-package=NAME=DIRECTORY`), and
  * `friends` may use its internal declarations (`--package-friend=NAME=FRIEND`, from the manifest's `package.friends`).
  */
-@:nullSafety(Strict)
 class SourcePackage {
 	public final name:String;
 	public final root:String;
@@ -37,7 +36,6 @@ class SourcePackage {
  * FFI module generated into a build) belongs to none. `internal` declarations are shared by the sources of one package, and the
  * API model gives each source relative to its package's directory.
  */
-@:nullSafety(Strict)
 class SourcePackages {
 	final entries:Array<{name:String, root:String, rootKey:String}>;
 	final owners:Map<String, Null<{name:String, file:String}>> = [];

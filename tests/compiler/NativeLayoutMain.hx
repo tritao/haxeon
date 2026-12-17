@@ -180,8 +180,11 @@ class NativeLayoutMain {
 			throw "compiled typeInfo call did not publish its descriptor hash";
 		descriptorCompiler.update("Record.hx", "struct Record { public var x:Int; public var y:Int; }");
 		var changedDescriptorCompile = descriptorCompiler.compile("Main"),
-			changedDescriptorHash = findDescriptorHash(changedDescriptorCompile.artifact.hashLink().module.strings);
-		expect(changedDescriptorHash != null && changedDescriptorHash != firstDescriptorHash,
+			changedDescriptor = requireDescriptor(Needed.present(descriptorCompiler.lastTypedProgram,
+				"descriptorCompiler.lastTypedProgram").nativeTypeDescriptors, "Record"),
+			changedDescriptorHash = changedDescriptor.hash;
+		expect(changedDescriptorHash != firstDescriptorHash
+			&& changedDescriptorCompile.artifact.hashLink().module.strings.indexOf(changedDescriptorHash) >= 0,
 			'changing a struct schema must change the emitted typeInfo hash: before=$firstDescriptorHash after=$changedDescriptorHash retyped=${changedDescriptorCompile.retyped}');
 		expect(changedDescriptorCompile.retyped.indexOf("Main.main") >= 0,
 			"changing a struct schema must retype callers of typeInfo");

@@ -14,6 +14,7 @@ struct Pair {
 }
 
 /** Records which fields were set, as UI styles do; large and branchy enough that its methods are not inlined. */
+@:nullSafety(Off)
 struct Style {
 	public var x(default, set):Float;
 	public var y(default, set):Float;

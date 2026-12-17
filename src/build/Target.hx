@@ -31,7 +31,6 @@ enum TargetAbi {
 }
 
 /** The host target known to this build invocation. */
-@:nullSafety(Strict)
 class Target {
 	static var cachedHostTarget:Null<Target>;
 

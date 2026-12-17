@@ -30,7 +30,6 @@ private typedef BodyLevel = {
 	final opensIf:Bool;
 }
 
-@:nullSafety(Strict)
 class UnwrappedLineTools {
 	/**
 	 * Whether `token` is a comment trailing code on its source line. Layout keeps it there whatever any rule wants (BreakAnalyzer)
@@ -46,7 +45,6 @@ class UnwrappedLineTools {
 }
 
 /** Builds logical lines from statement/block boundaries before line layout. */
-@:nullSafety(Strict)
 class UnwrappedLineBuilder {
 	public static function build(tokens:Array<FormatToken>, syntax:SyntaxInfo,
 			?comments:CommentAttachments):Array<UnwrappedLine> {

@@ -1,7 +1,6 @@
 package compiler.semantic;
 
 /** Source names and built-in companions referenced by a module's syntax. */
-@:nullSafety(Strict)
 class ScannedDependencies {
 	public final required:Map<String, Bool> = [];
 	public final optional:Map<String, Bool> = [];
@@ -35,7 +34,6 @@ class ScannedDependencies {
 }
 
 /** The names a body uses, at the grain demand typing reaches by (docs/design/DEMAND_TYPING.md). */
-@:nullSafety(Strict)
 class BodyReferences {
 	/** Each qualified name it calls or reads: a function, a static field, or a type used as a value. */
 	public final names:Map<String, Bool> = [];
@@ -55,7 +53,6 @@ class BodyReferences {
  * what can stop the program reaching a library body (docs/design/DEMAND_TYPING.md, "Incremental builds").
  */
 @:allow(compiler.modules.StoredModules)
-@:nullSafety(Strict)
 class StoredReferences {
 	static final EMPTY_VALUES:haxe.ds.ReadOnlyArray<String> = [];
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);

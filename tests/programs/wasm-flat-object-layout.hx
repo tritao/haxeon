@@ -47,23 +47,25 @@ class MixedHolder {
 }
 
 class Inspect {
-	static var retained:MixedHolder;
+	static var retained:Null<MixedHolder> = null;
 	public static function make():Holder return new Holder();
 	public static function makeMixed():MixedHolder {
-		retained = new MixedHolder(new Owner(73));
-		return retained;
+		var mixed = new MixedHolder(new Owner(73));
+		retained = mixed;
+		return mixed;
 	}
 	public static function checkMixed():Int {
 		for (index in 0...512) {
 			var transient = new Owner(index);
 			if (transient.id != index) return 1;
 		}
-		return retained.value.owner.id;
+		var current = retained;
+		return current == null ? -1 : current.value.owner.id;
 	}
 }
 
 class Census {
-	static var retained:Array<Null<Holder>>;
+	static var retained:Array<Null<Holder>> = [];
 	public static function prepare(n:Int):Void retained = new Array<Null<Holder>>(n);
 	public static function construct(n:Int):Int {
 		var sum = 0;

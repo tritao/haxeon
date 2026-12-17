@@ -1,25 +1,25 @@
 class GcRootProbe {
-	public var value:Int;
+	public var value:Int = 0;
 
 	public function new() {}
 }
 
 class GcCycleProbe {
-	public var value:Int;
-	public var next:GcCycleProbe;
+	public var value:Int = 0;
+	public var next:Null<GcCycleProbe> = null;
 
 	public function new() {}
 }
 
 class GcChainProbe {
-	public var value:Int;
-	public var next:GcChainProbe;
+	public var value:Int = 0;
+	public var next:Null<GcChainProbe> = null;
 
 	public function new() {}
 }
 
 class GcClosureProbe {
-	public var value:Int;
+	public var value:Int = 0;
 
 	public function new() {}
 
@@ -110,7 +110,7 @@ function cycleExercise():Int {
 		var garbage = new GcRootProbe();
 		index = index + 1;
 	}
-	return first.next.next.value;
+	return first.next != null && first.next.next != null ? first.next.next.value : 0;
 }
 
 function enumRootExercise():Int {
@@ -155,7 +155,7 @@ function iteratorRootExercise():Int {
 }
 
 function deepGraphExercise(count:Int):Int {
-	var head:GcChainProbe = null;
+	var head:Null<GcChainProbe> = null;
 	var index = 0;
 	while (index < count) {
 		var node = new GcChainProbe();

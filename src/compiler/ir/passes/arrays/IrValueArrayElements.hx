@@ -12,7 +12,6 @@ import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests
  * (a `ProviderOperation` of the element, `isBoundary`); its name is only a unique linkage name, which no pass reads for
  * what the helper is.
  */
-@:nullSafety(Strict)
 class IrValueArrayElements {
 	public static inline final PREFIX = "$value-array:element:";
 

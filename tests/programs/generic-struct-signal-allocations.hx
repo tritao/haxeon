@@ -16,8 +16,8 @@ struct SignalValue implements Equatable {
 }
 
 class SignalCensus {
-	static var anchor:SignalAnchor;
-	static var signal:Signal<SignalValue>;
+	static var anchor:SignalAnchor = new SignalAnchor(0);
+	static var signal:Signal<SignalValue> = new Signal<SignalValue>(new SignalValue(0, new SignalAnchor(0)));
 	public static function prepare():Void {
 		anchor = new SignalAnchor(7);
 		signal = new Signal<SignalValue>(new SignalValue(0, anchor));

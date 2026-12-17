@@ -42,7 +42,6 @@ private typedef ModuleField = {
  * module-level members, its inferred declarations and its `using`s. Made from the
  * parse whenever needed (`ModuleNames.parts`); only a digest of it is kept.
  */
-@:nullSafety(Strict)
 class ModuleNameParts {
 	public final aliases:Array<SourceAlias> = [];
 	public final otherNames:Array<OtherName> = [];
@@ -348,7 +347,6 @@ class ModuleNameParts {
  * (`SessionState.moduleNames`); a parse of the same declarations gives the same digest (`same`). What a `using` of the module reads
  * of it is digested apart, the first time it is compared (`sameOffered`).
  */
-@:nullSafety(Strict)
 class ModuleNames {
 	final moduleName:String;
 	final ast:Null<AstProgram>;
@@ -422,7 +420,6 @@ class ModuleNames {
  * The alias universe is every name a canonicalization can resolve differently; a module canonicalized against another one is
  * canonicalized again (`LastBuild.aliasUniverseRevision`, `ModuleState.canonicalAliasRevision`).
  */
-@:nullSafety(Strict)
 class ProgramNames {
 	public final sourceTypeAliases:Map<String, String>;
 	public final aliasesByModule:Map<String, Array<SourceAlias>>;
@@ -694,7 +691,6 @@ class ProgramNames {
  * What canonicalizing a module reads of `ProgramNames` besides its maps, indexed once for those names (`ProgramNames.index`):
  * made the first time a module is canonicalized against them, which a no-op build does not do.
  */
-@:nullSafety(Strict)
 class ProgramNameIndex {
 	/** Type names that every module sees: dotted ones ("pkg.Type") and plain ones ("Type"), attached to each module's table. */
 	public final dottedSourceAliases:Map<String, String> = [];

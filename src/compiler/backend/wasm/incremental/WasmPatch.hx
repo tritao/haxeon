@@ -40,7 +40,6 @@ typedef WasmTableIdentity = {
 }
 
 /** Stable semantic manifest used to validate replacement Wasm table entries. */
-@:nullSafety(Strict)
 class WasmPatch {
 	public static inline final VERSION:Int = 1;
 

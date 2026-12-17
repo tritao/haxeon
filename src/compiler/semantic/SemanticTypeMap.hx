@@ -11,7 +11,6 @@ import compiler.types.Type.NominalKind;
  * tables whose text keys would be spelled again on every lookup. Open addressing over parallel arrays, linear probing, never
  * more than half full.
  */
-@:nullSafety(Strict)
 class SemanticTypeMap<V> {
 	var keys:Array<Null<CompilerType>>;
 	var values:Array<Null<V>>;

@@ -76,7 +76,7 @@ class LiveStringConstantsPatchMain {
 			var globals = changed.artifact.hashLink().module.globals.length
 				- build.artifact.hashLink().module.globals.length;
 			expect(globals == edit.newGlobals, '${edit.label} should add ${edit.newGlobals} globals, not $globals');
-			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			live.apply(new Patch(build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
 			var result = live.callInt(mainId);
 			expect(result == edit.expected,

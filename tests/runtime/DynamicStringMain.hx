@@ -1,5 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import sys.io.File;
 
 /** Use a child VM: a signal must fail the test rather than terminate the test driver. */
@@ -29,13 +31,14 @@ class DynamicStringMain {
 
 	static function configured():Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		return compiler;
 	}
 
 	static function run(path:String):{status:Int, output:String} {
 		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
-		var status = child.exitCode();
+		var status = Needed.present(child.exitCode(), "child exit code");
 		child.close();
 		return {status: status, output: output};
 	}

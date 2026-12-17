@@ -7,7 +7,6 @@ import compiler.types.Type.CompilerType;
  * The argument lists of a `TFunction` as types: its `Void` arguments, which take none, and its flags (`ArgumentFlags`) as they
  * compare once the arguments' types are known.
  */
-@:nullSafety(Strict)
 class FunctionTypes {
 	/**
 	 * Whether a function type has an argument of type `Void`, which takes none (`VoidArguments`): `T->U` at `T` = `Void` is the

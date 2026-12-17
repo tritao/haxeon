@@ -17,7 +17,6 @@ import runtime.memory.Span;
  * place in one operation, as an array read does (ADR 0029); growing gives the column a larger block. On stock Haxe the
  * storage is an `Array<Int>`, with the same operations.
  */
-@:nullSafety(Strict)
 abstract IrColumn(IrColumnStorage) {
 	public var length(get, never):Int;
 
@@ -159,7 +158,6 @@ abstract IrColumn(IrColumnStorage) {
 
 #if haxeon
 /** What an `IrColumn` is on Haxeon: a span over a block of its own, which `owner` and `base` both start. */
-@:nullSafety(Strict)
 private class IrColumnStorage extends Span<Int> {
 	public var capacity = 0;
 
@@ -413,7 +411,6 @@ private class IrColumnStorage extends Span<Int> {
  * Packs a group of `IrColumn`s into one contiguous pointer-free collector block (`Span` slices sharing one `owner`),
  * eliminating per-column allocation overhead and GC size-class fragmentation.
  */
-@:nullSafety(Strict)
 class IrColumnPacker {
 	var slab:RawPtr<Int>;
 	var cursor = 0;
@@ -550,7 +547,6 @@ private class IrColumnStorage {
 }
 
 /** Stock-Haxe fallback: copies each column individually. */
-@:nullSafety(Strict)
 class IrColumnPacker {
 	public function new(_:Int) {}
 
@@ -560,7 +556,6 @@ class IrColumnPacker {
 #end
 
 /** The entries of an `IrColumn`, in order. */
-@:nullSafety(Strict)
 class IrColumnIterator {
 	final column:IrColumn;
 	var index = 0;

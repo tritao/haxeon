@@ -1,5 +1,6 @@
 package compiler.backend.hl.lower;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrCNativeArgumentMode;
@@ -94,7 +95,6 @@ enum HlCallKind {
  * (`CFunctionLower`). Each backend writes the decision in its own form; what is decided lives here once, so the two cannot
  * drift apart.
  */
-@:nullSafety(Strict)
 class HlLoweringDecisions {
 	/** The error a call of a Dynamic value that is not a function throws. */
 	public static inline final CALL_ERROR = "Cannot call a non-function value";
@@ -289,7 +289,7 @@ class HlLoweringDecisions {
 	public static function lazyGlobalType(name:String):Null<IrType> {
 		var prefix = compiler.backend.hl.incremental.HlSymbolTable.ENUM_CONSTANT_PREFIX;
 		if (StringTools.startsWith(name, prefix))
-			return IrType.Enum(name.substring(prefix.length, name.lastIndexOf(":")));
+			return IrType.Enum(SymbolTable.intern(name.substring(prefix.length, name.lastIndexOf(":"))));
 		return lazySharedGlobalType(name);
 	}
 
@@ -459,7 +459,8 @@ class HlLoweringDecisions {
 			case IrType.F64: code == CValueCode.F32 || code == CValueCode.F64;
 			case IrType.RawPtr: code == CValueCode.Pointer;
 			// Its data pointer, or null for a null Bytes (`isManagedBytes`).
-			case IrType.ManagedBytes | IrType.Abstract("realtime_bytes"): code == CValueCode.Pointer;
+			case IrType.ManagedBytes: code == CValueCode.Pointer;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): code == CValueCode.Pointer;
 			case _: false;
 		};
 
@@ -478,7 +479,8 @@ class HlLoweringDecisions {
 	/** Whether a direct C call passes a value of IR type `type` as the data pointer of a managed Bytes object. */
 	public static function isManagedBytes(type:IrType):Bool
 		return switch type {
-			case IrType.ManagedBytes | IrType.Abstract("realtime_bytes"): true;
+			case IrType.ManagedBytes: true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
 			case _: false;
 		};
 
@@ -574,7 +576,7 @@ class HlLoweringDecisions {
 				? '__c_native_utf8_invoke_${argumentCount}' : '__c_native_invoke_${argumentCount}',
 			strings: strings,
 			nullable: nullable,
-			result: pointerResult ? IrType.Abstract("native_pointer") : (bytesResult || aggregateResult)
+			result: pointerResult ? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
 				? IrType.ManagedBytes : utf8Result ? IrType.Bytes : IrType.Dyn,
 			castsResult: !(pointerResult || bytesResult || aggregateResult || utf8Result),
 			isVoid: isVoid
@@ -583,35 +585,38 @@ class HlLoweringDecisions {
 
 	static function unsupportedCDispatchArgument(type:IrType):Bool
 		return switch type {
-			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes,
-				IrType.Abstract("realtime_bytes"),
-				IrType.Abstract("native_pointer"), IrType.Abstract("native_callback"): false;
+			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes: false;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES
+				|| sym == compiler.ir.IrTypeTools.NATIVE_POINTER
+				|| sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): false;
 			default: true;
 		};
 
 	static function unsupportedCDispatchResult(type:IrType):Bool
 		return switch type {
-			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes,
-				IrType.Abstract("native_pointer"),
-				IrType.Abstract("realtime_bytes"): false;
+			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes: false;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER
+				|| sym == compiler.ir.IrTypeTools.REALTIME_BYTES): false;
 			default: true;
 		};
 
 	public static function isNativePointer(type:IrType):Bool
 		return switch type {
-			case IrType.Abstract("native_pointer"): true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): true;
 			case _: false;
 		};
 
 	public static function isManagedPointerBytes(native:IrCNative):Bool
 		return native.pointerLength != null && switch native.result {
-			case IrType.ManagedBytes, IrType.Abstract("realtime_bytes"): true;
+			case IrType.ManagedBytes: true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
 			case _: false;
 		};
 
 	public static function isAggregateResult(native:IrCNative):Bool
 		return native.pointerLength == null && switch (native.result) {
-			case IrType.ManagedBytes, IrType.Abstract("realtime_bytes"): true;
+			case IrType.ManagedBytes: true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
 			case _: false;
 		};
 

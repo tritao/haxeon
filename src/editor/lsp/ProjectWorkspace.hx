@@ -23,7 +23,6 @@ import project.ShaderInputs;
 import sys.FileSystem;
 import sys.io.File;
 
-@:nullSafety(Strict)
 class HaxeProjectConfiguration {
 	public final id:String;
 	public final scopeId:String;
@@ -116,7 +115,6 @@ class HaxeProjectConfiguration {
 }
 
 /** Disk-backed project sources kept below open-document overlays. */
-@:nullSafety(Strict)
 class ProjectWorkspace {
 	public final configurations:Array<HaxeProjectConfiguration> = [];
 	public final errors:Array<String> = [];
@@ -960,7 +958,6 @@ class ProjectWorkspace {
 	ancestor of the anchor whose resolved form contains the path names it. A path outside every ancestor keeps
 	its resolved form.
 **/
-@:nullSafety(Strict)
 private class LinkSpelling {
 	final ancestors:Array<{spelled:String, resolved:String, resolvedKey:String}> = [];
 

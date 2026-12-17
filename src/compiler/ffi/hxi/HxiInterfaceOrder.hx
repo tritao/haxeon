@@ -9,7 +9,6 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
  * registered, but a package lists its interface files in path order, and a
  * dependent's path can sort first (`policy/...` before `runtime/...`).
  */
-@:nullSafety(Strict)
 class HxiInterfaceOrder {
 	/**
 	 * A stable depth-first ordering: files keep their relative order except that

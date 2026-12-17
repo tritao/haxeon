@@ -183,6 +183,8 @@ class CompilationUnitReuseMain {
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
 			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
+			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
+			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -857,6 +859,188 @@ class CompilationUnitReuseMain {
 			throw error;
 		}
 		Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
+	}
+
+	static function testMultiUnitLoadWithoutBundle(workDir:String):Void {
+		var appTwoDir = Path.join([workDir, "app2"]);
+		var appTwoPkgDir = Path.join([appTwoDir, "app2"]);
+		var coreDir = Path.join([workDir, "packages", "corelib"]);
+		var mathDir = Path.join([workDir, "packages", "mathlib"]);
+		var cacheDir = Path.join([workDir, "unit-cache"]);
+		FileSystem.createDirectory(workDir);
+		FileSystem.createDirectory(appTwoDir);
+		FileSystem.createDirectory(appTwoPkgDir);
+		FileSystem.createDirectory(Path.join([workDir, "packages"]));
+		FileSystem.createDirectory(coreDir);
+		FileSystem.createDirectory(mathDir);
+
+		var corePath = Path.join([coreDir, "BaseMath.hx"]);
+		var mathPath = Path.join([mathDir, "Calc.hx"]);
+		var appTwoPath = Path.join([appTwoPkgDir, "AppTwo.hx"]);
+		File.saveContent(corePath, CORELIB_BASE);
+		File.saveContent(mathPath, MATHLIB_CALC_V1);
+		File.saveContent(appTwoPath, MULTI_APP_TWO);
+
+		// 1. Compile corelib and mathlib standalone with --compile-unit=<name> (no backend binary, no _bundle).
+		var unusedOut = Path.join([workDir, "should-not-exist.hl"]);
+		var coreStamp = Path.join([workDir, "corelib.stamp"]);
+		var mathStamp = Path.join([workDir, "mathlib.stamp"]);
+		var coreReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=corelib",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$coreStamp',
+			'--output=$unusedOut',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$coreDir',
+			corePath
+		]);
+		assert(coreReq.compileUnit == "corelib" && coreReq.noOutput,
+			"--compile-unit must set compileUnit and noOutput");
+		CompilerDriver.compileUnit(coreReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(!FileSystem.exists(unusedOut), "--compile-unit must not emit a backend binary");
+		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])),
+			"--compile-unit must populate stdlib in unit cache");
+		assert(FileSystem.exists(Path.join([cacheDir, "corelib"])),
+			"--compile-unit=corelib must populate corelib in unit cache");
+		assert(FileSystem.exists(coreStamp)
+			&& StringTools.endsWith(StringTools.trim(File.getContent(coreStamp)), ".hxcu"),
+			"--unit-stamp must record the resolved .hxcu path for corelib");
+
+		var mathReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=mathlib",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$mathStamp',
+			'--output=$unusedOut',
+			'--package-root=corelib=$coreDir',
+			'--package-root=mathlib=$mathDir',
+			'--dependency-root=$coreDir',
+			'--dependency-root=$mathDir',
+			corePath,
+			mathPath
+		]);
+		CompilerDriver.compileUnit(mathReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(!FileSystem.exists(unusedOut), "--compile-unit=mathlib must not emit a backend binary");
+		assert(FileSystem.exists(Path.join([cacheDir, "mathlib"])),
+			"--compile-unit=mathlib must populate mathlib in unit cache");
+		assert(FileSystem.exists(mathStamp)
+			&& StringTools.endsWith(StringTools.trim(File.getContent(mathStamp)), ".hxcu"),
+			"--unit-stamp must record the resolved .hxcu path for mathlib");
+		assert(!FileSystem.exists(Path.join([cacheDir, CompilationUnitLoader.BUNDLE_UNIT_NAME])),
+			"standalone --compile-unit builds must not create _bundle");
+
+		// 2. Compile AppTwo from the cache with NO _bundle present, passing pre-resolved --unit-input stamps.
+		var outUncached = Path.join([workDir, "app2-uncached.hl"]);
+		var outCached = Path.join([workDir, "app2-cached.hl"]);
+		var uncachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=corelib=$coreDir',
+			'--package-root=mathlib=$mathDir',
+			'--dependency-root=$coreDir',
+			'--dependency-root=$mathDir',
+			"--entry=app2.AppTwo",
+			'--output=$outUncached',
+			"--unit-cache=off",
+			appTwoPath
+		]);
+		CompilerDriver.compile(uncachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		var cachedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appTwoDir',
+			'--package-root=corelib=$coreDir',
+			'--package-root=mathlib=$mathDir',
+			'--dependency-root=$coreDir',
+			'--dependency-root=$mathDir',
+			"--entry=app2.AppTwo",
+			'--output=$outCached',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$coreStamp',
+			'--unit-input=$mathStamp',
+			appTwoPath
+		]);
+		var cachedRes = CompilerDriver.compile(cachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(cachedRes) > 0,
+			"multi-unit load without _bundle must still restore cached modules");
+		assert(File.getBytes(outUncached).compare(File.getBytes(outCached)) == 0,
+			"multi-unit load without _bundle must produce byte-identical .hl output");
+	}
+
+	static function testReadOnlyFallbackCache(workDir:String):Void {
+		var srcDir = Path.join([workDir, "src"]);
+		var roCacheDir = Path.join([workDir, "ro-cache"]);
+		var localCacheDir = Path.join([workDir, "local-cache"]);
+		var outSeed = Path.join([workDir, "seed.hl"]);
+		var outFallback = Path.join([workDir, "fallback.hl"]);
+		FileSystem.createDirectory(workDir);
+		FileSystem.createDirectory(srcDir);
+		var mainPath = Path.join([srcDir, "Main.hx"]);
+		File.saveContent(mainPath, STDLIB_APP_V1);
+
+		// 1. Populate the read-only seed cache.
+		var seedReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$srcDir',
+			"--entry=Main",
+			'--output=$outSeed',
+			'--unit-cache=$roCacheDir',
+			mainPath
+		]);
+		CompilerDriver.compile(seedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(FileSystem.exists(Path.join([roCacheDir, "stdlib"])), "seed build must populate roCacheDir");
+
+		// 2. Verify HAXEON_UNIT_CACHE_READONLY parsing and read-through hit from an empty local writable cache.
+		var previousRo = Sys.getEnv(CompilationUnitCache.READONLY_ENV);
+		try {
+			var sep = Sys.systemName() == "Windows" ? ";" : ":";
+			var parsed = CompilationUnitCache.parseReadOnlyRoots(roCacheDir + sep + " " + sep + roCacheDir,
+				localCacheDir);
+			assert(parsed.length == 1 && parsed[0] == roCacheDir,
+				'parseReadOnlyRoots must trim and deduplicate entries, got ${parsed.join(",")}');
+
+			Sys.putEnv(CompilationUnitCache.READONLY_ENV, roCacheDir);
+			var layered = new CompilationUnitCache(localCacheDir);
+			assert(layered.hasUnitDirectory("stdlib"),
+				"layered cache must report stdlib directory from read-only fallback");
+
+			var fallbackReq = CompilerArguments.parse([
+				"--stdlib=stdlib",
+				'--root=$srcDir',
+				"--entry=Main",
+				'--output=$outFallback',
+				'--unit-cache=$localCacheDir',
+				mainPath
+			]);
+			var fallbackRes = CompilerDriver.compile(fallbackReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+			assert(restoredModules(fallbackRes) > 0,
+				"read-only fallback cache must restore stdlib modules into fresh session");
+			assert(File.getBytes(outSeed).compare(File.getBytes(outFallback)) == 0,
+				"read-only fallback cache build must be byte-identical to seed build");
+
+			// 3. Verify <HAXEON_SDK>/unit-cache is auto-discovered by defaultReadOnlyRoots when present.
+			var fakeSdk = Path.join([workDir, "fake-sdk"]);
+			var fakeSdkUnits = Path.join([fakeSdk, "unit-cache"]);
+			FileSystem.createDirectory(fakeSdk);
+			FileSystem.createDirectory(fakeSdkUnits);
+			var prevSdk = Sys.getEnv("HAXEON_SDK");
+			try {
+				Sys.putEnv(CompilationUnitCache.READONLY_ENV, "");
+				Sys.putEnv("HAXEON_SDK", fakeSdk);
+				var autoRoots = CompilationUnitCache.defaultReadOnlyRoots(localCacheDir);
+				assert(autoRoots.indexOf(fakeSdkUnits) >= 0,
+					'defaultReadOnlyRoots must auto-include <HAXEON_SDK>/unit-cache, got ${autoRoots.join(",")}');
+			} catch (error:Dynamic) {
+				Sys.putEnv("HAXEON_SDK", prevSdk ?? "");
+				throw error;
+			}
+			Sys.putEnv("HAXEON_SDK", prevSdk ?? "");
+		} catch (error:Dynamic) {
+			Sys.putEnv(CompilationUnitCache.READONLY_ENV, previousRo ?? "");
+			throw error;
+		}
+		Sys.putEnv(CompilationUnitCache.READONLY_ENV, previousRo ?? "");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

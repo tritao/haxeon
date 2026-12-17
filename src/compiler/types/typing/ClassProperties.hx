@@ -33,7 +33,6 @@ import compiler.types.typing.MemberAccess.DeclaredField;
  *
  * `default` sides, and `null` ones where allowed, read and write the variable.
  */
-@:nullSafety(Strict)
 class ClassProperties {
 	/** Whether a side of this access calls an accessor. */
 	static inline function callsAccessor(access:Null<AstFieldAccess>):Bool

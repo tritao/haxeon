@@ -20,7 +20,6 @@ typedef TokenStructure = {
  * Every role reads the file, never a line: a walk back stops where the code it asks about ends (an unmatched bracket, a `;`, a `,`), not
  * where a logical line happens to begin.
  */
-@:nullSafety(Strict)
 class TokenRoles {
 	/** Bracket offset -> the offset of the bracket that matches it: `(`, `[`, `{` and type argument `<` / `>`. */
 	public final partner = new Map<Int, Int>();

@@ -9,7 +9,6 @@ import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.IrVerifier;
 
 /** Emit typed access to one leaf of an inline array element without materializing the containing value. */
-@:nullSafety(Strict)
 class IrValueArrayAccess {
 	final wordBits:Int;
 	final declarations:Map<String, IrNative> = [];
@@ -155,7 +154,7 @@ class IrValueArrayAccess {
 		case F64: "f64";
 		case RawPtr: "ptr";
 		case TypeRef: "type";
-		case Abstract("native_callback"): "callback";
+		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): "callback";
 		default: throw new InternalError('Unsupported scalar value lane type $type');
 	};
 

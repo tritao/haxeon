@@ -24,7 +24,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Debug locations name their anchors, which are numbers of this process too: the store holds each anchor's path and key once,
  * as it holds each request once.
  */
-@:nullSafety(Strict)
 class HlLoweredStore extends QueryObjectTable {
 	public static inline final NAME = "hl-lowering";
 
@@ -475,9 +474,9 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 
 	function load(input:QueryStoreReader):Void {
-		for (_ in 0...requests.loading(input))
+		for (_ in 0...requests.loading(input, independentLoad))
 			requests.loaded(keys.keyOf(readRequest(input)));
-		for (_ in 0...anchors.loading(input)) {
+		for (_ in 0...anchors.loading(input, independentLoad)) {
 			var path = input.text(), key = input.text();
 			anchors.loaded(compiler.core.SourceAnchor.of(path, key).id);
 		}
@@ -647,7 +646,6 @@ class HlLoweredStore extends QueryObjectTable {
  * Numbers of the store for ids of this process (requests, anchors), each written once per store: a segment writes those numbered
  * since the one before (`take`), and a load gives each number the id this process has for what it names (`loaded`).
  */
-@:nullSafety(Strict)
 private class StoreNumbers {
 	/** By id, its number in the store, or -1. Kept until the store is written whole: an id met again is not written again. */
 	final numbers:Array<Int> = [];
@@ -700,8 +698,10 @@ private class StoreNumbers {
 	}
 
 	/** Reads what `take` wrote: how many ids the segment holds, which the caller reads and gives `loaded` in order. */
-	public function loading(input:QueryStoreReader):Int {
+	public function loading(input:QueryStoreReader, independent:Bool = false):Int {
 		var first = input.int(), count = input.int();
+		if (independent && first == 0 && count == 0)
+			return 0;
 		if (first != ids.length || count < 0)
 			throw new InternalError("the numbers of a query store segment do not follow the segment before");
 		return count;
@@ -727,7 +727,6 @@ private class StoreNumbers {
 }
 
 #if hl
-@:nullSafety(Strict)
 private class HlLoweredPackWorker {
 	static inline final SLAB_SIZE = 262144;
 

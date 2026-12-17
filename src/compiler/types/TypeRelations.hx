@@ -40,7 +40,6 @@ enum ConversionPlan {
 }
 
 /** Two anonymous structures whose comparison is in progress. */
-@:nullSafety(Strict)
 class FieldPair {
 	public final left:Array<compiler.types.Type.AnonymousField>;
 	public final right:Array<compiler.types.Type.AnonymousField>;
@@ -53,7 +52,6 @@ class FieldPair {
 }
 
 /** All semantic equality, assignability, and implicit-conversion decisions. */
-@:nullSafety(Strict)
 class TypeRelations {
 	final declarations:DeclarationIndex;
 	final structures:StructureRelations;

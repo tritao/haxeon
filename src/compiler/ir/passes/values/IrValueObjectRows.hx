@@ -17,7 +17,6 @@ import compiler.ir.reuse.IrFactReader;
  * (`VALUE`), so a function with none keeps its form unread while those facts hold. One with a value row also reads what the
  * rewrite reads of the declarations, the value objects' layouts, as one fact (`REWRITE`, `IrInlineValueLayout.declarationsFact`).
  */
-@:nullSafety(Strict)
 class IrValueObjectRows extends IrFunctionPass {
 	static inline final VALUE = 0;
 	static inline final REWRITE = 1;
@@ -45,7 +44,7 @@ class IrValueObjectRows extends IrFunctionPass {
 
 	static function objectName(type:IrType):Null<String>
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: null;
 		};
 

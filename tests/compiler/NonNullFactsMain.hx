@@ -52,7 +52,7 @@ class NonNullFactsMain {
 
 	static function main():Void {
 		sparseSummaries();
-		var b = new IrBuilder(), receiver = b.argument("receiver", Obj("Box"));
+		var b = new IrBuilder(), receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var unknown = check(b, receiver),
 			repeated = check(b, receiver),
 			fresh = b.newObject("Box"),
@@ -65,11 +65,11 @@ class NonNullFactsMain {
 			"fresh and successful checks");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var yes = b.createBlock(),
 			no = b.createBlock(),
 			join = b.createBlock();
-		b.branch(b.equal(receiver, b.constNull(Obj("Box"))), yes, no);
+		b.branch(b.equal(receiver, b.constNull(Obj(SymbolTable.intern("Box")))), yes, no);
 		b.select(yes);
 		b.jump(join);
 		b.select(no);
@@ -84,7 +84,7 @@ class NonNullFactsMain {
 
 		for (pre in [false, true]) {
 			b = new IrBuilder();
-			receiver = b.argument("receiver", Obj("Box"));
+			receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 			var condition = b.argument("condition", Bool);
 			var header = b.createBlock(),
 				body = b.createBlock(),
@@ -108,7 +108,7 @@ class NonNullFactsMain {
 		for (bothFresh in [false, true]) {
 			b = new IrBuilder();
 			var condition = b.argument("condition", Bool),
-				maybe = b.argument("maybe", Obj("Box"));
+				maybe = b.argument("maybe", Obj(SymbolTable.intern("Box")));
 			yes = b.createBlock();
 			no = b.createBlock();
 			join = b.createBlock();
@@ -120,7 +120,7 @@ class NonNullFactsMain {
 			var right = bothFresh ? b.newObject("Box") : maybe;
 			b.jump(join);
 			b.select(join);
-			var value = b.phi(Obj("Box"), [{block: yes.id, value: left}, {block: no.id, value: right}]);
+			var value = b.phi(Obj(SymbolTable.intern("Box")), [{block: yes.id, value: left}, {block: no.id, value: right}]);
 			var phiCheck = check(b, value);
 			b.returnValue(b.constInt(42));
 			facts = new IrNonNullFacts(b.finish("phi", I32, Ordinary));
@@ -129,7 +129,7 @@ class NonNullFactsMain {
 		}
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		b.fieldGet(receiver, "value", I32);
 		var afterField = check(b, receiver);
 		b.returnValue(b.constInt(42));
@@ -138,7 +138,7 @@ class NonNullFactsMain {
 			"a completed field read proves its receiver non-null");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var allocatedValue = b.newObject("Box"),
 			tryBody = b.createBlock(),
 			normalExit = b.createBlock(),
@@ -167,7 +167,7 @@ class NonNullFactsMain {
 			"fresh SSA values remain non-null across exception regions");
 
 		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj("Box"));
+		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		var first = b.fieldGet(receiver, "a", I32),
 			second = b.fieldGet(receiver, "b", I32);
 		b.returnValue(b.add(first, second));
@@ -201,7 +201,7 @@ class NonNullFactsMain {
 
 	static function checkAllocationScaling():Void {
 		var b = new IrBuilder(),
-			unknown = b.argument("unknown", Obj("Box")),
+			unknown = b.argument("unknown", Obj(SymbolTable.intern("Box"))),
 			current = b.newObject("Box"),
 			last = b.currentBlock(),
 			freshReads:Array<{block:Int, index:Int}> = [],
@@ -211,7 +211,7 @@ class NonNullFactsMain {
 				var block = b.createBlock();
 				b.jump(block);
 				b.select(block);
-				current = b.phi(Obj("Box"), [{block: last.id, value: current}]);
+				current = b.phi(Obj(SymbolTable.intern("Box")), [{block: last.id, value: current}]);
 				last = block;
 			}
 			freshReads.push({block: last.id, index: b.instructionCount()});
@@ -244,7 +244,7 @@ class NonNullFactsMain {
 			isValue: false,
 			base: null,
 			interfaces: [],
-			fields: [{name: "next", type: Obj("Box")}, {name: "other", type: Obj("Box")}],
+			fields: [{name: "next", type: Obj(SymbolTable.intern("Box"))}, {name: "other", type: Obj(SymbolTable.intern("Box"))}],
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		};
 		var objects:Map<String, IrObject> = ["Box" => box],
@@ -255,11 +255,11 @@ class NonNullFactsMain {
 		function fields(type:SymbolId):SymbolMap<Bool>
 			return type == boxId ? boxFields : none;
 		for (name in ["Box.read", "Box.new", "helper"]) {
-			var b = new IrBuilder(), receiver = b.argument("this", Obj("Box"));
+			var b = new IrBuilder(), receiver = b.argument("this", Obj(SymbolTable.intern("Box")));
 			var first = check(b, receiver),
-				next = b.fieldGet(receiver, "next", Obj("Box")),
+				next = b.fieldGet(receiver, "next", Obj(SymbolTable.intern("Box"))),
 				fromField = check(b, next),
-				other = b.fieldGet(receiver, "other", Obj("Box")),
+				other = b.fieldGet(receiver, "other", Obj(SymbolTable.intern("Box"))),
 				unknown = check(b, other);
 			b.returnValue(b.constInt(42));
 			var fn = b.finish(name, I32, Ordinary),
@@ -286,7 +286,7 @@ class NonNullFactsMain {
 				fields: [{name: "label", type: Bytes}],
 				methods: []
 			});
-			var b = new IrBuilder(), receiver = b.argument("this", Obj("Holder"));
+			var b = new IrBuilder(), receiver = b.argument("this", Obj(SymbolTable.intern("Holder")));
 			b.fieldSet(receiver, "label", b.constString("set"));
 			b.returnValue(b.constVoid());
 			made.functions.push(b.finish("Holder.new", Void, Ordinary));
@@ -326,12 +326,12 @@ class NonNullFactsMain {
 				fields: [{name: "label", type: Bytes}],
 				methods: []
 			});
-			var b = new IrBuilder(), receiver = b.argument("this", Obj("Holder"));
+			var b = new IrBuilder(), receiver = b.argument("this", Obj(SymbolTable.intern("Holder")));
 			b.fieldSet(receiver, "label", b.constString("set"));
 			b.returnValue(b.constVoid());
 			made.functions.push(b.finish("Holder.new", Void, Ordinary));
 			b = new IrBuilder();
-			var shaped = b.argument("shaped", Structure("Shape"));
+			var shaped = b.argument("shaped", Structure(SymbolTable.intern("Shape")));
 			if (written) {
 				var rows = b.rowsIn(b.currentBlock());
 				rows.store(IrOpcode.StructureSet, [shaped, b.constNull(Bytes)],

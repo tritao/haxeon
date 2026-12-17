@@ -39,7 +39,6 @@ private typedef ApiOwner = {
 }
 
 /** Projects the semantic program and its source-bearing declarations into the public API. */
-@:nullSafety(Strict)
 class ApiModelBuilder {
 	final semantic:SemanticProgram;
 	final modules:Map<String, String> = [];

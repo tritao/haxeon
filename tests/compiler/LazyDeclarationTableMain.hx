@@ -216,11 +216,11 @@ class LazyDeclarationTableMain {
 		function onMiss(name:String):Void {
 			if (materialized.exists(name))
 				return;
-			var ast = modules.get(name);
-			if (ast == null || semantic == null)
+			var ast = modules.get(name), target = semantic;
+			if (ast == null || target == null)
 				return;
 			materialized.set(name, (materialized.get(name) ?? 0) + 1);
-			semantic.registerModule(ast);
+			target.registerModule(ast);
 		}
 		function onAll():Void {
 			for (name in modules.keys())
@@ -242,11 +242,11 @@ class LazyDeclarationTableMain {
 		function onMissAll(name:String):Void {
 			if (materializedAll.exists(name))
 				return;
-			var ast = modules.get(name);
-			if (ast == null || semanticAll == null)
+			var ast = modules.get(name), target = semanticAll;
+			if (ast == null || target == null)
 				return;
 			materializedAll.set(name, (materializedAll.get(name) ?? 0) + 1);
-			semanticAll.registerModule(ast);
+			target.registerModule(ast);
 		}
 		semanticAll = SemanticProgram.forLazy(mainAst, onMissAll, () -> {
 			allCalls++;

@@ -31,5 +31,5 @@ function main():Int {
 		total += 100;
 	var doubled = [for (score in scores) score * 2];
 	var renamed = [for (name => score in scores) name + name => score];
-	return total + steps + doubled.length + renamed["bb"] - 16;
+	return total + steps + doubled.length + (renamed["bb"] ?? 0) - 16;
 }

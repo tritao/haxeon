@@ -7,7 +7,6 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 
 /** Packs and unpacks scalar leaves in an inline enum's overlapping payload words. */
-@:nullSafety(Strict)
 class IrInlineEnumWordAccess {
 	final bits:Int;
 	final wordType:IrType;
@@ -108,7 +107,10 @@ class IrInlineEnumWordAccess {
 			var encoded = builder.call(IrScalarWordBits.PACK, [value], I32);
 			bits == 32 ? encoded : builder.intToInt64(encoded);
 		case I32: bits == 32 ? value : builder.intToInt64(value);
-		case RawPtr, TypeRef, Abstract("native_callback"):
+		case RawPtr, TypeRef:
+			var encoded = builder.call(IrScalarWordBits.PACK, [value], I64);
+			bits == 64 ? encoded : builder.int64ToInt(encoded);
+		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 			var encoded = builder.call(IrScalarWordBits.PACK, [value], I64);
 			bits == 64 ? encoded : builder.int64ToInt(encoded);
 		case I64 if (bits == 64): value;
@@ -133,7 +135,9 @@ class IrInlineEnumWordAccess {
 		case EnumTag(_): builder.call(IrScalarWordBits.UNPACK,
 			[bits == 32 ? value : builder.int64ToInt(value)], type);
 		case I32: bits == 32 ? value : builder.int64ToInt(value);
-		case RawPtr, TypeRef, Abstract("native_callback"):
+		case RawPtr, TypeRef:
+			builder.call(IrScalarWordBits.UNPACK, [bits == 64 ? value : builder.intToInt64(value)], type);
+		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 			builder.call(IrScalarWordBits.UNPACK, [bits == 64 ? value : builder.intToInt64(value)], type);
 		case I64 if (bits == 64): value;
 		case F64 if (bits == 64): builder.call("__i64_to_f64_bits", [value], F64);

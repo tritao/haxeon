@@ -10,24 +10,29 @@ class EffectAllocationModel extends EffectAllocationBase {
 	public function new() super();
 }
 class EffectAllocationNoise implements Observable {
-	public var a:Int;
-	public var b:Int;
-	public var c:Int;
-	public var d:Int;
-	public var e:Int;
-	public var f:Int;
-	public var g:Int;
+	public var a:Int = 0;
+	public var b:Int = 0;
+	public var c:Int = 0;
+	public var d:Int = 0;
+	public var e:Int = 0;
+	public var f:Int = 0;
+	public var g:Int = 0;
 	public function new() {}
 }
 class EffectAllocationCensus {
-	static var model:EffectAllocationModel;
-	static var effect:Effect;
-	static var observed:Int;
+	static var model:EffectAllocationModel = new EffectAllocationModel();
+	static var effect:Null<Effect> = null;
+	static var observed:Int = 0;
 	public static function prepare():Void {
 		var noise = new EffectAllocationNoise();
 		model = new EffectAllocationModel();
 		var base:EffectAllocationBase = model;
 		effect = new Effect(() -> observed = base.value + model.extra + noise.a);
+		// Warm the runtime's empty pendingEffects queue once before the steady-state zero-allocation census.
+		model.value = -1;
+		ReactiveRuntime.flushEffects();
+		model.value = 0;
+		ReactiveRuntime.flushEffects();
 	}
 	public static function perform(n:Int):Int {
 		var total = 0;

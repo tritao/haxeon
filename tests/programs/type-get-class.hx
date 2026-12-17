@@ -36,14 +36,16 @@ function main():Int {
 	if (Type.getClass(new Base()) != (Base:Class<Dynamic>))
 		return 2;
 	var x:Dynamic = new Box(1), y:Dynamic = new Box("s");
-	if (Type.getClass(x) != Type.getClass(y) || Type.getClassName(Type.getClass(x)) != "Box")
+	var xClass = Type.getClass(x);
+	if (xClass == null || xClass != Type.getClass(y) || Type.getClassName(xClass) != "Box")
 		return 3;
 	var n:Dynamic = 5;
 	if (Type.getClass(n) != null || Type.getClass(null) != null)
 		return 4;
 	if (Type.getClass("s") != (String:Class<Dynamic>))
 		return 5;
-	if (Type.getSuperClass(Type.getClass(b)) != (Base:Class<Dynamic>))
+	var bClass = Type.getClass(b);
+	if (bClass == null || Type.getSuperClass(bClass) != (Base:Class<Dynamic>))
 		return 6;
 	var named:Named = new Child();
 	var held:Dynamic = named;

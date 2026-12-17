@@ -24,7 +24,6 @@ import compiler.types.typing.TypingSession;
  * `Type` throws: for an index out of range, an unknown name, a constructor with arguments given none, or a count of arguments
  * its constructor does not take.
  */
-@:nullSafety(Strict)
 class EnumCreation {
 	static inline final TEMPORARY_PREFIX = "$enum-creation:";
 

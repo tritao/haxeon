@@ -46,7 +46,6 @@ typedef WasmEnumLayout = {
 }
 
 /** One authoritative linear-memory layout for all managed Haxeon values. */
-@:nullSafety(Strict)
 class WasmLayout {
 	public final program:IrProgram;
 	public final runtimeTypeIds:WasmTypeIdPlan;
@@ -230,7 +229,7 @@ class WasmLayout {
 		var logical = logicalObject(object.name), declared = logical == null ? object.fields : logical.fields;
 		for (field in declared) {
 			var valueObject = switch IrTypeTools.valueType(field.type) {
-				case Obj(name): logicalObject(name);
+				case Obj(nameSym): var name = nameSym.name(); logicalObject(name);
 				default: null;
 			},
 				isInline = valueObject != null && valueObject.isValue,
@@ -293,8 +292,8 @@ class WasmLayout {
 		var nativeLayout = object.nativeLayout;
 		if (nativeLayout != null) {
 			var slots:Array<WasmInlineSlot> = [];
-			for (slot in valueLayout.leaves(Obj(name))) {
-				var native = valueLayout.nativeLeaf(Obj(name), slot);
+			for (slot in valueLayout.leaves(Obj(SymbolTable.intern(name)))) {
+				var native = valueLayout.nativeLeaf(Obj(SymbolTable.intern(name)), slot);
 				if (native == null) throw new InternalError('Missing native leaf for "$name"');
 				slots.push({
 					path: slot.path,
@@ -309,7 +308,7 @@ class WasmLayout {
 		var offset = 0, maximum = 1, slots:Array<WasmInlineSlot> = [], next = visiting.concat([name]);
 		for (field in object.fields) {
 			var childName:Null<String> = switch IrTypeTools.valueType(field.type) {
-				case Obj(child), Nullable(Obj(child)):
+				case Obj(childSym), Nullable(Obj(childSym)): var child = childSym.name();
 					var declaration = logicalObject(child);
 					declaration != null && declaration.isValue ? child : null;
 				default: null;

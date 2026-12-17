@@ -25,7 +25,7 @@ class IdentityValue {
 }
 
 class FreshModel implements Observable {
-	public var value:Int;
+	public var value:Int = 0;
 	public function new() initialize(5);
 	public function initialize(next:Int) value = next;
 }
@@ -88,7 +88,7 @@ function main():Int {
 	var optionalRecordValue:Null<ValueRecord> = null;
 	var ratioValue = 0.0;
 	var labelValue:Null<String> = null;
-	var identityValue:IdentityValue = null;
+	var identityValue:Null<IdentityValue> = null;
 	var freshEffectValue = 0;
 	var freshSignalEffectValue = 0;
 	var base = new Effect(() -> {
@@ -202,7 +202,9 @@ function main():Int {
 	if (baseValue != 5) return fail(23);
 	model.optionalLabel = null;
 	if (label.dirty) return fail(26);
-	model.identity = identityValue;
+	var currentIdentity = identityValue;
+	if (currentIdentity == null) return fail(31);
+	model.identity = currentIdentity;
 	if (identity.dirty) return fail(31);
 	model.identity = new IdentityValue(5);
 	if (!identity.dirty || base.dirty || count.dirty || other.dirty || item.dirty || ratio.dirty
@@ -225,7 +227,7 @@ function main():Int {
 		new Effect(() -> model.count = 9);
 	} catch (_:Dynamic) threw = true;
 	ReactiveRuntime.flushEffects();
-	var constructed:Model = null, constructorWriteThrew = false;
+	var constructed:Null<Model> = null, constructorWriteThrew = false;
 	try {
 		ReactiveRuntime.withTracking(count, () -> {
 			constructed = new Model();
@@ -237,7 +239,7 @@ function main():Int {
 		});
 	} catch (_:Dynamic) constructorWriteThrew = true;
 	var wire = new WireModel();
-	var enumModel = new EnumModel(), enumPhase:ObservablePhase = null;
+	var enumModel = new EnumModel(), enumPhase:Null<ObservablePhase> = null;
 	var enumReader = new Effect(() -> {
 		enumPhase = enumModel.phase;
 	});
@@ -274,8 +276,9 @@ function main():Int {
 	if (decodedLabel != "changed" || decodedReader.dirty) return fail(46);
 	decodedReader.dispose();
 	wireReader.dispose();
-	Sys.exit(threw && constructorWriteThrew && constructed != null && constructed.baseValue == 4
-		&& constructed.count == 1 && freshEffectValue == 6 && freshDerived.value == 7 && freshSignalEffectValue == 6
+	var built = constructed;
+	Sys.exit(threw && constructorWriteThrew && built != null && built.baseValue == 4
+		&& built.count == 1 && freshEffectValue == 6 && freshDerived.value == 7 && freshSignalEffectValue == 6
 		&& freshSignalDerived.value == 7 && !count.dirty && !other.dirty && !label.dirty ? 42 : 24);
 	return 1;
 }

@@ -4,7 +4,7 @@ class Box<T> {
 	public function new(values:Array<T>)
 		this.values = values;
 
-	public function first():T
+	public function first():Null<T>
 		return values.shift();
 
 	public function put(index:Int, value:T):Void

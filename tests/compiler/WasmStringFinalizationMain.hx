@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmLayout;
@@ -80,7 +81,7 @@ class WasmStringFinalizationMain {
 			context.enumStringTable = 256;
 			context.enumStringRows = 1;
 			WasmLinearRuntime.register(context, [for (native in program.natives) native.name => true]);
-			return module.functions[functions.get("__std_string")].body.length;
+			return module.functions[Needed.present(functions.get("__std_string"), "__std_string")].body.length;
 		}
 		if (instructionCount(1) != instructionCount(100))
 			throw "Enum constructors grew the shared Wasm32 formatter";
@@ -167,9 +168,9 @@ class WasmStringFinalizationMain {
 			{
 				name: "Carrier",
 				cases: [
-					{name: "First", params: [I32, EnumTag("TagA")]},
-					{name: "Second", params: [I32, EnumTag("TagB")]},
-					{name: "Other", params: [EnumTag("TagA"), I32]},
+					{name: "First", params: [I32, EnumTag(SymbolTable.intern("TagA"))]},
+					{name: "Second", params: [I32, EnumTag(SymbolTable.intern("TagB"))]},
+					{name: "Other", params: [EnumTag(SymbolTable.intern("TagA")), I32]},
 					{name: "Empty", params: []}
 				]
 			},
@@ -218,8 +219,8 @@ class WasmStringFinalizationMain {
 			{
 				name: "Carrier",
 				cases: [
-					{name: "First", params: [EnumTag("A"), EnumTag("B")]},
-					{name: "Second", params: [EnumTag("A;e:B")]}
+					{name: "First", params: [EnumTag(SymbolTable.intern("A")), EnumTag(SymbolTable.intern("B"))]},
+					{name: "Second", params: [EnumTag(SymbolTable.intern("A;e:B"))]}
 				]
 			}
 		];
@@ -331,11 +332,11 @@ class WasmStringFinalizationMain {
 		function make(name:String, enumName:String):compiler.ir.IrFunction {
 			var b = new compiler.ir.IrBuilder(),
 				value = b.constInt(7),
-				result = b.freshValue("v", Enum(enumName));
+				result = b.freshValue("v", Enum(SymbolTable.intern(enumName)));
 			b.rowsIn(b.currentBlock()).makeEnum(result, enumName, 0, [value], IrPosition.generated("test"));
 			if (enumName == "Live") {
 				b.toDyn(result);
-				var typedOnly = b.freshValue("v", Enum("TypedOnly"));
+				var typedOnly = b.freshValue("v", Enum(SymbolTable.intern("TypedOnly")));
 				b.rowsIn(b.currentBlock()).makeEnum(typedOnly, "TypedOnly", 0, [value], IrPosition.generated("test"));
 			}
 			b.returnValue(b.constInt(42));
@@ -361,7 +362,7 @@ class WasmStringFinalizationMain {
 		var program = new IrProgram("main");
 		program.enums = [
 			{name: "TagOnly", cases: [{name: "One", params: []}, {name: "Two", params: []}]},
-			{name: "Payload", cases: [{name: "With", params: [EnumTag("TagOnly")]}]}
+			{name: "Payload", cases: [{name: "With", params: [EnumTag(SymbolTable.intern("TagOnly"))]}]}
 		];
 		program.natives = [
 			{
@@ -373,8 +374,8 @@ class WasmStringFinalizationMain {
 			}
 		];
 		var b = new compiler.ir.IrBuilder(),
-			tag = b.constNull(EnumTag("TagOnly")),
-			payload = b.freshValue("v", Enum("Payload"));
+			tag = b.constNull(EnumTag(SymbolTable.intern("TagOnly"))),
+			payload = b.freshValue("v", Enum(SymbolTable.intern("Payload")));
 		b.rowsIn(b.currentBlock()).makeEnum(payload, "Payload", 0, [tag], IrPosition.generated("test"));
 		b.call("__std_string", [b.toDyn(payload)], Bytes);
 		b.returnValue(b.constInt(42));

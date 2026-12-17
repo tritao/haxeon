@@ -1,6 +1,6 @@
 class DiffStoredProperty implements Diffable {
-	@:isVar public var value(get, set):Int;
-	public var other(default, set):Int;
+	@:isVar public var value(get, set):Int = 0;
+	public var other(default, set):Int = 0;
 	public function new() {
 		value = 1;
 		other = 2;

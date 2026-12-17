@@ -6,7 +6,6 @@ import build.Target.TargetArch;
 import build.Target.TargetOs;
 
 /** Converts logical package outputs to paths below one build root. */
-@:nullSafety(Strict)
 class TargetLayout {
 	final environment:BuildEnvironment;
 
@@ -42,6 +41,15 @@ class TargetLayout {
 			environment.buildRoot,
 			targetDirectory(),
 			packageName == "" ? "main.wasm" : packageName + ".wasm"
+		]);
+
+	/** Stamp file written when a dependency package's compilation unit (`.hxcu`) has been compiled into the unit cache. */
+	public function compilationUnitStampPath(packageName:String):String
+		return Path.join([
+			environment.buildRoot,
+			targetDirectory(),
+			"units",
+			safeFfiName(packageName) + ".hxcu.stamp"
 		]);
 
 	public function objectPath(packageName:String, source:String):String {

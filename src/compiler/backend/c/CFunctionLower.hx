@@ -22,7 +22,6 @@ import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 
 /** An IR construct the C backend does not lower yet: the compile stops with what and where (docs/design/AOT_BACKEND.md). */
-@:nullSafety(Strict)
 class HlcUnsupported extends InternalError {}
 
 /**
@@ -31,7 +30,6 @@ class HlcUnsupported extends InternalError {}
  * resolves them, so both backends agree on every slot, field and type. What both backends decide alike, such as which rows
  * check their receiver for null, is decided once in `HlLoweringDecisions`.
  */
-@:nullSafety(Strict)
 class CFunctionLower {
 	final module:CModule;
 	final types:CTypes;
@@ -120,7 +118,7 @@ class CFunctionLower {
 		});
 		var key = module.view.typedInterfaceKey(body.name);
 		if (key != null)
-			module.collectType(IrType.Abstract(key));
+			module.collectType(IrType.Abstract(compiler.core.Symbol.SymbolTable.intern(key)));
 		eachRow((_, row) -> collectRow(row));
 	}
 
@@ -381,7 +379,7 @@ class CFunctionLower {
 			signature:{arguments:Array<Int>, result:Int}):Void {
 		var slotNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
 			entryNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
-			keyType = module.typeIndex(IrType.Abstract(key)),
+			keyType = module.typeIndex(IrType.Abstract(compiler.core.Symbol.SymbolTable.intern(key))),
 			slotType = module.slotResult(slotNative);
 		var receiver = '(vdynamic*)${v(arguments[0])}';
 		write('\t{ static ${cTypeOf(slotType)} slot_cache; ${cTypeOf(slotType)} slot = hlc_atomic_load(&slot_cache); if( !slot ) { slot = ${callExpression(slotNative, [typeAddress(keyType)], [module.typeRef])}; hlc_atomic_store(&slot_cache, slot); }\n');
@@ -633,7 +631,7 @@ class CFunctionLower {
 			return '(hl_type*)${functionPointerOf(module.requireSlot(HlLoweringDecisions.ARRAY_TYPE_OF))}(${typeValue(nested)})';
 		return typeAddress(switch type {
 			// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
-			case Virtual(name): module.symbols.interfaceType(name);
+			case Virtual(sym): module.symbols.interfaceType(sym.name());
 			default: module.typeIndex(type);
 		});
 	}
@@ -940,7 +938,7 @@ class CFunctionLower {
 	/** The IR name of an object or interface value's type, which the symbol table's method slots are keyed by. */
 	function irTypeName(value:IrValueId):String
 		return switch body.valueType(value) {
-			case Obj(name), Virtual(name): name;
+			case Obj(sym), Virtual(sym): sym.name();
 			default: throw new InternalError('IR value ${(value : Int)} of ${body.name} is not an object');
 		};
 

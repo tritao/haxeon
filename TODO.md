@@ -167,8 +167,11 @@ Design debt and levers left once the peak work lands:
   transaction, undone with a build not taken (a module whose prints a rollback
   restored is printed again, `ModulePrintTables.stale`), stored by module
   (`WrittenQueryKind.persistAs`, store format 61); naming a type reads its
-  kind (`FactAspect.TypeKind`), which replaced the partial-read rule. Done;
-  prints computed on demand wait for the canonical forms as queries (M4c).
+  kind (`FactAspect.TypeKind`), which replaced the partial-read rule. Canonical
+  forms (`CanonicalModule`, `SessionState.canonicalModules`) and derived module
+  prints (`ModulePrintTables.derived`) are now `ComputedQueryKind`s on
+  `QueryDatabase` (M4c done; `ModuleState`'s 12 mutable `canonical*` fields and
+  `ModulePrintTables.applied` are removed).
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm
@@ -202,18 +205,23 @@ Design debt and levers left once the peak work lands:
   `DeclarationFacts` owner-`SymbolId` member lookups, and hot typer
   `DeclarationTable` / `MemberAccess` callers (`ExpressionTyper`,
   `StatementTyper`, `ConversionResolver`, `StaticExtensions`, `NullSafety`,
-  `TypingContext.lexicalOwnerSymbol`) are done. Left: carrying `SymbolId`
-  directly on `IrType` constructors (mechanical 221-file change; `IrBody`
-  passes already get lock-free `SymbolId`s via `IrTypeIds.symbolId`).
-- **Cached compilation units** (ADR 0005): class-body typing, memoized IR
-  passes, HL lowering/relocation, and `DigestStore` are parallelized; Migration
-  Steps 1–3 are landed (`.hxcu` `CompilationUnitArtifact`, deterministic
-  `CompilationUnitCodec`, content-addressed `CompilationUnitCache` with bounded
-  `prune` eviction, `stdlib` unit capture/reuse, multi-package
-  `--package-root`/`--dependency-root` discovery with parallel per-package
-  digesting and composite `_bundle` seed, `haxeon build` default `--unit-cache`
-  / `HAXEON_UNIT_CACHE`, and round-trip/reuse tests). Left: Migration Steps 4–5
-  (parallel compilation of independent units and CI cache sharing).
+  `TypingContext.lexicalOwnerSymbol`), and carrying `SymbolId` directly on the
+  6 named `IrType` constructors (`Enum`, `EnumTag`, `Obj`, `Abstract`,
+  `Virtual`, `Structure`, with `IrTypeMap` integer hashing, `IrTypeIdentity`
+  integer equality, and text-only wire codecs) are done.
+- **Cached compilation units** (ADR 0005, Steps 1–5 landed): class-body typing,
+  memoized IR passes, HL lowering/relocation, and `DigestStore` are parallelized;
+  `.hxcu` `CompilationUnitArtifact`, deterministic `CompilationUnitCodec`,
+  content-addressed `CompilationUnitCache` (with bounded `prune` eviction and
+  `HAXEON_UNIT_CACHE_READONLY` read-through layers), `stdlib` unit capture/reuse,
+  multi-package `--package-root`/`--dependency-root` discovery, `--compile-unit`
+  standalone unit compilation, `ArtifactKind.CompilationUnit` per-unit DAG
+  actions in `BuildPlanner`/`PlanLowerer`/`WorkspaceBuild` (with parallel
+  execution and workspace deduplication), `HAXEON_UNIT_CACHE` + `actions/cache@v4`
+  in CI, zero-bundle multi-segment independent `.hxcu` merging
+  (`QueryDatabase.load` + `IrFunctionTable` per-segment base offsets +
+  `CompilationUnitLoader.loadMultiUnitSeed`), and round-trip/reuse/DAG tests
+  are all landed.
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
@@ -265,12 +273,14 @@ Design debt and levers left once the peak work lands:
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** `Loose`
      mode (along with `FlowFacts.callCleared` / `resolveAcrossCalls`) is now
      retired (legacy `@:nullSafety` / `@:nullSafety(Loose)` / `--macro nullSafety`
-     upgrades to `Strict`), and redundant `"nullSafety": "strict"` entries are
-     removed from all `packages/*/haxeon.json` manifests. Left (post-ADR 0006,
-     once stock-Haxe Stage 1 bootstrap is dropped): remove `@:nullSafety(Strict)`
-     annotations from `src/` and retire `"nullSafety"` / `warn` from manifests,
-     keeping only the single legacy-compat `off` mode for Haxelib packages with
-     boundary null checks.
+     upgrades to `Strict`), strict null safety is now the universal compiler
+     default (`NullSafety.hx` / `CompileOptions.hx`), all 1,353 `@:nullSafety(Strict)`
+     annotations are removed from `src/` and `lib/portable/`, and redundant
+     `"nullSafety": "strict"` entries are removed from `packages/*` and
+     `templates/*`. Left (post-ADR 0006, once stock-Haxe Stage 1 bootstrap is
+     dropped): retire `"nullSafety"` / `warn` from manifests, keeping only the
+     single legacy-compat `off` mode for Haxelib packages with boundary null
+     checks.
 - **Decompose remaining large compiler files.** `IrGenerator.hx` (~1,275 lines)
   and `BodyTyper.hx` (~4,300 lines) are the main remaining decomposition candidates
   (directory layout cleanup is done: zero file-less roots remain in `src/`).

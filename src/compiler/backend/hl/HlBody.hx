@@ -13,7 +13,6 @@ import haxe.io.Bytes;
  * empty column whenever `c`, `d`, or `pool` is all-zero/unused) so lowered functions hold
  * zero GC-scanned opcode objects.
  */
-@:nullSafety(Strict)
 class HlBody {
 	static final EMPTY_BYTES = Bytes.alloc(0);
 	public static final EMPTY_COLUMN = new IrColumn();
@@ -322,7 +321,6 @@ class HlBody {
 }
 
 /** Reusable scratch builder for constructing `HlBody` instances without per-instruction heap allocations. */
-@:nullSafety(Strict)
 class HlBodyBuilder {
 	static final EMPTY_COLUMN = new IrColumn();
 

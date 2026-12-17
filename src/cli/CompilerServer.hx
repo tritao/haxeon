@@ -48,7 +48,6 @@ import sys.thread.Thread;
  * keeps its worker by sending keepalive pings (see `CompilerClient.keepWorkersAlive`), so a long pause in a live session
  * does not cost the next edit a cold compile, and a session that ends or dies stops pinging and frees the worker.
  */
-@:nullSafety(Strict)
 class CompilerServer {
 	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
 	static function exitWithOwner(owner:Int):Void {

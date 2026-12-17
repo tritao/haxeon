@@ -12,7 +12,6 @@ import compiler.core.InternalError;
  * sections name entries by key, so a function's indices only need to be found in the build's tables, never written back into
  * its code. A tool that shows one function with this build's indices rewrites it (`rewritten`, `HlRelocations.materialize`).
  */
-@:nullSafety(Strict)
 class HlLink {
 	/** `relocate`: the function does not hold in this build, and is lowered again. */
 	public static inline final STALE = -1;

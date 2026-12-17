@@ -15,7 +15,6 @@ import compiler.types.Type.CompilerType;
  * extension applies either, the error stands as it is. `span` is the call's, which tells the call that failed apart from a call
  * among its arguments.
  */
-@:nullSafety(Strict)
 class MissingMember extends CompileError {
 	public final span:SourceSpan;
 

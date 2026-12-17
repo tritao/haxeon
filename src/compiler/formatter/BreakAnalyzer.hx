@@ -15,7 +15,6 @@ private typedef DelimiterGroup = {
 }
 
 /** Classifies token boundaries and turns overlong delimited groups into constraints. */
-@:nullSafety(Strict)
 class BreakAnalyzer {
 	public static function analyze(line:UnwrappedLine, syntax:SyntaxInfo, config:FormatConfig):Array<Boundary> {
 		var tokens = line.tokens,

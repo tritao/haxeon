@@ -19,15 +19,18 @@ class WarningRulesMain {
 		Sys.println("PASS: warning rules set levels per module, @:noWarning silences a declaration, and neither rebuilds");
 	}
 
+	static function parseRule(text:String):WarningRule
+		return Needed.present(WarningRule.parse(text), 'warning rule "$text"');
+
 	static function testRules():Void {
 		for (text in ["unused-local=off", "all=error", "null-default=warn:app.ui"])
-			expect(WarningRule.parse(text).argument() == text, 'a rule reads back as written: $text');
+			expect(parseRule(text).argument() == text, 'a rule reads back as written: $text');
 		for (bad in ["unused-local", "unused-locals=off", "all=loud", "all=off:a-b", "=off"])
 			expect(WarningRule.parse(bad) == null, 'not a rule: $bad');
 		var rules = [
-			WarningRule.parse("all=error"),
-			WarningRule.parse("unused-local=warn"),
-			WarningRule.parse("unused-local=off:app.gen")
+			parseRule("all=error"),
+			parseRule("unused-local=warn"),
+			parseRule("unused-local=off:app.gen")
 		];
 		expect(WarningRule.levelOf(rules, "app.Main", DiagnosticCode.UNUSED_LOCAL) == Warn, "a named rule refines all");
 		expect(WarningRule.levelOf(rules, "app.Main", DiagnosticCode.NULL_DEFAULT) == Error,
@@ -58,11 +61,11 @@ class WarningRulesMain {
 		compiler.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		var result = compiler.compile("Main");
 		expect(compiler.warnings(result.moduleNames).length == 1, "the unused local warns");
-		compiler.options = compiler.options.withWarnings([WarningRule.parse("unused-local=off")]);
+		compiler.options = compiler.options.withWarnings([parseRule("unused-local=off")]);
 		expect(compiler.warnings(result.moduleNames).length == 0, "turned off, it is not reported");
 		var again = compiler.compile("Main");
 		expect(again.retyped.length == 0, 'changing the rules types nothing again: ${again.retyped}');
-		compiler.options = compiler.options.withWarnings([WarningRule.parse("all=error")]);
+		compiler.options = compiler.options.withWarnings([parseRule("all=error")]);
 		var raised = compiler.warnings(result.moduleNames);
 		expect(raised.length == 1 && raised[0].severity.match(Error) && raised[0].code == "W1005",
 			"raised to an error, it keeps its code: " + describe(raised));
@@ -74,15 +77,15 @@ class WarningRulesMain {
 			failed = error.diagnostics;
 		expect(reported.length == 0 && failed.length == 1, "an error-level warning fails the compile");
 		compiler.options = compiler.options.withWarnings([
-			WarningRule.parse("all=error"),
-			WarningRule.parse("all=off:Main")
+			parseRule("all=error"),
+			parseRule("all=off:Main")
 		]);
 		expect(compiler.warnings(result.moduleNames).length == 0, "a later rule on the module wins");
 
 		// The language service shows the document's warnings at the same levels.
 		var service = new LanguageService("stdlib");
 		service.configure("default", "default", [], null, "", null, null, null,
-			[WarningRule.parse("unused-local=error")]);
+			[parseRule("unused-local=error")]);
 		service.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		service.analyze("Main");
 		var shown = [for (diagnostic in service.diagnostics("Main.hx")) if (diagnostic.code == "W1005") diagnostic];

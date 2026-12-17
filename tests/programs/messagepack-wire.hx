@@ -9,13 +9,13 @@ import std.wire.MessagePackWriter;
 @:wire
 class WireNumbers {
 	@:id(1)
-	public var small:Int64;
+	public var small:Int64 = 0;
 	@:id(2)
-	public var large:Int64;
+	public var large:Int64 = 0;
 	@:id(3)
-	public var values:Array<Int64>;
+	public var values:Array<Int64> = [];
 	@:id(4)
-	public var byName:Map<String, Int64>;
+	public var byName:Map<String, Int64> = [];
 
 	public function new() {}
 }

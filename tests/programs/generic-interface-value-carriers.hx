@@ -59,22 +59,26 @@ class DerivedIntCarrierImpl implements DerivedIntCarrier {
 	public function echo(value:Int):Int return value;
 }
 class CarrierCensus {
-	static var pointerCarrier:Carrier<hl.Bytes>;
-	static var intCarrier:Carrier<Int>;
-	static var floatCarrier:Carrier<Float>;
-	static var valueCarrier:Carrier<CarrierValue>;
-	static var genericPointer:Carrier<hl.Bytes>;
-	static var genericInt:Carrier<Int>;
-	static var genericFloat:Carrier<Float>;
-	static var genericValue:Carrier<CarrierValue>;
-	static var nullableInt:Carrier<Null<Int>>;
-	static var derivedInt:DerivedIntCarrier;
-	static var mutatingValue:Carrier<CarrierValue>;
-	static var boundInt:Int->Int;
-	static var boundValue:CarrierValue->CarrierValue;
-	static var pointer:hl.Bytes;
-	static var source:PointerSource<hl.Bytes>;
-	static var payload:CarrierValue;
+	@:nullSafety(Off)
+	public static function nullPointer():hl.Bytes return null;
+	static function defaultInt(value:Int):Int return value;
+	static function defaultValue(value:CarrierValue):CarrierValue return value;
+	static var pointerCarrier:Carrier<hl.Bytes> = new PointerCarrier();
+	static var intCarrier:Carrier<Int> = new IntCarrier();
+	static var floatCarrier:Carrier<Float> = new FloatCarrier();
+	static var valueCarrier:Carrier<CarrierValue> = new ValueCarrier();
+	static var genericPointer:Carrier<hl.Bytes> = new GenericCarrier<hl.Bytes>();
+	static var genericInt:Carrier<Int> = new GenericCarrier<Int>();
+	static var genericFloat:Carrier<Float> = new GenericCarrier<Float>();
+	static var genericValue:Carrier<CarrierValue> = new GenericCarrier<CarrierValue>();
+	static var nullableInt:Carrier<Null<Int>> = new GenericCarrier<Null<Int>>();
+	static var derivedInt:DerivedIntCarrier = new DerivedIntCarrierImpl();
+	static var mutatingValue:Carrier<CarrierValue> = new MutatingCarrier();
+	static var boundInt:Int->Int = defaultInt;
+	static var boundValue:CarrierValue->CarrierValue = defaultValue;
+	static var pointer:hl.Bytes = nullPointer();
+	static var source:PointerSource<hl.Bytes> = new PointerSourceImpl(nullPointer());
+	static var payload:CarrierValue = new CarrierValue(0, "");
 	public static function prepare(value:hl.Bytes):Void {
 		pointerCarrier = new PointerCarrier();
 		intCarrier = new IntCarrier();
@@ -182,7 +186,7 @@ class CarrierCensus {
 }
 function main():Int {
 	#if !wasm
-	CarrierCensus.prepare(null);
+	CarrierCensus.prepare(CarrierCensus.nullPointer());
 	if (!CarrierCensus.checkMutation()) return 10;
 	if (!CarrierCensus.checkNullable()) return 14;
 	if (!CarrierCensus.checkInvalid()) return 16;

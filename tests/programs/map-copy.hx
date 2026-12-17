@@ -73,9 +73,12 @@ function main():Int {
 	var boxes:Map<String, Box> = new Map();
 	boxes.set("x", new Box(5));
 	var boxCopy = boxes.copy();
-	boxCopy.get("x").n = 6;
+	var copiedBox = boxCopy.get("x");
+	if (copiedBox != null)
+		copiedBox.n = 6;
 	// A copy is shallow: both maps hold the same object.
-	if (boxes.get("x").n != 6)
+	var originalBox = boxes.get("x");
+	if (originalBox == null || originalBox.n != 6)
 		failures += 512;
 	var empty:Map<Int, Int> = new Map();
 	var emptyCopy = empty.copy();

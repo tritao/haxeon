@@ -19,7 +19,6 @@ import compiler.types.typing.calls.VoidArguments;
  * commas, as the runtime prints the value itself. An argument that is an enum value is printed by its own helper, so neither
  * the value nor an enum it holds is put in `Dynamic`: printing an enum does not keep it from being an inline value.
  */
-@:nullSafety(Strict)
 class EnumTextGenerator {
 	public static inline final PREFIX = "$enum-text:";
 

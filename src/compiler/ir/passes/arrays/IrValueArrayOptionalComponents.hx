@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.codec.IrTypeCodec;
@@ -11,7 +12,6 @@ import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
 /** Scalar component boundary for nonescaping nullable struct elements. */
-@:nullSafety(Strict)
 class IrValueArrayOptionalComponents {
 	final element:IrType;
 	final wrapper:IrType;
@@ -22,11 +22,11 @@ class IrValueArrayOptionalComponents {
 
 	public function new(objects:IrObjectTable, element:IrType, helpers:IrValueArraySlotHelpers) {
 		var name = switch element {
-			case Nullable(Obj(value)): value;
+			case Nullable(Obj(valueSym)): var value = valueSym.name(); value;
 			default: throw new InternalError("Expected a nullable struct element");
 		};
 		this.element = element;
-		this.wrapper = Obj(IrOptionalScalarFlow.wrapperName(name));
+		this.wrapper = Obj(SymbolTable.intern(IrOptionalScalarFlow.wrapperName(name)));
 		this.helpers = helpers;
 		this.bridge = new IrValueArrayBridge(element, element, objects, helpers);
 		this.slots = new IrInlineValueLayout(objects).slots(element);
@@ -70,7 +70,7 @@ class IrValueArrayOptionalComponents {
 				array = get.argument("array", arrayType),
 				index = get.argument("index", I32),
 				wrapperName = switch wrapper {
-					case Obj(value): value;
+					case Obj(valueSym): var value = valueSym.name(); value;
 					default: throw new InternalError("Invalid optional wrapper");
 				};
 			get.call(helpers.checker([], false), [array, index], Void);

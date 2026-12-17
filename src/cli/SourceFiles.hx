@@ -8,7 +8,6 @@ import sys.FileSystem;
  * The Haxe source files named on a command line. A directory stands for the `.hx` files under it: HashLink's native file read
  * crashes the process on a directory instead of failing, so commands that read user-given paths go through here first.
  */
-@:nullSafety(Strict)
 class SourceFiles {
 	/** Each path as a file, or the `.hx` files under it in name order when it is a directory. */
 	public static function expand(paths:Array<String>):Array<String> {

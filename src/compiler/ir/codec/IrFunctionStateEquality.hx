@@ -14,7 +14,6 @@ import compiler.ir.IrVerifier;
  * Conservative, allocation-light equality of all state encoded by IrBodyCodec, positions included: they count from their
  * declarations (`IrPosition`), so a function only moved in its file is the same. It reads rows, never decoding a body.
  */
-@:nullSafety(Strict)
 class IrFunctionStateEquality {
 	public static function same(left:IrFunction, right:IrFunction):Bool
 		return left == right || compareBodies(left.encodedBody(), right.encodedBody());

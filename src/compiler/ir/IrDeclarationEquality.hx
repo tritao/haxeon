@@ -8,7 +8,6 @@ import compiler.ir.Ir;
  * compare it by: the parts the canonical encoding writes (`CanonicalIrCodec.encodeTables`). A declaration is never changed once
  * made, and the stages make new ones every build, so the same object is the fast case and the parts decide the rest.
  */
-@:nullSafety(Strict)
 class IrDeclarationEquality {
 	/** Every part of an `IrObject`. */
 	public static function sameObject(a:IrObject, b:IrObject):Bool {

@@ -4,7 +4,6 @@ import project.FfiManifest.ResolvedFfiImport;
 import project.sources.PackageSource;
 
 /** Paths in a resolved package have already been canonicalized. */
-@:nullSafety(Strict)
 class ResolvedPackage {
 	public final id:PackageId;
 	public final name:String;

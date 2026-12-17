@@ -1,7 +1,6 @@
 package build;
 
 /** Deterministic presentation of wall-clock measurements for one build invocation. */
-@:nullSafety(Strict)
 class BuildTimings {
 	final entries:Array<{name:String, milliseconds:Float}>;
 

@@ -237,7 +237,7 @@ function nested():Bool {
 	var row = shelves.get(Row(2)), one = direct.get(Row(1));
 	if (row == null || row.name != "row" || one == null || one.weight != 1 || shelves.toString().length == 0)
 		return false;
-	return subclass.added == 11 && subclass.at(1).weight == 6 && found == inner && found.at(0).name == "comice"
+	return subclass.added == 11 && subclass.at(1).weight == 6 && found != null && found == inner && found.at(0).name == "comice"
 		&& mapped != null && mapped.weight == 8;
 }
 

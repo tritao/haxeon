@@ -26,11 +26,11 @@ class ValueConstructorDestinationMain {
 					check(source, dir, target, inlining);
 		} catch (error:Dynamic) {
 			cleanup(dir);
-			Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior);
+			Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior ?? '');
 			throw error;
 		}
 		cleanup(dir);
-		Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior);
+		Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior ?? '');
 		Sys.println('PASS: value constructor destinations on all targets');
 	}
 

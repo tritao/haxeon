@@ -8,7 +8,6 @@ import compiler.ir.Ir.IrType;
  * The stored width of a field, as its declaration states it (docs/design/DECLARED_WIDTHS.md): a C record's field by its
  * layout, which alone can say a width no IR type has (a 4-byte `c_long` held in an I64), any other by its width type.
  */
-@:nullSafety(Strict)
 class IrFieldStorage {
 	/**
 	 * The width a field declared as `declared`, with the C layout `native` if it has one, stores a scalar at, or null for a

@@ -100,7 +100,6 @@ enum HxiDeclaration {
 		span:SourceSpan);
 }
 
-@:nullSafety(Strict)
 class HxiInterface {
 	/** The name an interface imported from `header` gets when its manifest names none: the header's file name. */
 	public static function defaultName(header:String):String

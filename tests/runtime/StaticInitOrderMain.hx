@@ -135,7 +135,7 @@ class StaticInitOrderMain {
 		File.saveBytes(path, bytes);
 		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
-			status = child.exitCode();
+			status = Needed.present(child.exitCode(), "child exit code");
 		child.close();
 		return {status: status, output: output};
 	}

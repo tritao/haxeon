@@ -51,7 +51,6 @@ enum PatchDecision {
 }
 
 /** Compares the exact ABI descriptors consumed by HL lowering. */
-@:nullSafety(Strict)
 class PatchPlanner {
 	/**
 	 * `addsFunctions`: the running module can take functions and types a patch adds (HashLink live patching), so a new function

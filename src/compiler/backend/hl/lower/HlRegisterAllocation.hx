@@ -19,7 +19,6 @@ import compiler.backend.hl.HlOp;
  * every register live into a handler stays live throughout each block it protects. Arguments keep their registers, and
  * a register whose address is taken (`Ref`) keeps a slot of its own.
  */
-@:nullSafety(Strict)
 class HlRegisterAllocation {
 	// Scratch kept from one function to the next: lowering a program allocates each array once, at the size of its largest function.
 	final pinned:Array<Bool> = [];

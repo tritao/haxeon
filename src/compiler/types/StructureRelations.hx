@@ -48,7 +48,6 @@ typedef StructureMismatch = {
 }
 
 /** A structure's comparison in progress, to stop at a structure that contains itself. */
-@:nullSafety(Strict)
 class StructureConversion {
 	public final actual:CompilerType;
 	public final expected:Array<AnonymousField>;
@@ -71,7 +70,6 @@ class StructureConversion {
  * one; a `dynamic` method is a writable field of its function type. Optional and required stand for each other, but only an
  * object literal's open structure may lack an optional field (it gains it): a declared structure or a class may not.
  */
-@:nullSafety(Strict)
 class StructureRelations {
 	final declarations:DeclarationIndex;
 	final relations:TypeRelations;

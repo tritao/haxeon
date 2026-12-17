@@ -8,7 +8,6 @@ import compiler.core.Source.SourceFile;
  * made with `substr` at a token offset lands in the wrong place once a character before it takes more than one byte; every
  * rewrite a tool makes goes through here instead.
  */
-@:nullSafety(Strict)
 class SourceEdits {
 	final file:SourceFile;
 	final edits:Array<{start:Int, end:Int, text:String}> = [];

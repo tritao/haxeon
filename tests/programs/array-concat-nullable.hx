@@ -5,6 +5,7 @@ typedef Parts = {
 	final ?extra:Array<Int>;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var parts:Parts = {items: [10, 20], extra: [12]};
 	var all = parts.items.concat(parts.extra),

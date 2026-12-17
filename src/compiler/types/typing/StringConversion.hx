@@ -33,7 +33,6 @@ import compiler.types.typing.generators.FlagsGenerator;
  * - Float and Dynamic values go through `runtime.ValueText.of`, and everything else through the runtime's boxed
  *   conversion.
  */
-@:nullSafety(Strict)
 class StringConversion {
 	/** Whether a value of `type` is a String or converts to one implicitly. */
 	public static function isStringConvertible(session:TypingSession, type:CompilerType):Bool

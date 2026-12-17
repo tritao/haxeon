@@ -37,7 +37,6 @@ typedef CheckSessionLink = {
  * A typed lint the compile server of a project's check runs in the session that check keeps, in place of the check
  * (`CompilerClient.lint`): `haxeon lint` builds the project as `haxeon check` does with one of these (`LoweringContext.lint`).
  */
-@:nullSafety(Strict)
 class ServedLint {
 	public final request:LintRequest;
 
@@ -61,7 +60,6 @@ class ServedLint {
  * Starts/reuses a private project worker. Unsupported hosts retain the one-shot compiler. Workers of every
  * build root share one per-user session directory, so the resident limits bound the whole machine.
  */
-@:nullSafety(Strict)
 class CompilerClient {
 	static inline final BINARY_SAMPLE_BYTES = 65536;
 
@@ -868,13 +866,24 @@ class CompilerClient {
 			}
 		}
 		if (!hasUnit) {
-			var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
-			if (envUnit != null && envUnit != "on")
-				result = result.concat(["--unit-cache=" + envUnit]);
-			else
-				result = result.concat(["--unit-cache=" + Path.join([buildRoot, ".haxeon", "unit-cache"])]);
+			var resolved = resolvedUnitCache(null, buildRoot);
+			result = result.concat(["--unit-cache=" + resolved]);
 		}
 		return result;
+	}
+
+	/**
+	 * Resolves the effective `--unit-cache=` value (`explicit` > `HAXEON_UNIT_CACHE` env var
+	 * > `<buildRoot>/.haxeon/unit-cache`). Returns `"off"` when unit caching is disabled.
+	 * Read-only fallback layers are configured separately via `HAXEON_UNIT_CACHE_READONLY`.
+	 */
+	public static function resolvedUnitCache(explicit:Null<String>, buildRoot:String):String {
+		if (explicit != null && StringTools.trim(explicit) != "" && StringTools.trim(explicit) != "on")
+			return StringTools.trim(explicit);
+		var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
+		if (envUnit != null && envUnit != "on")
+			return envUnit;
+		return Path.join([buildRoot, ".haxeon", "unit-cache"]);
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {

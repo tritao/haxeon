@@ -87,7 +87,7 @@ internal function nativeFieldCount(object:Dynamic):Int {
 
 internal function nativeFieldName(object:Dynamic, index:Int):String {
 	var dynamicObject = DynamicObject.of(object);
-	return dynamicObject == null ? objectFieldName(object, index) : dynamicObject.nameAt(index);
+	return dynamicObject == null ? objectFieldName(object, index) : (dynamicObject.nameAt(index) ?? "");
 }
 
 internal function nativeCopy(object:Dynamic):Dynamic {
@@ -115,7 +115,7 @@ inline function field(object:Dynamic, name:String):Dynamic {
 		return StringMethods.field(text, name);
 	}
 	if (name == "length" && object is Array) {
-		var array:Array<Dynamic> = object;
+		var array:Array<Dynamic> = cast object;
 		return array.length;
 	}
 	return nativeField(object, name);

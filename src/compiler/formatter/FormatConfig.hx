@@ -8,7 +8,6 @@ typedef FormatConfig = {
 	var useTabs:Bool;
 }
 
-@:nullSafety(Strict)
 class FormatConfigTools {
 	/** An explicit configuration, for the engine's own tests. Tools use ProjectFormat, which reads a project's setting. */
 	public static function make(tabSize:Int, insertSpaces:Bool):FormatConfig

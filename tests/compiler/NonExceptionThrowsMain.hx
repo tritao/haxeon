@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.typing.TypingFailure;
@@ -69,6 +71,7 @@ class NonExceptionThrowsMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		return c;
 	}
 
@@ -91,7 +94,8 @@ class NonExceptionThrowsMain {
 			if (result.indexOf(line) < 0)
 				result.push(line);
 		}
-		result.sort((left, right) -> Std.parseInt(left.split(":")[0]) - Std.parseInt(right.split(":")[0]));
+		result.sort((left, right) -> Needed.present(Std.parseInt(left.split(":")[0]), "left line")
+			- Needed.present(Std.parseInt(right.split(":")[0]), "right line"));
 		return result;
 	}
 

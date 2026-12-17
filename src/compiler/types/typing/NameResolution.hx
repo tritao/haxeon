@@ -9,7 +9,6 @@ import compiler.syntax.Ast.AstFunction;
  * already holds those reads, so a reuse records nothing and loses nothing. With no frame recording, nothing is recorded either
  * way, and the answers stand until the session binds another program (`clear`).
  */
-@:nullSafety(Strict)
 class NameResolution {
 	static inline final NONE = "";
 

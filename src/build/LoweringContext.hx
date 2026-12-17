@@ -47,7 +47,6 @@ typedef LoweringOptions = {
 }
 
 /** Immutable inputs shared by all providers while lowering one build plan. */
-@:nullSafety(Strict)
 class LoweringContext {
 	public final environment:BuildEnvironment;
 	public final layout:TargetLayout;

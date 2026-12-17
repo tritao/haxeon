@@ -1,3 +1,4 @@
+@:nullSafety(Off)
 function main():Int {
 	var dynamicNull:Dynamic = cast null;
 	var stringNull:String = cast null;

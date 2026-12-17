@@ -17,7 +17,7 @@ class ScalarMapIncrementalMain {
 			throw "incremental map owner selection failed";
 		compiler.update("Main.hx", 'function main():Int { '
 			+ 'var a = [for (i in 0...100) i => i]; var b = [for (k => v in a) k => v + 1]; '
-			+ 'var c = ["a"=>1,"b"=>2,"c"=>3,"d"=>4,"e"=>5]; return b.get(36) + c.get("e"); }');
+			+ 'var c = ["a"=>1,"b"=>2,"c"=>3,"d"=>4,"e"=>5]; return (b.get(36) ?? 0) + (c.get("e") ?? 0); }');
 		checkHints(compiler, 3);
 		compiler.update("Main.hx", 'function main():Int { '
 			+ 'var a = [for (i in 0...100) if (i < 2) i => i]; var b = [for (i in 0...100) i % 2 => i]; '

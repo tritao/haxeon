@@ -1,5 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 import sys.io.File;
 
@@ -38,6 +40,7 @@ class NullReferenceMain {
 
 	static function configuredCompiler():Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		return compiler;
 	}
 }

@@ -4,7 +4,7 @@ enum ListenerEvent {
 }
 
 class ListenerOwner {
-	var listeners:Array<ListenerEvent->Void>;
+	var listeners:Array<ListenerEvent->Void> = [];
 	public function new() {}
 	public function answer():Int return 42;
 }

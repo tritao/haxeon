@@ -13,7 +13,6 @@ import compiler.types.typing.generators.HashGenerator;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 
 /** Queries declared value capabilities using the same inheritance graph as interface bounds. */
-@:nullSafety(Strict)
 class DeclaredConformance {
 	/**
 	 * Only a class has identity (ADR 0013): a struct, enum or abstract whose declared `conformance` is `Reference`, or an

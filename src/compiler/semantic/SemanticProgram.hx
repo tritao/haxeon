@@ -39,7 +39,6 @@ typedef SemanticMethodInfo = {
 }
 
 /** Validated global semantic facts for one canonical, assembled program. */
-@:nullSafety(Strict)
 class SemanticProgram {
 	public final program:AstProgram;
 

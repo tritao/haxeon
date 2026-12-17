@@ -14,7 +14,6 @@ typedef LintFactCounts = {
 
 /** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 class UnitLintFacts {
 	/**
 	 * The locals whose type nothing fixed, in the order their bodies settled. A body whose typing fails takes back what it added
@@ -62,7 +61,6 @@ class UnitLintFacts {
 }
 
 /** One unit's answers, by the name it asked about. */
-@:nullSafety(Strict)
 class UnitAnswers {
 	public final answers:Map<String, Bool> = [];
 
@@ -70,7 +68,6 @@ class UnitAnswers {
 }
 
 /** The anonymous types one unit registered, by name; a class for the same reason as `UnitAnswers`. */
-@:nullSafety(Strict)
 class UnitAnonymousUses {
 	public final types:Map<String, Array<AnonymousField>> = [];
 
@@ -83,7 +80,6 @@ class UnitAnonymousUses {
  * (`Class.__init.x`). What a unit read is recorded apart (`DeclarationReads`).
  */
 @:lifetime(typed)
-@:nullSafety(Strict)
 class UnitRecords {
 	/** No lint fact recorded. */
 	static final NO_LINT_FACTS:LintFactCounts = {

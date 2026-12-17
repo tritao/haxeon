@@ -32,7 +32,6 @@ import compiler.types.typing.ConversionResolver;
  * optional ones and source locations filled in, and a generic callee's type parameters inferred from them, written type
  * arguments (`decode<User>(bytes)`) included, with callbacks typed once what they take is known.
  */
-@:nullSafety(Strict)
 class CallArguments {
 	final calls:CallResolver;
 	final session:TypingSession;

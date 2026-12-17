@@ -6,7 +6,6 @@ import compiler.backend.BackendTarget;
  * The one reading of a target name (`--target=`, the `target` define). Everything after the boundary that parses it holds the
  * `BackendTarget` and switches on it; nothing downstream compares target strings.
  */
-@:nullSafety(Strict)
 class BackendTargets {
 	/** The target a name selects, or null for a name that is not a backend target. */
 	public static function parse(name:Null<String>):Null<BackendTarget>

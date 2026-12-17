@@ -9,7 +9,6 @@ import compiler.syntax.Ast.AstFunction;
  * is resolved (`CallResolver`), with or without `this` or `super` written, and since no body exists, such a method has no
  * function value, no subclass replaces it, and it implements no interface's method.
  */
-@:nullSafety(Strict)
 class IntrinsicMembers {
 	/** Whether `method`, declared as `qualified` (`runtime.memory.Span.get`), is an intrinsic instance method. */
 	public static function isMember(qualified:String, method:AstFunction):Bool

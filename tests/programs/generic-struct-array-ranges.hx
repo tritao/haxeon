@@ -17,8 +17,8 @@ function duplicateRanges<T>(source:Array<T>):Array<T> {
 }
 
 class GenericRangeCensus {
-	static var values:Array<RangeValue>;
-	static var owner:RangeOwner;
+	static var values:Array<RangeValue> = [];
+	static var owner:RangeOwner = new RangeOwner(0);
 	public static function prepare(n:Int):Void {
 		owner = new RangeOwner(4);
 		values = [];

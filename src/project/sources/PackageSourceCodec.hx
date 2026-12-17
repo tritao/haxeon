@@ -3,7 +3,6 @@ package project.sources;
 import compiler.core.InternalError;
 
 /** Shared JSON representation for manifest and lockfile package sources. */
-@:nullSafety(Strict)
 class PackageSourceCodec {
 	/** The registry a dependency written as a bare version range (`ui = "^0.3"`) comes from. */
 	public static inline final DEFAULT_REGISTRY = "haxeon";

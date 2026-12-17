@@ -21,7 +21,6 @@ enum abstract ProfilerSessionState(String) from String to String {
 	var Closed = "closed";
 }
 
-@:nullSafety(Strict)
 class ProfileAggregate {
 	public final key:String;
 	public final stableKey:String;
@@ -43,7 +42,6 @@ class ProfileAggregate {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileStack {
 	public final key:String;
 	public final frames:Array<String>;
@@ -61,7 +59,6 @@ class ProfileStack {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileStackFrame {
 	public final key:String;
 	public final stableKey:String;
@@ -85,7 +82,6 @@ class ProfileStackFrame {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileEvent {
 	public final timestamp:Float;
 	public final threadId:Int;
@@ -100,7 +96,6 @@ class ProfileEvent {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileMetadataChange {
 	public final timestamp:Float;
 	public final moduleId:String;
@@ -115,7 +110,6 @@ class ProfileMetadataChange {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileGcStats {
 	public final timestamp:Float;
 	public final allocated:String;
@@ -135,7 +129,6 @@ class ProfileGcStats {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileLeaf {
 	public final timestamp:Float;
 	public final threadId:Int;
@@ -162,7 +155,6 @@ class ProfileLeaf {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileTimelineSample {
 	public final sequence:Int;
 	public final timestamp:Float;
@@ -177,7 +169,6 @@ class ProfileTimelineSample {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfileAllocationSample {
 	public final sequence:Int;
 	public final timestamp:Float;
@@ -202,7 +193,6 @@ class ProfileAllocationSample {
 	}
 }
 
-@:nullSafety(Strict)
 class ProfilerSnapshot {
 	public final state:ProfilerSessionState;
 	public final samples:Int;
@@ -267,7 +257,6 @@ class ProfilerSnapshot {
 	}
 }
 
-@:nullSafety(Strict)
 private class NativeSymbol {
 	public final name:String;
 	public final module:String;
@@ -285,7 +274,6 @@ private class NativeSymbol {
 }
 
 /** Owns profiler lifecycle, incremental decoding, symbolization and aggregation. */
-@:nullSafety(Strict)
 class ProfilerSession {
 	public static inline final EVENT_MODULE_REVISION = 0x484C0001;
 	public static inline final EVENT_THREAD_NAME = 0x484C0002;

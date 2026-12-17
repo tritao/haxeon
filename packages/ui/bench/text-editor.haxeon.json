@@ -1,1 +1,1 @@
-{"version":1,"nullSafety":"strict","package":{"name":"ui-text-editor-bench"},"entry":"TextEditorBenchmark","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":".."}},"target":"host","outputDir":"build/text-editor"}
+{"version":1,"package":{"name":"ui-text-editor-bench"},"entry":"TextEditorBenchmark","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":".."}},"target":"host","outputDir":"build/text-editor"}

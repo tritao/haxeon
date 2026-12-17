@@ -40,17 +40,17 @@ class StringMethods {
 				var index:Int = arguments[0];
 				return index < 0 || index >= value.length ? null : value.charCodeAt(index);
 			case "indexOf":
-				var needle:String = arguments[0];
+				var needle:String = cast arguments[0];
 				var start:Int = arguments.length < 2 || arguments[1] == null ? 0 : arguments[1];
 				return value.indexOf(needle, start);
 			case "lastIndexOf":
-				var needle:String = arguments[0];
+				var needle:String = cast arguments[0];
 				if (arguments.length < 2 || arguments[1] == null)
 					return value.lastIndexOf(needle);
 				var start:Int = arguments[1];
 				return value.lastIndexOf(needle, start);
 			case "split":
-				var separator:String = arguments[0];
+				var separator:String = cast arguments[0];
 				return value.split(separator);
 			case "substr":
 				var start:Int = arguments[0];

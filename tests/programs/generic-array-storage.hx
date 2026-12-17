@@ -24,7 +24,7 @@ class Holder<T> {
 	public function drop(value:T):Bool
 		return values.remove(value);
 
-	public function last():T
+	public function last():Null<T>
 		return values.pop();
 
 	public function copied():Array<T>

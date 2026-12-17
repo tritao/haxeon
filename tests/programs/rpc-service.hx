@@ -30,7 +30,7 @@ interface Greeter {
 }
 
 class GreeterImpl implements Greeter {
-	public var pending:Promise<Answer>;
+	public var pending:Null<Promise<Answer>> = null;
 	public var cancellations:Int = 0;
 
 	public function new() {}
@@ -101,6 +101,8 @@ function main():Int {
 	client.poll();
 	if (later.isComplete() || server.activeRequests() != 1)
 		return 5;
+	if (implementation.pending == null)
+		return 5;
 	implementation.pending.complete({text: "Hello Grace"});
 	client.poll();
 	if (greeting != "Hello Grace" || failures != 0)
@@ -124,6 +126,8 @@ function main():Int {
 		return 9;
 	server.poll();
 	if (implementation.cancellations != 1 || server.activeRequests() != 1)
+		return 10;
+	if (implementation.pending == null)
 		return 10;
 	implementation.pending.complete({text: "unobserved"});
 	client.poll();

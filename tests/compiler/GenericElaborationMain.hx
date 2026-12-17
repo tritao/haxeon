@@ -1,7 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
+import compiler.NullSafetyRule;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
@@ -118,6 +120,7 @@ class GenericElaborationMain {
 	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
 		c.livePatching = false;
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		c.addSourceRoot("stdlib");
 		return c;
 	}

@@ -27,7 +27,6 @@ import compiler.types.typing.calls.CallArguments;
 import compiler.types.typing.calls.VoidArguments;
 
 /** Resolves generic substitutions and requests/reuses emitted function specializations. */
-@:nullSafety(Strict)
 class GenericInstantiation {
 	/**
 	 * The prefix of the type name a specialized body declares an iteration parameter with, which stands for the concrete

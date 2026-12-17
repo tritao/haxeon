@@ -22,7 +22,6 @@ typedef RedundantArgumentName = {
  * the call repeats says nothing a reader needs. Only an argument that is that and nothing more counts: `name: name.field` or
  * `name: name + 1` passes something else. Parentheses are tracked, so an object literal's `{name: name}` is not an argument.
  */
-@:nullSafety(Strict)
 class RedundantArgumentNames {
 	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
 	public static function find(code:Array<FormatToken>):Array<RedundantArgumentName> {

@@ -12,7 +12,6 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Explicit persistence for the complete HashLink type-definition table. */
-@:nullSafety(Strict)
 class HlTypeDefStateCodec {
 	static inline final MAX_ITEMS = 0x100000;
 

@@ -25,7 +25,7 @@ class BoundaryCalculator {
 class BoundaryContainer<A, B> {
 	public var anchor:A;
 	public var value:B;
-	public var storage:Array<B>;
+	public var storage:Null<Array<B>>;
 	public function new(anchor:A, value:B) {
 		this.anchor = anchor;
 		this.value = value;
@@ -38,7 +38,9 @@ function floatIdentity(value:Float):Float return value;
 function elementIdentity(value:BoundaryElement):BoundaryElement return value;
 function otherElementIdentity(value:OtherBoundaryElement):OtherBoundaryElement return value;
 class BoundaryClosureCensus {
-	static var holder:BoundaryContainer<BoundaryAnchor, OtherBoundaryElement -> OtherBoundaryElement>;
+	static var holder:BoundaryContainer<BoundaryAnchor, OtherBoundaryElement -> OtherBoundaryElement> =
+		new BoundaryContainer<BoundaryAnchor, OtherBoundaryElement -> OtherBoundaryElement>(new BoundaryAnchor(0),
+		otherElementIdentity);
 	public static function prepare():Void {
 		holder =
 			new BoundaryContainer<BoundaryAnchor, OtherBoundaryElement -> OtherBoundaryElement>(new BoundaryAnchor(1),
@@ -69,10 +71,10 @@ function main():Int {
 	var optional = new BoundaryContainer<BoundaryAnchor, Null<Array<Int>>>(new BoundaryAnchor(1), null);
 	var optionalView:BoundaryContainer<Dynamic, Dynamic> = optional;
 	optionalView.value = [21];
-	if (optional.value[0] != 21) return 19;
+	if (optional.value == null || optional.value[0] != 21) return 19;
 	rejected = false;
 	try optionalView.value = [2.5] catch (_:Dynamic) rejected = true;
-	if (!rejected || optional.value[0] != 21) return 20;
+	if (!rejected || optional.value == null || optional.value[0] != 21) return 20;
 	optionalView.value = null;
 	if (optional.value != null) return 21;
 	var elements = new BoundaryContainer<BoundaryAnchor, Array<BoundaryElement>>(new BoundaryAnchor(1),

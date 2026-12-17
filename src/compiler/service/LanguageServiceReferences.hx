@@ -27,7 +27,6 @@ import compiler.types.DeclarationIndex.DeclarationKind;
  * backed by `LanguageService`.
  */
 @:allow(compiler.service)
-@:nullSafety(Strict)
 class LanguageServiceReferences {
 	static inline final MAX_REFERENCE_RESULTS = 10000;
 

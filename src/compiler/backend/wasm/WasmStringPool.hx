@@ -15,7 +15,6 @@ typedef WasmPackedStringPool = {
  * Deduplicated UTF-8 string-literal pool shared by Wasm GC and Wasm32: packs all literal UTF-8 bytes into one
  * contiguous blob plus a compact `(count + 1)` u16/u32 offset table.
  */
-@:nullSafety(Strict)
 class WasmStringPool {
 	final ids:Map<String, Int> = [];
 	final entries:Array<{bytes:Bytes, offset:Int}> = [];

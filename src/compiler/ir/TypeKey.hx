@@ -12,7 +12,6 @@ import compiler.ir.Ir.IrType;
  * The text is written here, not taken from `Std.string`, so it does not change with the Haxe version, and it never contains a NUL
  * (HashLink compares map keys as C strings).
  */
-@:nullSafety(Strict)
 abstract TypeKey(String) {
 	inline function new(text:String)
 		this = text;
@@ -46,12 +45,12 @@ abstract TypeKey(String) {
 			case Nullable(element): "nullable(" + text(element) + ")";
 			case Array(element): "array(" + text(element) + ")";
 			case Iterator(element): "iterator(" + text(element) + ")";
-			case Enum(name): "enum:" + name;
-			case Obj(name): "obj:" + name;
-			case Abstract(name): "abstract:" + name;
-			case EnumTag(name): "enumtag:" + name;
-			case Virtual(name): "virtual:" + name;
-			case Structure(name): "structure:" + name;
+			case Enum(symbol): "enum:" + symbol.name();
+			case Obj(symbol): "obj:" + symbol.name();
+			case Abstract(symbol): "abstract:" + symbol.name();
+			case EnumTag(symbol): "enumtag:" + symbol.name();
+			case Virtual(symbol): "virtual:" + symbol.name();
+			case Structure(symbol): "structure:" + symbol.name();
 			case Function(arguments,
 				result): "fn(" + [for (argument in arguments) text(argument)].join(",") + ")->" + text(result);
 		};

@@ -16,7 +16,6 @@ import compiler.ir.IrVerifier;
  * (`expand`), and binding a callee's parameters to a call's operands: the inliner's, which value constructors share. One serves
  * many calls, in the functions one worker inlines into; its tables are reused.
  */
-@:nullSafety(Strict)
 class IrBodyCallExpansion {
 	/** The tables of one expansion: by callee value id its value here, by callee block id its block id here. */
 	final calleeValues:Array<Int> = [];

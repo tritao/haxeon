@@ -55,7 +55,6 @@ import compiler.types.typing.MemberAccess;
  * constructions (`ConstructionCalls`), built-in methods (`BuiltinMethodCalls`) and functions (`BuiltinFunctionCalls`), and
  * native memory (`RawMemoryCalls`).
  */
-@:nullSafety(Strict)
 class CallResolver {
 	final session:TypingSession;
 	final genericInstantiation:GenericInstantiation;

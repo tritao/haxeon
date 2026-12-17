@@ -1,5 +1,6 @@
 // A structure named only by a local's written type, which no value of it ever has, is still a type of the program: the
 // local, a lambda capturing it and a field read through it all name it.
+@:nullSafety(Off)
 function capturedNull():Int {
 	var point:{x:Int} = null;
 	var read = () -> point.x;
@@ -11,6 +12,7 @@ function capturedNull():Int {
 	return 0;
 }
 
+@:nullSafety(Off)
 function readNull():Int {
 	var size:{width:Int, height:Int} = null;
 	try {
@@ -20,6 +22,7 @@ function readNull():Int {
 	}
 }
 
+@:nullSafety(Off)
 function declaredLater():Int {
 	var label:{text:String};
 	label = null;
@@ -27,6 +30,7 @@ function declaredLater():Int {
 	return read();
 }
 
+@:nullSafety(Off)
 function nested():Int {
 	var rows:Array<{cells:Array<{value:Int}>}> = [null];
 	var read = () -> rows[0].cells.length;

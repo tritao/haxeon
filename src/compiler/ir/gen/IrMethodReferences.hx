@@ -23,7 +23,6 @@ import compiler.ir.IrVerifier;
  * arguments and result to the method's ABI. Two values of one method of one object are the same function bound to the same
  * receiver, so they compare equal (`Reflect.compareMethods`).
  */
-@:nullSafety(Strict)
 class IrMethodReferences {
 	static inline final DYNAMIC_SLOT_PREFIX = "$dynamic$";
 
@@ -118,7 +117,7 @@ class IrMethodReferences {
 			// The method a reference on a class calls, found as the stage runs.
 			var method:Null<IrFunction> = null;
 			switch receiverType {
-				case Obj(className):
+				case Obj(classNameSym): var className = classNameSym.name();
 					var object = byName.get(className);
 					if (object != null)
 						method = IrGenericOwnerErasure.findMethod(object, member, byName, byFunction);

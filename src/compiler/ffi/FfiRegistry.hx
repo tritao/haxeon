@@ -24,7 +24,6 @@ typedef FfiProjectionSource = {
 }
 
 /** Immutable source snapshot used when rebuilding a compiler candidate. */
-@:nullSafety(Strict)
 class FfiConfiguration {
 	final interfaces:Array<FfiInterfaceSource>;
 	final projections:Array<FfiProjectionSource>;
@@ -70,7 +69,6 @@ typedef FfiComposition = {
  * the projected Haxe modules and where their declarations come from. Each projected module is handed to `projected`, which the
  * compiler turns into a source update; a projection with no source is handed over with empty text.
  */
-@:nullSafety(Strict)
 class FfiRegistry {
 	final interfaceSources:Array<FfiInterfaceSource> = [];
 	final interfaceModels:Map<String, HxiInterface> = [];

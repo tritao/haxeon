@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
@@ -33,8 +34,8 @@ class LoadStoreMain {
 
 	static function fieldCase(name:String, gap:(IrBuilder, IrValue, IrValue) -> Void, expected:Int):Void {
 		var b = new IrBuilder(),
-			o = b.argument("o", Obj("Box")),
-			other = b.argument("alias", Obj("Box"));
+			o = b.argument("o", Obj(SymbolTable.intern("Box"))),
+			other = b.argument("alias", Obj(SymbolTable.intern("Box")));
 		var first = b.fieldGet(o, "n", I32);
 		gap(b, o, other);
 		var second = b.fieldGet(o, "n", I32),
@@ -65,8 +66,8 @@ class LoadStoreMain {
 	static function crossBlockCases():Void {
 		for (kind in 0...4) {
 			var b = new IrBuilder(),
-				object = b.argument("object", Obj("Box")),
-				alias = b.argument("alias", Obj("Box")),
+				object = b.argument("object", Obj(SymbolTable.intern("Box"))),
+				alias = b.argument("alias", Obj(SymbolTable.intern("Box"))),
 				condition = b.argument("condition", Bool),
 				first = b.fieldGet(object, "n", I32),
 				yes = b.createBlock(),
@@ -87,7 +88,7 @@ class LoadStoreMain {
 		}
 		for (clobber in [false, true]) for (before in [false, true]) {
 			var b = new IrBuilder(),
-				object = b.argument("object", Obj("Box")),
+				object = b.argument("object", Obj(SymbolTable.intern("Box"))),
 				condition = b.argument("condition", Bool),
 				header = b.createBlock(),
 				body = b.createBlock(),
@@ -105,7 +106,7 @@ class LoadStoreMain {
 			expect(loads(result) == (before && clobber ? 2 : 1), 'loop before=$before clobber=$clobber');
 		}
 		var b = new IrBuilder(),
-			object = b.argument("object", Obj("Box")),
+			object = b.argument("object", Obj(SymbolTable.intern("Box"))),
 			condition = b.argument("condition", Bool),
 			yes = b.createBlock(),
 			no = b.createBlock(),
@@ -120,7 +121,7 @@ class LoadStoreMain {
 		expect(loads(forward(finish(b, b.fieldGet(object, "n", I32)))) == 2,
 			"a load on one branch does not dominate the join");
 		b = new IrBuilder();
-		object = b.argument("object", Obj("Box"));
+		object = b.argument("object", Obj(SymbolTable.intern("Box")));
 		var storeNext = b.createBlock();
 		b.fieldSet(object, "n", b.constInt(7));
 		b.jump(storeNext);
@@ -128,7 +129,7 @@ class LoadStoreMain {
 		expect(loads(forward(finish(b, b.fieldGet(object, "n", I32)))) == 1,
 			"a store does not create a cross-block load fact");
 		b = new IrBuilder();
-		object = b.argument("object", Obj("Box"));
+		object = b.argument("object", Obj(SymbolTable.intern("Box")));
 		var next = b.createBlock();
 		b.fieldGet(object, "n", I32);
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
@@ -141,7 +142,7 @@ class LoadStoreMain {
 	static function runtimePurityAndEqualCases():Void {
 		// Pure Equal (null check, Bytes, Array, Nullable(I32)) preserves block-local FieldGet.
 		fieldCase("null check Equal preserves fields",
-			(b, o, a) -> b.equal(o, b.constNull(Obj("Box"))), 1);
+			(b, o, a) -> b.equal(o, b.constNull(Obj(SymbolTable.intern("Box")))), 1);
 		fieldCase("Bytes Equal preserves fields",
 			(b, o, a) -> b.equal(b.argument("s1", Bytes), b.argument("s2", Bytes)), 1);
 		fieldCase("Nullable I32 Equal preserves fields",
@@ -166,7 +167,7 @@ class LoadStoreMain {
 
 		// Non-writing opcodes preserve FieldGet; StructureSet MUST invalidate FieldGet!
 		fieldCase("Upcast preserves fields",
-			(b, o, a) -> b.upcast(o, Obj("Base")), 1);
+			(b, o, a) -> b.upcast(o, Obj(SymbolTable.intern("Base"))), 1);
 		fieldCase("ClassId preserves fields",
 			(b, o, a) -> b.classId(o), 1);
 		fieldCase("GlobalGet preserves fields",
@@ -174,9 +175,9 @@ class LoadStoreMain {
 		fieldCase("GlobalSet preserves fields",
 			(b, o, a) -> b.globalSet("g", b.constInt(1)), 1);
 		fieldCase("StructureGet preserves fields",
-			(b, o, a) -> b.fieldGet(b.argument("s", Structure("S")), "n", I32), 1);
+			(b, o, a) -> b.fieldGet(b.argument("s", Structure(SymbolTable.intern("S"))), "n", I32), 1);
 		fieldCase("StructureSet invalidates fields",
-			(b, o, a) -> b.fieldSet(b.argument("s", Structure("S")), "n", b.constInt(9)), 2);
+			(b, o, a) -> b.fieldSet(b.argument("s", Structure(SymbolTable.intern("S"))), "n", b.constInt(9)), 2);
 
 		// Block-local ArrayGet across runtime calls:
 		// __string_length preserves ArrayGet, whereas __array_push_i32 MUST invalidate ArrayGet!
@@ -202,8 +203,8 @@ class LoadStoreMain {
 		// Cross-block FieldGet across pure runtime calls and null-check Equal vs impure Obj Equal!
 		for (kind in 0...4) {
 			var b = new IrBuilder(),
-				object = b.argument("object", Obj("Box")),
-				alias = b.argument("alias", Obj("Box")),
+				object = b.argument("object", Obj(SymbolTable.intern("Box"))),
+				alias = b.argument("alias", Obj(SymbolTable.intern("Box"))),
 				s = b.argument("s", Bytes),
 				arr = b.argument("arr", Array(I32)),
 				condition = b.argument("condition", Bool),
@@ -216,7 +217,7 @@ class LoadStoreMain {
 			switch kind {
 				case 0: b.call("__string_concat", [s, s], Bytes);
 				case 1: b.call("__array_push_i32", [arr, b.constInt(1)], I32);
-				case 2: b.equal(object, b.constNull(Obj("Box")));
+				case 2: b.equal(object, b.constNull(Obj(SymbolTable.intern("Box"))));
 				case 3: b.equal(object, alias); // impure! must kill cross-block field fact
 				default:
 			}
@@ -235,17 +236,17 @@ class LoadStoreMain {
 		objects.set("Node", {
 			name: "Node", isValue: false, base: null, interfaces: [], methods: [],
 			fields: [
-				{name: "left", type: Obj("Node")},
-				{name: "right", type: Obj("Node")},
+				{name: "left", type: Obj(SymbolTable.intern("Node"))},
+				{name: "right", type: Obj(SymbolTable.intern("Node"))},
 				{name: "number", type: I32},
 				{name: "flag", type: Bool}
 			]
 		});
 		var table = IrObjectTable.of(objects);
 		for (kind in 0...7) {
-			var b = new IrBuilder(), other = b.argument("other", Obj("Node")), node = b.newObject("Node");
+			var b = new IrBuilder(), other = b.argument("other", Obj(SymbolTable.intern("Node"))), node = b.newObject("Node");
 			switch kind {
-				case 0: b.fieldSet(node, "left", b.constNull(Obj("Node")));
+				case 0: b.fieldSet(node, "left", b.constNull(Obj(SymbolTable.intern("Node"))));
 				case 1: b.fieldSet(node, "right", other);
 				case 2: b.call("mutate", [node], Void);
 				case 3: b.fieldSet(other, "left", node);
@@ -256,7 +257,7 @@ class LoadStoreMain {
 				case 5:
 				case 6: for (i in 0...40) b.constInt(i);
 			}
-			b.fieldSet(node, "right", b.constNull(Obj("Node")));
+			b.fieldSet(node, "right", b.constNull(Obj(SymbolTable.intern("Node"))));
 			var fn = finish(b, node);
 			var result = forward(fn, kind == 5 ? null : table);
 			var expected = [0, 2, 1, 2, 1, 1, 0];
@@ -279,7 +280,7 @@ class LoadStoreMain {
 
 	static function main():Void {
 		var b = new IrBuilder(),
-			o = b.argument("o", Obj("Box")),
+			o = b.argument("o", Obj(SymbolTable.intern("Box"))),
 			stored = b.constInt(42);
 		b.fieldSet(o, "n", stored);
 		var reload = b.fieldGet(o, "n", I32);
@@ -335,7 +336,7 @@ class LoadStoreMain {
 		arrayCase("array alias constants", false, true, false, 2);
 		arrayCase("array alias indices", true, true, false, 2);
 		b = new IrBuilder();
-		o = b.argument("o", Obj("Box"));
+		o = b.argument("o", Obj(SymbolTable.intern("Box")));
 		var nullable = b.argument("nullable", Nullable(I32));
 		b.fieldSet(o, "dyn", nullable);
 		expect(loads(forward(finish(b, b.fieldGet(o, "dyn", Dyn)))) == 1, "exact types only");
@@ -349,11 +350,11 @@ class LoadStoreMain {
 			methods: []
 		});
 		b = new IrBuilder();
-		o = b.argument("o", Obj("Box"));
-		var value = b.argument("v", Obj("Value"));
+		o = b.argument("o", Obj(SymbolTable.intern("Box")));
+		var value = b.argument("v", Obj(SymbolTable.intern("Value")));
 		b.fieldSet(o, "v", value);
-		var _ = b.fieldGet(o, "v", Obj("Value")),
-			v2 = b.fieldGet(o, "v", Obj("Value"));
+		var _ = b.fieldGet(o, "v", Obj(SymbolTable.intern("Value"))),
+			v2 = b.fieldGet(o, "v", Obj(SymbolTable.intern("Value")));
 		expect(loads(forward(finish(b, v2), IrObjectTable.of(objects))) == 2,
 			"inline value fields must not be forwarded");
 		objects.set("Narrow", {
@@ -383,32 +384,32 @@ class LoadStoreMain {
 		for (owner in ["ByteBox", "Narrow"]) {
 			var low = owner == "ByteBox" ? 0 : -32768, high = owner == "ByteBox" ? 255 : 32767;
 			for (n in [low - 1, low, high, high + 1]) {
-				var test = new IrBuilder(), box = test.argument("box", Obj(owner));
+				var test = new IrBuilder(), box = test.argument("box", Obj(SymbolTable.intern(owner)));
 				test.fieldSet(box, "small", test.constInt(n));
 				var result = forward(finish(test, test.fieldGet(box, "small", I32)), IrObjectTable.of(objects));
 				expect(loads(result) == (n >= low && n <= high ? 0 : 1), 'constant range $owner $n');
 			}
 			for (mask in [-1, high, high + 1]) {
-				var test = new IrBuilder(), box = test.argument("box", Obj(owner)), arg = test.argument("x", I32);
+				var test = new IrBuilder(), box = test.argument("box", Obj(SymbolTable.intern(owner))), arg = test.argument("x", I32);
 				test.fieldSet(box, "small", test.bitAnd(arg, test.constInt(mask)));
 				var result = forward(finish(test, test.fieldGet(box, "small", I32)), IrObjectTable.of(objects));
 				expect(loads(result) == (mask == high ? 0 : 1), 'masked range $owner $mask');
 			}
 		}
 		b = new IrBuilder();
-		o = b.argument("narrow", Obj("Narrow"));
+		o = b.argument("narrow", Obj(SymbolTable.intern("Narrow")));
 		stored = b.constInt(65535);
 		b.fieldSet(o, "small", stored);
 		expect(loads(forward(finish(b, b.fieldGet(o, "small", I32)), IrObjectTable.of(objects))) == 1,
 			"a narrow native store must be loaded back after truncation and sign extension");
 		b = new IrBuilder();
-		o = b.argument("wide", Obj("Narrow"));
+		o = b.argument("wide", Obj(SymbolTable.intern("Narrow")));
 		stored = b.constInt(65535);
 		b.fieldSet(o, "wide", stored);
 		expect(loads(forward(finish(b, b.fieldGet(o, "wide", I32)), IrObjectTable.of(objects))) == 0,
 			"a full-width native store can still be forwarded");
 		b = new IrBuilder();
-		o = b.argument("float", Obj("Narrow"));
+		o = b.argument("float", Obj(SymbolTable.intern("Narrow")));
 		var f32 = b.argument("fraction", F32);
 		b.fieldSet(o, "fraction", f32);
 		expect(loads(forward(finish(b, b.fieldGet(o, "fraction", F32)), IrObjectTable.of(objects)))
@@ -422,7 +423,7 @@ class LoadStoreMain {
 			]
 		});
 		b = new IrBuilder();
-		o = b.argument("managed", Obj("ManagedFloat"));
+		o = b.argument("managed", Obj(SymbolTable.intern("ManagedFloat")));
 		f32 = b.argument("fraction", F32);
 		b.fieldSet(o, "fraction", f32);
 		expect(loads(forward(finish(b, b.fieldGet(o, "fraction", F32)), IrObjectTable.of(objects)))
@@ -430,9 +431,9 @@ class LoadStoreMain {
 			"Float32 storage rounds even in an object without a native layout");
 		// Replacing an inline value also changes primitive fields reached through interior pointers.
 		b = new IrBuilder();
-		o = b.argument("holder", Obj("Box"));
-		var interior = b.argument("interior", Obj("Value"));
-		value = b.argument("replacement", Obj("Value"));
+		o = b.argument("holder", Obj(SymbolTable.intern("Box")));
+		var interior = b.argument("interior", Obj(SymbolTable.intern("Value")));
+		value = b.argument("replacement", Obj(SymbolTable.intern("Value")));
 		b.fieldGet(interior, "n", I32);
 		b.fieldSet(o, "v", value);
 		expect(loads(forward(finish(b, b.fieldGet(interior, "n", I32)), IrObjectTable.of(objects)))
@@ -440,7 +441,7 @@ class LoadStoreMain {
 			"inline copies kill interior facts");
 		// Available field facts cross clean edges, and eliminated values are substituted in successor phis.
 		b = new IrBuilder();
-		o = b.argument("o", Obj("Box"));
+		o = b.argument("o", Obj(SymbolTable.intern("Box")));
 		stored = b.constInt(42);
 		b.fieldSet(o, "n", stored);
 		reload = b.fieldGet(o, "n", I32);

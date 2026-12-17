@@ -34,7 +34,6 @@ private typedef PlaceMethod = {
 }
 
 /** Rewrites value field places to physical leaf accesses before Wasm type planning. */
-@:nullSafety(Strict)
 class WasmFlattenValueFields {
 	final program:IrProgram;
 	final declarations:SymbolMap<IrObject>;
@@ -88,7 +87,7 @@ class WasmFlattenValueFields {
 				body = source.thawAs(method.name, GeneratedHelper, source.result, original.inlineHint, Reachable,
 					builder),
 				receiver = body.argument(0),
-				owner = body.newValue("$wasm-gc-place-owner", body.typeId(Obj(method.owner)));
+				owner = body.newValue("$wasm-gc-place-owner", body.typeId(Obj(SymbolTable.intern(method.owner))));
 			body.setArguments([owner].concat([for (index in 1...body.argumentCount()) body.argument(index)]));
 			while (body.bindingCount() > 0)
 				body.removeBinding(body.bindingCount() - 1);
@@ -141,7 +140,7 @@ class WasmFlattenValueFields {
 					case IrOpcode.FieldGet if (values.isValue(split.valueType(split.output(row)))
 						&& !aliases.exists(out)):
 						var name = switch split.valueType(split.output(row)) {
-							case Obj(value): value;
+							case Obj(valueSym): var value = valueSym.name(); value;
 							default: throw new InternalError("Invalid value projection");
 						};
 						var owner = split.operand(row, 0), field = split.symbol(row).name, parent = aliases.get(owner);
@@ -226,7 +225,7 @@ class WasmFlattenValueFields {
 					owner = target == null ? object : target.owner,
 					path = target == null ? [field] : target.path.concat([field]),
 					source = aliases.get(value),
-					declared = findField(target == null ? body.valueType(object) : Obj(target.typeName), field);
+					declared = findField(target == null ? body.valueType(object) : Obj(SymbolTable.intern(target.typeName)), field);
 				if (declared != null && values.isValue(declared.type)) {
 					if (!fresh.exists(owner))
 						cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
@@ -380,7 +379,7 @@ class WasmFlattenValueFields {
 
 	static function valueName(type:IrType):String
 		return switch type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			default: throw new InternalError('Expected an object type, got $type');
 		};
 
@@ -409,7 +408,7 @@ class WasmFlattenValueFields {
 
 	function findField(type:IrType, field:String):Null<IrObjectField> {
 		var name:Null<String> = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		while (name != null) {

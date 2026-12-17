@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.AllocationMeter;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -16,7 +17,7 @@ class ScalarClosureSelectionMain {
 				methods: [],
 				fields: [{name: "x", type: I32}]
 			});
-			var b = new IrBuilder(), _ = b.argument("v", Obj("Value"));
+			var b = new IrBuilder(), _ = b.argument("v", Obj(SymbolTable.intern("Value")));
 			b.returnValue(b.constInt(1));
 			p.functions.push(b.finish("callee", I32, Ordinary));
 			b = new IrBuilder();
@@ -24,7 +25,7 @@ class ScalarClosureSelectionMain {
 			b.returnValue(b.constInt(1));
 			p.functions.push(b.finish("$scalar-arguments:callee", I32, Ordinary));
 			b = new IrBuilder();
-			b.staticClosure("callee", Function([Obj("Value")], I32));
+			b.staticClosure("callee", Function([Obj(SymbolTable.intern("Value"))], I32));
 			b.returnValue(b.constInt(0));
 			p.functions.push(b.finish("main", I32, Ordinary));
 			for (i in 0...count) {

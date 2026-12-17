@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir.IrType;
 
 /**
@@ -8,7 +9,6 @@ import compiler.ir.Ir.IrType;
  * `[a, b]`, so a compiler built by each would name and hash the same types differently. The form is the one stock Haxe prints
  * (`Function([I32,Obj(pkg.Name)],Void)`), the form the compiler's outputs already carry.
  */
-@:nullSafety(Strict)
 class IrTypeIdentity {
 	public static function text(type:IrType):String {
 		var out = new StringBuf();
@@ -124,18 +124,18 @@ class IrTypeIdentity {
 				wrapped(out, "Array(", element);
 			case Iterator(element):
 				wrapped(out, "Iterator(", element);
-			case Enum(name):
-				named(out, "Enum(", name);
-			case EnumTag(name):
-				named(out, "EnumTag(", name);
-			case Obj(name):
-				named(out, "Obj(", name);
-			case Abstract(name):
-				named(out, "Abstract(", name);
-			case Virtual(name):
-				named(out, "Virtual(", name);
-			case Structure(name):
-				named(out, "Structure(", name);
+			case Enum(symbol):
+				named(out, "Enum(", symbol);
+			case EnumTag(symbol):
+				named(out, "EnumTag(", symbol);
+			case Obj(symbol):
+				named(out, "Obj(", symbol);
+			case Abstract(symbol):
+				named(out, "Abstract(", symbol);
+			case Virtual(symbol):
+				named(out, "Virtual(", symbol);
+			case Structure(symbol):
+				named(out, "Structure(", symbol);
 			case Function(arguments, result):
 				out.add("Function(");
 				writeList(out, arguments);
@@ -150,9 +150,9 @@ class IrTypeIdentity {
 		out.add(")");
 	}
 
-	static inline function named(out:StringBuf, prefix:String, name:String):Void {
+	static inline function named(out:StringBuf, prefix:String, symbol:SymbolId):Void {
 		out.add(prefix);
-		out.add(name);
+		out.add(symbol.name());
 		out.add(")");
 	}
 

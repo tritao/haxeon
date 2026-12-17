@@ -3,7 +3,6 @@ package build;
 import build.Artifact.ArtifactKind;
 
 /** Stable logical identity; it intentionally contains no filesystem path. */
-@:nullSafety(Strict)
 class ArtifactId {
 	public final packageId:String;
 	public final kind:ArtifactKind;

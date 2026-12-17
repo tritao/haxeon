@@ -22,7 +22,6 @@ import compiler.types.typing.ValueCopy;
 import compiler.types.typing.ValuePlaceRules;
 
 /** Path operations preserve typed field access instead of crossing Dynamic. */
-@:nullSafety(Strict)
 class KeyPathOperations {
 	public static function callId(session:TypingSession, receiverId:TypedExprId, name:String,
 			arguments:AstExprList, span:SourceSpan,

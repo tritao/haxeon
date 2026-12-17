@@ -65,7 +65,6 @@ typedef CxxEnumValue = {
 	final span:SourceSpan;
 }
 
-@:nullSafety(Strict)
 class CxxFunction {
 	public final name:String;
 	public final qualifiedName:String;
@@ -90,7 +89,6 @@ class CxxFunction {
 	}
 }
 
-@:nullSafety(Strict)
 class CxxMethod {
 	public final owner:String;
 	public final name:String;
@@ -133,7 +131,6 @@ class CxxMethod {
 	}
 }
 
-@:nullSafety(Strict)
 class CxxRecord {
 	public final name:String;
 	public final qualifiedName:String;
@@ -172,7 +169,6 @@ class CxxRecord {
 	}
 }
 
-@:nullSafety(Strict)
 class CxxEnum {
 	public final name:String;
 	public final qualifiedName:String;
@@ -192,7 +188,6 @@ class CxxEnum {
 	}
 }
 
-@:nullSafety(Strict)
 class CxxAlias {
 	public final name:String;
 	public final qualifiedName:String;
@@ -208,7 +203,6 @@ class CxxAlias {
 }
 
 /** C++ source semantics. HXI is produced only by CxxAbiLowerer. */
-@:nullSafety(Strict)
 class CxxModel {
 	public final target:String;
 	public final header:String;

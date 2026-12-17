@@ -98,7 +98,7 @@ class ModuleMain {
 		if (result.metrics.changedFunctions != expectedChanged || result.metrics.patchBytes != patch.length)
 			throw "Compile metrics did not describe the compatible patch";
 		var replaced = [
-			for (section in HlSectionPatch.decode(result.artifact.hashLink().patchBytes).content.replaced) section.path
+			for (section in HlSectionPatch.decode(patch).content.replaced) section.path
 		];
 		// `Main.main` is named after its module, so it is in that module's section.
 		if (replaced.join(",") != "Main,Math")
@@ -147,13 +147,16 @@ class ModuleMain {
 		compiler.update("Main.hx",
 			"import Temp; function main():Int { print(\"native registration works\\n\"); return Math.add(20, 22) + Temp.oldValue() - 3; }");
 		var withOld = compiler.compile("Main"),
-			oldIndex = withOld.artifact.hashLink().functionIndices.get("Temp.oldValue");
+			oldIndex = Needed.present(withOld.artifact.hashLink().functionIndices.get("Temp.oldValue"),
+				"Temp.oldValue index");
 		compiler.update("Temp.hx", "function freshValue():Int { return 4; }");
 		compiler.update("Main.hx",
 			"import Temp; function main():Int { print(\"native registration works\\n\"); return Math.add(20, 22) + Temp.freshValue() - 4; }");
-		var removed = compiler.compile("Main");
+		var removed = compiler.compile("Main"),
+			freshIndex = Needed.present(removed.artifact.hashLink().functionIndices.get("Temp.freshValue"),
+				"Temp.freshValue index");
 		if (removed.artifact.hashLink().functionIndices.get("Temp.oldValue") != oldIndex
-			|| removed.artifact.hashLink().functionIndices.get("Temp.freshValue") <= oldIndex)
+			|| freshIndex <= oldIndex)
 			throw "Removed function slot was not retained as a tombstone";
 		// A removed function keeps its slot and last body, which the new code no longer calls, so the removal patches.
 		if (removed.requiresReload)
@@ -253,10 +256,11 @@ class ModuleMain {
 		methodCompiler.compile("Main");
 		methodCompiler.update("Main.hx",
 			"class Editor { public function new() {} public function get():Int { return 21; } } function main():Int { var editor = new Editor(); return editor.get() + 21; }");
-		var methodBuild = methodCompiler.compile("Main");
-		if (methodBuild.artifact.hashLink().patchBytes == null)
+		var methodBuild = methodCompiler.compile("Main"),
+			methodPatch = methodBuild.artifact.hashLink().patchBytes;
+		if (methodPatch == null)
 			throw "Dynamic method body edit did not emit HLP bytes";
-		if (HlSectionPatch.decode(methodBuild.artifact.hashLink().patchBytes).content.replaced.length == 0)
+		if (HlSectionPatch.decode(methodPatch).content.replaced.length == 0)
 			throw "Dynamic method HLP patch was empty";
 		// A section names the functions it calls by key; keep the inliner out of this check, so the call stays.
 		var callManyCompiler = liveCompiler();
@@ -267,7 +271,8 @@ class ModuleMain {
 		callManyCompiler.update("Main.hx",
 			"function sum(a:Int, b:Int, c:Int):Int { return a + b + c; } function main():Int { return sum(11, 20, 12); }");
 		var callManyBuild = callManyCompiler.compile("Main"),
-			callManyPatch = HlSectionPatch.decode(callManyBuild.artifact.hashLink().patchBytes).content;
+			callManyPatch = HlSectionPatch.decode(Needed.present(callManyBuild.artifact.hashLink().patchBytes,
+				"callManyBuild patchBytes")).content;
 		// `Main.main` is in Main's section, which also carries the edited file's source snapshot and the spans that hash it.
 		if ([for (section in callManyPatch.replaced) section.path].join(",") != "Main"
 			|| callManyPatch.renames.length != 0)
@@ -383,8 +388,8 @@ class ModuleMain {
 			throw "Rejected build advanced or left the runtime publication baseline pending";
 		var retriedPublication = publicationCompiler.compile("Main");
 		if (retriedPublication.revision != rejectedPublication.revision
-			|| retriedPublication.artifact.hashLink().patchBytes
-			.compare(rejectedPublication.artifact.hashLink().patchBytes) != 0)
+			|| Needed.present(retriedPublication.artifact.hashLink().patchBytes, "retried patchBytes")
+			.compare(Needed.present(rejectedPublication.artifact.hashLink().patchBytes, "rejected patchBytes")) != 0)
 			throw "Retry after runtime rejection disagreed with the rejected candidate";
 		publicationCompiler.acknowledgePublication(retriedPublication.revision);
 		// A rejected build leaves nothing of its own behind: not its types, nor the generic specializations it named.

@@ -29,7 +29,7 @@ class NullableReceiverMain {
 		if (new IrInterpreter(checked).run(Frontend.functionName("main"), []) != 42)
 			throw "a checked nullable abstract receiver did not call its method";
 
-		var numbers = Frontend.compile("function main():Int { var m = [\"a\" => -40]; "
+		var numbers = Frontend.compile("@:nullSafety(Off) function main():Int { var m = [\"a\" => -40]; "
 			+ "return m.get(\"a\").abs() + m.get(\"b\").abs() + 2; }");
 		IrVerifier.verify(numbers);
 		if (new IrInterpreter(numbers).run(Frontend.functionName("main"), []) != 42)

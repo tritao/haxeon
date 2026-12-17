@@ -19,7 +19,6 @@ import sys.thread.Mutex;
  * taken on the first miss for a `(DeclarationId, NominalKind)` or `(owner, name)` pair.
  */
 @:threadSafe
-@:nullSafety(Strict)
 class CompilerTypes {
 	@:processWide("shared immutable empty type-argument list")
 	public static final EMPTY_TYPES:Array<CompilerType> = [];

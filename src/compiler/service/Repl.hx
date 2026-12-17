@@ -15,7 +15,6 @@ typedef ReplProgram = {
 }
 
 /** Compiles ephemeral expressions against a persistent compiler snapshot. */
-@:nullSafety(Strict)
 class Repl {
 	final compiler:Compiler;
 

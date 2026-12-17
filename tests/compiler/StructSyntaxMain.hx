@@ -35,10 +35,11 @@ class StructSyntaxMain {
 		var annotationSource = "@:annotation enum abstract Replicate(Int) { var all; var owner; }",
 			annotationProgram =
 				new Parser(new Lexer(new SourceFile("Annotation.hx", annotationSource)).tokenize()).parseProgram();
+		var annotationMetadata = annotationProgram.abstracts.length == 1 ? annotationProgram.abstracts[0].metadata : null;
 		if (annotationProgram.abstracts.length != 1 || annotationProgram.abstracts[0].values == null
-			|| Needed.present(annotationProgram.abstracts[0].metadata, "annotationProgram.abstracts[0].metadata").length
-			!= 1
-			|| annotationProgram.abstracts[0].metadata[0].name != "annotation")
+			|| annotationMetadata == null
+			|| annotationMetadata.length != 1
+			|| annotationMetadata[0].name != "annotation")
 			throw "metadata on an annotation enum abstract must survive parsing";
 		var valueSource = "enum abstract Op(Int) { @:deprecated(\"use B\") var A; var B; }",
 			values = new Parser(new Lexer(new SourceFile("Values.hx", valueSource)).tokenize()).parseProgram()

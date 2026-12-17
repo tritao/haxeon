@@ -30,7 +30,6 @@ import compiler.types.analysis.ClosureEscapes.TrackedValue;
  * As `ClosureEscapes`, it runs on a body as the typer builds it, and a lambda's analysis is summarized for the body that writes
  * it (`TypingContext.lambdaKeeps`): which of its captures it keeps.
  */
-@:nullSafety(Strict)
 class ScopedSpans {
 	/** Each tracked value, with the parameter or capture it borrows from, which an error names. */
 	final tracked:Tracked<TrackedValue>;

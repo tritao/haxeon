@@ -8,7 +8,6 @@ import sys.io.File;
  * project (to a scratch output, with a define that forces a compile) with `HAXEON_IDENTITY_GRAPH` set, so the compiler writes the
  * import graph its identities were made from, then prints the shortest import path and the size of FROM's identity closure.
  */
-@:nullSafety(Strict)
 class IdentityPath {
 	static final valueOptions = ["--project", "--target", "--build-mode", "--define", "--device", "--jobs"];
 

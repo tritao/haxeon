@@ -10,7 +10,6 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Versioned physical backend baseline used to resume patch construction. */
-@:nullSafety(Strict)
 class HlAssemblerStateCodec {
 	/** 6: the digests of the module's sections, which a live patch compares the next build's with. */
 	static inline final VERSION = 6;

@@ -14,7 +14,6 @@ typedef ResolvedInlineConstant = {
  * Inline constants and enum abstract values resolved so far. Each is resolved once, from the declarations alone, the first
  * time a body reads it; the in-progress sets reject a constant defined through itself.
  */
-@:nullSafety(Strict)
 class InlineConstantState {
 	public final inlineConstants:Map<String, ResolvedInlineConstant> = [];
 	public final inlineConstantsInProgress:Map<String, Bool> = [];

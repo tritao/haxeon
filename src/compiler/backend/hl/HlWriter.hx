@@ -30,7 +30,6 @@ private typedef HlStoredSection = {
 
 /** Serializes the in-memory HashLink model using canonical HLB encodings. */
 @:allow(compiler.backend.hl)
-@:nullSafety(Strict)
 class HlWriter {
 	public static inline final FUNCTION_IDENTITIES = 1;
 	public static inline final OPCODE_SOURCE_SPANS = 2;
@@ -1334,7 +1333,6 @@ class HlWriter {
 }
 
 /** The working arrays of the function being written (see `HlWriter.layout`), reused by every function of a module. */
-@:nullSafety(Strict)
 private class HlFunctionScratch {
 	public final positions:Array<Int> = [];
 	public final labelIndices:Array<Int> = [];
@@ -1356,7 +1354,6 @@ private class HlFunctionScratch {
  * By index in a dense module's tables, the index in one module section's tables of each entry the section names
  * (`HlSectionWriter`); an entry the section does not name is unset.
  */
-@:nullSafety(Strict)
 class HlSectionIndices {
 	public final ints:Array<Int> = [];
 	public final floats:Array<Int> = [];

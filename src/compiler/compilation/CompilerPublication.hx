@@ -57,7 +57,6 @@ enum ReconnectReason {
 }
 
 /** Owns valid compiler-to-runtime publication transitions and revision checks. */
-@:nullSafety(Strict)
 class CompilerPublication {
 	/** How many acknowledged publications can be taken back (`retract`); each holds a snapshot and an assembler. */
 	public static inline final RETRACTABLE:Int = 3;

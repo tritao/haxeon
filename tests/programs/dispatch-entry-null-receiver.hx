@@ -45,6 +45,7 @@ function throws(use:() -> Void):Int {
 	return 0;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var shapes:Array<Null<Shape>> = [new Square(), new Circle(), null];
 	var sizers:Array<Null<Sizer>> = [new Sizer(), new LargeSizer(), null];

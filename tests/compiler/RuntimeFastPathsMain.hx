@@ -19,7 +19,7 @@ class RuntimeFastPathsMain {
 		'import haxe.io.Bytes; function outside(b:Bytes, i:Int):Bool {try {b.get(i);return false;}catch(e:haxe.Exception){return e.message=="the position or range is outside the bytes";}} function main():Int {var b=Bytes.alloc(1);return outside(b,-1) && outside(b,1)?42:1;}',
 		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(1);try {b.set(1,42);return 1;}catch(e:haxe.Exception){return e.message=="the position or range is outside the bytes"?42:2;}}',
 		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(0);try {b.get(0);return 1;}catch(e:haxe.Exception){return 42;}}',
-		'import haxe.io.Bytes; function main():Int {var b:Bytes=null;try {return b.get(0);}catch(e:Dynamic){return 42;}}'
+		'import haxe.io.Bytes; @:nullSafety(Off) function main():Int {var b:Bytes=null;try {return b.get(0);}catch(e:Dynamic){return 42;}}'
 	];
 
 	static function existingHelper():Void {

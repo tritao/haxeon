@@ -76,7 +76,6 @@ enum abstract FactAspect(Int) to Int {
  * What one typed unit read, and the revision it was typed at: a `Unit` fact's result in the session's database
  * (`DeclarationFacts.recordUnit`).
  */
-@:nullSafety(Strict)
 class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	/** The module whose state holds what the unit was typed to (its typed body, for a function). */
 	public final module:String;
@@ -120,7 +119,6 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
  * (`compiler.compilation.SessionScope.unitCheck`), written in the transaction of the build that checked, so that it goes with the
  * units' records it vouches for. A build not taken undoes both; a state the session returns to has the check its records had.
  */
-@:nullSafety(Strict)
 final class UnitCheck {
 	/**
 	 * The point in the facts' changes the check was brought up to date with (`DeclarationFacts.changePoint`): each unit of
@@ -153,7 +151,6 @@ final class UnitCheck {
  * transaction with the units. The revisions the facts changed at only move forward: a build that fails after moving one leaves it
  * moved, so the units typed before are typed again. The copies of the session state share the table, as they share the IR facts.
  */
-@:nullSafety(Strict)
 class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public static inline final KIND_CLASSES = "classes";
 	public static inline final KIND_ENUMS = "enums";

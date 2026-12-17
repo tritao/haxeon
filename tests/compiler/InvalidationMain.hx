@@ -48,7 +48,7 @@ class InvalidationMain {
 		structural.update("Holds.hx", "function holds(holder:Main.Holder):Bool return holder.value != null;");
 		structural.compile("Main");
 		structural.update("model/Value.hx",
-			"package model; class Value { public var kept:Int; public var changed:Int; public function new() kept = 1; }");
+			"package model; class Value { public var kept:Int; public var changed:Int = 0; public function new() kept = 1; }");
 		var layout = structural.compile("Main");
 		// A field read depends on that name, even when the receiver comes from another field.
 		expect(!layout.retyped.contains("Main.kept"), "an unrelated field retyped Main.kept: " + layout.retyped);
@@ -57,7 +57,7 @@ class InvalidationMain {
 				+ layout.invalidations);
 
 		structural.update("model/Value.hx",
-			"package model; class Value { public final kept:Int; public var changed:Int; public function new() kept = 1; }");
+			"package model; class Value { public final kept:Int; public var changed:Int = 0; public function new() kept = 1; }");
 		expectReason(structural.compile("Main").invalidations, "Main.kept", StructuralDependency, "model.Value.kept");
 
 		// Upcasting the result of a call reads the class hierarchy and its type arguments.
@@ -69,10 +69,10 @@ class InvalidationMain {
 		hierarchy.update("Main.hx", "function main():Int return Casts.up() == null ? 0 : 42;");
 		hierarchy.compile("Main");
 		hierarchy.update("Child.hx",
-			"class Child<T> extends Base<T> { public var other:Int; public function new() { super(); } }");
+			"class Child<T> extends Base<T> { public var other:Int = 0; public function new() { super(); } }");
 		var added = hierarchy.compile("Main");
 		expect(!added.retyped.contains("Casts.up"), "adding a field retyped a pure upcast");
-		hierarchy.update("Child.hx", "class Child<T> { public var other:Int; public function new() {} }");
+		hierarchy.update("Child.hx", "class Child<T> { public var other:Int = 0; public function new() {} }");
 		try {
 			hierarchy.compile("Main");
 			throw "removing a base class left a stale upcast";
@@ -116,7 +116,7 @@ class InvalidationMain {
 		collision.update("RightUse.hx", "function unused(box:right.Box):Int return 0;");
 		collision.update("Main.hx", "import RightUse; function main():Int return LeftUse.consume(new left.Box());");
 		collision.compile("Main");
-		collision.update("right/Box.hx", "package right; class Box { public var added:Int; }");
+		collision.update("right/Box.hx", "package right; class Box { public var added:Int = 0; }");
 		var unrelated = collision.compile("Main");
 		expect(unrelated.retyped.indexOf("LeftUse.consume") < 0 && unrelated.retyped.indexOf("Main.main") < 0,
 			"a change to one Box retyped the readers of another: " + unrelated.retyped);

@@ -46,7 +46,7 @@ class ClassPropertiesMain {
 			+ "function main():Int { var item = new Item(); item.area = 2; return item.area; }");
 		// An accessor a base class declares is the property's accessor, and a subclass may write a null side.
 		Frontend.compile("class Base { public function new() {} function get_area() return 1; } "
-			+ "class Item extends Base { public var area(get, null):Int; public function reset() area = 0; } "
+			+ "class Item extends Base { public var area(get, null):Int = 0; public function reset() area = 0; } "
 			+ "function main():Int { var item = new Item(); item.reset(); return item.area; }");
 		Sys.println("PASS: a class's instance properties are checked as Haxe checks them");
 	}

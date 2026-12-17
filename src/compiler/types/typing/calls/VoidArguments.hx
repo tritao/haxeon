@@ -8,7 +8,6 @@ import compiler.types.Type.CompilerType;
  * `case Ok():` matches it and `() -> 1` is a `Void->Int`. What is left out is filled in, so a typed call, lambda or pattern
  * still has one item per parameter.
  */
-@:nullSafety(Strict)
 class VoidArguments {
 	public static function isVoid(type:Null<CompilerType>):Bool
 		return type != null && compiler.types.Monomorphs.follow(type).match(TVoid);

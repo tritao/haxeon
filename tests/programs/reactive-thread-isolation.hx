@@ -19,7 +19,7 @@ function main():Int {
 	var mainCollector = new ReactiveDependencySet(true);
 	var workerCollector = new ReactiveDependencySet(true);
 	var mainSource = new ObservableSource(3);
-	var mainFresh:ThreadScopeModel = null;
+	var mainFresh:Null<ThreadScopeModel> = null;
 	#if !wasm
 	// A Wasm module runs on one thread: only native targets have a worker whose tracking could leak into the owner's.
 	var workerSource = new ObservableSource(3);
@@ -34,13 +34,15 @@ function main():Int {
 			var fresh = new ThreadScopeModel();
 			fresh.value = 2;
 			workerFreshAllowed[0] = true;
-			try mainFresh.value = 3 catch (_:Dynamic) workerRejectedMain[0] = true;
+			var target = mainFresh;
+			if (target != null) try target.value = 3 catch (_:Dynamic) workerRejectedMain[0] = true;
 			return 0;
 		});
 	});
 	#end
 	ReactiveRuntime.withTracking(mainCollector, () -> {
-		mainFresh = new ThreadScopeModel();
+		var created = new ThreadScopeModel();
+		mainFresh = created;
 		mainSource.recordFieldRead(0);
 		#if !wasmgc
 		std.memory.Collector.collectFully();
@@ -49,11 +51,11 @@ function main():Int {
 		ready.release();
 		worker.join();
 		#end
-		mainFresh.value = 4;
+		created.value = 4;
 		mainSource.recordFieldRead(2);
 		return 0;
 	});
-	if (ReactiveRuntime.isTracking() || mainFresh.value != 4) return 1;
+	if (ReactiveRuntime.isTracking() || mainFresh == null || mainFresh.value != 4) return 1;
 	if (mainCollector.pendingCount() != 2 || mainCollector.pendingSourceAt(0) != mainSource
 		|| mainCollector.pendingFieldBitAt(0) != 0 || mainCollector.pendingSourceAt(1) != mainSource
 		|| mainCollector.pendingFieldBitAt(1) != 2) return 2;

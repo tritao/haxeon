@@ -17,7 +17,6 @@ import compiler.types.TypedAst.TypedProgram;
  * once built; `difference` compares two by their parts, and `inputState` renders all of it as one text, which `--check-reuse` holds
  * the comparison to.
  */
-@:nullSafety(Strict)
 class ProgramFacts {
 	public var enumConstructorCounts:SymbolMap<Int> = new SymbolMap();
 	public var enumEquatableTypeIds:SymbolMap<Bool> = new SymbolMap();

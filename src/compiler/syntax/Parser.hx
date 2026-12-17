@@ -51,7 +51,6 @@ private typedef FieldProperty = {
 }
 
 /** Unqualified script variables can become fields or locals once the entry point is known. */
-@:nullSafety(Strict)
 private class ScriptVariables {
 	public final fieldIndexes:Map<Int, Bool> = [];
 	public final names:Map<String, Int> = [];
@@ -73,7 +72,6 @@ private typedef LambdaNumbering = {
  * Where the cursor is in the body it is in (`Parser.openLambda`): its steps, outermost first. A call argument's step is kept
  * as its callee and position and spelled, `name(index)`, only when a lambda is named at it, which few arguments are.
  */
-@:nullSafety(Strict)
 private class LambdaPath {
 	final steps:Array<String>;
 
@@ -150,7 +148,6 @@ private typedef LambdaMark = {
 }
 
 /** Every lambda count `openLambda` changed, with the value it had (-1: none), so a rewind can undo back to a mark. */
-@:nullSafety(Strict)
 private class LambdaUndo {
 	final maps:Array<Map<String, Int>> = [];
 	final anchors:Array<String> = [];
@@ -186,7 +183,6 @@ private class LambdaUndo {
 }
 
 /** What a parser reads: a token table, or the tokens a caller already has. */
-@:nullSafety(Strict)
 abstract ParserTokens(TokenTable) to TokenTable {
 	inline function new(table:TokenTable)
 		this = table;
@@ -200,7 +196,6 @@ abstract ParserTokens(TokenTable) to TokenTable {
 
 /** Scratch columns for successive, non-overlapping parses. A finished body owns its columns and source locations. */
 @:allow(compiler.syntax.Parser)
-@:nullSafety(Strict)
 class ParserScratch {
 	final bodies = new AstBodyBuilder();
 	final standalone = new AstBodyBuilder();
@@ -214,7 +209,6 @@ class ParserScratch {
 }
 
 /** Recursive-descent parser for the supported Haxe-compatible source subset. */
-@:nullSafety(Strict)
 class Parser {
 	static inline final MAX_RECOVERY_DIAGNOSTICS = 20;
 

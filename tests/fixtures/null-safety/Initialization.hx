@@ -54,7 +54,7 @@ class Main {
 	}
 	function ok() return true;
 }
-class Unsafe2 {
+@:nullSafety(Off) class Unsafe2 {
 	public var field:String;
 	public function new() {}
 	public static function cb(f:String->Void) f(null);

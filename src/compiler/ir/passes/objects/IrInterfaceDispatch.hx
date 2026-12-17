@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -39,7 +40,6 @@ import compiler.ir.Ir;
  * value default is reached through its dispatch entry, which takes the default nullable, and a method table would take it boxed,
  * where the entry's specialization (`IrNullableScalarFlow`) takes its flag and payload and passes them to each override's own.
  */
-@:nullSafety(Strict)
 class IrInterfaceDispatch {
 	/** The plan of each dispatch entry, by the entry's name, kept with the store (`IrInterfaceDispatchPlan`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -156,7 +156,7 @@ class IrInterfaceDispatch {
 		if (!isEntry(name))
 			return null;
 		var parsed = parse(name);
-		return {receiver: parsed.isClass ? Obj(parsed.owner) : Virtual(parsed.owner), method: parsed.method};
+		return {receiver: parsed.isClass ? Obj(SymbolTable.intern(parsed.owner)) : Virtual(SymbolTable.intern(parsed.owner)), method: parsed.method};
 	}
 
 	/**
@@ -189,12 +189,12 @@ class IrInterfaceDispatch {
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.MethodCall)
 					switch body.valueType(body.operand(row, 0)) {
-						case Virtual(interfaceName):
+						case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 							changed = true;
 							if (edit)
 								body.setOperation(row, IrOpcode.Call,
 									IrSymbol.of(entryName(interfaceName, body.symbol(row).name)).id);
-						case Obj(owner) if (dispatched(body, row, owner)):
+						case Obj(ownerSym) if (dispatched(body, row, ownerSym.name())): var owner = ownerSym.name();
 							changed = true;
 							if (edit)
 								body.setOperation(row, IrOpcode.Call,
@@ -509,14 +509,14 @@ class IrInterfaceDispatch {
 			var functionSymbol = byName.get(owner) != null ? declarations.findMethodSymbol(owner, method) : null,
 				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			return found == null ? null : {
-				arguments: [Obj(owner)].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
+				arguments: [Obj(SymbolTable.intern(owner))].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
 				result: found.result
 			};
 		}
 		var declaration = byInterface.get(owner),
 			contract = declaration == null ? null : findInterfaceMethod(declaration, method, byInterface);
 		return contract == null ? null : {
-			arguments: [Virtual(owner)].concat(contract.arguments),
+			arguments: [Virtual(SymbolTable.intern(owner))].concat(contract.arguments),
 			result: contract.result
 		};
 	}
@@ -620,7 +620,7 @@ class IrInterfaceDispatch {
 		var classId = targets.length > 1 ? builder.classId(receiver) : null;
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
-				var target = targets[low], type:IrType = Obj(target.object), matched = builder.createBlock();
+				var target = targets[low], type:IrType = Obj(SymbolTable.intern(target.object)), matched = builder.createBlock();
 				// The class id the search read proves the class where ids are the program's: no object of another layout has one.
 				var id = idsProveClasses ? classId : null;
 				if (id != null)
@@ -689,7 +689,7 @@ class IrInterfaceDispatch {
 			arguments:Array<IrValue>, target:DispatchTarget, concrete:IrValue, byName:IrObjectTable):Void {
 		var valueName = target.valueName,
 			receiver = valueName == null ? concrete : builder.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
-				Obj(valueName)),
+				Obj(SymbolTable.intern(valueName))),
 			field = target.field;
 		if (field != null) {
 			accessField(builder, signature, arguments, target.object, field, receiver, byName);
@@ -777,7 +777,7 @@ class IrInterfaceDispatch {
 		var named:Map<String, Bool> = [];
 		function note(type:IrType):Void
 			switch type {
-				case Obj(name): named.set(name, true);
+				case Obj(nameSym): var name = nameSym.name(); named.set(name, true);
 				case Nullable(inner): note(inner);
 				default:
 			}
@@ -1046,7 +1046,6 @@ typedef DispatchMember = {
  * returns a nullable scalar goes through the entry as well (`nullableScalars`), except where the entry may be handed a foreign object
  * (a live HashLink build): it calls that object's method as a closure, which takes the scalar boxed, so the method table costs less.
  */
-@:nullSafety(Strict)
 class IrInterfaceCalls extends IrFunctionPass {
 	/** The fact of an object's name: 1 when it is a value object. */
 	static inline final VALUE = 0;
@@ -1121,7 +1120,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline, or a nullable scalar.
 		function carries(type:IrType):Bool
 			return switch type {
-				case Obj(name): reader.read(VALUE, name) == 1;
+				case Obj(nameSym): var name = nameSym.name(); reader.read(VALUE, name) == 1;
 				case Enum(_): true;
 				case Nullable(inner): nullableScalars && IrNullableScalarFlow.inner(type) != null || carries(inner);
 				default: false;

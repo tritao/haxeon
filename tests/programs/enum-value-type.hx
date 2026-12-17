@@ -20,8 +20,10 @@ class Holder {
 		this.value = value;
 }
 
-function describe(value:EnumValue):String
-	return '${Type.getEnumName(Type.getEnum(value))}.${Type.enumConstructor(value)}${Type.enumParameters(value)}';
+function describe(value:EnumValue):String {
+	var e = Type.getEnum(value);
+	return '${e != null ? Type.getEnumName(e) : "null"}.${Type.enumConstructor(value)}${Type.enumParameters(value)}';
+}
 
 function widen<T:EnumValue>(value:T):EnumValue
 	return value;
@@ -46,7 +48,8 @@ function main():Int {
 	var holder = new Holder(Blue);
 	holder.value = Full(2);
 	var byName:Map<String, EnumValue> = ["red" => Red];
-	if (describe(holder.value) != "Box.Full[2]" || describe(byName["red"]) != "Color.Red[]") failures |= 64;
+	var red = byName["red"];
+	if (describe(holder.value) != "Box.Full[2]" || red == null || describe(red) != "Color.Red[]") failures |= 64;
 
 	// Null, and the way back to the enum.
 	var none:Null<EnumValue> = null;

@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
@@ -20,7 +21,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedProgram;
 
 /** What an assembly is for, which decides what it may drop and how it lays classes out. */
-@:nullSafety(Strict)
 enum abstract IrAssemblyMode(Int) {
 	/** A build that keeps no running module: it prunes what its entry does not reach. */
 	var Plain;
@@ -38,7 +38,6 @@ enum abstract IrAssemblyMode(Int) {
  * pipeline execution to `IrPipeline.assembly`, and runtime surface & entry synthesis to
  * `IrRuntimeSurface`.
  */
-@:nullSafety(Strict)
 class IrProgramAssembler {
 	/** The enums each function names, read at the runtime surface (`IrEnumRuntimeSpecializations.mentionsAt`). */
 	@:processWide("a step's declaration, only ever read")
@@ -135,9 +134,9 @@ class IrProgramAssembler {
 	 */
 	static function observableRead(className:String, count:Int):IrFunction {
 		var builder = new IrBuilder(),
-			receiver = builder.argument("this", Obj(className)),
+			receiver = builder.argument("this", Obj(SymbolTable.intern(className))),
 			fieldBit = builder.argument("fieldBit", I32),
-			sourceType:IrType = Obj(compiler.core.StdlibNames.OBSERVABLE_SOURCE),
+			sourceType:IrType = Obj(SymbolTable.intern(compiler.core.StdlibNames.OBSERVABLE_SOURCE)),
 			state = compiler.ir.gen.IrValueAndArrayLowering.ObservableStateField;
 		var source = builder.fieldGet(receiver, state, sourceType),
 			create = builder.createBlock(),

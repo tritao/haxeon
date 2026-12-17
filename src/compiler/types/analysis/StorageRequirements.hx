@@ -12,7 +12,6 @@ import compiler.syntax.Ast.AstType;
  * value survives the exception edge. Only the locals the function or lambda declares itself are its own: a nested lambda's
  * are decided when it is typed.
  */
-@:nullSafety(Strict)
 class StorageRequirements {
 	public final mutableCaptures:Map<Int, String> = [];
 	public final exceptionCells:Map<Int, String> = [];

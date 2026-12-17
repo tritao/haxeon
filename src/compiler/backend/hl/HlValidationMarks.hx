@@ -8,7 +8,6 @@ import haxe.io.Bytes;
  * content: HashLink bytes are no object, so an identity table over them hashes a new box per lookup and never finds a key. A
  * function's mark is its own (`HlFunction.validated`), as a function never changes.
  */
-@:nullSafety(Strict)
 class HlValidationMarks {
 	var snapshots:Map<Int, Bytes> = [];
 

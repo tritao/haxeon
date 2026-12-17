@@ -26,7 +26,6 @@ typedef SourcePlace = {
  * the path its module sees: the next load of the same roots places only the files new to it, and removes the modules of the
  * files the manifest no longer names.
  */
-@:nullSafety(Strict)
 class SourcePlaces {
 	final byFile:Map<String, SourcePlace> = [];
 	final files:Map<String, String> = [];
@@ -77,7 +76,6 @@ class SourcePlaces {
 }
 
 /** Loads a deterministic explicit source manifest into a compiler instance. */
-@:nullSafety(Strict)
 class SourceManifestLoader {
 	/**
 	 * `dependencyRoots`: the roots whose files are a dependency's, package code (`ModuleState.packageCode`). `places`, a session's,

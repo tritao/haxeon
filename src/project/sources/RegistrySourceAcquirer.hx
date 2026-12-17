@@ -18,7 +18,6 @@ import sys.io.File;
  * ones, which a checkout's haxeon registry resolves from the package's own directory (docs/design/SDK_LAYOUT.md). A registry's
  * directory is in the content-addressed source cache, except the `haxeon` registry's packages that the SDK's registry has.
  */
-@:nullSafety(Strict)
 class RegistrySourceAcquirer implements SourceAcquirer {
 	final cacheRoot:String;
 	final sdkRegistry:Null<String>;

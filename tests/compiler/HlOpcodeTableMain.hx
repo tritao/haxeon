@@ -25,7 +25,8 @@ class HlOpcodeTableMain {
 			expect(HlOpcodeSchema.name(index) == name,
 				'HlOpcodeSchema.name($index) is ${HlOpcodeSchema.name(index)}, not $name');
 			var expected = if (name == "OSwitch") HlOpcodeSchema.SWITCH_ARITY else if (second == "AR")
-				(third == "VAR_ARGS" ? HlOpcodeSchema.VARIABLE_ARITY : Std.parseInt(third)) else if (third != "X") 3
+				(third == "VAR_ARGS" ? HlOpcodeSchema.VARIABLE_ARITY : Needed.present(Std.parseInt(third),
+				'arity "$third"')) else if (third != "X") 3
 				else if (second != "X") 2 else if (first != "X") 1 else 0;
 			expect(HlOpcodeSchema.decodeArity(index) == expected,
 				'$name: decodeArity is ${HlOpcodeSchema.decodeArity(index)}, the loader reads $expected');

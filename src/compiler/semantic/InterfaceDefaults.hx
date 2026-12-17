@@ -26,7 +26,6 @@ import compiler.syntax.Ast.AstType;
  * interfaces of other modules. A copy reads its default's body (`FactAspect.Body` of `Interface.method`), so editing the default
  * types every copy again.
  */
-@:nullSafety(Strict)
 class InterfaceDefaults {
 	/** Adds the copies to the classes and returns them, each with the class that now declares it. */
 	public static function add(classes:Array<AstClass>, interfaces:Array<AstInterface>):Array<{

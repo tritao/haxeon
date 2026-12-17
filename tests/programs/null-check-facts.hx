@@ -5,6 +5,7 @@ class Leaf {
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class Base {
 	public var leaf:Leaf;
 
@@ -20,6 +21,7 @@ class Base {
 		return leaf.value;
 }
 
+@:nullSafety(Off)
 class Early extends Base {
 	public var seen = 0;
 
@@ -32,6 +34,7 @@ class Early extends Base {
 	}
 }
 
+@:nullSafety(Off)
 class Held {
 	public var leaf:Leaf;
 	public var name:String;
@@ -68,6 +71,7 @@ function throws(f:() -> Int):Int {
 	return 0;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var count = 0;
 	// A field read in a constructor before the field is set.

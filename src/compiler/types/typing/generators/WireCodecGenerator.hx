@@ -61,7 +61,6 @@ private typedef WirePayloadField = {
 }
 
 /** Emits the first compiler-owned MessagePack codec profile. */
-@:nullSafety(Strict)
 class WireCodecGenerator {
 	/** What every name of a binary codec's helpers starts with, and of a JSON codec's. */
 	public static inline final WIRE_PREFIX:String = "$wire:";

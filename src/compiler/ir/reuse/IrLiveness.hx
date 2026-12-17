@@ -31,7 +31,6 @@ enum IrLivenessState {
  * The whole-program readers (the entry prune, the dispatch walk's unreached set, the enum dispatch's filtered input) keep what they
  * made while no function's liveness changed since (`changedIn`), not while the walk's result is the same object.
  */
-@:nullSafety(Strict)
 class IrLiveness {
 	/** The declaration of the liveness after the walk `walkName`, a kind of the session's database. */
 	public static function declaration(walkName:String):IrKeptKey<IrLivenessState>

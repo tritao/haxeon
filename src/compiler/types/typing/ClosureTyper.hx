@@ -36,7 +36,6 @@ import compiler.types.typing.calls.DefaultArguments;
 import compiler.types.typing.calls.VoidArguments;
 
 /** Types lambda bodies and coordinates their capture and closure-conversion records. */
-@:nullSafety(Strict)
 class ClosureTyper {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;

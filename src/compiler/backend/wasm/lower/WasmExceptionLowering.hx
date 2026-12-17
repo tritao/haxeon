@@ -12,7 +12,6 @@ import compiler.core.InternalError;
  * body only branches on with the caught value becomes a catch clause naming that branch's target; any other catch body
  * runs after a `block` the clause targets.
  */
-@:nullSafety(Strict)
 class WasmExceptionLowering {
 	static inline final PARALLEL_MIN_FUNCTIONS = 32;
 

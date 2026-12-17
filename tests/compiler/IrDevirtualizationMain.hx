@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -81,63 +82,63 @@ class IrDevirtualizationMain {
 	static function makeMethodFns():Array<IrFunction> {
 		// Leaf.get(this: Obj(Leaf)): I32 -> this.v
 		var b = new IrBuilder();
-		var self = b.argument("this", Obj("Leaf"));
+		var self = b.argument("this", Obj(SymbolTable.intern("Leaf")));
 		b.returnValue(b.fieldGet(self, "v", I32));
 		var leafGet = b.finish("Leaf.get", I32, Ordinary);
 
 		// Leaf.inc(this: Obj(Leaf), d: I32): I32 -> this.v + d
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Leaf"));
+		self = b.argument("this", Obj(SymbolTable.intern("Leaf")));
 		var d = b.argument("d", I32);
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), d));
 		var leafInc = b.finish("Leaf.inc", I32, Ordinary);
 
 		// Leaf.selfCall(this: Obj(Leaf)): I32 -> this.get()
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Leaf"));
+		self = b.argument("this", Obj(SymbolTable.intern("Leaf")));
 		b.returnValue(b.methodCall(self, "get", [], I32));
 		var leafSelf = b.finish("Leaf.selfCall", I32, Ordinary);
 
 		// Base.shared(this: Obj(Base)): I32 -> this.v + 100
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Base"));
+		self = b.argument("this", Obj(SymbolTable.intern("Base")));
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), b.constInt(100)));
 		var baseShared = b.finish("Base.shared", I32, Ordinary);
 
 		// Base.poly(this: Obj(Base)): I32 -> this.v + 1
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Base"));
+		self = b.argument("this", Obj(SymbolTable.intern("Base")));
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), b.constInt(1)));
 		var basePoly = b.finish("Base.poly", I32, Ordinary);
 
 		// Base.get(this: Obj(Base)): I32 -> this.v + 10
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Base"));
+		self = b.argument("this", Obj(SymbolTable.intern("Base")));
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), b.constInt(10)));
 		var baseGet = b.finish("Base.get", I32, Ordinary);
 
 		// Sub.poly(this: Obj(Sub)): I32 -> this.v + 2
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Sub"));
+		self = b.argument("this", Obj(SymbolTable.intern("Sub")));
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), b.constInt(2)));
 		var subPoly = b.finish("Sub.poly", I32, Ordinary);
 
 		// Sub.get(this: Obj(Sub)): I32 -> this.v + 20
 		b = new IrBuilder();
-		self = b.argument("this", Obj("Sub"));
+		self = b.argument("this", Obj(SymbolTable.intern("Sub")));
 		b.returnValue(b.add(b.fieldGet(self, "v", I32), b.constInt(20)));
 		var subGet = b.finish("Sub.get", I32, Ordinary);
 
 		// ValPoint.get(this: Obj(ValPoint)): I32 -> this.x
 		b = new IrBuilder();
-		self = b.argument("this", Obj("ValPoint"));
+		self = b.argument("this", Obj(SymbolTable.intern("ValPoint")));
 		b.returnValue(b.fieldGet(self, "x", I32));
 		var valGet = b.finish("ValPoint.get", I32, Ordinary);
 
 		// Stub interface dispatch entry for IGet.get (for testing dispatch-entry devirtualization)
 		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
 		b = new IrBuilder();
-		var recv = b.argument("receiver", Virtual("IGet"));
+		var recv = b.argument("receiver", Virtual(SymbolTable.intern("IGet")));
 		b.call(IrReceiverCheck.NAME, [recv], Void);
 		b.returnValue(b.constInt(999));
 		var ifaceEntry = b.finish(entryName, I32, Ordinary);
@@ -213,7 +214,7 @@ class IrDevirtualizationMain {
 	/** 1. Leaf class MethodCall on nullable parameter: devirtualized with $receiver:check, preserves NPE on null. */
 	static function testMonomorphicWithNullCheck():Void {
 		var b = new IrBuilder();
-		var p = b.argument("p", Obj("Leaf"));
+		var p = b.argument("p", Obj(SymbolTable.intern("Leaf")));
 		b.returnValue(b.methodCall(p, "inc", [b.constInt(5)], I32));
 		var callee = b.finish("callLeaf", I32, Ordinary);
 
@@ -236,7 +237,7 @@ class IrDevirtualizationMain {
 
 		// Now verify null receiver still throws Null access!
 		b = new IrBuilder();
-		b.returnValue(b.call("callLeaf", [b.constNull(Obj("Leaf"))], I32));
+		b.returnValue(b.call("callLeaf", [b.constNull(Obj(SymbolTable.intern("Leaf")))], I32));
 		var mainNull = b.finish("mainNull", I32, Ordinary);
 		var nullProg = makeProgram([callee, mainNull], "mainNull");
 		IrDevirtualization.runProgram(nullProg);
@@ -281,7 +282,7 @@ class IrDevirtualizationMain {
 	/** 3. A check-free call followed by two calls on the same nullable parameter: only 1 $receiver:check emitted (second elided by IrNonNullFacts). */
 	static function testDoubleCallSingleCheck():Void {
 		var b = new IrBuilder();
-		var p = b.argument("p", Obj("Leaf"));
+		var p = b.argument("p", Obj(SymbolTable.intern("Leaf")));
 		var local = b.newObject("Leaf");
 		b.fieldSet(local, "v", b.constInt(3));
 		var first = b.methodCall(local, "get", [], I32);
@@ -310,7 +311,7 @@ class IrDevirtualizationMain {
 	/** 4. Non-overridden base method devirtualized; polymorphic overridden method preserved. */
 	static function testHierarchyMonomorphicVsPolymorphic():Void {
 		var b = new IrBuilder();
-		var p = b.argument("p", Obj("Base"));
+		var p = b.argument("p", Obj(SymbolTable.intern("Base")));
 		var s = b.methodCall(p, "shared", [], I32);
 		var d = b.methodCall(p, "poly", [], I32);
 		b.returnValue(b.add(s, d));
@@ -321,7 +322,7 @@ class IrDevirtualizationMain {
 		b.fieldSet(baseObj, "v", b.constInt(5));
 		var subObj = b.newObject("Sub");
 		b.fieldSet(subObj, "v", b.constInt(5));
-		var subAsBase = b.upcast(subObj, Obj("Base"));
+		var subAsBase = b.upcast(subObj, Obj(SymbolTable.intern("Base")));
 		var r1 = b.call("callBase", [baseObj], I32); // (5+100) + (5+1) = 111
 		var r2 = b.call("callBase", [subAsBase], I32); // (5+100) + (5+2) = 112
 		b.returnValue(b.add(r1, r2));
@@ -346,7 +347,7 @@ class IrDevirtualizationMain {
 		b.fieldSet(baseObj, "v", b.constInt(10));
 		var subObj = b.newObject("Sub");
 		b.fieldSet(subObj, "v", b.constInt(10));
-		var subUp = b.upcast(subObj, Obj("Base"));
+		var subUp = b.upcast(subObj, Obj(SymbolTable.intern("Base")));
 		var r1 = b.methodCall(baseObj, "poly", [], I32); // Base.poly -> 11
 		var r2 = b.methodCall(subUp, "poly", [], I32); // Sub.poly -> 12
 		b.returnValue(b.add(r1, r2));
@@ -370,7 +371,7 @@ class IrDevirtualizationMain {
 		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
 		// Opaque interface parameter: must remain $interface-call
 		var b = new IrBuilder();
-		var iv = b.argument("iv", Virtual("IGet"));
+		var iv = b.argument("iv", Virtual(SymbolTable.intern("IGet")));
 		b.returnValue(b.call(entryName, [iv], I32));
 		var opaqueCaller = b.finish("callOpaque", I32, Ordinary);
 
@@ -378,7 +379,7 @@ class IrDevirtualizationMain {
 		b = new IrBuilder();
 		var subObj = b.newObject("Sub");
 		b.fieldSet(subObj, "v", b.constInt(7));
-		var virt = b.toVirtual(subObj, Virtual("IGet"));
+		var virt = b.toVirtual(subObj, Virtual(SymbolTable.intern("IGet")));
 		var r1 = b.call(entryName, [virt], I32); // Sub.get -> 27
 		var r2 = b.methodCall(virt, "get", [], I32); // Sub.get -> 27
 		b.returnValue(b.add(r1, r2));
@@ -404,7 +405,7 @@ class IrDevirtualizationMain {
 	/** 7. Value-object MethodCall is left untouched (so value-lane ABI passes see MethodCall). */
 	static function testValueObjectPreserved():Void {
 		var b = new IrBuilder();
-		var vp = b.argument("vp", Obj("ValPoint"));
+		var vp = b.argument("vp", Obj(SymbolTable.intern("ValPoint")));
 		b.returnValue(b.methodCall(vp, "get", [], I32));
 		var fn = b.finish("callVal", I32, Ordinary);
 
@@ -449,15 +450,15 @@ class IrDevirtualizationMain {
 	 */
 	static function testExactPhiWebs():Void {
 		var b = new IrBuilder(), cond = b.argument("cond", Bool);
-		var merged = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> subOf(b, 20, Obj("Base")));
+		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 20, Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(merged, "poly", [], I32));
 		var classWeb = b.finish("classWeb", I32, Ordinary);
 
 		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var views = diamond(b, cond, Virtual("IGet"), b -> subOf(b, 1, Virtual("IGet")),
-			b -> subOf(b, 2, Virtual("IGet")));
+		var views = diamond(b, cond, Virtual(SymbolTable.intern("IGet")), b -> subOf(b, 1, Virtual(SymbolTable.intern("IGet"))),
+			b -> subOf(b, 2, Virtual(SymbolTable.intern("IGet"))));
 		b.returnValue(b.add(b.call(entryName, [views], I32), b.methodCall(views, "get", [], I32)));
 		var interfaceWeb = b.finish("interfaceWeb", I32, Ordinary);
 
@@ -466,16 +467,16 @@ class IrDevirtualizationMain {
 		var n = b.argument("n", I32), entry = b.currentBlock();
 		var header = b.createBlock(), body = b.createBlock(), exit = b.createBlock();
 		var counts:Array<IrPhiInput> = [{block: entry.id, value: b.constInt(0)}],
-			objects:Array<IrPhiInput> = [{block: entry.id, value: subOf(b, 0, Obj("Base"))}];
+			objects:Array<IrPhiInput> = [{block: entry.id, value: subOf(b, 0, Obj(SymbolTable.intern("Base")))}];
 		b.jump(header);
 		b.select(header);
-		var counted = b.phi(I32, counts), current = b.phi(Obj("Base"), objects);
+		var counted = b.phi(I32, counts), current = b.phi(Obj(SymbolTable.intern("Base")), objects);
 		b.branch(b.less(counted, n), body, exit);
 		b.select(body);
 		var made = b.newObject("Sub");
 		b.fieldSet(made, "v", b.methodCall(current, "poly", [], I32));
 		counts.push({block: body.id, value: b.add(counted, b.constInt(1))});
-		objects.push({block: body.id, value: b.upcast(made, Obj("Base"))});
+		objects.push({block: body.id, value: b.upcast(made, Obj(SymbolTable.intern("Base")))});
 		b.jump(header);
 		b.select(exit);
 		b.returnValue(b.methodCall(current, "poly", [], I32));
@@ -483,7 +484,7 @@ class IrDevirtualizationMain {
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var twoClasses = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> {
+		var twoClasses = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> {
 			var base = b.newObject("Base");
 			b.fieldSet(base, "v", b.constInt(20));
 			base;
@@ -493,14 +494,14 @@ class IrDevirtualizationMain {
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var given = b.argument("given", Obj("Base"));
-		var withArgument = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> given);
+		var given = b.argument("given", Obj(SymbolTable.intern("Base")));
+		var withArgument = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> given);
 		b.returnValue(b.methodCall(withArgument, "poly", [], I32));
 		var argumentWeb = b.finish("argumentWeb", I32, Ordinary);
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var withNull = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> b.constNull(Obj("Base")));
+		var withNull = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> b.constNull(Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(withNull, "poly", [], I32));
 		var nullWeb = b.finish("nullWeb", I32, Ordinary);
 
@@ -548,7 +549,7 @@ class IrDevirtualizationMain {
 	 */
 	static function testExactPhiWebInlinesAndScalarizes():Void {
 		var b = new IrBuilder(), cond = b.argument("cond", Bool);
-		var merged = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> subOf(b, 30, Obj("Base")));
+		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 30, Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(merged, "get", [], I32));
 		var program = makeProgram([b.finish("main", I32, Ordinary)]);
 		IrDevirtualization.runProgram(program);

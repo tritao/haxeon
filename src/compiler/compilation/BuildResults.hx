@@ -20,7 +20,6 @@ import sys.io.File;
  * manifest out: a store outlives a file added or removed, but a result answers only a build of the same files. A later process answers a build of the same entry and output
  * with it before it loads the store, writing and typing nothing, while every one of those still holds (`answer`).
  */
-@:nullSafety(Strict)
 class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	public static inline final KIND = "build-result";
 

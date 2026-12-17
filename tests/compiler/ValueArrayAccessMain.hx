@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
@@ -185,26 +186,26 @@ class ValueArrayAccessMain {
 		if (!hasTypedAllocation)
 			throw "Checked frontend did not generate a typed array allocation";
 		var frontendMain = [for (fn in frontend.functions) if (fn.name == "Main.main") fn][0],
-			frontendRoots = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.roots(frontendMain, Obj("PlaceRoot")),
+			frontendRoots = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.roots(frontendMain, Obj(SymbolTable.intern("PlaceRoot"))),
 			markedRoots = 0,
 			ordinaryReads = 0;
 		for (_ in frontendRoots.keys())
 			markedRoots++;
 		ordinaryReads = IrRows.count(frontendMain, compiler.ir.IrOpcode.ArrayGet,
-			(body, row) -> Type.enumEq(body.valueType(body.operand(row, 0)), Array(Obj("PlaceRoot")))
+			(body, row) -> Type.enumEq(body.valueType(body.operand(row, 0)), Array(Obj(SymbolTable.intern("PlaceRoot"))))
 			&& !frontendRoots.exists(body.output(row)));
 		if (markedRoots != 9 || ordinaryReads == 0)
 			throw 'Frontend lost array place or copy distinction: $markedRoots places, $ordinaryReads reads';
 		var frontendObjects = IrObjectTable.of([for (object in frontend.objects) object.name => object]);
-		var frontendFactory = new IrValueArrayFactory(frontendObjects, Obj("PlaceRoot"), 64, HashLink, 0);
-		var frontendMethods = new IrValueArrayPlaceMethods(frontendObjects, Obj("PlaceRoot"), frontendFactory.helpers);
+		var frontendFactory = new IrValueArrayFactory(frontendObjects, Obj(SymbolTable.intern("PlaceRoot")), 64, HashLink, 0);
+		var frontendMethods = new IrValueArrayPlaceMethods(frontendObjects, Obj(SymbolTable.intern("PlaceRoot")), frontendFactory.helpers);
 		var loweredFrontendPlace = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(frontendMain,
-			Obj("PlaceRoot"),
+			Obj(SymbolTable.intern("PlaceRoot")),
 			frontendObjects, frontendFactory.helpers,
 			frontendMethods, frontendRoots);
 		if (loweredFrontendPlace == frontendMain)
 			throw "Frontend array place was not rewritten";
-		var element:IrType = Obj("LaneElement"),
+		var element:IrType = Obj(SymbolTable.intern("LaneElement")),
 			arrayType:IrType = Array(element);
 		var descriptor:IrObject = {
 			name: "LaneElement",
@@ -215,15 +216,15 @@ class ValueArrayAccessMain {
 			fields: [
 				{name: "tiny", type: U8},
 				{name: "signed", type: I16},
-				{name: "owner", type: Obj("LaneOwner")},
+				{name: "owner", type: Obj(SymbolTable.intern("LaneOwner"))},
 				{name: "type", type: TypeRef},
 				{name: "optional", type: Nullable(U8)},
-				{name: "inner", type: Obj("LaneInner")},
-				{name: "maybe", type: Nullable(Obj("LaneInner"))},
-				{name: "inner2", type: Obj("LaneInner")},
-				{name: "maybe2", type: Nullable(Obj("LaneInner"))},
-				{name: "pair", type: Obj("LanePair")},
-				{name: "outer", type: Obj("LaneOuter")}
+				{name: "inner", type: Obj(SymbolTable.intern("LaneInner"))},
+				{name: "maybe", type: Nullable(Obj(SymbolTable.intern("LaneInner")))},
+				{name: "inner2", type: Obj(SymbolTable.intern("LaneInner"))},
+				{name: "maybe2", type: Nullable(Obj(SymbolTable.intern("LaneInner")))},
+				{name: "pair", type: Obj(SymbolTable.intern("LanePair"))},
+				{name: "outer", type: Obj(SymbolTable.intern("LaneOuter"))}
 			]
 		};
 		var innerDescriptor:IrObject = {
@@ -234,7 +235,7 @@ class ValueArrayAccessMain {
 			methods: [],
 			fields: [
 				{name: "value", type: I32},
-				{name: "label", type: Obj("LaneOwner")},
+				{name: "label", type: Obj(SymbolTable.intern("LaneOwner"))},
 				{name: "flag", type: Nullable(I8)}
 			]
 		};
@@ -252,7 +253,7 @@ class ValueArrayAccessMain {
 			base: null,
 			interfaces: [],
 			methods: [],
-			fields: [{name: "value", type: I32}, {name: "label", type: Obj("LaneOwner")}]
+			fields: [{name: "value", type: I32}, {name: "label", type: Obj(SymbolTable.intern("LaneOwner"))}]
 		};
 		var pairWrapperName = compiler.ir.passes.nullability.IrOptionalScalarFlow.wrapperName("LanePair");
 		var pairWrapperDescriptor:IrObject = {
@@ -264,7 +265,7 @@ class ValueArrayAccessMain {
 			fields: [
 				{name: "$slot0", type: Bool},
 				{name: "$slot1", type: I32},
-				{name: "$slot2", type: Obj("LaneOwner")}
+				{name: "$slot2", type: Obj(SymbolTable.intern("LaneOwner"))}
 			]
 		};
 		var outerDescriptor:IrObject = {
@@ -274,8 +275,8 @@ class ValueArrayAccessMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "nested", type: Obj("LaneInner")},
-				{name: "maybe", type: Nullable(Obj("LaneInner"))}
+				{name: "nested", type: Obj(SymbolTable.intern("LaneInner"))},
+				{name: "maybe", type: Nullable(Obj(SymbolTable.intern("LaneInner")))}
 			]
 		};
 		var nestedPairDescriptor:IrObject = {
@@ -284,7 +285,7 @@ class ValueArrayAccessMain {
 			base: null,
 			interfaces: [],
 			methods: [],
-			fields: [{name: "nested", type: Obj("LanePair")}, {name: "optional", type: Nullable(I32)}]
+			fields: [{name: "nested", type: Obj(SymbolTable.intern("LanePair"))}, {name: "optional", type: Nullable(I32)}]
 		};
 		innerDescriptor.methods.push({name: "adjust", functionName: compiler.ir.IrSymbol.of("LaneInner.adjust")});
 		var objects:Map<String, IrObject> = [
@@ -306,7 +307,7 @@ class ValueArrayAccessMain {
 			builder.constInt(shape.references), builder.constInt(shape.scalarWordBits), builder.constBool(true)
 		], arrayType);
 		var helpers = new IrValueArraySlotHelpers(1, element, shape);
-		var pairType:IrType = Obj("LanePair"),
+		var pairType:IrType = Obj(SymbolTable.intern("LanePair")),
 			pairArrayType:IrType = Array(pairType);
 		var pairFactory = new IrValueArrayFactory(IrObjectTable.of(objects), pairType, 64, HashLink, 0),
 			pairHelpers = pairFactory.helpers,
@@ -338,12 +339,12 @@ class ValueArrayAccessMain {
 		optionalSnapshot.callClosure(optionalSnapshotCallback, [optionalSnapshotArray], Void);
 		var optionalSnapshotParts =
 			optionalSnapshot.call(compiler.ir.passes.nullability.IrOptionalValueFlow.unboxName("LanePair"),
-			[optionalSnapshotRaw], Obj(pairWrapperName));
+			[optionalSnapshotRaw], Obj(SymbolTable.intern(pairWrapperName)));
 		optionalSnapshot.returnValue(optionalSnapshot.fieldGet(optionalSnapshotParts, "$slot1", I32));
 		var rewrittenOptionalSnapshot = compiler.ir.passes.arrays.IrValueArrayOptionalRewrite
 			.rewrite(optionalSnapshot.finish("array_optional_snapshot", I32, Ordinary), optionalPairType,
 			optionalPairComponents);
-		var nestedPairType:IrType = Obj("LaneNestedPair"),
+		var nestedPairType:IrType = Obj(SymbolTable.intern("LaneNestedPair")),
 			nestedPairArrayType:IrType = Array(nestedPairType);
 		var nestedPairShape = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(nestedPairType);
 		var nestedPairHelpers = new IrValueArraySlotHelpers(3, nestedPairType, nestedPairShape);
@@ -351,7 +352,7 @@ class ValueArrayAccessMain {
 			nestedPairHelpers);
 		var nestedPairBridgeFunctions = nestedPairBridge.functions(),
 			nestedPairHelperFunctions = nestedPairHelpers.functions();
-		var outerType:IrType = Obj("LaneOuter"),
+		var outerType:IrType = Obj(SymbolTable.intern("LaneOuter")),
 			outerArrayType:IrType = Array(outerType);
 		var outerShape = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(outerType);
 		var outerHelpers = new IrValueArraySlotHelpers(4, outerType, outerShape);
@@ -370,12 +371,12 @@ class ValueArrayAccessMain {
 		builder.fieldSet(bridgeSource, "value", builder.constInt(271));
 		var bridgeResult = builder.safeCast(builder.call(pairBridge.readName(), [bridgeArray, index], Dyn), pairType);
 		var bridgeValue = builder.fieldGet(bridgeResult, "value", I32),
-			bridgeLabel = builder.fieldGet(bridgeResult, "label", Obj("LaneOwner"));
+			bridgeLabel = builder.fieldGet(bridgeResult, "label", Obj(SymbolTable.intern("LaneOwner")));
 		var pairAcceptsType:IrType = Function([Dyn], Bool);
 		builder.call("__array_set_any", [bridgeArray, index, dynamicPair], Void);
 		var escapedPair = builder.safeCast(builder.call("__array_get_any", [bridgeArray, index], Dyn), pairType);
 		var escapedPairValue = builder.fieldGet(escapedPair, "value", I32),
-			escapedPairLabel = builder.fieldGet(escapedPair, "label", Obj("LaneOwner"));
+			escapedPairLabel = builder.fieldGet(escapedPair, "label", Obj(SymbolTable.intern("LaneOwner")));
 		var optionalBridgeArray = builder.call("__value_array_alloc_optional_pair", [
 			builder.constInt(1), builder.typeValue(pairType),
 			builder.constInt(optionalPairShape.scalarStrideBits), builder.constInt(optionalPairShape.references),
@@ -390,7 +391,7 @@ class ValueArrayAccessMain {
 			index
 		], Dyn), pairType);
 		var optionalBridgeValue = builder.fieldGet(optionalBridgeResult, "value", I32);
-		var optionalBridgeLabel = builder.fieldGet(optionalBridgeResult, "label", Obj("LaneOwner"));
+		var optionalBridgeLabel = builder.fieldGet(optionalBridgeResult, "label", Obj(SymbolTable.intern("LaneOwner")));
 		var optionalSnapshotClosure = builder.staticClosure("array_optional_snapshot_callback",
 			optionalSnapshotCallbackType);
 		var beforeOptionalSnapshot = builder.call("std.gc_total_allocated", [], F64);
@@ -414,7 +415,7 @@ class ValueArrayAccessMain {
 			optionalBridgeArray,
 			index
 		],
-			Obj("LaneOwner"));
+			Obj(SymbolTable.intern("LaneOwner")));
 		var optionalPushArray = builder.call("__value_array_alloc_optional_pair", [
 			builder.constInt(1000), builder.typeValue(pairType),
 			builder.constInt(optionalPairShape.scalarStrideBits), builder.constInt(optionalPairShape.references),
@@ -456,7 +457,7 @@ class ValueArrayAccessMain {
 		var optionalFrontRef = builder.call(optionalPairHelpers.getter(optionalPairHelpers.slot(["label"])), [
 			optionalPushArray,
 			index
-		], Obj("LaneOwner"));
+		], Obj(SymbolTable.intern("LaneOwner")));
 		var optionalInsertedValue = builder.call(optionalPairHelpers.getter(optionalPairHelpers.slot(["value"])), [
 			optionalPushArray,
 			builder.constInt(1)
@@ -466,7 +467,7 @@ class ValueArrayAccessMain {
 			optionalPushArray,
 			builder.constInt(1)
 		],
-			Obj("LaneOwner"));
+			Obj(SymbolTable.intern("LaneOwner")));
 		var optionalLastValue = builder.call(optionalPairHelpers.getter(optionalPairHelpers.slot(["value"])), [
 			optionalPushArray,
 			builder.constInt(21)
@@ -486,7 +487,7 @@ class ValueArrayAccessMain {
 			Dyn), nestedPairType);
 		var nestedBridgePair = builder.fieldGet(nestedBridgeResult, "nested", pairType);
 		var nestedBridgeValue = builder.fieldGet(nestedBridgePair, "value", I32),
-			nestedBridgeLabel = builder.fieldGet(nestedBridgePair, "label", Obj("LaneOwner"));
+			nestedBridgeLabel = builder.fieldGet(nestedBridgePair, "label", Obj(SymbolTable.intern("LaneOwner")));
 		var nestedBridgeOptional = builder.fieldGet(nestedBridgeResult, "optional", Nullable(I32));
 		var nestedBridgePayload = builder.safeCast(nestedBridgeOptional, I32);
 		builder.fieldSet(nestedBridgeSource, "optional", builder.constNull(Nullable(I32)));
@@ -508,7 +509,7 @@ class ValueArrayAccessMain {
 		builder.fieldSet(outerInner, "label", owner);
 		builder.fieldSet(outerInner, "flag", builder.toDyn(builder.constInt(-7), Nullable(I32)));
 		builder.fieldSet(outerSource, "nested", outerInner);
-		builder.fieldSet(outerSource, "maybe", builder.toDyn(outerInner, Nullable(Obj("LaneInner"))));
+		builder.fieldSet(outerSource, "maybe", builder.toDyn(outerInner, Nullable(Obj(SymbolTable.intern("LaneInner")))));
 		var dynamicOuter = builder.toDyn(outerSource);
 		var outerReadType:IrType = Function([outerArrayType, I32], Dyn),
 			outerWriteType:IrType = Function([outerArrayType, I32, Dyn, Bool], Void);
@@ -519,20 +520,20 @@ class ValueArrayAccessMain {
 		], Void);
 		builder.call("__array_set_any", [outerBridgeArray, index, dynamicOuter], Void);
 		var outerResult = builder.safeCast(builder.call("__array_get_any", [outerBridgeArray, index], Dyn), outerType);
-		var bridgeOuterMaybe = builder.fieldGet(outerResult, "maybe", Nullable(Obj("LaneInner")));
-		var outerMaybeValue = builder.safeCast(bridgeOuterMaybe, Obj("LaneInner"));
+		var bridgeOuterMaybe = builder.fieldGet(outerResult, "maybe", Nullable(Obj(SymbolTable.intern("LaneInner"))));
+		var outerMaybeValue = builder.safeCast(bridgeOuterMaybe, Obj(SymbolTable.intern("LaneInner")));
 		var bridgeOuterValue = builder.fieldGet(outerMaybeValue, "value", I32),
-			bridgeOuterOwner = builder.fieldGet(outerMaybeValue, "label", Obj("LaneOwner"));
+			bridgeOuterOwner = builder.fieldGet(outerMaybeValue, "label", Obj(SymbolTable.intern("LaneOwner")));
 		var bridgeOuterFlag = builder.safeCast(builder.fieldGet(outerMaybeValue, "flag", Nullable(I32)), I32);
-		builder.fieldSet(outerSource, "maybe", builder.constNull(Nullable(Obj("LaneInner"))));
+		builder.fieldSet(outerSource, "maybe", builder.constNull(Nullable(Obj(SymbolTable.intern("LaneInner")))));
 		builder.call("__array_set_any", [outerBridgeArray, index, dynamicOuter], Void);
 		var outerNullResult = builder.safeCast(builder.call("__array_get_any", [outerBridgeArray, index], Dyn),
 			outerType);
-		var outerNull = builder.fieldGet(outerNullResult, "maybe", Nullable(Obj("LaneInner")));
+		var outerNull = builder.fieldGet(outerNullResult, "maybe", Nullable(Obj(SymbolTable.intern("LaneInner"))));
 		var outerCleared = builder.call(outerHelpers.getter(outerHelpers.slot(["maybe", "label"])), [
 			outerBridgeArray,
 			index
-		], Obj("LaneOwner"));
+		], Obj(SymbolTable.intern("LaneOwner")));
 		var dynamicArray = builder.call("__array_alloc_ref", [builder.constInt(1)], Array(Dyn));
 		builder.call("__array_set_any", [dynamicArray, index, dynamicPair], Void);
 		var retypedArray = builder.call(pairFactory.retypeName(), [dynamicArray], pairArrayType);
@@ -546,8 +547,8 @@ class ValueArrayAccessMain {
 		builder.rowsIn(builder.currentBlock()).unary(IrOpcode.ArraySize, retypedSize, retypedArray,
 			IrPosition.generated("array-factory-test"));
 		var beforeTypedElements = builder.call("std.gc_total_allocated", [], F64),
-			typedElementValue:IrValue = null,
-			typedElementLabel:IrValue = null;
+			typedElementValue:Null<IrValue> = null,
+			typedElementLabel:Null<IrValue> = null;
 		for (_ in 0...10) {
 			var pair = builder.valueInit("LanePair");
 			builder.fieldSet(pair, "value", builder.constInt(753));
@@ -558,13 +559,13 @@ class ValueArrayAccessMain {
 			builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, loaded, bridgeArray, index,
 				IrPosition.generated("array-element-test"));
 			typedElementValue = builder.fieldGet(loaded, "value", I32);
-			typedElementLabel = builder.fieldGet(loaded, "label", Obj("LaneOwner"));
+			typedElementLabel = builder.fieldGet(loaded, "label", Obj(SymbolTable.intern("LaneOwner")));
 		}
 		var afterTypedElements = builder.call("std.gc_total_allocated", [], F64);
 		var pushArray = builder.call(pairFactory.allocateName(), [builder.constInt(1000)], pairArrayType);
 		builder.call("__value_array_resize", [pushArray, builder.constInt(0)], Void);
 		var beforeTypedPush = builder.call("std.gc_total_allocated", [], F64),
-			typedPushLength:IrValue = null;
+			typedPushLength:Null<IrValue> = null;
 		for (i in 0...20) {
 			var pair = builder.valueInit("LanePair");
 			builder.fieldSet(pair, "value", builder.constInt(i));
@@ -579,7 +580,7 @@ class ValueArrayAccessMain {
 		var typedPushLabel = builder.call(pairHelpers.getter(pairHelpers.slot(["label"])), [
 			pushArray,
 			builder.constInt(19)
-		], Obj("LaneOwner"));
+		], Obj(SymbolTable.intern("LaneOwner")));
 		var beforeTypedInsert = builder.call("std.gc_total_allocated", [], F64),
 			selectedPair = builder.freshValue("$insert-source", pairType);
 		builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, selectedPair, pushArray, builder.constInt(1),
@@ -597,7 +598,7 @@ class ValueArrayAccessMain {
 		var typedInsertLabel = builder.call(pairHelpers.getter(pairHelpers.slot(["label"])), [
 			pushArray,
 			builder.constInt(6)
-		], Obj("LaneOwner"));
+		], Obj(SymbolTable.intern("LaneOwner")));
 		var typedFrontValue = builder.call(pairHelpers.getter(pairHelpers.slot(["value"])), [
 			pushArray,
 			builder.constInt(0)
@@ -605,7 +606,7 @@ class ValueArrayAccessMain {
 		var typedFrontLabel = builder.call(pairHelpers.getter(pairHelpers.slot(["label"])), [
 			pushArray,
 			builder.constInt(0)
-		], Obj("LaneOwner"));
+		], Obj(SymbolTable.intern("LaneOwner")));
 		var beforeTypedRanges = builder.call("std.gc_total_allocated", [], F64);
 		builder.call("__array_reverse_ref", [pushArray], Void);
 		builder.call("__array_reverse_ref", [pushArray], Void);
@@ -622,7 +623,7 @@ class ValueArrayAccessMain {
 		], Void);
 		var removedPairValue = builder.call(pairHelpers.getter(pairHelpers.slot(["value"])), [removedPair, index], I32);
 		var removedPairLabel = builder.call(pairHelpers.getter(pairHelpers.slot(["label"])), [removedPair, index],
-			Obj("LaneOwner"));
+			Obj(SymbolTable.intern("LaneOwner")));
 		var checkOptional = helpers.checker(["optional"], true);
 		var callbackType:IrType = Function([arrayType], Void),
 			method = new IrBuilder();
@@ -649,7 +650,7 @@ class ValueArrayAccessMain {
 			nestedReceiver = nestedMethod.argument("this", element),
 			nestedCallback = nestedMethod.argument("callback", callbackType),
 			nestedArray = nestedMethod.argument("array", arrayType);
-		var child = nestedMethod.fieldGet(nestedReceiver, "inner", Obj("LaneInner"));
+		var child = nestedMethod.fieldGet(nestedReceiver, "inner", Obj(SymbolTable.intern("LaneInner")));
 		var nestedInitial = nestedMethod.fieldGet(child, "value", I32);
 		nestedMethod.fieldSet(child, "value", nestedMethod.add(nestedInitial, nestedMethod.constInt(1)));
 		nestedMethod.callClosure(nestedCallback, [nestedArray], Void);
@@ -663,29 +664,29 @@ class ValueArrayAccessMain {
 			snapshotReceiver = snapshotMethod.argument("this", element),
 			snapshotCallback = snapshotMethod.argument("callback", callbackType),
 			snapshotArray = snapshotMethod.argument("array", arrayType);
-		var snapshotChild = snapshotMethod.fieldGet(snapshotReceiver, "inner", Obj("LaneInner"));
+		var snapshotChild = snapshotMethod.fieldGet(snapshotReceiver, "inner", Obj(SymbolTable.intern("LaneInner")));
 		var snapshot = snapshotMethod.valueInit("LaneInner");
 		snapshotMethod.fieldSet(snapshot, "value", snapshotMethod.fieldGet(snapshotChild, "value", I32));
-		snapshotMethod.fieldSet(snapshot, "label", snapshotMethod.fieldGet(snapshotChild, "label", Obj("LaneOwner")));
+		snapshotMethod.fieldSet(snapshot, "label", snapshotMethod.fieldGet(snapshotChild, "label", Obj(SymbolTable.intern("LaneOwner"))));
 		snapshotMethod.callClosure(snapshotCallback, [snapshotArray], Void);
 		snapshotMethod.returnValue(snapshotMethod.fieldGet(snapshot, "value", I32));
 		var rewrittenSnapshot = methodRewriter.specialize(Ordinary, "array_place_snapshot",
 			snapshotMethod.finish("LaneElement.snapshot", I32, Ordinary), []);
 		rewrittenSnapshot = IrScalarReplacement.rewriteBody(rewrittenSnapshot, IrObjectTable.of(objects), scalarScratch,
 			false, true);
-		if (IrRows.defines(rewrittenSnapshot, compiler.ir.IrOpcode.ValueInit, Obj("LaneInner")))
+		if (IrRows.defines(rewrittenSnapshot, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("LaneInner"))))
 			throw "A copied array value must stay scalar across a callback";
 		var optionalMethod = new IrBuilder(),
 			optionalReceiver = optionalMethod.argument("this", element);
-		var optionalValue = optionalMethod.fieldGet(optionalReceiver, "maybe", Nullable(Obj("LaneInner")));
+		var optionalValue = optionalMethod.fieldGet(optionalReceiver, "maybe", Nullable(Obj(SymbolTable.intern("LaneInner"))));
 		var absent = optionalMethod.createBlock(),
 			present = optionalMethod.createBlock();
-		optionalMethod.branch(optionalMethod.equal(optionalValue, optionalMethod.constNull(Nullable(Obj("LaneInner")))),
+		optionalMethod.branch(optionalMethod.equal(optionalValue, optionalMethod.constNull(Nullable(Obj(SymbolTable.intern("LaneInner"))))),
 			absent, present);
 		optionalMethod.select(absent);
 		optionalMethod.returnValue(optionalMethod.constInt(0));
 		optionalMethod.select(present);
-		var unwrapped = optionalMethod.safeCast(optionalValue, Obj("LaneInner"));
+		var unwrapped = optionalMethod.safeCast(optionalValue, Obj(SymbolTable.intern("LaneInner")));
 		var optionalInitial = optionalMethod.fieldGet(unwrapped, "value", I32);
 		optionalMethod.fieldSet(unwrapped, "value", optionalMethod.add(optionalInitial, optionalMethod.constInt(2)));
 		optionalMethod.returnValue(optionalMethod.fieldGet(unwrapped, "value", I32));
@@ -790,21 +791,21 @@ class ValueArrayAccessMain {
 			phiWrite.finish("LaneElement.phiWrite", I32, Ordinary), []);
 		var copyMethod = new IrBuilder(),
 			copyReceiver = copyMethod.argument("this", element);
-		var copySource = copyMethod.fieldGet(copyReceiver, "inner2", Obj("LaneInner"));
+		var copySource = copyMethod.fieldGet(copyReceiver, "inner2", Obj(SymbolTable.intern("LaneInner")));
 		copyMethod.fieldSet(copyReceiver, "inner", copySource);
 		copyMethod.returnValue(copyMethod.constVoid());
 		var rewrittenCopy = methodRewriter.specialize(Ordinary, "array_place_copy",
 			copyMethod.finish("LaneElement.copyInner", Void, Ordinary), []);
 		var selfMethod = new IrBuilder(),
 			selfReceiver = selfMethod.argument("this", element);
-		var selfSource = selfMethod.fieldGet(selfReceiver, "inner", Obj("LaneInner"));
+		var selfSource = selfMethod.fieldGet(selfReceiver, "inner", Obj(SymbolTable.intern("LaneInner")));
 		selfMethod.fieldSet(selfReceiver, "inner", selfSource);
 		selfMethod.returnValue(selfMethod.constVoid());
 		var rewrittenSelf = methodRewriter.specialize(Ordinary, "array_place_self_copy",
 			selfMethod.finish("LaneElement.copySelf", Void, Ordinary), []);
 		var optionalCopy = new IrBuilder(),
 			optionalCopyReceiver = optionalCopy.argument("this", element);
-		var optionalSource = optionalCopy.fieldGet(optionalCopyReceiver, "maybe2", Nullable(Obj("LaneInner")));
+		var optionalSource = optionalCopy.fieldGet(optionalCopyReceiver, "maybe2", Nullable(Obj(SymbolTable.intern("LaneInner"))));
 		optionalCopy.fieldSet(optionalCopyReceiver, "maybe", optionalSource);
 		optionalCopy.returnValue(optionalCopy.constVoid());
 		var rewrittenOptionalCopy = methodRewriter.specialize(Ordinary, "array_place_optional_copy",
@@ -813,7 +814,7 @@ class ValueArrayAccessMain {
 		var construct = new IrBuilder(),
 			constructReceiver = construct.argument("this", element),
 			constructValue = construct.argument("value", I32),
-			constructLabel = construct.argument("label", Obj("LaneOwner"));
+			constructLabel = construct.argument("label", Obj(SymbolTable.intern("LaneOwner")));
 		var freshPair = construct.valueInit("LanePair");
 		construct.fieldSet(freshPair, "value", constructValue);
 		construct.fieldSet(freshPair, "label", constructLabel);
@@ -823,11 +824,11 @@ class ValueArrayAccessMain {
 			construct.finish("LaneElement.constructPair", Void, Ordinary), []);
 		rewrittenConstruct = IrScalarReplacement.rewriteBody(rewrittenConstruct, IrObjectTable.of(objects),
 			scalarScratch, false, true);
-		if (IrRows.defines(rewrittenConstruct, compiler.ir.IrOpcode.ValueInit, Obj("LanePair")))
+		if (IrRows.defines(rewrittenConstruct, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("LanePair"))))
 			throw "A constructed array value must stay scalar";
 		var copyArgument = new IrBuilder(),
 			argumentReceiver = copyArgument.argument("this", element),
-			pairArgument = copyArgument.argument("pair", Obj("LanePair"));
+			pairArgument = copyArgument.argument("pair", Obj(SymbolTable.intern("LanePair")));
 		copyArgument.fieldSet(argumentReceiver, "pair", pairArgument);
 		copyArgument.returnValue(copyArgument.constVoid());
 		var rewrittenArgument = methodRewriter.specialize(Ordinary, "array_place_copy_argument",
@@ -837,17 +838,17 @@ class ValueArrayAccessMain {
 			compositeReceiver = composite.argument("this", element),
 			compositeCallback = composite.argument("callback", callbackType),
 			compositeArray = composite.argument("array", arrayType);
-		var compositeSource = composite.fieldGet(compositeReceiver, "inner2", Obj("LaneInner"));
+		var compositeSource = composite.fieldGet(compositeReceiver, "inner2", Obj(SymbolTable.intern("LaneInner")));
 		var compositeSaved = composite.valueInit("LaneInner");
 		composite.fieldSet(compositeSaved, "value", composite.fieldGet(compositeSource, "value", I32));
-		composite.fieldSet(compositeSaved, "label", composite.fieldGet(compositeSource, "label", Obj("LaneOwner")));
+		composite.fieldSet(compositeSaved, "label", composite.fieldGet(compositeSource, "label", Obj(SymbolTable.intern("LaneOwner"))));
 		composite.fieldSet(compositeSaved, "flag", composite.fieldGet(compositeSource, "flag", Nullable(I32)));
 		composite.callClosure(compositeCallback, [compositeArray], Void);
 		composite.fieldSet(compositeReceiver, "inner", compositeSaved);
 		composite.returnValue(composite.constVoid());
 		var rewrittenComposite = methodRewriter.specialize(Ordinary, "array_place_composite_snapshot",
 			composite.finish("LaneElement.compositeSnapshot", Void, Ordinary), []);
-		if (IrRows.defines(rewrittenComposite, compiler.ir.IrOpcode.ValueInit, Obj("LaneInner")))
+		if (IrRows.defines(rewrittenComposite, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("LaneInner"))))
 			throw "A composite snapshot must stay scalar";
 		var defaults = new IrBuilder(),
 			defaultsReceiver = defaults.argument("this", element);
@@ -865,7 +866,7 @@ class ValueArrayAccessMain {
 			nestedDefaults.finish("LaneElement.nestedDefaults", Void, Ordinary), []);
 		var nestedConstruct = new IrBuilder(),
 			nestedConstructReceiver = nestedConstruct.argument("this", element),
-			nestedConstructLabel = nestedConstruct.argument("label", Obj("LaneOwner"));
+			nestedConstructLabel = nestedConstruct.argument("label", Obj(SymbolTable.intern("LaneOwner")));
 		var constructedOuter = nestedConstruct.valueInit("LaneOuter"),
 			constructedInner = nestedConstruct.valueInit("LaneInner");
 		nestedConstruct.fieldSet(constructedInner, "value", nestedConstruct.constInt(23));
@@ -873,24 +874,24 @@ class ValueArrayAccessMain {
 		nestedConstruct.fieldSet(constructedInner, "flag",
 			nestedConstruct.toDyn(nestedConstruct.constInt(5), Nullable(I32)));
 		nestedConstruct.fieldSet(constructedOuter, "nested", constructedInner);
-		var optionalConstructedInner = nestedConstruct.toDyn(constructedInner, Nullable(Obj("LaneInner")));
+		var optionalConstructedInner = nestedConstruct.toDyn(constructedInner, Nullable(Obj(SymbolTable.intern("LaneInner"))));
 		nestedConstruct.fieldSet(constructedInner, "value", nestedConstruct.constInt(32));
-		nestedConstruct.fieldSet(constructedInner, "label", nestedConstruct.constNull(Obj("LaneOwner")));
+		nestedConstruct.fieldSet(constructedInner, "label", nestedConstruct.constNull(Obj(SymbolTable.intern("LaneOwner"))));
 		nestedConstruct.fieldSet(constructedInner, "flag", nestedConstruct.constNull(Nullable(I32)));
 		nestedConstruct.fieldSet(constructedOuter, "maybe", optionalConstructedInner);
 		nestedConstruct.fieldSet(nestedConstructReceiver, "outer", constructedOuter);
 		nestedConstruct.returnValue(nestedConstruct.constVoid());
 		var rewrittenNestedConstruct = methodRewriter.specialize(Ordinary, "array_place_nested_construct",
 			nestedConstruct.finish("LaneElement.nestedConstruct", Void, Ordinary), []);
-		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ValueInit, Obj("LaneInner"))
-			|| IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ValueInit, Obj("LaneOuter")))
+		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("LaneInner")))
+			|| IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("LaneOuter"))))
 			throw "A nested constructed snapshot must stay scalar";
-		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ToDyn, Nullable(Obj("LaneInner"))))
+		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.IrOpcode.ToDyn, Nullable(Obj(SymbolTable.intern("LaneInner")))))
 			throw "An optional nested snapshot must stay scalar";
 		var nullConstruct = new IrBuilder(),
 			nullConstructReceiver = nullConstruct.argument("this", element);
 		var nullOuter = nullConstruct.valueInit("LaneOuter");
-		nullConstruct.fieldSet(nullOuter, "maybe", nullConstruct.constNull(Nullable(Obj("LaneInner"))));
+		nullConstruct.fieldSet(nullOuter, "maybe", nullConstruct.constNull(Nullable(Obj(SymbolTable.intern("LaneInner")))));
 		nullConstruct.fieldSet(nullConstructReceiver, "outer", nullOuter);
 		nullConstruct.returnValue(nullConstruct.constVoid());
 		var rewrittenNullConstruct = methodRewriter.specialize(Ordinary, "array_place_null_construct",
@@ -899,7 +900,7 @@ class ValueArrayAccessMain {
 		if (methodRewriter.requests.length != 0)
 			throw "Unexpected nested array-place method request";
 		var adjustment = new IrBuilder(),
-			adjustmentReceiver = adjustment.argument("this", Obj("LaneInner")),
+			adjustmentReceiver = adjustment.argument("this", Obj(SymbolTable.intern("LaneInner"))),
 			delta = adjustment.argument("delta", I32);
 		var oldInner = adjustment.fieldGet(adjustmentReceiver, "value", I32);
 		adjustment.fieldSet(adjustmentReceiver, "value", adjustment.add(oldInner, delta));
@@ -908,7 +909,7 @@ class ValueArrayAccessMain {
 		var caller = new IrBuilder(),
 			callerReceiver = caller.argument("this", element),
 			callerDelta = caller.argument("delta", I32),
-			callerChild = caller.fieldGet(callerReceiver, "inner", Obj("LaneInner"));
+			callerChild = caller.fieldGet(callerReceiver, "inner", Obj(SymbolTable.intern("LaneInner")));
 		caller.rowsIn(caller.currentBlock()).methodCall(caller.freshValue("$nested-call", Void), callerChild, "adjust",
 			[callerDelta], false, IrPosition.generated("array-place-test"));
 		caller.returnValue(caller.constVoid());
@@ -922,7 +923,7 @@ class ValueArrayAccessMain {
 			placePosition = IrPosition.generated("array-place-caller-test");
 		placeCaller.rowsIn(placeCaller.currentBlock()).binary(IrOpcode.ArrayGet, placeRoot, placeArray, placeIndex,
 			placePosition);
-		var placeChild = placeCaller.fieldGet(placeRoot, "inner", Obj("LaneInner"));
+		var placeChild = placeCaller.fieldGet(placeRoot, "inner", Obj(SymbolTable.intern("LaneInner")));
 		placeCaller.rowsIn(placeCaller.currentBlock()).methodCall(placeCaller.freshValue("$place-adjust", Void),
 			placeChild, "adjust", [placeDelta], false, placePosition);
 		placeCaller.rowsIn(placeCaller.currentBlock()).store(IrOpcode.ArraySet, [placeArray, placeIndex, placeRoot], 0,
@@ -989,7 +990,7 @@ class ValueArrayAccessMain {
 		builder.call(helpers.setter(0), [array, index, builder.constInt(257)], Void);
 		builder.call(helpers.setter(1), [array, index, builder.constInt(-259)], Void);
 		builder.call(helpers.setter(2), [array, index, owner], Void);
-		var typeValue = builder.typeValue(Obj("LaneOwner"));
+		var typeValue = builder.typeValue(Obj(SymbolTable.intern("LaneOwner")));
 		builder.call(helpers.setter(3), [array, index, typeValue], Void);
 		builder.call(helpers.setter(4), [array, index, builder.constBool(true)], Void);
 		builder.call(helpers.setter(5), [array, index, builder.constInt(7)], Void);
@@ -1105,8 +1106,8 @@ class ValueArrayAccessMain {
 		builder.call(helpers.setter(maybePresent), [array, index, builder.constBool(false)], Void);
 		var absentResult = builder.call(rewrittenOptional.name, [array, index], I32);
 		var clearedValue = builder.call(helpers.getter(maybeValue), [array, index], I32);
-		var clearedLabel = builder.call(helpers.getter(maybeLabel), [array, index], Obj("LaneOwner"));
-		var retainedLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj("LaneOwner"));
+		var clearedLabel = builder.call(helpers.getter(maybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
+		var retainedLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var beforeCopies = builder.call("std.gc_total_allocated", [], F64);
 		for (_ in 0...1000) {
 			builder.call(rewrittenCopy.name, [array, index], Void);
@@ -1115,21 +1116,21 @@ class ValueArrayAccessMain {
 		}
 		builder.call(rewrittenOptionalCopy.name, [array, index], Void);
 		var copiedValue = builder.call(helpers.getter(nestedSlot), [array, index], I32);
-		var copiedLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj("LaneOwner"));
+		var copiedLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var copiedFlag = builder.call(helpers.getter(firstFlag), [array, index], Bool);
 		var copiedFlagValue = builder.call(helpers.getter(firstFlagValue), [array, index], I32);
 		var copiedOptionalPresent = builder.call(helpers.getter(maybePresent), [array, index], Bool);
 		var copiedOptionalValue = builder.call(helpers.getter(maybeValue), [array, index], I32);
-		var copiedOptionalLabel = builder.call(helpers.getter(maybeLabel), [array, index], Obj("LaneOwner"));
+		var copiedOptionalLabel = builder.call(helpers.getter(maybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var copiedOptionalFlag = builder.call(helpers.getter(maybeFlag), [array, index], Bool);
 		var copiedOptionalFlagValue = builder.call(helpers.getter(maybeFlagValue), [array, index], I32);
 		builder.call(helpers.setter(maybe2Present), [array, index, builder.constBool(false)], Void);
 		builder.call(rewrittenOptionalCopy.name, [array, index], Void);
 		var copiedAbsent = builder.call(helpers.getter(maybePresent), [array, index], Bool);
-		var copiedCleared = builder.call(helpers.getter(maybeLabel), [array, index], Obj("LaneOwner"));
+		var copiedCleared = builder.call(helpers.getter(maybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var clearedOptionalFlag = builder.call(helpers.getter(maybeFlag), [array, index], Bool);
 		var constructedValue = builder.call(helpers.getter(pairValue), [array, index], I32);
-		var constructedLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj("LaneOwner"));
+		var constructedLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var afterCopies = builder.call("std.gc_total_allocated", [], F64);
 		var beforeArguments = builder.call("std.gc_total_allocated", [], F64);
 		for (_ in 0...10) {
@@ -1140,7 +1141,7 @@ class ValueArrayAccessMain {
 		}
 		var afterArguments = builder.call("std.gc_total_allocated", [], F64);
 		var argumentValue = builder.call(helpers.getter(pairValue), [array, index], I32);
-		var argumentLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj("LaneOwner"));
+		var argumentLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var beforeValueCaller = builder.call("std.gc_total_allocated", [], F64);
 		for (_ in 0...10) {
 			var value = builder.valueInit("LanePair");
@@ -1150,13 +1151,13 @@ class ValueArrayAccessMain {
 		}
 		var afterValueCaller = builder.call("std.gc_total_allocated", [], F64);
 		var copiedPairValue = builder.call(helpers.getter(pairValue), [array, index], I32);
-		var copiedPairLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj("LaneOwner"));
+		var copiedPairLabel = builder.call(helpers.getter(pairLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var compositeClosure = builder.staticClosure("array_place_composite_callback", callbackType);
 		var beforeComposite = builder.call("std.gc_total_allocated", [], F64);
 		builder.call(rewrittenComposite.name, [array, index, compositeClosure, array], Void);
 		var afterComposite = builder.call("std.gc_total_allocated", [], F64);
 		var compositeValue = builder.call(helpers.getter(nestedSlot), [array, index], I32);
-		var compositeLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj("LaneOwner"));
+		var compositeLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var compositeFlag = builder.call(helpers.getter(firstFlag), [array, index], Bool);
 		var compositeFlagValue = builder.call(helpers.getter(firstFlagValue), [array, index], I32);
 		var compositeSourceValue = builder.call(helpers.getter(secondValue), [array, index], I32);
@@ -1165,7 +1166,7 @@ class ValueArrayAccessMain {
 		builder.call(rewrittenDefaults.name, [array, index], Void);
 		var afterDefaults = builder.call("std.gc_total_allocated", [], F64);
 		var defaultValue = builder.call(helpers.getter(nestedSlot), [array, index], I32);
-		var defaultLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj("LaneOwner"));
+		var defaultLabel = builder.call(helpers.getter(nestedLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var defaultFlag = builder.call(helpers.getter(firstFlag), [array, index], Bool);
 		var defaultPayload = builder.call(helpers.getter(firstFlagValue), [array, index], I32);
 		builder.call(helpers.setter(outerValue), [array, index, builder.constInt(17)], Void);
@@ -1178,28 +1179,28 @@ class ValueArrayAccessMain {
 		builder.call(rewrittenNestedDefaults.name, [array, index], Void);
 		var afterNestedDefaults = builder.call("std.gc_total_allocated", [], F64);
 		var nestedDefaultValue = builder.call(helpers.getter(outerValue), [array, index], I32);
-		var nestedDefaultLabel = builder.call(helpers.getter(outerLabel), [array, index], Obj("LaneOwner"));
+		var nestedDefaultLabel = builder.call(helpers.getter(outerLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var nestedDefaultFlag = builder.call(helpers.getter(outerFlag), [array, index], Bool);
 		var nestedDefaultPayload = builder.call(helpers.getter(outerPayload), [array, index], I32);
 		var nestedDefaultMaybe = builder.call(helpers.getter(outerMaybe), [array, index], Bool);
-		var nestedDefaultMaybeLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj("LaneOwner"));
+		var nestedDefaultMaybeLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var beforeNestedConstruct = builder.call("std.gc_total_allocated", [], F64);
 		builder.call(rewrittenNestedConstruct.name, [array, index, owner], Void);
 		var afterNestedConstruct = builder.call("std.gc_total_allocated", [], F64);
 		var nestedConstructValue = builder.call(helpers.getter(outerValue), [array, index], I32);
-		var nestedConstructLabelValue = builder.call(helpers.getter(outerLabel), [array, index], Obj("LaneOwner"));
+		var nestedConstructLabelValue = builder.call(helpers.getter(outerLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var nestedConstructFlag = builder.call(helpers.getter(outerFlag), [array, index], Bool);
 		var nestedConstructPayload = builder.call(helpers.getter(outerPayload), [array, index], I32);
 		var optionalConstructPresent = builder.call(helpers.getter(outerMaybe), [array, index], Bool);
 		var optionalConstructValue = builder.call(helpers.getter(outerMaybeValue), [array, index], I32);
-		var optionalConstructLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj("LaneOwner"));
+		var optionalConstructLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var optionalConstructFlag = builder.call(helpers.getter(outerMaybeFlag), [array, index], Bool);
 		var optionalConstructPayload = builder.call(helpers.getter(outerMaybePayload), [array, index], I32);
 		var beforeNullConstruct = builder.call("std.gc_total_allocated", [], F64);
 		builder.call(rewrittenNullConstruct.name, [array, index], Void);
 		var afterNullConstruct = builder.call("std.gc_total_allocated", [], F64);
 		var nullConstructPresent = builder.call(helpers.getter(outerMaybe), [array, index], Bool);
-		var nullConstructLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj("LaneOwner"));
+		var nullConstructLabel = builder.call(helpers.getter(outerMaybeLabel), [array, index], Obj(SymbolTable.intern("LaneOwner")));
 		var checkTiny = builder.createBlock(),
 			checkSigned = builder.createBlock(),
 			checkOwner = builder.createBlock();
@@ -1389,7 +1390,7 @@ class ValueArrayAccessMain {
 		builder.select(checkClearedValue);
 		builder.branch(builder.equal(clearedValue, builder.constInt(0)), checkCleared, failure);
 		builder.select(checkCleared);
-		builder.branch(builder.equal(clearedLabel, builder.constNull(Obj("LaneOwner"))), checkRetained, failure);
+		builder.branch(builder.equal(clearedLabel, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkRetained, failure);
 		builder.select(checkRetained);
 		builder.branch(builder.equal(retainedLabel, owner), checkCopyAlloc, failure);
 		builder.select(checkCopyAlloc);
@@ -1415,7 +1416,7 @@ class ValueArrayAccessMain {
 		builder.select(checkCopiedAbsent);
 		builder.branch(copiedAbsent, failure, checkCopiedCleared);
 		builder.select(checkCopiedCleared);
-		builder.branch(builder.equal(copiedCleared, builder.constNull(Obj("LaneOwner"))), checkClearedOptionalFlag,
+		builder.branch(builder.equal(copiedCleared, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkClearedOptionalFlag,
 			failure);
 		builder.select(checkClearedOptionalFlag);
 		builder.branch(clearedOptionalFlag, failure, checkConstructedValue);
@@ -1454,7 +1455,7 @@ class ValueArrayAccessMain {
 		builder.select(checkDefaultValue);
 		builder.branch(builder.equal(defaultValue, builder.constInt(0)), checkDefaultLabel, failure);
 		builder.select(checkDefaultLabel);
-		builder.branch(builder.equal(defaultLabel, builder.constNull(Obj("LaneOwner"))), checkDefaultFlag, failure);
+		builder.branch(builder.equal(defaultLabel, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkDefaultFlag, failure);
 		builder.select(checkDefaultFlag);
 		builder.branch(defaultFlag, failure, checkDefaultPayload);
 		builder.select(checkDefaultPayload);
@@ -1464,7 +1465,7 @@ class ValueArrayAccessMain {
 		builder.select(checkNestedDefaultValue);
 		builder.branch(builder.equal(nestedDefaultValue, builder.constInt(0)), checkNestedDefaultLabel, failure);
 		builder.select(checkNestedDefaultLabel);
-		builder.branch(builder.equal(nestedDefaultLabel, builder.constNull(Obj("LaneOwner"))), checkNestedDefaultFlag,
+		builder.branch(builder.equal(nestedDefaultLabel, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkNestedDefaultFlag,
 			failure);
 		builder.select(checkNestedDefaultFlag);
 		builder.branch(nestedDefaultFlag, failure, checkNestedDefaultPayload);
@@ -1473,7 +1474,7 @@ class ValueArrayAccessMain {
 		builder.select(checkNestedDefaultMaybe);
 		builder.branch(nestedDefaultMaybe, failure, checkNestedDefaultMaybeLabel);
 		builder.select(checkNestedDefaultMaybeLabel);
-		builder.branch(builder.equal(nestedDefaultMaybeLabel, builder.constNull(Obj("LaneOwner"))),
+		builder.branch(builder.equal(nestedDefaultMaybeLabel, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))),
 			checkNestedConstructAlloc, failure);
 		builder.select(checkNestedConstructAlloc);
 		builder.branch(builder.equal(beforeNestedConstruct, afterNestedConstruct), checkNestedConstructValue, failure);
@@ -1502,7 +1503,7 @@ class ValueArrayAccessMain {
 		builder.select(checkNullConstructPresent);
 		builder.branch(nullConstructPresent, failure, checkNullConstructLabel);
 		builder.select(checkNullConstructLabel);
-		builder.branch(builder.equal(nullConstructLabel, builder.constNull(Obj("LaneOwner"))), checkBridgeAccepted,
+		builder.branch(builder.equal(nullConstructLabel, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkBridgeAccepted,
 			failure);
 		builder.select(checkBridgeAccepted);
 		builder.branch(bridgeAccepted, checkBridgeRejected, failure);
@@ -1537,14 +1538,14 @@ class ValueArrayAccessMain {
 		builder.select(checkOptionalBridgeNull);
 		builder.branch(builder.equal(optionalBridgeNull, builder.constNull(Dyn)), checkOptionalBridgeCleared, failure);
 		builder.select(checkOptionalBridgeCleared);
-		builder.branch(builder.equal(optionalBridgeCleared, builder.constNull(Obj("LaneOwner"))),
+		builder.branch(builder.equal(optionalBridgeCleared, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))),
 			checkOptionalPushAlloc, failure);
 		builder.select(checkOptionalPushAlloc);
 		builder.branch(builder.equal(beforeOptionalPush, afterOptionalPush), checkOptionalFrontPresent, failure);
 		builder.select(checkOptionalFrontPresent);
 		builder.branch(optionalFrontPresent, failure, checkOptionalFrontRef);
 		builder.select(checkOptionalFrontRef);
-		builder.branch(builder.equal(optionalFrontRef, builder.constNull(Obj("LaneOwner"))), checkOptionalInsertedValue,
+		builder.branch(builder.equal(optionalFrontRef, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkOptionalInsertedValue,
 			failure);
 		builder.select(checkOptionalInsertedValue);
 		builder.branch(builder.equal(optionalInsertedValue, builder.constInt(42)), checkOptionalInsertedRef, failure);
@@ -1568,10 +1569,10 @@ class ValueArrayAccessMain {
 		builder.select(checkOuterBridgeFlag);
 		builder.branch(builder.equal(bridgeOuterFlag, builder.constInt(-7)), checkOuterBridgeNull, failure);
 		builder.select(checkOuterBridgeNull);
-		builder.branch(builder.equal(outerNull, builder.constNull(Nullable(Obj("LaneInner")))), checkOuterBridgeCleared,
+		builder.branch(builder.equal(outerNull, builder.constNull(Nullable(Obj(SymbolTable.intern("LaneInner"))))), checkOuterBridgeCleared,
 			failure);
 		builder.select(checkOuterBridgeCleared);
-		builder.branch(builder.equal(outerCleared, builder.constNull(Obj("LaneOwner"))), checkRetypedInitial, failure);
+		builder.branch(builder.equal(outerCleared, builder.constNull(Obj(SymbolTable.intern("LaneOwner")))), checkRetypedInitial, failure);
 		builder.select(checkRetypedInitial);
 		builder.branch(builder.equal(retypedInitial, builder.constInt(271)), checkRetypedWrite, failure);
 		builder.select(checkRetypedWrite);
@@ -1581,13 +1582,13 @@ class ValueArrayAccessMain {
 		builder.select(checkTypedElementAlloc);
 		builder.branch(builder.equal(beforeTypedElements, afterTypedElements), checkTypedElementValue, failure);
 		builder.select(checkTypedElementValue);
-		builder.branch(builder.equal(typedElementValue, builder.constInt(753)), checkTypedElementLabel, failure);
+		builder.branch(builder.equal(Needed.present(typedElementValue, "typedElementValue"), builder.constInt(753)), checkTypedElementLabel, failure);
 		builder.select(checkTypedElementLabel);
-		builder.branch(builder.equal(typedElementLabel, otherOwner), checkTypedPushAlloc, failure);
+		builder.branch(builder.equal(Needed.present(typedElementLabel, "typedElementLabel"), otherOwner), checkTypedPushAlloc, failure);
 		builder.select(checkTypedPushAlloc);
 		builder.branch(builder.equal(beforeTypedPush, afterTypedPush), checkTypedPushLength, failure);
 		builder.select(checkTypedPushLength);
-		builder.branch(builder.equal(typedPushLength, builder.constInt(20)), checkTypedPushValue, failure);
+		builder.branch(builder.equal(Needed.present(typedPushLength, "typedPushLength"), builder.constInt(20)), checkTypedPushValue, failure);
 		builder.select(checkTypedPushValue);
 		builder.branch(builder.equal(typedPushValue, builder.constInt(19)), checkTypedPushLabel, failure);
 		builder.select(checkTypedPushLabel);
@@ -1682,7 +1683,7 @@ class ValueArrayAccessMain {
 		compositeBody.call(helpers.setter(secondLabel), [
 			compositeInput,
 			compositeIndex,
-			compositeBody.constNull(Obj("LaneOwner"))
+			compositeBody.constNull(Obj(SymbolTable.intern("LaneOwner")))
 		], Void);
 		compositeBody.call(helpers.setter(secondFlag), [compositeInput, compositeIndex, compositeBody.constBool(false)],
 			Void);
@@ -1998,8 +1999,8 @@ class ValueArrayAccessMain {
 		for (fn in program.functions)
 			if (fn.name == "main") {
 				escapedPairs += IrRows.count(fn, compiler.ir.IrOpcode.ValueInit,
-					(body, row) -> Type.enumEq(body.valueType(body.output(row)), Obj("LanePair")));
-				if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(pairWrapperName)))
+					(body, row) -> Type.enumEq(body.valueType(body.output(row)), Obj(SymbolTable.intern("LanePair"))));
+				if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern(pairWrapperName))))
 					throw "Nullable array mutations must not allocate component wrappers";
 				var scalar = compiler.ir.passes.scalars.IrScalarArguments.PREFIX;
 				scalarArgumentCall = IrRows.calls(fn, scalar + rewrittenArgument.name);
@@ -2071,10 +2072,10 @@ class ValueArrayAccessMain {
 				+ 'function main():Int { var values:Array<Null<OptionalScalarElement>>=[new OptionalScalarElement(42),null]; '
 				+ 'var saved=values[0]; return saved != null && saved.x != null ? saved.x : 0; }';
 			for (test in [
-				{source: nullableSource, element: Obj("OptionalParent")},
-				{source: nullableElementSource, element: Nullable(Obj("OptionalElement"))},
-				{source: nestedScalarSource, element: Nullable(Obj("OptionalScalarElement"))},
-				{source: multipleArraySource, element: Obj("MultiA")}
+				{source: nullableSource, element: Obj(SymbolTable.intern("OptionalParent"))},
+				{source: nullableElementSource, element: Nullable(Obj(SymbolTable.intern("OptionalElement")))},
+				{source: nestedScalarSource, element: Nullable(Obj(SymbolTable.intern("OptionalScalarElement")))},
+				{source: multipleArraySource, element: Obj(SymbolTable.intern("MultiA"))}
 			]) {
 				var linearNullable = compiler.Frontend.compile(test.source, "wasm32");
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(linearNullable, 32, Wasm32);
@@ -2177,12 +2178,12 @@ class ValueArrayAccessMain {
 				+ 'alias[1]="kept"; var first:RejectedValue=cast original[0]; '
 				+ 'return rejected && original.length == 2 && first.x == 5 && original[1] == "kept" ? 42 : 0; }';
 			for (test in [
-				{source: retypeSource, element: Obj("RetypedValue"), checked: false},
-				{source: retypeSource, element: Obj("RetypedValue"), checked: true},
-				{source: rejectedRetypeSource, element: Obj("RejectedValue"), checked: true},
-				{source: mixedEscapeSource, element: Nullable(Obj("EscapeMixed")), checked: true},
-				{source: escapeSource, element: Obj("EscapeValue"), checked: false},
-				{source: escapeSource, element: Obj("EscapeValue"), checked: true}
+				{source: retypeSource, element: Obj(SymbolTable.intern("RetypedValue")), checked: false},
+				{source: retypeSource, element: Obj(SymbolTable.intern("RetypedValue")), checked: true},
+				{source: rejectedRetypeSource, element: Obj(SymbolTable.intern("RejectedValue")), checked: true},
+				{source: mixedEscapeSource, element: Nullable(Obj(SymbolTable.intern("EscapeMixed"))), checked: true},
+				{source: escapeSource, element: Obj(SymbolTable.intern("EscapeValue")), checked: false},
+				{source: escapeSource, element: Obj(SymbolTable.intern("EscapeValue")), checked: true}
 			]) {
 				var linearDynamic:IrProgram;
 				if (test.checked) {
@@ -2223,16 +2224,16 @@ class ValueArrayAccessMain {
 					sys.FileSystem.deleteFile(linearPath);
 			}
 			for (test in [
-				{source: nullableSource, element: Obj("OptionalParent"), checked: false},
-				{source: nullableElementSource, element: Nullable(Obj("OptionalElement")), checked: false},
-				{source: nestedScalarSource, element: Nullable(Obj("OptionalScalarElement")), checked: false},
-				{source: multipleArraySource, element: Obj("MultiA"), checked: false},
-				{source: mixedEscapeSource, element: Nullable(Obj("EscapeMixed")), checked: true},
-				{source: retypeSource, element: Obj("RetypedValue"), checked: true},
-				{source: retypeSource, element: Obj("RetypedValue"), checked: false},
-				{source: rejectedRetypeSource, element: Obj("RejectedValue"), checked: true},
-				{source: escapeSource, element: Obj("EscapeValue"), checked: false},
-				{source: escapeSource, element: Obj("EscapeValue"), checked: true}
+				{source: nullableSource, element: Obj(SymbolTable.intern("OptionalParent")), checked: false},
+				{source: nullableElementSource, element: Nullable(Obj(SymbolTable.intern("OptionalElement"))), checked: false},
+				{source: nestedScalarSource, element: Nullable(Obj(SymbolTable.intern("OptionalScalarElement"))), checked: false},
+				{source: multipleArraySource, element: Obj(SymbolTable.intern("MultiA")), checked: false},
+				{source: mixedEscapeSource, element: Nullable(Obj(SymbolTable.intern("EscapeMixed"))), checked: true},
+				{source: retypeSource, element: Obj(SymbolTable.intern("RetypedValue")), checked: true},
+				{source: retypeSource, element: Obj(SymbolTable.intern("RetypedValue")), checked: false},
+				{source: rejectedRetypeSource, element: Obj(SymbolTable.intern("RejectedValue")), checked: true},
+				{source: escapeSource, element: Obj(SymbolTable.intern("EscapeValue")), checked: false},
+				{source: escapeSource, element: Obj(SymbolTable.intern("EscapeValue")), checked: true}
 			]) {
 				var nullableWasm:IrProgram;
 				if (test.checked) {
@@ -2272,7 +2273,7 @@ class ValueArrayAccessMain {
 					sys.FileSystem.deleteFile(wasmPath);
 			}
 			var rangeSource = 'struct RangePoint { public var x:Int; public function new(x:Int) this.x=x; } '
-				+ 'class RangeCensus { public static var values:Array<RangePoint>; '
+				+ 'class RangeCensus { public static var values:Array<RangePoint> = []; '
 				+ 'public static function prepare(n:Int):Void { values=[]; for (i in 0...n) values.push(new RangePoint(i)); } '
 				+ 'public static function perform():Int { var copied=values.copy(); var sliced=values.slice(0,values.length); '
 				+ 'var joined=values.concat(values); copied[0].x=77; sliced[0].x=66; joined[0].x=55; '
@@ -2342,7 +2343,7 @@ class ValueArrayAccessMain {
 				+ 'function main():Int { var points:Array<CensusPoint> = []; for (i in 0...100) points.push(new CensusPoint(i)); '
 				+ 'var sum = 0; for (point in points) sum += point.x; return sum; }';
 			var linearCensus = compiler.Frontend.compile(censusSource, "wasm32");
-			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearCensus, Obj("CensusPoint"), 32, Wasm32);
+			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearCensus, Obj(SymbolTable.intern("CensusPoint")), 32, Wasm32);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(linearCensus);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearCensus);
 			var linearCensusTable = IrObjectTable.of([for (object in linearCensus.objects) object.name => object]);
@@ -2378,7 +2379,7 @@ class ValueArrayAccessMain {
 			if (sys.FileSystem.exists(wasmPath))
 				sys.FileSystem.deleteFile(wasmPath);
 			var census = compiler.Frontend.compile(censusSource, "wasm-gc");
-			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(census, Obj("CensusPoint"), 32, WasmGc);
+			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(census, Obj(SymbolTable.intern("CensusPoint")), 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(census);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(census);
 			var censusTable = IrObjectTable.of([for (object in census.objects) object.name => object]);
@@ -2419,7 +2420,7 @@ class ValueArrayAccessMain {
 				+ 'for (point in points) if (point != null && point.owner == owner) sum += point.x; return sum; }';
 			var linearOptionalCensus = compiler.Frontend.compile(optionalCensusSource, "wasm32");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearOptionalCensus,
-				Nullable(Obj("CensusOptional")), 32,
+				Nullable(Obj(SymbolTable.intern("CensusOptional"))), 32,
 				Wasm32);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(linearOptionalCensus);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearOptionalCensus);
@@ -2459,7 +2460,7 @@ class ValueArrayAccessMain {
 				sys.FileSystem.deleteFile(wasmPath);
 			var optionalCensus = compiler.Frontend.compile(optionalCensusSource, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(optionalCensus,
-				Nullable(Obj("CensusOptional")), 32, WasmGc);
+				Nullable(Obj(SymbolTable.intern("CensusOptional"))), 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(optionalCensus);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(optionalCensus);
 			var optionalCensusTable = IrObjectTable.of([for (object in optionalCensus.objects) object.name => object]);
@@ -2569,9 +2570,9 @@ class ValueArrayAccessMain {
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(hlCensus);
 				for (fn in hlCensus.functions)
 					if (fn.name == "Main.main") {
-						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("NestedCensus"))
+						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("NestedCensus")))
 							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit,
-							Obj("$optional-components:NestedCensus")))
+							Obj(SymbolTable.intern("$optional-components:NestedCensus"))))
 							throw "HashLink array census retains a value box";
 						if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn,
 							(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
@@ -2685,7 +2686,7 @@ class ValueArrayAccessMain {
 			if (success.status != 42)
 				throw 'Generated inline array access returned ${success.status}: ${success.error}';
 			for (frontendProgram in [frontend, typedFrontend]) {
-				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(frontendProgram, Obj("PlaceRoot"), 64,
+				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(frontendProgram, Obj(SymbolTable.intern("PlaceRoot")), 64,
 					HashLink);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(frontendProgram);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(frontendProgram);
@@ -2698,11 +2699,11 @@ class ValueArrayAccessMain {
 				];
 				for (fn in frontendProgram.functions)
 					if (fn.name == "Main.main" || fn.name == "missingValue") {
-						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("PlaceRoot"))
-							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("PlaceLeaf")))
+						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("PlaceRoot")))
+							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("PlaceLeaf"))))
 							throw "Frontend array operations must not allocate a struct box";
-						if (readsFirst(fn, compiler.ir.IrOpcode.ArrayGet, Array(Obj("PlaceRoot")))
-							|| readsFirst(fn, compiler.ir.IrOpcode.ArraySet, Array(Obj("PlaceRoot"))))
+						if (readsFirst(fn, compiler.ir.IrOpcode.ArrayGet, Array(Obj(SymbolTable.intern("PlaceRoot"))))
+							|| readsFirst(fn, compiler.ir.IrOpcode.ArraySet, Array(Obj(SymbolTable.intern("PlaceRoot")))))
 							throw "Frontend array operations must use the inline lanes";
 					}
 				IrVerifier.verify(frontendProgram);
@@ -2711,7 +2712,7 @@ class ValueArrayAccessMain {
 					throw 'Frontend inline array returned ${frontendResult.status}: ${frontendResult.error}';
 			}
 			for (nullableProgram in [nullableFrontend, nullableCheckedFrontend]) {
-				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(nullableProgram, Obj("OptionalParent"), 64,
+				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(nullableProgram, Obj(SymbolTable.intern("OptionalParent")), 64,
 					HashLink);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(nullableProgram);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(nullableProgram);
@@ -2724,15 +2725,15 @@ class ValueArrayAccessMain {
 				];
 				for (fn in nullableProgram.functions)
 					if (fn.name == "Main.main"
-						&& (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalParent"))
-						|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalChild"))))
+						&& (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("OptionalParent")))
+						|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("OptionalChild")))))
 						throw "Nullable nested array values must stay scalar";
 				IrVerifier.verify(nullableProgram);
 				var nullableResult = run(nullableProgram, path);
 				if (nullableResult.status != 42)
 					throw 'Nullable frontend inline array returned ${nullableResult.status}: ${nullableResult.error}';
 			}
-			var nullableElementType:IrType = Nullable(Obj("OptionalElement"));
+			var nullableElementType:IrType = Nullable(Obj(SymbolTable.intern("OptionalElement")));
 			var dynamicArrayAccess = [
 				"__array_get_any", "__array_set_any", "__array_copy_any", "__array_slice_any", "__array_concat_any",
 				"__array_splice_any", "__array_resize_any", "__array_reverse_any", "__array_splice_ref",
@@ -2757,9 +2758,9 @@ class ValueArrayAccessMain {
 				];
 				for (fn in nullableElementProgram.functions)
 					if (fn.name == "Main.main") {
-						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj("OptionalElement"))
+						if (IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit, Obj(SymbolTable.intern("OptionalElement")))
 							|| IrRows.defines(fn, compiler.ir.IrOpcode.ValueInit,
-							Obj("$optional-components:OptionalElement")))
+							Obj(SymbolTable.intern("$optional-components:OptionalElement"))))
 							throw "Nullable array elements must stay scalar";
 						if (IrRows.calls(fn,
 							compiler.ir.passes.nullability.IrOptionalValueFlow.boxName("OptionalElement"))
@@ -2815,7 +2816,7 @@ class ValueArrayAccessMain {
 		HlWriter.writeFile(HlLower.lower(compiler.ir.passes.arrays.IrArrayFactory.physical(program)), path);
 		var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		var error = process.stderr.readAll().toString();
-		var status = process.exitCode();
+		var status = Needed.present(process.exitCode(), "hl exitCode");
 		process.close();
 		return {status: status, error: error};
 	}

@@ -24,7 +24,7 @@ class Derived extends Base {
 /*OVERRIDE*/
 
 class Census {
-	public static var counter:Counter;
+	public static var counter:Counter = new Counter();
 
 	public static function prepare():Void
 		counter = new Counter();

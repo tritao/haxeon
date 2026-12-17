@@ -23,7 +23,6 @@ import haxe.io.BytesOutput;
  * `CModule.collect`, `settleNames`, per-function lowering, and C file emission completely, returning the byte-identical C
  * files directly without touching `StoredBackendUnits` or dirtying the query store.
  */
-@:nullSafety(Strict)
 class CBuildManifest {
 	public static inline final FORMAT = "hlc-manifest-v2";
 

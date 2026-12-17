@@ -44,7 +44,6 @@ import compiler.types.typing.ConversionResolver;
  * The functions the compiler implements (`CallResolver`): the built-in functions, equality, comparison and hashing helpers,
  * type tests (`is`, `Std.isOfType`), runtime data, and the wire formats' encode and decode calls.
  */
-@:nullSafety(Strict)
 class BuiltinFunctionCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

@@ -114,7 +114,7 @@ class LazyFunctionTypingMain {
 			"	static function main():Int {",
 			"		var step = switch first { case Some(Move(n)): n; case _: 0; };",
 			"		var nothing:Null<Int> = maybe(true);",
-			"		var three:Int = maybe(false);",
+			"		var three:Int = maybe(false) ?? 0;",
 			"		var even = isEven(4) ? 1 : 0;",
 			"		return g() + step + doubled + three - fact(3) + new Point(1, 2).sum() + new Point(1).sum() + even",
 			"			- (nothing == null ? 0 : 1);",

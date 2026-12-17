@@ -4,7 +4,6 @@ package compiler.types.typing;
  * Accumulates the modules typing made each function call although its source may name none of them. The graph has added them
  * all before typing (`RuntimeType.programModules`, `RuntimeType.companionModules`); the frontend checks that it did.
  */
-@:nullSafety(Strict)
 class RuntimeDependencyTracker {
 	public static inline final TYPE_ORIGIN_PREFIX = "$type-dependency:";
 	final dependencies:Map<String, RuntimeTargets> = [];
@@ -47,7 +46,6 @@ class RuntimeDependencyTracker {
 }
 
 /** The runtime helpers one function asked for. */
-@:nullSafety(Strict)
 class RuntimeTargets {
 	public final names:Map<String, Bool> = [];
 

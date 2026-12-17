@@ -59,12 +59,14 @@ class BindingAnalysisMain {
 		expect(session.ofFunction(fn) == cached && cached.length == expected.length && cached.length > 1,
 			"cached body keeps only the final walk");
 		expect(cached.declarationNames.length == expected.declarationNames.length, "cached declaration count");
+		var cachedInitIds = Needed.present(cached.declarationInitializerIds, "cached declarationInitializerIds");
+		var expectedInitIds = Needed.present(expected.declarationInitializerIds, "expected declarationInitializerIds");
 		for (i in 0...expected.declarationNames.length)
 			expect(cached.declarationIdentities[i] == expected.declarationIdentities[i]
 				&& cached.declarationNames[i] == expected.declarationNames[i]
 				&& cached.declarationKinds[i] == expected.declarationKinds[i]
 				&& cached.declarationLambdaDepths[i] == expected.declarationLambdaDepths[i]
-				&& cached.declarationInitializerIds[i] == expected.declarationInitializerIds[i],
+				&& cachedInitIds[i] == expectedInitIds[i],
 				"cached declarations survive later walks");
 		for (i in 0...expected.length)
 			expect(cached.names[i] == expected.names[i] && cached.declarations[i] == expected.declarations[i]

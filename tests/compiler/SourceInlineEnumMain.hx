@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
@@ -19,7 +20,7 @@ class SourceInlineEnumMain {
 	static function rejectPointerNull(program:compiler.ir.Ir.IrProgram) {
 		var invalid = new compiler.ir.Ir.IrProgram("invalidInlineNull"),
 			b = new compiler.ir.IrBuilder();
-		b.returnValue(b.constNull(Obj("$inline-enum:Packet")));
+		b.returnValue(b.constNull(Obj(SymbolTable.intern("$inline-enum:Packet"))));
 		invalid.objects = program.objects;
 		invalid.enums = program.enums;
 		invalid.interfaces = program.interfaces;
@@ -27,7 +28,7 @@ class SourceInlineEnumMain {
 		invalid.natives = program.natives;
 		invalid.cNatives = program.cNatives;
 		invalid.functions = program.functions.concat([
-			b.finish("invalidInlineNull", Obj("$inline-enum:Packet"), Ordinary)
+			b.finish("invalidInlineNull", Obj(SymbolTable.intern("$inline-enum:Packet")), Ordinary)
 		]);
 		var error = "";
 		try
@@ -49,7 +50,7 @@ class SourceInlineEnumMain {
 				interfaces: [],
 				methods: [],
 				nativeLayout: {target: "hashlink", size: 8, alignment: 8},
-				fields: [{name: "value", type: Enum("Value")}]
+				fields: [{name: "value", type: Enum(SymbolTable.intern("Value"))}]
 			}
 		];
 		var planner = new compiler.ir.passes.enums.IrInlineEnumLayout(program.enums, program.objects, 64, HashLink),

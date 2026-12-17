@@ -69,13 +69,12 @@ typedef CompilationUnitSpec = {
  * never from non-inline function bodies or source byte offsets — so implementation-only edits preserve
  * `interfaceDigest` and keep dependent units' cache keys valid.
  */
-@:nullSafety(Strict)
 class CompilationUnitBuilder {
 	/** Reserved implementation blob key carrying the unit's self-contained `QueryStore` segment. */
 	public static inline final QUERY_SEGMENT_BLOB = "__hxcu_query_segment__";
 
 	static inline final SOURCES_DOMAIN = "HXCU-SOURCES-V1";
-	static inline final STORE_IDENTITY_PREFIX = "HXCU-UNIT-STORE-V1:";
+	public static inline final STORE_IDENTITY_PREFIX = "HXCU-UNIT-STORE-V1:";
 
 	/** Canonical `QueryStore` identity string for a compilation unit's persisted segment. */
 	public static function storeIdentityFor(unitName:String, compilerVersion:String, targetProfileKey:String,
@@ -712,7 +711,6 @@ class CompilationUnitBuilder {
 }
 
 /** The two source hashes and byte length, accumulated in file order across arbitrary read boundaries. */
-@:nullSafety(Strict)
 private class SourceHasher {
 	public var first(default, null):Int = 0;
 	public var second(default, null):Int = 0;

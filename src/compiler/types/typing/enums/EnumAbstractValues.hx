@@ -17,7 +17,6 @@ import compiler.types.typing.TypingSession;
 
 /** Constants keep their abstract identity; only declaration initializers read their raw storage. */
 @:access(compiler.types.typing.BodyTyper)
-@:nullSafety(Strict)
 class EnumAbstractValues {
 	public static function switchable(session:TypingSession, type:CompilerType):Bool
 		return switch type {

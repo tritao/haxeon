@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
@@ -6,7 +7,7 @@ import compiler.backend.wasm.WasmBackend;
 
 class MethodClosureValueMain {
 	static function checkMismatchedOverride(program:compiler.ir.Ir.IrProgram):Void {
-		var keyId = compiler.core.Symbol.SymbolTable.intern(Std.string(compiler.ir.Ir.IrType.Function([compiler.ir.Ir.IrType.Obj("CallbackRecord")],
+		var keyId = compiler.core.Symbol.SymbolTable.intern(Std.string(compiler.ir.Ir.IrType.Function([compiler.ir.Ir.IrType.Obj(SymbolTable.intern("CallbackRecord"))],
 			compiler.ir.Ir.IrType.I32)));
 		var before = new compiler.backend.wasm.runtime.WasmScalarAbi(program, [], true);
 		if (!before.scalarClosures.exists(keyId))

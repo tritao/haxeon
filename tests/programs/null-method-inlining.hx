@@ -7,6 +7,7 @@ class InlinedNullProbe {
 	}
 }
 
+@:nullSafety(Off)
 class InlinedNullBox {
 	public function new() {}
 	public function straight(value:Int):Int {
@@ -20,11 +21,13 @@ class InlinedNullBox {
 	}
 }
 
+@:nullSafety(Off)
 function missingInlinedBox():InlinedNullBox {
 	var value:Dynamic = null;
 	return cast value;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	try {
 		missingInlinedBox().straight(InlinedNullProbe.argument());

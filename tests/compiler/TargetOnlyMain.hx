@@ -43,13 +43,13 @@ class TargetOnlyMain {
 		expect("wasm32", "return Device.linear() + Device.shared();", null);
 		expect("wasm-gc", "return Device.linear();", "Device.linear is only available on hl and wasm32");
 		expect("wasm-gc", "return new Device().handle;", "Device.handle is only available on hl");
-		expect("wasm32", "var native:Native = null; return 42;", "Native is only available on hl");
+		expect("wasm32", "var native:Null<Native> = null; return 42;", "Native is only available on hl");
 		// A module-level function called bare is named by its module.
 		expect("hl", "return ticks() + 41;", null);
 		expect("wasm32", "return ticks() + 41;", "Main.ticks is only available on hl");
 		// A type with parameters is named with its arguments, and the error is the same.
-		expect("wasm32", "var cell:Cell<Int> = null; return 42;", "Cell is only available on hl");
-		expect("hl", "var cell:Cell<Int> = null; return 42;", null);
+		expect("wasm32", "var cell:Null<Cell<Int>> = null; return 42;", "Cell is only available on hl");
+		expect("hl", "var cell:Null<Cell<Int>> = null; return 42;", null);
 		session.configure("target-only-wasm32", "target-only", BackendTargets.defines("wasm32"));
 		session.update("Main.hx", DEVICE + "class Sub extends Cell<Int> {}\nfunction main():Int return 42;\n");
 		var extended = try {

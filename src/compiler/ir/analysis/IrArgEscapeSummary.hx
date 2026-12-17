@@ -23,7 +23,6 @@ import compiler.ir.IrReceiverCheck;
  * still needs the allocation as an object, so escape SRoA could not remove it there. The form is read after its own callees are
  * inlined into it, so a helper the function calls and inlines is seen through; one it keeps as a call is an escape.
  */
-@:nullSafety(Strict)
 class IrArgEscapeSummary {
 	/** Parameters past this many get no bit: the mask is an `Int` and stays positive. */
 	public static inline final MAX_ARGUMENTS = 30;

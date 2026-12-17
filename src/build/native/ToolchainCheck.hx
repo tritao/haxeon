@@ -9,7 +9,6 @@ import sys.io.File;
  * (the UI package, for one) need to build, looked up the way their CMake builds find it, and the command that installs it.
  * It only looks: each check runs a tool's version query or `pkg-config`, and nothing is installed.
  */
-@:nullSafety(Strict)
 class ToolchainCheck {
 	/** The oldest CMake an app's runner takes (`cmake_minimum_required` in templates/app/linux/CMakeLists.txt). */
 	static final minimumCMake = [3, 24];

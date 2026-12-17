@@ -5,7 +5,6 @@ import build.Target.TargetAbi;
 import build.Target.TargetOs;
 
 /** Small host-only command selector for compiling and linking native C. */
-@:nullSafety(Strict)
 class NativeToolchain {
 	final environment:BuildEnvironment;
 	final compilerHome:Null<String>;

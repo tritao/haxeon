@@ -32,7 +32,6 @@ typedef RedundantBoolean = {
  * Intentionally does NOT flag `x == true` / `x == false`, because on `Null<Bool>` or `Dynamic` under strict null safety
  * those comparisons are required rather than redundant.
  */
-@:nullSafety(Strict)
 class RedundantBooleans {
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<RedundantBoolean> {

@@ -10,14 +10,13 @@ import compiler.driver.DiagnosticFormat;
 import sys.io.File;
 
 /** Parses and validates the stable command-line build interface. */
-@:nullSafety(Strict)
 class CompilerArguments {
 	/** The options that take a value, as `--name=value` or `--name value`. */
 	static final VALUED = [
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
 		"--baseline-output", "--build-cache", "--base-cache", "--query-store", "--query-store-read",
-		"--query-store-base", "--unit-cache",
+		"--query-store-base", "--unit-cache", "--compile-unit",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -40,6 +39,9 @@ class CompilerArguments {
 			queryStore:QueryStoreMode = Off,
 			queryStoreBase:Null<String> = null,
 			unitCache:Null<String> = null,
+			compileUnit:Null<String> = null,
+			unitStamp:Null<String> = null,
+			unitInputs:Array<String> = [],
 			entry = "compiler.driver.CompilerMain",
 			entryGiven = false,
 			dumpFunction = -1,
@@ -116,6 +118,12 @@ class CompilerArguments {
 			} else if (StringTools.startsWith(argument, "--unit-cache=")) {
 				var dir = value(argument, "--unit-cache=");
 				unitCache = dir == "off" ? null : dir;
+			} else if (StringTools.startsWith(argument, "--compile-unit=")) {
+				compileUnit = value(argument, "--compile-unit=");
+			} else if (StringTools.startsWith(argument, "--unit-stamp=")) {
+				unitStamp = value(argument, "--unit-stamp=");
+			} else if (StringTools.startsWith(argument, "--unit-input=")) {
+				unitInputs.push(value(argument, "--unit-input="));
 			}
 				else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
@@ -202,7 +210,7 @@ class CompilerArguments {
 			throw new UsageError("--ffi-header and --ffi-library must be provided together");
 		if (roots.length == 0)
 			roots.push("src");
-		if (paths.length == 0 && !apiStandardLibrary)
+		if (paths.length == 0 && !apiStandardLibrary && compileUnit == null)
 			throw new UsageError("Haxeon compiler requires an explicit source manifest");
 		var backend = BackendTargets.parse(target);
 		if (backend == Wasm64)
@@ -233,6 +241,15 @@ class CompilerArguments {
 			throw new UsageError("--api-standard-library describes the standard library instead of --api-source: use it with --api-json or --require-docs");
 		if (describes && !entryGiven)
 			entry = compiler.modules.ModuleReachability.NO_ENTRY;
+		if (compileUnit != null) {
+			if (unitCache == null)
+				throw new UsageError("--compile-unit requires --unit-cache=<dir>");
+			if (live)
+				throw new UsageError("--compile-unit cannot be combined with --live");
+			noOutput = true;
+			if (!entryGiven)
+				entry = compiler.modules.ModuleReachability.NO_ENTRY;
+		}
 		if (baseline != null && !live)
 			throw new UsageError("--baseline requires --live");
 		if (baselineOutput != null && backend != HashLink)
@@ -286,6 +303,9 @@ class CompilerArguments {
 			queryStore: queryStore,
 			queryStoreBase: queryStoreBase,
 			unitCache: unitCache,
+			compileUnit: compileUnit,
+			unitStamp: unitStamp,
+			unitInputs: unitInputs.length > 0 ? unitInputs : null,
 			entry: entry,
 			dumpFunction: dumpFunction,
 			importMemory: importMemory,

@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
@@ -203,11 +204,11 @@ class TestMain {
 			throw "Scientific-notation literals did not parse or type as Float values";
 		Frontend.compile('class NullableIntegerField { public var value:Null<Int>; public function new(value:Null<Int>) this.value = value; } function main():Int { var box = new NullableIntegerField(42); if (box.value != null) { var required:Int = box.value; return required; } return 0; }');
 		var nullableComprehension =
-			Frontend.compile('function twice(values:Null<Array<Int>>):Int { var doubled = [for (value in values) value * 2]; return doubled[0]; } function main():Int return twice([21]);');
+			Frontend.compile('@:nullSafety(Off) function twice(values:Null<Array<Int>>):Int { var doubled = [for (value in values) value * 2]; return doubled[0]; } function main():Int return twice([21]);');
 		if (new IrInterpreter(nullableComprehension).run("Main.main") != 42)
 			throw "Nullable array comprehensions did not follow ordinary for-loop iteration";
 		var nullableIteratorComprehension =
-			Frontend.compile('class NullableItems { public function new() {} public function iterator():Null<Iterator<Int>> return [21].iterator(); } function main():Int { var doubled = [for (value in new NullableItems()) value * 2]; return doubled[0]; }');
+			Frontend.compile('class NullableItems { public function new() {} public function iterator():Null<Iterator<Int>> return [21].iterator(); } @:nullSafety(Off) function main():Int { var doubled = [for (value in new NullableItems()) value * 2]; return doubled[0]; }');
 		if (new IrInterpreter(nullableIteratorComprehension).run("Main.main") != 42)
 			throw "Comprehensions did not unwrap nullable iterator results";
 		var grownArray =
@@ -1079,10 +1080,10 @@ class TestMain {
 		Sys.println("PASS: IR verifier rejects iterator element type mismatches");
 		var persistedType = Function([
 			I32,
-			Array(Obj("demo.Box")),
+			Array(Obj(SymbolTable.intern("demo.Box"))),
 			Function([Bytes, ManagedBytes], Bool),
 			Iterator(I32)
-		], Virtual("demo.Plugin")),
+		], Virtual(SymbolTable.intern("demo.Plugin"))),
 			persistedTypeBytes = IrTypeCodec.encode(persistedType);
 		if (Std.string(IrTypeCodec.decode(persistedTypeBytes)) != Std.string(persistedType)
 			|| persistedTypeBytes.compare(IrTypeCodec.encode(persistedType)) != 0)
@@ -1203,7 +1204,7 @@ class TestMain {
 			stringIndex = symbolTable.internString("stable"),
 			typeIndex = symbolTable.internType(I32),
 			managedBytesIndex = symbolTable.internType(ManagedBytes);
-		if (managedBytesIndex != symbolTable.internType(Abstract("realtime_bytes")))
+		if (managedBytesIndex != symbolTable.internType(Abstract(SymbolTable.intern("realtime_bytes"))))
 			throw "Managed bytes and the runtime abstract did not share their HashLink type";
 		var restoredSymbols = HlSymbolTable.fromState(symbolTable.exportState());
 		if (restoredSymbols.internInt(42) != intIndex
@@ -2569,7 +2570,10 @@ class TestMain {
 			];
 		if (identityBodies.length != 2)
 			throw "Generic reference instantiations did not share one representation body";
-		var identityShapes = [for (fn in identityBodies) SemanticSignature.type(fn.typeArguments[0])];
+		var identityShapes = [
+			for (fn in identityBodies)
+				SemanticSignature.type(Needed.present(fn.typeArguments, "fn.typeArguments")[0])
+		];
 		identityShapes.sort(Reflect.compare);
 		if (identityShapes.join(",") != "Dynamic,Int")
 			throw "Generic bodies were not partitioned by runtime representation";

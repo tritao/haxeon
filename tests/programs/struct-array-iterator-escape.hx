@@ -8,8 +8,8 @@ struct IteratorPoint {
 }
 
 class IteratorCensus {
-	static var points:Array<IteratorPoint>;
-	static var iterator:Iterator<IteratorPoint>;
+	static var points:Array<IteratorPoint> = [];
+	static var iterator:Iterator<IteratorPoint> = ([]:Array<IteratorPoint>).iterator();
 	public static function prepare(count:Int):Void {
 		points = [];
 		for (index in 0...count) points.push(new IteratorPoint(index, "point"));

@@ -25,7 +25,6 @@ import sys.thread.Mutex;
  * they are older than `RETAIN_SECONDS`, and keeps at most `MAX_ENTRIES`, the newest first: test runs make projects in the temporary
  * directory by the thousand, and their files are gone long before they age out.
  */
-@:nullSafety(Strict)
 class DigestStore {
 	static inline final HEADER = "haxeon-content-digests 1";
 

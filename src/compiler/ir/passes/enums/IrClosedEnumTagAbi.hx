@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
@@ -32,7 +33,6 @@ import compiler.ir.reuse.IrStageMemos.IrWalkKey;
  * each tag its types name, whether it is closed (`CLOSED`); a function that changes becomes its edited body, owned by the next
  * stage. The program's tables are projected after the functions (`projected`).
  */
-@:nullSafety(Strict)
 class IrClosedEnumTagAbi extends IrFunctionPass {
 	/** What each function lets escape (`IrTagEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -109,7 +109,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	function changes(type:IrType):Bool
 		return switch type {
-			case EnumTag(name): closed.exists(name);
+			case EnumTag(nameSym): var name = nameSym.name(); closed.exists(name);
 			case Array(inner), Iterator(inner), Nullable(inner): changes(inner);
 			case Function(args, result): Lambda.exists(args, changes) || changes(result);
 			default: false;
@@ -117,7 +117,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	static function addTags(type:IrType, names:Array<String>):Void
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				if (names.indexOf(name) < 0)
 					names.push(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
@@ -213,7 +213,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	function physical(type:IrType):IrType
 		return switch type {
-			case EnumTag(name) if (closed.exists(name)): I32;
+			case EnumTag(nameSym) if (closed.exists(nameSym.name())): I32;
 			case Array(inner) if (changes(inner)): Array(physical(inner));
 			case Iterator(inner) if (changes(inner)): Iterator(physical(inner));
 			case Nullable(inner) if (changes(inner)): Nullable(physical(inner));
@@ -452,12 +452,12 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			var reflectable = reflectableObjects;
 			if (reflectable != null)
 				for (name in reflectable)
-					escape(Obj(name));
+					escape(Obj(SymbolTable.intern(name)));
 			for (object in program.objects)
 				if (object.isValue
 					|| compiler.semantic.SemanticSignature.isAnonymousName(object.name)
 					|| object.boxedValue != null)
-					escape(Obj(object.name));
+					escape(Obj(SymbolTable.intern(object.name)));
 		}
 		for (id in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
 			closed.remove(id.name());
@@ -750,7 +750,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
  * to an enum are kept. It depends on the function alone, so a session's choice reads it again only of a function that is not the
  * object it was (`IrWalkMemo`).
  */
-@:nullSafety(Strict)
 class IrTagEscapeRecord {
 	/** The record of a function that lets nothing escape, shared. */
 	@:processWide("an empty record, only ever read")
@@ -964,7 +963,6 @@ class IrTagEscapeRecord {
 }
 
 /** Per-worker scratch for parallel one-shot scanning in `IrClosedEnumTagAbi.choose`. */
-@:nullSafety(Strict)
 private class IrClosedTagWorker {
 	public final escaped:Array<Int> = [];
 	public final seen:Array<Bool> = [];

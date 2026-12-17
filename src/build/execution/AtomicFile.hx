@@ -8,7 +8,6 @@ import sys.io.File;
  * Files published whole: written under a name of their own beside the destination and renamed into place, so a concurrent
  * reader sees the old file or the new one, never a partial write.
  */
-@:nullSafety(Strict)
 class AtomicFile {
 	/**
 	 * A fresh name beside `path`, tagged with `tag` so a stale one can be told apart. The time is floored as a float: the

@@ -20,7 +20,6 @@ import sys.FileSystem;
  * Packages publish their runtime libraries into the project's own `host/native/<package>` directory afterwards, so
  * everything that loads libraries from a project's build directory keeps working.
  */
-@:nullSafety(Strict)
 class NativeCache {
 	/** `file(REAL_PATH)` needs CMake 3.19. */
 	static final minimumCMake = [3, 19];

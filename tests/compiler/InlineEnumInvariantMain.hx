@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.Ir;
@@ -33,10 +34,11 @@ class InlineEnumInvariantMain {
 				for (entry in base.enums)
 					if (entry.name == "E")
 						declaration = entry;
-				if (declaration == null || declaration.inlineStorage == null)
+				var inlineStorage = declaration != null ? declaration.inlineStorage : null;
+				if (inlineStorage == null)
 					throw "Expected selected source enum";
 				IrVerifier.verify(base);
-				var inlineEnum:IrType = Obj(declaration.inlineStorage),
+				var inlineEnum:IrType = Obj(SymbolTable.intern(inlineStorage)),
 					sourceClosure:IrType = Function([inlineEnum], I32),
 					targetClosure:IrType = Function([inlineEnum], Bool),
 					adapter = copy(base),
@@ -81,8 +83,8 @@ class InlineEnumInvariantMain {
 				if (badCastError.indexOf("Inline value storage requires a logical cast adapter") < 0)
 					throw 'Unadapted closure cast was not rejected for $target inline=$inlineEnabled: $badCastError';
 				var containers = copy(base), valid = new IrBuilder();
-				valid.argument("array", Nullable(Array(Enum("E"))));
-				valid.argument("iterator", Iterator(Enum("E")));
+				valid.argument("array", Nullable(Array(Enum(SymbolTable.intern("E")))));
+				valid.argument("iterator", Iterator(Enum(SymbolTable.intern("E"))));
 				valid.returnValue(valid.constInt(42));
 				containers.functions.push(valid.finish("logicalHandles", I32, Ordinary));
 				containers.objects.push({
@@ -91,7 +93,7 @@ class InlineEnumInvariantMain {
 					base: null,
 					interfaces: [],
 					methods: [],
-					fields: [{name: "callback", type: Function([Array(Enum("E")), Iterator(Enum("E"))], I32)}]
+					fields: [{name: "callback", type: Function([Array(Enum(SymbolTable.intern("E"))), Iterator(Enum(SymbolTable.intern("E")))], I32)}]
 				});
 				IrVerifier.verify(containers);
 				for (kind in 0...14) {
@@ -101,18 +103,18 @@ class InlineEnumInvariantMain {
 						name = "forgedEnumUse";
 					switch kind {
 						case 0:
-							b.constNull(Enum("E"));
+							b.constNull(Enum(SymbolTable.intern("E")));
 						case 1:
-							b.equal(new IrValue(1000, "left", Enum("E")), new IrValue(1001, "right", Enum("E")));
+							b.equal(new IrValue(1000, "left", Enum(SymbolTable.intern("E"))), new IrValue(1001, "right", Enum(SymbolTable.intern("E"))));
 						case 2:
-							b.phi(Obj(declaration.inlineStorage), [{
+							b.phi(Obj(SymbolTable.intern(inlineStorage)), [{
 								block: 0,
-								value: new IrValue(1000, "incoming", Enum("E"))
+								value: new IrValue(1000, "incoming", Enum(SymbolTable.intern("E")))
 							}]);
 						case 3:
-							b.argument("callback", Function([Nullable(Enum("E"))], Array(Enum("E"))));
+							b.argument("callback", Function([Nullable(Enum(SymbolTable.intern("E")))], Array(Enum(SymbolTable.intern("E")))));
 						case 4:
-							result = Array(Function([Enum("E")], I32));
+							result = Array(Function([Enum(SymbolTable.intern("E"))], I32));
 						case 5:
 							bad.objects.push({
 								name: "ForgedHolder",
@@ -120,15 +122,15 @@ class InlineEnumInvariantMain {
 								base: null,
 								interfaces: [],
 								methods: [],
-								fields: [{name: "value", type: Nullable(Enum("E"))}]
+								fields: [{name: "value", type: Nullable(Enum(SymbolTable.intern("E")))}]
 							});
 						case 6:
-							bad.staticFields.push({name: "forgedGlobal", type: Function([], Enum("E"))});
+							bad.staticFields.push({name: "forgedGlobal", type: Function([], Enum(SymbolTable.intern("E")))});
 						case 7:
 							bad.interfaces.push({
 								name: "ForgedContract",
 								bases: [],
-								methods: [{name: "accept", arguments: [Enum("E")], result: Void}]
+								methods: [{name: "accept", arguments: [Enum(SymbolTable.intern("E"))], result: Void}]
 							});
 						case 8:
 							bad.natives.push({
@@ -136,12 +138,12 @@ class InlineEnumInvariantMain {
 								library: "test",
 								symbol: "forged",
 								arguments: [],
-								result: Enum("E")
+								result: Enum(SymbolTable.intern("E"))
 							});
 						case 9:
-							b.call("__std_is_of_type", [b.constNull(Dyn), b.typeValue(Enum("E"))], Bool);
+							b.call("__std_is_of_type", [b.constNull(Dyn), b.typeValue(Enum(SymbolTable.intern("E")))], Bool);
 						case 10:
-							b.returnValue(b.typeValue(Enum("E")));
+							b.returnValue(b.typeValue(Enum(SymbolTable.intern("E"))));
 							result = TypeRef;
 						case 12:
 							bad.cNatives.push({
@@ -153,16 +155,16 @@ class InlineEnumInvariantMain {
 								pointerRelease: null,
 								pointerLength: null,
 								pointerNullable: false,
-								arguments: [Function([Enum("E")], I32)],
+								arguments: [Function([Enum(SymbolTable.intern("E"))], I32)],
 								argumentModes: [Value],
 								result: Void,
 								blocking: true
 							});
 						case 13:
-							b.argument("callbacks", Iterator(Function([Enum("E")], Void)));
+							b.argument("callbacks", Iterator(Function([Enum(SymbolTable.intern("E"))], Void)));
 						case 11:
 							name = "$inline-enum:helper:not-an-escape:E";
-							b.constNull(Enum("E"));
+							b.constNull(Enum(SymbolTable.intern("E")));
 					}
 					if (kind != 10)
 						b.returnValue(b.constInt(42));

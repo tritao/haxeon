@@ -3,7 +3,6 @@ package compiler.types;
 import compiler.types.Type.CompilerType;
 
 /** Shared carrier identity for readable and writable views of the same path type. */
-@:nullSafety(Strict)
 class KeyPathType {
 	public static function fields(root:CompilerType, value:CompilerType):Array<compiler.types.Type.AnonymousField>
 		return [for (entry in [

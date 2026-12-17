@@ -65,7 +65,7 @@ class MissingImportMain {
 		// Without an import, a module sees a module's own type in its package or any package around it, the nearest first, as in
 		// Haxe; a type declared beside a module's own is named through an import or its module (`Controls.Widget`). That holds in
 		// the root package too, whose types declared beside a module's own have simple names for paths.
-		for (fixture in [
+		for (fixture in ([
 			{
 				module: "first.Panel",
 				source: "package first; class Panel { public static function make():Int return Widget.size; }",
@@ -111,7 +111,7 @@ class MissingImportMain {
 				source: "class Panel { public static function make():Gadget return null; }",
 				missing: "Tools.Gadget"
 			}
-		]) {
+		]:Array<{module:String, source:String, missing:Null<String>}>)) {
 			var compiler = new Compiler("stdlib");
 			compiler.update("first/Controls.hx",
 				"package first; class Controls {} class Widget { public static final size = 1; }");

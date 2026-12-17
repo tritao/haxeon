@@ -1,12 +1,13 @@
 package compiler.ir.codec;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Deterministic, strictly validated persistence for IR types. */
-@:nullSafety(Strict)
 class IrTypeCodec {
 	static inline final VERSION = 9;
 	static inline final MAX_DEPTH = 64;
@@ -73,18 +74,18 @@ class IrTypeCodec {
 			case Iterator(element):
 				output.writeByte(15);
 				writeType(output, element, depth + 1, erase);
-			case Enum(name):
-				writeNamed(output, 8, name, erase);
-			case EnumTag(name):
-				writeNamed(output, 19, name, erase);
-			case Obj(name):
-				writeNamed(output, 9, name, erase);
-			case Abstract(name):
-				writeNamed(output, 10, name, erase);
-			case Virtual(name):
-				writeNamed(output, 11, name, erase);
-			case Structure(name):
-				writeNamed(output, 26, name, erase);
+			case Enum(symbol):
+				writeNamed(output, 8, symbol, erase);
+			case EnumTag(symbol):
+				writeNamed(output, 19, symbol, erase);
+			case Obj(symbol):
+				writeNamed(output, 9, symbol, erase);
+			case Abstract(symbol):
+				writeNamed(output, 10, symbol, erase);
+			case Virtual(symbol):
+				writeNamed(output, 11, symbol, erase);
+			case Structure(symbol):
+				writeNamed(output, 26, symbol, erase);
 			case Function(arguments, result):
 				if (arguments.length > MAX_ARGUMENTS)
 					throw new InternalError("Too many IR function type arguments");
@@ -132,12 +133,12 @@ class IrTypeCodec {
 			case 27: SharedRef;
 			case 6: TypeRef;
 			case 7: Array(readType(input, totalLength, depth + 1));
-			case 8: Enum(readString(input, totalLength));
-			case 19: EnumTag(readString(input, totalLength));
-			case 9: Obj(readString(input, totalLength));
-			case 10: Abstract(readString(input, totalLength));
-			case 11: Virtual(readString(input, totalLength));
-			case 26: Structure(readString(input, totalLength));
+			case 8: Enum(SymbolTable.intern(readString(input, totalLength)));
+			case 19: EnumTag(SymbolTable.intern(readString(input, totalLength)));
+			case 9: Obj(SymbolTable.intern(readString(input, totalLength)));
+			case 10: Abstract(SymbolTable.intern(readString(input, totalLength)));
+			case 11: Virtual(SymbolTable.intern(readString(input, totalLength)));
+			case 26: Structure(SymbolTable.intern(readString(input, totalLength)));
 			case 12:
 				var count = input.readInt32();
 				if (count < 0 || count > MAX_ARGUMENTS)
@@ -158,9 +159,10 @@ class IrTypeCodec {
 		};
 	}
 
-	static function writeNamed(output:BytesOutput, tag:Int, name:String, erase:Bool):Void {
-		if (name.length == 0)
+	static function writeNamed(output:BytesOutput, tag:Int, symbol:SymbolId, erase:Bool):Void {
+		if (symbol.isNone())
 			throw new InternalError("IR named type cannot be empty");
+		var name = symbol.name();
 		output.writeByte(tag);
 		writeString(output, erase ? withoutOrdinals(name) : name);
 	}

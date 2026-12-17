@@ -31,7 +31,7 @@ function main():Int {
 	var square:Shape = new Square(),
 		circle:Shape = new Circle(),
 		plain = new Shape(),
-		nothing:Shape = null;
+		nothing:Null<Shape> = null;
 	var asSquare = Std.downcast(square, Square);
 	var checks = [
 		asSquare != null && asSquare.side() == 7,

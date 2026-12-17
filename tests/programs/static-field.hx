@@ -1,5 +1,5 @@
 class Counter {
-	public static var value:Int;
+	public static var value:Int = 0;
 
 	public static function set(next:Int):Void {
 		Counter.value = next;

@@ -31,7 +31,6 @@ import compiler.types.typing.TypingSession;
  * the same layout on every target. For a type parameter the elaboration pass makes the operation for the type it stands
  * for (`operation`), so the code is plain field and Bytes code on every backend.
  */
-@:nullSafety(Strict)
 class BytesStructCalls {
 	static inline final SIZE_OF = StdlibNames.BYTES + ".sizeOf";
 	static inline final ALIGN_OF = StdlibNames.BYTES + ".alignOf";

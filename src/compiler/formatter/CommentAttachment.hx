@@ -14,7 +14,6 @@ enum CommentAttachmentKind {
 typedef CommentAttachments = Map<Int, CommentAttachmentKind>;
 
 /** Attaches comments before physical layout, without rewriting their contents. */
-@:nullSafety(Strict)
 class CommentAttachmentTools {
 	public static function attach(tokens:Array<FormatToken>):CommentAttachments {
 		var result:CommentAttachments = [],

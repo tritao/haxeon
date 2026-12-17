@@ -32,9 +32,9 @@ class StoredModulesRestartMain {
 
 	static final MAIN = "class Box<T> { public var item:T; public function new(item:T) this.item = item; } "
 		+ "class Node { public var size:Int; public function new(size:Int) this.size = size; } "
-		+ "function main():Int { var counts = new Map<String, Int>(); var missing:Int = counts.get(\"none\"); "
+		+ "function main():Int { var unused = 0; "
 		+ "var box = new Box<Int>(Lib.twice(Lib.value())); var path:KeyPath<Node, Int> = \\Node.size; "
-		+ "var add = (x:Int) -> x + box.item; return add(path.get(new Node(3))) + missing; }";
+		+ "var add = (x:Int) -> x + box.item; return add(path.get(new Node(3))); }";
 
 	static function nativeOrder():Void {
 		function make(name:String):compiler.types.TypedAst.TypedNative
@@ -328,13 +328,16 @@ class StoredModulesRestartMain {
 		var checked = loaded([whole], true);
 		update(checked, sources);
 		var mainState = checked.state.modules.get("Main");
-		expect(mainState != null, "Main module loaded");
+		if (mainState == null)
+			throw "Main module loaded";
 		var outline = checked.state.storedModules.restoreOutline(mainState);
-		expect(outline != null, "Main outline persisted in query store");
+		if (outline == null)
+			throw "Main outline persisted in query store";
 		var rebuilt = checked.compile("Main");
 		expect(rebuilt.metrics.retypedFunctions == 0, "checked restart typed nothing again");
 		var parsedMain = checked.state.modules.get("Main");
-		expect(parsedMain != null && parsedMain.ast != null, "Main parsed for assembly");
+		if (parsedMain == null || parsedMain.ast == null)
+			throw "Main parsed for assembly";
 		var fromAst = new ModuleNames("Main", parsedMain.parsedAst()),
 			fromOutline = ModuleNames.fromOutline("Main", outline);
 		expect(ModuleNames.same(fromAst, fromOutline), "ModuleNames.fromOutline matches AST");

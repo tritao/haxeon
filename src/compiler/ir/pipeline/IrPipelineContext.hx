@@ -14,7 +14,6 @@ import compiler.ir.pipeline.TargetProfile.TargetKind;
  * What the stages of one `IrPipeline` run read besides the program: the target, the program tables and caches the passes take, and
  * the check-mode state. One per run; the stage lists themselves hold no build state.
  */
-@:nullSafety(Strict)
 class IrPipelineContext {
 	public final profile:TargetProfile;
 

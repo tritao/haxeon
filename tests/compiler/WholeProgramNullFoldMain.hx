@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -55,7 +56,7 @@ class WholeProgramNullFoldMain {
 
 	static function checkEdges():Void {
 		var b = new IrBuilder();
-		var receiver = b.argument("receiver", Obj("Owner"));
+		var receiver = b.argument("receiver", Obj(SymbolTable.intern("Owner")));
 		b.call("before", [], I32);
 		b.methodCall(receiver, "handle", [], I32);
 		b.returnValue(b.call("after", [], I32));
@@ -77,7 +78,7 @@ class WholeProgramNullFoldMain {
 		if (dispatch.detailAt(first) != null || dispatch.detailAt(third) != null)
 			throw "call unexpectedly has a detail";
 		switch dispatch.detailAt(second) {
-			case Obj("handle"):
+			case Obj(sym) if (sym.name() == "handle"):
 			default: throw "missing dispatch method between ordinary calls";
 		}
 		if (!IrBodyEdges.same(full, IrBodyEdges.of(fn)))

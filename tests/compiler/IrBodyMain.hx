@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBody.IrBodyTrial;
@@ -183,11 +184,11 @@ class IrBodyMain {
 		var marks = new IrValueMarks();
 		function signature(types:Array<IrType>):IrFunction
 			return built("mentions", [for (i in 0...types.length) new IrValue(i, "arg" + i, types[i])], Void, []);
-		var both = signature([Enum("A"), Enum("A"), Enum("B")]),
-			nested = signature([Function([Array(Enum("A"))], EnumTag("B"))]),
-			reversed = signature([Enum("B"), Enum("A")]),
-			onlyA = signature([Enum("A")]),
-			onlyB = signature([Enum("B")]),
+		var both = signature([Enum(SymbolTable.intern("A")), Enum(SymbolTable.intern("A")), Enum(SymbolTable.intern("B"))]),
+			nested = signature([Function([Array(Enum(SymbolTable.intern("A")))], EnumTag(SymbolTable.intern("B")))]),
+			reversed = signature([Enum(SymbolTable.intern("B")), Enum(SymbolTable.intern("A"))]),
+			onlyA = signature([Enum(SymbolTable.intern("A"))]),
+			onlyB = signature([Enum(SymbolTable.intern("B"))]),
 			empty = signature([I32]);
 		inline function same(left:IrFunction, right:IrFunction):Bool
 			return IrEnumRuntimeSpecializations.sameFunctionMentions(left, right, marks);
@@ -218,13 +219,13 @@ class IrBodyMain {
 			b = value("b", I32),
 			f = value("f", F64),
 			long = value("toLong", I64),
-			o = value("o", Obj("Point")),
+			o = value("o", Obj(SymbolTable.intern("Point"))),
 			d = value("d", Dyn),
 			p = value("p", RawPtr),
 			arr = value("arr", Array(I32)),
-			e = value("e", Enum("Shape")),
+			e = value("e", Enum(SymbolTable.intern("Shape"))),
 			closure = value("closure", Function([I32], I32)),
-			structure = value("structure", Structure("Point"));
+			structure = value("structure", Structure(SymbolTable.intern("Point")));
 		var instructions:Array<RowWriter> = [
 			(rows, at) -> rows.plain(IrOpcode.ConstVoid, value("void", Void), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstInt, value("int", I32), -7, at),
@@ -244,7 +245,7 @@ class IrBodyMain {
 			(rows, at) -> rows.plain(IrOpcode.ConstBool, value("no", Bool), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstNull, value("null", Dyn), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.TypeValue, value("type", TypeRef),
-				IrTypeIds.id(Nullable(Array(Obj("Point")))), at),
+				IrTypeIds.id(Nullable(Array(Obj(SymbolTable.intern("Point"))))), at),
 			(rows, at) -> rows.unary(IrOpcode.ToDyn, value("toDyn", Dyn), a, at),
 			(rows, at) -> rows.unary(IrOpcode.IntToFloat, value("toFloat", F64), a, at),
 			(rows, at) -> rows.unary(IrOpcode.IntToInt64, long, a, at),
@@ -252,12 +253,12 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.Int64ToFloat, value("longToFloat", F64), long, at),
 			(rows, at) -> rows.unary(IrOpcode.FloatToInt, value("toInt", I32), f, at),
 			(rows, at) -> rows.unary(IrOpcode.FloatToFloat, value("toSingle", F32), f, at),
-			(rows, at) -> rows.unary(IrOpcode.SafeCast, value("cast", Obj("Point")), d, at),
+			(rows, at) -> rows.unary(IrOpcode.SafeCast, value("cast", Obj(SymbolTable.intern("Point"))), d, at),
 			(rows, at) -> rows.beginTry(2, 3, true, at),
 			(rows, at) -> rows.endTry(2, false, at),
 			(rows, at) -> rows.plain(IrOpcode.Catch, value("caught", Dyn), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.GlobalGet, value("global", I32), symbol("Main.counter"), at),
-			(rows, at) -> rows.plain(IrOpcode.TypeDescriptor, value("descriptor", Obj("runtime.TypeDescriptor")),
+			(rows, at) -> rows.plain(IrOpcode.TypeDescriptor, value("descriptor", Obj(SymbolTable.intern("runtime.TypeDescriptor"))),
 				symbol("Main"), at),
 			(rows, at) -> rows.store(IrOpcode.GlobalSet, [a], symbol("Main.counter"), at),
 			(rows, at) -> rows.binary(IrOpcode.Add, value("add", I32), a, b, at),
@@ -287,16 +288,16 @@ class IrBodyMain {
 			(rows, at) -> rows.unaryAux(IrOpcode.InstanceClosure, value("bound", Function([], I32)), o,
 				symbol("Point.get"), at),
 			(rows, at) -> rows.call(IrOpcode.CallClosure, value("called", I32), closure, [a], 0, at),
-			(rows, at) -> rows.unary(IrOpcode.ToVirtual, value("virtual", Virtual("V")), o, at),
-			(rows, at) -> rows.unary(IrOpcode.Upcast, value("upcast", Obj("Base")), o, at),
+			(rows, at) -> rows.unary(IrOpcode.ToVirtual, value("virtual", Virtual(SymbolTable.intern("V"))), o, at),
+			(rows, at) -> rows.unary(IrOpcode.Upcast, value("upcast", Obj(SymbolTable.intern("Base"))), o, at),
 			(rows, at) -> rows.unary(IrOpcode.ClassId, value("classId", I32), o, at),
 			(rows, at) -> rows.binary(IrOpcode.ExactTypeTest, value("exactType", Bool), o, value("pointType", TypeRef),
 				at),
-			(rows, at) -> rows.unary(IrOpcode.ExactCast, value("exactCast", Obj("Base")), o, at),
+			(rows, at) -> rows.unary(IrOpcode.ExactCast, value("exactCast", Obj(SymbolTable.intern("Base"))), o, at),
 			(rows, at) -> rows.methodCall(value("method", I32), o, "get", [a], false, at),
 			(rows, at) -> rows.methodCall(value("terminal", I32), o, "take", [], true, at),
-			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj("Point")), symbol("Point"), at),
-			(rows, at) -> rows.plain(IrOpcode.ValueInit, value("init", Obj("Point")), 0, at),
+			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj(SymbolTable.intern("Point"))), symbol("Point"), at),
+			(rows, at) -> rows.plain(IrOpcode.ValueInit, value("init", Obj(SymbolTable.intern("Point"))), 0, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.FieldGet, value("field", I32), o, symbol("x"), at),
 			(rows, at) -> rows.store(IrOpcode.FieldSet, [o, a], symbol("x"), at),
 			(rows, at) -> rows.unaryAux(IrOpcode.StructureGet, value("structureField", I32), structure,
@@ -309,8 +310,8 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.IteratorNew, value("iterator", Iterator(I32)), arr, at),
 			(rows, at) -> rows.unary(IrOpcode.IteratorHasNext, value("hasNext", Bool), value("it", Iterator(I32)), at),
 			(rows, at) -> rows.unary(IrOpcode.IteratorNext, value("next", I32), value("it2", Iterator(I32)), at),
-			(rows, at) -> rows.makeEnum(value("circle", Enum("Shape")), "Shape", 1, [f], at),
-			(rows, at) -> rows.makeEnum(value("none", Enum("Shape")), "Shape", 0, [], at),
+			(rows, at) -> rows.makeEnum(value("circle", Enum(SymbolTable.intern("Shape"))), "Shape", 1, [f], at),
+			(rows, at) -> rows.makeEnum(value("none", Enum(SymbolTable.intern("Shape"))), "Shape", 0, [], at),
 			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
 			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
 		];
@@ -776,7 +777,7 @@ class IrBodyMain {
 	static function literalLowering():Void {
 		for (forward in [false, true]) {
 			nextId = 0;
-			var object = value("object", Obj("runtime.DynamicObject")), boxed = value("boxed", Dyn);
+			var object = value("object", Obj(SymbolTable.intern("runtime.DynamicObject"))), boxed = value("boxed", Dyn);
 			var create = call(object, compiler.core.StdlibNames.DYNAMIC_OBJECT_CREATE, []);
 			var box:RowWriter = (rows, at) -> rows.unary(IrOpcode.ToDyn, boxed, object, at);
 			var fn = built("main", [], Dyn, forward ? [
@@ -862,7 +863,7 @@ class IrBodyMain {
 			}
 		]), (body, _) -> compiler.ir.passes.scalars.IrResultAreaPromotion.runBody(body)).body.instructionCount() == 2,
 			"a promoted result area leaves only its constants");
-		var receiver = value("receiver", Obj("Point")),
+		var receiver = value("receiver", Obj(SymbolTable.intern("Point"))),
 			firstCheck = value("firstCheck", Void),
 			secondCheck = value("secondCheck", Void);
 		expect(editsSoundly("receiver check elision", built("Main.checks", [condition, x, receiver], I32, [
@@ -871,7 +872,7 @@ class IrBodyMain {
 		]), (body, scratch) -> compiler.ir.passes.cleanup.IrReceiverCheckElision.runBody(body,
 			scratch)).body.instructionCount() == 1,
 			"the second receiver check goes");
-		var point = value("point", Obj("Point")), reloaded = value("reloaded", I32);
+		var point = value("point", Obj(SymbolTable.intern("Point"))), reloaded = value("reloaded", I32);
 		expect(editsSoundly("load-store forwarding", built("Main.fields", [condition, x, point], I32, [
 			{id: 0, rows: [fieldSet(point, "x", x), fieldGet(reloaded, point, "x"), returns(reloaded)]}
 		]), (body, scratch) -> compiler.ir.passes.cleanup.IrLoadStoreForwarding.runBody(body, null,
@@ -921,9 +922,9 @@ class IrBodyMain {
 		nextId = 0;
 		var objects = compiler.ir.IrObjectTable.of([
 			"Pair" => object("Pair", true, [field("x", I32), field("y", I32)]),
-			"Holder" => object("Holder", false, [field("pair", Obj("Pair"))])
+			"Holder" => object("Holder", false, [field("pair", Obj(SymbolTable.intern("Pair")))])
 		]);
-		var holder = value("holder", Obj("Holder")), pair = value("pair", Obj("Pair")), x = value("x", I32);
+		var holder = value("holder", Obj(SymbolTable.intern("Holder"))), pair = value("pair", Obj(SymbolTable.intern("Pair"))), x = value("x", I32);
 		var construct = built("Main.construct", [holder, x], I32, [
 			{id: 0, rows: [valueInit(pair), fieldSet(pair, "x", x), fieldSet(holder, "pair", pair), returns(x)]}
 		]);
@@ -949,13 +950,13 @@ class IrBodyMain {
 	/** A value copy passed to a callee that only reads it is replaced by its source, and the callee is consulted. */
 	static function copyElision():Void {
 		nextId = 0;
-		var parameter = value("parameter", Obj("Pair")), field = value("field", I32);
+		var parameter = value("parameter", Obj(SymbolTable.intern("Pair"))), field = value("field", I32);
 		var reader = built("Main.reader", [parameter], I32, [{
 			id: 0,
 			rows: [fieldGet(field, parameter, "x"), returns(field)]
 		}]);
-		var source = value("source", Obj("Pair")),
-			copy = value("copy", Obj("Pair")),
+		var source = value("source", Obj(SymbolTable.intern("Pair"))),
+			copy = value("copy", Obj(SymbolTable.intern("Pair"))),
 			fed = value("fed", I32),
 			result = value("result", I32);
 		var fn = built("Main.copies", [source], I32, [

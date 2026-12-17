@@ -7,7 +7,6 @@ import compiler.ir.Ir.IrType;
  * a sized scalar's kind keeps it at its own width (ADR 0024 decision 7). The program assembler declares them from this
  * table and every backend reads a name back through it.
  */
-@:nullSafety(Strict)
 class IrArrayNatives {
 	/** Each kind and the storage type its arrays keep; `ref` holds every reference. */
 	public static final KINDS:Array<{name:String, type:IrType}> = [

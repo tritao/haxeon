@@ -14,7 +14,6 @@ import haxe.io.Path;
 import project.ResolvedProject;
 
 /** A member project's share of the merged plan. */
-@:nullSafety(Strict)
 class LoweredWorkspaceProject {
 	public final name:String;
 	public final project:ResolvedProject;
@@ -45,7 +44,6 @@ class LoweredWorkspaceProject {
 	}
 }
 
-@:nullSafety(Strict)
 class LoweredWorkspace {
 	public final environment:BuildEnvironment;
 	public final plan:ExecutionPlan;
@@ -73,7 +71,6 @@ class LoweredWorkspace {
  * with the same identity are one node: identical work requested by many projects runs once, and a node
  * that differs between projects is a conflict rather than a silent overwrite.
  */
-@:nullSafety(Strict)
 class WorkspaceBuild {
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
 			resolve:String->ResolvedProject, home:String,

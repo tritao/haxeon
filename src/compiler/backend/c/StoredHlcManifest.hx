@@ -12,7 +12,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Lazy-loaded query store kind for `CBuildManifest` (`hlc-manifest`), with `IrFunctionTable` as its required table so
  * `sources` reload with exact `IrFunction` identities. Non-HLC builds never deserialize this kind.
  */
-@:nullSafety(Strict)
 class StoredHlcManifest extends QueryKindBase {
 	public static inline final KIND = "hlc-manifest";
 

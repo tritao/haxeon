@@ -8,7 +8,6 @@ import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
 
 /** Validates the Haxe presentation profile independently from native ABI semantics. */
-@:nullSafety(Strict)
 class HxiProjectionProfileValidator {
 	/** Validate Haxe naming rules against the declarations the profile can project. */
 	public static function validate(path:String, model:HxiInterface, ?omitted:Map<String, Bool>,

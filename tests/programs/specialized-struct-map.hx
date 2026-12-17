@@ -32,12 +32,12 @@ enum MapEnumKey {
 }
 
 class MapCensus {
-	static var owner:MapOwner;
-	static var emptySink:Map<Int, MapValue>;
-	static var both:Map<MapKey, MapValue>;
-	static var values:Map<Int, MapValue>;
-	static var keys:Map<MapKey, Int>;
-	static var optional:Map<Int, Null<MapValue>>;
+	static var owner:MapOwner = new MapOwner(9);
+	static var emptySink:Map<Int, MapValue> = new Map();
+	static var both:Map<MapKey, MapValue> = new Map();
+	static var values:Map<Int, MapValue> = new Map();
+	static var keys:Map<MapKey, Int> = new Map();
+	static var optional:Map<Int, Null<MapValue>> = new Map();
 	public static function empty(n:Int):Int {
 		var total = 0;
 		for (_ in 0...n) {

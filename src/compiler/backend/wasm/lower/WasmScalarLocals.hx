@@ -12,7 +12,6 @@ typedef WasmScalarLocal = {
 }
 
 /** Mutable Wasm locals for value objects used only as field places, including across exception handlers. */
-@:nullSafety(Strict)
 class WasmScalarLocals {
 	final candidates:Map<Int, WasmScalarLocal> = [];
 

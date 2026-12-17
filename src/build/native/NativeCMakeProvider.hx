@@ -19,7 +19,6 @@ import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 
 /** Delegates an existing CMake project as one coarse native provider. */
-@:nullSafety(Strict)
 class NativeCMakeProvider {
 	public static function lowerPackage(resolvedPackage:ResolvedPackage, artifacts:Array<Artifact>,
 			context:LoweringContext):{
@@ -120,7 +119,7 @@ class NativeCMakeProvider {
 		if (!cached)
 			discardCacheOfOtherSource(buildDirectory, source);
 		var nativeCache = context.nativeCache,
-			toolchainSettings = toolchainArguments(windowsNinja, ccache),
+			toolchainSettings = toolchainArguments(home, windowsNinja, ccache),
 			entries = initialCacheEntries(context),
 			probe = entries == null || nativeCache == null ? null : NativeCache.toolchainProbe(nativeCache, layout,
 				context.environment,
@@ -419,9 +418,15 @@ class NativeCMakeProvider {
 	 * The toolchain a tree is configured with, as `-DNAME=value`: with Ninja on Windows MSVC, as the Visual Studio generator
 	 * would use, even when CC or CXX names another compiler; and ccache as the compiler launcher.
 	 */
-	static function toolchainArguments(windowsNinja:Bool, ccache:Null<String>):Array<String>
-		return (windowsNinja ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
-			.concat(NativeCompilerCache.configureArguments(ccache));
+	static function toolchainArguments(home:Null<String>, windowsNinja:Bool, ccache:Null<String>):Array<String> {
+		var compilerArgs = if (windowsNinja)
+			["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"];
+		else if (home != null && ZigToolchain.isRequestedByEnv())
+			ZigToolchain.cmakeArguments(home, true);
+		else
+			[];
+		return compilerArgs.concat(NativeCompilerCache.configureArguments(ccache));
+	}
 
 	/**
 	 * Settings of shared MSVC trees beside the toolchain: try_compile builds Release like the trees, and the DLLs they link
@@ -447,7 +452,7 @@ class NativeCMakeProvider {
 			|| !ninjaAvailable(context.environment.target, context.compilerHome))
 			return null;
 		var ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), true);
-		return [for (argument in toolchainArguments(true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
+		return [for (argument in toolchainArguments(null, true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
 	}
 
 	/** The action that publishes the runtime libraries of the CMake package `name` to its directory under `native/`. */

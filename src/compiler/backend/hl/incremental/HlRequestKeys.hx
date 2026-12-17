@@ -11,7 +11,6 @@ import compiler.ir.IrTypeIds;
  *
  * The session keeps one, with the lowered functions (`HlFunctionQueries`); it only grows, so the copies of the session share it.
  */
-@:nullSafety(Strict)
 class HlRequestKeys {
 	/** Questions by number, as first asked: the index in them is the asker's answer, which another build may answer otherwise. */
 	final requests:Array<HlSymbolRequest> = [];

@@ -15,7 +15,6 @@ import sys.FileSystem;
  * target's C++ tools is found with `vswhere` and its `vcvarsall.bat` is run; the variables it adds or changes are copied
  * into this process, so every CMake and Ninja run after it inherits the same toolchain.
  */
-@:nullSafety(Strict)
 class MsvcEnvironment {
 	/** Targets whose environment could not be loaded, so that a build does not search for Visual Studio again for each package. */
 	static final unavailable = new Map<String, Bool>();

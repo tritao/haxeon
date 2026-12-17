@@ -48,7 +48,6 @@ typedef InferredFunction = {
  * provisional signature a read of the function gets while its body is typed (its type variables, of the body's own frame), and the
  * signature once that frame is settled.
  */
-@:nullSafety(Strict)
 class FunctionInference {
 	final onProvisional:InferredSignature->Void;
 
@@ -149,7 +148,6 @@ private enum FieldState {
  * function's name for a module function. Entries and the reads recorded for invalidation use it, never an AST node's identity,
  * since a warm session replaces the AST of an edited module.
  */
-@:nullSafety(Strict)
 class DeclarationTypeTable implements DeclarationTypes {
 	final declared:DeclaredTypes;
 
@@ -808,7 +806,6 @@ class DeclarationTypeTable implements DeclarationTypes {
  * A cycle of unannotated declarations, each needing the next one's type, found while typing their initializers or bodies. It
  * unwinds the units of the members forced since `target`, the declaration whose read closed it, which records it once.
  */
-@:nullSafety(Strict)
 class DeclarationCycle extends CompileError {
 	public final target:String;
 
@@ -819,7 +816,6 @@ class DeclarationCycle extends CompileError {
 }
 
 /** A structure `DeclarationTypeTable.substitute` is inside: what its fields become, and whether they reach it again. */
-@:nullSafety(Strict)
 private class SubstitutedStructure {
 	public final from:Array<compiler.types.Type.AnonymousField>;
 	public final to:CompilerType;

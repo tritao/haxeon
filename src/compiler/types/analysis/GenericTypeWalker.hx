@@ -12,7 +12,6 @@ import compiler.types.analysis.BindingWalker.BindingKind;
  * search stops on a match. Contract printing visits every occurrence while checking aliases.
  * An alias-only walk can skip decoding types from columnar expressions.
  */
-@:nullSafety(Strict)
 class GenericTypeWalker extends BindingWalker {
 	final inspectTypes:Bool;
 	var found = false;

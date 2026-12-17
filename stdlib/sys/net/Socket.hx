@@ -90,10 +90,10 @@ class Socket {
 	 * What the peer sends, to read. Reading blocks unless the socket is not blocking, when it throws
 	 * `haxe.io.Error.Blocked`.
 	 */
-	public var input(default, null):haxe.io.Input;
+	@:nullSafety(Off) public var input(default, null):haxe.io.Input;
 
 	/** What to send the peer, to write. */
-	public var output(default, null):haxe.io.Output;
+	@:nullSafety(Off) public var output(default, null):haxe.io.Output;
 
 	/** Free for the program's own use. */
 	public var custom:Dynamic;

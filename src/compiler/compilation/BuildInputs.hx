@@ -12,7 +12,6 @@ import compiler.query.QueryStore.QueryKeyIdentity;
  * configuration a build reads (defines, source roots, exported functions, FFI interfaces). An input set to an equal value starts
  * no revision, so the database's input revision is what a result reused whole is current with (`Compiler.compile`).
  */
-@:nullSafety(Strict)
 class BuildInputs {
 	public final database:QueryDatabase;
 

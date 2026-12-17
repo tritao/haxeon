@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
@@ -36,7 +37,6 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
 @:allow(compiler.backend.wasm.gc.WasmGcStrings)
-@:nullSafety(Strict)
 class WasmGcRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmCallRepresentation implements WasmModelRepresentation {
 	/** Global holding the module's static data array (see WasmGcModuleBuilder.addGcStaticData). */
 	public static inline final STATIC_DATA_GLOBAL = "__haxeon_static_data";
@@ -126,7 +126,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function isNativeCallbackType(type:IrType):Bool
 		return switch type {
-			case Abstract("native_callback"): true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): true;
 			case _: false;
 		};
 
@@ -529,7 +529,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	 */
 	public function toDynamic(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult {
 		switch value.type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				return [
 					LocalGet(valueLocal),
 					Call(WasmModuleSupport.requiredFunctionIndex(gc.functions, gc.enumTagAdapter(name, true))),
@@ -538,24 +538,26 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default:
 		}
 		var boxed = switch value.type {
-			case I32, Bool, I64, F32, F64, I8, U8, I16, U16, U32, U64, TypeRef, RawPtr,
-				Abstract("native_callback"): plan.boxedPrimitiveType(value.type);
+			case I32, Bool, I64, F32, F64, I8, U8, I16, U16, U32, U64, TypeRef, RawPtr:
+				plan.boxedPrimitiveType(value.type);
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
+				plan.boxedPrimitiveType(value.type);
 			default: null;
 		};
 		if (boxed == null)
 			return switch value.type {
 				// The pointer address stays inside the managed NativePointer wrapper. Dynamic retains
 				// that wrapper; SafeCast still refuses to recover a native pointer from Dynamic.
-				case Abstract("native_pointer"):
+				case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER):
 					[LocalGet(valueLocal), LocalSet(destination)];
 				case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes, Dyn, Abstract(_),
 					Virtual(_), Structure(_):
 					[LocalGet(valueLocal), LocalSet(destination)];
 				default:
-					throw new InternalError('Wasm GC cannot convert $value.type to Dynamic yet');
+					throw new InternalError('Wasm GC cannot convert ${IrTypeIdentity.text(value.type)} to Dynamic yet');
 			};
 		return switch value.type {
-			case RawPtr, TypeRef, Abstract("native_callback"):
+			case _ if (value.type.match(RawPtr | TypeRef) || isNativeCallbackType(value.type)):
 				[
 					LocalGet(valueLocal),
 					I32Eqz,
@@ -579,7 +581,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			// A value becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
 			case Structure(_):
 				return [LocalGet(valueLocal), LocalSet(destination)];
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				if (compiler.ir.IrVerifier.sameType(output.type, value.type))
 					return [LocalGet(valueLocal), LocalSet(destination)];
 				return [
@@ -590,7 +592,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default:
 		}
 		var boxType = switch output.type {
-			case I32, Bool, I64, F32, F64, TypeRef, RawPtr, Abstract("native_callback") if ((switch (value.type) {
+			case I32, Bool, I64, F32, F64, TypeRef, RawPtr if ((switch (value.type) {
+				case Dyn: true;
+				default: false;
+			})): plan.boxedPrimitiveType(output.type);
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK && (switch (value.type) {
 				case Dyn: true;
 				default: false;
 			})): plan.boxedPrimitiveType(output.type);
@@ -650,7 +656,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				End
 			];
 		return switch output.type {
-			case Abstract("native_pointer") if ((switch (value.type) {
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER && (switch (value.type) {
 				case Dyn: true;
 				default: false;
 			})):
@@ -667,7 +673,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					default: throw new InternalError('Expected a Wasm GC reference type for $output.type');
 				};
 				[LocalGet(valueLocal), RefCast(target), LocalSet(destination)];
-			case Virtual(interfaceName):
+			case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 				var implementors = plan.interfaceImplementors(interfaceName),
 					instructions:Array<WasmInstruction> = [
 						LocalGet(valueLocal), RefIsNull, If(null),
@@ -709,13 +715,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case _ if (compiler.ir.IrVerifier.sameType(output.type, value.type)):
 				[LocalGet(valueLocal), LocalSet(destination)];
 			default:
-				throw new InternalError('Wasm GC cannot cast ${Std.string(value.type)} to ${Std.string(output.type)} yet');
+				throw new InternalError('Wasm GC cannot cast ${IrTypeIdentity.text(value.type)} to ${IrTypeIdentity.text(output.type)} yet');
 		};
 	}
 
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
 		return switch value.type {
-			case Abstract("native_pointer"): throw new InternalError("Wasm GC cannot cast a borrowed native pointer to a virtual interface");
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): throw new InternalError("Wasm GC cannot cast a borrowed native pointer to a virtual interface");
 			case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes, Dyn, Abstract(_),
 				Virtual(_), Structure(_):
 				[LocalGet(valueLocal), LocalSet(destination)];
@@ -740,7 +746,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function exactCast(output:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>
 		return switch valueType(output.type) {
 			case Ref(reference): [LocalGet(valueLocal), RefCast(reference), LocalSet(destination)];
-			case other: throw new InternalError('Wasm GC ExactCast to ${Std.string(output.type)} is not a reference: $other');
+			case other: throw new InternalError('Wasm GC ExactCast to ${IrTypeIdentity.text(output.type)} is not a reference: $other');
 		};
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
@@ -754,9 +760,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				[LocalGet(leftLocal), LocalGet(rightLocal), F32Eq, LocalSet(output)];
 			case F64:
 				[LocalGet(leftLocal), LocalGet(rightLocal), F64Eq, LocalSet(output)];
-			case Abstract("native_pointer"):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER):
 				nativePointerRaw(leftLocal).concat(nativePointerRaw(rightLocal)).concat([I32Eq, LocalSet(output)]);
-			case I32, EnumTag(_), Bool, TypeRef, RawPtr, Abstract("native_callback"):
+			case I32, EnumTag(_), Bool, TypeRef, RawPtr:
+				[LocalGet(leftLocal), LocalGet(rightLocal), I32Eq, LocalSet(output)];
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 				[LocalGet(leftLocal), LocalGet(rightLocal), I32Eq, LocalSet(output)];
 			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_):
 				[
@@ -776,7 +784,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function dynamicEqual(output:Int, leftLocal:Int, rightLocal:Int):WasmLoweringResult {
 		var instructions:Array<WasmInstruction> = [I32Const(0), LocalSet(output)];
-		var boxedTypes:Array<IrType> = [Bool, RawPtr, TypeRef, Abstract("native_callback")];
+		var boxedTypes:Array<IrType> = [Bool, RawPtr, TypeRef, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)];
 		for (type in boxedTypes) {
 			var box = plan.boxedPrimitiveType(type), comparison = I32Eq;
 			instructions = instructions.concat([
@@ -982,12 +990,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_callback"),
-			plan.boxedPrimitiveType(Abstract("native_callback")));
+		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK),
+			plan.boxedPrimitiveType(Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, TypeRef, plan.boxedPrimitiveType(TypeRef));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bytes, plan.bytesTypeIndex);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, ManagedBytes, plan.managedBytesTypeIndex);
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_pointer"),
+		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER),
 			plan.nativePointerTypeIndex);
 		var iteratorTypes:Map<String, Bool> = [];
 		for (fn in plan.program.functions) {
@@ -1036,13 +1044,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			// An object with a class id was answered by its id.
 			if (byClassId && plan.program.classIds.ids.exists(object.name))
 				continue;
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(object.name), plan.objectType(object.name));
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(SymbolTable.intern(object.name)), plan.objectType(object.name));
 			if (exact)
 				for (descendant in descendants(object.name)) {
 					if (!plan.hasObjectType(descendant))
 						continue;
 					body.push(LocalGet(typeLocal));
-					body.push(I32Const(plan.runtimeTypeIds.id(Obj(object.name))));
+					body.push(I32Const(plan.runtimeTypeIds.id(Obj(SymbolTable.intern(object.name)))));
 					body.push(I32Eq);
 					body.push(If(null));
 					body.push(LocalGet(valueLocal));
@@ -1056,7 +1064,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		}
 		for (enumDecl in plan.program.enums)
 			if (plan.hasEnumType(enumDecl.name))
-				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(enumDecl.name),
+				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(SymbolTable.intern(enumDecl.name)),
 					plan.enumType(enumDecl.name));
 		appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
 		for (interfaceDecl in plan.program.interfaces)
@@ -1211,7 +1219,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function appendInterfaceTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			interfaceName:String):Void {
 		body.push(LocalGet(typeLocal));
-		body.push(I32Const(plan.runtimeTypeIds.id(Virtual(interfaceName))));
+		body.push(I32Const(plan.runtimeTypeIds.id(Virtual(SymbolTable.intern(interfaceName)))));
 		body.push(I32Eq);
 		body.push(If(null));
 		body.push(I32Const(0));
@@ -1233,7 +1241,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			IrType.F64,
 			IrType.RawPtr,
 			IrType.TypeRef,
-			IrType.Abstract("native_callback")
+			IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)
 		];
 		for (type in primitiveTypes)
 			body = body.concat([
@@ -1317,7 +1325,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case [_, _]:
 				return switch valueType(targetType) {
 					case Ref(reference): [LocalGet(sourceLocal), RefCast(reference)];
-					case _: throw new InternalError('Wasm GC cannot pass ${Std.string(argument.type)} to interface parameter ${Std.string(targetType)}');
+					case _: throw new InternalError('Wasm GC cannot pass ${IrTypeIdentity.text(argument.type)} to interface parameter ${IrTypeIdentity.text(targetType)}');
 				};
 		}
 		return requireHandled(converted).concat([LocalGet(temporary)]);
@@ -1351,7 +1359,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				return switch [valueType(sourceType), valueType(output.type)] {
 					// An implementation inherited from a generic base returns its erased result: narrow it to the interface's.
 					case [Ref(_), Ref(target)]: [RefCast(target), LocalSet(destination)];
-					case _: throw new InternalError('Wasm GC cannot return ${Std.string(sourceType)} from interface method as ${Std.string(output.type)}');
+					case _: throw new InternalError('Wasm GC cannot return ${IrTypeIdentity.text(sourceType)} from interface method as ${IrTypeIdentity.text(output.type)}');
 				};
 		}
 		return [LocalSet(temporary)].concat(requireHandled(converted));
@@ -1681,7 +1689,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			if (name == "__std_is_exact_type" && arguments.length == 2 && argumentLocals.length == 2) {
 				var known = functionState().functionTypeConstants.get(arguments[1].id);
 				switch known {
-					case Obj(objectName):
+					case Obj(objectNameSym): var objectName = objectNameSym.name();
 						// A leaf struct has no subtypes: its own Wasm heap type answers, whatever the ids.
 						if (plan.isLeafValueObject(objectName))
 							return [
@@ -1702,7 +1710,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 								LocalGet(argumentLocals[0]),
 								RefCast({nullable: false, heap: Type(root)}),
 								StructGet(root, 0),
-								I32Const(plan.runtimeTypeIds.id(Obj(objectName))),
+								I32Const(plan.runtimeTypeIds.id(Obj(SymbolTable.intern(objectName)))),
 								I32Eq,
 								LocalSet(outputLocal),
 								End
@@ -1912,7 +1920,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function isNativePointerType(type:IrType):Bool
 		return switch type {
-			case Abstract("native_pointer"): true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): true;
 			case _: false;
 		};
 
@@ -2077,39 +2085,40 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function isNamedAbstract(type:IrType, name:String):Bool
 		return switch type {
-			case Abstract(abstractName): abstractName == name;
+			case Abstract(abstractNameSym): var abstractName = abstractNameSym.name(); abstractName == name;
 			default: false;
 		};
 
 	static function requireArrayElement(type:IrType):IrType
 		return switch type {
 			case Array(element): element;
-			default: throw new InternalError('Wasm GC array operation requires an array, got ${Std.string(type)}');
+			default: throw new InternalError('Wasm GC array operation requires an array, got ${IrTypeIdentity.text(type)}');
 		};
 
 	static function requireIteratorElement(type:IrType):IrType
 		return switch type {
 			case Iterator(element): element;
-			default: throw new InternalError('Wasm GC iterator operation requires an iterator, got ${Std.string(type)}');
+			default: throw new InternalError('Wasm GC iterator operation requires an iterator, got ${IrTypeIdentity.text(type)}');
 		};
 
 	static function requireEnumName(type:IrType):String
 		return switch type {
-			case Enum(name): name;
-			default: throw new InternalError('Wasm GC enum operation requires an enum, got ${Std.string(type)}');
+			case Enum(nameSym): var name = nameSym.name(); name;
+			default: throw new InternalError('Wasm GC enum operation requires an enum, got ${IrTypeIdentity.text(type)}');
 		};
 
 	public static function arrayNativeSuffix(type:IrType):String
 		return switch type {
 			// Wasm GC holds a raw pointer or a native callback in an i32.
-			case RawPtr, Abstract("native_callback"): "i32";
+			case RawPtr: "i32";
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): "i32";
 			default: IrArrayNatives.kindOf(type);
 		};
 
 	static function requireObjectName(type:IrType):String
 		return switch type {
-			case Obj(name): name;
-			default: throw new InternalError('Wasm GC field access requires an object reference, got ${Std.string(type)}');
+			case Obj(nameSym): var name = nameSym.name(); name;
+			default: throw new InternalError('Wasm GC field access requires an object reference, got ${IrTypeIdentity.text(type)}');
 		};
 
 	/** The value object `ir` makes with id `id` (a scalar method's receiver state), or null when it makes none. */

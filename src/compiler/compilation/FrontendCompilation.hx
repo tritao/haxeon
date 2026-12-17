@@ -97,7 +97,6 @@ typedef FrontendResult = {
  * One frontend build: its inputs, what its phases hand to each other, and the time and allocation readings taken at the phase
  * boundaries. `FrontendCompilation.run` makes one per compile.
  */
-@:nullSafety(Strict)
 class FrontendBuild {
 	static final EMPTY_ALLOCATION:AllocationSnapshot = {
 		bytes: 0.0,
@@ -347,7 +346,6 @@ private typedef AssemblyPlacement = {
 }
 
 /** Shared across session copies. Validate each module before reusing its part of the last assembly. */
-@:nullSafety(Strict)
 class AssemblyOrder {
 	/** The names in order, and their symbols' ids. */
 	public var names(default, null):Array<String> = [];
@@ -468,7 +466,6 @@ class AssemblyOrder {
  * The sorted order of object names from the last `FrontendIrAssemblyPhase.programObjects` run: when a warm build has the
  * same object name set (which all body edits do), objects are placed directly by slot in O(N) without rebuilding maps or sorting.
  */
-@:nullSafety(Strict)
 class ProgramObjectOrder {
 	public var count(default, null) = 0;
 
@@ -549,7 +546,6 @@ class ProgramObjectOrder {
  * object is made again when the class's record (`declaration`) is another, or the inputs it was lowered under (`inputs`) are
  * others; a structure's (no declaration) when its fields' order or the inputs are others.
  */
-@:nullSafety(Strict)
 class KeptObject {
 	public final object:IrObject;
 	public var declaration:Null<compiler.types.TypedAst.TypedClass>;
@@ -573,7 +569,6 @@ class KeptObject {
  * the session's database (`ObjectPublication.inputs`), which keeps last build's instance while it is the `same`: what was made
  * under these inputs holds while its inputs are this very object.
  */
-@:nullSafety(Strict)
 class ObjectInputs {
 	final declarations:Null<compiler.types.DeclarationIndex>;
 	final genericOwnerAliases:Map<String, String>;
@@ -605,7 +600,6 @@ class ObjectInputs {
 }
 
 /** Coordinates the reachable source graph through complete IR assembly across the frontend phases. */
-@:nullSafety(Strict)
 class FrontendCompilation {
 	/**
 	 * The frontend, as a sequence of phases over one `FrontendBuild`. The graph has every module typing can call before anything is
@@ -997,10 +991,10 @@ class FrontendCompilation {
 				names.enums.push(mention);
 		function visitType(type:IrType):Void
 			switch type {
-				case Obj(name):
-					add(name);
-				case Enum(name):
-					addEnum(name);
+				case Obj(symbol):
+					add(symbol.name());
+				case Enum(symbol):
+					addEnum(symbol.name());
 				case Array(element), Iterator(element), Nullable(element):
 					visitType(element);
 				case Function(arguments, value):

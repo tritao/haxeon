@@ -32,7 +32,6 @@ typedef ConformanceMethod = {
 }
 
 /** Compiler expansion for Diffable field masks, class copies, and snapshot fingerprints. */
-@:nullSafety(Strict)
 class DiffIntrinsics {
 
 	public static function handles(name:String):Bool

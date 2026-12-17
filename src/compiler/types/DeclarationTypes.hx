@@ -42,7 +42,6 @@ interface DeclarationTypes {
  * what that table answers for annotated declarations. An unannotated field, result or argument has no declared type: only the
  * table gives it (an argument with a default value and no type has the default's, as the body typer gives it).
  */
-@:nullSafety(Strict)
 class DeclaredTypes implements DeclarationTypes {
 	final declarations:DeclarationIndex;
 	final parent:Null<DeclaredTypes>;
@@ -312,7 +311,6 @@ class DeclaredTypes implements DeclarationTypes {
 }
 
 /** Where what a kept resolution read is in `DeclaredTypes.reads`: `count` fact ids from `at`. */
-@:nullSafety(Strict)
 private class ReadRun {
 	public final at:Int;
 	public final count:Int;

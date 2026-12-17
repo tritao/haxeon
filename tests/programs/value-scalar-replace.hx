@@ -17,6 +17,7 @@ class Pair {
 	}
 }
 
+@:nullSafety(Off)
 @:value
 class Cell {
 	public var value:Float;

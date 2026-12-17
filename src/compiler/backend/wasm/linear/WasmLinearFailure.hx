@@ -11,7 +11,6 @@ import compiler.core.StdlibNames;
  * throw (ADR 0033), which throws, or in a runtime-neutral module sets the pending exception for the function to return; else
  * a trap. It is the module's own, made from its context, never shared state.
  */
-@:nullSafety(Strict)
 class WasmLinearFailure {
 	final raise:Null<Int>;
 	final neutral:Bool;

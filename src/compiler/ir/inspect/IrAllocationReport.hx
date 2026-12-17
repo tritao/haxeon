@@ -44,7 +44,6 @@ typedef AllocationRootReport = {
  * pattern per line. Rows are written to stderr as `IR_ALLOC` JSON lines (a compiler server writes them to its log under
  * `~/.cache/haxeon/compiler`). Nothing is mutated and no fingerprint changes.
  */
-@:nullSafety(Strict)
 class IrAllocationReport {
 	public static inline var Alloc = "alloc";
 	public static inline var Grow = "grow";
@@ -167,7 +166,6 @@ class IrAllocationReport {
 	}
 }
 
-@:nullSafety(Strict)
 private class Walker {
 	final byName:compiler.ir.pipeline.IrFunctionIndex;
 	final objects:compiler.core.Symbol.SymbolMap<IrObject>;
@@ -265,7 +263,7 @@ private class Walker {
 							var type = body.valueType(body.operand(row, 0));
 							switch type {
 								case I32, I64, F32, F64, Bool:
-									found(row, IrAllocationReport.Alloc, "boxes " + Std.string(type));
+									found(row, IrAllocationReport.Alloc, "boxes " + compiler.ir.IrTypeIdentity.text(type));
 								default:
 							}
 						case IrOpcode.InstanceClosure:
@@ -333,9 +331,9 @@ private class Walker {
 	function implementations(receiver:IrType, method:String):Null<Array<String>> {
 		var classes:Array<String>;
 		switch receiver {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				classes = withDescendants([name]);
-			case Virtual(name):
+			case Virtual(nameSym): var name = nameSym.name();
 				classes = implementors(name);
 			default:
 				return null;

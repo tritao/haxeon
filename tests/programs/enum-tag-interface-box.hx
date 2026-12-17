@@ -3,9 +3,9 @@ enum Kind implements Equatable {
 	Second;
 }
 struct Payload implements Equatable {
-	public final kind:Kind;
+	public final kind:Null<Kind>;
 	public final number:Float;
-	public function new(kind:Kind, number:Float) {
+	public function new(kind:Null<Kind>, number:Float) {
 		this.kind = kind;
 		this.number = number;
 	}

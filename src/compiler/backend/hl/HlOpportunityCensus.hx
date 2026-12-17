@@ -3,7 +3,6 @@ package compiler.backend.hl;
 import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
-@:nullSafety(Strict)
 class HlOpportunityCensus {
 	/**
 	 * Report the actual lowered HashLink operations, after register allocation, and the sizes of the module's parts: of `sections`

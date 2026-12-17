@@ -30,7 +30,7 @@ class PatchUnwindMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "Editing the thrown message did not produce a patch";
-		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		var after = live.callInt(mainId);
 		if (after != 7)

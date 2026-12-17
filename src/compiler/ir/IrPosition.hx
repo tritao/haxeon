@@ -15,7 +15,6 @@ import sys.thread.Mutex;
  * new positions only where the edited declaration changed. Ids are given in the order the process first sees positions, so
  * they may index tables but must never decide the order of anything a compile writes. The table only grows.
  */
-@:nullSafety(Strict)
 abstract IrPosition(Int) {
 	inline function new(id:Int)
 		this = id;
@@ -166,7 +165,6 @@ abstract IrPosition(Int) {
 }
 
 /** The interned positions: eight integers each, in chunks that never move, and a hash of them for interning. */
-@:nullSafety(Strict)
 @:allow(compiler.ir.IrPosition)
 private class IrPositionTable {
 	static inline final ANCHOR = 0;
@@ -327,7 +325,6 @@ private class IrPositionTable {
 	}
 }
 
-@:nullSafety(Strict)
 private class IrPositionShard {
 	public final lock = new Mutex();
 	public var slots:Array<Int>;

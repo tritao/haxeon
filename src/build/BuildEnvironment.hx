@@ -11,7 +11,6 @@ enum abstract BuildProfile(String) from String to String {
 	var Release = "release";
 }
 
-@:nullSafety(Strict)
 class ToolchainInfo {
 	public final cCompiler:String;
 	public final cxxCompiler:String;
@@ -116,7 +115,6 @@ class ToolchainInfo {
 }
 
 /** Immutable facts captured once at the boundary of a build. */
-@:nullSafety(Strict)
 class BuildEnvironment {
 	public final projectRoot:String;
 	public final buildRoot:String;

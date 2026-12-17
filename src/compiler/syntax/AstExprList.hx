@@ -10,7 +10,6 @@ import compiler.syntax.AstBody.AstExprKind;
  * Typing reads each from its columns; a rule that reads an expression as syntax decodes it (`syntax`), and syntax the typer
  * builds in their place (`ofSyntax`) is encoded as a body of its own.
  */
-@:nullSafety(Strict)
 final class AstExprList {
 	public final body:AstBody;
 	public final length:Int;

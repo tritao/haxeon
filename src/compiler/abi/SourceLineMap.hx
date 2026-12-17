@@ -9,7 +9,6 @@ package compiler.abi;
  * lands on the line the edited lambda now starts on. Comparing whole files costs time quadratic in the lines between the
  * first and the last changed one, so a larger change than `MAX_CHANGED_LINES` maps only the lines before and after it.
  */
-@:nullSafety(Strict)
 class SourceLineMap {
 	static inline final MAX_CHANGED_LINES:Int = 400;
 	static inline final MAX_GAP_LINES:Int = 60;

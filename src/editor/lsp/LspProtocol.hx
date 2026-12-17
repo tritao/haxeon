@@ -25,7 +25,6 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.ProjectWorkspace;
 import haxe.Json;
 
-@:nullSafety(Strict)
 private class LspRequestError extends haxe.Exception {
 	public final code:Int;
 
@@ -92,7 +91,6 @@ private typedef MultiConfigAnalysis = {
 }
 
 /** Minimal standard LSP adapter over the compiler-owned language service. */
-@:nullSafety(Strict)
 class LspProtocol {
 	static final SEMANTIC_TOKEN_TYPES = [
 		"namespace",

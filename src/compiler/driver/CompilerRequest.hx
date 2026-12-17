@@ -126,6 +126,25 @@ typedef CompilerRequest = {
 	 */
 	final ?unitCache:String;
 
+	/**
+	 * Optional standalone compilation unit name (`--compile-unit=`, ADR 0005 Migration Step 4):
+	 * compiles the unit's modules, captures and stores its `.hxcu` artifact into `unitCache`,
+	 * and exits without linking or emitting a backend binary.
+	 */
+	final ?compileUnit:String;
+
+	/**
+	 * Optional stamp file path (`--unit-stamp=`) written by `--compile-unit` with the resolved `.hxcu`
+	 * path on success, for downstream DAG actions to pass via `--unit-input=`.
+	 */
+	final ?unitStamp:String;
+
+	/**
+	 * Pre-resolved `.hxcu` or `--unit-stamp` file paths (`--unit-input=`) produced by upstream
+	 * `CompilationUnit` DAG actions so the link step can seed directly without re-scanning dependency roots.
+	 */
+	final ?unitInputs:Array<String>;
+
 	final exports:Array<String>;
 	final ffiHeader:Null<String>;
 	final ffiLibrary:Null<String>;

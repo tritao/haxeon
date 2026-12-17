@@ -45,7 +45,6 @@ typedef WasmGcArrayTypePlan = {
 	The planned types are emitted as one recursive group so mutually referring Haxe types
 	can use stable indices before function lowering begins.
 **/
-@:nullSafety(Strict)
 class WasmGcTypePlan {
 	public final program:IrProgram;
 	public final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;
@@ -256,7 +255,7 @@ class WasmGcTypePlan {
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
 			for (field in object.fields) if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
 				switch IrTypeTools.valueType(field.type) {
-				case Obj(child): pending.push(child);
+				case Obj(childSym): var child = childSym.name(); pending.push(child);
 				default: throw new InternalError('Invalid inline record ${field.name}');
 			}
 		}
@@ -438,20 +437,21 @@ class WasmGcTypePlan {
 			case Void:
 				throw new InternalError("Void has no Wasm GC value type");
 			// A native callback is the host's function-table index, like a raw pointer an i32 whose null is 0.
-			case I32, EnumTag(_), Bool, RawPtr, Abstract("native_callback"): I32;
+			case I32, EnumTag(_), Bool, RawPtr: I32;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): I32;
 			case I64: I64;
 			case F32: F32;
 			case F64: F64;
 			case TypeRef: I32;
-			case Obj(name): Ref(nullableType(objectType(name)));
-			case Enum(name): Ref(nullableType(enumType(name)));
+			case Obj(nameSym): var name = nameSym.name(); Ref(nullableType(objectType(name)));
+			case Enum(nameSym): var name = nameSym.name(); Ref(nullableType(enumType(name)));
 			case Array(element): Ref(nullableType(arrayType(element)));
 			case Iterator(element): Ref(nullableType(iteratorType(element)));
 			case Function(_, _): Ref(nullableType(closureTypeIndex));
 			case Bytes: Ref(nullableType(bytesTypeIndex));
 			case ManagedBytes: Ref(nullableType(managedBytesTypeIndex));
 			// Native pointer values wrap a raw host pointer with explicit ownership state.
-			case Abstract("native_pointer"): Ref(nullableType(nativePointerTypeIndex));
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): Ref(nullableType(nativePointerTypeIndex));
 			// Abstracts and virtual interfaces retain Haxe's existing dispatch metadata and begin as opaque anyrefs; an interface or
 			// structure value is its object, held as any value is.
 			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_): Ref({nullable: true, heap: Any});
@@ -479,8 +479,9 @@ class WasmGcTypePlan {
 
 	public function boxedPrimitiveType(type:IrType):Int {
 		switch type {
-			case I32, Bool, RawPtr, Abstract("native_callback"), I64, F64, TypeRef,
+			case I32, Bool, RawPtr, I64, F64, TypeRef,
 				I8, U8, I16, U16, U32, U64, F32:
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 			default:
 				throw new InternalError('No Wasm GC primitive box exists for $type');
 		}
@@ -540,11 +541,11 @@ class WasmGcTypePlan {
 			case Dyn, SharedRef, Nullable(_), Structure(_): "D";
 			case TypeRef: "T";
 			case Array(element): "A" + segment(typeKey(element));
-			case Enum(name): "E" + segment(name);
-			case EnumTag(name): "e" + segment(name);
-			case Obj(name): "O" + segment(name);
-			case Abstract(name): "H" + segment(name);
-			case Virtual(name): "V" + segment(name);
+			case Enum(nameSym): var name = nameSym.name(); "E" + segment(name);
+			case EnumTag(nameSym): var name = nameSym.name(); "e" + segment(name);
+			case Obj(nameSym): var name = nameSym.name(); "O" + segment(name);
+			case Abstract(nameSym): var name = nameSym.name(); "H" + segment(name);
+			case Virtual(nameSym): var name = nameSym.name(); "V" + segment(name);
 			case Iterator(element): "R" + segment(typeKey(element));
 			case Function(arguments, result):
 				"F"
@@ -748,9 +749,9 @@ class WasmGcTypePlan {
 			}
 		}
 		switch type {
-			case Obj(name), Structure(name):
+			case Obj(nameSym), Structure(nameSym): var name = nameSym.name();
 				if (filterNamedTypes) markLiveObject(name);
-			case Enum(name), EnumTag(name):
+			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 				if (filterNamedTypes) markLiveEnum(name);
 			case Nullable(inner):
 				collectType(inner);
@@ -860,7 +861,7 @@ class WasmGcTypePlan {
 		closureTypeIndex = reserveType();
 		boxedPrimitiveTypeIndices.set(IrTypeIds.id(I32), reserveType());
 		boxedPrimitiveTypeIndices.set(IrTypeIds.id(RawPtr), reserveType());
-		boxedPrimitiveTypeIndices.set(IrTypeIds.id(Abstract("native_callback")), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)), reserveType());
 		boxedPrimitiveTypeIndices.set(IrTypeIds.id(Bool), reserveType());
 		boxedPrimitiveTypeIndices.set(IrTypeIds.id(I64), reserveType());
 		boxedPrimitiveTypeIndices.set(IrTypeIds.id(F64), reserveType());
@@ -986,7 +987,7 @@ class WasmGcTypePlan {
 		var boxedEntries:Array<{irType:IrType, type:WasmValueType, finalType:Bool}> = [
 			{irType: I32, type: I32, finalType: false},
 			{irType: RawPtr, type: I32, finalType: true},
-			{irType: Abstract("native_callback"), type: I32, finalType: true},
+			{irType: Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK), type: I32, finalType: true},
 			{irType: Bool, type: I32, finalType: true},
 			{irType: I64, type: I64, finalType: false},
 			{irType: F64, type: F64, finalType: false},

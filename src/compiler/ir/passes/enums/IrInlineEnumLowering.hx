@@ -38,7 +38,6 @@ import compiler.ir.reuse.IrStageMemos;
  * of the declarations is its setup (`IrInlineEnumSetup`), which a session keeps while the declarations and the selection are the
  * same.
  */
-@:nullSafety(Strict)
 class IrInlineEnumLowering {
 	/** The layouts, the mapped tables and the rewrite's caches, as the declarations and the selection give them. */
 	final setup:IrInlineEnumSetup;
@@ -387,7 +386,7 @@ class IrInlineEnumLowering {
 
 	inline function selected(type:IrType):Null<String>
 		return switch type {
-			case Enum(name) if (setup.selectedShapes.exists(SymbolTable.intern(name))): name;
+			case Enum(nameSym) if (setup.selectedShapes.exists(nameSym)): var name = nameSym.name(); name;
 			default: null;
 		};
 
@@ -619,7 +618,7 @@ class IrInlineEnumLowering {
 		if (mappedId(body.result) != body.result)
 			body.setResult(mappedId(body.result));
 		IrTypedDispatch.rewriteBodyValueCalls(body, type -> switch type {
-			case Obj(name): isValueObject(name, facts);
+			case Obj(nameSym): var name = nameSym.name(); isValueObject(name, facts);
 			default: false;
 		}, name -> isContract(name, facts), true);
 	}
@@ -676,7 +675,6 @@ class IrInlineEnumLowering {
  * (`IrStageMemos.inlineEnumSetup`), and a body edit that changes no declaration and no selection lowers only the functions it
  * changed against it.
  */
-@:nullSafety(Strict)
 class IrInlineEnumSetup {
 	final target:IrValueLaneTarget;
 	final canonicalIn:Array<IrObject>;
@@ -838,7 +836,7 @@ class IrInlineEnumSetup {
 	/** Whether `type` names a selected enum where the lowering looks. */
 	public function containsMapped(type:IrType):Bool
 		return switch type {
-			case Enum(name): selectedShapes.exists(SymbolTable.intern(name));
+			case Enum(nameSym): var name = nameSym.name(); selectedShapes.exists(SymbolTable.intern(name));
 			case Array(inner), Iterator(inner), Nullable(inner): containsMapped(inner);
 			case Function(arguments, result): Lambda.exists(arguments, containsMapped) || containsMapped(result);
 			default: false;
@@ -847,7 +845,7 @@ class IrInlineEnumSetup {
 	/** Whether `mapped` changes `type`, for the selected enums `shapes`. */
 	static function willMap(shapes:SymbolMap<IrInlineEnumShape>, type:IrType):Bool
 		return switch type {
-			case Enum(name): shapes.exists(SymbolTable.intern(name));
+			case Enum(nameSym): var name = nameSym.name(); shapes.exists(SymbolTable.intern(name));
 			case Array(_), Iterator(_): false;
 			case Function(arguments, result):
 				if (willMap(shapes, result))
@@ -872,9 +870,9 @@ class IrInlineEnumSetup {
 	/** `type` with the selected enums `shapes` as their value packets. */
 	static function mappedBy(shapes:SymbolMap<IrInlineEnumShape>, type:IrType):IrType
 		return switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				var shape = shapes.get(SymbolTable.intern(name));
-				shape == null ? type : Obj(shape.valueObject.name);
+				shape == null ? type : Obj(SymbolTable.intern(shape.valueObject.name));
 			case Array(_), Iterator(_): type;
 			case Function(arguments, result):
 				willMap(shapes, type) ? Function([for (argument in arguments) mappedBy(shapes, argument)],
@@ -926,7 +924,7 @@ class IrInlineEnumSetup {
 		for (index in 0...given.length) {
 			var field = given[index];
 			switch IrTypeTools.valueType(field.type) {
-				case Enum(name) if (planner.shape(name) != null):
+				case Enum(nameSym) if (planner.shape(nameSym.name()) != null): var name = nameSym.name();
 					if (rewritten == null)
 						rewritten = given.slice(0, index);
 					var shape = shapes.get(SymbolTable.intern(name));
@@ -989,7 +987,7 @@ class IrInlineEnumSetup {
 					b.argument('p$index', shape.cases[constructor].parameters[index])
 			]);
 		else {
-			var input = b.argument('value', Obj(shape.valueObject.name));
+			var input = b.argument('value', Obj(SymbolTable.intern(shape.valueObject.name)));
 			if (field == -3)
 				value = b.equal(b.fieldGet(input, "tag", I32), b.constInt(0));
 			else if (field == -2) {
@@ -1006,7 +1004,7 @@ class IrInlineEnumSetup {
 		}
 		b.returnValue(value);
 		return b.finish(name, value.type,
-			InlineEnumCase(Enum(enumName), IrInlineEnumCaseAccess.caseRole(constructor, field)));
+			InlineEnumCase(Enum(SymbolTable.intern(enumName)), IrInlineEnumCaseAccess.caseRole(constructor, field)));
 	}
 
 	/** The fact of `kind` (`IrInlineEnumLoweringPass.VALUE` or `CONTRACT`) of `name`. */
@@ -1038,7 +1036,7 @@ class IrInlineEnumSetup {
 			parts.push('lanes ' + [for (param in item.parameters) IrTypeIdentity.text(param)].join(","));
 		function reach(type:IrType):Void
 			switch type {
-				case Enum(nested):
+				case Enum(nestedSym): var nested = nestedSym.name();
 					var nestedId = SymbolTable.intern(nested);
 					if (seenEnums.exists(nestedId))
 						return;
@@ -1052,7 +1050,7 @@ class IrInlineEnumSetup {
 							for (param in item.params)
 								reach(IrTypeTools.valueType(param));
 						}
-				case Obj(object):
+				case Obj(objectSym): var object = objectSym.name();
 					var declaration = objectsByName.get(object);
 					var objectId = SymbolTable.intern(object);
 					if (declaration == null || !declaration.isValue || seenObjects.exists(objectId))
@@ -1065,7 +1063,7 @@ class IrInlineEnumSetup {
 					reach(inner);
 				default:
 			}
-		reach(Enum(name));
+		reach(Enum(SymbolTable.intern(name)));
 		var text = parts.join("\n");
 		layoutTexts.set(nameId, text);
 		return text;
@@ -1084,7 +1082,6 @@ class IrInlineEnumSetup {
  * `IrInlineEnumWordAccess.natives`, with no name). The helpers and the escape adapters are derived (`IrFunctionStages.derived`),
  * each reading its enum's `LAYOUT`.
  */
-@:nullSafety(Strict)
 class IrInlineEnumLoweringPass extends IrFunctionPass {
 	public static inline final STAGE = "inline-enum-lowering";
 
@@ -1148,7 +1145,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 		var kind = (constructor + 3) | (field + 3) << CONSTRUCTOR_BITS;
 		if (reader == null)
 			throw new InternalError('The inline enum helper $name is asked for outside a rewrite');
-		reader.request(kind, Enum(enumName), name);
+		reader.request(kind, Enum(SymbolTable.intern(enumName)), name);
 	}
 
 	/** The helpers asked for, by name, derived. */
@@ -1232,7 +1229,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	static function addEnums(type:IrType, names:Array<String>):Void
 		switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				if (names.indexOf(name) < 0)
 					names.push(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
@@ -1346,7 +1343,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			return;
 		}
 		var enumName = switch type {
-			case Enum(enumName): enumName;
+			case Enum(enumNameSym): var enumName = enumNameSym.name(); enumName;
 			default: throw new InternalError('The inline enum helper $name is asked for $type');
 		};
 		wanted.set(SymbolTable.intern(name), {

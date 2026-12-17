@@ -19,7 +19,6 @@ import compiler.query.QueryDatabase;
  * what lowering made of each function (`lowered`), which holds while the facts it read did not change. The copies of the session
  * state share them; a compile that keeps no session has none.
  */
-@:nullSafety(Strict)
 class HlFunctionQueries {
 	public final database:QueryDatabase;
 
@@ -322,7 +321,6 @@ class HlFunctionQueries {
 }
 
 /** What a lowering run read of the program (`HlLoweringView.inputs`) and the revision it started in (`HlFunctionQueries.lastLowering`). */
-@:nullSafety(Strict)
 final class HlLastLowering {
 	public final inputs:compiler.backend.hl.lower.HlLoweringView.HlLoweringInputs;
 	public final revision:Int;

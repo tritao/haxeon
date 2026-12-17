@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrProgram;
@@ -15,7 +16,6 @@ private typedef ReflectionRow = {
  * carries one function per layout; looking a value's row up is a binary search whose cost does not depend on how many
  * classes there are. Rows are little-endian 32-bit words, so linear memory and a Wasm GC array read the same bytes.
  */
-@:nullSafety(Strict)
 class WasmReflectionTable {
 	public static final OPERATIONS = [
 		"__reflect_object_field",
@@ -78,7 +78,7 @@ class WasmReflectionTable {
 				}
 			}
 			if (found)
-				result.push({typeId: typeIds.id(Obj(object.name)), functions: functions});
+				result.push({typeId: typeIds.id(Obj(SymbolTable.intern(object.name))), functions: functions});
 		}
 		result.sort((left, right) -> left.typeId < right.typeId ? -1 : left.typeId > right.typeId ? 1 : 0);
 		return result;

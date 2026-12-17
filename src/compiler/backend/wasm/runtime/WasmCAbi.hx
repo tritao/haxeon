@@ -8,7 +8,6 @@ import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrType;
 
 /** One scalar of the C signature descriptor, and how it moves between a register and memory. */
-@:nullSafety(Strict)
 class WasmCScalar {
 	public final type:WasmValueType;
 	public final load:WasmInstruction;
@@ -43,7 +42,6 @@ class WasmCScalar {
  * any other record result is written through a pointer the caller passes before the arguments. A C float
  * is an f32 at the boundary: a Float32 passes as it is, and a Float is rounded to it and widened back.
  */
-@:nullSafety(Strict)
 class WasmCAbi {
 	/** For each argument, the scalar a by-value record travels as, or null when it is not such a record. */
 	public final directArguments:Array<Null<WasmCScalar>>;

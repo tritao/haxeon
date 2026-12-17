@@ -22,7 +22,6 @@ import compiler.ir.IrPassScratch.IrValueMarks;
  * when one of them changes.
  */
 @:allow(compiler.ir.passes.cleanup.IrBodyCopyElision)
-@:nullSafety(Strict)
 class IrCopyElision {
 	public static inline final MaxDepth = 12;
 
@@ -95,7 +94,6 @@ interface IrCopyElisionCallees {
  * (`IrPassScratch.copyElision`).
  */
 @:allow(compiler.ir.passes.cleanup.IrCopyElision)
-@:nullSafety(Strict)
 class IrBodyCopyElision {
 	/** The run's callees; null between runs. */
 	var callees:Null<IrCopyElisionCallees> = null;

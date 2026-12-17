@@ -42,7 +42,6 @@ private typedef PatternName = {
  * the same names, with types assignable to the first's, as Haxe requires, and its bindings are the first's locals, so the
  * body reads them whichever pattern matched.
  */
-@:nullSafety(Strict)
 class SwitchCaseTyper {
 	final bodyTyper:BodyTyping;
 

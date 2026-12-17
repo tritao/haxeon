@@ -2,18 +2,21 @@ class Empty8 {
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class SmallInt16 {
 	public var value:Int;
 
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class Small16 {
 	public var a:Float;
 
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class Small24 {
 	public var a:Float;
 	public var b:Float;
@@ -21,6 +24,7 @@ class Small24 {
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class Small32 {
 	public var a:Float;
 	public var b:Float;
@@ -29,6 +33,7 @@ class Small32 {
 	public function new() {}
 }
 
+@:nullSafety(Off)
 class Small40 {
 	public var a:Float;
 	public var b:Float;
@@ -39,8 +44,8 @@ class Small40 {
 }
 
 class Links {
-	public var next:Links;
-	public var text:String;
+	public var next:Null<Links>;
+	public var text:Null<String>;
 
 	public function new() {}
 }
@@ -49,7 +54,7 @@ class Initialized {
 	public var x:Float;
 	public var y:Float;
 	public var partial:Int;
-	public var untouched:Links;
+	public var untouched:Null<Links>;
 
 	public inline function new(x:Float, y:Float, partial:Int) {
 		this.x = x;
@@ -65,7 +70,7 @@ class Initialized {
 
 @:noInline function initialization():Bool {
 	var keep:Array<Initialized> = [];
-	var head:Links = null;
+	var head:Null<Links> = null;
 	for (i in 0...4096) {
 		var item = new Initialized(i, i + 1, i);
 		if (item.untouched != null || item.x != i || item.y != i + 1 || item.partial != i)
@@ -83,7 +88,7 @@ class Initialized {
 			if (!checkDefaults(observed))
 				return false;
 			observed.next = link;
-			if (observed.next.text != "alive")
+			if (observed.next == null || observed.next.text != "alive")
 				return false;
 		}
 	}

@@ -35,7 +35,7 @@ class NativeArena {
 			throw "NativeArena currently supports native alignments up to 16 bytes";
 		if (count > (0x7FFFFFFF / elementSize).toInt())
 			throw "NativeArena allocation size exceeds the supported range";
-		var size = elementSize * count, block:NativeArenaBlock = null, offset = 0;
+		var size = elementSize * count, block:Null<NativeArenaBlock> = null, offset = 0;
 		if (size > 0x7FFFFFFF - (alignment - 1))
 			throw "NativeArena allocation size exceeds the supported range";
 		while (blockCursor < blocks.length) {

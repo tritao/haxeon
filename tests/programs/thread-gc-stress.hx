@@ -2,7 +2,7 @@ import sys.thread.Mutex;
 import sys.thread.Thread;
 
 class Link {
-	public var next:Link;
+	public var next:Null<Link> = null;
 	public var value:Int;
 	public var label:String;
 
@@ -14,7 +14,7 @@ class Link {
 
 /** Builds a chain that only this thread's locals keep alive, then churns garbage and re-checks it. */
 function worker(seed:Int, rounds:Int):Int {
-	var head:Link = null;
+	var head:Null<Link> = null;
 	var expected = 0;
 	for (i in 0...5000) {
 		var link = new Link(seed + i);

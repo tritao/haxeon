@@ -20,11 +20,12 @@ import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import haxe.ds.ReadOnlyArray;
 
 /** Body-local facts only. Row numbers are valid for this exact frozen body. */
-@:nullSafety(Strict)
 class IrNullFoldFacts {
 	public final body:IrBody;
 	var walk:Null<IrBodyEdges>;
+	@:processWide("shared immutable empty symbol list sentinel, never mutated")
 	static final NO_SYMBOLS:Array<SymbolId> = [];
+	@:processWide("shared immutable empty read list sentinel, never mutated")
 	static final NO_READS:Array<Int> = [];
 
 	public final methods:ReadOnlyArray<SymbolId>;
@@ -80,7 +81,6 @@ typedef IrFoldReach = {
 }
 
 /** What decides which reads fold: the globals and fields some function writes a value to, and what cannot fold whatever is written. */
-@:nullSafety(Strict)
 class IrNullFoldAnswers {
 	final knownGlobals:SymbolMap<Bool>;
 	final excludedObjects:Map<String, Bool>;
@@ -135,7 +135,7 @@ class IrNullFoldAnswers {
 
 	function isNullableReferenceType(type:IrType):Bool {
 		return switch IrTypeTools.valueType(type) {
-			case Obj(name): !excludedObjects.exists(name);
+			case Obj(nameSym): var name = nameSym.name(); !excludedObjects.exists(name);
 			case Virtual(_) | Function(_, _) | Dyn | Array(_) | Structure(_): true;
 			case Nullable(inner): isNullableReferenceType(inner);
 			default: false;
@@ -160,7 +160,7 @@ class IrNullFoldAnswers {
 		if (!receiver.exists())
 			return IrWholeProgramNullFold.FOLD_NONE;
 		return switch IrTypeTools.valueType(body.valueType(receiver)) {
-			case Obj(owner) if (!excludedObjects.exists(owner)): foldableKind(body.valueType(out));
+			case Obj(ownerSym) if (!excludedObjects.exists(ownerSym.name())): foldableKind(body.valueType(out));
 			default: IrWholeProgramNullFold.FOLD_NONE;
 		};
 	}
@@ -178,7 +178,6 @@ class IrNullFoldAnswers {
  * A round of folds: the functions it was given, what it read of each and the answers it worked out, and the functions it folded, by
  * place. The next build's round folds and reads the functions that changed alone while the answers stay the same.
  */
-@:nullSafety(Strict)
 class IrNullFoldRound {
 	public final functions:Array<IrFunction>;
 	public final facts:Array<IrNullFoldFacts>;
@@ -194,7 +193,6 @@ class IrNullFoldRound {
 }
 
 /** What a build keeps for the next one's folds: each function's facts by name, and its rounds. */
-@:nullSafety(Strict)
 class IrNullFoldBuild {
 	public final facts = new SymbolMap<IrNullFoldFacts>();
 	public final rounds:Array<IrNullFoldRound> = [];
@@ -206,7 +204,6 @@ class IrNullFoldBuild {
  * The folds of one build in a session. What it keeps is a new object per build, so removed functions are let go and a rollback has
  * the last build's again.
  */
-@:nullSafety(Strict)
 class IrNullFoldSession {
 	final memos:IrStageMemos;
 	final previous:Null<IrNullFoldBuild>;
@@ -273,7 +270,6 @@ class IrNullFoldSession {
  * This lets optional subsystems gated by lazy static hooks (such as `CustomPaintCache.factory` and
  * `UiContext.customPaint`) tree-shake completely when unused.
  */
-@:nullSafety(Strict)
 class IrWholeProgramNullFold {
 	static inline final MAX_ROUNDS = 3;
 	public static inline final FOLD_NONE = 0;
@@ -317,7 +313,7 @@ class IrWholeProgramNullFold {
 				excluded.set(object.name, true);
 		function exclude(result:IrType):Void
 			switch IrTypeTools.valueType(result) {
-				case Obj(name): excluded.set(name, true);
+				case Obj(nameSym): var name = nameSym.name(); excluded.set(name, true);
 				default:
 			}
 		for (native in program.natives)

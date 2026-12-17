@@ -15,7 +15,6 @@ import haxe.io.BytesOutput;
  * that stands alone holds its own tables (`IrBodyCodec.encode`); the bodies of one file share one (`IrBodyCodec.writeShared`,
  * then `toBytes` for the table), so each identity is written once per file and read back once.
  */
-@:nullSafety(Strict)
 @:allow(compiler.ir.codec.IrBodyCodec)
 class IrIdentityWriter {
 	final fingerprint:Bool;
@@ -230,7 +229,6 @@ class IrIdentityWriter {
  * Table indices by this process's ids. Dense for a file's table, which meets most ids; a map for one body's, where an array
  * as long as the largest id would cost more than the body.
  */
-@:nullSafety(Strict)
 private class IdIndices {
 	final dense:Bool;
 	final byId:Array<Int> = [];
@@ -266,7 +264,6 @@ private class IdIndices {
  * Reads the tables `IrIdentityWriter` wrote, giving each index this process's id. An entry is read and checked when first
  * asked for, and once: a file read in part resolves only what its bodies name.
  */
-@:nullSafety(Strict)
 class IrIdentityReader {
 	final bytes:Bytes;
 	final offsets:Array<Int>;

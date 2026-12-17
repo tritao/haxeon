@@ -44,19 +44,23 @@ class CompilerInputsMain {
 		}
 		var first = compile();
 		expect(first.exists("Main") && first.exists("Value"), "the report lists the program's modules");
-		expect(first.get("Main")[1] == FileSystem.fullPath(main),
+		var firstMain = Needed.present(first.get("Main"), "Main input row"),
+			firstValue = Needed.present(first.get("Value"), "Value input row");
+		expect(firstMain[1] == FileSystem.fullPath(main),
 			"explicit sources report physical paths rather than diagnostic paths");
-		expect(first.get("Value")[2] == ContentDigest.makeHex(File.getBytes(value)), "the digest is the module text's");
+		expect(firstValue[2] == ContentDigest.makeHex(File.getBytes(value)), "the digest is the module text's");
 		// Compared normalized: a module found under a root is reported by the root it was found under, and on Windows the
 		// root's separators are back slashes.
-		var valuePath = haxe.io.Path.normalize(first.get("Value")[1]);
+		var valuePath = haxe.io.Path.normalize(firstValue[1]);
 		expect(valuePath == haxe.io.Path.normalize(FileSystem.fullPath(value))
 			|| StringTools.endsWith(valuePath, "/late/Value.hx"),
-			"the path is the file read: " + first.get("Value")[1]);
-		var again = compile();
-		expect(again.get("Value")[2] == first.get("Value")[2], "an unchanged compile reports the same digests");
+			"the path is the file read: " + firstValue[1]);
+		var again = compile(),
+			againValue = Needed.present(again.get("Value"), "second Value input row");
+		expect(againValue[2] == firstValue[2], "an unchanged compile reports the same digests");
 		File.saveContent(value, "class Value { public static function get():Int { return 8; } }");
-		expect(compile().get("Value")[2] == ContentDigest.makeHex(File.getBytes(value)), "an edit changes the digest");
+		var editedValue = Needed.present(compile().get("Value"), "edited Value input row");
+		expect(editedValue[2] == ContentDigest.makeHex(File.getBytes(value)), "an edit changes the digest");
 		File.saveContent(shadow, "class Value { public static function get():Int { return 9; } }");
 		var message:Null<String> = null;
 		try {

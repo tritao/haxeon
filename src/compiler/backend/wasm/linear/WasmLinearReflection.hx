@@ -12,7 +12,6 @@ import compiler.ir.Ir.IrNative;
  * id at the start of every object, and the four operations that call the per-layout function through the slot it finds
  * (see WasmReflectionTable).
  */
-@:nullSafety(Strict)
 class WasmLinearReflection {
 	static final ENTRY_FUNCTION = "__reflect_object_entry";
 

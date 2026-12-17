@@ -139,6 +139,9 @@ function around(value:Value, callback:Void->Void):Value {
 	return value;
 }
 
+@:nullSafety(Off)
+function absentProcessor():Processor return null;
+
 function main():Int {
 	var label = "managed", beforeChecked = hostAllocatedBytes(), checkedTotal = 0;
 	for (i in 0...10000) checkedTotal += checkedValue(42, label).n;
@@ -227,9 +230,9 @@ function main():Int {
 	if (sum != 40000 || allocated > 4096) return 15;
 	#if !wasm
 	// The HashLink-only method specialization must retain its receiver null check.
-	var absentProcessor:Processor = null;
+	var absent = absentProcessor();
 	var caughtNull = false;
-	try absentProcessor.process(pair) catch (_:Dynamic) caughtNull = true;
+	try absent.process(pair) catch (_:Dynamic) caughtNull = true;
 	if (!caughtNull) return 16;
 	#end
 	var holder = new Holder(new Value(7, "managed", 4));

@@ -3,7 +3,6 @@ package compiler.types.analysis;
 import compiler.syntax.Ast;
 
 /** Instance methods that some subclass overrides; a call through the base may reach another body. */
-@:nullSafety(Strict)
 class OverrideAnalysis {
 	public static function overriddenMethods(classes:Map<String, AstClass>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];

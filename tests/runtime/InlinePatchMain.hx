@@ -33,7 +33,7 @@ class InlinePatchMain {
 		if (patched.indexOf("Main.main") < 0)
 			throw "The caller that inlined the edited callee was not patched";
 		var compiled = live.stats().patchJits;
-		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		// The runtime compiles only the functions whose linked code changed: other is lowered again to the same code.
 		if (live.stats().patchJits - compiled != 2)

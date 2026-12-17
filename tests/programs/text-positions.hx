@@ -35,10 +35,10 @@ function main():Int {
 		return 8;
 
 	var path:Path = "/données/rapport.été.txt";
-	if (path.name() != "rapport.été.txt" || path.extension() != "txt" || path.parent().toString() != "/données")
+	if (path.name() != "rapport.été.txt" || path.extension() != "txt" || path.parent()?.toString() != "/données")
 		return 9;
 	var bare:Path = "é";
-	if (bare.parent().toString() != "." || bare.extension() != "" || !(("/":Path).parent() == null))
+	if (bare.parent()?.toString() != "." || bare.extension() != "" || !(("/":Path).parent() == null))
 		return 10;
 	var hidden:Path = "/a/.é";
 	if (hidden.extension() != "" || !path.isAbsolute() || bare.isAbsolute())

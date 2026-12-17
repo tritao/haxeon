@@ -15,7 +15,6 @@ import compiler.ir.IrValueId;
  *
  * Every read of an object type goes through `object`, so a caller that records what it reads (`HlLoweringView`) sees each one.
  */
-@:nullSafety(Strict)
 class IrScalarValuePlaces {
 	final valid:Map<Int, Bool> = [];
 
@@ -75,7 +74,7 @@ class IrScalarValuePlaces {
 			if (!keepsRepresentation(field))
 				return false;
 			switch IrTypeTools.valueType(field.type) {
-				case Obj(name), Nullable(Obj(name)):
+				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
 					var object = lookup(name);
 					if (object != null && object.isValue)
 						return false;

@@ -13,7 +13,6 @@ import compiler.ir.IrPassScratch;
  * predecessors, each block's a run of them (`successorCount`, `successor`). `reset` refills the tables for another body without
  * giving their storage back, so one graph (`IrPassScratch.bodyGraph`) serves every function of a pass.
  */
-@:nullSafety(Strict)
 class IrBodyGraph {
 	/** The reachable blocks in reverse postorder, the entry first. */
 	public final order:Array<Int> = [];

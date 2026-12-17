@@ -5,7 +5,6 @@ package compiler.backend.hl.incremental;
  * function being relocated asks it. Asking a request adds what it names to the tables, as lowering does, so the tables hold
  * everything a kept function names.
  */
-@:nullSafety(Strict)
 class HlRequestAnswers {
 	/** The answer of a field without a slot, or of a native field with no narrow storage. */
 	public static inline final NONE = -1;

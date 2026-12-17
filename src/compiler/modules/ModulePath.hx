@@ -1,7 +1,6 @@
 package compiler.modules;
 
 /** Canonicalizes source file paths into dot-separated module identities. */
-@:nullSafety(Strict)
 class ModulePath {
 	/** Package portion of a source module's canonical name. */
 	public static function packageName(path:String):Null<String> {

@@ -2,7 +2,6 @@ package build;
 
 import build.Artifact.ArtifactKind;
 
-@:nullSafety(Strict)
 class NativeArtifactDemands {
 	public static function includes(demand:NativeArtifactDemand, kind:ArtifactKind):Bool
 		return switch demand {

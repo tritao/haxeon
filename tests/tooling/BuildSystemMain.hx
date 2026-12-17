@@ -126,6 +126,7 @@ class BuildSystemMain {
 		testDirectoryOutputs();
 		testTargetsAndToolchains();
 		testProjectDiscovery();
+		testCompilationUnitDagActions();
 		testFfiProjectIntegration();
 		testCompilerInputs();
 		testOfflineGitResolution();
@@ -142,7 +143,43 @@ class BuildSystemMain {
 		testAlternateRootManifest();
 		testLockfileRoundTrip();
 		testNativeDependencyScanning();
+		testZigToolchain();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
+	}
+
+	static function testZigToolchain():Void {
+		var prev = Sys.getEnv("HAXEON_ZIG_HOME");
+		var dir = temporaryDirectory("zig-toolchain");
+		Sys.putEnv("HAXEON_ZIG_HOME", dir);
+		try {
+			expect(!build.native.ZigToolchain.isInstalled(sdk()), "empty HAXEON_ZIG_HOME must not report installed");
+			var threw = false;
+			try {
+				build.native.ZigToolchain.cmakeArguments(sdk());
+			} catch (e:compiler.core.UsageError) {
+				threw = e.message.indexOf("haxeon setup zig") >= 0;
+			}
+			expect(threw, "missing Zig toolchain must tell user to run haxeon setup zig");
+			var zigExe = build.native.ZigToolchain.executable(sdk());
+			File.saveContent(zigExe, "#!/bin/sh\necho 0.14.1\n");
+			expect(build.native.ZigToolchain.isInstalled(sdk()), "present zig binary must report installed");
+			var wrappers = build.native.ZigToolchain.ensureWrappers(sdk());
+			expect(wrappers != null, "ensureWrappers must return wrappers when zig exists");
+			if (wrappers != null) {
+				expect(FileSystem.exists(wrappers.cc), "zig-cc wrapper must exist");
+				expect(FileSystem.exists(wrappers.cxx), "zig-cxx wrapper must exist");
+				expect(FileSystem.exists(wrappers.ar), "zig-ar wrapper must exist");
+				expect(FileSystem.exists(wrappers.ranlib), "zig-ranlib wrapper must exist");
+			}
+			var args = build.native.ZigToolchain.cmakeArguments(sdk(), true);
+			expect(args.length == 4, "cmakeArguments(true) must emit C, CXX, AR, and RANLIB");
+			var cOnly = build.native.ZigToolchain.cmakeArguments(sdk(), false);
+			expect(cOnly.length == 3, "cmakeArguments(false) must emit C, AR, and RANLIB");
+		} catch (e:Dynamic) {
+			Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
+			throw e;
+		}
+		Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
 	}
 
 	static function testCMakeLibraryOutputs():Void {
@@ -200,7 +237,8 @@ class BuildSystemMain {
 			action = new ExecutionAction(new ActionId("native-cmake-build:missing"), [], [], [output], "missing output",
 				Compiler("fixture", [], root, new Map(), () -> 0), true, true),
 			result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action]));
-		expect(result.exitCode != 0 && result.actions[0].message.indexOf(output) >= 0,
+		var message = result.actions[0].message;
+		expect(result.exitCode != 0 && message != null && message.indexOf(output) >= 0,
 			"a successful command missing a declared output must fail with its path");
 		if (Sys.systemName() != "Windows") {
 			var ran = false,
@@ -582,7 +620,8 @@ class BuildSystemMain {
 			waiting.release();
 		});
 		expect(!waiting.wait(0.2), "an acquire with every token held must block");
-		server.stop();
+		if (server != null)
+			server.stop();
 		expect(waiting.wait(5), "stopping the server should let a blocked acquire leave");
 		expect(!server.acquire(), "a stopped server hands out no tokens");
 		server.release();
@@ -621,7 +660,8 @@ class BuildSystemMain {
 			action("token-c", [], "token C", invoke),
 			action("token-d", [], "token D", invoke)
 		]));
-		server.stop();
+		if (server != null)
+			server.stop();
 		expect(result.exitCode == 0 && result.actions.length == 4, "actions sharing a job server should all complete");
 		expect(peakActive == 2, 'two tokens should cap four workers at two running actions, saw $peakActive');
 		FileTree.remove(root);
@@ -1480,25 +1520,29 @@ class BuildSystemMain {
 				environment.set("HAXEON_BUILD_STARTED_MS", started);
 			environment.set("FAIL", fail ? "1" : "");
 			if (extra != null)
-				for (key in extra.keys())
-					environment.set(key, extra.get(key));
+				for (key in extra.keys()) {
+					var val = extra.get(key);
+					if (val != null)
+						environment.set(key, val);
+				}
 			return environment;
 		}
-		function run(started:Null<String>, fail:Bool = false, variant:String = "a", step:String = "build",
-				?extra:Map<String, String>):Int
+		function run(started:Null<String>, fail:Bool = false, variant:Null<String> = "a", step:Null<String> = "build",
+				?extra:Null<Map<String, String>>):Int {
 			return ProcessRunner.run("cmake", [
 				"-DLOCK=" + lock,
 				"-DHOLDER=test",
-				"-DSTEP=" + step,
+				"-DSTEP=" + (step ?? "build"),
 				"-DEXPECT=" + output,
 				"-P",
 				script,
 				"--",
 				"cmake",
-				"-DVARIANT=" + variant,
+				"-DVARIANT=" + (variant ?? "a"),
 				"-P",
 				bump
 			], root, variables(started, fail, extra));
+		}
 		function runs():Int
 			return File.getContent(counter).length;
 		var before = millisecondsFromNow(-60);
@@ -1665,7 +1709,8 @@ class BuildSystemMain {
 			cacheRoot = NativeCache.root(sdk(), environment);
 		Sys.putEnv("HAXEON_NATIVE_CACHE", saved == null ? "" : saved);
 		var layout = new TargetLayout(environment),
-			lowered = () -> NativeCache.toolchainProbe(cacheRoot, layout, environment, ["FIRST=one"], "ninja"),
+			resolvedCacheRoot = Needed.present(cacheRoot, "NativeCache.root"),
+			lowered = () -> NativeCache.toolchainProbe(resolvedCacheRoot, layout, environment, ["FIRST=one"], "ninja"),
 			marker = lowered().marker;
 		ensureDirectory(Path.directory(marker));
 		for (content in ["1 " + version, "0 0.0.1", "0"]) {
@@ -2083,9 +2128,12 @@ class BuildSystemMain {
 			&& executionText.indexOf("Link shared library foo") >= 0
 			&& executionText.indexOf("Compile Haxe package") >= 0,
 			"native sources, the requested shared library, and Haxe compilation should lower to concrete actions");
-		// The compiler reads only FFI interfaces, so it does not wait for native package actions and the two build side by side.
+		// The compiler reads only FFI interfaces and compilation units, so it does not wait for native package actions.
 		var compileAction = compilerAction(execution);
-		expect(compileAction != null && compileAction.dependencies.length == 0,
+		expect(compileAction != null && [
+			for (dep in Needed.present(compileAction, "compileAction").dependencies)
+				if (StringTools.startsWith(dep.key(), "native-")) dep
+		].length == 0,
 			"the Haxe compiler request must not wait for native package actions");
 		var hasDescriptorBinary = false, hasDescriptorJson = false;
 		for (output in Needed.present(compileAction, "compileAction").outputs) {
@@ -2175,6 +2223,112 @@ class BuildSystemMain {
 		writePackage(child, '{"version":1,"package":{"name":"child"},"dependencies":{"cycle":{"path":".."}}}', []);
 		expectThrows(() -> ProjectDiscovery.discover(Path.join([cycle, "haxeon.json"])),
 			"path dependency cycles should be reported");
+		FileTree.remove(root);
+	}
+
+	static function testCompilationUnitDagActions():Void {
+		var root = temporaryDirectory("cu-dag"),
+			core = Path.join([root, "core"]),
+			left = Path.join([root, "left"]),
+			right = Path.join([root, "right"]),
+			app = Path.join([root, "app"]),
+			appTwo = Path.join([root, "app2"]);
+		writePackage(core, '{"version":1,"package":{"name":"core"},"sourceRoots":["src"]}', ["src/Core.hx"]);
+		writePackage(left,
+			'{"version":1,"package":{"name":"left"},"sourceRoots":["src"],"dependencies":{"core":{"path":"../core"}}}',
+			["src/Left.hx"]);
+		writePackage(right,
+			'{"version":1,"package":{"name":"right"},"sourceRoots":["src"],"dependencies":{"core":{"path":"../core"}}}',
+			["src/Right.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"left":{"path":"../left"},"right":{"path":"../right"}}}',
+			["src/Main.hx"]);
+		writePackage(appTwo,
+			'{"version":1,"package":{"name":"app2"},"entry":"Main","sourceRoots":["src"],"dependencies":{"core":{"path":"../core"}}}',
+			["src/Main.hx"]);
+
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
+
+		var unitArtifacts = [for (a in plan.artifacts) if (a.id.kind == ArtifactKind.CompilationUnit) a];
+		expect([for (a in unitArtifacts) a.id.packageId].join(",") == "core,left,right",
+			'expected CompilationUnit artifacts in topological order core,left,right, got ${[for (a in unitArtifacts) a.id.packageId].join(",")}');
+
+		var unitCacheDir = Path.join([root, "unit-cache"]),
+			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {
+				project: project,
+				output: new TargetLayout(environment).hashLinkModulePath("app"),
+				compilerHome: sdk(),
+				unitCache: unitCacheDir
+			}));
+		function findUnit(name:String):Null<ExecutionAction> {
+			for (a in execution.actions)
+				if (StringTools.startsWith(a.id.key(), 'compile-unit:$name:'))
+					return a;
+			return null;
+		}
+		function hasDep(action:ExecutionAction, dep:ExecutionAction):Bool
+			return [for (id in action.dependencies) id.key()].indexOf(dep.id.key()) >= 0;
+
+		var coreAct = Needed.present(findUnit("core"), "core unit action"),
+			leftAct = Needed.present(findUnit("left"), "left unit action"),
+			rightAct = Needed.present(findUnit("right"), "right unit action"),
+			projectAct = Needed.present(compilerAction(execution), "root project compile action");
+
+		expect(coreAct.dependencies.length == 0, "leaf unit core must have no unit dependencies");
+		expect(hasDep(leftAct, coreAct) && !hasDep(leftAct, rightAct),
+			"left unit must depend only on core so left and right run in parallel");
+		expect(hasDep(rightAct, coreAct) && !hasDep(rightAct, leftAct),
+			"right unit must depend only on core so left and right run in parallel");
+		expect(hasDep(projectAct, coreAct) && hasDep(projectAct, leftAct) && hasDep(projectAct, rightAct),
+			"root module compile action must depend on all dependency CompilationUnit actions");
+
+		var leftArgs = switch leftAct.action {
+			case Compiler(_, args, _, _, _): args;
+			case _: [];
+		};
+		expect(leftArgs.indexOf("--compile-unit=left") >= 0
+			&& leftArgs.indexOf('--unit-cache=$unitCacheDir') >= 0
+			&& [for (a in leftArgs) if (StringTools.startsWith(a, "--unit-stamp=")) a].length == 1,
+			'unit action must invoke --compile-unit=left, --unit-cache=$unitCacheDir, and --unit-stamp=...');
+
+		var projectArgs = switch projectAct.action {
+			case Compiler(_, args, _, _, _): args;
+			case _: [];
+		};
+		var projectUnitInputs = [for (a in projectArgs) if (StringTools.startsWith(a, "--unit-input=")) a];
+		expect(projectUnitInputs.length == 3,
+			'root project compile action must receive 3 --unit-input= stamps (core,left,right), got ${projectUnitInputs.join(", ")}');
+
+		// Verify --unit-cache=off skips lowering CompilationUnit actions.
+		var offExecution = PlanLowerer.lower(plan, new LoweringContext(environment, {
+			project: project,
+			output: new TargetLayout(environment).hashLinkModulePath("app"),
+			compilerHome: sdk(),
+			unitCache: "off"
+		}));
+		var offUnits = [for (a in offExecution.actions) if (StringTools.startsWith(a.id.key(), "compile-unit:")) a];
+		expect(offUnits.length == 0, "--unit-cache=off must not lower CompilationUnit actions");
+
+		// Verify WorkspaceBuild.lower deduplicates shared library unit compilations (core) across projects.
+		var wsPath = Path.join([root, "workspace.json"]);
+		File.saveContent(wsPath, Json.stringify({
+			version: 1,
+			buildDir: "ws-build",
+			projects: [
+				{name: "app", path: "app/haxeon.json", tags: []},
+				{name: "app2", path: "app2/haxeon.json", tags: []}
+			]
+		}));
+		var wsManifest = build.WorkspaceManifest.load(wsPath);
+		var loweredWs = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
+		var coreWsUnits = [
+			for (a in loweredWs.plan.actions)
+				if (StringTools.startsWith(a.id.key(), "compile-unit:core:")) a
+		];
+		expect(coreWsUnits.length == 1,
+			'WorkspaceBuild.lower must deduplicate shared core CompilationUnit action (got ${coreWsUnits.length})');
 		FileTree.remove(root);
 	}
 
@@ -2321,7 +2475,8 @@ class BuildSystemMain {
 				androidTarget),
 			module = new TargetLayout(androidEnvironment).hashLinkModulePath("app");
 		function androidCompile(?baseline:String):ExecutionAction
-			return compilerAction(PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, androidTarget,
+			return Needed.present(compilerAction(PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build,
+				androidTarget,
 				NativeArtifactDemand.Shared),
 				new LoweringContext(androidEnvironment, {
 					project: project,
@@ -2329,7 +2484,7 @@ class BuildSystemMain {
 					compilerHome: sdk(),
 					developmentMetadata: false,
 					baseline: baseline
-				})));
+				}))), "android compiler action");
 		function compilerArguments(action:ExecutionAction):Array<String>
 			return switch action.action {
 				case Compiler(_, arguments, _, _, _): arguments;
@@ -2597,14 +2752,15 @@ class BuildSystemMain {
 			kept = resolver.resolve(manifest, released, true).lockfile.get("foo");
 		expect(kept != null && kept.resolvedRevision == "0.3.7" && kept.checksum == "released-checksum",
 			"a live registry package should keep a lockfile's entry in range as it is");
+		var loadedIndex = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load");
 		var published = Json.parse(RegistryPublisher.publishedManifest(Path.join([foo, "haxeon.json"]), "foo", "0.3.0",
-			RegistryIndex.load(registry).liveDirectories()));
+			loadedIndex.liveDirectories()));
 		expect(Reflect.field(published, "package").name == "foo"
 			&& Reflect.field(published, "package").version == "0.3.0"
 			&& Reflect.field(published.dependencies, "bar") == "^0.3" && Reflect.field(published, "publish") == null,
 			"publishing should rename the package and turn its path dependency into a registry range");
 		var release = Path.join([root, "release-registry"]),
-			directories = RegistryIndex.load(registry).liveDirectories();
+			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();
 		RegistryPublisher.publish(Path.join([bar, "haxeon.json"]), release, "bar", "0.3.0", directories);
 		RegistryPublisher.publish(Path.join([foo, "haxeon.json"]), release, "foo", "0.3.0", directories);
 		expect(FileSystem.exists(Path.join([release, "foo", "0.3.0", "src", "Foo.hx"]))
@@ -2707,11 +2863,10 @@ class BuildSystemMain {
 		]),
 			parsed = PackageLockfile.parse("haxeon.lock", lock.toJson());
 		lock.validateGraph(parsed);
-		expect(Needed.present(parsed.get("foo"), "parsed.get(\"foo\")").resolvedRevision
-			== "0123456789012345678901234567890123456789"
-			&& switch parsed.get("foo").resolvedSource() {
-				case project.sources.PackageSource.Git(_, revision): revision == Needed.present(parsed.get("foo"),
-					"parsed.get(\"foo\")").resolvedRevision;
+		var fooEntry = Needed.present(parsed.get("foo"), "parsed.get(\"foo\")");
+		expect(fooEntry.resolvedRevision == "0123456789012345678901234567890123456789"
+			&& switch fooEntry.resolvedSource() {
+				case project.sources.PackageSource.Git(_, revision): revision == fooEntry.resolvedRevision;
 				case _: false;
 			}, "lockfiles should round-trip immutable Git revisions and dependency edges");
 	}
@@ -2765,6 +2920,9 @@ class BuildSystemMain {
 	}
 
 	static function compilerAction(plan:ExecutionPlan):Null<ExecutionAction> {
+		for (action in plan.actions)
+			if (StringTools.startsWith(action.id.key(), "compile-project:"))
+				return action;
 		for (action in plan.actions)
 			switch action.action {
 				case Compiler(_, _, _, _, _):

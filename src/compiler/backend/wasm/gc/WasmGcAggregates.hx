@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -12,7 +13,6 @@ import compiler.ir.IrTypeTools;
 
 /** Wasm GC objects, fields, arrays, array iterators and enums: the aggregate half of WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
-@:nullSafety(Strict)
 class WasmGcAggregates {
 	final representation:WasmGcRepresentation;
 	final gc:WasmGcContext;
@@ -202,7 +202,7 @@ class WasmGcAggregates {
 				case I32: false;
 				default: true;
 			}))
-				throw new InternalError('Wasm GC array splice "$name" requires I32 bounds, got ${Std.string(arguments[1].type)} and ${Std.string(arguments[2].type)}');
+				throw new InternalError('Wasm GC array splice "$name" requires I32 bounds, got ${compiler.ir.IrTypeIdentity.text(arguments[1].type)} and ${compiler.ir.IrTypeIdentity.text(arguments[2].type)}');
 			return arraySplice(element, resultElement, argumentLocals[0], argumentLocals[1], argumentLocals[2],
 				outputLocal);
 		}
@@ -268,7 +268,7 @@ class WasmGcAggregates {
 				StructNewDefault(plan.objectType(typeName)),
 				LocalSet(destination),
 				LocalGet(destination),
-				I32Const(plan.runtimeTypeIds.id(Obj(typeName))),
+				I32Const(plan.runtimeTypeIds.id(Obj(SymbolTable.intern(typeName)))),
 				StructSet(typeIndex, 0)
 			];
 		var declaration:Null<compiler.ir.Ir.IrObject> = null;
@@ -371,7 +371,7 @@ class WasmGcAggregates {
 			if (native.size == 1 || native.size == 2 || native.size == 4)
 				load = loadBytesI32(data, offset, native.size, native.signed);
 			else
-				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
+				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(field.type)}');
 		} else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
@@ -382,7 +382,7 @@ class WasmGcAggregates {
 			else if (native.size == 8)
 				load = loadBytesI64(data, offset, 8, false);
 			else
-				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
+				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(field.type)}');
 		} else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
@@ -394,7 +394,7 @@ class WasmGcAggregates {
 		}) && native.size == 8)
 			load = loadBytesI64(data, offset, 8, false).concat([F64ReinterpretI64]);
 		else
-			throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
+			throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(field.type)}');
 		body = body.concat(load);
 		body.push(LocalSet(destination));
 		return body;
@@ -442,7 +442,7 @@ class WasmGcAggregates {
 		})) && (native.size == 1 || native.size == 2 || native.size == 4))
 			body = [LocalGet(valueLocal), LocalSet(bits)];
 		else
-			throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
+			throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${compiler.ir.IrTypeIdentity.text(field.type)}');
 		body = body.concat(objectPayloadLocation(objectName, objectLocal, native.offset, data, baseOffset));
 		for (byteIndex in 0...native.size) {
 			body.push(LocalGet(data));
@@ -469,14 +469,14 @@ class WasmGcAggregates {
 		if (native == null)
 			throw new InternalError('Inline flat Wasm GC field "${field.name}" is missing layout metadata');
 		var childName = switch field.type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			case _: throw new InternalError('Inline flat Wasm GC field "${field.name}" is not a source struct');
 		}, childType = plan.objectType(childName);
 		return [
 			StructNewDefault(childType),
 			LocalSet(destination),
 			LocalGet(destination),
-			I32Const(plan.runtimeTypeIds.id(Obj(childName))),
+			I32Const(plan.runtimeTypeIds.id(Obj(SymbolTable.intern(childName)))),
 			StructSet(childType, 0),
 			LocalGet(destination),
 			LocalGet(objectLocal),
@@ -497,7 +497,7 @@ class WasmGcAggregates {
 		if (native == null)
 			throw new InternalError('Inline flat Wasm GC field "${field.name}" is missing layout metadata');
 		var childName = switch field.type {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			case _: throw new InternalError('Inline flat Wasm GC field "${field.name}" is not a source struct');
 		}, parentData = representation.allocateLocal(Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})),
 			childData = representation.allocateLocal(Ref({

@@ -186,7 +186,7 @@ class LambdaRenumberPatchMain {
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-		session.live.apply(new Patch(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		session.live.apply(new Patch(session.build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		var now = session.live.callInt(session.mainId);
 		if (now != stored)
@@ -213,7 +213,7 @@ class LambdaRenumberPatchMain {
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
 		switch session.live.apply(new Patch(session.build.revision, changed.revision,
-			changed.artifact.hashLink().patchBytes,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)) {
 			case Ok(_):
 			case Err(ClosuresHeld(message)) if (message.indexOf("Ui.stored[") >= 0):

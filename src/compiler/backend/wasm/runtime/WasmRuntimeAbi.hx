@@ -28,7 +28,6 @@ enum WasmRuntimeOperation {
 	Allocate;
 }
 
-@:nullSafety(Strict)
 class WasmRuntimeAbi {
 	public static inline final VERSION:Int = 2;
 

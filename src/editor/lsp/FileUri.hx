@@ -8,7 +8,6 @@ import haxe.io.BytesBuffer;
 	every other character is itself. In particular `+` is a plus, not a space as in form encoding, so `StringTools.urlDecode`
 	must not be used here: it would read the directory `c++` as `c  `.
 **/
-@:nullSafety(Strict)
 class FileUri {
 	static final windows:Bool = Sys.systemName() == "Windows";
 

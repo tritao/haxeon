@@ -11,7 +11,6 @@ import haxe.io.Path;
 import project.ResolvedPackage;
 
 /** Lowers C sources to object files and only the native library artifacts in the plan. */
-@:nullSafety(Strict)
 class NativeSourcesProvider {
 	public static function lowerPackage(resolvedPackage:ResolvedPackage, artifacts:Array<Artifact>,
 			context:LoweringContext):{

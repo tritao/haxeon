@@ -29,7 +29,6 @@ import compiler.types.TypedAst.TypedFunction;
  * (`ProgramUnitsMark.memberDemands`); the program's units (`ProgramUnits`) keep, each build, the members its code reaches, so a
  * member no code reaches any longer leaves the program as a fresh build would not have typed it.
  */
-@:nullSafety(Strict)
 class SpecializationMembers {
 	/** The prefix of the note of an operation on a map: `$map-op:copy`. */
 	public static inline final MAP_OPERATION = "$map-op:";
@@ -278,7 +277,6 @@ class SpecializationMembers {
  * units (`ProgramUnits`) and their prune: such a member is the program's while its specialization, as the typer left it, has it,
  * and the program's units ask for it (`dropUnasked`).
  */
-@:nullSafety(Strict)
 class MemberDemands {
 	/** The classes whose specializations keep only the members their program reaches. */
 	public final declarations:DemandDeclarations;
@@ -421,7 +419,6 @@ class MemberDemands {
  * extern nor abstract, kept whole by no `@:keep`, with no base and no interface, and that no class extends. Every member of a
  * class with a base, an interface or a subclass can be reached by dispatch.
  */
-@:nullSafety(Strict)
 class DemandDeclarations {
 	/** None, for a build that types every member (`TypingRequest.everyMember`). */
 	public static final NONE = new DemandDeclarations([]);

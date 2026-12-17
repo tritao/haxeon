@@ -6,7 +6,6 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 
 /** One open LSP document with monotonically versioned text and position conversion. */
-@:nullSafety(Strict)
 class LspDocument {
 	public final uri:String;
 	public final path:String;
@@ -123,7 +122,6 @@ class LspDocument {
 	The text of an open document while `LspDocument.applyChanges` applies a batch: its UTF-8 bytes and line starts, which each
 	change splices, positions resolving as `SourceFile.byteOffsetAt` does.
 **/
-@:nullSafety(Strict)
 private class DocumentEdit {
 	var bytes:haxe.io.Bytes;
 	var lineStarts:Array<Int>;
@@ -215,7 +213,6 @@ private class DocumentEdit {
 }
 
 /** Owns open-document identity independently of compiler module state. */
-@:nullSafety(Strict)
 class DocumentStore {
 	final byUri:Map<String, LspDocument> = [];
 	final uriByPath:Map<String, String> = [];

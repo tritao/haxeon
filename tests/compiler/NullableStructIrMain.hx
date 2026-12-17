@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrObjectTable;
@@ -59,8 +60,8 @@ class NullableStructIrMain {
 		for (fn in program.functions)
 			if (fn.name == Frontend.functionName("identity")) {
 				found = true;
-				if (!Type.enumEq(fn.arguments[0].type, Nullable(Obj("Value")))
-					|| !Type.enumEq(fn.result, Nullable(Obj("Value"))))
+				if (!Type.enumEq(fn.arguments[0].type, Nullable(Obj(SymbolTable.intern("Value"))))
+					|| !Type.enumEq(fn.result, Nullable(Obj(SymbolTable.intern("Value")))))
 					throw 'nullable struct payload was erased in IR: ${fn.arguments[0].type} -> ${fn.result}';
 			}
 		if (!found)

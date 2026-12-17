@@ -13,7 +13,6 @@ import sys.thread.Mutex;
  * compare for equality, but must never decide the output order of anything a build emits (iterate in
  * program order or sort by `name()`).
  */
-@:nullSafety(Strict)
 enum abstract SymbolId(Int) {
 	/** Sentinel symbol pre-interned to `""`. */
 	var NONE = 0;
@@ -63,7 +62,6 @@ enum abstract SymbolId(Int) {
  * `nameOf` never needs a lock once an id has been returned by `intern`.
  */
 @:threadSafe
-@:nullSafety(Strict)
 class SymbolTable {
 	static inline final FAST_SIZE = 4096;
 	static inline final CHUNK_BITS = 12;
@@ -179,7 +177,6 @@ class SymbolTable {
 		throw new InternalError('No interned symbol $raw');
 }
 
-@:nullSafety(Strict)
 private class SymbolShard {
 	public final lock = new Mutex();
 	public final byName:Map<String, Int> = [];
@@ -191,7 +188,6 @@ private class SymbolShard {
  * Zero-overhead map keyed by `SymbolId`, backed by `Map<Int, V>` so lookups hash and compare
  * unboxed integer ids rather than `String` contents.
  */
-@:nullSafety(Strict)
 abstract SymbolMap<V>(Map<Int, V>) {
 	public inline function new() {
 		this = new Map<Int, V>();
@@ -240,7 +236,6 @@ abstract SymbolMap<V>(Map<Int, V>) {
 		return new SymbolKeyValueIterator<V>(this.keyValueIterator());
 }
 
-@:nullSafety(Strict)
 final class SymbolKeyIterator {
 	final inner:Iterator<Int>;
 
@@ -254,7 +249,6 @@ final class SymbolKeyIterator {
 		return SymbolId.fromInt(inner.next());
 }
 
-@:nullSafety(Strict)
 final class SymbolKeyValueIterator<V> {
 	final inner:KeyValueIterator<Int, V>;
 

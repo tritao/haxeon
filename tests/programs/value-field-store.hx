@@ -9,6 +9,7 @@ class Span {
 	}
 }
 
+@:nullSafety(Off)
 @:value
 class Wide {
 	public var a:Int;

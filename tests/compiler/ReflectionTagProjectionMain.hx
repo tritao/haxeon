@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -19,7 +20,7 @@ class ReflectionTagProjectionMain {
 				base: null,
 				interfaces: [],
 				methods: [],
-				fields: [{name: "mode", type: EnumTag("Mode")}]
+				fields: [{name: "mode", type: EnumTag(SymbolTable.intern("Mode"))}]
 			}
 		];
 		var natives:Array<IrNative> = [

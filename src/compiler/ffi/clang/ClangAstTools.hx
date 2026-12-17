@@ -6,7 +6,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Small AST and source-location helpers shared by language importers. */
-@:nullSafety(Strict)
 class ClangAstTools {
 	/** The source files of the import in progress, by path: cleared when an import begins (`beginImport`). */
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")

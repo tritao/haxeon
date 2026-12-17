@@ -35,7 +35,6 @@ import compiler.ir.Ir.IrObjectTools;
  * class or below, goes through a call adapter that converts to and from the slot's signature around the virtual call.
  * Direct calls of the override keep its own signature.
  */
-@:nullSafety(Strict)
 class IrOverrideBridges extends IrFunctionPass {
 	public static inline final BRIDGE_PREFIX = "$override-bridge:";
 	public static inline final CALL_PREFIX = "$override-call:";
@@ -236,7 +235,7 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	function slotSignature(receiver:IrType, method:String):Null<IrFunction>
 		return switch receiver {
-			case Obj(name): signatureOf(byName.get(name), method);
+			case Obj(nameSym): var name = nameSym.name(); signatureOf(byName.get(name), method);
 			default: null;
 		};
 

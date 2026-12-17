@@ -38,7 +38,6 @@ import compiler.types.typing.enums.RawEnumGenerator;
  * extern registration, and `prewarmForParallel`), then strictly read-only during body typing. Per-worker read recording
  * (`DeclarationReads`) stays on each `TypingSession`'s lightweight `declarations`, `relations`, and `signatures` overlays.
  */
-@:nullSafety(Strict)
 class ProgramTypeEnv {
 	/** Registered native external function signatures. */
 	public final externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;

@@ -1,4 +1,6 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 
 class CastContextMain {
@@ -11,6 +13,7 @@ class CastContextMain {
 
 	static function main():Void {
 		var result = new Compiler("stdlib");
+		result.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 2)
 			throw "cast context fixture execution failed";
@@ -27,6 +30,7 @@ class CastContextMain {
 		if (!rejected)
 			throw "opaque handle implicitly converted to managed bytes";
 		var cold = new Compiler("stdlib");
+		cold.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		cold.update("Main.hx", invalid);
 		rejected = false;
 		try

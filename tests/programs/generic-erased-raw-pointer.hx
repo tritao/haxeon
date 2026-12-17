@@ -29,23 +29,25 @@ class PointerSource implements PointerSourceView<hl.Bytes> {
 }
 function pointerIdentity<T>(value:T):T return value;
 class PointerBoundaryCensus {
-	static var holder:PointerHolder<PointerAnchor, hl.Bytes>;
-	static var single:PointerOnlyHolder<hl.Bytes>;
-	static var pointer:hl.Bytes;
+	static var holder:Null<PointerHolder<PointerAnchor, hl.Bytes>> = null;
+	static var single:Null<PointerOnlyHolder<hl.Bytes>> = null;
+	static var pointer:Null<hl.Bytes> = null;
 	public static function prepare(value:hl.Bytes):Int {
 		pointer = value;
-		holder = new PointerHolder<PointerAnchor, hl.Bytes>(new PointerAnchor(1), value);
-		single = new PointerOnlyHolder<hl.Bytes>(value);
-		var view:PointerHolder<Dynamic, Dynamic> = holder;
+		var h = new PointerHolder<PointerAnchor, hl.Bytes>(new PointerAnchor(1), value);
+		var s = new PointerOnlyHolder<hl.Bytes>(value);
+		holder = h;
+		single = s;
+		var view:PointerHolder<Dynamic, Dynamic> = h;
 		var saved:Dynamic = value;
 		var again:Dynamic = value;
 		if (saved != again) return 15;
 		var bad:Dynamic = 12;
 		if (saved == bad) return 16;
-		var singleView:PointerOnlyHolder<Dynamic> = single;
+		var singleView:PointerOnlyHolder<Dynamic> = s;
 		var singleRejected = false;
 		try singleView.value = bad catch (_:Dynamic) singleRejected = true;
-		if (!singleRejected || single.value != value) return 17;
+		if (!singleRejected || s.value != value) return 17;
 		singleView.value = saved;
 		var castRejected = false;
 		try {
@@ -69,23 +71,27 @@ class PointerBoundaryCensus {
 		sourceView.put(interfaceValue);
 		var rejected = false;
 		try view.value = 12 catch (_:Dynamic) rejected = true;
-		if (!rejected || holder.value != value) return 1;
+		if (!rejected || h.value != value) return 1;
 		view.value = saved;
-		if (holder.value != value) return 2;
+		if (h.value != value) return 2;
 		var read:Dynamic = view.value;
 		var restored:hl.Bytes = cast read;
 		if (restored != value) return 3;
 		return 42;
 	}
 	public static function perform(n:Int):Int {
+		var h = holder, s = single;
+		if (h == null || s == null) return -1;
 		var count = 0;
-		for (_ in 0...n) if (pointerIdentity(holder.value) == pointer && single.value == pointer) count++;
+		for (_ in 0...n) if (pointerIdentity(h.value) == pointer && s.value == pointer) count++;
 		return count;
 	}
 	public static function clear():Int {
-		var view:PointerHolder<Dynamic, Dynamic> = holder;
+		var h = holder;
+		if (h == null) return 4;
+		var view:PointerHolder<Dynamic, Dynamic> = h;
 		view.value = null;
-		return holder.value == null ? 42 : 4;
+		return h.value == null ? 42 : 4;
 	}
 }
 function main():Int {

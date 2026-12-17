@@ -47,9 +47,9 @@ class LiveSignaturePatchMain {
 			+ "}\n"
 			+ scale
 			+ "function main():Int {\n"
-			+ "  if (Holder.kept == null) { Holder.kept = " + made + "; Holder.scaler = " + scaler + "; }\n"
-			+ "  var kept:Point = Holder.kept;\n"
-			+ "  var scaler:Int->Int = Holder.scaler;\n"
+			+ "  var kept = Holder.kept;\n"
+			+ "  var scaler = Holder.scaler;\n"
+			+ "  if (kept == null || scaler == null) { kept = " + made + "; scaler = " + scaler + "; Holder.kept = kept; Holder.scaler = scaler; }\n"
 			+ "  return kept.sum() * 100000 + " + fresh + ".sum() * 1000 + scaler(4) * 10 + " + once + ";\n"
 			+ "}\n";
 	}
@@ -125,7 +125,7 @@ class LiveSignaturePatchMain {
 	static function apply(live:std.code.LoadedModule, build:Dynamic, changed:Dynamic, label:String):Dynamic {
 		if (changed.requiresReload || BackendArtifacts.hashLink(changed.artifact).patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in (changed.reloadReasons : Array<Dynamic>)) Std.string(reason)].join(", ")}';
-		live.apply(new Patch(build.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes,
+		live.apply(new Patch(build.revision, changed.revision, Needed.present(BackendArtifacts.hashLink(changed.artifact).patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		return changed;
 	}

@@ -71,7 +71,6 @@ typedef OfferedDeclarationOutline = {
  * Everything `StaticExtensionTable.build`, `resolve` and `offeredKey` read of one module, persisted in `ModuleOutline` so
  * `ProgramNames` and `StaticExtensionTable` build without parsing unchanged restored modules.
  */
-@:nullSafety(Strict)
 class StaticExtensionOutline {
 	public final packageName:Null<String>;
 	public final usings:Array<UsingReference>;
@@ -228,7 +227,6 @@ class StaticExtensionOutline {
  * Modules are keyed by their source file's path, which is what a call's span names: the typer finds the list of the module whose
  * code it types from the call itself, also inside a generic function's specialization, whose code is its declaring module's.
  */
-@:nullSafety(Strict)
 class StaticExtensionTable {
 	/** Each module's extensions, by the path of its source file. */
 	final modules:Map<String, Array<StaticExtensionOwner>>;

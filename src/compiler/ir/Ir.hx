@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import compiler.core.Symbol.SymbolId;
 
 /** Backend-oriented value types carried by the SSA intermediate representation. */
 enum IrType {
@@ -53,29 +54,28 @@ enum IrType {
 
 	TypeRef;
 	Array(element:IrType);
-	Enum(name:String);
+	Enum(symbol:SymbolId);
 
 	/** Payload-free enum storage: constructor index + 1 in I32; zero is the null value. */
-	EnumTag(name:String);
+	EnumTag(symbol:SymbolId);
 
-	Obj(name:String);
-	Abstract(name:String);
-	Virtual(name:String);
+	Obj(symbol:SymbolId);
+	Abstract(symbol:SymbolId);
+	Virtual(symbol:SymbolId);
 
 	/**
 	 * A structure value (docs/design/STRUCTURE_VALUES.md): the object it was made from or converted from, held as any object is
 	 * (`dyn` on HashLink, the object root reference on Wasm GC, a pointer on wasm32), so every structure slot has one physical type.
-	 * `name` is the structure's exact shape, the `$anon:` record class a literal of it makes. A field access reads the object as
+	 * `symbol` is the structure's exact shape, the `$anon:` record class a literal of it makes. A field access reads the object as
 	 * that record (IrStructureAccess).
 	 */
-	Structure(name:String);
+	Structure(symbol:SymbolId);
 
 	Iterator(element:IrType);
 	Function(arguments:Array<IrType>, result:IrType);
 }
 
 /** Immutable SSA definition with a function-local numeric identity. */
-@:nullSafety(Strict)
 class IrValue {
 	public final id:Int;
 
@@ -224,7 +224,6 @@ typedef IrObject = {
 }
 
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
-@:nullSafety(Strict)
 class IrObjectTools {
 	public static function withMethods(object:IrObject, methods:Array<IrObjectMethod>):IrObject {
 		var copy = Reflect.copy(object) ?? throw new compiler.core.InternalError("A copy of an IR object is null");
@@ -354,7 +353,6 @@ enum IrDefault {
 }
 
 /** Complete register-independent program assembled into a HashLink module. */
-@:nullSafety(Strict)
 class IrProgram {
 	public var natives:Array<IrNative> = [];
 	public var cNatives:Array<IrCNative> = [];

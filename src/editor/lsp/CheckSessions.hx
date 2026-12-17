@@ -33,7 +33,6 @@ import sys.FileSystem;
  * reports as refused instead. The check of a package that requires its documentation has the session
  * report its missing documentation too, as the check does.
  */
-@:nullSafety(Strict)
 class CheckSessions {
 	/** Whether the language server analyses in check sessions at all (`haxeon lsp --no-server` turns it off). */
 	final enabled:Bool;

@@ -37,8 +37,10 @@ function main():Int {
 		if (seen.exists(node))
 			return;
 		seen.set(node, true);
-		for (next in edges.get(node))
-			visit(next);
+		var neighbors = edges.get(node);
+		if (neighbors != null)
+			for (next in neighbors)
+				visit(next);
 		order.push(node);
 	}
 	visit("app");

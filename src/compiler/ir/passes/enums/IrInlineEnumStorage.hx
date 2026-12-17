@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrObjectTable;
@@ -8,14 +9,13 @@ import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.IrVerifier;
 
 /** The logical enum remains public; only typed storage uses its private value record. */
-@:nullSafety(Strict)
 class IrInlineEnumStorage {
 	public static function resolve(enums:Array<IrEnum>, objects:IrObjectTable, name:String):Null<IrType> {
 		for (declaration in enums) if (declaration.name == name) {
 			var storage = declaration.inlineStorage;
 			if (storage == null) return null;
 			validate(declaration, objects);
-			return Obj(storage);
+			return Obj(SymbolTable.intern(storage));
 		}
 		throw new InternalError('Unknown enum "$name"');
 	}

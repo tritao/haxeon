@@ -26,7 +26,6 @@ import compiler.modules.ModuleState;
  * Spans are answered as ranges of the text the session read (the overlay's, else the file's), with editor positions, since the
  * editor may hold no copy of a declaration's file.
  */
-@:nullSafety(Strict)
 class EditorQueries {
 	/** How many modules' workspace symbols `indexWorkspace` indexes after an answer, before the server takes its next request. */
 	static inline final WORKSPACE_INDEX_CHUNK = 64;

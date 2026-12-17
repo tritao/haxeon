@@ -13,7 +13,6 @@ import sys.thread.Thread;
 #end
 
 /** The only build-layer boundary that starts external processes. */
-@:nullSafety(Strict)
 class ProcessRunner {
 	static var waveCounter = 0;
 	static final emptyBytes = Bytes.alloc(0);

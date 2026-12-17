@@ -12,7 +12,6 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
  * This deliberately accepts only the instruction subset used by IrValueLaneRuntime; adding a new
  * instruction there requires an explicit, checked native lowering here.
  */
-@:nullSafety(Strict)
 class ValueLaneNativeSource {
 	public static function generate(roundSparseCapacity:Bool = true):String {
 		var program = IrValueLaneRuntime.program(roundSparseCapacity),

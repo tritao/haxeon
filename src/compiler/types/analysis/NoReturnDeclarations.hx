@@ -9,7 +9,6 @@ import compiler.syntax.Ast;
  * the same source. The typer checks each declaration against its body, and that every override of a declared method is
  * declared too, so a call through the base method stays a call that never returns.
  */
-@:nullSafety(Strict)
 class NoReturnDeclarations {
 	/** The metadata name, as `@:noReturn` is parsed. */
 	public static inline final METADATA = "noReturn";

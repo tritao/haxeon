@@ -36,10 +36,10 @@ class ValueStructMain {
 			throw "persisted backend state lost the value structure representation";
 		var representationChange = new Compiler("stdlib");
 		representationChange.livePatching = true;
-		representationChange.update("Main.hx", "class Point { public var x:Int; } function main():Int return 0;");
+		representationChange.update("Main.hx", "class Point { public var x:Int = 0; } function main():Int return 0;");
 		representationChange.compile("Main");
 		representationChange.update("Main.hx",
-			"@:value class Point { public var x:Int; } function main():Int return 0;");
+			"@:value class Point { public var x:Int = 0; } function main():Int return 0;");
 		if (!representationChange.compile("Main").requiresReload)
 			throw "changing object/value representation must require a reload";
 		expectCompileError("class Base {} @:value class Point extends Base {} function main():Int return 0;",
@@ -55,7 +55,7 @@ class ValueStructMain {
 		var nativeValue = new Compiler("stdlib");
 		nativeValue.livePatching = true;
 		nativeValue.update("Main.hx",
-			'@:value @:repr("C") class Point { public var x:Int32; } function main():Int return 42;');
+			'@:value @:repr("C") class Point { public var x:Int32 = 0; } function main():Int return 42;');
 		var nativeResult = nativeValue.compile("Main");
 		if ([for (object in nativeResult.ir.objects) if (object.name == "Point") object].length != 0)
 			throw "C-represented values must not produce HashLink object declarations";

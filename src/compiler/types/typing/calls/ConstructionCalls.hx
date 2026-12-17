@@ -35,7 +35,6 @@ import compiler.types.typing.AnonymousTypeRegistry;
  * Constructions (`CallResolver`): `new` of a class, an alias or an abstract, its type arguments written or inferred from the
  * constructor's arguments and checked against their constraints, and a struct's copy with fields replaced (`with`).
  */
-@:nullSafety(Strict)
 class ConstructionCalls {
 	final calls:CallResolver;
 	final session:TypingSession;

@@ -115,7 +115,9 @@ function main():Int {
 
 	var threw = false;
 	try {
-		callNullableSolo(null);
+		@:nullSafety(Off) {
+			callNullableSolo(null);
+		}
 	} catch (_:Dynamic) {
 		threw = true;
 	}

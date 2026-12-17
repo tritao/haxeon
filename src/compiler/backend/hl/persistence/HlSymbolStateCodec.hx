@@ -10,7 +10,6 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Deterministic binary persistence for all HashLink symbol-table state. */
-@:nullSafety(Strict)
 class HlSymbolStateCodec {
 	static inline final MAX_ITEMS = 0x100000;
 	static inline final MAX_BYTES = 0x1000000;

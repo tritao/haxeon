@@ -6,6 +6,7 @@ class Item {
 		this.v = v;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var ints:Array<Int> = [];
 	if (ints.pop() != null || ints.shift() != null)

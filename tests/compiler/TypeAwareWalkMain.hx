@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -116,9 +117,9 @@ class TypeAwareWalkMain {
 	static function providerMembership():Void {
 		var program = new IrProgram("main"),
 			main = empty("main", Ordinary),
-			kind = Provider(Enum("Color"), ProviderOperation.BoxDynamic),
-			provider = empty("box", kind, [Enum("Color")], Dyn),
-			changed = empty("box", kind, [Enum("Color")], Dyn);
+			kind = Provider(Enum(SymbolTable.intern("Color")), ProviderOperation.BoxDynamic),
+			provider = empty("box", kind, [Enum(SymbolTable.intern("Color"))], Dyn),
+			changed = empty("box", kind, [Enum(SymbolTable.intern("Color"))], Dyn);
 		for (readsProviders in [true, false]) {
 			var db = new compiler.query.QueryDatabase();
 			var walk = db.register(new compiler.ir.reuse.IrWalkMemo<Bool, String>("membership", (a, b) -> a == b));
@@ -152,7 +153,7 @@ class TypeAwareWalkMain {
 		// `use` converts one enum to Dynamic and only has the other in its signature, so only the first is created. It is not a root:
 		// the types in a root's signature are created by the root.
 		var use = new IrBuilder();
-		var created = use.argument("created", Enum("Seen")), spare = use.argument("spare", Enum("Unseen"));
+		var created = use.argument("created", Enum(SymbolTable.intern("Seen"))), spare = use.argument("spare", Enum(SymbolTable.intern("Unseen")));
 		use.call("__dynamic_equal", [use.toDyn(created), use.toDyn(created)], Bool);
 		use.returnValue(use.constVoid());
 		var main = new IrBuilder();
@@ -162,8 +163,8 @@ class TypeAwareWalkMain {
 		program.functions = [
 			main.finish("main", I32, Ordinary),
 			use.finish("use", Void, Ordinary),
-			empty("$eq_Seen", EnumEquality(false), [Enum("Seen"), Enum("Seen")], Bool),
-			empty("$eq_Unseen", EnumEquality(false), [Enum("Unseen"), Enum("Unseen")], Bool),
+			empty("$eq_Seen", EnumEquality(false), [Enum(SymbolTable.intern("Seen")), Enum(SymbolTable.intern("Seen"))], Bool),
+			empty("$eq_Unseen", EnumEquality(false), [Enum(SymbolTable.intern("Unseen")), Enum(SymbolTable.intern("Unseen"))], Bool),
 			empty("unusedHelper", Ordinary)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
@@ -175,7 +176,7 @@ class TypeAwareWalkMain {
 		expect(!result.reached.exists(sym("unusedHelper")), "a function nothing calls is not reached");
 		expect(result.providersReached == 1, "one provider reached, got " + result.providersReached);
 		// A root can say a type exists.
-		var rooted = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Enum("Unseen"))]});
+		var rooted = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Enum(SymbolTable.intern("Unseen")))]});
 		expect(rooted.reached.exists(sym("$eq_Unseen")), "a type named by a root is created");
 		expect(spare != null, "keeps the unused value in the test");
 	}
@@ -189,7 +190,7 @@ class TypeAwareWalkMain {
 	static function nativeCreatedClass():Void {
 		for (kind in ["native", "cnative"]) {
 			var builder = new IrBuilder();
-			var handle = builder.call("makeHandle", [builder.constNull(Obj("Unrelated"))], Obj("Base"));
+			var handle = builder.call("makeHandle", [builder.constNull(Obj(SymbolTable.intern("Unrelated")))], Obj(SymbolTable.intern("Base")));
 			builder.methodCall(handle, "update", [], I32);
 			builder.returnValue(builder.constInt(0));
 			var base = object("Base", [], ["update"]), derived = object("Derived", [], ["update"]);
@@ -208,9 +209,9 @@ class TypeAwareWalkMain {
 			];
 			program.functions = [
 				builder.finish("main", I32, Ordinary),
-				empty("Base.update", Ordinary, [Obj("Base")], I32),
-				empty("Derived.update", Ordinary, [Obj("Derived")], I32),
-				empty("Unrelated.update", Ordinary, [Obj("Unrelated")], I32)
+				empty("Base.update", Ordinary, [Obj(SymbolTable.intern("Base"))], I32),
+				empty("Derived.update", Ordinary, [Obj(SymbolTable.intern("Derived"))], I32),
+				empty("Unrelated.update", Ordinary, [Obj(SymbolTable.intern("Unrelated"))], I32)
 			];
 			// The native is declared to return the base class: exactly that class is created, not a subclass and not an unrelated class.
 			if (kind == "native")
@@ -218,8 +219,8 @@ class TypeAwareWalkMain {
 					name: "makeHandle",
 					library: "lib",
 					symbol: "make",
-					arguments: [Obj("Unrelated")],
-					result: Obj("Base")
+					arguments: [Obj(SymbolTable.intern("Unrelated"))],
+					result: Obj(SymbolTable.intern("Base"))
 				}];
 			else
 				program.cNatives = [
@@ -232,9 +233,9 @@ class TypeAwareWalkMain {
 						pointerRelease: null,
 						pointerLength: null,
 						pointerNullable: false,
-						arguments: [Obj("Unrelated")],
+						arguments: [Obj(SymbolTable.intern("Unrelated"))],
 						argumentModes: [Value],
-						result: Obj("Base"),
+						result: Obj(SymbolTable.intern("Base")),
 						blocking: true
 					}
 				];
@@ -249,7 +250,7 @@ class TypeAwareWalkMain {
 			// A native declared to return the subclass creates it.
 			program.natives = [for (native in program.natives) {
 				name: native.name, library: native.library, symbol: native.symbol, arguments: native.arguments,
-				result: Obj("Derived")
+				result: Obj(SymbolTable.intern("Derived"))
 			}];
 			program.cNatives = [for (native in program.cNatives) {
 				name: native.name,
@@ -262,7 +263,7 @@ class TypeAwareWalkMain {
 				pointerNullable: false,
 				arguments: native.arguments,
 				argumentModes: native.argumentModes,
-				result: Obj("Derived"),
+				result: Obj(SymbolTable.intern("Derived")),
 				blocking: native.blocking
 			}];
 			var subclass = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
@@ -281,11 +282,11 @@ class TypeAwareWalkMain {
 	/** A call on a class nothing can construct keeps the method's declaration, not its body: the callee of the body is not reached. */
 	static function declarationOnly():Void {
 		var builder = new IrBuilder();
-		var receiver = builder.constNull(Obj("Base"));
+		var receiver = builder.constNull(Obj(SymbolTable.intern("Base")));
 		builder.methodCall(receiver, "update", [], I32);
 		builder.returnValue(builder.constInt(0));
 		var body = new IrBuilder();
-		body.argument("this", Obj("Base"));
+		body.argument("this", Obj(SymbolTable.intern("Base")));
 		body.call("onlyFromBase", [], Void);
 		body.returnValue(body.constInt(1));
 		var program = new IrProgram("main");
@@ -302,7 +303,7 @@ class TypeAwareWalkMain {
 			"it is kept as a declaration for the call that names it");
 		expect(!result.reached.exists(sym("onlyFromBase")), "what its body calls is not reached");
 		// Once something constructs the class the method is reached, with its body.
-		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Base"))]});
+		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj(SymbolTable.intern("Base")))]});
 		expect(grown.reached.exists(sym("Base.update")) && grown.reached.exists(sym("onlyFromBase")),
 			"a created class's method is reached with its body");
 	}
@@ -310,7 +311,7 @@ class TypeAwareWalkMain {
 	static function interfaceCall():Void {
 		var builder = new IrBuilder();
 		var instance = builder.newObject("Used");
-		var virtual = builder.toVirtual(instance, Virtual("Shape"));
+		var virtual = builder.toVirtual(instance, Virtual(SymbolTable.intern("Shape")));
 		builder.methodCall(virtual, "area", [], I32);
 		builder.returnValue(builder.constInt(0));
 		var program = new IrProgram("main");
@@ -318,20 +319,20 @@ class TypeAwareWalkMain {
 		program.objects = [object("Used", ["Shape"], ["area"]), object("Idle", ["Shape"], ["area"])];
 		program.functions = [
 			builder.finish("main", I32, Ordinary),
-			empty("Used.area", Ordinary, [Obj("Used")], I32),
-			empty("Idle.area", Ordinary, [Obj("Idle")], I32)
+			empty("Used.area", Ordinary, [Obj(SymbolTable.intern("Used"))], I32),
+			empty("Idle.area", Ordinary, [Obj(SymbolTable.intern("Idle"))], I32)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
 		expect(result.reached.exists(sym("Used.area")), "the implementation of a created implementor is reached");
 		expect(!result.reached.exists(sym("Idle.area")),
 			"the implementation of an implementor nothing creates is not reached");
 		// Once the second implementor is created by a root, its implementation is reached too: the edge is re-derived as types grow.
-		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Idle"))]});
+		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj(SymbolTable.intern("Idle")))]});
 		expect(grown.reached.exists(sym("Idle.area")),
 			"a created implementor's implementation is reached when the root creates it");
 		// Keeping the methods of a created class, as reflection by name needs, reaches the ones nothing calls.
 		program.objects = [object("Used", ["Shape"], ["area", "spare"]), object("Idle", ["Shape"], ["area"])];
-		program.functions.push(empty("Used.spare", Ordinary, [Obj("Used")], I32));
+		program.functions.push(empty("Used.spare", Ordinary, [Obj(SymbolTable.intern("Used"))], I32));
 		expect(!IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).reached.exists(sym("Used.spare")),
 			"an uncalled method is not reached");
 		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, false,
@@ -342,8 +343,8 @@ class TypeAwareWalkMain {
 	/** A call to an enum Dynamic helper not made yet reaches the row of its subject, and a missing row is an error. */
 	static function typedOperation():Void {
 		var builder = new IrBuilder();
-		var value = builder.argument("value", Enum("Color"));
-		builder.call(IrEnumDynamicDispatch.boxName(Enum("Color")), [value], Dyn);
+		var value = builder.argument("value", Enum(SymbolTable.intern("Color")));
+		builder.call(IrEnumDynamicDispatch.boxName(Enum(SymbolTable.intern("Color"))), [value], Dyn);
 		builder.returnValue(builder.constVoid());
 		var main = builder.finish("main", Void, Ordinary);
 		var program = new IrProgram("main");
@@ -351,18 +352,18 @@ class TypeAwareWalkMain {
 		var bare = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(bare.missingProviders.length == 1,
 			"a typed operation with no row is reported once, got " + bare.missingProviders.length);
-		expect(bare.demanded.exists(IrProviders.row(Enum("Color"), ProviderOperation.BoxDynamic)),
+		expect(bare.demanded.exists(IrProviders.row(Enum(SymbolTable.intern("Color")), ProviderOperation.BoxDynamic)),
 			"the demand is recorded");
 		// The first walk, before the producers have run, only collects the demand.
 		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).missingProviders.length == 0,
 			"without requireProviders a missing row is not an error");
-		program.functions.push(empty("$view_Color", Provider(Enum("Color"), ProviderOperation.ViewDynamic),
+		program.functions.push(empty("$view_Color", Provider(Enum(SymbolTable.intern("Color")), ProviderOperation.ViewDynamic),
 			[Array(Dyn)], Array(Dyn)));
 		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true).missingProviders.length == 1,
 			"the view helper does not answer a box");
-		program.functions.push(empty("$box_Color", Provider(Enum("Color"), ProviderOperation.BoxDynamic),
-			[Enum("Color")], Dyn));
-		program.functions.push(empty("$other", Provider(Enum("Shade"), ProviderOperation.BoxDynamic), [Enum("Shade")],
+		program.functions.push(empty("$box_Color", Provider(Enum(SymbolTable.intern("Color")), ProviderOperation.BoxDynamic),
+			[Enum(SymbolTable.intern("Color"))], Dyn));
+		program.functions.push(empty("$other", Provider(Enum(SymbolTable.intern("Shade")), ProviderOperation.BoxDynamic), [Enum(SymbolTable.intern("Shade"))],
 			Dyn));
 		var served = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(served.missingProviders.length == 0, "no problem when the row exists");

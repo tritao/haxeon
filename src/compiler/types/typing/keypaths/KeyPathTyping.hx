@@ -38,7 +38,6 @@ typedef KeyPathDefinition = {
 }
 
 /** Resolves declaration identities and capabilities before any path can become a value. */
-@:nullSafety(Strict)
 class KeyPathTyping {
 	public static inline final HELPER_PREFIX = "$keypath.";
 	public static inline final LITERAL_PREFIX = "$keypath.literal:";

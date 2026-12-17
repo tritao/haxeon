@@ -75,8 +75,8 @@ class GenericCallContractMain {
 				c.update(path, text);
 			return c;
 		}
-		function library(body:String, extra:String = ""):String
-			return 'class Lib { public static function pick<T>(a:T, b:T$extra):T $body }';
+		function library(body:String, ?extra:String):String
+			return 'class Lib { public static function pick<T>(a:T, b:T${extra ?? ""}):T $body }';
 		files.set("Lib.hx", library("return a;"));
 		var c = setup();
 		if (GeneratedProgramRunner.exitCode(c.compile("Main")) != 3)

@@ -31,7 +31,6 @@ typedef DependencyPackageUnit = {
  * Coordinates content-addressed compilation unit caching (`--unit-cache=<dir>`, ADR 0005 Migration Steps 2–3)
  * for `"stdlib"` and dependency package units across fresh `CompilerSession`s.
  */
-@:nullSafety(Strict)
 class CompilationUnitSession {
 	public static inline final DEFAULT_MAX_ENTRIES_PER_UNIT = 4;
 	public static inline final DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
@@ -64,17 +63,31 @@ class CompilationUnitSession {
 			var matched:Array<CompilationUnitArtifact> = [stdArtifact];
 			var stdInterface = stdArtifact.header.interfaceDigest;
 			var interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => stdInterface];
-			for (pkg in discoverDependencyPackages(request)) {
-				var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
-				if (depInterfaces == null)
-					continue;
-				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-					pkgOpts, pkg.sourceDigest, depInterfaces);
-				if (pkgArtifact != null) {
-					matched.push(pkgArtifact);
-					interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+			var unitInputs = request.unitInputs;
+			var loadedDirect = false;
+			if (unitInputs != null && unitInputs.length > 0) {
+				var directUnits = loadDirectUnitInputs(unitInputs, compilerVersion, targetProfile, pkgOpts);
+				if (directUnits != null) {
+					for (unit in directUnits)
+						if (!interfaceDigests.exists(unit.header.unitName)) {
+							matched.push(unit);
+							interfaceDigests.set(unit.header.unitName, unit.header.interfaceDigest);
+						}
+					loadedDirect = true;
 				}
 			}
+			if (!loadedDirect)
+				for (pkg in discoverDependencyPackages(request)) {
+					var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
+					if (depInterfaces == null)
+						continue;
+					var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
+						pkgOpts, pkg.sourceDigest, depInterfaces);
+					if (pkgArtifact != null) {
+						matched.push(pkgArtifact);
+						interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+					}
+				}
 
 			var stored = CompilationUnitLoader.loadMultiUnitSeed(cache, matched, compilerVersion, targetProfile,
 				pkgOpts, request.options.shiftStoreIds);
@@ -104,6 +117,7 @@ class CompilationUnitSession {
 
 			var unitArtifacts:Array<CompilationUnitArtifact> = [];
 			var unitFilters:Array<ModuleState->Bool> = [];
+			var pendingStores:Array<CompilationUnitArtifact> = [];
 			var interfaceDigests:Map<String, UnitDigest> = [];
 			var keepKeys:Map<String, Bool> = [];
 
@@ -113,7 +127,7 @@ class CompilationUnitSession {
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
 				stdOpts, stdDigest, []);
 			if (stdArtifact == null) {
-				stdArtifact = CompilationUnitBuilder.captureAndStore(cache, active.state, {
+				stdArtifact = CompilationUnitBuilder.capture(active.state, {
 					unitName: STDLIB_UNIT_NAME,
 					compilerVersion: compilerVersion,
 					targetProfileKey: targetProfile,
@@ -122,6 +136,7 @@ class CompilationUnitSession {
 					sourceDigest: stdDigest,
 					moduleFilter: stdFilter
 				});
+				pendingStores.push(stdArtifact);
 			}
 			unitArtifacts.push(stdArtifact);
 			unitFilters.push(stdFilter);
@@ -141,7 +156,7 @@ class CompilationUnitSession {
 				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
 					pkgOpts, pkg.sourceDigest, resolvedDeps);
 				if (pkgArtifact == null) {
-					pkgArtifact = CompilationUnitBuilder.captureAndStore(cache, active.state, {
+					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
 						unitName: pkg.unitName,
 						compilerVersion: compilerVersion,
 						targetProfileKey: targetProfile,
@@ -150,6 +165,7 @@ class CompilationUnitSession {
 						sourceDigest: pkg.sourceDigest,
 						moduleFilter: pkg.moduleFilter
 					});
+					pendingStores.push(pkgArtifact);
 				}
 				unitArtifacts.push(pkgArtifact);
 				unitFilters.push(pkg.moduleFilter);
@@ -168,7 +184,7 @@ class CompilationUnitSession {
 					compilerVersion, targetProfile, pkgOpts, bundleDigest, bundleDeps);
 				keepKeys.set(bundleKey.toHex(), true);
 				if (!cache.exists(CompilationUnitLoader.BUNDLE_UNIT_NAME, bundleKey)) {
-					CompilationUnitBuilder.captureAndStore(cache, active.state, {
+					pendingStores.push(CompilationUnitBuilder.capture(active.state, {
 						unitName: CompilationUnitLoader.BUNDLE_UNIT_NAME,
 						compilerVersion: compilerVersion,
 						targetProfileKey: targetProfile,
@@ -176,13 +192,190 @@ class CompilationUnitSession {
 						dependencyInterfaces: bundleDeps,
 						sourceDigest: bundleDigest,
 						moduleFilter: CompilationUnitBuilder.combineFilters(unitFilters)
-					});
+					}));
 				}
 			}
 
-			// 4. Enforce bounded disk cache size while protecting all keys used or saved in this build.
+			// 4. Encode and write all newly-captured units (in parallel when 2+ units and HAXEON_UNIT_THREADS > 1).
+			storeArtifactsParallel(cache, pendingStores);
+
+			// 5. Enforce bounded disk cache size while protecting all keys used or saved in this build.
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
 		} catch (_:Dynamic) {}
+	}
+
+	/**
+	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)
+	 * into `unitCacheDir` without emitting a backend binary. Also ensures `"stdlib"` is cached so
+	 * subsequent dependent unit builds can seed from it.
+	 */
+	public static function saveSingleUnit(request:CompilerRequest, active:Compiler, unitCacheDir:String,
+			compilerVersion:String, unitName:String):Null<CompilationUnitArtifact> {
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir);
+			var targetProfile = targetProfileKey(request);
+			var stdOpts = stdlibOptionsKey(request);
+			var pkgOpts = packageOptionsKey(request);
+			var pendingStores:Array<CompilationUnitArtifact> = [];
+			var keepKeys:Map<String, Bool> = [];
+
+			// 1. Ensure standard library unit is available in the cache.
+			var stdFilter = CompilationUnitBuilder.stdlibFilter();
+			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
+				stdOpts, stdDigest, []);
+			if (stdArtifact == null) {
+				stdArtifact = CompilationUnitBuilder.capture(active.state, {
+					unitName: STDLIB_UNIT_NAME,
+					compilerVersion: compilerVersion,
+					targetProfileKey: targetProfile,
+					optionsKey: stdOpts,
+					dependencyInterfaces: [],
+					sourceDigest: stdDigest,
+					moduleFilter: stdFilter
+				});
+				pendingStores.push(stdArtifact);
+			}
+			var stdInterface = stdArtifact.header.interfaceDigest;
+			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
+
+			if (unitName == STDLIB_UNIT_NAME) {
+				storeArtifactsParallel(cache, pendingStores);
+				cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
+				writeUnitStamp(request.unitStamp, cache.artifactPath(stdArtifact.header.unitName,
+					stdArtifact.header.cacheKey));
+				return stdArtifact;
+			}
+
+			// 2. Resolve dependency package interfaces in topological order up to `unitName`.
+			var packages = discoverDependencyPackages(request);
+			var interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => stdInterface];
+			var targetArtifact:Null<CompilationUnitArtifact> = null;
+			for (pkg in packages) {
+				var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
+				if (depInterfaces == null)
+					continue;
+				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
+				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
+					pkgOpts, pkg.sourceDigest, resolvedDeps);
+				if (pkgArtifact == null && (pkg.unitName == unitName || hasCompiledModules(active, pkg.moduleFilter))) {
+					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
+						unitName: pkg.unitName,
+						compilerVersion: compilerVersion,
+						targetProfileKey: targetProfile,
+						optionsKey: pkgOpts,
+						dependencyInterfaces: resolvedDeps,
+						sourceDigest: pkg.sourceDigest,
+						moduleFilter: pkg.moduleFilter
+					});
+					pendingStores.push(pkgArtifact);
+				}
+				if (pkgArtifact != null) {
+					interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
+					keepKeys.set(pkgArtifact.header.cacheKey.toHex(), true);
+					if (pkg.unitName == unitName)
+						targetArtifact = pkgArtifact;
+				}
+			}
+
+			// 3. Fallback when `unitName` was supplied via `--root=` rather than `--dependency-root=`.
+			if (targetArtifact == null) {
+				var prefixFilter = CompilationUnitBuilder.packagePrefixFilter(unitName);
+				var filter = hasCompiledModules(active, prefixFilter) ? prefixFilter
+					: (mod:ModuleState) -> !mod.source.isStandardLibrarySource;
+				var stdOnly:Array<UnitDependencyInterface> = [
+					{unitName: STDLIB_UNIT_NAME, interfaceDigest: stdInterface}
+				];
+				var captured = CompilationUnitBuilder.capture(active.state, {
+					unitName: unitName,
+					compilerVersion: compilerVersion,
+					targetProfileKey: targetProfile,
+					optionsKey: pkgOpts,
+					dependencyInterfaces: stdOnly,
+					moduleFilter: filter
+				});
+				pendingStores.push(captured);
+				keepKeys.set(captured.header.cacheKey.toHex(), true);
+				targetArtifact = captured;
+			}
+
+			storeArtifactsParallel(cache, pendingStores);
+			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
+			writeUnitStamp(request.unitStamp, cache.artifactPath(targetArtifact.header.unitName,
+				targetArtifact.header.cacheKey));
+			return targetArtifact;
+		} catch (_:Dynamic) {
+			return null;
+		}
+	}
+
+	/**
+	 * Loads pre-resolved `.hxcu` artifacts from `--unit-input=` entries (either direct `.hxcu` files or
+	 * `--unit-stamp` files containing the `.hxcu` path). Returns `null` if any entry is missing, stale,
+	 * or mismatches `(compilerVersion, targetProfile, optionsKey)` so the caller falls back cleanly.
+	 */
+	static function loadDirectUnitInputs(inputs:Array<String>, compilerVersion:String, targetProfile:String,
+			optionsKey:String):Null<Array<CompilationUnitArtifact>> {
+		var loaded:Array<CompilationUnitArtifact> = [];
+		for (entry in inputs) {
+			var hxcuPath = resolveUnitInputPath(entry);
+			if (hxcuPath == null)
+				return null;
+			var artifact = CompilationUnitCache.loadFile(hxcuPath);
+			if (artifact == null)
+				return null;
+			if (artifact.header.compilerVersion != compilerVersion
+				|| artifact.header.targetProfileKey != targetProfile
+				|| artifact.header.optionsKey != optionsKey)
+				return null;
+			if (CompilationUnitLoader.extractSegmentBytes(artifact) == null)
+				return null;
+			loaded.push(artifact);
+		}
+		return loaded;
+	}
+
+	static function resolveUnitInputPath(entry:String):Null<String> {
+		var trimmed = StringTools.trim(entry);
+		if (trimmed == "" || !FileSystem.exists(trimmed) || FileSystem.isDirectory(trimmed))
+			return null;
+		if (StringTools.endsWith(trimmed, CompilationUnitCache.FILE_EXTENSION))
+			return trimmed;
+		var content:Null<String> = try File.getContent(trimmed) catch (_:Dynamic) null;
+		if (content == null)
+			return null;
+		for (line in content.split("\n")) {
+			var candidate = StringTools.trim(line);
+			if (candidate != "" && StringTools.endsWith(candidate, CompilationUnitCache.FILE_EXTENSION))
+				return candidate;
+		}
+		return null;
+	}
+
+	static function writeUnitStamp(stampPath:Null<String>, artifactPath:String):Void {
+		if (stampPath == null || stampPath == "")
+			return;
+		try {
+			var dir = Path.directory(stampPath);
+			if (dir != "" && !FileSystem.exists(dir))
+				FileSystem.createDirectory(dir);
+			File.saveContent(stampPath, artifactPath + "\n");
+		} catch (_:Dynamic) {}
+	}
+
+	static function storeArtifactsParallel(cache:CompilationUnitCache,
+			artifacts:Array<CompilationUnitArtifact>):Void {
+		if (artifacts.length == 0)
+			return;
+		var threads = artifacts.length >= 2 ? Parallel.configuredThreads("HAXEON_UNIT_THREADS") : 1;
+		if (artifacts.length >= 2 && threads > 1) {
+			Parallel.forEachWith(artifacts.length, threads, () -> cache, (index, c) -> {
+				c.store(artifacts[index]);
+			}, 1);
+		} else {
+			for (artifact in artifacts)
+				cache.store(artifact);
+		}
 	}
 
 	/**
@@ -451,13 +644,21 @@ class CompilationUnitSession {
 		return Paths.key(Path.normalize(path));
 	}
 
-	static function targetProfileKey(request:CompilerRequest):String
+	static function targetProfileKey(request:CompilerRequest):String {
+		var mcKey = "";
+		var mc = request.memoryContract;
+		if (mc != null) {
+			if (FileSystem.exists(mc) && !FileSystem.isDirectory(mc))
+				mcKey = ":mc=" + Path.withoutDirectory(mc) + ":" + UnitDigest.ofBytes(File.getBytes(mc)).toHex();
+			else
+				mcKey = ":mc=" + Path.withoutDirectory(mc);
+		}
 		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain")
 			+ (request.importMemory ? ":im" : "") + (request.sharedMemory == true ? ":sm" : "")
-			+ ":mb=" + request.memoryBase
-			+ (request.memoryContract != null ? ":mc=" + request.memoryContract : "")
+			+ ":mb=" + request.memoryBase + mcKey
 			+ (request.wasmMemoryStats ? ":wms" : "") + (request.wasmGcAllocationCount ? ":wgac" : "")
 			+ (request.wasmGcStress ? ":wgs" : "") + (request.wasmRuntimeNeutral ? ":wrn" : "");
+	}
 
 	static function stdlibOptionsKey(request:CompilerRequest):String {
 		var sortedDefines = request.defines.copy();

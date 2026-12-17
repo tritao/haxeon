@@ -19,7 +19,8 @@ function main():Int {
 	if (Type.getEnum(c) != (Color:Enum<Dynamic>) || Type.getEnum(Color.Red) != (Color:Enum<Dynamic>))
 		return 1;
 	var t:Dynamic = Leaf(1), u:Dynamic = Leaf("s");
-	if (Type.getEnum(t) != Type.getEnum(u) || Type.getEnumName(Type.getEnum(t)) != "Tree")
+	var tEnum = Type.getEnum(t);
+	if (tEnum == null || tEnum != Type.getEnum(u) || Type.getEnumName(tEnum) != "Tree")
 		return 2;
 	var n:Dynamic = 3;
 	if (Type.getEnum(n) != null || Type.getEnum(new Thing()) != null)

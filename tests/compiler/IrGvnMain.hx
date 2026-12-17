@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -171,7 +172,7 @@ class IrGvnMain {
 
 	static function makeMutateBoxHelper():IrFunction {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		b.fieldSet(box, "x", b.constInt(99));
 		b.returnValue(b.constInt(0));
 		return b.finish("mutate_box", I32, Ordinary);
@@ -288,11 +289,11 @@ class IrGvnMain {
 
 	static function testConversionsUpcastClassId():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var x = b.argument("x", I32);
 
-		var u1 = b.upcast(box, Obj("Base"));
-		var u2 = b.upcast(box, Obj("Base"));
+		var u1 = b.upcast(box, Obj(SymbolTable.intern("Base")));
+		var u2 = b.upcast(box, Obj(SymbolTable.intern("Base")));
 		var cid1 = b.classId(u1);
 		var cid2 = b.classId(u2); // cascades via u2 -> u1!
 		var f1 = b.intToInt64(x);
@@ -325,7 +326,7 @@ class IrGvnMain {
 	static function testCrossBlockArraySizeAndFieldGet():Void {
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var cond = b.argument("cond", Bool);
 
 		var thenB = b.createBlock();
@@ -361,7 +362,7 @@ class IrGvnMain {
 	static function testBlockLocalFieldGetAndArraySizeWithBarriers():Void {
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 
 		// First pair before barriers: MUST be deduplicated block-locally
 		var l1 = b.arraySize(arr);
@@ -522,8 +523,8 @@ class IrGvnMain {
 
 	static function testNoEliminateFieldSetBarrierAndValueObject():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
-		var val = b.argument("val", Obj("ValBox"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
+		var val = b.argument("val", Obj(SymbolTable.intern("ValBox")));
 
 		var x1 = b.fieldGet(box, "x", I32);
 		b.fieldSet(box, "x", b.constInt(42));
@@ -587,7 +588,7 @@ class IrGvnMain {
 
 	static function testNoEliminateCheckField():Void {
 		var b = new IrBuilder();
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var c1 = b.fieldGet(box, IrReceiverCheck.CHECK_FIELD, I32);
 		var c2 = b.fieldGet(box, IrReceiverCheck.CHECK_FIELD, I32);
 		b.returnValue(b.add(c1, c2));
@@ -602,7 +603,7 @@ class IrGvnMain {
 		// ArraySize and FieldGet across blocks.
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
-		var box = b.argument("box", Obj("Box"));
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
 		var s = b.argument("s", Bytes);
 		var cond = b.argument("cond", Bool);
 
@@ -613,7 +614,7 @@ class IrGvnMain {
 		var x1 = b.fieldGet(box, "x", I32);
 		b.call("__string_concat", [s, s], Bytes);
 		b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
-		var _isNull = b.equal(box, b.constNull(Obj("Box")));
+		var _isNull = b.equal(box, b.constNull(Obj(SymbolTable.intern("Box"))));
 		b.branch(cond, thenB, elseB);
 
 		b.select(thenB);
@@ -642,7 +643,7 @@ class IrGvnMain {
 		// __array_push_i32 preserves FieldGet, but MUST invalidate ArraySize!
 		var b2 = new IrBuilder();
 		var arr2 = b2.argument("arr", Array(I32));
-		var box2 = b2.argument("box", Obj("Box"));
+		var box2 = b2.argument("box", Obj(SymbolTable.intern("Box")));
 		var al1 = b2.arraySize(arr2);
 		var fx1 = b2.fieldGet(box2, "x", I32);
 		b2.call("__array_push_i32", [arr2, b2.constInt(7)], I32);
@@ -670,7 +671,7 @@ class IrGvnMain {
 		var b = new IrBuilder();
 		var s1 = b.argument("s1", Bytes);
 		var s2 = b.argument("s2", Bytes);
-		var e = b.argument("e", Enum("Pair"));
+		var e = b.argument("e", Enum(SymbolTable.intern("Pair")));
 		var cond = b.argument("cond", Bool);
 
 		var thenB = b.createBlock();
@@ -723,8 +724,8 @@ class IrGvnMain {
 	static function testImpureEqualAndStructureSetSoundness():Void {
 		// Non-null Obj Equal can invoke __compare: MUST NOT CSE and MUST invalidate FieldGet and ArraySize!
 		var b = new IrBuilder();
-		var box1 = b.argument("box1", Obj("Box"));
-		var box2 = b.argument("box2", Obj("Box"));
+		var box1 = b.argument("box1", Obj(SymbolTable.intern("Box")));
+		var box2 = b.argument("box2", Obj(SymbolTable.intern("Box")));
 		var arr = b.argument("arr", Array(I32));
 		var x1 = b.fieldGet(box1, "x", I32);
 		var l1 = b.arraySize(arr);
@@ -754,8 +755,8 @@ class IrGvnMain {
 
 		// StructureSet MUST invalidate FieldGet, while preserving ArraySize!
 		var b2 = new IrBuilder();
-		var box = b2.argument("box", Obj("Box"));
-		var s = b2.argument("s", Structure("S"));
+		var box = b2.argument("box", Obj(SymbolTable.intern("Box")));
+		var s = b2.argument("s", Structure(SymbolTable.intern("S")));
 		var a = b2.argument("a", Array(I32));
 		var fx1 = b2.fieldGet(box, "x", I32);
 		var al1 = b2.arraySize(a);

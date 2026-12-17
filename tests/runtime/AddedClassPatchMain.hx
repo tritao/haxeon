@@ -77,7 +77,7 @@ class AddedClassPatchMain {
 		// Counter, Wide, Fixed, Heavy and the new lambda's environment; Weighted.
 		if (objects < 5 || virtuals < 1)
 			throw 'The patch appends $objects object and $virtuals virtual types instead of at least 5 and 1';
-		live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		// Panel: Counter(3).bump() = 13. The stored closure is the one made before the edit: 10 + 5. The new f: 1 * 2 + 5.
 		// Wide: Counter(4).bump() + 100 = 114. Fixed: 7. Heavy, through the new interface Weighted: 9.
@@ -109,7 +109,7 @@ class AddedClassPatchMain {
 		if (edited.requiresReload || edited.artifact.hashLink().patchBytes == null)
 			throw 'Editing an added class required a reload: '
 				+ [for (reason in edited.reloadReasons) Std.string(reason)].join(", ");
-		live.apply(new Patch(changed.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+		live.apply(new Patch(changed.revision, edited.revision, Needed.present(edited.artifact.hashLink().patchBytes, "patch bytes"),
 			edited.changedFunctions)).unwrap();
 		expected = 23 * 1000 + 15 * 10 + 7 + 124 * 100000 + 7 * 10000000 + 9;
 		after = live.callInt(mainId);

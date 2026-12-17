@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -24,18 +25,18 @@ class OpportunityCensusMain {
 			b.select(leaf);
 			b.returnValue(b.newObject("Link"));
 			b.select(branch);
-			var parent = b.newObject("Link"), child = b.call(name, [b.constBool(true)], Obj("Link"));
+			var parent = b.newObject("Link"), child = b.call(name, [b.constBool(true)], Obj(SymbolTable.intern("Link")));
 			b.fieldSet(parent, "next", child);
 			if (name == "leak")
 				b.globalSet("saved", child);
 			b.returnValue(parent);
-			program.functions.push(b.finish(name, Obj("Link"), Ordinary));
+			program.functions.push(b.finish(name, Obj(SymbolTable.intern("Link")), Ordinary));
 		}
 
 		// Follow the child through a recursive call, including an escape after the back edge.
 		for (name in ["visit", "publish"]) {
 			var b = new IrBuilder();
-			var link = b.argument("link", Obj("Link")), next = b.fieldGet(link, "next", Obj("Link"));
+			var link = b.argument("link", Obj(SymbolTable.intern("Link"))), next = b.fieldGet(link, "next", Obj(SymbolTable.intern("Link")));
 			b.fieldSet(link, "count", b.constInt(1));
 			b.call(name, [next], I32);
 			if (name == "publish")
@@ -46,16 +47,16 @@ class OpportunityCensusMain {
 
 		var b = new IrBuilder();
 		for (name in ["visit", "publish", "external"]) {
-			var root = b.call("build", [b.constBool(false)], Obj("Link"));
+			var root = b.call("build", [b.constBool(false)], Obj(SymbolTable.intern("Link")));
 			b.call(name, [root], I32);
 		}
-		var retained = b.call("build", [b.constBool(false)], Obj("Link")), later = b.createBlock();
+		var retained = b.call("build", [b.constBool(false)], Obj(SymbolTable.intern("Link"))), later = b.createBlock();
 		b.jump(later);
 		b.select(later);
 		b.call("visit", [retained], I32);
-		var returned = b.call("build", [b.constBool(false)], Obj("Link"));
-		b.returnValue(b.fieldGet(returned, "next", Obj("Link")));
-		var caller = b.finish("caller", Obj("Link"), Ordinary);
+		var returned = b.call("build", [b.constBool(false)], Obj(SymbolTable.intern("Link")));
+		b.returnValue(b.fieldGet(returned, "next", Obj(SymbolTable.intern("Link"))));
+		var caller = b.finish("caller", Obj(SymbolTable.intern("Link")), Ordinary);
 		program.functions.push(caller);
 		var before = IrBodyCodec.encode(caller), lifetimes = new IrGraphLifetime(program);
 		expect(!lifetimes.isBuilder("leak"), "a builder that publishes a child cannot produce a private graph");
@@ -80,11 +81,11 @@ class OpportunityCensusMain {
 				header = b.createBlock(),
 				step = b.createBlock(),
 				done = b.createBlock();
-			var empty = b.constNull(Obj("Link"));
+			var empty = b.constNull(Obj(SymbolTable.intern("Link")));
 			var heads:Array<IrPhiInput> = [{block: entry.id, value: empty}];
 			b.jump(header);
 			b.select(header);
-			var head = b.phi(Obj("Link"), heads);
+			var head = b.phi(Obj(SymbolTable.intern("Link")), heads);
 			b.branch(b.equal(head, empty), step, done);
 			b.select(step);
 			var node = b.newObject("Link");
@@ -95,7 +96,7 @@ class OpportunityCensusMain {
 			b.jump(header);
 			b.select(done);
 			b.returnValue(head);
-			program.functions.push(b.finish(name, Obj("Link"), Ordinary));
+			program.functions.push(b.finish(name, Obj(SymbolTable.intern("Link")), Ordinary));
 		}
 
 		var b = new IrBuilder(), numbers = b.call("__array_alloc_i32", [b.constInt(0)], Array(I32));
@@ -104,19 +105,19 @@ class OpportunityCensusMain {
 		program.functions.push(b.finish("numbers", Array(I32), Ordinary));
 
 		b = new IrBuilder();
-		var list = b.call("chain", [], Obj("Link"));
-		b.fieldGet(list, "next", Obj("Link"));
+		var list = b.call("chain", [], Obj(SymbolTable.intern("Link")));
+		b.fieldGet(list, "next", Obj(SymbolTable.intern("Link")));
 		var data = b.call("numbers", [], Array(I32));
 		b.arraySize(data);
 		b.arrayGet(data, b.constInt(0), I32);
 		for (mode in ["local", "alias", "read"]) {
-			var array = b.call("__array_alloc_ref", [b.constInt(1)], Array(Obj("Link")));
-			var view = b.safeCast(b.toDyn(array), Array(Obj("Link")));
+			var array = b.call("__array_alloc_ref", [b.constInt(1)], Array(Obj(SymbolTable.intern("Link"))));
+			var view = b.safeCast(b.toDyn(array), Array(Obj(SymbolTable.intern("Link"))));
 			var element = b.newObject("Link");
 			if (mode == "alias")
 				b.globalSet("saved", element);
 			b.arraySet(view, b.constInt(0), element);
-			var read = b.arrayGet(view, b.constInt(0), Obj("Link"));
+			var read = b.arrayGet(view, b.constInt(0), Obj(SymbolTable.intern("Link")));
 			if (mode == "read")
 				b.globalSet("saved", read);
 		}
@@ -184,10 +185,10 @@ class OpportunityCensusMain {
 		expect(flowRow.counts[11] == 1, "count the constant branch");
 		expect(flowRow.counts[12] == 1, "count the jump through an empty jump block");
 		b = new IrBuilder();
-		var fresh = b.newObject("Box"), unknown = b.argument("unknown", Obj("Box"));
+		var fresh = b.newObject("Box"), unknown = b.argument("unknown", Obj(SymbolTable.intern("Box")));
 		b.call(compiler.ir.IrReceiverCheck.NAME, [fresh], Void);
 		b.call(compiler.ir.IrReceiverCheck.NAME, [unknown], Void);
-		b.safeCast(fresh, Obj("Box"));
+		b.safeCast(fresh, Obj(SymbolTable.intern("Box")));
 		b.safeCast(fresh, Dyn);
 		b.returnValue(b.constInt(42));
 		var checks = IrOpportunityCensus.inspect(b.finish("checks", I32, Ordinary), pure,
@@ -195,7 +196,7 @@ class OpportunityCensusMain {
 		expect(checks.counts[14] == 1, "only a receiver check on a fresh value is counted");
 		expect(checks.counts[15] == 1, "count casts with identical source and destination types");
 		b = new IrBuilder();
-		unknown = b.argument("unknown", Obj("Box"));
+		unknown = b.argument("unknown", Obj(SymbolTable.intern("Box")));
 		b.fieldSet(unknown, "value", b.constInt(1));
 		b.fieldSet(unknown, "value", b.constInt(2));
 		b.fieldGet(unknown, "value", I32);

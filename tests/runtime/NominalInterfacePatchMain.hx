@@ -47,7 +47,7 @@ class NominalInterfacePatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload
 			|| changed.artifact.hashLink().patchBytes == null) throw "Re-emitting the interface module required reload";
-		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "Pre-patch object lost conformance";
@@ -55,7 +55,7 @@ class NominalInterfacePatchMain {
 		var appended = compiler.compile("Main");
 		if (appended.requiresReload
 			|| appended.artifact.hashLink().patchBytes == null) throw "Added implementation required reload";
-		live.apply(new Patch(changed.revision, appended.revision, appended.artifact.hashLink().patchBytes,
+		live.apply(new Patch(changed.revision, appended.revision, Needed.present(appended.artifact.hashLink().patchBytes, "patch bytes"),
 			appended.changedFunctions)).unwrap();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42
 			|| live.callInt(live.requireFunctionId("Main.main")) != 42)

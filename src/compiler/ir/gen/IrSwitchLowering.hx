@@ -21,7 +21,6 @@ import compiler.ir.Ir.IrType;
 
 /** Switch array/tuple patterns, enum predicates, and switch type/nullability predicates. */
 @:allow(compiler.ir.gen)
-@:nullSafety(Strict)
 class IrSwitchLowering {
 	// An integer switch becomes a table from this many constants, spanning at most this many values per constant and in all.
 	static inline final MIN_INT_TABLE_CASES = 3;
@@ -237,7 +236,7 @@ class IrSwitchLowering {
 	static function enumPayload(gen:IrGenerator, builder:IrBuilder, subject:IrValue, constructor:Int, field:Int,
 			type:IrType):IrValue {
 		var units = switch subject.type {
-			case Enum(name): gen.facts.enumVoidPayloadOf(name);
+			case Enum(nameSym): var name = nameSym.name(); gen.facts.enumVoidPayloadOf(name);
 			default: null;
 		};
 		if (units == null)

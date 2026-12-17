@@ -8,7 +8,6 @@ import compiler.types.analysis.FlowPlace.FlowMapKey;
 import compiler.types.analysis.FlowPlace.FlowPlaces;
 
 /** Applies branch-local type facts without owning declaration or body typing. */
-@:nullSafety(Strict)
 class FlowAnalysis {
 	/** Returns the builder `TypedExprId` of the map whose keys `id` iterates, or `TypedExprId.NONE`. */
 	public static function mapKeySourceId(b:TypedBodyBuilder, id:TypedExprId, scope:Scope):TypedExprId {

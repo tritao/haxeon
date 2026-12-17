@@ -121,7 +121,6 @@ typedef HlAssemblyResult = {
  * Stateful IR-to-HashLink assembler with append-only published indices.
  * Callers publish or discard a copied instance as one compiler transaction.
  */
-@:nullSafety(Strict)
 class HlModuleAssembler {
 	public var symbols(default, null) = new HlSymbolTable();
 

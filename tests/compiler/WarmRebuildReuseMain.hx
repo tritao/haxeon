@@ -15,7 +15,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
  */
 class WarmRebuildReuseMain {
 	static final boxSource =
-		"class Box<T> { public var value:T; public var spare:Int; public function new(value:T) this.value = value; public function get():T return value; }";
+		"class Box<T> { public var value:T; public var spare:Int = 0; public function new(value:T) this.value = value; public function get():T return value; }";
 	static final shapeSource = "enum Shape { Circle(radius:Int); Square(side:Int); }";
 	static final levelSource = "enum abstract Level(Int) to Int { var Low = 1; var High = 2; }";
 
@@ -719,7 +719,7 @@ class WarmRebuildReuseMain {
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> {
 					files.set("Key.hx", "typedef Key = { final name:String; final a:Int; final b:Int; }");
-					files.set("Main.hx", StringTools.replace(files.get("Main.hx"), "a: 1}", "a: 1, b: 0}"));
+					files.set("Main.hx", StringTools.replace(files.get("Main.hx") ?? "", "a: 1}", "a: 1, b: 0}"));
 				}),
 					freshCompiler = newCompiler(files).withClassIdsOf(compiler),
 					fresh = freshCompiler.compile("Main");
@@ -918,7 +918,7 @@ class WarmRebuildReuseMain {
 				],
 				edit: [
 					"Count.hx"
-						=> "class Count { @:noInline public static function plus(x:Null<Int>):Int return x + 1; }"
+						=> "class Count { @:noInline public static function plus(x:Null<Int>):Int return x == null ? 0 : x + 1; }"
 				]
 			}
 		];
@@ -1015,7 +1015,7 @@ class WarmRebuildReuseMain {
 					files.set("Fill.hx",
 						"class Fill { public static function listed<T>(x:T):Array<T> return [x, x]; }");
 					files.set("Main.hx",
-						StringTools.replace(files.get("Main.hx"), "Fill.listed(21)", "Fill.listed(\"a\")"));
+						StringTools.replace(files.get("Main.hx") ?? "", "Fill.listed(21)", "Fill.listed(\"a\")"));
 				}),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),

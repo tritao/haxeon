@@ -6,7 +6,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
 /** Stable runtime descriptors retain the semantic arguments of a generic boxed enum. */
-@:nullSafety(Strict)
 class EnumRuntimeType {
 	public static inline final SEPARATOR = "$enum-specialization:";
 

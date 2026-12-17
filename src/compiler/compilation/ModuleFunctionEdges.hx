@@ -52,7 +52,6 @@ typedef ModuleHelperCalls = {
  * read no stored IR body.
  */
 @:allow(compiler.compilation.UnitIrFacts)
-@:nullSafety(Strict)
 class ModuleFunctionEdges {
 	/**
 	 * The names shared helpers are made under, one per generator. A call is recorded by its callee's name, as the callee may be in
@@ -510,7 +509,6 @@ class ModuleFunctionEdges {
  * kept in the session's database by the function (`IrFunctionValues`, ADR 0025 decision 9), so a restarted build takes it from the
  * store rather than decoding the body.
  */
-@:nullSafety(Strict)
 class UnitIrFacts {
 	public static inline final KIND = "unit-ir-facts";
 

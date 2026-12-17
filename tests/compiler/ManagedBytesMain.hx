@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ffi.clang.CHeaderEmitter;
 import compiler.ir.codec.CanonicalIrCodec;
@@ -38,7 +39,7 @@ class ManagedBytesMain {
 
 		var symbols = new HlSymbolTable(),
 			managedBytesIndex = symbols.internType(ManagedBytes),
-			runtimeAbstractIndex = symbols.internType(Abstract("realtime_bytes"));
+			runtimeAbstractIndex = symbols.internType(Abstract(SymbolTable.intern("realtime_bytes")));
 		expect(managedBytesIndex == runtimeAbstractIndex,
 			"managed bytes must share the runtime abstract HashLink type");
 

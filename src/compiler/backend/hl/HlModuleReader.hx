@@ -14,7 +14,6 @@ import portable.Lz4;
  * HlBytecodeInput's, shared with the patch reader. Used by `haxeon dev hl-stat` and to check HlWriter against an independent
  * decoder (HlModuleRoundTripMain).
  */
-@:nullSafety(Strict)
 class HlModuleReader {
 	/**
 	 * A module of sections (HLB 9) reads as the dense module the loader links it into (`HlStaticLink`), with its version and the

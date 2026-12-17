@@ -25,7 +25,6 @@ import sys.io.File;
  * as its compiler cannot change: there the digest to match is the one its marker records (`Sdk.COMPILER_SOURCES`),
  * written when the release was made.
  */
-@:nullSafety(Strict)
 class AotCompiler {
 	public static inline final NAME = "haxeon-aot";
 
@@ -206,7 +205,6 @@ class AotCompiler {
  * everything that asks which compiler it runs (the compile action's identity, `AotCompiler.programOf`), so the trees are
  * walked once per build.
  */
-@:nullSafety(Strict)
 class SourcesDigest {
 	public final home:String;
 

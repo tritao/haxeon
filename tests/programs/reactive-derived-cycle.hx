@@ -2,56 +2,60 @@ import std.reactive.Derived;
 import std.reactive.Signal;
 
 function main():Int {
-	var self:Derived<Int> = null;
+	var self:Null<Derived<Int>> = null;
 	var directCalls = 0;
 	var directCycle = true;
-	self = new Derived<Int>(() -> {
+	var s = new Derived<Int>(() -> {
 		directCalls++;
 		if (directCalls > 32) throw "unbounded direct recursion";
-		return directCycle ? self.value : 7;
+		var cur = self;
+		return directCycle && cur != null ? cur.value : 7;
 	});
+	self = s;
 	var error:Dynamic = null;
 	try {
-		var value = self.value;
+		var value = s.value;
 	} catch (caught:Dynamic) error = caught;
-	if (Std.string(error) != "Cyclic Derived computation" || directCalls != 1 || self.dependencyCount() != 0) return 1;
+	if (Std.string(error) != "Cyclic Derived computation" || directCalls != 1 || s.dependencyCount() != 0) return 1;
 	directCycle = false;
-	if (self.value != 7 || self.value != 7) return 2;
-	self.dispose();
+	if (s.value != 7 || s.value != 7) return 2;
+	s.dispose();
 
-	var left:Derived<Int> = null;
-	var right:Derived<Int> = null;
+	var right:Null<Derived<Int>> = null;
 	var input = new Signal<Int>(3);
 	var indirectCalls = 0;
 	var indirectCycle = true;
-	left = new Derived<Int>(() -> {
+	var l = new Derived<Int>(() -> {
 		indirectCalls++;
 		if (indirectCalls > 32) throw "unbounded indirect recursion";
-		return indirectCycle ? right.value : input.value;
+		var cur = right;
+		return indirectCycle && cur != null ? cur.value : input.value;
 	});
-	right = new Derived<Int>(() -> left.value + 1);
+	var r = new Derived<Int>(() -> l.value + 1);
+	right = r;
 	error = null;
 	try {
-		var value = left.value;
+		var value = l.value;
 	} catch (caught:Dynamic) error = caught;
 	if (Std.string(error) != "Cyclic Derived computation" || indirectCalls != 1
-		|| right.dependencyCount() != 0) return 3;
+		|| r.dependencyCount() != 0) return 3;
 	indirectCycle = false;
-	if (left.value != 3 || right.value != 4) return 4;
+	if (l.value != 3 || r.value != 4) return 4;
 	input.value = 8;
-	if (right.value != 9) return 5;
-	left.dispose();
-	right.dispose();
+	if (r.value != 9) return 5;
+	l.dispose();
+	r.dispose();
 
 	var trigger = new Signal<Int>(0);
-	var a:Derived<Int> = null;
-	var b:Derived<Int> = null;
-	b = new Derived<Int>(() -> {
+	var a:Null<Derived<Int>> = null;
+	var b = new Derived<Int>(() -> {
 		var flag = trigger.value;
-		return flag == 0 ? 1 : a.value;
+		var cur = a;
+		return flag == 0 || cur == null ? 1 : cur.value;
 	});
-	a = new Derived<Int>(() -> b.value + 1);
-	if (a.value != 2) return 6;
+	var derivedA = new Derived<Int>(() -> b.value + 1);
+	a = derivedA;
+	if (derivedA.value != 2) return 6;
 	trigger.value = 1;
 	error = null;
 	try {
@@ -59,8 +63,8 @@ function main():Int {
 	} catch (caught:Dynamic) error = caught;
 	if (Std.string(error) != "Cyclic Derived computation" || b.dependencyCount() != 1) return 7;
 	trigger.value = 0;
-	if (b.value != 1 || a.value != 2) return 8;
-	a.dispose();
+	if (b.value != 1 || derivedA.value != 2) return 8;
+	derivedA.dispose();
 	b.dispose();
 	return 42;
 }

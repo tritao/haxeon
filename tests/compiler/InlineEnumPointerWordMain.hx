@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.BackendTarget;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -33,7 +34,7 @@ class InlineEnumPointerWordMain {
 		var raw = b.call(IrScalarWordBits.UNPACK, [
 			b.add(b.shiftLeft(b.constInt(1, I64), b.constInt(50)), b.constInt(0x12345678, I64))
 		], RawPtr);
-		var type = b.typeValue(Obj("Owner")),
+		var type = b.typeValue(Obj(SymbolTable.intern("Owner"))),
 			width = target == HashLink ? 64 : 32;
 		var pointerSlot:IrValueLaneSlot = {
 			path: [],
@@ -66,7 +67,7 @@ class InlineEnumPointerWordMain {
 				b.call(IrScalarWordBits.PACK, [type], I64))
 		];
 		if (target != HashLink) {
-			var callbackType:IrType = Abstract("native_callback"),
+			var callbackType:IrType = Abstract(SymbolTable.intern("native_callback")),
 				callback = b.call(IrScalarWordBits.UNPACK, [b.constInt(-2023406815, I64)], callbackType);
 			var callbackSlot:IrValueLaneSlot = {
 				path: [],

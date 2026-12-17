@@ -3,6 +3,7 @@
 function maybe(give:Bool):Null<Int>
 	return give ? 9 : null;
 
+@:nullSafety(Off)
 function main():Int {
 	var seen = 0;
 	var record:Null<Int>->Void = (x:Int) -> seen += x + 1;

@@ -10,7 +10,6 @@ import compiler.doc.ApiModel.ApiTypeParameter;
  * The API model as Haxe declarations, which the editor shows on hover and in signature help. The website renders the same
  * model with the same rules as HTML (site/api.mjs): docs/design/API_MODEL.md, "Rendering".
  */
-@:nullSafety(Strict)
 class ApiText {
 	/** A type as its source writes it: short names, typedefs by name, `?` for an optional function argument. */
 	public static function type(value:ApiType):String

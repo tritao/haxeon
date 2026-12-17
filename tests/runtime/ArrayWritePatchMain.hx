@@ -24,7 +24,7 @@ class ArrayWritePatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body edit did not produce a compatible patch";
-		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		if (live.callInt(mainId) != 23)
 			throw "The patched function kept its old body";
@@ -45,7 +45,7 @@ class ArrayWritePatchMain {
 		var editedFast = fastCompiler.compile("Main");
 		if (editedFast.requiresReload || editedFast.artifact.hashLink().patchBytes == null)
 			throw "Inline runtime operations did not produce a patch";
-		fastLive.apply(new Patch(initialFast.revision, editedFast.revision, editedFast.artifact.hashLink().patchBytes,
+		fastLive.apply(new Patch(initialFast.revision, editedFast.revision, Needed.present(editedFast.artifact.hashLink().patchBytes, "patch bytes"),
 			editedFast.changedFunctions)).unwrap();
 		if (fastLive.callInt(fastMain) != 42)
 			throw "Patched inline runtime operations failed";

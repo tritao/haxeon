@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
@@ -166,27 +167,27 @@ class WasmBackendMain {
 			}
 		if (!equalityClone)
 			throw "missing scalar nullable value equality";
-		var valueShapeProgram = Frontend.compile("struct Leaf { public var x:Int; public var y:Int; } "
-			+ "struct Nested { public var leaf:Leaf; public var tag:Int; } "
-			+ "struct Standalone { public var value:Int; } "
-			+ "class Holder { public var value:Nested; public var other:Standalone; } function main():Int return 42;");
+		var valueShapeProgram = Frontend.compile("@:nullSafety(Off) struct Leaf { public var x:Int; public var y:Int; } "
+			+ "@:nullSafety(Off) struct Nested { public var leaf:Leaf; public var tag:Int; } "
+			+ "@:nullSafety(Off) struct Standalone { public var value:Int; } "
+			+ "@:nullSafety(Off) class Holder { public var value:Nested; public var other:Standalone; } function main():Int return 42;");
 		var valueShape = new compiler.backend.wasm.WasmValueLayout(valueShapeProgram),
-			leaves = valueShape.leaves(Obj("Nested"));
+			leaves = valueShape.leaves(Obj(SymbolTable.intern("Nested")));
 		if (leaves.length != 3
 			|| leaves[0].path.join(".") != "leaf.x"
 			|| leaves[1].path.join(".") != "leaf.y"
 			|| leaves[2].path.join(".") != "tag"
-			|| valueShape.isValue(Nullable(Obj("Nested"))))
+			|| valueShape.isValue(Nullable(Obj(SymbolTable.intern("Nested")))))
 			throw "Wasm GC value layout must flatten nested fields in order and keep optionals distinct";
 		var valuePlan = new compiler.backend.wasm.gc.WasmGcTypePlan(valueShapeProgram),
-			signature = valuePlan.scalarFunctionType([I32, Obj("Nested")], Obj("Leaf"));
+			signature = valuePlan.scalarFunctionType([I32, Obj(SymbolTable.intern("Nested"))], Obj(SymbolTable.intern("Leaf")));
 		if (signature.parameters.length != 4 || signature.results.length != 2)
 			throw "Wasm GC value signatures must expand nested parameters and return every leaf";
 		if (valuePlan.usesBytePayload("Standalone") || !valuePlan.usesBytePayload("Nested")
 			|| !valuePlan.usesBytePayload("Leaf"))
 			throw "Standalone flat values use GC fields; nested byte views retain their common payload";
-		var copyProgram = Frontend.compile("struct P { public var x:Int; public var y:Int; } "
-			+ "class H { public var p:P; } function work(h:H):Int { var q = h.p; q.x += 1; return q.x; } "
+		var copyProgram = Frontend.compile("@:nullSafety(Off) struct P { public var x:Int; public var y:Int; } "
+			+ "@:nullSafety(Off) class H { public var p:P; } function work(h:H):Int { var q = h.p; q.x += 1; return q.x; } "
 			+ "function read(h:H):Int return h.p.x; "
 			+ "function main():Int return 42;"),
 			copyAbi = new WasmScalarAbi(copyProgram),
@@ -401,8 +402,8 @@ class WasmBackendMain {
 		if (!rootsBoxingSafepoint)
 			throw "Primitive ToDyn allocation must be a safepoint that retains live managed references";
 		var callbackRoots = new IrBuilder(),
-			callback = callbackRoots.argument("callback", Abstract("native_callback")),
-			managed = callbackRoots.argument("managed", Obj("Marker")),
+			callback = callbackRoots.argument("callback", Abstract(SymbolTable.intern("native_callback"))),
+			managed = callbackRoots.argument("managed", Obj(SymbolTable.intern("Marker"))),
 			optional = callbackRoots.argument("optional", Nullable(I32));
 		callbackRoots.newObject("Marker");
 		callbackRoots.call("retain", [callback, managed, optional], Void);
@@ -422,9 +423,9 @@ class WasmBackendMain {
 		var nestedProgram =
 			Frontend.compile("@:value class RootChild { public final number:Int; public function new() number = 1; } @:value class RootParent { public final child:RootChild; public final tag:Int; public function new() { child = new RootChild(); tag = 2; } } function main():Int return new RootParent().tag;");
 		var nestedBuilder = new IrBuilder(),
-			nestedSource = nestedBuilder.argument("source", Obj("RootParent")),
+			nestedSource = nestedBuilder.argument("source", Obj(SymbolTable.intern("RootParent"))),
 			nestedCopy = nestedBuilder.valueInit("RootParent"),
-			nestedChild = nestedBuilder.fieldGet(nestedSource, "child", Obj("RootChild"));
+			nestedChild = nestedBuilder.fieldGet(nestedSource, "child", Obj(SymbolTable.intern("RootChild")));
 		nestedBuilder.fieldGet(nestedSource, "tag", I32);
 		nestedBuilder.call("retain", [nestedCopy, nestedChild], Void);
 		nestedBuilder.returnValue(nestedBuilder.constInt(42));
@@ -442,7 +443,7 @@ class WasmBackendMain {
 		var manyRootsBuilder = new IrBuilder(),
 			manyRootArguments:Array<IrValue> = [];
 		for (index in 0...40)
-			manyRootArguments.push(manyRootsBuilder.argument('root$index', Obj("Marker")));
+			manyRootArguments.push(manyRootsBuilder.argument('root$index', Obj(SymbolTable.intern("Marker"))));
 		manyRootsBuilder.call("root_safepoint", manyRootArguments, Void);
 		manyRootsBuilder.returnValue(manyRootsBuilder.constInt(0));
 		var manyRootsFunction = manyRootsBuilder.finish("manyRoots", I32, Ordinary),
@@ -907,8 +908,8 @@ class WasmBackendMain {
 			base: "Base",
 			interfaces: ["Readable"],
 			fields: [
-				{name: "parent", type: Obj("Node")},
-				{name: "children", type: Array(Obj("Node"))}
+				{name: "parent", type: Obj(SymbolTable.intern("Node"))},
+				{name: "children", type: Array(Obj(SymbolTable.intern("Node")))}
 			],
 			methods: []
 		});
@@ -917,19 +918,19 @@ class WasmBackendMain {
 			cases: [
 				{name: "None", params: []},
 				{name: "Some", params: [I32]},
-				{name: "Node", params: [Obj("Node")]}
+				{name: "Node", params: [Obj(SymbolTable.intern("Node"))]}
 			]
 		});
 		program.staticFields = [
-			{name: "nodes", type: Array(Obj("Node"))},
-			{name: "iterator", type: Iterator(Obj("Node"))},
-			{name: "callback", type: Function([Obj("Node")], Enum("Choice"))},
+			{name: "nodes", type: Array(Obj(SymbolTable.intern("Node")))},
+			{name: "iterator", type: Iterator(Obj(SymbolTable.intern("Node")))},
+			{name: "callback", type: Function([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))},
 			{name: "dynamic", type: Dyn},
 			{name: "type", type: TypeRef},
 			{name: "bytes", type: Bytes},
 			{name: "managedBytes", type: ManagedBytes},
-			{name: "abstract", type: Abstract("Handle")},
-			{name: "virtual", type: Virtual("Readable")}
+			{name: "abstract", type: Abstract(SymbolTable.intern("Handle"))},
+			{name: "virtual", type: Virtual(SymbolTable.intern("Readable"))}
 		];
 		var mainBuilder = new IrBuilder();
 		mainBuilder.returnValue(mainBuilder.constInt(42));
@@ -941,7 +942,7 @@ class WasmBackendMain {
 		var repeatedPlan = new WasmGcTypePlan(program);
 		if (repeatedPlan.objectType("Node") != nodeIndex
 			|| repeatedPlan.enumConstructorType("Choice", 2) != plan.enumConstructorType("Choice", 2)
-			|| repeatedPlan.arrayStorageType(Obj("Node")) != plan.arrayStorageType(Obj("Node")))
+			|| repeatedPlan.arrayStorageType(Obj(SymbolTable.intern("Node"))) != plan.arrayStorageType(Obj(SymbolTable.intern("Node"))))
 			throw "Wasm GC type indices must be stable for identical IR programs";
 		if (baseIndex >= nodeIndex
 			|| plan.objectFieldIndex("Node", "id") != WasmGcTypePlan.OBJECT_HEADER_FIELDS
@@ -952,9 +953,9 @@ class WasmBackendMain {
 			nodeConstructorIndex = plan.enumConstructorType("Choice", 2);
 		if (plan.enumFieldIndex("Choice", 2, 0) != 1)
 			throw "Wasm GC enum payload fields must follow the shared tag";
-		var nodesArrayIndex = plan.arrayType(Obj("Node")),
-			nodeStorageIndex = plan.arrayStorageType(Obj("Node")),
-			iteratorIndex = plan.iteratorType(Obj("Node"));
+		var nodesArrayIndex = plan.arrayType(Obj(SymbolTable.intern("Node"))),
+			nodeStorageIndex = plan.arrayStorageType(Obj(SymbolTable.intern("Node"))),
+			iteratorIndex = plan.iteratorType(Obj(SymbolTable.intern("Node")));
 		var dynamicIsAnyRef = switch plan.valueType(Dyn) {
 			case Ref(ref): ref.nullable && isAnyHeapType(ref.heap);
 			default: false;
@@ -1016,7 +1017,7 @@ class WasmBackendMain {
 			case Value(Ref(ref)): ref.nullable && isTypeHeap(ref.heap, nodesArrayIndex);
 			default: false;
 		};
-		var callbackUsesClosure = switch plan.valueType(Function([Obj("Node")], Enum("Choice"))) {
+		var callbackUsesClosure = switch plan.valueType(Function([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) {
 			case Ref(ref): ref.nullable && isTypeHeap(ref.heap, plan.closureTypeIndex);
 			default: false;
 		};
@@ -1030,14 +1031,14 @@ class WasmBackendMain {
 		repeatedPlan.addTo(repeatedModule);
 		var first = module.typeCount(),
 			signature = plan.wasmFunctionType([], I32),
-			callback = plan.wasmFunctionType([Obj("Node")], Enum("Choice"));
+			callback = plan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")));
 		if (module.typeIndex(signature) != first || module.typeIndex(callback) != first + 1
 			|| module.typeIndex(plan.wasmFunctionType([], I32)) != first
-			|| module.typeIndex(plan.wasmFunctionType([Obj("Node")], Enum("Choice"))) != first + 1
+			|| module.typeIndex(plan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) != first + 1
 			|| module.typeCount() != first + 2)
 			throw "Wasm GC function signatures must be interned once on first use";
 		if (repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([], I32)) != first
-			|| repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([Obj("Node")], Enum("Choice"))) != first + 1)
+			|| repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) != first + 1)
 			throw "Wasm GC function type indices must be stable for identical IR programs";
 		module.addFunction(new WasmFunction("main", signature, [], [I32Const(42), Return]));
 		module.exports.push({name: "main", functionIndex: 0});
@@ -1068,7 +1069,7 @@ class WasmBackendMain {
 		assertGcTypePlanRejected(cycle, "The Wasm GC type planner accepted cyclic class inheritance");
 
 		var missing = new IrProgram("main");
-		missing.staticFields.push({name: "missing", type: Obj("Missing")});
+		missing.staticFields.push({name: "missing", type: Obj(SymbolTable.intern("Missing"))});
 		assertGcTypePlanRejected(missing, "The Wasm GC type planner accepted an undeclared object reference");
 	}
 

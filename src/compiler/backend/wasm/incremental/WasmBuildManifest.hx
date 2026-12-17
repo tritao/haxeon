@@ -21,7 +21,6 @@ import haxe.io.Bytes;
  * pre-lowering passes, module setup, per-function lowering, and binary encoding completely, returning the byte-identical
  * module directly without touching `StoredBackendUnits` or dirtying the query store.
  */
-@:nullSafety(Strict)
 class WasmBuildManifest {
 	public static inline final FORMAT = "wasm-manifest-v1";
 

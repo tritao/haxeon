@@ -156,7 +156,6 @@ class PositionalName {
 }
 
 /** A lambda's code fingerprint and the C natives of the program it was taken in (`PositionalName.fingerprint`). */
-@:nullSafety(Strict)
 class PositionalPrint {
 	public final natives:String;
 	public final print:String;

@@ -141,7 +141,7 @@ class IrProgramAssemblerMain {
 		expect(new compiler.ir.inspect.IrInterpreter(nullableWidth).run("Main.main") == 1,
 			"IR interpretation must normalize nullable narrow payloads");
 
-		var source = new SourceFile("Box.hx", "class Box { public var value:Int; } function main():Int return 0;"),
+		var source = new SourceFile("Box.hx", "class Box { public var value:Int = 0; } function main():Int return 0;"),
 			box = findObject(objectsOf(Frontend.typeFile(source)), "Box");
 		expect(box.fields.length == 1,
 			"typed object metadata should become IR metadata");

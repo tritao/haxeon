@@ -28,7 +28,6 @@ private typedef CxxCallbackType = {
 }
 
 /** Lowers supported C++ declarations into ordinary HXI ABI declarations. */
-@:nullSafety(Strict)
 class CxxAbiLowerer {
 	public static function lower(model:CxxModel, target:String, ?library:String, ?interfaceName:String,
 			?dependencies:Array<String>,

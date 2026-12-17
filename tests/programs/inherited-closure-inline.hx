@@ -31,7 +31,7 @@ class Leaf extends Derived {
 }
 
 class Holder {
-	public var base:Base;
+	public var base:Base = new Base(0);
 
 	public function new() {}
 }

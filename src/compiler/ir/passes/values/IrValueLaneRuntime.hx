@@ -40,7 +40,6 @@ enum abstract IrLaneStorageOperation(Int) to Int {
  * Each function declares its role (`IrFunctionKind.ValueLaneRuntime`) and each primitive is recognized by its runtime symbol
  * (`storageOperation`); their names (`name`, `storageName`) are only their linkage.
  */
-@:nullSafety(Strict)
 class IrValueLaneRuntime {
 	static inline final PREFIX = "$lane-runtime:";
 	static inline final PRIMITIVE = "$lane-storage:";

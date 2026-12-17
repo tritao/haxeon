@@ -52,7 +52,6 @@ private typedef ScalarArgumentChoice = {
  * (docs/design/IR_CORE_COLUMNS.md, migration): value joins are split first (`IrValuePhiScalarization`), then each candidate is
  * cloned with its value arguments expanded into slots, and direct calls are redirected to the clones in place.
  */
-@:nullSafety(Strict)
 class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** The functions each function takes as closures (`closureNames`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -610,7 +609,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				return layouts(key);
 			case _:
 				var split = key.indexOf("\u0001");
-				return intern(resolveMethod(Obj(key.substr(0, split)), key.substr(split + 1)) ?? "");
+				return intern(resolveMethod(Obj(SymbolTable.intern(key.substr(0, split))), key.substr(split + 1)) ?? "");
 		}
 	}
 
@@ -718,7 +717,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						if (methodNames.exists(method)) {
 							var receiver = body.valueType(body.operand(row, 0));
 							switch receiver {
-								case Obj(name):
+								case Obj(nameSym): var name = nameSym.name();
 									reader.read(METHOD, name + "\u0001" + method);
 								default:
 							}
@@ -785,7 +784,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** Reads, through `reader`, the layout of each object `type` names (`LAYOUT`), whether a value object or not. */
 	static function readTypeLayouts(type:IrType, reader:compiler.ir.reuse.IrFactReader):Void
 		switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				reader.read(LAYOUT, name);
 			case Nullable(inner), Array(inner), Iterator(inner):
 				readTypeLayouts(inner, reader);
@@ -966,7 +965,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								&& !onlyForeign(specialized, out))
 								return true;
 						}
-						if (valueResult && Type.enumEq(resultType, Obj(name)) && !places.contains(out))
+						if (valueResult && Type.enumEq(resultType, Obj(SymbolTable.intern(name))) && !places.contains(out))
 							return true;
 					case IrOpcode.Call, IrOpcode.MethodCall:
 						if (valueResult && isValue(specialized.valueType(specialized.output(row))))
@@ -1103,7 +1102,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	static function isValueIn(type:IrType, objects:IrObjectTable):Bool
 		return switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
@@ -1748,7 +1747,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: throw new InternalError("Invalid scalar field owner");
 		};
 		var object = objectTable().get(objectName);
@@ -1761,7 +1760,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	function resolveMethod(type:IrType, method:String):Null<String> {
 		var name = switch type {
-			case Obj(value): value;
+			case Obj(valueSym): var value = valueSym.name(); value;
 			default: return null;
 		};
 		var root = objectTable().get(name);
@@ -1775,7 +1774,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 }
 
 /** What the choice of scalar ABI candidates reads of a function (`IrScalarArguments.choiceRead`). */
-@:nullSafety(Strict)
 class IrScalarChoiceRead {
 	/** The function itself when it may be a candidate: the choice reads all of it. */
 	public final whole:Null<IrFunction>;

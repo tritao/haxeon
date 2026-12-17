@@ -55,6 +55,7 @@ struct Label {
 	public function new(text:String) {
 		this.text = text;
 		frame = new Frame(4);
+		opacity = cast 0.0;
 	}
 	public function changeText(next:String):String {
 		text = next;

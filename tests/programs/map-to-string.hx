@@ -63,7 +63,10 @@ function main():Int {
 	check(dynamicText(["x" => 1.5]), "[x => 1.5]");
 	check(dynamicText([1 => true]), "[1 => true]");
 	check(dynamicText(["list" => [1, 2]]), "[list => [1,2]]");
-	check(nested.get("nested").get("a") + "", "1");
+	var inner = nested.get("nested");
+	if (inner == null)
+		throw "expected nested map";
+	check(inner.get("a") + "", "1");
 
 	#if !wasm
 	trace(strings);

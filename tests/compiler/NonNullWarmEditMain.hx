@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlFunction.HlInstruction;
 
@@ -55,7 +56,7 @@ class NonNullWarmEditMain {
 	/** Builds `files`, replaces `from` by `to` in `path`, and compares the warm build with a fresh one. */
 	static function edit(files:Map<String, String>, path:String, from:String, to:String, check:Bool, what:String):Void {
 		var compiler = newCompiler(files);
-		compiler.options = new CompileOptions({checkReuse: check});
+		compiler.options = new CompileOptions({checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
 		var first = compiler.compile("Main").artifact.hashLink().module;
 		// First change only a literal. The lowering facts carry over until the next edit changes nullability.
 		var main = StringTools.replace(files.get("Main.hx") ?? "", "? 42 :", "? 43 :");
@@ -97,6 +98,7 @@ class NonNullWarmEditMain {
 	static function newCompiler(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

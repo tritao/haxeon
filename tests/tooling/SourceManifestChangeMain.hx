@@ -14,7 +14,7 @@ import sys.io.File;
  * files from its stored result.
  */
 class SourceManifestChangeMain {
-	static var root:String;
+	static var root:String = "";
 
 	static function main():Void {
 		root = FileSystem.fullPath(".") + "/out/source-manifest-change-" + Std.random(0x3fffffff);
@@ -220,7 +220,8 @@ class SourceManifestChangeMain {
 		expect(warm.failure == null, label + ": the warm build builds: " + warm.failure);
 		expect(cold.failure == null, label + ": a new session builds: " + cold.failure);
 		expect(warm.reused, label + ": the session stays warm");
-		var warmResult:CompileResult = warm.result, coldResult:CompileResult = cold.result;
+		var warmResult:CompileResult = Needed.present(warm.result, "warm.result"),
+			coldResult:CompileResult = Needed.present(cold.result, "cold.result");
 		expect(warmResult.artifact.hashLink().hashLinkBytes().flatten()
 			.compare(coldResult.artifact.hashLink().hashLinkBytes().flatten()) == 0,
 			label + ": the warm module is a new session's");

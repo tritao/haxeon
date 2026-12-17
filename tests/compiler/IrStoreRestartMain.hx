@@ -20,7 +20,7 @@ class IrStoreRestartMain {
 			=> "class Point { public var x:Int; public var y:Int; public function new(x:Int, y:Int) { this.x = x; this.y = y; } "
 			+ "public function sum():Int return x + y; }",
 		// Reading an unwritten reference forces post-inline null folding to recreate a body on a checked restart.
-		"Shapes.hx" => "class Shapes { public static var hook:Point; public static var saved:Point; "
+		"Shapes.hx" => "class Shapes { public static var hook:Null<Point>; public static var saved:Null<Point>; "
 			+ "public static function total(points:Array<Point>):Int { var result = 0; "
 			+ "for (point in points) result += point.sum(); saved = hook; return result; } "
 			+ "public static function scaled(points:Array<Point>, by:Int):Array<Point> return points.map(p -> new Point(p.x * by, p.y)); }",

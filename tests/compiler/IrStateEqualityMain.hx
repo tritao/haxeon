@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
@@ -58,7 +59,9 @@ class IrStateEqualityMain {
 		return rows -> {
 			for (operand in operands)
 				rows.operand(operand);
-			rows.row(opcode, output == null ? -1 : rows.value(output), aux, where == null ? at() : where);
+			var out = output;
+			var pos = where;
+			rows.row(opcode, out == null ? -1 : rows.value(out), aux, pos == null ? at() : pos);
 		};
 
 	static var checks = 0;
@@ -102,12 +105,12 @@ class IrStateEqualityMain {
 					row(opcode, v, [v, w], 0, elsewhere)
 				]);
 			case TypeId:
-				var first = IrTypeIds.id(Enum("First"));
+				var first = IrTypeIds.id(Enum(SymbolTable.intern("First")));
 				rowCase(row(opcode, v, [w], first), [
 					row(opcode, changed, [w], first),
 					row(opcode, v, [changed], first),
-					row(opcode, v, [w], IrTypeIds.id(Enum("Second"))),
-					row(opcode, v, [w], IrTypeIds.id(Function([Nullable(I64), Obj("Box")], Dyn))),
+					row(opcode, v, [w], IrTypeIds.id(Enum(SymbolTable.intern("Second")))),
+					row(opcode, v, [w], IrTypeIds.id(Function([Nullable(I64), Obj(SymbolTable.intern("Box"))], Dyn))),
 					row(opcode, v, [w], first, elsewhere)
 				]);
 			case SymbolId:
@@ -242,7 +245,7 @@ class IrStateEqualityMain {
 			GeneratedHelper,
 			ScalarArguments("owner.method", Ordinary),
 			ScalarArguments("$optional-scalar:owner.method", OptionalScalar("owner.method",
-				Provider(Obj("Owner"), compiler.core.Provides.ProviderOperations
+				Provider(Obj(SymbolTable.intern("Owner")), compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.TypedDispatchEntry, "$typed-dispatch:1:I:m")))),
 			FreshArguments("owner.method"),
 			Provider(I32, compiler.core.Provides.ProviderOperation.InlineEnumHelper),
@@ -258,26 +261,26 @@ class IrStateEqualityMain {
 			WasmClosureRestore,
 			EnumEquality(true),
 			EnumEquality(false),
-			EnumDynamicUnbox(Enum("Example")),
-			EnumTagAdapter(EnumTag("Example"), true),
-			EnumTagAdapter(EnumTag("Example"), false),
-			EnumDynamicBox(Enum("Example"), false),
-			EnumDynamicBox(Enum("Example"), true),
-			EnumDynamicTest(Enum("Example"), false),
-			EnumDynamicTest(Enum("Example"), true),
+			EnumDynamicUnbox(Enum(SymbolTable.intern("Example"))),
+			EnumTagAdapter(EnumTag(SymbolTable.intern("Example")), true),
+			EnumTagAdapter(EnumTag(SymbolTable.intern("Example")), false),
+			EnumDynamicBox(Enum(SymbolTable.intern("Example")), false),
+			EnumDynamicBox(Enum(SymbolTable.intern("Example")), true),
+			EnumDynamicTest(Enum(SymbolTable.intern("Example")), false),
+			EnumDynamicTest(Enum(SymbolTable.intern("Example")), true),
 			EnumDynamicEquality(false),
 			EnumDynamicEquality(true),
-			InlineEnumCase(Enum("Example"), Construct(1)),
-			InlineEnumCase(Enum("Example"), Field(1, 2)),
-			InlineEnumCase(Enum("Example"), NullValue),
-			InlineEnumCase(Enum("Example"), Index),
-			InlineEnumCase(Enum("Example"), IsNull),
-			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldRead),
-			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldWrite),
-			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.PlaceRead(true)),
-			OptionalField(Obj("Owner"), "field", ["a", "b"], IrOptionalFieldRole.PlaceRead(false)),
-			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceWrite),
-			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceMethod("Value.method")),
+			InlineEnumCase(Enum(SymbolTable.intern("Example")), Construct(1)),
+			InlineEnumCase(Enum(SymbolTable.intern("Example")), Field(1, 2)),
+			InlineEnumCase(Enum(SymbolTable.intern("Example")), NullValue),
+			InlineEnumCase(Enum(SymbolTable.intern("Example")), Index),
+			InlineEnumCase(Enum(SymbolTable.intern("Example")), IsNull),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.FieldRead),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.FieldWrite),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.PlaceRead(true)),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a", "b"], IrOptionalFieldRole.PlaceRead(false)),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"], IrOptionalFieldRole.PlaceWrite),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"], IrOptionalFieldRole.PlaceMethod("Value.method")),
 			NullableScalar(I32, IrNullableScalarRole.Require),
 			NullableScalar(F64, IrNullableScalarRole.Equal),
 			NullableScalar(Bool, IrNullableScalarRole.Make),
@@ -298,19 +301,19 @@ class IrStateEqualityMain {
 			OptionalWrite(["b"], I32),
 			RequireScalar(F64)
 		]) {
-			var slot = body.copyAs(body.name, ValueArraySlot(3, Obj("Element"), operation));
+			var slot = body.copyAs(body.name, ValueArraySlot(3, Obj(SymbolTable.intern("Element")), operation));
 			if (!IrFunctionStateEquality.same(slot, IrBodyCodec.decode(IrBodyCodec.encode(slot))))
 				throw 'Value-array slot operation failed to round-trip: $operation';
 		}
-		var slotA = body.copyAs(body.name, ValueArraySlot(3, Obj("Element"), Read(2, ["a"], true))),
-			slotB = body.copyAs(body.name, ValueArraySlot(3, Obj("Element"), Read(2, ["b"], true)));
+		var slotA = body.copyAs(body.name, ValueArraySlot(3, Obj(SymbolTable.intern("Element")), Read(2, ["a"], true))),
+			slotB = body.copyAs(body.name, ValueArraySlot(3, Obj(SymbolTable.intern("Element")), Read(2, ["b"], true)));
 		if (IrFunctionStateEquality.same(slotA, slotB))
 			throw "Distinct slot paths must differ";
 		compare(slotA, slotB);
 		var placeA = body.copyAs(body.name,
-			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceWrite)),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"], IrOptionalFieldRole.PlaceWrite)),
 			placeB = body.copyAs(body.name,
-				OptionalField(Obj("Owner"), "field", ["b"], IrOptionalFieldRole.PlaceWrite));
+				OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["b"], IrOptionalFieldRole.PlaceWrite));
 		if (IrFunctionStateEquality.same(placeA, placeB))
 			throw "Distinct optional field paths must differ";
 		// A copy in another ABI is what its original is declared: copies of differently declared originals differ.
@@ -319,7 +322,7 @@ class IrStateEqualityMain {
 		if (IrFunctionStateEquality.same(copyA, copyB))
 			throw "Copies of differently declared originals must differ";
 		compare(copyA, copyB);
-		var renamedSlot = body.copyAs(body.name, ValueArraySlot(4, Obj("Element"), Read(2, ["a"], true)));
+		var renamedSlot = body.copyAs(body.name, ValueArraySlot(4, Obj(SymbolTable.intern("Element")), Read(2, ["a"], true)));
 		if (IrBodyCodec.codeFingerprint(slotA) != IrBodyCodec.codeFingerprint(renamedSlot))
 			throw "Slot linkage IDs must not change code fingerprints";
 

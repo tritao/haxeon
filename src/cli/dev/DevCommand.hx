@@ -51,7 +51,6 @@ import haxe.io.Path;
  *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
  *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
  */
-@:nullSafety(Strict)
 class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
 	public static function run(arguments:Array<String>, sdk:String):Int {

@@ -11,7 +11,6 @@ import portable.Collector;
  * What survives a phase lies scattered over the pages the phase filled, which a collection alone cannot give back, so the
  * boundary also compacts, where the process allows it (`ProcessMemory.oneShotCompile`).
  */
-@:nullSafety(Strict)
 class PhaseCollections {
 	/** What a boundary copies at most: the copies are mapped before the pages they leave are released, at the end of a phase. */
 	static inline final COPY_LIMIT_BYTES = 32.0 * 1024 * 1024;

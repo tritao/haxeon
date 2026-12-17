@@ -40,25 +40,25 @@ private class Process {
 	public function new(offset:Int, padding:Int, reversed:Bool) {
 		this.offset = offset;
 		var identity = QueryKeyIdentity.byName(key -> "n" + (key - offset),
-			name -> Std.parseInt(name.substr(1)) + offset),
+			name -> Needed.present(Std.parseInt(name.substr(1)), 'key "$name"') + offset),
 			codec = new QueryValueCodec<Total>((value, _, output) -> output.int(value.value),
 				(input, _) -> new Total(input.int()));
 		for (index in 0...padding)
 			database.register(QueryKind.input("padding" + index, digestInt, sameInt));
 		function registerSource()
-			source = database.register(QueryKind.input("source", digestInt, sameInt).persistAs(identity));
+			return database.register(QueryKind.input("source", digestInt, sameInt).persistAs(identity));
 		function registerMagnitude()
-			magnitude = database.register(QueryKind.derived("magnitude", (db, key) -> {
+			return database.register(QueryKind.derived("magnitude", (db, key) -> {
 				count("magnitude");
 				var value = db.get(source, key);
 				return value < 0 ? -value : value;
 			}, digestInt, sameInt).persistAs(identity));
 		if (reversed) {
-			registerMagnitude();
-			registerSource();
+			magnitude = registerMagnitude();
+			source = registerSource();
 		} else {
-			registerSource();
-			registerMagnitude();
+			source = registerSource();
+			magnitude = registerMagnitude();
 		}
 		hidden = database.register(QueryKind.derived("hidden", (db, key) -> {
 			count("hidden");
@@ -210,7 +210,8 @@ class QueryStoreMain {
 
 		// A valid multi-block segment opens and reads cleanly.
 		var reader = @:privateAccess QueryStoreReader.open(segment);
-		expect(reader != null, "multi-block segment opens");
+		if (reader == null)
+			throw "multi-block segment opens";
 		reader.sectionLength();
 		expect(reader.bytes().compare(payload) == 0, "section 0 reads cleanly");
 		reader.sectionLength();
@@ -223,7 +224,8 @@ class QueryStoreMain {
 		var flipPos = QueryStoreWriter.PROLOGUE + blockSize * 2 + 128;
 		badBlock2.set(flipPos, badBlock2.get(flipPos) ^ 0x40);
 		var r2 = @:privateAccess QueryStoreReader.open(badBlock2);
-		expect(r2 != null, "open does not verify untouched body blocks");
+		if (r2 == null)
+			throw "open does not verify untouched body blocks";
 		r2.sectionLength();
 		expect(r2.bytes().compare(payload) == 0, "reading an intact earlier block succeeds");
 		r2.skipSection();
@@ -238,7 +240,8 @@ class QueryStoreMain {
 		// `bytesInPlace` also verifies every block overlapping the returned view: section 1 starts in intact block 1 and
 		// straddles into block 2, so flipping a byte in block 2 makes `bytesInPlace` on section 1 throw `StoreUnreadable`.
 		var r2InPlace = @:privateAccess QueryStoreReader.open(badBlock2);
-		expect(r2InPlace != null, "open succeeds before bytesInPlace");
+		if (r2InPlace == null)
+			throw "open succeeds before bytesInPlace";
 		r2InPlace.skipSection();
 		r2InPlace.sectionLength();
 		var caughtInPlace = false;
@@ -301,7 +304,8 @@ class QueryStoreMain {
 		exactWriter.laidOut(blockSize - 4, (buf, at) -> buf.fill(at, blockSize - 4, 0x5A));
 		var exactBytes = @:privateAccess exactWriter.finish([1, 1]).bytes();
 		var exactReader = @:privateAccess QueryStoreReader.open(exactBytes);
-		expect(exactReader != null, "exact block-boundary body segment opens");
+		if (exactReader == null)
+			throw "exact block-boundary body segment opens";
 		expect(exactReader.bytes().length == blockSize - 4, "exact block-boundary body reads cleanly");
 	}
 
@@ -353,7 +357,8 @@ class QueryStoreMain {
 			writer.text(name);
 		var segment = @:privateAccess writer.finish([1, 1]).bytes();
 		var reader = @:privateAccess QueryStoreReader.open(segment);
-		expect(reader != null, "UTF-8 name table opens");
+		if (reader == null)
+			throw "UTF-8 name table opens";
 		for (name in names)
 			expect(reader.text() == name, "UTF-8 name round trip " + name);
 

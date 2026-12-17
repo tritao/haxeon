@@ -66,7 +66,8 @@ function main():Int {
 	var view:Named = keys[10];
 	if (named.get(view) != 10.5 || flags.get(keys[9]) != true || flags.get(keys[10]) != false)
 		return 10;
-	if ((objects.get(keys[0]):Key).id != 999)
+	var firstObject = objects.get(keys[0]);
+	if (firstObject == null || firstObject.id != 999)
 		return 11;
 
 	// A copy is its own table.

@@ -1,5 +1,6 @@
 package compiler.ir.passes.values;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrScalarStorage;
@@ -61,7 +62,6 @@ private enum LanePart {
  * separate lane. A Flat value occupies its exact C byte layout, including padding; this also holds for a Flat value
  * nested in a managed struct. Packed scalar fields and C records can cross a word boundary at later element indices.
  */
-@:nullSafety(Strict)
 class IrValueLaneLayout {
 	final objects:IrObjectTable;
 	final pointerBits:Int;
@@ -121,7 +121,7 @@ class IrValueLaneLayout {
 					scalarBits = aligned + size * 8;
 			}
 		var cLayout = switch type {
-			case Obj(name): isFlat(name);
+			case Obj(nameSym): var name = nameSym.name(); isFlat(name);
 			default: false;
 		};
 		var stride = cLayout ? scalarBits : align(scalarBits, wordBits);
@@ -171,10 +171,10 @@ class IrValueLaneLayout {
 	function append(type:IrType, path:Array<String>, visiting:Array<String>, storage:Null<IrScalarStorage>,
 			parts:Array<LanePart>):Void {
 		switch type {
-			case Nullable(Obj(name)) if (isValue(name)):
+			case Nullable(Obj(nameSym)) if (isValue(nameSym.name())): var name = nameSym.name();
 				parts.push(Leaf(presence(path)));
-				append(Obj(name), path, visiting, null, parts);
-			case Obj(name) if (isValue(name)):
+				append(Obj(SymbolTable.intern(name)), path, visiting, null, parts);
+			case Obj(nameSym) if (isValue(nameSym.name())): var name = nameSym.name();
 				if (visiting.indexOf(name) >= 0)
 					throw new InternalError('Value layout contains a by-value cycle at "$name"');
 				var object = requireValue(name), next = visiting.concat([name]), nativeLayout = object.nativeLayout;
@@ -222,7 +222,7 @@ class IrValueLaneLayout {
 			var fieldPath = path.concat([field.name]), offset = base + native.offset;
 			if (native.inlineRecord) {
 				var child = switch IrTypeTools.valueType(field.type) {
-					case Obj(name): requireValue(name);
+					case Obj(nameSym): var name = nameSym.name(); requireValue(name);
 					default: throw new InternalError('Invalid Flat field "${object.name}.${field.name}"');
 				};
 				if (child.nativeLayout == null) throw new InternalError('Missing Flat layout for "${child.name}"');
@@ -304,7 +304,7 @@ class IrValueLaneLayout {
 			case I64 | F64: 64;
 			case RawPtr: pointerBits;
 			case TypeRef: target == HashLink ? pointerBits : 32;
-			case Abstract("native_callback") if (target != HashLink): 32;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK && target != HashLink): 32;
 			default: return null;
 		};
 		if (storage != null && ((switch (type) {

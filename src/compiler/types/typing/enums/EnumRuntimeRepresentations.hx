@@ -12,7 +12,6 @@ import compiler.types.typing.ProgramTypeUses;
 import compiler.types.typing.TypingSession;
 
 /** Concrete enum declarations are retained before erasure, including cases which do not mention T. */
-@:nullSafety(Strict)
 class EnumRuntimeRepresentations {
 	final session:TypingSession;
 	final recursion:EnumRecursion;

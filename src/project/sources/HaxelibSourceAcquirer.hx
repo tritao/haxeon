@@ -11,7 +11,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Imports Haxelib metadata into an immutable Haxeon source-cache entry. */
-@:nullSafety(Strict)
 class HaxelibSourceAcquirer implements SourceAcquirer {
 	final cacheRoot:String;
 	final archiveRoot:String;

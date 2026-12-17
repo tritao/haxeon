@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrFunctionDigest;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -13,7 +14,7 @@ class IrFunctionDigestMain {
 			throw message;
 
 	static function make(name:String, constant:Int, callee:String, result:IrType):IrFunction {
-		var b = new IrBuilder(), receiver = b.argument("receiver", Obj("Box"));
+		var b = new IrBuilder(), receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
 		b.call(callee, [receiver], Void);
 		b.returnValue(b.constInt(constant));
 		return b.finish(name, result, Ordinary);

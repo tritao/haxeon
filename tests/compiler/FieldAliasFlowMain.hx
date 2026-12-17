@@ -54,8 +54,8 @@ class FieldAliasFlowMain {
 	static function inlineSetterKeepsOtherRefinements():Void {
 		// The setter is another module's, so the edit changes only its body and the caller is rebuilt for reading it.
 		var style =
-			'class Style { public var width(default, set):Int; public var height(default, set):Int; '
-			+ 'public var assigned(default, null):Int; public function new() { width = 0; height = 0; assigned = 0; } '
+			'class Style { public var width(default, set):Int = 0; public var height(default, set):Int = 0; '
+			+ 'public var assigned(default, null):Int = 0; public function new() {} '
 			+ 'inline function set_width(v:Int):Int { assigned |= 1; return width = v; } '
 			+ 'inline function set_height(v:Int):Int { this.assigned |= 2; return this.height = v; } } '
 			+ 'class Log { public static var items:Array<Int> = []; public static function add(v:Int) items.push(v); }',

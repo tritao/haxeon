@@ -59,7 +59,6 @@ private typedef HlcModuleGroupResult = {
 @:allow(compiler.backend.c.CFunctionLower)
 @:allow(compiler.backend.c.CImage)
 @:allow(compiler.backend.c.CUnitCache)
-@:nullSafety(Strict)
 class CModule {
 	public final code:HlCode;
 	public final symbols:HlSymbolTable;
@@ -508,7 +507,7 @@ class CModule {
 	/** The function a value class's method `name` is, called directly as `HlLower` calls it; null for other receivers. */
 	public function valueMethod(type:IrType, name:String):Null<String> {
 		var object = switch type {
-			case Obj(objectName): this.object(objectName);
+			case Obj(objectSym): this.object(objectSym.name());
 			default: null;
 		};
 		if (object == null || !object.isValue)
@@ -522,7 +521,7 @@ class CModule {
 	/** The native storage of field `name` of object type `type` or a base (`IrFieldStorage.scalar`), or null. */
 	public function fieldStorage(type:IrType, name:String):Null<compiler.ir.Ir.IrScalarStorage> {
 		var owner = switch type {
-			case Obj(objectName): object(objectName);
+			case Obj(objectSym): object(objectSym.name());
 			default: null;
 		};
 		while (owner != null) {

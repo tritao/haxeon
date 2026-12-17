@@ -15,7 +15,6 @@ import compiler.types.TypeRelations;
  * grow. Every new specialization has to be added here, typed, lowered, and
  * covered by an end-to-end runtime test.
  */
-@:nullSafety(Strict)
 class RuntimeType {
 	/** An intrinsic `Std`'s body calls (`Std.int` of a Float), registered with the compiler's other intrinsics or not at all. */
 	static inline final STD_INTRINSIC = "__std_int_f64";

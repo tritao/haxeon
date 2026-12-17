@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule;
@@ -25,7 +26,7 @@ class WasmClosureReceiverRuntimeMain {
 				name: "query" + index,
 				library: "haxeon_runtime",
 				symbol: "__closure_receiver_if_match",
-				arguments: [Function([EnumTag(name)], EnumTag(name)), Function([I32], I32)],
+				arguments: [Function([EnumTag(SymbolTable.intern(name))], EnumTag(SymbolTable.intern(name))), Function([I32], I32)],
 				result: Dyn
 			});
 		}
@@ -63,7 +64,7 @@ class WasmClosureReceiverRuntimeMain {
 			if (functions.get("query" + index) != first)
 				throw "Closure receiver aliases duplicated the physical native body";
 			if (!compiler.ir.IrVerifier.sameType(program.natives[index].arguments[0],
-				Function([EnumTag("Tag" + index)], EnumTag("Tag" + index))))
+				Function([EnumTag(SymbolTable.intern("Tag" + index))], EnumTag(SymbolTable.intern("Tag" + index)))))
 				throw "Sharing a physical native erased its nominal signature";
 		}
 		Sys.println("PASS: 32 nominal closure queries share one physical native body");

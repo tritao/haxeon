@@ -26,7 +26,6 @@ import compiler.types.TypedAst.TypedProgram;
  * The objects `publishObjects` gives the typed program, and what besides queries they were made of, which a later build compares:
  * its classes, by identity, its structures and the objects its typing made for closures.
  */
-@:nullSafety(Strict)
 class PublishedObjects {
 	public final classes:Array<compiler.types.TypedAst.TypedClass>;
 	public final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
@@ -55,7 +54,6 @@ class PublishedObjects {
  * which a later build compares: the program's modules, each module's structures and canonical classes, and the typed program's
  * structures.
  */
-@:nullSafety(Strict)
 class KeptStructureObjects {
 	public final names:Array<String>;
 	public final structures:Array<Null<ModuleStructures>>;
@@ -85,7 +83,6 @@ class KeptStructureObjects {
  * a lowering fact that changed makes (`LoweringFacts`), or one a rollback dropped. What it was made of besides queries, the typed
  * program, it compares itself.
  */
-@:nullSafety(Strict)
 class ObjectPublication {
 	public final inputs:ComputedQueryKind<ObjectInputs>;
 	public final published:ComputedQueryKind<PublishedObjects>;
@@ -119,7 +116,6 @@ class ObjectPublication {
  * assembling declaration tables and boot initializers, running the target IR pipeline, and
  * verifying pipeline reuse.
  */
-@:nullSafety(Strict)
 class FrontendIrAssemblyPhase {
 	public static function skipObjects(build:FrontendBuild):Void {
 		var typedNew = build.typed();
@@ -516,9 +512,10 @@ class FrontendIrAssemblyPhase {
 			if (name != held.names[index])
 				return null;
 			var moduleState = modules.get(name),
-				structures = moduleState == null ? null : moduleState.structures();
+				structures = moduleState == null ? null : moduleState.structures(),
+				canonicalClasses = structures != null && moduleState != null ? state.canonicalClassesOf(name) : null;
 			if (structures != held.structures[index]
-				|| (structures != null && moduleState != null && moduleState.canonicalClasses != held.classes[index]))
+				|| (structures != null && moduleState != null && canonicalClasses != held.classes[index]))
 				return null;
 		}
 		return kind.current(state.queries, kind.slotOf(0)) ? held : null;
@@ -539,11 +536,13 @@ class FrontendIrAssemblyPhase {
 			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 		for (module in names) {
 			var moduleState = modules.get(module),
-				moduleStructures = moduleState == null ? null : moduleState.structures();
+				moduleStructures = moduleState == null ? null : moduleState.structures(),
+				canonicalClasses = moduleStructures != null && moduleState != null ? state.canonicalClassesOf(module)
+					: null;
 			structures.push(moduleStructures);
-			classes.push(moduleStructures != null && moduleState != null ? moduleState.canonicalClasses : null);
+			classes.push(canonicalClasses);
 			if (moduleStructures != null && moduleState != null)
-				for (structure in ModuleStructures.listed(moduleState, owners))
+				for (structure in ModuleStructures.listed(moduleState, owners, canonicalClasses))
 					if (!listed.exists(structure.name)) {
 						listed.set(structure.name, true);
 						kept.push(structure);

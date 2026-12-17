@@ -23,7 +23,6 @@ private typedef PayloadDependencyNode = {
  * the declarations its payloads reach, so each question solves the part of the program its root reaches, once per session: a build
  * that asks about a few enums reads a few declarations, not every enum and value class of the program.
  */
-@:nullSafety(Strict)
 class EnumRecursion {
 	final session:TypingSession;
 	final kind:EnumDependencyKind;

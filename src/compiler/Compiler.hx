@@ -286,7 +286,6 @@ typedef AnalysisRequest = {
 @:allow(compiler.compilation.CompilationTransaction)
 @:allow(compiler.compilation.AnalysisTransaction)
 @:allow(compiler.compilation.CompilationContext)
-@:nullSafety(Strict)
 class Compiler {
 	/**
 	 * What the builds own (`SessionState`): the modules, the types, the caches of the last build and the backend. A build works on a
@@ -453,7 +452,8 @@ class Compiler {
 		if (stored != null) {
 			if (stored.shifted)
 				shiftIdentityTables(state);
-			storeLoaded = state.queries.load(stored.identity, stored.segments, stored.prefixMatch);
+			storeLoaded = state.queries.load(stored.identity, stored.segments, stored.prefixMatch,
+				stored.independentSegments);
 		}
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
@@ -1021,7 +1021,7 @@ class Compiler {
 		for (index in 0...SHIFTED_IDS) {
 			var name = "$store-shift:" + index;
 			compiler.ir.IrSymbol.of(name);
-			compiler.ir.IrTypeIds.id(compiler.ir.Ir.IrType.Obj(name));
+			compiler.ir.IrTypeIds.id(compiler.ir.Ir.IrType.Obj(compiler.core.Symbol.SymbolTable.intern(name)));
 			var anchor = compiler.core.SourceAnchor.of(name, name).id;
 			compiler.ir.IrPosition.make(true, anchor, index, index + 1, index, index, index, index + 1, false,
 				null);

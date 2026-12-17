@@ -25,7 +25,6 @@ private typedef ElementValue = {
  * type, so `[IrInstruction, IrTerminator]` needs no common element type, every case is `_` or an array pattern with one
  * element per subject element, and the arms must cover every tuple unless the switch has a default.
  */
-@:nullSafety(Strict)
 class TupleSwitch {
 	/** The subject's elements when it is an array literal, which makes the switch a tuple switch; otherwise null. */
 	public static function subjectElements(subject:AstExpression):Null<Array<AstExpression>>

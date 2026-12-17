@@ -146,7 +146,6 @@ enum abstract TypedStmtKind(Int) from Int to Int {
 
 /** Sparse extra metadata for the rare `TypedExpression` nodes that set non-boolean `TypedExpressionExtra` fields. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodyExtra {
 	public final stableFlowValue:Bool;
 	public final mapKeySource:TypedExprId;
@@ -166,7 +165,6 @@ final class TypedBodyExtra {
 
 /** Columnar catch arm belonging to a `STry` statement. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodyCatch {
 	public final local:Int;
 	public final type:Int;
@@ -192,7 +190,6 @@ final class TypedBodyCatch {
 
 /** Columnar closure capture belonging to a `KLambda` expression. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodyCapture {
 	public static inline final SRC_LOCAL = 0;
 	public static inline final SRC_RECEIVER = 1;
@@ -223,7 +220,6 @@ final class TypedBodyCapture {
 
 /** Columnar switch statement case. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodySwitchCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -240,7 +236,6 @@ final class TypedBodySwitchCase {
 
 /** Columnar switch expression case. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodySwitchExprCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -255,7 +250,6 @@ final class TypedBodySwitchExprCase {
 
 /** Columnar predicate inside a switch arm or array pattern element. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodySwitchPredicate {
 	public final valueExpr:TypedExprId;
 	public final arrayLength:Int;
@@ -279,7 +273,6 @@ final class TypedBodySwitchPredicate {
 
 /** Columnar element of a fixed-length switch array pattern. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodySwitchArrayElement {
 	public final type:Int;
 	public final valueExpr:TypedExprId;
@@ -303,7 +296,6 @@ final class TypedBodySwitchArrayElement {
 
 /** Columnar switch arm shared by `SSwitch` and `KSwitchExpression`. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodySwitchArm {
 	public final valueExpr:TypedExprId;
 	public final subjectBinding:Int;
@@ -339,7 +331,6 @@ final class TypedBodySwitchArm {
 
 /** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, multi-file spans, copies, or paramOps. */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;
@@ -387,7 +378,6 @@ final class TypedBodyCold {
  * Rare non-boolean `TypedExpressionExtra` records are stored sparsely in `cold.extraExprIds` / `cold.extras`.
  */
 @:lifetime(typed)
-@:nullSafety(Strict)
 final class TypedBody {
 	public static inline final EXPR_STRIDE = 5;
 	public static inline final STMT_STRIDE = 4;
@@ -1514,7 +1504,6 @@ final class TypedBody {
  * Reusable per-worker scratch builder that encodes `Array<TypedStatement>` into a 2-buffer `TypedBody`
  * without reallocating scratch buffers between functions.
  */
-@:nullSafety(Strict)
 final class TypedBodyBuilder {
 	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FLOATS:Array<Float> = [];
@@ -1527,6 +1516,7 @@ final class TypedBodyBuilder {
 	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FILES:Array<SourceFile> = [];
 	static final EMPTY_PREDICATES:ReadOnlyArray<TypedBodySwitchPredicate> = [];
+	@:processWide("shared immutable empty switch-bindings sentinel, never mutated")
 	static final EMPTY_BINDINGS:Array<compiler.types.TypedAst.TypedSwitchBinding> = [];
 
 	final exprKind = new IrByteColumn();

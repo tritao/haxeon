@@ -7,7 +7,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /** Link the portable lane policy before the representation-specific storage and Dynamic array paths. */
-@:nullSafety(Strict)
 class WasmValueLaneRuntime {
 	/** A type descriptor alone does not make lane operations reachable. */
 	public static function isLinked(functions:Map<String, Int>):Bool

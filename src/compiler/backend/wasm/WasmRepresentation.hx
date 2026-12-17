@@ -21,7 +21,6 @@ enum WasmLoweringKind {
 	UseDefault;
 }
 
-@:nullSafety(Strict)
 abstract WasmLoweringResult(WasmLoweringKind) from WasmLoweringKind {
 	@:from static function fromInstructions(instructions:Array<WasmInstruction>):WasmLoweringResult
 		return Handled(instructions);
@@ -188,7 +187,6 @@ interface WasmModelRepresentation {
 }
 
 /** Explicit capability set selected once per module and instantiated per function. */
-@:nullSafety(Strict)
 class WasmRepresentationSet {
 	public final values:WasmValueRepresentation;
 	public final aggregates:WasmAggregateRepresentation;

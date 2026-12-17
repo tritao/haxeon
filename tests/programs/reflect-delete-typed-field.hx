@@ -6,6 +6,7 @@ typedef Record = {
 	@:optional var weight:Null<Float>;
 }
 
+@:nullSafety(Off)
 class Holder {
 	public var name:String = "holder";
 	public var size:Float = 2.5;
@@ -16,6 +17,7 @@ class Holder {
 		return name;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var record:Record = {count: 3, label: "three", weight: 1.5};
 	if (!Reflect.deleteField(record, "weight") || record.weight != null)
@@ -24,7 +26,7 @@ function main():Int {
 		return 2;
 	if (!Reflect.deleteField(record, "count") || record.count != 0)
 		return 3;
-	if (!Reflect.hasField(record, "weight"))
+	if (!Reflect.hasField(record, "label"))
 		return 4;
 	if (Reflect.deleteField(record, "missing"))
 		return 5;

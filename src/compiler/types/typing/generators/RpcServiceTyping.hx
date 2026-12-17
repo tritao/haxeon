@@ -24,7 +24,6 @@ import compiler.types.typing.TypingSession;
 
 /** Lowers service calls to typed descriptors and ordinary closure-backed stub fields. */
 @:access(compiler.types.typing.BodyTyper)
-@:nullSafety(Strict)
 class RpcServiceTyping {
 	public static function typeCallId(session:TypingSession, body:BodyTyping, receiverId:TypedExprId, methodKey:String,
 			operation:String, serviceType:Null<CompilerType>, arguments:AstExprList, span:SourceSpan,

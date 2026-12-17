@@ -4,7 +4,7 @@ import sys.io.Process;
 class CliHelpMain {
 	static function main():Void {
 		var launcher = Path.join([
-			Sys.getEnv("HAXEON_SDK"),
+			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
 			"bin",
 			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]);

@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -16,7 +17,6 @@ import compiler.ir.passes.nullability.IrNullableScalarFlow;
  * field as a flag and a payload), else the reader or writer the readers stage bound the access to (`IrStructureAccess.helper`). A stage that changes how a record stores a field demotes the accesses to it before it rewrites the field
  * ops, so a structure access that reaches a backend is always to a field stored as one slot of its own type.
  */
-@:nullSafety(Strict)
 class IrStructureDemotion {
 	public final scratch:IrPassScratch;
 
@@ -82,7 +82,7 @@ class IrStructureDemotion {
 	/** The shape of the structure the access at `row` of `body` reads or writes a field of. */
 	public static function shape(body:IrBody, row:Int):String
 		return switch body.valueType(body.operand(row, 0)) {
-			case Structure(name): name;
+			case Structure(nameSym): var name = nameSym.name(); name;
 			default: throw new InternalError("A structure access on a value that is not a structure");
 		};
 
@@ -107,11 +107,11 @@ class IrStructureDemotion {
 		if (made != null)
 			return made;
 		var b = new IrBuilder(),
-			structure = b.argument("structure", Structure(shape)),
+			structure = b.argument("structure", Structure(SymbolTable.intern(shape))),
 			value = write ? b.argument("value", type) : null,
 			exact = b.createBlock(),
 			other = b.createBlock(),
-			record:IrType = Obj(shape),
+			record:IrType = Obj(SymbolTable.intern(shape)),
 			scalar = IrNullableScalarFlow.inner(type) == null ? null : scalarOf(code);
 		b.branch(b.exactTypeTest(structure, record), exact, other);
 		b.select(exact);

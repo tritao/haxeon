@@ -1,4 +1,4 @@
-function find<T>(values:Array<T>, value:T):Int {
+function find<T>(values:Null<Array<T>>, value:T):Int {
 	if (values == null)
 		return -2;
 	for (i in 0...values.length)
@@ -7,7 +7,7 @@ function find<T>(values:Array<T>, value:T):Int {
 	return -1;
 }
 
-function findReversed<T>(value:T, values:Array<T>):Int {
+function findReversed<T>(value:T, values:Null<Array<T>>):Int {
 	return find(values, value);
 }
 

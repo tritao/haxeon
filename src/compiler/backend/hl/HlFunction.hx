@@ -9,7 +9,6 @@ import compiler.ir.IrPosition;
  * is one integer; why the compiler generated a row is no part of it, so positions that differ only in that share one. `flags`
  * is 1 for a generated row. `start` and `end` are -1 when the location has no byte range.
  */
-@:nullSafety(Strict)
 abstract HlDebugLocation(Int) {
 	/** The reason every generated location is interned with: the format records only that a row was generated. */
 	public static inline final GENERATED = "debug location";
@@ -79,7 +78,6 @@ typedef HlDebugAssignment = {
 }
 
 /** HashLink bytecode function after register allocation and symbol resolution. */
-@:nullSafety(Strict)
 class HlFunction {
 	public var type(default, null):Int;
 	public final functionIndex:Int;

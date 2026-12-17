@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryDatabase.QuerySnapshotSection;
 import compiler.query.QueryStore.QueryKeyIdentity;
@@ -13,7 +14,7 @@ import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 
-/** A module's canonical declarations, as `SemanticAssembly` keeps them (`ModuleState.canonical*`). */
+/** A module's canonical declarations, as `SemanticAssembly` keeps them (`CanonicalModule`). */
 typedef CanonicalContribution = {
 	final aliases:Array<AstTypeAlias>;
 	final enums:Array<AstEnum>;
@@ -38,7 +39,6 @@ typedef PrintsUpdate = {
  * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted. Never changed once made: a
  * module's next prints are another object (`ModulePrintTables`).
  */
-@:nullSafety(Strict)
 class ModulePrints {
 	public static final EMPTY = new ModulePrints([], [], []);
 
@@ -148,18 +148,14 @@ class ModulePrints {
 
 /**
  * The prints each module's declarations last gave their facts (`ModulePrints`), by module: a written kind of the session's database
- * (`WrittenQueryKind`), registered beside the facts (`DeclarationFacts.prints`). A build sets the prints of the modules whose
- * declarations it printed (`DeclarationPrints.update`) in its transaction, which the database commits when the build is taken and
- * undoes when the session returns to a state before it: the prints are those the declarations of the state's modules gave. A store
- * keeps the prints set or removed since its last segment, by module name, and a restarted session takes them back as it first
- * reads them, as it does the facts.
- *
- * What the facts' prints go through (`DeclarationFacts.setDependencies`) moves forward with the revisions they changed at, not with
- * the transaction: a build not taken can leave the facts of a module with the dependencies of declarations the state it returns to
- * does not have. The table knows which prints last gave the facts their dependencies (`applied`); a module whose prints are others
- * (`stale`), restored by a rollback, is printed again from the state's declarations before anything reads its facts.
+ * (`WrittenQueryKind`), registered beside the facts (`DeclarationFacts.prints`), paired with a derived `ComputedQueryKind`
+ * (`derived`) whose reads tie each module's prints to its `CanonicalModule` and source input. A build sets the prints of the
+ * modules whose declarations it printed (`DeclarationPrints.update`) in its transaction, which the database commits when the build
+ * is taken and undoes when the session returns to a state before it: rollback automatically restores `kind` and drops any
+ * `derived` memos written after the commit, so the next build re-derives prints (and re-applies `DeclarationFacts` dependencies)
+ * only for modules touched by the abandoned build. A store keeps the prints set or removed since its last segment, by module name,
+ * and a restarted session takes them back as it first reads them, as it does the facts.
  */
-@:nullSafety(Strict)
 class ModulePrintTables {
 	final kind:WrittenQueryKind<ModulePrints>;
 
@@ -173,14 +169,14 @@ class ModulePrintTables {
 	 */
 	final parked:WrittenQueryKind<Int>;
 
+	/**
+	 * Derived memo of each module's current prints, keyed by module id and reading `canonicalModules` + `moduleInputs`.
+	 * `ofState = true` ensures rollback automatically drops entries modified by an untaken build.
+	 */
+	final derived:ComputedQueryKind<ModulePrints>;
+
 	final moduleIds:Map<String, Int> = [];
 	final moduleNames:Array<String> = [];
-
-	/**
-	 * By module id, the prints whose dependencies the facts hold now (`set`), `ModulePrints.EMPTY` once removed (`remove`); null for a
-	 * module this process has not printed, whose prints, if any, a store gave with the facts' dependencies.
-	 */
-	var applied:Array<Null<ModulePrints>> = [];
 
 	final database:QueryDatabase;
 	final facts:DeclarationFacts;
@@ -199,12 +195,15 @@ class ModulePrintTables {
 		parked = new WrittenQueryKind<Int>("parked-prints").persistAs(database,
 			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
 			(revision, output) -> output.int(revision), (input, _) -> input.int());
+		derived = new ComputedQueryKind<ModulePrints>("derived-prints", (left, right) -> left.same(right), null,
+			id -> moduleNames[id], true);
 	}
 
 	public function register():Void {
 		database.register(kind);
 		database.register(parked);
 		database.register(validation);
+		database.register(derived);
 	}
 
 	/** Both sections project the live table. Never propagate an unverified hint into a new unit. */
@@ -266,16 +265,34 @@ class ModulePrintTables {
 
 	/**
 	 * Sets the prints module `module`'s declarations give their facts now, whose dependencies the facts hold, in the build's
-	 * transaction. Prints made again to what they were keep the object the table holds, so a store's segment holds nothing new.
+	 * transaction, and records them in `derived` with `reads` (its `canonicalModules` and source input reads). Prints made again
+	 * to what they were keep the object the table holds, so a store's segment holds nothing new.
 	 */
-	public function set(module:String, prints:ModulePrints):Void {
+	public function set(module:String, prints:ModulePrints, ?reads:Array<Int>):Void {
 		var id = idOf(module), before = kind.value(id);
 		if (validation.value(id) != null)
 			validation.write(id, null);
 		if (before == null || !before.same(prints))
 			kind.write(id, prints);
-		apply(id, kind.value(id) ?? prints);
+		derived.put(database, id, kind.value(id) ?? prints, reads);
 	}
+
+	/** Records already-current persisted prints in `derived` with `reads` without rewriting `kind`. */
+	public function recordDerived(module:String, prints:ModulePrints, ?reads:Array<Int>):Void
+		derived.put(database, idOf(module), prints, reads);
+
+	/** Whether `derived` holds a current memo for `module` whose reads (`canonicalModules` + source) have not changed. */
+	public function isDerivedCurrent(module:String):Bool {
+		var slot = derived.slotOf(idOf(module));
+		return slot >= 0 && derived.current(database, slot);
+	}
+
+	/**
+	 * Whether `kind` holds prints for `module` whose `derived` memo was dropped by rollback or invalidated by a read change.
+	 * Derived directly from `QueryDatabase` without a separate `applied` table.
+	 */
+	public function stale(module:String):Bool
+		return kind.value(idOf(module)) != null && !isDerivedCurrent(module);
 
 	/** Removes the prints of a module that left the session, in the build's transaction: when it comes back, its declarations are new. */
 	public function remove(module:String):Void {
@@ -283,7 +300,7 @@ class ModulePrintTables {
 		kind.write(id, null);
 		validation.write(id, null);
 		parked.write(id, null);
-		apply(id, ModulePrints.EMPTY);
+		derived.put(database, id, ModulePrints.EMPTY);
 	}
 
 	/**
@@ -304,30 +321,12 @@ class ModulePrintTables {
 		return revision;
 	}
 
-	function apply(id:Int, prints:ModulePrints):Void {
-		while (applied.length <= id)
-			applied.push(null);
-		applied[id] = prints;
-	}
-
-	/**
-	 * Whether the facts of module `module` hold the dependencies of other prints than those the table holds: a rollback restored
-	 * the module's prints, or took back their removal, after a build not taken printed it.
-	 */
-	public function stale(module:String):Bool {
-		var id = idOf(module), known = id < applied.length ? applied[id] : null;
-		if (known == null)
-			return false;
-		var held = kind.value(id);
-		return held == null ? known != ModulePrints.EMPTY : known != held;
-	}
-
 	/** Drops every module's prints, for a compile that keeps no session. */
 	public function clear():Void {
 		kind.clear();
 		validation.clear();
 		parked.clear();
-		applied = [];
+		derived.clear();
 	}
 }
 
@@ -337,7 +336,6 @@ class ModulePrintTables {
  * declaration names. A fact a declaration added or removed changes too, and so does the fact of every declaration of its kind
  * (`FactAspect.Kind`). Only a class has members apart from its shape: for every other kind, the two facts change together.
  */
-@:nullSafety(Strict)
 class DeclarationPrints {
 	/** What a signature leaves out: its body, and its default values, which are digested with their positions. */
 	static final SIGNATURE_PARTS = ["statements", "defaultValue"];
@@ -1004,7 +1002,6 @@ class DeclarationPrints {
 }
 
 /** Digests added lane by lane, so that the order they come in is no part of the sum: members found by name. */
-@:nullSafety(Strict)
 private class MemberSums {
 	public var count(default, null) = 0;
 

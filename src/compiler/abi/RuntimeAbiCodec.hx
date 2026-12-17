@@ -7,7 +7,6 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
-@:nullSafety(Strict)
 class RuntimeAbiCodec {
 	static inline final MAGIC = "ABI";
 	static inline final VERSION = 3;

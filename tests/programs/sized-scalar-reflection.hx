@@ -27,8 +27,8 @@ function main():Int {
 	dynamic.big = 4000000001;
 	if (holder.small != -7 || holder.big != 4000000001)
 		return 4;
-	var copy:Holder = Reflect.copy(holder);
-	if (copy.big != 4000000001 || Reflect.field(copy, "short") != -300)
+	var copy = Reflect.copy(holder);
+	if (copy == null || copy.big != 4000000001 || Reflect.field(copy, "short") != -300)
 		return 5;
 	return 42;
 }

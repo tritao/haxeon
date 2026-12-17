@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -166,7 +167,7 @@ class WarmStageFactsMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.developmentMetadata = !release;
-		compiler.options = new CompileOptions({inlining: false, checkReuse: check});
+		compiler.options = new CompileOptions({inlining: false, checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

@@ -44,6 +44,7 @@ class SnapshotEvents {
 }
 function makeValue(number:Int):SnapshotValue return new SnapshotValue(number, "abc");
 function copyValue(value:SnapshotValue):SnapshotValue return value;
+@:nullSafety(Off)
 function absentBox():SnapshotBox return null;
 function makeReader(box:SnapshotBox):Void->SnapshotValue return () -> box.value;
 function main():Int {

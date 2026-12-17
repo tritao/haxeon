@@ -36,7 +36,6 @@ typedef CompileOptionsInit = {
  * (`--no-inline`, `--check-reuse`, ...; see `CompilerArguments`), and nothing reads them from the environment or keeps them
  * in a static, so one compile server serves any mix of them and a cached result names the options it was made with.
  */
-@:nullSafety(Strict)
 class CompileOptions {
 	/** Inline small functions into their callers (`IrInliner`). */
 	public final inlining:Bool;
@@ -143,7 +142,7 @@ class CompileOptions {
 
 	/**
 	 * The null-safety rules of the compile (`--null-safety=MODE[:PATH[:shallow]]`): what Haxe's `--macro nullSafety(...)` states,
-	 * and what a project's `nullSafety` setting becomes. Empty by default, so only `@:nullSafety` metadata turns the checker on.
+	 * and what a project's `nullSafety` setting becomes. Empty by default, where strict null safety is on for every module.
 	 * They change what a compile reports, so `key` keeps them.
 	 */
 	public final nullSafety:Array<NullSafetyRule>;

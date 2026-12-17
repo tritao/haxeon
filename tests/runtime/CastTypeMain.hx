@@ -1,5 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import sys.io.File;
 
 /**
@@ -16,6 +18,7 @@ class CastTypeMain {
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 		compiler.update("app/Shape.hx", SHAPE);
 		compiler.update("app/Circle.hx", CIRCLE);
 		compiler.update("app/Measure.hx", MEASURE);

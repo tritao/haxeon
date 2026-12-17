@@ -17,7 +17,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Cross-platform entry point for Haxeon's build and bootstrap workflow. */
-@:nullSafety(Strict)
 class BuildMain {
 	static var environment:Null<BuildEnvironment> = null;
 	static var processActionNumber = 0;

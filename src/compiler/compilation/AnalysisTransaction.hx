@@ -38,7 +38,6 @@ private typedef FastBodyTarget = {
 }
 
 /** Runs compiler analysis transactionally without assembling or publishing a runtime artifact. */
-@:nullSafety(Strict)
 class AnalysisTransaction {
 	static inline final MAX_FAST_SHIFTED_FUNCTIONS = 64;
 	static final CLASS_HEADER_SKIP = ["methods"];
@@ -160,8 +159,10 @@ class AnalysisTransaction {
 				var state = candidate.modules.get(name);
 				if (state == null)
 					throw new InternalError('missing module "$name"');
-				for (use in state.canonicalNamespaceUses)
-					namespaceUses.push(use);
+				var canonical = candidate.canonicalOf(name);
+				if (canonical != null)
+					for (use in canonical.namespaceUses)
+						namespaceUses.push(use);
 			}
 			var lint = context.session != null ? programLintFacts(candidate, frontend.moduleNames) : {
 				unboundLocals: typed.unboundLocals,
@@ -326,7 +327,7 @@ class AnalysisTransaction {
 			dirtyState:ModuleState, startedAt:Float):Null<AnalysisResult> {
 		var oldAst = dirtyState.lastGoodAst,
 			oldModel = dirtyState.lastGoodSemanticModel;
-		if (oldAst == null || oldModel == null || dirtyState.packageCode || dirtyState.canonicalRevision == 0)
+		if (oldAst == null || oldModel == null || dirtyState.packageCode || snapshot.canonicalOf(dirtyState.name) == null)
 			return null;
 		if (hasReleasedUnits(dirtyState))
 			return null;

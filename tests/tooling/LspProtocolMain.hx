@@ -962,7 +962,7 @@ class LspProtocolMain {
 			throw "completion resolve accepted stale candidate data";
 		var blockingService = new BlockingLanguageService("stdlib"),
 			blockingProtocol = LspProtocol.over(blockingService),
-			cancelledResponse:String = null,
+			cancelledResponse:Null<String> = null,
 			cancelledDone = new sys.thread.Lock(),
 			navigationDone = new sys.thread.Lock(),
 			coloringDone = new sys.thread.Lock(),
@@ -1029,11 +1029,11 @@ class LspProtocolMain {
 			|| navigationTiming.analysisMs < 0
 			|| navigationTiming.executionMs < navigationTiming.analysisMs)
 			throw "navigation did not outrank coloring or report valid queue/analysis timing";
-		if (Json.parse(cancelledResponse).error.code != -32800)
+		if (Json.parse(Needed.present(cancelledResponse, "cancelledResponse")).error.code != -32800)
 			throw "LSP did not cancel an active completion request";
 		var foregroundService = new LanguageService("stdlib", null, true),
 			foregroundProtocol = LspProtocol.over(foregroundService),
-			foregroundResponse:String = null,
+			foregroundResponse:Null<String> = null,
 			foregroundDone = new sys.thread.Lock(),
 			foregroundDispatcher = new LspDispatcher(foregroundProtocol, response -> {
 				var parsed:Dynamic = Json.parse(response);
@@ -1062,7 +1062,7 @@ class LspProtocolMain {
 		}));
 		foregroundDone.wait();
 		foregroundDispatcher.finish();
-		var foregroundCompletion:Dynamic = Json.parse(foregroundResponse),
+		var foregroundCompletion:Dynamic = Json.parse(Needed.present(foregroundResponse, "foregroundResponse")),
 			foregroundHasMain = false;
 		for (item in cast(foregroundCompletion.result.items, Array<Dynamic>))
 			if (item.label == "main")
@@ -1444,7 +1444,7 @@ class LspProtocolMain {
 		if (!state.units.irPending("workspace.Main.main"))
 			throw 'Language analysis did not defer IR: pending=${[for (name in state.units.pendingNames()) name]}, typed=${[for (name in state.units.typedNames()) name]}';
 		var build = service.compile("workspace.Main");
-		state = service.compiler.modules.get("workspace.Main");
+		state = Needed.present(service.compiler.modules.get("workspace.Main"), "workspace.Main");
 		if (build.regenerated.indexOf("workspace.Main.main") < 0
 			|| Needed.present(state, "state").units.irPending("workspace.Main.main"))
 			throw 'Runtime build did not lower deferred IR: regenerated=${build.regenerated}, pending=${[for (name in Needed.present(state, "state").units.pendingNames()) name]}';
@@ -1567,7 +1567,7 @@ class LspProtocolMain {
 			throw "document pull diagnostics did not invalidate after an edit";
 		var blockingDiagnosticService = new BlockingDiagnosticLanguageService("stdlib"),
 			blockingDiagnosticProtocol = LspProtocol.over(blockingDiagnosticService),
-			workspaceCancellation:String = null,
+			workspaceCancellation:Null<String> = null,
 			workspaceCancellationDone = new sys.thread.Lock();
 		request(blockingDiagnosticProtocol, '{"jsonrpc":"2.0","id":891,"method":"initialize","params":{}}');
 		blockingDiagnosticProtocol.handle(Json.stringify({
@@ -1601,7 +1601,7 @@ class LspProtocolMain {
 		blockingDiagnosticService.resume.release();
 		workspaceCancellationDone.wait();
 		diagnosticDispatcher.finish();
-		if (Json.parse(workspaceCancellation).error.code != -32800)
+		if (Json.parse(Needed.present(workspaceCancellation, "workspaceCancellation")).error.code != -32800)
 			throw "workspace pull diagnostics did not honor cancellation";
 		var incrementalProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			incrementalUri = "file:///workspace/ProtocolIncremental.hx",

@@ -15,7 +15,6 @@ import haxe.io.Bytes;
  * compiler's configuration as the build sees it, and the services the build derives from both (module graph, module analysis,
  * parse metering, target queries).
  */
-@:nullSafety(Strict)
 class CompilationContext {
 	/** What the build owns and changes; the compiler's own state stays as it was until it adopts this one. */
 	public final state:SessionState;

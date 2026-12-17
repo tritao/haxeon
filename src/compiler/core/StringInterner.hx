@@ -5,7 +5,6 @@ package compiler.core;
  * the output table, so neither the keys nor the ids need a second growing array.
  * Readers may look up existing ids concurrently between writes.
  */
-@:nullSafety(Strict)
 class StringInterner {
 	public final names:Array<String> = [];
 	var slots:Array<Int> = [];

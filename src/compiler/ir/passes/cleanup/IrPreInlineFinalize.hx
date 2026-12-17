@@ -23,7 +23,6 @@ import compiler.ir.reuse.IrStageMemos;
  * enum-tag adapter functions in `finish`, so `IrDevirtualization` sees the exact post-escape bodies and signatures
  * without a second `IrStageMemos` stage boundary or double thaw.
  */
-@:nullSafety(Strict)
 class IrPreInlineFinalize extends IrTagEscapesPass {
 	public static inline final STAGE = "pre-inline-finalize";
 

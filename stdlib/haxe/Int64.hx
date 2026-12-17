@@ -19,7 +19,7 @@ class Int64 {
 	 * not one or does not fit in 64 bits (ADR 0033, decision 4): `Int64.parse` answers the same as a `Result`, and Haxe's
 	 * `Int64` is the built-in one here, so this class's own name would mean it (ADR 0007 section 26).
 	 */
-	public static inline function parseString(value:String):haxe.Int64 {
+	public static inline function parseString(value:Null<String>):haxe.Int64 {
 		if (value == null)
 			throw new Exception("Cannot parse a null Int64 string");
 		return switch std.builtin.Int64Methods.parse(value) {

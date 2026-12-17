@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.codec.IrBodyCodec;
@@ -21,7 +22,7 @@ class DeferControlMain {
 		Frontend.compile('function main():Int { defer { var f = function():Int { return 1; }; f(); while (true) { break; } } return 42; }');
 		// A cleanup guard and a terminal disposal survive serialization: the try's preserve flag and the call's terminal receiver.
 		var builder = new IrBuilder(),
-			receiver = builder.argument("receiver", Obj("Resource")),
+			receiver = builder.argument("receiver", Obj(SymbolTable.intern("Resource"))),
 			handler = builder.createBlock(),
 			after = builder.createBlock();
 		builder.beginTry(handler, after, true);

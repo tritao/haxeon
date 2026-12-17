@@ -33,7 +33,6 @@ enum FlowMapKey {
  * fields and entries below them). Places are interned per function (`FlowPlaces`), so a fact found by its place is found by
  * identity, and what an invalidation forgets is decided by walking places rather than by matching their spelling.
  */
-@:nullSafety(Strict)
 final class FlowPlace {
 	public final parent:Null<FlowPlace>;
 	public final step:FlowStep;
@@ -200,7 +199,6 @@ final class FlowPlace {
 }
 
 /** The places of one function's flow facts, interned so a place is one object however often it is named. */
-@:nullSafety(Strict)
 final class FlowPlaces {
 	// Most functions name few places, so each table is made with its first place.
 	var bindings:Null<Map<TypedLocal, FlowPlace>> = null;
@@ -288,7 +286,6 @@ enum FlowRegion {
 }
 
 /** What a `FlowRegion` covers. */
-@:nullSafety(Strict)
 final class FlowRegions {
 	public static function same(a:FlowRegion, b:FlowRegion):Bool
 		return switch [a, b] {

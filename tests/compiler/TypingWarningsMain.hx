@@ -45,7 +45,7 @@ class TypingWarningsMain {
 
 		// A warned function that is deleted takes its warning with it.
 		compiler.update("Main.hx",
-			"function helper():Int { var m = [\"a\" => 1]; return m.get(\"a\"); } function main():Int return helper();");
+			"@:nullSafety(Off) function helper():Int { var m = [\"a\" => 1]; return m.get(\"a\"); } function main():Int return helper();");
 		if (compile(compiler).length != 1)
 			throw "the helper's warning was not reported";
 		compiler.update("Main.hx", "function main():Int return 42;");
@@ -57,7 +57,7 @@ class TypingWarningsMain {
 		// warning; one that takes the copy from the class drops it.
 		var defaults = new Compiler("stdlib");
 		defaults.update("Measured.hx",
-			'interface Measured { function size():Int; function twice():Int { var m = ["a" => size()]; return m.get("a") * 2; } }');
+			'@:nullSafety(Off) interface Measured { function size():Int; function twice():Int { var m = ["a" => size()]; return m.get("a") * 2; } }');
 		defaults.update("Other.hx", "class Other { public static function value():Int return 1; }");
 		defaults.update("Main.hx", ruler(true, "return new Ruler().twice() + Other.value();"));
 		if (compile(defaults).length != 1)
@@ -89,7 +89,7 @@ class TypingWarningsMain {
 			+ ' function main():Int { $mainBody }';
 
 	static function source(mainBody:String, rest:String):String
-		return 'function main():Int { $mainBody } $rest';
+		return '@:nullSafety(Off) function main():Int { $mainBody } $rest';
 
 	static function compile(compiler:Compiler):Array<Diagnostic>
 		return compiler.warnings(compiler.compile("Main").moduleNames);

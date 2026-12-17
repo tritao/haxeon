@@ -87,7 +87,6 @@ typedef IrClassDependencies = {
  * called native's signature, reads it from a static field, or holds it in a field of a created class; and when a root names it. A store
  * to a static creates nothing: the value stored was made by reached code, whose own rules created its type. A type that is only mentioned by an argument type is not created. Keeping more never miscompiles.
  */
-@:nullSafety(Strict)
 class IrTypeAwareWalk {
 	/**
 	 * `dynamicSites`: the native a dynamic site calls, to the provider operations it needs of every created type (default `defaultDynamicSites`).
@@ -405,7 +404,6 @@ private typedef DispatchSite = {
 	final candidateIds:Array<SymbolId>;
 }
 
-@:nullSafety(Strict)
 private class IrTypeAwareWalkState {
 	final program:IrProgram;
 	final roots:IrWalkRoots;
@@ -733,7 +731,7 @@ private class IrTypeAwareWalkState {
 		var bases = index.objectBaseIds();
 		while (!current.isNone() && !createdClassIds.exists(current)) {
 			createdClassIds.set(current, true);
-			created.set(IrTypeIds.id(Obj(current.name())), true);
+			created.set(IrTypeIds.id(Obj(SymbolTable.intern(current.name()))), true);
 			var object = index.objectById(current);
 			if (object == null)
 				break;
@@ -755,15 +753,15 @@ private class IrTypeAwareWalkState {
 	/** Makes a type created, with the classes it extends and the types its fields hold. */
 	function create(type:IrType):Void
 		switch type {
-			case Obj(name):
+			case Obj(nameSym): var name = nameSym.name();
 				createClass(name);
-			case Enum(name), EnumTag(name):
+			case Enum(nameSym), EnumTag(nameSym): var name = nameSym.name();
 				var enumId = SymbolTable.intern(name);
 				if (!createdEnums.exists(enumId)) {
 					createdEnums.set(enumId, true);
 					// The tag form and the full form of one enum are the same enum to its providers.
-					created.set(IrTypeIds.id(Enum(name)), true);
-					created.set(IrTypeIds.id(EnumTag(name)), true);
+					created.set(IrTypeIds.id(Enum(SymbolTable.intern(name))), true);
+					created.set(IrTypeIds.id(EnumTag(SymbolTable.intern(name))), true);
 				}
 			case Array(element), Nullable(element), Iterator(element):
 				create(element);
@@ -830,7 +828,6 @@ private class IrTypeAwareWalkState {
  * depend on, each kind in the order the instructions first name it. The walk resolves them against the program (`follow`), so
  * the summary depends on the function alone, and a session's walk keeps it while the function is the same (`IrWalkMemo`).
  */
-@:nullSafety(Strict)
 class IrWalkSummary {
 	// A summary owns only its nonempty columns. Empty columns are immutable across all walks.
 	@:processWide("shared empty read-only column")
@@ -950,7 +947,7 @@ class IrWalkSummary {
 					if (outTypeId >= IrTypeIds.SIMPLE_COUNT && outTypeId != lastOutputTypeId) {
 						lastOutputTypeId = outTypeId;
 						switch IrTypeIds.type(outTypeId) {
-							case Obj(name):
+							case Obj(nameSym): var name = nameSym.name();
 								outputObjectsData = once(outputObjectsData, name);
 							default:
 						}
@@ -970,13 +967,13 @@ class IrWalkSummary {
 						var enumName = body.symbol(row).name;
 						if (output.exists())
 							switch body.valueType(output) {
-								case Enum(name) if (name == enumName):
+								case Enum(nameSym) if (nameSym.name() == enumName):
 									addType(body.valueTypeId(output));
 								default:
-									addType(IrTypeIds.id(Enum(enumName)));
+									addType(IrTypeIds.id(Enum(SymbolTable.intern(enumName))));
 							}
 								else
-								addType(IrTypeIds.id(Enum(enumName)));
+								addType(IrTypeIds.id(Enum(SymbolTable.intern(enumName))));
 					case IrOpcode.ToDyn:
 						addType(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
@@ -1002,9 +999,9 @@ class IrWalkSummary {
 						readGlobalsData = once(readGlobalsData, body.symbol(row));
 					case IrOpcode.MethodCall:
 						switch body.valueType(body.operand(row, 0)) {
-							case Obj(name):
+							case Obj(nameSym): var name = nameSym.name();
 								site(name, body.symbol(row).name, false);
-							case Virtual(name):
+							case Virtual(nameSym): var name = nameSym.name();
 								site(name, body.symbol(row).name, true);
 							default:
 						}

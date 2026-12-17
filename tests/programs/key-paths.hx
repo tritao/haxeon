@@ -25,14 +25,14 @@ function writePoint(path:WritableKeyPath<PathPoint, Int>, point:PathPoint, value
 }
 
 class KeyPathCensus {
-	static var node:PathNode;
-	static var point:PathPoint;
-	static var classPaths:Array<WritableKeyPath<PathNode, Int>>;
-	static var holder:PathHolder;
-	static var valuePaths:Array<WritableKeyPath<PathHolder, PathPoint>>;
-	static var rect:PathRect;
-	static var composedPaths:Array<WritableKeyPath<PathRect, Int>>;
-	static var structPaths:Array<WritableKeyPath<PathPoint, Int>>;
+	static var node:PathNode = new PathNode(0);
+	static var point:PathPoint = new PathPoint(0);
+	static var classPaths:Array<WritableKeyPath<PathNode, Int>> = [];
+	static var holder:PathHolder = new PathHolder();
+	static var valuePaths:Array<WritableKeyPath<PathHolder, PathPoint>> = [];
+	static var rect:PathRect = new PathRect(0);
+	static var composedPaths:Array<WritableKeyPath<PathRect, Int>> = [];
+	static var structPaths:Array<WritableKeyPath<PathPoint, Int>> = [];
 
 	public static function prepare():Void {
 		node = new PathNode(0);

@@ -13,7 +13,6 @@ import compiler.types.Type.CompilerType;
  * Declaration IDs cross processes by name through CompilerTypeCodec. Constant key paths need definitions
  * outside the request and are excluded by GenericSpecializationRegistry.
  */
-@:nullSafety(Strict)
 class SpecializationRequestCodec {
 	public static function write(output:QueryStoreWriter, types:CompilerTypeWriter,
 			request:GenericSpecializationRequest):Void {

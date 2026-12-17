@@ -31,11 +31,11 @@ class TestDriver {
 			status = run()
 		catch (error:haxe.Exception) {
 			removeTemporaryDirectory(temporary);
-			Sys.putEnv("TMPDIR", previous);
+			Sys.putEnv("TMPDIR", previous == null ? "" : previous);
 			throw error;
 		}
 		removeTemporaryDirectory(temporary);
-		Sys.putEnv("TMPDIR", previous);
+		Sys.putEnv("TMPDIR", previous == null ? "" : previous);
 		// Sys.exit does not flush, and on Windows CI stdout is a pipe: without this a failing run printed nothing past the
 		// named cases, not even which case failed.
 		Sys.stdout().flush();

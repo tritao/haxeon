@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -32,9 +33,9 @@ class WasmHandleGcLeafMain {
 			}
 		];
 		program.staticFields = [
-			{name: "victim", type: Obj("Victim")},
+			{name: "victim", type: Obj(SymbolTable.intern("Victim"))},
 			{name: "handle", type: Dyn},
-			{name: "garbage", type: Obj("Garbage")}
+			{name: "garbage", type: Obj(SymbolTable.intern("Garbage"))}
 		];
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
@@ -44,13 +45,13 @@ class WasmHandleGcLeafMain {
 		make.returnValue(victim);
 		program.functions = [
 			main.finish("main", I32, Ordinary),
-			make.finish("make", Obj("Victim"), Ordinary)
+			make.finish("make", Obj(SymbolTable.intern("Victim")), Ordinary)
 		];
-		for (entry in [{name: "holdType", type: TypeRef}, {name: "holdCallback", type: Abstract("native_callback")}]) {
+		for (entry in [{name: "holdType", type: TypeRef}, {name: "holdCallback", type: Abstract(SymbolTable.intern("native_callback"))}]) {
 			var hold = new IrBuilder(), handle = hold.argument("handle", entry.type), boxed = hold.toDyn(handle);
 			hold.rowsIn(hold.currentBlock()).store(IrOpcode.GlobalSet, [boxed], IrSymbol.of("handle").id,
 				position);
-			var none = hold.constNull(Obj("Victim"));
+			var none = hold.constNull(Obj(SymbolTable.intern("Victim")));
 			hold.rowsIn(hold.currentBlock()).store(IrOpcode.GlobalSet, [none], IrSymbol.of("victim").id,
 				position);
 			hold.returnValue(hold.constVoid());

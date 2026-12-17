@@ -38,8 +38,9 @@ class AndroidBaselineMain {
 		}
 		function compile(output:String, ?from:String, session:CompilerSession, ?messages:Array<String>):CompileResult
 			return CompilerDriver.compile(CompilerArguments.parse(arguments(output, from)), message -> {
-				if (messages != null)
-					messages.push(message);
+				var target = messages;
+				if (target != null)
+					target.push(message);
 			}, session);
 		function description(output:String):Dynamic
 			return Json.parse(File.getContent(output + ".live.json"));

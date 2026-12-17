@@ -1,6 +1,7 @@
 package compiler.ir;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -24,7 +25,6 @@ typedef IrTextModule = {
  * `;` are comments. A function's kind, inline hint, retention, positions and debug bindings are not written; a parsed function
  * is `Ordinary`, `Reachable`, not inline, and its rows are at the position `generated("ir-text")`.
  */
-@:nullSafety(Strict)
 class IrText {
 	public static function printModule(objects:Array<IrObject>, functions:Array<IrBody>):String {
 		var text = new StringBuf();
@@ -186,17 +186,17 @@ class IrText {
 				typeTo(text, element);
 				text.add(">");
 			case Enum(subject):
-				text.add("Enum(" + name(subject) + ")");
+				text.add("Enum(" + name(subject.name()) + ")");
 			case EnumTag(subject):
-				text.add("EnumTag(" + name(subject) + ")");
+				text.add("EnumTag(" + name(subject.name()) + ")");
 			case Obj(subject):
-				text.add("Obj(" + name(subject) + ")");
+				text.add("Obj(" + name(subject.name()) + ")");
 			case Abstract(subject):
-				text.add("Abstract(" + name(subject) + ")");
+				text.add("Abstract(" + name(subject.name()) + ")");
 			case Virtual(subject):
-				text.add("Virtual(" + name(subject) + ")");
+				text.add("Virtual(" + name(subject.name()) + ")");
 			case Structure(subject):
-				text.add("Structure(" + name(subject) + ")");
+				text.add("Structure(" + name(subject.name()) + ")");
 			case Function(arguments, result):
 				text.add("(");
 				for (index in 0...arguments.length) {
@@ -256,7 +256,6 @@ class IrText {
 }
 
 /** One line of the text, read token by token. */
-@:nullSafety(Strict)
 private class IrTextParser {
 	static final PRIMITIVES:Array<IrType> = [
 		Void, I32, I64, Bool, F32, F64, Bytes, I8, U8, I16, U16, U32, U64, RawPtr, ManagedBytes, Dyn, TypeRef, SharedRef
@@ -570,7 +569,7 @@ private class IrTextParser {
 				return head == "Nullable" ? Nullable(element) : head == "Array" ? Array(element) : Iterator(element);
 			case "Enum" | "EnumTag" | "Obj" | "Abstract" | "Virtual" | "Structure":
 				expect("(");
-				var subject = nameToken();
+				var subject = SymbolTable.intern(nameToken());
 				expect(")");
 				return switch head {
 					case "Enum": Enum(subject);

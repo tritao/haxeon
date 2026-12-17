@@ -24,7 +24,7 @@ class InferredTypeWarmEditMain {
 		public static var prop(get, never):Int;
 		static function get_prop() return 1;
 		public static function twice() return take(5);
-		public static var plain:Int;
+		public static var plain:Null<Int>;
 	}";
 
 	static final otherSource = "class Other { public static var x = 1; }";
@@ -113,7 +113,7 @@ class InferredTypeWarmEditMain {
 			files -> files.set("Main.hx", StringTools.replace(mainSource, "var taken = Lib.take(3);",
 			"var taken = Lib.take(4);")));
 		edit(failures, "an annotated static field without an initializer changes type, read from another module",
-			files -> files.set("Lib.hx", StringTools.replace(libSource, "plain:Int;", "plain:Float;")));
+			files -> files.set("Lib.hx", StringTools.replace(libSource, "plain:Null<Int>;", "plain:Null<Float>;")));
 		edit(failures, "a value class held by an unannotated field gains a field",
 			files -> files.set("Pair.hx",
 			"@:value class Pair { public final a:Int; public final b:Float; public function new(seed:Int) { a = seed; b = 0.5; } }"));

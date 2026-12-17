@@ -70,9 +70,13 @@ class CompileWorker {
 	/** Sends one compile request, whose answer `answer` reads. */
 	public function send(arguments:Array<String>):Socket {
 		var socket = new Socket();
-		socket.connect(new Host("127.0.0.1"), ready());
+		var port = ready();
+		var auth = token;
+		if (auth == null)
+			throw "compile server missing auth token";
+		socket.connect(new Host("127.0.0.1"), port);
 		socket.setTimeout(3600);
-		CompilerServerProtocol.writeRequest(socket.output, token, Compile(arguments));
+		CompilerServerProtocol.writeRequest(socket.output, auth, Compile(arguments));
 		return socket;
 	}
 
@@ -119,12 +123,12 @@ class CompileWorker {
 		return process.exitCode(false) == null;
 
 	public function shutdown():Void {
-		var listening = port;
-		if (alive() && listening != null)
+		var listening = port, auth = token;
+		if (alive() && listening != null && auth != null)
 			try {
 				var socket = new Socket();
 				socket.connect(new Host("127.0.0.1"), listening);
-				CompilerServerProtocol.writeRequest(socket.output, token, Shutdown);
+				CompilerServerProtocol.writeRequest(socket.output, auth, Shutdown);
 				socket.close();
 			} catch (_:Dynamic) {}
 		process.exitCode();
@@ -181,6 +185,8 @@ class CompileWorkers {
 		lock.acquire();
 		while (idle.length > 0) {
 			var worker = idle.pop();
+			if (worker == null)
+				break;
 			if (worker.alive()) {
 				lock.release();
 				return worker;

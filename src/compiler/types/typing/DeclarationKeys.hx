@@ -12,7 +12,6 @@ import compiler.syntax.AstFunctions;
 import haxe.ds.ObjectMap;
 
 /** A function's declaration key, and the same key when its signature is left, in part, to its body; else null. */
-@:nullSafety(Strict)
 class DeclarationKey {
 	public final key:Null<String>;
 	public final inferred:Null<String>;
@@ -30,7 +29,6 @@ class DeclarationKey {
  * database (`SessionState.declarationKeys`): a module whose canonical declarations are the ones it was made from keeps it, so a
  * build pays only for the modules canonicalized again.
  */
-@:nullSafety(Strict)
 class ModuleDeclarationKeys {
 	/** The file the declarations' spans name: a function is looked up in the keys of its span's file (`DeclarationKeys`). */
 	public final file:Null<SourceFile>;
@@ -181,7 +179,6 @@ class ModuleDeclarationKeys {
  * program made itself (an abstract's methods with its type parameters, an implicit constructor, an interface variable's accessors,
  * a function given its new body), found by a walk of the program's declarations that skips every one a module holds.
  */
-@:nullSafety(Strict)
 class DeclarationKeys {
 	final modules:ObjectMap<SourceFile, ModuleDeclarationKeys>;
 	final parentOwn:Null<ObjectMap<AstFunction, DeclarationKey>>;

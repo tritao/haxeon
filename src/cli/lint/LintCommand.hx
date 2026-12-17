@@ -53,7 +53,6 @@ import sys.io.File;
  * statements, sorts the runs that can be sorted without changing what a name means, and reformats a file that was formatted before.
  * A run whose order matters (two imports of one name) is left as written and not reported.
  */
-@:nullSafety(Strict)
 class LintCommand {
 	/** Roots every file resolves against: Haxeon's standard library and the `--manifest` source roots. */
 	final sharedRoots:Array<String> = [];

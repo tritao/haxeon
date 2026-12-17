@@ -14,7 +14,6 @@ import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
 import profiler.DiagnosticsTypes.DiagnosticsStats;
 import profiler.DiagnosticsTypes.DiagnosticsSymbol;
 
-@:nullSafety(Strict)
 class DiagnosticsReader {
 	public final bytes:Bytes;
 	public var position(default, null):Int = 0;
@@ -71,7 +70,6 @@ class DiagnosticsReader {
 	}
 }
 
-@:nullSafety(Strict)
 class DiagnosticsCodec {
 	public static function metadata(bytes:Bytes):DiagnosticsMetadata {
 		var input = new DiagnosticsReader(bytes), schema = input.u32();
@@ -142,7 +140,6 @@ class DiagnosticsCodec {
 }
 
 /** Converts record ticks to seconds by interpolating between the clock pairs the runtime pushes. */
-@:nullSafety(Strict)
 class DiagnosticsClock {
 	final pairTicks:Array<Int64> = [];
 	final pairNanos:Array<Int64> = [];
@@ -207,7 +204,6 @@ class DiagnosticsClock {
 }
 
 /** Decodes the frames HLDI v2 pushes and the per-thread records inside its data frames. */
-@:nullSafety(Strict)
 class DiagnosticsFrames {
 	public static inline final PUSH_METADATA = 4;
 	public static inline final PUSH_SESSION = 16;

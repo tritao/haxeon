@@ -13,7 +13,6 @@ typedef VtableLayout = {
 }
 
 /** Parses Clang's Itanium/MSVC-independent vtable-index dump. */
-@:nullSafety(Strict)
 class ClangVtableLayouts {
 	public static function parse(text:String):Map<String, VtableLayout> {
 		var result:Map<String, VtableLayout> = [],

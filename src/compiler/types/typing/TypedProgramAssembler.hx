@@ -27,7 +27,6 @@ typedef KeptRegistrationSummary = {
 }
 
 /** Registers final anonymous types and assembles the typed program value. */
-@:nullSafety(Strict)
 class TypedProgramAssembler {
 	final session:TypingSession;
 
@@ -421,7 +420,6 @@ class TypedProgramAssembler {
  * it (`OwnerSpecialization.registration`): the uses of each of its methods, in order, and of its class's fields. All are settled, so
  * registering them again gives the program what registering the same `typed` gave it.
  */
-@:nullSafety(Strict)
 class SpecializationRegistration {
 	public final typed:TypedClass;
 	public final methodUses:Array<ProgramTypeUses>;

@@ -11,7 +11,6 @@ import compiler.ir.IrValueId;
  * Gives each branch-to-phi edge a block for its parallel copies without mutating cached SSA (`splitBody`), with tables kept
  * from one body to the next.
  */
-@:nullSafety(Strict)
 class PhiEdges {
 	/** The blocks with phis, by id. */
 	final phiBlocks = new IrValueMarks();

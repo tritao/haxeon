@@ -111,7 +111,6 @@ typedef HlStoredSection = {
  * how the dense tables are numbered: each is in order of first use, and an entry is its content.
  */
 @:allow(compiler.backend.hl)
-@:nullSafety(Strict)
 class HlSectionWriter {
 	public static inline final VERSION = 9;
 
@@ -1277,7 +1276,6 @@ private typedef EncodedSectionResult = {
  * Per-worker encoder holding all mutable scratch state needed to check, collect, and encode one section at a time so
  * `HlSectionWriter.encode` can process disjoint section ids concurrently.
  */
-@:nullSafety(Strict)
 private class SectionEncoder {
 	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
 	static inline final NAMED = -2;
@@ -2355,7 +2353,6 @@ private class SectionEncoder {
 }
 
 /** The tables of the section being written, each by index in this build's dense table, in the section's order. */
-@:nullSafety(Strict)
 private class HlSectionTables {
 	public final names:Array<String> = [];
 	/** Function indices. */
@@ -2466,7 +2463,6 @@ private class HlSectionTables {
  * build leaves it as it was.
  */
 @:allow(compiler.backend.hl.HlSectionWriter)
-@:nullSafety(Strict)
 class HlSectionCache {
 	/** The sections, by path symbol id, of a write that laid out none (`layout`), as a live build's. */
 	final entries:SymbolMap<HlSectionEntry>;
@@ -2672,7 +2668,6 @@ class HlSectionCache {
  * their lengths, the places of its functions, the hashes of the modules' texts, its snapshots, and the sections written, by
  * position. Nothing changes any of it once made: a write that adds to it adds to copies.
  */
-@:nullSafety(Strict)
 private class HlSectionLayout {
 	public final serial:Int;
 	public final functionIndices:Array<Int>;
@@ -2741,7 +2736,6 @@ private class HlSectionLayout {
  * One section as written: its bytes and digest, with what its encoding read (`HlSectionWriter.readOwn`, `readNamed`) and the
  * hashes of the files its functions' lines are in.
  */
-@:nullSafety(Strict)
 private class HlSectionEntry {
 	public final own:Null<HlSectionReads>;
 	public final named:Null<HlSectionReads>;
@@ -2860,7 +2854,6 @@ private typedef HlCollected = {
  * The values a section's encoding read (`HlSectionWriter.readOwn`, `readNamed`), recorded in order; then checked against what a later
  * build reads in the same order, which reads the same while `same` holds and `complete` says every value was read again.
  */
-@:nullSafety(Strict)
 private class HlSectionReads {
 	final ints:Array<Int> = [];
 	final floats:Array<Float> = [];

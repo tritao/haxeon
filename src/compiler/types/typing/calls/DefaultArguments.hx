@@ -29,7 +29,6 @@ import compiler.types.TypeRelations;
  * and they pass null for an omitted argument. Which entries a function has, and their signatures, follow from its own
  * declaration alone.
  */
-@:nullSafety(Strict)
 class DefaultArguments {
 	static inline final DISPATCH_PREFIX = "$dispatch:";
 

@@ -10,7 +10,6 @@ private typedef PreservedToken = {
 	final text:String;
 }
 
-@:nullSafety(Strict)
 private class TokenizationFailure extends haxe.Exception {
 	public final prefix:Array<PreservedToken>;
 	public final diagnostic:String;
@@ -26,7 +25,6 @@ private class TokenizationFailure extends haxe.Exception {
  * Every formatter shares this lexical refusal boundary, before publishing its output: the output's tokens are the input's, but
  * for a comma the input ends a brace's list with, which the formatter drops.
  */
-@:nullSafety(Strict)
 class TokenPreservation {
 	public static function verify(path:String, source:String, formatted:String):Void {
 		var commentsBefore:Array<String> = [];
@@ -110,7 +108,6 @@ class TokenPreservation {
 }
 
 /** Kept distinct from an ordinary --check formatting difference. */
-@:nullSafety(Strict)
 class TokenMismatch extends haxe.Exception {
 	public function new(message:String)
 		super(message);

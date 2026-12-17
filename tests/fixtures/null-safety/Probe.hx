@@ -1,4 +1,4 @@
-class Unsafe {
+@:nullSafety(Off) class Unsafe {
 	public static function get():String return null;
 	public static function take(s:String) {}
 	public var f:String;

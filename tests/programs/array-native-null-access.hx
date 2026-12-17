@@ -27,6 +27,7 @@ function resizeTwice(values:Array<Int>):Int {
 	return values.length;
 }
 
+@:nullSafety(Off)
 function main():Int {
 	var ints:Array<Int> = null;
 	var floats:Array<Float> = null;

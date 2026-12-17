@@ -22,7 +22,6 @@ private typedef LayoutPath = {
 }
 
 /** Dynamic-programming line breaker over the annotated break opportunities. */
-@:nullSafety(Strict)
 class LayoutSolver {
 	static inline final MAX_OVERFLOW_COST = 0x3FFFFFFF;
 

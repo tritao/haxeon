@@ -16,7 +16,6 @@ import compiler.ir.IrTypeIds;
  * Each function owns a contiguous slice `[opStart, opEnd)` (and corresponding starts in `ints`, `floats`, `strings`,
  * `globalTypes`), avoiding any per-function array or wrapper allocations during Phase 1.
  */
-@:nullSafety(Strict)
 class HlWorkerLog {
 	public static inline final INT = 0;
 	public static inline final FLOAT = 1;
@@ -42,7 +41,6 @@ class HlWorkerLog {
  * Per-worker append-only flat buffer recording `HlLoweringView` fact reads `(kind, name)` during parallel relocatable
  * lowering so Phase 3 can replay them into `HlLoweringView` in deterministic program order.
  */
-@:nullSafety(Strict)
 class HlWorkerFactLog {
 	public final kinds:Array<Int> = [];
 	public final symbols:Array<SymbolId> = [];
@@ -70,7 +68,6 @@ class HlWorkerFactLog {
  * Indices returned by `HlLowerOverlay` may be temporary local indices (`>= base*`) and are remapped during Phase 3
  * replay (`HlLowerMerger.replayRequests`) after the function's symbol log is merged into `HlSymbolTable`.
  */
-@:nullSafety(Strict)
 class HlWorkerRequestLog {
 	public static inline final CONST_INT = 0;
 	public static inline final CONST_FLOAT = 1;
@@ -251,7 +248,6 @@ class HlWorkerRequestLog {
  * Reads `base` without mutating it; assigns temporary local indices `>= base*` to newly-requested symbols and appends
  * them in chronological order to `log` for Phase 2 replay and in-place remapping.
  */
-@:nullSafety(Strict)
 class HlLowerOverlay {
 	static inline final LINEAR_LIMIT = 16;
 
@@ -822,7 +818,6 @@ class HlLowerOverlay {
  * Phase 2 sequential merger: replays each function's slice of `HlWorkerLog` into the main `HlSymbolTable` in program
  * order and remaps the function's temporary local indices 100% in-place with zero per-function allocations.
  */
-@:nullSafety(Strict)
 class HlLowerMerger {
 	final symbols:HlSymbolTable;
 	final baseInts:Int;

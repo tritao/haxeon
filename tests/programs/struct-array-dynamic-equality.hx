@@ -68,9 +68,9 @@ struct MutatingArrayItem implements Equatable {
 }
 
 class MutationFixture {
-	public static var items:Array<MutatingArrayItem>;
-	public static var shrink:Bool;
-	public static var replace:Bool;
+	public static var items:Array<MutatingArrayItem> = [];
+	public static var shrink:Bool = false;
+	public static var replace:Bool = false;
 	public static function prepare():Void {
 		items = [new MutatingArrayItem(1), new MutatingArrayItem(2)];
 		shrink = true;
@@ -111,7 +111,7 @@ struct SelfMutatingArrayItem implements Equatable {
 class DynamicArrayEqualityCensus {
 	static var left:Dynamic;
 	static var right:Dynamic;
-	static var values:Array<DynamicArrayItem>;
+	static var values:Array<DynamicArrayItem> = [];
 	static var mutableLeft:Dynamic;
 	static var mutableRight:Dynamic;
 	static var interfaceLeft:Dynamic;

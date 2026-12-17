@@ -6,7 +6,6 @@ import haxe.io.Bytes;
  * A session writes the function map on each module rebuild. Keep its encoded bytes while the entries stay the same.
  * Published index maps are immutable, so the session can keep the last map and recognize it by identity.
  */
-@:nullSafety(Strict)
 class IndexText {
 	var last:Null<Map<String, Int>> = null;
 	var lastCount = 0;

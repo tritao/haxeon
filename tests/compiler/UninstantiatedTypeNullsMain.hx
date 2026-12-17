@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -93,7 +94,7 @@ class UninstantiatedTypeNullsMain {
 		check([1], true);
 		check([], true);
 		b = new IrBuilder();
-		b.call("provider", [], Enum("UnusedIcon"));
+		b.call("provider", [], Enum(SymbolTable.intern("UnusedIcon")));
 		b.returnVoid();
 		functions[1] = b.finish(dead.name, Void, Ordinary);
 		check([1], true);
@@ -161,12 +162,12 @@ class UninstantiatedTypeNullsMain {
 		deadCreatorBuilder.returnVoid();
 		var deadCreator = deadCreatorBuilder.finish("deadCreator", Void, Ordinary);
 
-		var checkUnusedEnum = buildNullCheck("checkUnusedEnum", Enum("UnusedIcon"), "deadEnum"),
-			checkUsedEnum = buildNullCheck("checkUsedEnum", Enum("UsedIcon"), "liveEnum"),
-			checkUnusedClass = buildNullCheck("checkUnusedClass", Obj("UnusedTooltip"), "deadClass"),
-			checkBaseClass = buildNullCheck("checkBaseClass", Obj("BaseOverlay"), "liveBase"),
-			checkUnusedIface = buildNullCheck("checkUnusedIface", Virtual("UnusedDelegate"), "deadIface"),
-			checkBaseIface = buildNullCheck("checkBaseIface", Virtual("BaseDelegate"), "liveBaseIface");
+		var checkUnusedEnum = buildNullCheck("checkUnusedEnum", Enum(SymbolTable.intern("UnusedIcon")), "deadEnum"),
+			checkUsedEnum = buildNullCheck("checkUsedEnum", Enum(SymbolTable.intern("UsedIcon")), "liveEnum"),
+			checkUnusedClass = buildNullCheck("checkUnusedClass", Obj(SymbolTable.intern("UnusedTooltip")), "deadClass"),
+			checkBaseClass = buildNullCheck("checkBaseClass", Obj(SymbolTable.intern("BaseOverlay")), "liveBase"),
+			checkUnusedIface = buildNullCheck("checkUnusedIface", Virtual(SymbolTable.intern("UnusedDelegate")), "deadIface"),
+			checkBaseIface = buildNullCheck("checkBaseIface", Virtual(SymbolTable.intern("BaseDelegate")), "liveBaseIface");
 
 		var functions = [
 			creator,
@@ -207,8 +208,8 @@ class UninstantiatedTypeNullsMain {
 			new IrUninstantiatedTypeNulls(new IrPassScratch(), null, objects, interfaces),
 			[
 				creator,
-				buildNullCheck("used", Obj("ActiveOverlay"), "keep"),
-				buildNullCheck("unused", Obj("UnusedTooltip"), "remove")
+				buildNullCheck("used", Obj(SymbolTable.intern("ActiveOverlay")), "keep"),
+				buildNullCheck("unused", Obj(SymbolTable.intern("UnusedTooltip")), "remove")
 			]);
 		expect(filtered[0] == creator && hasCall(filtered[1], "keep") && !hasCall(filtered[2], "remove"),
 			"branch filtering must preserve contributions from skipped creators");

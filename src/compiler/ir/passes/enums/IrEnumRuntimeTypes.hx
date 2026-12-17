@@ -9,7 +9,6 @@ import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 import compiler.ir.Ir;
 
 /** Boxed enum descriptors are needed by boxed carriers and reflection, never by a nominal I32 tag alone. */
-@:nullSafety(Strict)
 class IrEnumRuntimeTypes {
 	/**
 	 * The enums whose boxed descriptors the program needs. `uses`, a summary of `database`, keeps each function's part
@@ -104,7 +103,7 @@ class IrEnumRuntimeTypes {
 	/** Notes each enum a value of `type` carries boxed. */
 	static function visit(type:IrType, note:String->Void):Void
 		switch type {
-			case Enum(name):
+			case Enum(nameSym): var name = nameSym.name();
 				note(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
 				visit(inner, note);
@@ -118,7 +117,7 @@ class IrEnumRuntimeTypes {
 	/** Notes each enum a type value of `type` describes, its tags included. */
 	static function descriptor(type:IrType, note:String->Void):Void
 		switch type {
-			case EnumTag(name):
+			case EnumTag(nameSym): var name = nameSym.name();
 				note(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
 				descriptor(inner, note);

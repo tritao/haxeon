@@ -5,10 +5,10 @@ import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 
 class ReactiveScaleCensus {
-	static var sources:Array<Signal<Int>>;
-	static var capture:ReactiveDependencySet;
-	static var effect:Effect;
-	static var runs:Int;
+	static var sources:Array<Signal<Int>> = [];
+	static var capture:ReactiveDependencySet = new ReactiveDependencySet(true);
+	static var effect:Null<Effect> = null;
+	static var runs:Int = 0;
 	public static function prepare():Void {
 		sources = [];
 		for (i in 0...2048) sources.push(new Signal(i));
@@ -35,8 +35,10 @@ class ReactiveScaleCensus {
 		return total;
 	}
 	public static function performEffect(iterations:Int):Int {
+		var active = effect;
+		if (active == null) return -1;
 		var before = runs;
-		for (iteration in 0...iterations) effect.retrack();
+		for (iteration in 0...iterations) active.retrack();
 		return runs - before;
 	}
 }

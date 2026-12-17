@@ -24,7 +24,6 @@ import compiler.types.typing.HelperRequests;
 import compiler.types.typing.DiffIntrinsics;
 
 /** Fieldwise declared equality, including nested value helpers. */
-@:nullSafety(Strict)
 class ValueEqualityGenerator {
 	public static inline final PREFIX = "$value$equality:";
 

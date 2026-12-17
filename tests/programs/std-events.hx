@@ -46,7 +46,8 @@ function main():Int {
 	var onceHits = 0;
 	var onceConn:Null<Connection> = null;
 	onceConn = event.connectOnce(value -> {
-		if (onceConn != null && !onceConn.isConnected())
+		var conn = onceConn;
+		if (conn != null && !conn.isConnected())
 			onceHits += value;
 	});
 	emitter.emit(3);
@@ -61,8 +62,9 @@ function main():Int {
 	var c3:Null<Connection> = null;
 	c1 = event.connect(v -> {
 		log.push(v * 10 + 1);
-		if (c2 != null)
-			c2.disconnect();
+		var secondConn = c2;
+		if (secondConn != null)
+			secondConn.disconnect();
 		c3 = event.connect(v2 -> log.push(v2 * 10 + 3));
 	});
 	c2 = event.connect(v -> log.push(v * 10 + 2));

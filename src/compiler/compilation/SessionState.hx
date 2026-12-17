@@ -12,6 +12,8 @@ import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.modules.ModuleState;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
+import compiler.semantic.CanonicalModule;
+import compiler.semantic.CanonicalModule.CanonicalModuleProvider;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.SemanticProgram;
@@ -29,7 +31,6 @@ import haxe.io.Bytes;
  * the backend. A build works on a copy (`copyForCandidate`), which the compiler takes on success; the state it was copied from is
  * left as it was, so it is the snapshot a rejected publication returns to.
  */
-@:nullSafety(Strict)
 class SessionState {
 	public final modules:Map<String, ModuleState> = [];
 
@@ -221,6 +222,33 @@ class SessionState {
 	public var programNames(default, null):ComputedQueryKind<compiler.semantic.ProgramNames>;
 
 	/**
+	 * The canonical declarations of each module (`CanonicalModule`), by module id (`BuildInputs.moduleId`): populated in parallel
+	 * batches by `SemanticAssembly` or computed on demand via `get` for lazy modules. Dropped automatically on rollback
+	 * (`ofState = true`). Every copy shares it.
+	 */
+	public var canonicalModules(default, null):ComputedQueryKind<CanonicalModule>;
+
+	/** The program's alias universe string at key 0, read by `canonicalModules` so a universe change invalidates them. */
+	public var aliasUniverse(default, null):ComputedQueryKind<String>;
+
+	/** Active assembly's on-demand canonicalizer callback, shared across candidate copies with `canonicalModules`. */
+	public final canonicalProvider:CanonicalModuleProvider;
+
+	/** The kept canonical form of module `name`, or null if not currently canonicalized in this session. */
+	public inline function canonicalOf(name:String):Null<CanonicalModule>
+		return canonicalModules.kept(inputs.moduleId(name));
+
+	/** The canonical form of module `name`, computing it on demand through `canonicalModules` if not current. */
+	public inline function requireCanonical(name:String):CanonicalModule
+		return canonicalModules.get(queries, inputs.moduleId(name));
+
+	/** The canonical classes of module `name`, or an empty list if the module is not currently canonicalized. */
+	public inline function canonicalClassesOf(name:String):Array<compiler.syntax.Ast.AstClass> {
+		var canonical = canonicalOf(name);
+		return canonical == null ? CanonicalModule.EMPTY.classes : canonical.classes;
+	}
+
+	/**
 	 * The last settled prune of each module (`FrontendPrunePhase`), by module id (`BuildInputs.moduleId`), in the session's database.
 	 */
 	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
@@ -319,8 +347,12 @@ class SessionState {
 		var semantic = semanticProgram;
 		if (semantic != null)
 			AstFunctions.releaseBodies(semantic.program);
-		for (state in modules)
+		for (state in modules) {
 			state.releaseBodies();
+			var canonical = canonicalOf(state.name);
+			if (canonical != null)
+				canonical.releaseBodies();
+		}
 		releaseParses();
 	}
 
@@ -336,8 +368,11 @@ class SessionState {
 			for (fn in semantic.signatures)
 				AstFunctions.releaseFunctionExpressions(fn);
 		}
-		for (state in modules)
-			state.releaseExpressions();
+		for (state in modules) {
+			var canonical = canonicalOf(state.name);
+			if (canonical != null)
+				canonical.releaseExpressions();
+		}
 	}
 
 	/**
@@ -351,6 +386,9 @@ class SessionState {
 		declarationKeys.clear();
 		moduleNames.clear();
 		programNames.clear();
+		canonicalModules.clear();
+		aliasUniverse.clear();
+		canonicalProvider.compute = null;
 		for (state in modules) {
 			state.releaseParses();
 			state.releaseCanonical();
@@ -360,17 +398,18 @@ class SessionState {
 	/**
 	 * Releases what the frontend recorded of the modules and the facts once it has assembled the IR tables, governed by
 	 * `BuildRetentionPolicy.releaseTypedAfterTables`: the facts the typed units' reads name, and each module's build-scoped
-	 * dependencies, loaded text and canonical constructor/generated-function lists. Every build makes these as it
-	 * goes; what only a next build reads (`ModuleSessionRecord`, `SessionScope`) is never written without a session, so it has
-	 * none of that to release. Changes the modules in place, as `releaseRetained` does.
+	 * dependencies, loaded text and canonical forms. Every build makes these as it goes; what only a next build reads
+	 * (`ModuleSessionRecord`, `SessionScope`) is never written without a session, so it has none of that to release. Changes
+	 * the modules in place, as `releaseRetained` does.
 	 */
 	public function releaseFrontendRecords():Void {
 		declarationFacts.clear();
+		canonicalModules.clear();
+		aliasUniverse.clear();
+		canonicalProvider.compute = null;
 		releasePurity();
 		for (state in modules) {
 			state.releaseLoadedText();
-			state.canonicalConstructors = [];
-			state.canonicalGeneratedFunctions = [];
 			state.dependencies = [];
 		}
 	}
@@ -424,6 +463,17 @@ class SessionState {
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));
 			programNames = queries.register(new ComputedQueryKind<compiler.semantic.ProgramNames>("program-names",
 				(left, right) -> left == right, null, null, true));
+			var provider = new CanonicalModuleProvider();
+			canonicalProvider = provider;
+			aliasUniverse = queries.register(new ComputedQueryKind<String>("alias-universe",
+				(left, right) -> left == right, null, null, true));
+			canonicalModules = queries.register(new ComputedQueryKind<CanonicalModule>("canonical-modules",
+				(left, right) -> left == right, (db, id) -> {
+					var compute = provider.compute;
+					if (compute == null)
+						throw new InternalError('canonical module "${moduleInputs.moduleName(id)}" requested without an active assembly');
+					return compute(db, id);
+				}, moduleInputs.moduleName, true));
 			modulePrunes = queries.register(new ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>("module-prunes",
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));
 			var ownerSpecializations =
@@ -463,6 +513,9 @@ class SessionState {
 			declarationKeys = sharing.declarationKeys;
 			moduleNames = sharing.moduleNames;
 			programNames = sharing.programNames;
+			canonicalModules = sharing.canonicalModules;
+			aliasUniverse = sharing.aliasUniverse;
+			canonicalProvider = sharing.canonicalProvider;
 			modulePrunes = sharing.modulePrunes;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;

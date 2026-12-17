@@ -7,6 +7,7 @@ class NonNullProbe {
 	}
 	public function read():Int return a + b;
 }
+@:nullSafety(Off)
 function readAfterGuard(value:NonNullProbe, flag:Bool):Int {
 	if (value == null) return 0;
 	var sum = value.a;
@@ -14,11 +15,14 @@ function readAfterGuard(value:NonNullProbe, flag:Bool):Int {
 	else sum += value.a;
 	return sum + value.read();
 }
+@:nullSafety(Off)
 function requiredCall(value:NonNullProbe):Int return value.read();
+@:nullSafety(Off)
 function missing():NonNullProbe {
 	var value:Dynamic = null;
 	return cast value;
 }
+@:nullSafety(Off)
 function main():Int {
 	var object = new NonNullProbe(10, 11);
 	if (readAfterGuard(object, true) != 42 || readAfterGuard(missing(), false) != 0) return 1;

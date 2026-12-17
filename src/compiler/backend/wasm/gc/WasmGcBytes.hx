@@ -10,7 +10,6 @@ import compiler.ir.Ir.IrValue;
 /** Wasm GC byte buffers: Bytes, struct byte views and their checked reads and writes, for WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
-@:nullSafety(Strict)
 class WasmGcBytes {
 	final representation:WasmGcRepresentation;
 	final gc:WasmGcContext;

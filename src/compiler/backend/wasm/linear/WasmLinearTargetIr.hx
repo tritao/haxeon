@@ -19,7 +19,6 @@ import compiler.ir.analysis.IrReachability;
  * the decisions the module builder reads from them. Closure escapes and adapters, the scalar ABI, field flattening, scalar
  * replacement and the lane runtime all happen here; `WasmLinearModuleBuilder` emits `program` and never rewrites IR.
  */
-@:nullSafety(Strict)
 class WasmLinearTargetIr {
 	/** The program the module is emitted from: flattened, on the scalar ABI, with the lane runtime linked when it is used. */
 	public final program:IrProgram;

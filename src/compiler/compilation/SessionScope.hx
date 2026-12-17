@@ -80,7 +80,6 @@ typedef HlLinkedIndices = {
  * (`WrittenQueryKind.changeInPlace`). The IR stages' warm caches are written values too, registered here after the rest
  * (`IrStageMemos.registerWarmCaches`).
  */
-@:nullSafety(Strict)
 class SessionScope {
 	/** What the IR stages made of each function (`IrStageMemos`), mostly in the session's database. */
 	public final stageMemos:compiler.ir.reuse.IrStageMemos;

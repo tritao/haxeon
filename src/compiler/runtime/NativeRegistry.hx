@@ -17,7 +17,6 @@ typedef NativeDefinition = {
 }
 
 /** Owns immutable compiler native definitions and their derived views. */
-@:nullSafety(Strict)
 class NativeRegistry {
 	final definitions:Map<String, NativeDefinition> = [];
 
@@ -128,7 +127,7 @@ class NativeRegistry {
 			case TBytes: ManagedBytes;
 			case THlBytes: RawPtr;
 			case TDynamic: Dyn;
-			case TNativeAbstract(name): Abstract(name);
+			case TNativeAbstract(name): Abstract(compiler.core.Symbol.SymbolTable.intern(name));
 			case TNever: throw new InternalError("Never is not a runtime ABI type");
 			case TTypeParameter(owner,
 				name): throw new InternalError('Type parameter "$owner.$name" is not a runtime ABI type');
@@ -136,21 +135,21 @@ class NativeRegistry {
 			case TVoid: Void;
 			case TInstance(kind, name, _):
 				switch kind {
-					case NominalKind.Class: Obj(name.name);
-					case NominalKind.Interface: Virtual(name.name);
-					case NominalKind.Enum: Enum(name.name);
+					case NominalKind.Class: Obj(name.symbol);
+					case NominalKind.Interface: Virtual(name.symbol);
+					case NominalKind.Enum: Enum(name.symbol);
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
 			case TMap(_, _): throw new InternalError("Map is not a runtime ABI type");
-			case TKeyPath(root, value, _): Obj(compiler.types.KeyPathType.descriptorName(root, value));
+			case TKeyPath(root, value, _): Obj(compiler.core.Symbol.SymbolTable.intern(compiler.types.KeyPathType.descriptorName(root, value)));
 			case TNull: Void;
 			case TNullable(element): irType(element);
 			case TArray(element): Array(irType(element));
-			case TIterator(_): Abstract("realtime_iterator");
+			case TIterator(_): Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR);
 			case TFunction(arguments, result, _): Function([for (argument in arguments) irType(argument)],
 				irType(result));
-			case TAnonymous(name, _): Obj(name);
+			case TAnonymous(name, _): Obj(compiler.core.Symbol.SymbolTable.intern(name));
 		};
 
 	static function isReserved(name:String):Bool

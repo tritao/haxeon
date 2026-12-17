@@ -78,7 +78,6 @@ typedef TypedLintReport = {
  * The read-only rules of a project's files are read from a compile server's session instead (`findInSession`) when the command
  * line reaches one: the warm compiler `haxeon check` keeps for the project, whose modules and bodies are not typed again.
  */
-@:nullSafety(Strict)
 class TypedLint {
 	/** The language service the files are typed through (`service`), made on first use: a session's lint has its compiler. */
 	var languageService:Null<LanguageService> = null;

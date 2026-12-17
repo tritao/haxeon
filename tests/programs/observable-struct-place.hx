@@ -35,9 +35,9 @@ class ObservablePlaceModel implements Observable {
 	public function new(anchor:ObservablePlaceAnchor) value = new ObservablePlaceValue(0, anchor);
 }
 class ObservablePlaceCensus {
-	static var model:ObservablePlaceModel;
-	static var effect:Effect;
-	static var observed:Int;
+	static var model:ObservablePlaceModel = new ObservablePlaceModel(new ObservablePlaceAnchor(0));
+	static var effect:Null<Effect> = null;
+	static var observed:Int = 0;
 	public static function prepare():Void {
 		model = new ObservablePlaceModel(new ObservablePlaceAnchor(7));
 		effect = new Effect(() -> observed = model.value.number);

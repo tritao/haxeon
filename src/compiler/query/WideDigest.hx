@@ -5,7 +5,6 @@ package compiler.query;
  * values with equal digests are taken to be equal without keeping either value, as a stored print is compared with a new
  * one (`DeclarationPrints`). Feeding allocates nothing; `finish` gives the four lanes.
  */
-@:nullSafety(Strict)
 class WideDigest {
 	static inline final C1 = 0x239B961B;
 	static final C2:Int = cast 0xAB0E9789;

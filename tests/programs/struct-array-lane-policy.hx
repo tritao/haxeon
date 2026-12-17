@@ -73,9 +73,9 @@ function checkLanes(expected:Array<Int>, tiny:Array<LaneTiny>, mixed:Array<LaneM
 }
 
 class LanePolicyCensus {
-	static var tiny:Array<LaneTiny>;
-	static var mixed:Array<LaneMixed>;
-	static var owner:LaneOwner;
+	static var tiny:Array<LaneTiny> = [];
+	static var mixed:Array<LaneMixed> = [];
+	static var owner:LaneOwner = new LaneOwner(0);
 	public static function prepare(n:Int):Void {
 		owner = new LaneOwner(7);
 		tiny = [];

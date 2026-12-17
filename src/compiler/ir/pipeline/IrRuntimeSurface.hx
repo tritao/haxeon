@@ -28,7 +28,6 @@ import compiler.runtime.RuntimeType;
  * materializes concrete enums, declares required runtime natives (core, array, string), and
  * synthesizes the `__entry` function.
  */
-@:nullSafety(Strict)
 class IrRuntimeSurface {
 	/**
 	 * Whole-program runtime surface summary (flags, string fast paths and C-native-calling functions),
@@ -456,15 +455,15 @@ class IrRuntimeSurface {
 				name: RuntimeType.WALK_TRANSLATE,
 				library: "haxeon_runtime",
 				symbol: RuntimeType.WALK_TRANSLATE,
-				arguments: [Abstract(RuntimeType.MAP_WALK), I32],
+				arguments: [Abstract(SymbolTable.intern(RuntimeType.MAP_WALK)), I32],
 				result: I32
 			});
 			program.natives.push({
 				name: RuntimeType.WALK_SUCCESSOR,
 				library: "haxeon_runtime",
 				symbol: RuntimeType.WALK_SUCCESSOR,
-				arguments: [Abstract(RuntimeType.MAP_WALK)],
-				result: Abstract(RuntimeType.MAP_WALK)
+				arguments: [Abstract(SymbolTable.intern(RuntimeType.MAP_WALK))],
+				result: Abstract(SymbolTable.intern(RuntimeType.MAP_WALK))
 			});
 		}
 		if (needFlags & IrRuntimeNeeds.UNREACHABLE != 0 && !hasNative(natives, "__unreachable"))
@@ -854,7 +853,6 @@ class IrRuntimeSurface {
  * calls by the names they were declared as, which `finish` reads as the program's natives (`ofCall`). It depends on the function's
  * body alone, so a session keeps it by the function, with the store (`RUNTIME_NEEDS`).
  */
-@:nullSafety(Strict)
 class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
 	public static inline final TYPE_TEST = 4;
@@ -1027,7 +1025,6 @@ class IrRuntimeNeeds {
 }
 
 /** Memoized whole-program runtime surface summary (`IrRuntimeSurface.NEEDS_STEP`). */
-@:nullSafety(Strict)
 class IrRuntimeSurfaceSummary {
 	public final flags:Int;
 	public final fastPaths:Array<String>;

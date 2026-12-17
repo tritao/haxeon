@@ -132,7 +132,6 @@ class IrStageChanges {
  * What a stage that sets some of the functions it is given in place set last build (`IrStageChanges.overlaid`), kept by the stage
  * memos (`IrStageMemos.stageOverlays`).
  */
-@:nullSafety(Strict)
 class IrStageOverlay {
 	/** The producer (`IrStageChanges.producer`) of the functions the stage was given. */
 	public final received:Int;
@@ -154,7 +153,6 @@ class IrStageOverlay {
  * The driver of the per-function stages (`IrFunctionPass`), on the session's query database or, in a compile that keeps no
  * session, without it (docs/design/QUERY_ENGINE.md, the stage driver).
  */
-@:nullSafety(Strict)
 class IrFunctionStages {
 	/** An assembly stage that runs the pass `make` gives, on the assembly's functions; `done` reads the pass after the run. */
 	public static function stage(name:String, @:escaping make:(IrAssembly, IrPipelineContext) -> IrFunctionPass,
@@ -1304,7 +1302,6 @@ class IrFunctionStages {
 	}
 }
 
-@:nullSafety(Strict)
 private class ColdWindowReaders {
 	public final leader:IrFactReader;
 	public final followers:Array<IrFactReader>;

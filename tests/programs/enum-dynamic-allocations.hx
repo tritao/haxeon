@@ -3,8 +3,8 @@ enum EscapeValue implements Equatable {
 }
 
 class EnumEscapeCensus {
-	static var values:Array<EscapeValue>;
-	static var view:Array<Dynamic>;
+	static var values:Array<EscapeValue> = [];
+	static var view:Array<Dynamic> = [];
 	public static function prepare():Void {
 		values = [EscapeValue.Item(7), EscapeValue.Item(7)];
 		view = cast values;

@@ -11,7 +11,6 @@ import compiler.types.analysis.FlowPlace.FlowRegions;
  * The facts one branch records. Refinements are the common fact; every other table is made with its first entry, since a
  * branch's tables seldom hold more than one or two kinds, and is null until then.
  */
-@:nullSafety(Strict)
 private class FactTables {
 	public final refinedTypes:Map<FlowPlace, CompilerType> = [];
 	public var assignmentTypes:Null<Map<FlowPlace, Null<CompilerType>>> = null;
@@ -70,7 +69,6 @@ private class FactTables {
 }
 
 /** Branch-local facts about places (`FlowPlace`): a binding's value, or a place an expression reads. */
-@:nullSafety(Strict)
 class FlowFacts {
 	final parent:Null<FlowFacts>;
 	var invalidationSink:Null<FlowFacts>;

@@ -14,7 +14,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Resolves a package graph independently of the source acquisition mechanism. */
-@:nullSafety(Strict)
 class PackageResolver {
 	final sourceAcquirer:SourceAcquirer;
 

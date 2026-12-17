@@ -8,7 +8,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** One member project of a workspace build. */
-@:nullSafety(Strict)
 class WorkspaceProject {
 	public final name:String;
 
@@ -55,7 +54,6 @@ class WorkspaceProject {
  * `{"version": 1, "buildDir": "build/workspace", "projects": [{"path": "kit/tests/haxeon.json", "name": "kit", "tags": []}]}`.
  * Paths are relative to the workspace file. Tags let a caller skip projects that need MuJoCo, a display, or CadKit.
  */
-@:nullSafety(Strict)
 class WorkspaceManifest {
 	public final path:String;
 	public final root:String;

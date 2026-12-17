@@ -1,3 +1,4 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -16,7 +17,7 @@ import compiler.ir.IrVerifier;
  */
 class InlineRequestModelMain {
 	static function main():Void {
-		var logical:IrType = Enum("Payload");
+		var logical:IrType = Enum(SymbolTable.intern("Payload"));
 		var declaration:IrEnum = {name: "Payload", cases: [{name: "Value", params: [I32]}]},
 			planner = new IrInlineEnumLayout([declaration], [], 64, HashLink),
 			shape = planner.shape("Payload");
@@ -30,7 +31,7 @@ class InlineRequestModelMain {
 		var objects = IrObjectTable.of([for (object in program.objects) object.name => object]),
 			boxName = IrInlineEnumEscapes.boxName("Payload"),
 			unboxName = IrInlineEnumEscapes.unboxName("Payload"),
-			physical:IrType = Obj(shape.valueObject.name);
+			physical:IrType = Obj(SymbolTable.intern(shape.valueObject.name));
 		// The names the producers call are the providers' own, declared for the enum's box and unbox.
 		var generated = IrInlineEnumEscapes.functions(program.enums, objects, planner);
 		if (generated.length != 2)
@@ -70,7 +71,7 @@ class InlineRequestModelMain {
 		if (bridgeBoxes != 1 || bridgeUnboxes != 1)
 			throw 'Expected one provider call per array bridge, got $bridgeBoxes/$bridgeUnboxes';
 		// Late Wasm varargs adapters call the enum conversions before escape resolution too.
-		for (valueType in [physical, EnumTag("Tag")]) {
+		for (valueType in [physical, EnumTag(SymbolTable.intern("Tag"))]) {
 			var signature:IrType = Function([valueType], valueType);
 			var adapter = compiler.backend.wasm.runtime.WasmDynamicCalls.varargsAdapter("varargs-test", signature,
 				program.enums);
@@ -213,7 +214,7 @@ class InlineRequestModelMain {
 			named = 0;
 		for (fn in IrInlineEnumEscapes.functions(nominalEnums, nominalObjects, nominalPlanner))
 			switch fn.kind {
-				case Provider(Enum(enumName), operation):
+				case Provider(Enum(enumNameSym), operation): var enumName = enumNameSym.name();
 					if (operation == ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")
 						&& fn.name == IrInlineEnumEscapes.boxName(enumName)
 						|| operation == ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")

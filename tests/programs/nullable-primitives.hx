@@ -77,7 +77,10 @@ function checksum():Int {
 	h = mix(h, chosen != 9 ? 1 : 0);
 
 	var capture:Null<Int> = 12;
-	var read = () -> capture == null ? -1 : capture;
+	var read = () -> {
+		var current = capture;
+		return current == null ? -1 : current;
+	};
 	capture = 30;
 	h = mix(h, read());
 	capture = null;

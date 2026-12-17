@@ -35,7 +35,7 @@ function main():Int {
 	var structsA:Array<EqualityArrayValue> = [new EqualityArrayValue(7)];
 	var structsB:Array<EqualityArrayValue> = [new EqualityArrayValue(7)];
 	var nullableValuesA:Array<Null<Int>> = [1, null, 3], nullableValuesB:Array<Null<Int>> = [1, null, 3];
-	var absentA:Array<Int> = null, absentB:Array<Int> = null;
+	var absentA:Null<Array<Int>> = null, absentB:Null<Array<Int>> = null;
 	var optionalA:Null<Array<Int>> = valuesA, optionalB:Null<Array<Int>> = valuesB;
 	if (!Equality.equals(emptyA, emptyB)) return 1;
 	if (!Equality.equals(valuesA, valuesB)) return 2;

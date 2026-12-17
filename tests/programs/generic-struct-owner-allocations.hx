@@ -24,8 +24,8 @@ class AllocationBox<T> {
 }
 
 class AllocationClosure {
-	public static var read:Void->AllocationValue;
-	public static var number:AllocationValue->Int;
+	public static var read:Void->AllocationValue = () -> new AllocationValue(0, new AllocationOwner());
+	public static var number:AllocationValue->Int = extract;
 	public static function extract(value:AllocationValue):Int return value.number;
 }
 
@@ -36,8 +36,8 @@ class AllocationMeter<T:AllocationMeasured> {
 }
 
 class AllocationCensus {
-	static var owner:AllocationOwner;
-	static var meter:AllocationMeter<AllocationValue>;
+	static var owner:AllocationOwner = new AllocationOwner();
+	static var meter:AllocationMeter<AllocationValue> = new AllocationMeter<AllocationValue>(new AllocationValue(0, new AllocationOwner()));
 	public static function prepare():Void {
 		owner = new AllocationOwner();
 		meter = new AllocationMeter<AllocationValue>(new AllocationValue(0, owner));
@@ -78,10 +78,10 @@ function main():Int {
 	if (!rejected) return 13;
 	var restoredNumber:AllocationValue->Int = cast escapedNumber;
 	if (restoredNumber(new AllocationValue(18, owner)) != 18) return 9;
-	var absent:Void->AllocationValue = null;
+	var absent:Null<Void->AllocationValue> = null;
 	var erasedAbsent:Dynamic = absent;
 	if (erasedAbsent != null) return 7;
-	var restoredAbsent:Void->AllocationValue = cast erasedAbsent;
+	var restoredAbsent:Null<Void->AllocationValue> = cast erasedAbsent;
 	if (restoredAbsent != null) return 10;
 	read();
 	#if !wasm

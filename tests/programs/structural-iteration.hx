@@ -140,7 +140,7 @@ typedef ReadonlyIterator = {
 function acceptReadonly(it:ReadonlyIterator):Int
 	return it.next();
 
-function optionalPair<T>(first:Iterable<Int>, second:Iterable<Int>, unused:T):Int {
+function optionalPair<T>(first:Null<Iterable<Int>>, second:Null<Iterable<Int>>, unused:T):Int {
 	if (first != null)
 		return Lambda.count(first);
 	if (second != null)

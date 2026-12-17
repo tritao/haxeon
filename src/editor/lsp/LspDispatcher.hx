@@ -19,7 +19,6 @@ private typedef LspDispatchTask = {
 }
 
 /** Ordered compiler lane with immediate cancellation and debounced diagnostics. */
-@:nullSafety(Strict)
 class LspDispatcher {
 	final protocol:LspProtocol;
 	final emit:String->Void;

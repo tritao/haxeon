@@ -20,7 +20,6 @@ import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.TypingSession;
 
 /** An enum obtains an object only at an explicit interface conversion boundary. */
-@:nullSafety(Strict)
 class EnumInterfaceAdapter {
 	/** What every adapter class's name starts with. */
 	public static inline final PREFIX = "$enum-interface:";

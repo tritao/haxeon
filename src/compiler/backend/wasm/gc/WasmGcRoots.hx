@@ -20,7 +20,6 @@ typedef WasmSafepoint = {
 typedef WasmAnalysisVisitor = IrFunction->Array<WasmSafepoint>->Void;
 
 /** Computes precise managed-reference roots from SSA liveness at safepoints. */
-@:nullSafety(Strict)
 class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
@@ -171,7 +170,7 @@ class WasmGcRoots {
 			case IrOpcode.MakeEnum: !body.valueType(body.output(row)).match(EnumTag(_));
 			case IrOpcode.FieldGet:
 				switch body.valueType(body.operand(row, 0)) {
-					case Obj(typeName): fields.exists(typeName + "." + body.symbol(row).name);
+					case Obj(typeNameSym): var typeName = typeNameSym.name(); fields.exists(typeName + "." + body.symbol(row).name);
 					default: false;
 				};
 			case IrOpcode.ToDyn:

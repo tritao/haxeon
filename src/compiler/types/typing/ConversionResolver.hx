@@ -27,7 +27,6 @@ import compiler.types.typing.enums.EnumRuntimeType;
 import compiler.types.typing.enums.EnumInterfaceAdapter;
 
 /** Applies the conversion plan selected by the compilation's type relations. */
-@:nullSafety(Strict)
 class ConversionResolver {
 	final session:TypingSession;
 

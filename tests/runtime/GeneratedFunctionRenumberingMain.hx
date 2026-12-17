@@ -115,7 +115,7 @@ class GeneratedFunctionRenumberingMain {
 		if (!changed.requiresReload && changed.artifact.hashLink().patchBytes != null) {
 			var refusal:Null<String> = null;
 			switch session.live.apply(new Patch(session.build.revision, changed.revision,
-				changed.artifact.hashLink().patchBytes, changed.changedFunctions)) {
+				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"), changed.changedFunctions)) {
 				case Ok(_):
 				case Err(ClosuresHeld(message)):
 					refusal = message;
@@ -143,7 +143,7 @@ class GeneratedFunctionRenumberingMain {
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-		session.live.apply(new Patch(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+		session.live.apply(new Patch(session.build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		if (session.live.callInt(session.mainId) != expected)
 			throw '$label: stored handlers did not run the edited code';

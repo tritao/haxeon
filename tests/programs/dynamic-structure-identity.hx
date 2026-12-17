@@ -49,7 +49,9 @@ class Main {
 		var key = new Main();
 		var objects = new ObjectMap<Main, Point>();
 		objects.set(key, stored);
-		var objectView:Point = objects.get(key);
+		var objectView = objects.get(key);
+		if (objectView == null)
+			throw "ObjectMap read";
 		objectView.x = 8;
 		require(objectView == stored && stored.x == 8, "ObjectMap read");
 

@@ -15,7 +15,6 @@ import compiler.ir.IrOpcode;
  * solved from; and, read only for a function the walk reaches or asks about, what it calls and where its closures and arguments
  * flow (`IrInitCalls.calls`). A session keeps both by version.
  */
-@:nullSafety(Strict)
 class IrInitializationCalls {
 	/** What each function the walk of what initialization calls reads calls (`IrInitCalls.calls`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -305,7 +304,6 @@ class IrInitializationCalls {
  * Where a value of a function may come from, for the closures it may be (`IrInitializationCalls`): a closure made in place, a
  * global, a function's or a method's return, or the function's own argument.
  */
-@:nullSafety(Strict)
 class IrInitSource {
 	public static inline final CLOSURE = 0;
 	public static inline final GLOBAL = 1;
@@ -336,7 +334,6 @@ class IrInitSource {
 }
 
 /** A place in a function where values with sources go (`IrInitSource`): a global, its return, a closure call or a call's argument. */
-@:nullSafety(Strict)
 class IrInitFlow {
 	public static inline final GLOBAL_SET = 0;
 	public static inline final RETURN = 1;
@@ -383,7 +380,6 @@ class IrInitFlow {
  * functions and methods it calls, and each place a value that may be a closure or one of its arguments goes, with where the value
  * may come from). A session keeps each by the function, with the store (`IrInitializationCalls.STORES`, `CALLS`).
  */
-@:nullSafety(Strict)
 class IrInitCalls {
 	public final arguments:Int;
 
@@ -615,7 +611,7 @@ class IrInitCalls {
 
 	static function ownerOf(receiver:IrType):Null<String>
 		return switch receiver {
-			case Obj(name): name;
+			case Obj(nameSym): var name = nameSym.name(); name;
 			case _: null;
 		};
 

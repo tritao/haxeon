@@ -19,7 +19,6 @@ import sys.io.File;
  * The table is one generated literal in one module, rewritten on every compile whose identities changed. That module is
  * the only thing the incremental compiler sees change; nothing that merely reads an identity needs retyping.
  */
-@:nullSafety(Strict)
 class CodeIdentityTable {
 	static inline final BEGIN = "/*IDENTITY-BEGIN*/";
 	static inline final END = "/*IDENTITY-END*/";

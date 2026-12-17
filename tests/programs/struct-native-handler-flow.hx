@@ -43,7 +43,7 @@ struct Narrow {
 }
 class Events {
 	public static var calls:Int = 0;
-	public static var worker:Worker;
+	public static var worker:Worker = new Worker();
 	public static function noop():Void {}
 	public static function collect():Void {
 		calls++;

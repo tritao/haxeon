@@ -22,7 +22,6 @@ import compiler.types.TypedAst.TypedProgram;
  * function-to-IR lowering, pending IR generation, per-unit reads/structures/digests/signatures
  * publication, closure object ownership, helper call checks, and typed-body release.
  */
-@:nullSafety(Strict)
 class FrontendLoweringPhase {
 	/**
 	 * The IR of `fn`, whose body a build let go (`releaseTypedBodies`): the IR the database holds under its name, which that build

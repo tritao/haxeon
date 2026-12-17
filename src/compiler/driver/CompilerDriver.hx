@@ -29,7 +29,6 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
-@:nullSafety(Strict)
 class CompilerDriver {
 	/**
 	 * Compiles `request` and writes its artifacts. `published` runs once a live publication (patch, description, stamp) is
@@ -54,6 +53,10 @@ class CompilerDriver {
 	public static function compileOnce(request:CompilerRequest, @:escaping progress:String->Void,
 			session:CompilerSession,
 			@:escaping diagnostics:String->Void):Void {
+		if (request.compileUnit != null) {
+			compileUnit(request, progress, session, null, diagnostics);
+			return;
+		}
 		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
 			session.recordBuild(request,
@@ -358,6 +361,8 @@ class CompilerDriver {
 	 */
 	public static function check(request:CompilerRequest, ?progress:String->Void, ?session:CompilerSession,
 			?cancellation:CancellationToken, ?diagnostics:String->Void):compiler.Compiler.AnalysisResult {
+		if (request.compileUnit != null)
+			return compileUnit(request, progress, session, cancellation, diagnostics);
 		if (!request.noOutput)
 			throw new InternalError("CompilerDriver.check takes a --no-output request");
 		var report = progress == null ? (message:String) -> {} : progress,
@@ -371,6 +376,72 @@ class CompilerDriver {
 				throw error;
 			return checkWithSession(request, report, progressReport, compilerSession, cancellation, diagnostics);
 		}
+	}
+
+	/**
+	 * Executes a `--compile-unit=<unitName>` request (ADR 0005 Migration Step 4): compiles and lowers
+	 * the unit's modules (seeding from `stdlib` and any already-cached dependency `.hxcu` units in
+	 * `request.unitCache`), captures and stores `<unitName>/<cacheKey>.hxcu`, and exits without linking
+	 * or emitting a backend binary.
+	 */
+	public static function compileUnit(request:CompilerRequest, ?progress:String->Void, ?session:CompilerSession,
+			?cancellation:CancellationToken, ?diagnostics:String->Void):compiler.Compiler.AnalysisResult {
+		var unitName = request.compileUnit;
+		if (unitName == null)
+			throw new InternalError("CompilerDriver.compileUnit takes a --compile-unit request");
+		var report = progress == null ? (message:String) -> {} : progress,
+			progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
+		progressReport('compiling unit $unitName (' + Std.string(request.paths.length) + " sources)");
+		var compilerSession = session == null ? new CompilerSession() : session;
+		try {
+			return compileUnitWithSession(request, unitName, report, progressReport, compilerSession, cancellation,
+				diagnostics);
+		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
+			if (!compilerSession.discardUnreadableStore(report, error.message))
+				throw error;
+			return compileUnitWithSession(request, unitName, report, progressReport, compilerSession, cancellation,
+				diagnostics);
+		}
+	}
+
+	static function compileUnitWithSession(request:CompilerRequest, unitName:String, @:escaping report:String->Void,
+			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
+			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
+		var compiler = compilerSession.prepare(request, report);
+		var roots = unitRootModules(compiler, request, unitName);
+		var result = compiler.analyze(request.entry, cancellation, {
+			requireEntry: false,
+			roots: roots,
+			indexSemantics: false,
+			lowers: true
+		});
+		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
+			warned = diagnostics == null ? report : diagnostics;
+		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
+		compilerSession.saveSingleUnitCache(request, unitName);
+		progressReport('compiled unit $unitName (' + Std.string(result.moduleNames.length) + " modules)");
+		return result;
+	}
+
+	static function unitRootModules(compiler:compiler.Compiler, request:CompilerRequest,
+			unitName:String):Array<String> {
+		if (unitName == "stdlib")
+			return compiler.loadStandardLibrary();
+		var discovered = CompilationUnitSession.discoverDependencyPackages(request);
+		for (pkg in discovered)
+			if (pkg.unitName == unitName)
+				return pkg.moduleNames.copy();
+		var prefix = unitName + ".";
+		var matched:Array<String> = [];
+		for (name => state in compiler.modules)
+			if (!state.source.isStandardLibrarySource && (name == unitName || StringTools.startsWith(name, prefix)))
+				matched.push(name);
+		if (matched.length == 0)
+			for (name => state in compiler.modules)
+				if (!state.source.isStandardLibrarySource && state.isSourceFile())
+					matched.push(name);
+		matched.sort(Reflect.compare);
+		return matched;
 	}
 
 	static function checkWithSession(request:CompilerRequest, @:escaping report:String->Void,
@@ -724,7 +795,6 @@ private typedef DriverRun = {
 }
 
 /** The full module's writes a live patch leaves to its caller (`CompilerDriver.compile`'s `finishLater`). */
-@:nullSafety(Strict)
 class FullModuleWrite {
 	/** The writes the compile left; null until it leaves them, and when it wrote everything itself. */
 	public var write:Null<() -> Void> = null;

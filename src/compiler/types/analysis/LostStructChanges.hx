@@ -29,7 +29,6 @@ import haxe.ds.ReadOnlyArray;
  * a reference. It is conservative where precision would cost more than it finds: whole locals rather than their fields,
  * a block inside an expression only read, and a local a lambda captures or a `defer` reads is not analyzed.
  */
-@:nullSafety(Strict)
 class LostStructChanges {
 	final body:TypedBody;
 	final relations:TypeRelations;
@@ -535,7 +534,6 @@ class LostStructChanges {
 }
 
 /** A set of locals, live at a point of a function. Small: a function has few struct locals. */
-@:nullSafety(Strict)
 private class Live {
 	final items:Array<TypedLocal>;
 

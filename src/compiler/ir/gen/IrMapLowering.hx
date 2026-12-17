@@ -1,4 +1,5 @@
 package compiler.ir.gen;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.IrFunction;
@@ -35,10 +36,9 @@ typedef MapWalkLocals = {
 
 /** Map allocation, lookup/mutation, key/value boxing, and map-walk iteration lowering (ADR 0029). */
 @:allow(compiler.ir.gen)
-@:nullSafety(Strict)
 class IrMapLowering {
 	/** The IR type of a loop's walk record over a map (ADR 0029). */
-	static final MAP_WALK_TYPE:IrType = Abstract(RuntimeType.MAP_WALK);
+	static final MAP_WALK_TYPE:IrType = Abstract(SymbolTable.intern(RuntimeType.MAP_WALK));
 
 	/**
 	 * The class a map of `key` to `value` is an instance of, which the typer selected (`TypingSession.mapOwner`): every map is a

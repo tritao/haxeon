@@ -80,7 +80,6 @@ typedef TypingCheckpoint = {
  * `classDecls`, `interfaceDecls`, `enumDecls`, `enumAbstractDecls`) and per-body mutable typing state (the body context
  * stack, type variables, and the unit/program outputs merged in declaration order).
  */
-@:nullSafety(Strict)
 class TypingSession implements compiler.types.analysis.PurityInference.PurityNames {
 	/** Immutable program-wide type environment shared across the main session and all parallel worker sessions. */
 	public final env:ProgramTypeEnv;

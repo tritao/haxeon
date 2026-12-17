@@ -11,7 +11,6 @@ import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 
 /** The value a `throw` throws. */
-@:nullSafety(Strict)
 class ThrownValue {
 	public static function ofId(session:TypingSession, bodyTyper:BodyTyping, b:TypedBodyBuilder, valueId:TypedExprId,
 			span:SourceSpan):TypedExprId {

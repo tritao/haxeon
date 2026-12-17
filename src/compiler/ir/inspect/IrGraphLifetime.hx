@@ -18,7 +18,6 @@ private enum GraphUse {
  * an escape from that function, but the caller may finish with the entire graph in one block.
  * This only classifies uses. It makes no claim about GC roots, exceptions or region reclamation.
  */
-@:nullSafety(Strict)
 class IrGraphLifetime {
 	final functions:compiler.ir.pipeline.IrFunctionIndex;
 	final builders:Map<String, String> = [];

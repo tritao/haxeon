@@ -55,7 +55,7 @@ class StdlibNamesMain {
 			fail('TypeReflection names ${construction.join(", ")}, which the standard library does not declare');
 		// A call of `Type`'s creation intrinsics on a class or enum held as a value is checked against the intrinsic and runs the
 		// `runtime` function it names (`CallResolver.typeIntrinsicCallAs`), so the two are declared alike.
-		var held = [
+		var held:Map<String, Null<String>> = [
 			compiler.core.StdlibNames.TYPE_CREATE_INSTANCE => compiler.types.typing.TypeReflection.CREATE_INSTANCE,
 			compiler.core.StdlibNames.TYPE_CREATE_EMPTY_INSTANCE => compiler.types.typing.TypeReflection
 				.CREATE_EMPTY_INSTANCE
@@ -81,8 +81,10 @@ class StdlibNamesMain {
 		// The methods the compiler hands to a built-in type's module are exactly that module's public functions.
 		for (entry in compiler.runtime.BuiltinMethods.MODULES) {
 			var source = typeSource(entry.module);
-			if (source == null)
+			if (source == null) {
 				fail('BuiltinMethods names ${entry.module}, which the standard library does not declare');
+				continue;
+			}
 			var statics = onTypeMembers(source),
 				functions = [for (name in publicFunctions(source)) if (statics.indexOf(name) < 0) name],
 				listed = entry.methods.copy(),
@@ -132,8 +134,10 @@ class StdlibNamesMain {
 	/** The text of the class `path` alone, from its declaration to the next declaration of its module. */
 	static function classSource(path:String):String {
 		var source = typeSource(path), name = path.substr(path.lastIndexOf(".") + 1);
-		if (source == null)
+		if (source == null) {
 			fail('The standard library does not declare $path');
+			return "";
+		}
 		var start = new EReg('\\bclass\\s+$name\\b', "");
 		if (!start.match(source))
 			fail('The standard library does not declare $path');

@@ -18,7 +18,7 @@ class Bag {
 	m;
 	}
 
-	@:isVar public var label(get, set):String;
+	@:isVar public var label(get, set):String = "";
 
 	var items:Array<Int>;
 

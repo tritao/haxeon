@@ -13,7 +13,6 @@ import compiler.ir.Ir;
  * counts a try region's handler and its after block as reached from where the region begins, and the handler from where it ends,
  * so a rewrite never removes a handler some reached block installs.
  */
-@:nullSafety(Strict)
 class IrUnreachableBlocks {
 	/** `remove` on a body, in place; whether it changed the body. */
 	public static function removeBody(body:IrBody, scratch:IrPassScratch):Bool {

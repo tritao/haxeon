@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
@@ -38,7 +39,6 @@ typedef WasmProgramUsage = {
 	final usesLinearMemory:Bool;
 }
 
-@:nullSafety(Strict)
 class WasmModuleSupport {
 	/**
 	 * The host natives that name an exception's stack (haxe.CallStack on Wasm): imports from "haxeon_host" with
@@ -124,14 +124,14 @@ class WasmModuleSupport {
 						var out = body.output(row);
 						if (out.exists())
 							switch IrTypeTools.valueType(body.valueType(out)) {
-								case Obj(name): constructedObjects.set(name, true);
+								case Obj(nameSym): var name = nameSym.name(); constructedObjects.set(name, true);
 								default:
 							}
 					case IrOpcode.MakeEnum:
 						var out = body.output(row);
 						if (out.exists())
 							switch IrTypeTools.valueType(body.valueType(out)) {
-								case Enum(name): constructedEnums.set(name, true);
+								case Enum(nameSym): var name = nameSym.name(); constructedEnums.set(name, true);
 								default:
 							}
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
@@ -415,10 +415,10 @@ class WasmModuleSupport {
 		if (module.classSubtreeEnds < 0 || subtrees == null)
 			return tests;
 		var index = compiler.ir.IrProgramIndex.ofTables(program.objects, program.interfaces),
-			types:Array<IrType> = [for (declaration in program.interfaces) Virtual(declaration.name)];
+			types:Array<IrType> = [for (declaration in program.interfaces) Virtual(SymbolTable.intern(declaration.name))];
 		for (object in program.objects)
 			if (!object.isValue && !classIds.ids.exists(object.name))
-				types.push(Obj(object.name));
+				types.push(Obj(SymbolTable.intern(object.name)));
 		for (type in types) {
 			var ranges = compiler.ir.passes.objects.IrClassTypeTests.covered(classIds.ids, subtrees, index, false,
 				type);
@@ -439,7 +439,7 @@ class WasmModuleSupport {
 
 	public static function isGcNativePointerType(type:IrType):Bool
 		return switch type {
-			case Abstract("native_pointer"): true;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): true;
 			case _: false;
 		};
 
@@ -636,6 +636,6 @@ class WasmModuleSupport {
 			case F64: F64;
 			case RawPtr, Bytes, ManagedBytes, Dyn, TypeRef, Array(_), Enum(_), Obj(_), Abstract(_), Virtual(_),
 				Structure(_), Iterator(_), Function(_, _): I32;
-			default: throw new InternalError('Wasm scalar backend does not yet support IR type ${Std.string(type)}');
+			default: throw new InternalError('Wasm scalar backend does not yet support IR type ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 }
