@@ -1,3 +1,4 @@
+import haxeon.ui.widgets.collections.ListView.ListController;
 import haxeon.ui.widgets.scroll.ScrollController;
 import state.ControlsDemoState;
 import state.GestureDemoState;
@@ -15,7 +16,8 @@ class ExplorerState implements Observable {
 	public final gestures:GestureDemoState;
 	public final overlays:OverlayState;
 	public final live:LiveReadings;
-	public final listController:ScrollController;
+	public final listScroll:ScrollController;
+	public final listController:ListController;
 	public var lightTheme:Bool = true;
 	public var selectedPage:String = "overview";
 	/** Rows of static labels the lists page shows below its list, for measuring scrolling within a larger scene. */
@@ -46,6 +48,7 @@ class ExplorerState implements Observable {
 		gestures = new GestureDemoState();
 		overlays = new OverlayState();
 		live = new LiveReadings();
-		listController = new ScrollController();
+		listScroll = new ScrollController();
+		listController = new ListController();
 	}
 }

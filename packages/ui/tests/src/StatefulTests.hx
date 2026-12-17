@@ -14,6 +14,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.TableView;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Tabs;
@@ -105,6 +106,25 @@ struct Meddler implements Stateful<CounterState> implements Equatable {
 		var _ = CounterLog.foreign.count;
 		return context.createNode(context.rootId("meddler"), LayoutVisualKind.Box);
 	}
+}
+
+/** Twenty items twenty pixels tall. */
+private class TwentyRows implements ListViewModel {
+	public function new() {}
+
+	public function count():Int return 20;
+
+	public function keyAt(index:Int):String return 'row-$index';
+
+	public function estimatedExtent():Float return 20;
+
+	public function extentIsUniform():Bool return true;
+
+	public function extentAt(index:Int):Float return 20;
+
+	public function totalExtent():Null<Float> return 400;
+
+	public function buildItem(index:Int):View return new Empty();
 }
 
 private class Empty implements View {
@@ -394,6 +414,56 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** The selected item of the list in `ui`, or -1 for none. */
+	static function selectedItem(ui:UiContext):Int {
+		var root = ui.root, selected = -1;
+		if (root == null) throw new Exception("no list");
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
+				&& semantics.states.contains(AccessibilityState.Selected)) selected = semantics.positionInSet - 1;
+		});
+		return selected;
+	}
+
+	/**
+	 * Selects with clicks and a given index in a list described anew each frame, and mounts it again: with `owned`, the
+	 * caller's controller keeps the selection across the mounts.
+	 */
+	static function listSelection(owned:Bool):Void {
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(100, 200);
+		var given = -1, shown = true, model = new TwentyRows();
+		var controller = owned ? new ListController() : null;
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
+		function build():View
+			return shown ? new ListView("list", model, viewport, null, 200, given,
+				listController: controller) : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		click(ui, 50, 70);
+		ui.submit(new KeyedRoot("2", build), frame);
+		if (selectedItem(ui) != 3)
+			return Expect.fail('a new description keeps the user\'s selection: ${selectedItem(ui)}');
+		given = 5;
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (selectedItem(ui) != 5) return Expect.fail('a new selection replaces the user\'s: ${selectedItem(ui)}');
+		click(ui, 50, 30);
+		shown = false;
+		ui.submit(new KeyedRoot("4", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("5", build), frame);
+		var expected = owned ? 1 : 5;
+		if (selectedItem(ui) != expected)
+			return Expect.fail('mounted again, the list shows ${selectedItem(ui)}, not $expected');
+		if (owned && controller != null && controller.selectedIndex != 1)
+			return Expect.fail('the controller holds ${controller.selectedIndex}');
+		ui.dispose();
+	}
+
+	public static function listSelectionLivesWithItsMount():Void listSelection(false);
+
+	public static function callerControllerKeepsTheListSelection():Void listSelection(true);
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -432,6 +502,12 @@ class StatefulMain {
 
 @:test function tableAdoptsOnlyANewSortAndSelection():Void
 	StatefulMain.tableAdoptsOnlyANewSortAndSelection();
+
+@:test function listSelectionLivesWithItsMount():Void
+	StatefulMain.listSelectionLivesWithItsMount();
+
+@:test function callerControllerKeepsTheListSelection():Void
+	StatefulMain.callerControllerKeepsTheListSelection();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();

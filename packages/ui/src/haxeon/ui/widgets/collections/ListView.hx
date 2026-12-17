@@ -8,10 +8,11 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Component;
+import std.reactive.Signal;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -28,7 +29,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * window. Unmeasured rows use the model estimate until they enter that
  * window, so variable-height scroll positions can converge as rows are seen.
  */
-class ListView implements Component {
+class ListView implements Stateful<ListViewState> {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -44,21 +45,23 @@ class ListView implements Component {
 	/** How many items past the visible ones are built, and whether item nodes are reused. */
 	public final virtualization:VirtualizationPolicy;
 
-	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(default, null):ScrollController;
+	/**
+	 * The caller's scroll position, to read or move it. Without one the list keeps its own, which lives as long as its
+	 * mount.
+	 */
+	public final controller:Null<ScrollController>;
 
-	/** The index of the first item built in the last frame: the first visible one, less the overscan. */
-	public var materializedFirst(default, null):Int;
+	/**
+	 * The caller's selection, and its way to select or scroll to an item. Without one the list keeps its own, which
+	 * lives as long as its mount.
+	 */
+	public final listController:Null<ListController>;
 
-	/** The index after the last item built in the last frame. */
-	public var materializedLast(default, null):Int;
-	/** Number of model extent measurements performed by this control. */
-	public var extentMeasurements(default, null):Int;
-	/** Number of cached extents reused after checking their item generation. */
-	public var extentReuses(default, null):Int;
-
-	/** The selected item's index, or -1 for none. */
-	public var selectedIndex(default, null):Int;
+	/**
+	 * The item the caller selects, or -1 for none. The list takes it when the caller gives a different one; the user's
+	 * selection lasts until then.
+	 */
+	public final selectedIndex:Int;
 
 	/** Called with the newly selected index when the user selects an item. */
 	public final onSelectionChanged:Null<Int->Void>;
@@ -70,27 +73,11 @@ class ListView implements Component {
 	public final onItemActivated:Null<Int->Void>;
 	/** Opt in for launcher lists whose primary click invokes the selected item. */
 	public final activateOnClick:Bool;
-	/** Optional observed owner selection; -1 clears it. Only input notifies the owner. */
-	public final selectionProvider:Null<Void->Int>;
 
 	/** Called with each scroll event the list handles. */
 	public final onScroll:Null<UiEvent->Void>;
 
-	final fallbackViewportHeight:Float;
-	var selectedState:Null<State<Int>>;
-	var cachedCount:Int;
-	var cachedUniform:Bool;
-	var extentCache:Map<String, Float>;
-	/** What measuring each item's extent read: the extent is kept while none of it changes. */
-	var extentDependencies:Map<String, Dependencies>;
-	var extentIndex:Null<VirtualExtentIndex>;
-	var itemIds:Map<Int, WidgetId>;
-	var itemKeys:Map<Int, String>;
-	final modelDependencies:Dependencies = new Dependencies();
-	/* Counts the body's runs: the window made by one run is not the one the next made. */
-	var generation = 0;
-	/** Whether this run measured a new extent for a row the last window showed. */
-	var shownRowMeasured = false;
+	internal final fallbackViewportHeight:Float;
 	final itemMetadata:Null<ListViewItemMetadata>;
 
 	/**
@@ -108,8 +95,8 @@ class ListView implements Component {
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata,
 			activateOnClick:Bool = false,
-			?selectionProvider:Void->Int,
-			?onScroll:UiEvent->Void) {
+			?onScroll:UiEvent->Void,
+			?listController:ListController) {
 		if (key == null || key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| selectedIndex < -1)
 			throw new Exception("ListView requires a stable key, model, and valid viewport height");
@@ -117,131 +104,222 @@ class ListView implements Component {
 		this.model = model;
 		this.itemMetadata = itemMetadata;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
-		this.controller = controller == null ? new ScrollController() : controller;
-		this.controller.seedViewport(0.0,
-			this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
+		this.controller = controller;
+		this.listController = listController;
 		this.fallbackViewportHeight = viewportHeight;
 		this.selectedIndex = selectedIndex;
 		this.onSelectionChanged = onSelectionChanged;
 		this.onItemActivated = onItemActivated;
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
-		materializedFirst = 0;
-		materializedLast = 0;
-		extentMeasurements = 0;
-		extentReuses = 0;
-		selectedState = null;
-		cachedCount = -1;
-		cachedUniform = false;
-		extentCache = new Map();
-		extentDependencies = new Map();
-		extentIndex = null;
-		itemIds = new Map();
-		itemKeys = new Map();
 		this.activateOnClick = activateOnClick;
-		this.selectionProvider = selectionProvider;
 		this.onScroll = onScroll;
-	}
-
-	/** Selects an item, or clears selection with -1. */
-	public function select(index:Int):Bool {
-		ensureModelMetrics();
-		if (index < -1 || index >= cachedCount) throw new Exception("ListView selection index is out of range");
-		if (index >= 0 && !itemEnabled(index)) return false;
-		if (index == selectedIndex) return false;
-		selectedIndex = index;
-		if (selectedState != null) {
-			var state:State<Int> = cast selectedState;
-			state.update(index);
-		}
-		if (onSelectionChanged != null) onSelectionChanged(index);
-		return true;
-	}
-
-	/** Scrolls the requested item to the top of the viewport. */
-	public function scrollTo(index:Int):Bool {
-		ensureModelMetrics();
-		if (index < 0 || index >= cachedCount) throw new Exception("ListView scroll index is out of range");
-		var target = extentIndex == null ? 0.0 : extentOffset(index);
-		return controller.jumpTo(controller.offsetX, target);
 	}
 
 	public function scopeKey():String return key;
 
-	/** One instance is one list: what it shows changes only through the state, controller and model its body reads. */
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is ListView)) return false;
+		var other:ListView = cast previous;
+		return key == other.key && model == other.model && controller == other.controller
+			&& listController == other.listController && selectedIndex == other.selectedIndex
+			&& onSelectionChanged == other.onSelectionChanged && onItemActivated == other.onItemActivated
+			&& activateOnClick == other.activateOnClick && onScroll == other.onScroll
+			&& itemMetadata == other.itemMetadata && virtualization == other.virtualization
+			&& fallbackViewportHeight == other.fallbackViewportHeight
+			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+	}
 
+	public function createState(context:BuildContext):ListViewState
+		return new ListViewState();
 
-	public function body(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext, state:ListViewState):ViewRoot {
+		var scroll = this.controller ?? state.scroll;
+		scroll.seedViewport(0.0, viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
+		var list = state.attach(this, scroll);
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
-		controller.revealBeforeBuild();
-		ensureModelMetrics(context);
-		var state:State<Int> = context.state(context.id("selected-index"), selectedIndex);
-		selectedState = state;
-		var provider = selectionProvider;
-		if (provider == null) {
-			var current = state.value;
-			if (current < -1 || current >= cachedCount || current >= 0 && !itemEnabled(current)) current = -1;
-			selectedIndex = current;
-		} else {
-			var desired = provider();
-			if (desired < -1 || desired >= cachedCount || desired >= 0 && !itemEnabled(desired)) desired = -1;
-			selectedIndex = desired;
-		}
-		itemKeys = new Map();
-		context.retainDependencies(modelDependencies);
-		generation++;
+		scroll.revealBeforeBuild();
+		list.ensureModelMetrics(context);
+		list.adopt(selectedIndex);
+		list.itemKeys = new Map();
+		context.retainDependencies(list.modelDependencies);
+		list.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var scroll = new ScrollView("viewport", new VirtualWindow(new ListRows(this), generation), viewportStyle,
-			ScrollAxis.Vertical,
-			controller, onScroll:);
+		var viewport = new ScrollView("viewport", new VirtualWindow(new ListRows(list, list.shownSelection()),
+			list.generation), viewportStyle, ScrollAxis.Vertical, scroll, onScroll:);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
 		var semantics = new Semantics(AccessibilityRole.Collection) {
-			setSize = cachedCount,
+			setSize = list.cachedCount,
 			orientation = AccessibilityOrientation.Vertical,
 			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
 		};
 		root.semantics = semantics;
 		root.add(context.withScope(new Key("scroll-view"),
-			() -> context.build(scroll)));
+			() -> context.build(viewport)));
 		return root;
 	}
 
-	/** The rows the offset and viewport need, with spacers for the rest of the content. */
-	function measureRows(context:BuildContext, range:VirtualRange):Void {
-		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
-			: (viewportStyle.height.sizing == LayoutSizing.Fixed
-			? viewportStyle.height.value : fallbackViewportHeight);
-		var window = requiredExtentIndex();
-		shownRowMeasured = false;
-		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
-			virtualization.trailingOverscan, cachedUniform, (first, last) -> measureWindow(context, first, last));
-		// Follow the offset as the measurement left it: a scroll runs the window again, but keeping the anchor row in
-		// place does not.
-		controller.follow();
-		materializedFirst = window.first;
-		materializedLast = window.last;
-		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
-		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
-			itemIds.remove(index);
-		range.first = window.first;
-		range.last = window.last;
-		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
-		range.after = window.count > 0 ? (window.totalExtent - window.startOffset(window.last)).max(0.0) : 0.0;
-		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
-		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
-		range.rowsChanged = shownRowMeasured;
+	internal function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.enabledAt(index);
+
+	internal function itemLabel(index:Int):Null<String> return itemMetadata == null
+		? null : itemMetadata.labelAt(index);
+
+	static function defaultViewportStyle(height:Float):LayoutStyle {
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
+		return result;
 	}
 
-	function rowView(index:Int):View {
-		var window = requiredExtentIndex();
-		return new ListViewRow(this, itemKeyAt(index), cachedCount, index, window.extentAt(index),
-			selectedIndex == index, itemMetadata == null ? null : itemMetadata.labelAt(index), itemEnabled(index));
+	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
+}
+
+/** The state of one mounted `ListView` (ADR 0044): its own scroll position and list controller, used when the caller gives none. */
+class ListViewState implements Disposable {
+	internal final scroll:ScrollController = new ScrollController();
+	var own:Null<ListController> = null;
+	var attached:Null<ListController> = null;
+
+	internal function new() {}
+
+	/** Attaches the list's controller, the caller's or its own, to `view` and `scroll`. */
+	internal function attach(view:ListView, scroll:ScrollController):ListController {
+		var list = view.listController;
+		if (list == null) {
+			list = own;
+			if (list == null) {
+				list = new ListController();
+				own = list;
+			}
+		}
+		var previous = attached;
+		if (previous != null && previous != list) previous.detach(this);
+		attached = list;
+		list.attach(this, view, scroll);
+		return list;
 	}
+
+	public function dispose():Void {
+		var list = attached;
+		if (list != null) list.detach(this);
+		attached = null;
+	}
+}
+
+/**
+ * The selection of a `ListView`, and the way to select or scroll to one of its items. A caller that gives one keeps
+ * it: the selection outlives the list's mount, and a list mounted again with it shows it. It serves one mounted list
+ * at a time, and `select` and `scrollTo` need that list mounted.
+ */
+class ListController {
+	/** The selected item's index, or -1 for none. */
+	public var selectedIndex(get, never):Int;
+
+	/** How many item extents the list measured from its model. */
+	public var extentMeasurements(default, null):Int = 0;
+
+	/** How many measured extents it reused, their item's reads unchanged. */
+	public var extentReuses(default, null):Int = 0;
+
+	/** Changes when the user or the caller selects, outside a build: the list's body reads it. */
+	final revision:Signal<Int> = new Signal(0);
+	var selected:Int = -1;
+	/** The selection the list's caller last gave, which only a different one replaces. */
+	var given:Int = -2;
+	var view:Null<ListView> = null;
+	var mount:Null<ListViewState> = null;
+	var scroll:Null<ScrollController> = null;
+	internal var cachedCount:Int = -1;
+	var cachedUniform:Bool = false;
+	final extentCache:Map<String, Float> = new Map();
+	/** What measuring each item's extent read: the extent is kept while none of it changes. */
+	final extentDependencies:Map<String, Dependencies> = new Map();
+	var extentIndex:Null<VirtualExtentIndex> = null;
+	final itemIds:Map<Int, WidgetId> = new Map();
+	internal var itemKeys:Map<Int, String> = new Map();
+	internal final modelDependencies:Dependencies = new Dependencies();
+	/* Counts the body's runs: the window made by one run is not the one the next made. */
+	internal var generation:Int = 0;
+	/** The window the rows were last built for. */
+	var shownFirst:Int = 0;
+	var shownLast:Int = 0;
+	/** Whether this run measured a new extent for a row the last window showed. */
+	var shownRowMeasured:Bool = false;
 	var pendingFocusIndex:Int = -1;
+
+	/** A controller with nothing selected, for one list to attach. */
+	public function new() {}
+
+	function get_selectedIndex():Int {
+		revision.value;
+		return selected;
+	}
+
+	/** Selects an item, or clears the selection with -1. Returns whether the selection changed. */
+	public function select(index:Int):Bool {
+		var list = required();
+		ensureModelMetrics();
+		if (index < -1 || index >= cachedCount) throw new Exception("ListView selection index is out of range");
+		if (index >= 0 && !list.itemEnabled(index)) return false;
+		if (index == shownSelection()) return false;
+		selected = index;
+		revision.value++;
+		var changed = list.onSelectionChanged;
+		if (changed != null) changed(index);
+		return true;
+	}
+
+	/** Scrolls the item at `index` to the top of the viewport. Returns whether the offset changed. */
+	public function scrollTo(index:Int):Bool {
+		required();
+		ensureModelMetrics();
+		if (index < 0 || index >= cachedCount) throw new Exception("ListView scroll index is out of range");
+		var scroll = requiredScroll();
+		return scroll.jumpTo(scroll.offsetX, extentIndex == null ? 0.0 : requiredExtentIndex().startOffset(index));
+	}
+
+	internal function attach(mount:ListViewState, view:ListView, scroll:ScrollController):Void {
+		var current = this.mount;
+		if (current != null
+			&& current != mount) throw new Exception("A ListController serves one mounted list at a time");
+		var previous = this.view;
+		if (previous != null && previous.model != view.model) {
+			// Another model's items: nothing measured for the old one holds.
+			cachedCount = -1;
+			extentIndex = null;
+			extentCache.clear();
+			extentDependencies.clear();
+			itemIds.clear();
+		}
+		this.mount = mount;
+		this.view = view;
+		this.scroll = scroll;
+	}
+
+	internal function detach(mount:ListViewState):Void {
+		if (this.mount != mount) return;
+		this.mount = null;
+		view = null;
+		scroll = null;
+		itemIds.clear();
+		pendingFocusIndex = -1;
+	}
+
+	/** Takes the selection the caller gives where it differs from the last one it gave. */
+	internal function adopt(index:Int):Void {
+		revision.value;
+		if (index == given) return;
+		given = index;
+		selected = index;
+	}
+
+	/** The selection as the list shows it: none when the item is gone or disabled. */
+	internal function shownSelection():Int {
+		var list = required();
+		var current = selected;
+		return current < -1 || current >= cachedCount || current >= 0 && !list.itemEnabled(current) ? -1 : current;
+	}
 
 	internal function rowBuilt(context:BuildContext, index:Int, id:WidgetId):Void {
 		itemIds.set(index, id);
@@ -252,11 +330,14 @@ class ListView implements Component {
 	}
 
 	internal function activateItem(index:Int):Void {
-		var activated = onItemActivated;
+		var activated = required().onItemActivated;
 		if (activated != null) activated(index);
 	}
 
+	internal function activateOnClick():Bool return required().activateOnClick;
+
 	internal function handleItemKey(context:BuildContext, index:Int, event:UiEvent):Void {
+		var list = required();
 		var next = index;
 		switch (event.key) {
 			case UiKey.Up:
@@ -277,7 +358,7 @@ class ListView implements Component {
 		if (cachedCount == 0) return;
 		next = (cachedCount - 1).min(next).max(0);
 		var step = event.key == UiKey.Up || event.key == UiKey.End || event.key == UiKey.PageUp ? -1 : 1;
-		while (next >= 0 && next < cachedCount && !itemEnabled(next)) next += step;
+		while (next >= 0 && next < cachedCount && !list.itemEnabled(next)) next += step;
 		if (next < 0 || next >= cachedCount) return;
 		if (next == index) return;
 		event.preventDefault();
@@ -292,7 +373,40 @@ class ListView implements Component {
 		}
 	}
 
-	function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.enabledAt(index);
+	/** The rows the offset and viewport need, with spacers for the rest of the content. */
+	internal function measureRows(context:BuildContext, range:VirtualRange):Void {
+		var list = required(), controller = requiredScroll();
+		var viewportStyle = list.viewportStyle;
+		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
+			: (viewportStyle.height.sizing == LayoutSizing.Fixed
+			? viewportStyle.height.value : list.fallbackViewportHeight);
+		var window = requiredExtentIndex();
+		shownRowMeasured = false;
+		window.measurePreservingAnchor(viewportHeight, controller, list.virtualization.leadingOverscan,
+			list.virtualization.trailingOverscan, cachedUniform, (first, last) -> measureWindow(context, first, last));
+		// Follow the offset as the measurement left it: a scroll runs the window again, but keeping the anchor row in
+		// place does not.
+		controller.follow();
+		shownFirst = window.first;
+		shownLast = window.last;
+		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
+		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
+			itemIds.remove(index);
+		range.first = window.first;
+		range.last = window.last;
+		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
+		range.after = window.count > 0 ? (window.totalExtent - window.startOffset(window.last)).max(0.0) : 0.0;
+		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
+		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
+		range.rowsChanged = shownRowMeasured;
+	}
+
+	internal function rowView(index:Int, selection:Int):View {
+		var list = required();
+		var window = requiredExtentIndex();
+		return new ListViewRow(this, list.model, itemKeyAt(index), cachedCount, index, window.extentAt(index),
+			selection == index, list.itemLabel(index), list.itemEnabled(index));
+	}
 
 	function visibleItemCount():Int {
 		if (extentIndex == null) return 1;
@@ -301,11 +415,13 @@ class ListView implements Component {
 		return (viewport.viewportExtent / viewport.extentAt(viewport.first).max(1.0)).ceil().toInt().max(1);
 	}
 
-	function ensureModelMetrics(?context:BuildContext):Void {
+	internal function ensureModelMetrics(?context:BuildContext):Void {
 		if (modelDependencies.current() && cachedCount >= 0 && extentIndex != null) {
 			if (context != null) context.retainDependencies(modelDependencies);
 			return;
 		}
+		var list = required();
+		var model = list.model;
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var count = model.count();
 		if (count < 0) throw new Exception("ListView model count must be non-negative");
@@ -316,16 +432,15 @@ class ListView implements Component {
 		cachedCount = count;
 		extentIndex = new VirtualExtentIndex(count,
 			estimatedExtent,
-			fallbackViewportHeight,
-			controller.offsetY,
-			virtualization.leadingOverscan,
-			virtualization.trailingOverscan,
-			validatedTotalExtent());
-		if (selectedIndex >= cachedCount) selectedIndex = -1;
+			list.fallbackViewportHeight,
+			requiredScroll().offsetY,
+			list.virtualization.leadingOverscan,
+			list.virtualization.trailingOverscan,
+			validatedTotalExtent(model));
 		if (context != null && dependencyMark >= 0) context.dependenciesSince(dependencyMark, modelDependencies);
 	}
 
-	function validatedTotalExtent():Null<Float> {
+	static function validatedTotalExtent(model:ListViewModel):Null<Float> {
 		var total = model.totalExtent();
 		if (total == null) return null;
 		if (total < 0.0 || !finite(total)) throw new Exception("ListView total extent must be finite and non-negative");
@@ -334,6 +449,7 @@ class ListView implements Component {
 
 	function measureWindow(context:BuildContext, first:Int, last:Int):Bool {
 		if (extentIndex == null || cachedUniform) return false;
+		var model = required().model;
 		var indexMetrics = requiredExtentIndex();
 		var changed = false;
 		for (index in first...last) {
@@ -360,25 +476,31 @@ class ListView implements Component {
 			extentCache.set(itemKey, extent);
 			if (indexMetrics.setExtent(index, extent)) {
 				changed = true;
-				if (index >= materializedFirst && index < materializedLast) shownRowMeasured = true;
+				if (index >= shownFirst && index < shownLast) shownRowMeasured = true;
 			}
 		}
 		return changed;
 	}
 
-	function itemKeyAt(index:Int):String {
+	internal function itemKeyAt(index:Int):String {
 		var cached = itemKeys.get(index);
 		if (cached != null) return cached;
-		var itemKey = model.keyAt(index);
+		var itemKey = required().model.keyAt(index);
 		if (itemKey == null || itemKey.isEmpty()) throw new Exception('ListView item $index has an empty key');
 		itemKeys.set(index, itemKey);
 		return itemKey;
 	}
 
-	function extentOffset(index:Int):Float {
-		if (extentIndex == null) return 0.0;
-		var viewport = requiredExtentIndex();
-		return viewport.startOffset(index);
+	function required():ListView {
+		var result = view;
+		if (result == null) throw new Exception("The ListController's list is not mounted");
+		return result;
+	}
+
+	function requiredScroll():ScrollController {
+		var result = scroll;
+		if (result == null) throw new Exception("The ListController's list is not mounted");
+		return result;
 	}
 
 	function requiredExtentIndex():VirtualExtentIndex {
@@ -387,26 +509,24 @@ class ListView implements Component {
 		return result;
 	}
 
-	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
-		return result;
-	}
-
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
 /** A list's rows, as its window asks for them. */
 private class ListRows implements VirtualRows {
-	final list:ListView;
+	final list:ListController;
+	final selection:Int;
 
-	public function new(list:ListView) this.list = list;
+	public function new(list:ListController, selection:Int) {
+		this.list = list;
+		this.selection = selection;
+	}
 
-	public function measureRows(context:BuildContext, range:VirtualRange):Void
-		@:privateAccess list.measureRows(context, range);
+	public function measureRows(context:BuildContext, range:VirtualRange):Void list.measureRows(context, range);
 
-	public function rowKey(index:Int):String return @:privateAccess list.itemKeyAt(index);
+	public function rowKey(index:Int):String return list.itemKeyAt(index);
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess list.rowView(index);
+	public function rowView(index:Int, scopeKey:String):View return list.rowView(index, selection);
 }
 
 /**
@@ -414,7 +534,8 @@ private class ListRows implements VirtualRows {
  * window with the same item, place and state is kept, and only rows that come into view build.
  */
 private class ListViewRow implements Component {
-	final list:ListView;
+	final list:ListController;
+	final model:ListViewModel;
 	final itemKey:String;
 	final setSize:Int;
 	final index:Int;
@@ -423,9 +544,10 @@ private class ListViewRow implements Component {
 	final label:Null<String>;
 	final enabled:Bool;
 
-	public function new(list:ListView, itemKey:String, setSize:Int, index:Int, extent:Float, selected:Bool,
-			label:Null<String>, enabled:Bool) {
+	public function new(list:ListController, model:ListViewModel, itemKey:String, setSize:Int, index:Int, extent:Float,
+			selected:Bool, label:Null<String>, enabled:Bool) {
 		this.list = list;
+		this.model = model;
 		this.itemKey = itemKey;
 		this.setSize = setSize;
 		this.index = index;
@@ -440,7 +562,8 @@ private class ListViewRow implements Component {
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ListViewRow)) return false;
 		var other:ListViewRow = cast previous;
-		return other.list == list && other.itemKey == itemKey && other.setSize == setSize && other.index == index
+		return other.list == list && other.model == model && other.itemKey == itemKey && other.setSize == setSize
+			&& other.index == index
 			&& other.extent == extent && other.selected == selected && other.label == label
 			&& other.enabled == enabled;
 	}
@@ -448,7 +571,7 @@ private class ListViewRow implements Component {
 
 	public function body(context:BuildContext):ViewRoot {
 		// Built here, so what the item reads reruns this row alone.
-		var child = list.model.buildItem(index);
+		var child = model.buildItem(index);
 		if (child == null) throw new Exception('ListView model returned null for index $index');
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -472,7 +595,7 @@ private class ListViewRow implements Component {
 			var onKey = (event:UiEvent) -> owner.handleItemKey(context, row, event);
 			node.on(UiEventKind.Click, event -> {
 				owner.select(row);
-				if (owner.activateOnClick && event.button == 0) owner.activateItem(row);
+				if (event.button == 0 && owner.activateOnClick()) owner.activateItem(row);
 			});
 			node.on(UiEventKind.Activate, _ -> {
 				owner.select(row);

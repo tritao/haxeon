@@ -20,24 +20,25 @@ class ListsPage {
 	public static function createListView(explorer:UiExplorer):ListView {
 		var listStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(350.0),
+			height = LayoutAxis.fixed(UiExplorer.LIST_HEIGHT),
 			clipVertical = true
 		};
 		return new ListView("ten-thousand-rows", new ShowcaseListModel(explorer),
-			listStyle, explorer.state.listController, 350.0);
+			listStyle, explorer.state.listScroll, UiExplorer.LIST_HEIGHT,
+			listController: explorer.state.listController);
 	}
 
 	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
 		explorer.pageHeading(items, "Scrolling & Data",
 			"A model-backed ListView with a real 10,000-item data set, stable keys, semantics, and explicit visible-range reporting.");
 		items.push(explorer.keyed("list-status", explorer.panel("list-status",
-			[explorer.keyed("status", new ListRangeStatus(explorer)),
-			explorer.keyed("copy",
-			explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
-			explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row", () -> {
-				var list = explorer.listView;
-				if (list != null) list.scrollTo(414);
-			}))])));
+			[
+				explorer.keyed("status", new ListRangeStatus(explorer)),
+				explorer.keyed("copy",
+					explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
+				explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row",
+					() -> explorer.state.listController.scrollTo(414)))
+			])));
 		var list = explorer.listView;
 		if (list != null) items.push(explorer.keyed("list-view", list));
 		var fillerRows = explorer.state.scrollMeasureFillerRows;
@@ -115,10 +116,12 @@ private class ListRangeStatus implements Component {
 		return (previous is ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
 
 	public function body(context:BuildContext):ViewRoot {
-		var controller = explorer.state.listController;
+		var controller = explorer.state.listScroll;
 		controller.revision;
 		var first = (controller.offsetY / UiExplorer.LIST_ROW_HEIGHT).toInt() + 1;
-		var last = ((controller.offsetY + controller.viewportHeight.max(0.0)) / UiExplorer.LIST_ROW_HEIGHT).toInt()
+		// Before its first layout the list's viewport is its fixed height.
+		var viewportHeight = controller.hasMetrics ? controller.viewportHeight : UiExplorer.LIST_HEIGHT;
+		var last = ((controller.offsetY + viewportHeight) / UiExplorer.LIST_ROW_HEIGHT).toInt()
 			+ 1;
 		if (last > UiExplorer.LIST_COUNT)
 			last = UiExplorer.LIST_COUNT;

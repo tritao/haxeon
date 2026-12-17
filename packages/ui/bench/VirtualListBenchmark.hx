@@ -184,8 +184,9 @@ class VirtualListBenchmark {
 		var builtRows:Array<Int> = [];
 		var model = new BenchmarkListModel(itemCount, builtRows);
 		var context = new UiContext(LayoutSession.create(), fonts);
+		var items = new ListController();
 		var list = new ListView('model-list-$itemCount', model, style, controller,
-			viewportHeight);
+			viewportHeight, listController: items);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var firstStart = PlatformClock.now();
 		context.submit(list, frame);
@@ -239,7 +240,7 @@ class VirtualListBenchmark {
 		var averageMicros = totalSeconds * 1000000.0 / samples;
 		println('model_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
 			+ 'avg_nodes=$averageNodes max_nodes=$maxNodes '
-			+ 'extent_calls=${model.extentCalls} extent_reuses=${list.extentReuses} '
+			+ 'extent_calls=${model.extentCalls} extent_reuses=${items.extentReuses} '
 			+ 'first_us=${firstSeconds * 1000000.0} ' + 'avg_us=$averageMicros');
 
 		context.dispose();

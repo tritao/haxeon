@@ -40,7 +40,7 @@ class ExplorerVisualCases {
 		state.textJapaneseValue = "こんにちは世界";
 		state.textEmojiValue = "Haxeon 👋 🌍 ✨";
 		state.controls.menuSelection = "No command selected";
-		state.listController.jumpTo(0.0, 0.0);
+		state.listScroll.jumpTo(0.0, 0.0);
 		state.visualFocusLabel = null;
 		state.visualTextAreaSelection = false;
 		state.visualTextComposition = false;
@@ -74,7 +74,7 @@ class ExplorerVisualCases {
 				ExplorerVisualCase.ListsCompact:
 				state.selectedPage = "lists";
 				if (visualCase == ExplorerVisualCase.ListsScrolled)
-					state.listController.jumpTo(0.0, 414.0 * UiExplorer.LIST_ROW_HEIGHT);
+					state.listScroll.jumpTo(0.0, 414.0 * UiExplorer.LIST_ROW_HEIGHT);
 			case ExplorerVisualCase.Overlays:
 				state.selectedPage = "overlays";
 			case ExplorerVisualCase.Dialog:

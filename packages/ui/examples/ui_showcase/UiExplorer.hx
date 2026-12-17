@@ -85,6 +85,7 @@ class UiExplorer implements Disposable {
 	static inline var WINDOW_RESIZE_EDGE:Float = 6.0;
 	static inline var LIST_COUNT:Int = 10000;
 	static inline var LIST_ROW_HEIGHT:Float = 32.0;
+	static inline var LIST_HEIGHT:Float = 350.0;
 
 	final context:UiContext;
 	final state:ExplorerState;
@@ -214,7 +215,7 @@ class UiExplorer implements Disposable {
 		state.selectedPage = "lists";
 		state.scrollMeasureFillerRows = fillerRows;
 		state.inspector.open = false;
-		state.listController.jumpTo(0.0, frame * 24.0);
+		state.listScroll.jumpTo(0.0, frame * 24.0);
 	}
 
 	/**

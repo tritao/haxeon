@@ -2626,10 +2626,11 @@ class FrameworkSmoke {
 		var model = new SmokeListModel(100000, modelBuiltRows);
 		var modelController = new ScrollController();
 		var modelStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
+		var modelListController = new ListController();
 		var modelList = new ListView("model-list-smoke", model, modelStyle, modelController, 120.0, -1,
 			index -> {
 				modelSelection = index;
-			});
+			}, listController: modelListController);
 		var modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
 		var modelSemantics:Semantics = cast modelRoot.semantics;
 		var firstModelRowId = 0;
@@ -2654,15 +2655,16 @@ class FrameworkSmoke {
 		});
 		if (modelBuiltRows.length == 0 || modelBuiltRows.length > 16
 			|| modelBuiltRows[0] != 49999 || model.extentCalls <= firstModelExtentCalls || model.extentCalls >= 100000
-			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId
-			|| modelList.materializedFirst != 49999) return 161;
+			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId) return 161;
 		var incrementalExtentCalls = model.extentCalls;
 		model.bumpExtent(50000);
 		modelBuiltRows.truncate(0);
 		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
 		if (model.extentCalls <= incrementalExtentCalls
-			|| modelList.extentMeasurements != model.extentCalls || modelList.extentReuses <= 0) return 174;
-		if (!modelList.select(50000) || modelList.selectedIndex != 50000 || modelSelection != 50000) return 162;
+			|| modelListController.extentMeasurements != model.extentCalls || modelListController.extentReuses <= 0)
+			return 174;
+		if (!modelListController.select(50000) || modelListController.selectedIndex != 50000 || modelSelection != 50000)
+			return 162;
 		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
 		var selectedModelItem:Null<RenderNode> = null;
 		modelRoot.walk(node -> {
@@ -2676,8 +2678,8 @@ class FrameworkSmoke {
 			|| !selectedModelSemantics.states.contains(AccessibilityState.Selected)) return 164;
 		if (!context.focusWidget(selectedModelItem.id)) return 166;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (modelList.selectedIndex != 50001 || modelSelection != 50001) return 167;
-		if (!modelList.scrollTo(0) || modelController.offsetY != 0.0) return 165;
+		if (modelListController.selectedIndex != 50001 || modelSelection != 50001) return 167;
+		if (!modelListController.scrollTo(0) || modelController.offsetY != 0.0) return 165;
 		var treeBuiltKeys:Array<String> = [];
 		var treeSelection:String = "";
 		var treeExpansionKey:String = "";

@@ -1112,10 +1112,10 @@ private class PopupHost implements View {
 			var requested = inputs.height;
 			style.height = LayoutAxis.fixed(inputs.fractional ? requested / 3.14159 : requested);
 			return new haxeon.ui.widgets.collections.ListView("rows", new WindowItems(), style, controller, 300,
-				onSelectionChanged: index -> {
+				selected.value, index -> {
 					selected.value = index;
 					notifications++;
-				}, selectionProvider: () -> selected.value);
+				});
 		});
 		var build = () -> view;
 		for (nextHeight in [480, 137, 341, 1, 480]) {
