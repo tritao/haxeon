@@ -6,7 +6,7 @@ import hashlib, json, os, pathlib, re, socket, struct, subprocess, sys, tempfile
 
 repo = pathlib.Path(sys.argv[1])
 env = os.environ.copy()
-env.pop('HAXEON_COMPILER_SERVER', None)
+env['HAXEON_COMPILER_SERVER'] = '1'
 env['LD_LIBRARY_PATH'] = str(repo / 'out') + ':' + str(pathlib.Path(subprocess.check_output([str(repo / 'scripts/hashlink-path.sh')], text=True).strip())) + ':' + env.get('LD_LIBRARY_PATH', '')
 
 def stop(state):
@@ -282,6 +282,14 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         assert len(set(states.glob('*.hl')) - workers) == (0 if aot else 1), 'one-shot build did not use a compiled compiler'
         source('unknown_value')
         build(success=False, extra=('--output=build/fallback.hl',), environment=fallback)
+        # A continuous integration job has no worker unless it asks for one.
+        source('19')
+        job = {name: value for name, value in env.items() if name != 'HAXEON_COMPILER_SERVER'}
+        started = set(p.name for p in states.glob('*.json'))
+        build(extra=('--output=build/job.hl',), environment=dict(job, CI='true'))
+        run(19, 'job.hl')
+        left = set(p.name for p in states.glob('*.json')) - started
+        assert not left, f'a build with CI set left a worker: {left}'
         print('PASS: compiler worker reuse, retirement limits, error recovery, suggestion isolation, sidecars, disconnect cancellation, restart, one-shot server, and compiled one-shot fallback')
     finally:
         for state in states.glob('*.json'):

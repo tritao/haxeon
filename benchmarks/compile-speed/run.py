@@ -114,9 +114,10 @@ def first_line(cmd, env=None):
 class Haxeon(Entry):
     source = "haxe"
 
-    def __init__(self, mode="build", self_hosted=False):
-        self.mode, self.self_hosted = mode, self_hosted
-        self.name = "haxeon" + ("-self-hosted" if self_hosted else "") + ("-check" if mode == "check" else "")
+    def __init__(self, mode="build", self_hosted=False, one_shot=False):
+        self.mode, self.self_hosted, self.one_shot = mode, self_hosted, one_shot
+        self.name = ("haxeon" + ("-self-hosted" if self_hosted else "") + ("-one-shot" if one_shot else "")
+                     + ("-check" if mode == "check" else ""))
 
     def setup(self, work):
         if not HL.exists():
@@ -130,7 +131,8 @@ class Haxeon(Entry):
 
     def env(self, work):
         # The CLI's store of file digests, which a user's next build reuses, kept with the project instead of the user's.
-        return hl_env(HAXEON_DIGEST_STORE=str(work / ".digests"))
+        # A build's compile server stays for the next edit, with what it keeps for it; a one-shot build has none, as in CI.
+        return hl_env(HAXEON_DIGEST_STORE=str(work / ".digests"), HAXEON_COMPILER_SERVER="0" if self.one_shot else "1")
 
     def run_command(self, work):
         return None if self.mode == "check" else [str(HL), "build/host/main.hl"]
@@ -383,7 +385,7 @@ class TypeScript(Entry):
         return f"{self.compiler} " + first_line(self.tsc() + ["-v"])
 
 
-ENTRIES = [Haxeon(), Haxeon("check"), Haxeon(self_hosted=True), Haxe("hl", "build"), Haxe("hl", "check"), Haxe("js", "build"), Go(), Rust("build"),
+ENTRIES = [Haxeon(), Haxeon(one_shot=True), Haxeon("check"), Haxeon(self_hosted=True), Haxe("hl", "build"), Haxe("hl", "check"), Haxe("js", "build"), Go(), Rust("build"),
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
            TypeScript("tsc6", "check")]

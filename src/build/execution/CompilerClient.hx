@@ -150,6 +150,19 @@ class CompilerClient {
 	}
 
 	/**
+	 * What `HAXEON_COMPILER_SERVER` asks for: `0` for no server, `once` for one that ends with the build, anything else for one that
+	 * stays for the next edit. Not set, a build in a continuous integration job (`CI`) has none: no edit follows it, and a server
+	 * takes more than twice the memory for what it keeps. A watch, whose session is `watched`, has edits there too.
+	 */
+	static function serverMode(watched:Bool):Null<String> {
+		var asked = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
+		if (asked != null || watched)
+			return asked;
+		var integration = ProcessRunner.environmentValue("CI");
+		return integration == null || integration == "" || integration == "0" || integration == "false" ? null : "0";
+	}
+
+	/**
 	 * Compiles `arguments` in the project's worker. `command` is the program the compile action names (the VM in a checkout);
 	 * `sources` is the compiler the build runs, of which the worker is built by `build.CompilerSources.builder`. Its source is
 	 * null for a release: it has only the compiler it ships (`build.AotCompiler.program`). With a `profilePort` the worker
@@ -159,7 +172,7 @@ class CompilerClient {
 			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
 			?session:build.BuildSession, background:Bool = false, ?profilePort:Int, ?lint:ServedLint):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
-		var serverMode = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
+		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,

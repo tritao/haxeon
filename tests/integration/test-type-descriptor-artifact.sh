@@ -127,7 +127,7 @@ import json, os, pathlib, socket, struct, subprocess, sys, tempfile
 repo = pathlib.Path(sys.argv[1])
 outputs = pathlib.Path(sys.argv[2])
 env = os.environ.copy()
-env.pop('HAXEON_COMPILER_SERVER', None)
+env['HAXEON_COMPILER_SERVER'] = '1'
 env['LD_LIBRARY_PATH'] = str(repo / 'out') + ':' + str(pathlib.Path(subprocess.check_output([str(repo / 'scripts/hashlink-path.sh')], text=True).strip())) + ':' + env.get('LD_LIBRARY_PATH', '')
 
 def stop(state):

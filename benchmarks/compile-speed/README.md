@@ -50,7 +50,8 @@ language's own line count.
 
 | entry | command |
 |---|---|
-| haxeon | `scripts/haxeon build` (HashLink bytecode, development mode) |
+| haxeon | `scripts/haxeon build` (HashLink bytecode, development mode), whose compile server stays for the next edit |
+| haxeon-one-shot | the same without a server, as a build in a CI job runs: the one to compare with compilers that exit |
 | haxeon-check | `scripts/haxeon check`: type-checks the project and writes nothing |
 | haxeon-self-hosted | the same with `--self-hosted`: compiled by the self-hosted compiler (`bootstrap/compiler.hl`) |
 | haxe-hl, haxe-js | stock Haxe 4.3 `--hl` / `--js` |

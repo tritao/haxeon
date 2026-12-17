@@ -87,7 +87,10 @@ shares one per-user session directory (`$XDG_CACHE_HOME/haxeon/compiler`,
 logs, so the resident limits below apply to the whole machine. Compiler activity removes dead connection
 records and prunes unused worker programs, orphaned logs, and abandoned temporary files after a day. Set
 `HAXEON_COMPILER_SERVER=0` to use one-shot compilation, which runs the compiler
-as a HashLink program compiled once per compiler version (Windows interprets it). Explicit `--self-hosted` builds and unavailable workers
+as a HashLink program compiled once per compiler version (Windows interprets it). It takes less than half of a worker's memory
+and leaves nothing running, and it is the default in a continuous integration job (where `CI` is set), except for
+`haxeon run --watch`. A job that builds the same project several times, or keeps `build/.haxeon` from one run to the next, is
+faster with `HAXEON_COMPILER_SERVER=1`, which uses a worker there too. Explicit `--self-hosted` builds and unavailable workers
 retain the one-shot path. The normal CLI's local fingerprint checks run before
 contacting a worker, so unchanged bytecode is still skipped entirely.
 
