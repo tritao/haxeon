@@ -179,6 +179,28 @@ class IrPipeline {
 		])
 			if (stages.indexOf(name) < 0)
 				stages.push(name);
+		var steps:Array<compiler.ir.reuse.IrStageMemos.IrStepDeclaration> = [
+			IrEntryPrune.DISPATCH_WALK,
+			IrEntryPrune.PRUNE_WALK,
+			IrEnumTagLoweringPass.CALLED_EQUALITIES,
+			IrEnumDynamicDispatch.OBSERVED,
+			IrEnumDynamicDispatch.DROPPED,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.REFLECTED,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.ESCAPES,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.STEP,
+			compiler.ir.passes.enums.IrInlineEnumPayloads.REACH,
+			compiler.ir.passes.enums.IrInlineEnumPayloads.CHOICE,
+			IrClosedEnumTagAbi.REACH,
+			IrClosedEnumTagAbi.CHOICE,
+			IrInliner.COMPONENTS,
+			IrNullableScalarFlow.CHOICE,
+			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
+			IrScalarArguments.CHOICE,
+			IrScalarClosures.CHOICE,
+			IrRuntimeSurface.NEEDS_STEP
+		];
+		for (walk in compiler.ir.passes.cleanup.IrWholeProgramNullFold.WALKS)
+			steps.push(walk);
 		return new compiler.ir.reuse.IrStageMemos.IrMemoDeclarations([
 			compiler.abi.PositionalName.PRINTS,
 			IrClassTypeTests.PLANS,
@@ -200,26 +222,7 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY
-		], [
-			IrEntryPrune.DISPATCH_WALK,
-			IrEntryPrune.PRUNE_WALK,
-			IrEnumTagLoweringPass.CALLED_EQUALITIES,
-			IrEnumDynamicDispatch.OBSERVED,
-			IrEnumDynamicDispatch.DROPPED,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.REFLECTED,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.ESCAPES,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.STEP,
-			compiler.ir.passes.enums.IrInlineEnumPayloads.REACH,
-			compiler.ir.passes.enums.IrInlineEnumPayloads.CHOICE,
-			IrClosedEnumTagAbi.REACH,
-			IrClosedEnumTagAbi.CHOICE,
-			IrInliner.COMPONENTS,
-			IrNullableScalarFlow.CHOICE,
-			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
-			IrScalarArguments.CHOICE,
-			IrScalarClosures.CHOICE,
-			IrRuntimeSurface.NEEDS_STEP
-		], [
+		], steps, [
 			ENUM_MENTIONS,
 			IrProgramAssembler.RUNTIME_MENTIONS,
 			IrGenericOwnerErasure.REQUESTS,
@@ -1266,11 +1269,8 @@ class IrPipeline {
 	 * and `IrVerifyStage` only process live functions.
 	 */
 	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var memos = context.stageMemos;
-		var cache = memos == null || memos.checks ? null
-			: new compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldCache(memos.nullFoldCache);
-		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
-			context.passScratch, context.stageMemos == null, cache);
+		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions, context.passScratch,
+			context.stageMemos);
 		return program;
 	}
 

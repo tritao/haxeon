@@ -1,24 +1,56 @@
-import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.analysis.IrReachability.IrBodyEdges;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold;
-import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldCache;
-import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldFacts;
-import compiler.query.WrittenQueryKind;
+import compiler.ir.reuse.IrStageMemos;
+import compiler.query.ComputedQueryKind;
+import compiler.query.QueryDatabase;
 
+/** The post-inline folds and prunes of a session: what they reuse from last build, and what makes them decide again. */
 class WholeProgramNullFoldMain {
-	static function writer(writes:Bool):IrFunction {
+	static function session():{database:QueryDatabase, memos:IrStageMemos} {
+		var database = new QueryDatabase();
+		return {
+			database: database,
+			memos: new IrStageMemos(database,
+				database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)),
+				database.registerTable(new compiler.ir.codec.IrFunctionTable()),
+				compiler.ir.pipeline.IrPipeline.memoDeclarations())
+		};
+	}
+
+	static function finish(b:IrBuilder, name:String, result:IrType):IrFunction {
+		var fn = b.finish(name, result, Ordinary);
+		fn.encodedBody().freeze(false);
+		return fn;
+	}
+
+	/** Stores a value to `hook` when it `writes`, and calls `calls`. */
+	static function installer(name:String, writes:Bool, ?calls:String):IrFunction {
 		var b = new IrBuilder();
+		if (calls != null)
+			b.call(calls, [], Void);
 		if (writes)
 			b.globalSet("hook", b.constString("installed"));
 		b.returnVoid();
-		var fn = b.finish("install", Void, Ordinary);
-		fn.encodedBody().freeze(false);
-		return fn;
+		return finish(b, name, Void);
+	}
+
+	static function expect(ok:Bool, message:String):Void
+		if (!ok)
+			throw message;
+
+	static function reads(program:IrProgram, name:String):Bool {
+		for (fn in program.functions)
+			if (fn.name == name)
+				return fn.encodedBody().mayContain(IrOpcode.GlobalGet)
+					&& [for (row in fn.encodedBody().rows()) if (fn.encodedBody().opcode(row) == IrOpcode.GlobalGet)
+					row].length > 0;
+		throw 'no $name';
 	}
 
 	static function checkEdges():Void {
@@ -52,63 +84,79 @@ class WholeProgramNullFoldMain {
 			throw "unstable full edge summary";
 	}
 
+	static function programOf(functions:Array<IrFunction>, statics:Array<String>):IrProgram {
+		var program = new IrProgram("main");
+		program.functions = functions;
+		program.staticFields = [for (name in statics) {name: name, type: Dyn}];
+		return program;
+	}
+
 	/** Folding the source changes the last write to the target, which needs another round. */
-	static function checkCascade(frozen:Bool):Void {
+	static function checkCascade():Void {
 		var b = new IrBuilder();
 		b.globalSet("target", b.globalGet("source", Dyn));
 		b.returnValue(b.globalGet("target", Dyn));
-		var fn = b.finish("main", Dyn, Ordinary);
-		if (frozen)
-			fn.encodedBody().freeze(false);
-		var program = new IrProgram("main");
-		program.functions = [fn];
-		program.staticFields = [{name: "source", type: Dyn}, {name: "target", type: Dyn}];
-		var store = new WrittenQueryKind<SymbolMap<IrNullFoldFacts>>("cascade", true);
-		IrWholeProgramNullFold.run(program, null, new IrPassScratch(), true, new IrNullFoldCache(store));
-		var body = program.functions[0].encodedBody();
-		for (row in body.rows())
-			if (body.opcode(row) == IrOpcode.GlobalGet)
-				throw "stopped before the newly null write reached its reader";
+		var main = finish(b, "main", Dyn), kept = session();
+		for (build in 0...3) {
+			var program = programOf([main], ["source", "target"]);
+			kept.database.newRevision(true);
+			kept.memos.startBuild(program.functions, true);
+			IrWholeProgramNullFold.run(program, null, new IrPassScratch(), build == 2 ? null : kept.memos);
+			expect(!reads(program, "main"), "stopped before the newly null write reached its reader");
+		}
+	}
+
+	static function checkSession(checks:Bool):Void {
+		var b = new IrBuilder();
+		b.returnValue(b.globalGet("hook", Dyn));
+		var main = finish(b, "main", Dyn), kept = session(), last:Null<IrFunction> = null;
+
+		/** Builds what is given and compares it with a build that keeps nothing; how many walks ran. */
+		function build(functions:Array<IrFunction>, known:Bool, folds:Bool, label:String):Int {
+			function walked():Int {
+				var count = 0;
+				for (walk in IrWholeProgramNullFold.WALKS)
+					count += walk.of(kept.memos).walkCount;
+				return count;
+			}
+			var program = programOf([main].concat(functions), known ? ["hook"] : []),
+				fresh = programOf([main].concat(functions), known ? ["hook"] : []),
+				before = walked();
+			kept.database.newRevision(checks);
+			kept.memos.startBuild(program.functions, checks);
+			IrWholeProgramNullFold.run(program, ["install"], new IrPassScratch(), kept.memos);
+			IrWholeProgramNullFold.run(fresh, ["install"], new IrPassScratch());
+			expect(program.functions.length == fresh.functions.length, '$label: kept other functions');
+			for (index in 0...fresh.functions.length)
+				expect(IrFunctionStateEquality.same(program.functions[index], fresh.functions[index]),
+					'$label: ${fresh.functions[index].name} differs');
+			expect(reads(program, "main") != folds, '$label: wrong fold');
+			last = program.functions[0];
+			return walked() - before;
+		}
+
+		var silent = installer("install", false);
+		build([silent], true, true, "first build");
+		var folded = last;
+		expect(build([silent], true, true, "no change") == 0 && last == folded, "an unchanged build folded again");
+		expect(build([installer("install", false)], true, true, "same summary") == 0 && last == folded,
+			"a body with the same summary made the program walked or folded again");
+		build([installer("install", true)], true, false, "a write appears");
+		build([silent], true, true, "the write is gone");
+		build([silent], false, false, "the global is no static any more");
+		build([silent], true, true, "the global is a static again");
+		// The writer is in the program all along, and an edit of another function reaches it.
+		var writer = installer("writer", true);
+		build([silent, writer], true, true, "an unreached writer");
+		build([installer("install", false, "writer"), writer], true, false, "the writer is called");
+		build([silent, writer], true, true, "the writer is unreached again");
 	}
 
 	static function main():Void {
-		checkCascade(true);
-		checkCascade(false);
 		checkEdges();
-		var b = new IrBuilder();
-		b.returnValue(b.globalGet("hook", Dyn));
-		var reader = b.finish("main", Dyn, Ordinary);
-		reader.encodedBody().freeze(false);
-		var store = new WrittenQueryKind<SymbolMap<IrNullFoldFacts>>("post-inline test", true);
-		var previous:Null<IrNullFoldFacts> = null;
-
-		function check(writes:Bool, known:Bool):Void {
-			var install = writer(writes);
-			var cache = new IrNullFoldCache(store);
-			var facts = cache.facts(reader);
-			if (previous != null && previous != facts)
-				throw "lost unchanged frozen reader";
-			previous = facts;
-			for (warm in [true, false]) {
-				var program = new IrProgram("main");
-				program.functions = [reader, install];
-				if (known)
-					program.staticFields = [{name: "hook", type: Dyn}];
-				var use = warm ? cache : null;
-				var changed = IrWholeProgramNullFold.run(program, ["install"], new IrPassScratch(), true, use);
-				if (changed != (known && !writes))
-					throw "stale global write or declaration";
-				var body = program.functions[0].encodedBody();
-				for (row in body.rows())
-					if (body.opcode(row) == (changed ? IrOpcode.GlobalGet : IrOpcode.ConstNull))
-						throw "wrong reader";
-			}
-		}
-
-		check(false, true);
-		check(true, true);
-		check(false, true);
-		check(false, false);
-		Sys.println("PASS: post-inline null folding tracks writer and declaration changes");
+		checkCascade();
+		checkSession(false);
+		checkSession(true);
+		Sys.println("PASS: post-inline null folding tracks writer, declaration and reachability changes");
 	}
 }

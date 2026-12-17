@@ -4,7 +4,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
-import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldFacts;
+import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldBuild;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
 import compiler.query.WrittenQueryKind;
@@ -439,9 +439,8 @@ class IrStageMemos {
 	public final valueDynamicDispatchCache =
 		new WrittenQueryKind<IrValueDynamicDispatchCache>("ir-warm value-dynamic-dispatch", true);
 
-	/** Frozen post-inline inputs and their direct reachability and null-folding facts. */
-	public final nullFoldCache = new WrittenQueryKind<SymbolMap<IrNullFoldFacts>>("ir-warm post-inline null fold",
-		true);
+	/** The last build's post-inline null folds: what they read of each function, and each round's answers and folds. */
+	public final nullFoldCache = new WrittenQueryKind<IrNullFoldBuild>("ir-warm post-inline null fold", true);
 
 	/** Direct type creation facts for the last pre-prune null-folding run. */
 	public final typeCreationCache = new WrittenQueryKind<IrTypeCreationCache>("ir-warm type-creation", true);
