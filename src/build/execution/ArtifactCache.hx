@@ -5,6 +5,8 @@ import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import portable.io.FileTree;
+import project.ManifestSchema;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -12,11 +14,6 @@ private typedef CachedOutput = {
 	final file:String;
 	final checksum:String;
 	final mode:Int;
-}
-
-private typedef CachedManifest = {
-	final version:Int;
-	final outputs:Array<CachedOutput>;
 }
 
 /** Shared cache for complete, validated process-action outputs. */
@@ -34,22 +31,14 @@ class ArtifactCache {
 			manifestPath = Path.join([directory, "manifest.json"]);
 		if (!FileSystem.exists(manifestPath))
 			return false;
-		var manifest:CachedManifest;
-		try {
-			manifest = cast Json.parse(File.getContent(manifestPath));
-		} catch (_:Dynamic) {
-			return false;
-		}
-		if (manifest.version != 2 || manifest.outputs == null || manifest.outputs.length != action.outputs.length)
+		var outputs = readManifest(manifestPath);
+		if (outputs == null || outputs.length != action.outputs.length)
 			return false;
 		var temporary:Array<String> = [];
 		try {
 			for (index in 0...action.outputs.length) {
-				var cached = manifest.outputs[index];
-				if (cached.file == null || cached.file.length == 0 || cached.file == "." || cached.file == ".."
-					|| cached.file.indexOf("/") >= 0 || cached.file.indexOf("\\") >= 0)
-					throw new InternalError("invalid cached output path");
-				var source = Path.join([directory, cached.file]);
+				var cached = outputs[index],
+					source = Path.join([directory, cached.file]);
 				if (!FileSystem.exists(source)
 					|| FileSystem.isDirectory(source)
 					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
@@ -64,7 +53,7 @@ class ArtifactCache {
 				if (FileSystem.exists(output) && FileSystem.isDirectory(output))
 					throw new InternalError("cannot replace directory output");
 				AtomicFile.replaceFile(temporary[index], output);
-				applyMode(output, manifest.outputs[index].mode);
+				applyMode(output, outputs[index].mode);
 			}
 			return true;
 		} catch (_:Dynamic) {
@@ -109,6 +98,30 @@ class ArtifactCache {
 		} catch (_:Dynamic) {
 			if (FileSystem.exists(temporary))
 				FileTree.remove(temporary);
+		}
+	}
+
+	/** The outputs a version-2 `manifest.json` lists, each a file in its directory; null when it is unreadable or not one. */
+	static function readManifest(path:String):Null<Array<CachedOutput>> {
+		try {
+			var manifest = ManifestObject.parseJson(File.getContent(path), path);
+			manifest.requireVersion(2);
+			var rawOutputs = manifest.optionalArray("outputs");
+			if (rawOutputs == null)
+				return null;
+			var outputs:Array<CachedOutput> = [];
+			for (rawOutput in rawOutputs) {
+				var output = ManifestObject.of(rawOutput, path), file = output.requiredString("file");
+				ManifestSchema.validatePathSegment(file, "cached output file");
+				outputs.push({
+					file: file,
+					checksum: output.requiredString("checksum"),
+					mode: output.requiredInt("mode")
+				});
+			}
+			return outputs;
+		} catch (_:Dynamic) {
+			return null;
 		}
 	}
 

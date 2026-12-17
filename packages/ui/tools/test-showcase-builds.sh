@@ -30,10 +30,13 @@ for target in hl wasm32 wasm-gc; do
     if ! "$hl" "$compiler" "${options[@]}" --entry="$entry" --output="$artifact" \
             --root="$ui/examples/ui_showcase" --root="$ui/src" \
             --root="$root/packages/editor/src" --root="$root/packages/platform/src" --root="$root/packages/gpu/src" \
+            --root="$root/packages/canvas/src" \
             --ffi-interface="$root/packages/platform/bindings/nativekit.hxi" \
             --ffi-projection="$root/packages/platform/bindings/nativekit.hxmap" \
             --ffi-interface="$root/packages/platform/bindings/nativekit-net.hxi" \
             --ffi-projection="$root/packages/platform/bindings/nativekit-net.hxmap" \
+            --ffi-interface="$root/packages/canvas/bindings/nativekit-canvas.hxi" \
+            --ffi-projection="$root/packages/canvas/bindings/nativekit-canvas.hxmap" \
             --ffi-interface="$ui/bindings/nativekit-ui.hxi" --ffi-projection="$ui/bindings/nativekit-ui.hxmap" \
             --ffi-interface="$ui/examples/ui_showcase/bindings/nativekit-ui-showcase.hxi" \
             --ffi-projection="$ui/examples/ui_showcase/bindings/nativekit-ui-showcase.hxmap" \

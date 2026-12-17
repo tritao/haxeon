@@ -635,10 +635,11 @@ class PackageManifest {
 				throw new UsageError('$path "patch.$registry" must be a table of packages');
 			var patched:Map<String, String> = [];
 			for (name in entries.keys()) {
-				var entry = ManifestObject.tryOf(entries.rawField(name), path);
-				if (entry == null || !(entry.rawField("path") is String) || entry.keys().length != 1)
+				var entry = ManifestObject.tryOf(entries.rawField(name), path),
+					rawPath:Dynamic = entry == null ? null : entry.rawField("path");
+				if (entry == null || !(rawPath is String) || entry.keys().length != 1)
 					throw new UsageError('$path "patch.$registry.$name" must be { path = "DIRECTORY" }');
-				patched.set(name, entry.rawField("path"));
+				patched.set(name, cast(rawPath, String));
 			}
 			patches.set(registry, patched);
 		}

@@ -468,10 +468,11 @@ class AnalysisTransaction {
 						var keptKeyPaths = existingUnit != null ? existingUnit.keyPathUses : null;
 						var keptOpened = existingUnit != null ? existingUnit.openedStructures : null;
 						var keptEnums = existingUnit != null ? existingUnit.enumSpecializations : null;
+						var existingIr = existingUnit != null ? existingUnit.ir : null;
 						removeOwnedLambdas(writable, target.canonicalName);
 						writable.units.setTyped(typedFn.name, typedFn, writable.revision, keptKeyPaths, keptOpened,
 							keptEnums);
-						if (target.bodyChanged || existingUnit == null || existingUnit.ir == null)
+						if (target.bodyChanged || existingIr == null)
 							writable.units.setIrPending(typedFn.name, true);
 						var generatedCount = unitOut.closureConversion.generatedFunctionCount();
 						for (gi in 0...generatedCount) {

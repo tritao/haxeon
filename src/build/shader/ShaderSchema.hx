@@ -2,6 +2,7 @@ package build.shader;
 
 import compiler.core.UsageError;
 import haxe.Json;
+import project.ManifestSchema.ManifestObject;
 import sys.io.File;
 
 typedef Attribute = {
@@ -78,14 +79,16 @@ typedef Program = {
 @:nullSafety(Strict)
 class ShaderSchema {
 	public static function read(path:String, target:String):Array<Program> {
-		var root:Dynamic = Json.parse(File.getContent(path));
+		var root = ManifestObject.tryOf(Json.parse(File.getContent(path)), path);
+		if (root == null)
+			throw invalid("schema", "string");
 		if (string(root, "schema") != "nkgpu-shader-reflection/1")
 			throw new UsageError("Unsupported NativeKit shader reflection schema");
 		var programs = object(root, "programs"), sources = object(root, "sources"), result = [];
-		var names = Reflect.fields(programs);
+		var names = programs.keys();
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var named = object(programs, name), variants = Reflect.fields(named);
+			var named = object(programs, name), variants = named.keys();
 			variants.sort(Reflect.compare);
 			for (variant in variants)
 				result.push(program(name, variant, target, object(object(object(named, variant), "targets"), target),
@@ -94,10 +97,11 @@ class ShaderSchema {
 		return result;
 	}
 
-	static function program(name:String, variant:String, target:String, data:Dynamic, sources:Dynamic):Program {
+	static function program(name:String, variant:String, target:String, data:ManifestObject,
+			sources:ManifestObject):Program {
 		var stages = object(data, "stages"), entry = StringTools.startsWith(target, "metal_") ? "main0" : "main";
 		function source(stage:String):Null<String> {
-			if (!Reflect.hasField(stages, stage))
+			if (!stages.has(stage))
 				return null;
 			var value = object(stages, stage);
 			if (string(value, "entry_point") != entry)
@@ -138,7 +142,7 @@ class ShaderSchema {
 			vertex: vertex,
 			fragment: fragment,
 			compute: compute,
-			threads: Reflect.hasField(threads, "x") ? {
+			threads: threads.has("x") ? {
 				x: integer(threads, "x"),
 				y: integer(threads, "y"),
 				z: integer(threads, "z")
@@ -146,7 +150,7 @@ class ShaderSchema {
 		};
 	}
 
-	static function imageSampler(data:Dynamic, samplerBindings:Map<Int, Int>, program:String):ImageSampler {
+	static function imageSampler(data:ManifestObject, samplerBindings:Map<Int, Int>, program:String):ImageSampler {
 		var sampler = integer(data, "sampler_slot"), binding = samplerBindings.get(sampler);
 		if (binding == null)
 			throw new UsageError("Missing shader table sampler in " + program);
@@ -159,7 +163,7 @@ class ShaderSchema {
 		};
 	}
 
-	static function attribute(data:Dynamic):Attribute {
+	static function attribute(data:ManifestObject):Attribute {
 		var semantic = object(data, "semantic"), format = string(data, "format");
 		var type = switch format {
 			case "float": "float";
@@ -177,7 +181,7 @@ class ShaderSchema {
 		};
 	}
 
-	static function block(data:Dynamic):Block {
+	static function block(data:ManifestObject):Block {
 		return {
 			slot: integer(data, "slot"),
 			binding: integer(data, "binding"),
@@ -189,49 +193,62 @@ class ShaderSchema {
 		};
 	}
 
-	static function member(data:Dynamic, layout:Bool):Member {
+	static function member(data:ManifestObject, layout:Bool):Member {
 		return {
 			name: string(data, "name"),
 			type: string(data, "type"),
 			arrayCount: integer(data, "array_count"),
 			offset: layout ? integer(data, "offset") : 0,
-			arrayStride: Reflect.hasField(data, "array_stride") ? integer(data, "array_stride") : null
+			arrayStride: data.has("array_stride") ? integer(data, "array_stride") : null
 		};
 	}
 
-	static function object(data:Dynamic, field:String):Dynamic {
-		var value:Dynamic = Reflect.field(data, field);
-		if (!Reflect.isObject(value) || (value is Array) || (value is String))
+	static function object(data:ManifestObject, field:String):ManifestObject {
+		var value = ManifestObject.tryOf(data.rawField(field), data.context);
+		if (value == null)
 			throw invalid(field, "object");
 		return value;
 	}
 
-	static function array(data:Dynamic, field:String):Array<Dynamic> {
-		var value:Dynamic = Reflect.field(data, field);
+	/** The objects of the array at `field`; an item that is not an object makes the array invalid. */
+	static function array(data:ManifestObject, field:String):Array<ManifestObject> {
+		var value:Dynamic = data.rawField(field);
 		if (!(value is Array))
 			throw invalid(field, "array");
-		return cast value;
+		var items:Array<Dynamic> = cast value, result:Array<ManifestObject> = [];
+		for (item in items) {
+			var entry = ManifestObject.tryOf(item, data.context);
+			if (entry == null)
+				throw invalid(field, "array");
+			result.push(entry);
+		}
+		return result;
 	}
 
-	static function integer(data:Dynamic, field:String):Int {
-		var value:Dynamic = Reflect.field(data, field);
-		if (!(value is Int) || value < 0)
+	static function integer(data:ManifestObject, field:String):Int {
+		var value:Dynamic = data.rawField(field);
+		if (!(value is Int))
 			throw invalid(field, "non-negative integer");
-		return value;
+		var result:Int = cast value;
+		if (result < 0)
+			throw invalid(field, "non-negative integer");
+		return result;
 	}
 
-	static function string(data:Dynamic, field:String):String {
-		var value:Dynamic = Reflect.field(data, field);
+	static function string(data:ManifestObject, field:String):String {
+		var value:Dynamic = data.rawField(field);
 		if (!(value is String))
 			throw invalid(field, "string");
-		return value;
+		var result:String = cast value;
+		return result;
 	}
 
-	static function boolean(data:Dynamic, field:String):Bool {
-		var value:Dynamic = Reflect.field(data, field);
+	static function boolean(data:ManifestObject, field:String):Bool {
+		var value:Dynamic = data.rawField(field);
 		if (!(value is Bool))
 			throw invalid(field, "boolean");
-		return value;
+		var result:Bool = cast value;
+		return result;
 	}
 
 	static function invalid(field:String, type:String):UsageError

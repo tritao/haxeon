@@ -1670,13 +1670,12 @@ class LspProtocol {
 		var document = document(request),
 			offset = positionOffset(document, position(request));
 		return servedOrLocal(document, PrepareCallHierarchy, offset, offset, token, CurrentTypes,
-			served -> {
+			function(served):Dynamic {
 				var item = served.item;
-				return (item == null ? null : [servedHierarchyItemJson(item, document.path)]:Dynamic);
-			},
-				local -> {
+				return item == null ? null : [servedHierarchyItemJson(item, document.path)];
+			}, function(local):Dynamic {
 			var item = local.prepareCallHierarchy(compilerPath(document), offset.toInt());
-			return (item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)]:Dynamic);
+			return item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)];
 		});
 	}
 
@@ -1736,13 +1735,12 @@ class LspProtocol {
 		var document = document(request),
 			offset = positionOffset(document, position(request));
 		return servedOrLocal(document, PrepareTypeHierarchy, offset, offset, token, CurrentTypes,
-			served -> {
+			function(served):Dynamic {
 				var item = served.item;
-				return (item == null ? null : [servedHierarchyItemJson(item, document.path)]:Dynamic);
-			},
-				local -> {
+				return item == null ? null : [servedHierarchyItemJson(item, document.path)];
+			}, function(local):Dynamic {
 			var item = local.prepareTypeHierarchy(compilerPath(document), offset.toInt());
-			return (item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)]:Dynamic);
+			return item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)];
 		});
 	}
 
@@ -2016,19 +2014,18 @@ class LspProtocol {
 		var document = document(request),
 			offset = positionOffset(document, position(request));
 		return servedOrLocal(document, TypeDefinition, offset, offset, token, NavigationSyntax,
-			served -> {
+			function(served):Dynamic {
 				var range = served.definition;
-				return (range == null ? null : servedLocationJson(range):Dynamic);
-			},
-				local -> {
+				return range == null ? null : servedLocationJson(range);
+			}, function(local):Dynamic {
 			var path = compilerPath(document),
 				location = local.typeDefinition(path, offset.toInt(), token);
 			if (location == null && !local.isCurrent(path) && foregroundAnalysisFailure != null)
 				throw new LspRequestError(-32801,
 					"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
-			return (location == null || location.stale == true
+			return location == null || location.stale == true
 				|| placeholderPath(location.path) ? null : locationJson(location.path, location.span.start,
-				location.span.end, location.span.file):Dynamic);
+				location.span.end, location.span.file);
 		});
 	}
 
@@ -2168,19 +2165,18 @@ class LspProtocol {
 		var document = document(request),
 			offset = positionOffset(document, position(request));
 		return servedOrLocal(document, PrepareRename, offset, offset, token, ResolvedNames,
-			served -> {
+			function(served):Dynamic {
 				var target = served.target;
-				return (target == null ? null : {
+				return target == null ? null : {
 					range: servedRangeJson(target),
 					placeholder: served.placeholder ?? ""
-				}:Dynamic);
-			},
-				local -> {
+				};
+			}, function(local):Dynamic {
 			var target = local.renameTarget(compilerPath(document), offset.toInt());
-			return (target == null ? null : {
+			return target == null ? null : {
 				range: document.spanRange(target.span),
 				placeholder: target.name
-			}:Dynamic);
+			};
 		});
 	}
 

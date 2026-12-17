@@ -99,17 +99,19 @@ class ReachabilityWarmEditMain {
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
 			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), Walked, [],
-			Kept(0, 0));
+			PrepareExpected.Kept(0, 0));
 		edit(failures, "a reached body whose calls stay the same", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, [], Kept(0, 0));
+			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, [],
+			PrepareExpected.Kept(0, 0));
 		edit(failures, "a call that makes a function and its callee live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Spare.run();")), Walked,
 			["Spare.run", "Spare.helper"], Prepared);
 		edit(failures, "a call removed that makes one function dead", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], Kept(0, 1), true);
+			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], PrepareExpected.Kept(0, 1),
+			true);
 		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
-			Kept(1, 0), true);
+			PrepareExpected.Kept(1, 0), true);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");

@@ -118,6 +118,39 @@ class ManifestObject {
 		return cast value;
 	}
 
+	/** `field`, an integer: a fraction (`1.5`), a string (`"1"`) or a left-out field is an error. */
+	public function requiredInt(field:String):Int {
+		var value:Dynamic = rawField(field);
+		if (!(value is Int))
+			throw new InternalError('$context "$field" must be an integer');
+		return cast value;
+	}
+
+	/** `field`, any number, or null when it is left out; a caller that needs a whole number checks the fraction itself. */
+	public function optionalNumber(field:String):Null<Float> {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return null;
+		if (value is Int) {
+			var whole:Int = cast value;
+			return whole;
+		}
+		if (!(value is Float))
+			throw new InternalError('$context "$field" must be a number');
+		var number:Float = cast value;
+		return number;
+	}
+
+	/** `field`, an array of values of any shape, or null when it is left out. */
+	public function optionalArray(field:String):Null<Array<Dynamic>> {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return null;
+		if (!(value is Array))
+			throw new InternalError('$context "$field" must be an array');
+		return cast value;
+	}
+
 	/** `field`, an array of non-empty strings, or a copy of `fallback` when it is left out. */
 	public function stringArray(field:String, fallback:Array<String>):Array<String> {
 		var value:Dynamic = rawField(field);

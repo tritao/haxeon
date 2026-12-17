@@ -2,16 +2,21 @@ package build.execution;
 
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.Process;
+#if haxeon
+import std.bytes.Bytes;
+import std.fs.FileHandle;
+import sys.thread.Mutex;
+#end
 
 /**
  * A GNU make jobserver in the FIFO style, so Ninja 1.13+ (and make 4.4+) can share one token pool with
  * Haxeon's own actions. Each running job holds one token; a client that runs several jobs, such as a
  * Ninja build, reads more tokens from the FIFO and returns them as its jobs finish.
  *
- * A helper shell keeps the FIFO open read-write so tokens survive between readers and it vanishes with
- * the pool if Haxeon dies. Tokens are moved by short `dd` and `printf` processes rather than by reading
- * the FIFO in-process, because a HashLink thread blocked in a raw read cannot be paused for GC.
+ * Haxeon holds the FIFO open read-write for the pool's life and moves its own tokens through that one handle.
+ * Read-write never blocks the open on Linux or macOS, and with Haxeon itself a writer a read waits for a token
+ * instead of seeing the end of the FIFO; the runtime leaves the GC free to run while a thread waits there. Clients
+ * open the FIFO by its path, from MAKEFLAGS. Off on Windows and when built by stock Haxe.
  */
 @:nullSafety(Strict)
 class JobServer {
@@ -21,53 +26,55 @@ class JobServer {
 	/** Value for MAKEFLAGS in the environment of a jobserver client. */
 	public final makeFlags:String;
 
-	var holder:Null<Process>;
+	#if haxeon
+	final token = Bytes.ofString("+");
+	final mutex = new Mutex();
 
-	function new(path:String, tokens:Int, holder:Process) {
+	/** Closed by the last thread to leave it once `stop` has begun, so no read or write meets a reused descriptor. */
+	var pool:Null<FileHandle>;
+
+	/** Threads using `pool`, counted under `mutex`; a read waiting for a token stays counted without holding it. */
+	var users = 0;
+
+	var stopping = false;
+	#end
+
+	function new(path:String, tokens:Int #if haxeon, pool:FileHandle #end) {
 		this.path = path;
 		this.tokens = tokens;
 		this.makeFlags = ' -j$tokens --jobserver-auth=fifo:$path';
-		this.holder = holder;
+		#if haxeon
+		this.pool = pool;
+		#end
 	}
 
 	/** Returns null where FIFOs are unavailable or the pool cannot be created. */
 	public static function start(directory:String, tokens:Int):Null<JobServer> {
+		#if haxeon
 		if (Sys.systemName() == "Windows" || tokens < 1)
 			return null;
-		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]),
-			process:Null<Process> = null;
+		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
 		try {
 			Directories.ensure(directory);
 			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0) {
 				removeFifo(fifo);
 				return null;
 			}
-			// `$0` is the FIFO and `$1` the token bytes. Exit once Haxeon is gone so an aborted build leaves no pool.
-			var script =
-				'exec 9<>"$$0" || exit 1; printf %s "$$1" >&9; echo ready; while kill -0 $$PPID 2>/dev/null; do sleep 1; done',
-				started = new Process("sh", ["-c", script, fifo, StringTools.lpad("", "+", tokens)]);
-			process = started;
-			if (started.stdout.readLine() == "ready")
-				return new JobServer(fifo, tokens, started);
-		} catch (_:Dynamic) {}
-		// The helper did not start or never reported its pool: nothing else will remove the FIFO.
-		if (process != null)
-			finish(process);
+		} catch (_:Dynamic) {
+			removeFifo(fifo);
+			return null;
+		}
+		switch FileHandle.open(fifo, ReadWrite) {
+			case Ok(pool):
+				// A pool is a few bytes, far below what a FIFO buffers, so this write does not wait for a reader.
+				if (pool.write(Bytes.ofString(StringTools.lpad("", "+", tokens))).isOk())
+					return new JobServer(fifo, tokens, pool);
+				_ = pool.close();
+			case Err(_):
+		}
 		removeFifo(fifo);
+		#end
 		return null;
-	}
-
-	/** Stops `process` and waits for it, so it leaves no zombie, before releasing its handles. */
-	static function finish(process:Process):Void {
-		try
-			process.kill()
-		catch (_:Dynamic) {}
-		try
-			process.exitCode()
-		catch (_:Dynamic) {}
-		try
-			process.close()
-		catch (_:Dynamic) {}
 	}
 
 	static function removeFifo(fifo:String):Void {
@@ -77,20 +84,75 @@ class JobServer {
 		catch (_:Dynamic) {}
 	}
 
-	/** Blocks until a token is available. The caller must `release` it. */
-	public function acquire():Bool // One byte at a time: a larger read would swallow tokens that belong to other jobs.
-		return ProcessRunner.run("sh", ["-c", 'dd if="$$0" of=/dev/null bs=1 count=1 2>/dev/null', path], "", new Map(),
-			false) == 0;
+	/** Blocks until a token is available, and answers whether it got one. The caller must `release` it. */
+	public function acquire():Bool {
+		#if haxeon
+		var held = enter();
+		if (held == null)
+			return false;
+		// One byte at a time: a larger read would swallow tokens that belong to other jobs.
+		var got = switch held.read(Bytes.alloc(1)) {
+			case Ok(count): count == 1;
+			case Err(_): false;
+		};
+		return !leave() && got;
+		#else
+		return false;
+		#end
+	}
 
-	public function release():Void
-		ProcessRunner.run("sh", ["-c", 'printf + > "$$0"', path], "", new Map(), false);
+	public function release():Void {
+		#if haxeon
+		var held = enter();
+		if (held == null)
+			return;
+		_ = held.write(token);
+		leave();
+		#end
+	}
 
+	/**
+	 * Closes the pool and removes the FIFO. Tokens held then are dropped, and later `acquire` answers false. A thread
+	 * still waiting in `acquire` gets a token written for it so it can leave; the pool closes when the last one has.
+	 */
 	public function stop():Void {
-		var current = holder;
-		if (current != null) {
-			holder = null;
-			finish(current);
+		#if haxeon
+		mutex.acquire();
+		var held = stopping ? null : pool, waiting = users;
+		stopping = true;
+		if (held != null)
+			users++;
+		mutex.release();
+		if (held != null) {
+			if (waiting > 0)
+				_ = held.write(Bytes.ofString(StringTools.lpad("", "+", waiting)));
+			leave();
 		}
+		#end
 		removeFifo(path);
 	}
+
+	#if haxeon
+	function enter():Null<FileHandle> {
+		mutex.acquire();
+		var held = stopping ? null : pool;
+		if (held != null)
+			users++;
+		mutex.release();
+		return held;
+	}
+
+	function leave():Bool {
+		mutex.acquire();
+		users--;
+		var wasStopping = stopping;
+		var closing = stopping && users == 0 ? pool : null;
+		if (closing != null)
+			pool = null;
+		mutex.release();
+		if (closing != null)
+			_ = closing.close();
+		return wasStopping;
+	}
+	#end
 }

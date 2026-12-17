@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import std.memory.Collector;
 
 /** A cold build where declaration printing and specialization typing both need parameter writes.
  * Arguments are total methods and methods reached, to expose the cost of unused declarations.
@@ -14,13 +15,13 @@ class GenericWritesMain {
 		var calls = [for (i in 0...reached) 'Lib.pick$i(1, 2);'];
 		var lib = "class Lib {\n" + methods.join("\n") + "\n}";
 		var main = "function main():Int {\n" + calls.join("\n") + "\nreturn 0; }";
-		var bytes = hl.Gc.totalAllocated(), start = Sys.time();
+		var bytes = Collector.allocatedBytes().toFloat(), start = Sys.time();
 		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.update("Main.hx", main);
 		c.update("Lib.hx", lib);
 		var built = c.compile("Main", null, false);
-		var ms = (Sys.time() - start) * 1000, allocated = hl.Gc.totalAllocated() - bytes;
+		var ms = (Sys.time() - start) * 1000, allocated = Collector.allocatedBytes().toFloat() - bytes;
 		var typed = 0;
 		for (name in built.retyped)
 			if (StringTools.startsWith(name, "$generic:Lib.pick"))

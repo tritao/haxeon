@@ -38,8 +38,12 @@ def main():
         for index, source in enumerate(manifests):
             project = source.parent.relative_to(root)
             manifest = json.loads(source.read_text())
-            declared = manifest.get("target", "host")
-            targets = ["host"] if declared == "host" else ["host", declared]
+            declared = manifest.get("target")
+            if declared is None:
+                platforms = manifest.get("app", {}).get("platforms", [])
+                targets = ["wasm32"] if platforms == ["web"] else ["host"]
+            else:
+                targets = ["host"] if declared == "host" else ["host", declared]
             for target in targets:
                 output = work / f"example-{index}-{target}.module"
                 command = [str(root / "scripts/haxeon"), "build", "--compiler-only",

@@ -15,6 +15,7 @@ import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileSeek;
@@ -723,16 +724,23 @@ class CompilerClient {
 	 * and the check's arguments. Null when there is none or the file does not describe one.
 	 */
 	public static function checkSessionLink(path:String):Null<CheckSessionLink> {
-		var value:Dynamic = try Json.parse(File.getContent(path)) catch (_:Dynamic) null;
-		if (value == null || !(value.state is String) || !(value.arguments is Array))
+		var state:Null<String> = null, items:Null<Array<Dynamic>> = null;
+		try {
+			var link = ManifestObject.parseJson(File.getContent(path), path);
+			state = link.nullableString("state");
+			items = link.optionalArray("arguments");
+		} catch (_:Dynamic) {
 			return null;
-		var items:Array<Dynamic> = cast value.arguments, arguments:Array<String> = [];
+		}
+		if (state == null || items == null)
+			return null;
+		var arguments:Array<String> = [];
 		for (item in items) {
 			if (!(item is String))
 				return null;
 			arguments.push(cast item);
 		}
-		return {state: cast value.state, arguments: arguments};
+		return {state: state, arguments: arguments};
 	}
 
 	/**

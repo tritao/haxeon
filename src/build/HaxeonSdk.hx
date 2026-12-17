@@ -2,6 +2,7 @@ package build;
 
 import compiler.core.UsageError;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -52,8 +53,11 @@ class HaxeonSdk {
 
 	/** A top-level string of the SDK's manifest (`version`, `source`, a release's `commit`, ...), or null when it has none. */
 	public static function field(home:String, name:String):Null<String> {
-		var value:Dynamic = Reflect.field(manifest(home), name);
-		return (value is String) ? value : null;
+		var value:Dynamic = manifest(home).rawField(name);
+		if (!(value is String))
+			return null;
+		var text:String = cast value;
+		return text;
 	}
 
 	/** The checkout the SDK was built from (the manifest's `source`), or null for a release. */
@@ -123,18 +127,19 @@ class HaxeonSdk {
 
 	/** A root of `[roots]`, relative to the SDK unless absolute. */
 	static function root(home:String, name:String):Null<String> {
-		var roots:Dynamic = Reflect.field(manifest(home), "roots"),
-			path:Dynamic = roots == null ? null : Reflect.field(roots, name);
-		if (!(path is String))
+		var roots = ManifestObject.tryOf(manifest(home).rawField("roots"), Path.join([home, MANIFEST])),
+			value:Dynamic = roots == null ? null : roots.rawField(name);
+		if (!(value is String))
 			return null;
+		var path:String = cast value;
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([home, path]));
 	}
 
 	/** The manifest, parsed; a usage error naming how to make the SDK when there is none. */
-	static function manifest(home:String):Dynamic {
+	static function manifest(home:String):ManifestObject {
 		var path = Path.join([home, MANIFEST]);
 		if (!FileSystem.exists(path))
 			throw new UsageError('There is no Haxeon SDK at $home (no $MANIFEST); in a checkout, build it with scripts/build-native.sh');
-		return portable.toml.TomlParser.parse(File.getContent(path));
+		return ManifestObject.of(portable.toml.TomlParser.parse(File.getContent(path)), path);
 	}
 }

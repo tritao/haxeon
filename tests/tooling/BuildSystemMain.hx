@@ -576,7 +576,16 @@ class BuildSystemMain {
 		server.release();
 		server.release();
 		expect(server.acquire() && server.acquire(), "returned tokens are usable again");
+		var waiting = new Lock();
+		Thread.create(function() {
+			server.acquire();
+			waiting.release();
+		});
+		expect(!waiting.wait(0.2), "an acquire with every token held must block");
 		server.stop();
+		expect(waiting.wait(5), "stopping the server should let a blocked acquire leave");
+		expect(!server.acquire(), "a stopped server hands out no tokens");
+		server.release();
 		expect(!FileSystem.exists(Needed.present(server, "server").path), "stopping the server removes its FIFO");
 		FileTree.remove(root);
 	}

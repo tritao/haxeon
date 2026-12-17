@@ -8,8 +8,16 @@ import compiler.core.UsageError;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
+
+/** What a module's last generation produced, which `ShaderBuild.generate` keeps beside its cache. */
+private typedef GenerationRecord = {
+	final dependencies:Array<String>;
+	final signature:String;
+	final output:String;
+}
 
 @:nullSafety(Strict)
 class ShaderBuild {
@@ -20,12 +28,12 @@ class ShaderBuild {
 			output = args[1],
 			target = args[2],
 			style = args[3],
-			variants:Dynamic = Json.parse(args[4]),
+			variants = ManifestObject.parseJson(args[4], "shader variants"),
 			roots:Array<String> = cast Json.parse(args[5]);
 		var sources:Map<String, String> = [];
 		for (root in roots)
 			discover(root, root, sources);
-		for (name in Reflect.fields(variants))
+		for (name in variants.keys())
 			if (!sources.exists(name))
 				throw new UsageError("shaderVariants names an unknown module: " + name);
 		var names = [for (name in sources.keys()) name], paths = [], dependencies:Map<String, Bool> = [];
@@ -43,7 +51,7 @@ class ShaderBuild {
 					continue;
 				var path = Path.join([output, name.split(".").join("/") + ".hx"]);
 				var emitted = generate(driver, compiler, source, name, path, targetFor(source, target),
-					Reflect.field(variants, name),
+					variants.rawField(name),
 					identity, project, style, Path.join([output, ".shader-cache"]));
 				if (emitted == null)
 					return 1;
@@ -104,17 +112,15 @@ class ShaderBuild {
 		var settings = spec == null ? '{"default":[]}' : Json.stringify(spec);
 		var key = Json.stringify([identity, source, target, settings]);
 		var record = Path.join([cacheRoot, name + ".json"]);
-		var old:Dynamic = try Json.parse(File.getContent(record)) catch (_:Dynamic) null;
-		var previous:Null<Array<String>> = old == null ? [] : old.dependencies;
-		if (previous != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
+		var old = readRecord(record), previous = old == null ? [] : old.dependencies;
+		if (old != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
 			&& old.signature == fingerprint(key, previous) && old.output == digest(output))
 			return previous;
 		var directory = unique(Path.join([cacheRoot, "work"]));
 		var started = Sys.time() * 1000.0, before:Map<String, String> = [source => digest(source)];
-		if (previous != null)
-			for (path in previous)
-				if (!before.exists(path) && FileSystem.exists(path))
-					before.set(path, digest(path));
+		for (path in previous)
+			if (!before.exists(path) && FileSystem.exists(path))
+				before.set(path, digest(path));
 		Directories.ensure(directory);
 		try {
 			var result = ProcessRunner.capture(driver, [
@@ -153,6 +159,22 @@ class ShaderBuild {
 		} catch (error:haxe.Exception) {
 			removeWork(directory);
 			throw new UsageError(source + ": " + error.message);
+		}
+	}
+
+	/** The record `generate` published at `path`, or null when there is none or it cannot be read. */
+	static function readRecord(path:String):Null<GenerationRecord> {
+		if (!FileSystem.exists(path))
+			return null;
+		try {
+			var record = ManifestObject.parseJson(File.getContent(path), path);
+			return {
+				dependencies: record.stringArray("dependencies", []),
+				signature: record.requiredString("signature"),
+				output: record.requiredString("output")
+			};
+		} catch (_:Dynamic) {
+			return null;
 		}
 	}
 

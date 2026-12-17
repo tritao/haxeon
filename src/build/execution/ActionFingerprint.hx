@@ -4,12 +4,9 @@ import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.Json;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
-
-private typedef StoredFingerprint = {
-	final fingerprint:String;
-}
 
 private enum WalkToken {
 	Field(value:String);
@@ -277,8 +274,7 @@ class ActionFingerprint {
 		if (!FileSystem.exists(path))
 			return null;
 		try {
-			var stored:StoredFingerprint = cast Json.parse(File.getContent(path));
-			return stored.fingerprint;
+			return ManifestObject.parseJson(File.getContent(path), path).nullableString("fingerprint");
 		} catch (_:Dynamic) {
 			return null;
 		}
