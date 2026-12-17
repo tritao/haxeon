@@ -2,14 +2,14 @@ package cli;
 
 import build.AotCompiler;
 import build.BuildSession;
-import build.HaxeonProjectBuild;
-import build.HaxeonSdk;
+import build.ProjectBuild;
+import build.Sdk;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
+import compiler.driver.ReportStyle;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.driver.ReportStyle;
 import haxe.Json;
 import haxe.io.Path;
 import project.ProjectDiscovery;
@@ -47,7 +47,7 @@ class LiveHostBuild {
 	 */
 	public static function build(home:String, jobs:Int, instrument:Bool, ?session:BuildSession,
 			?style:ReportStyle):String {
-		var source = HaxeonSdk.requireSource(home, "Building the live development host"),
+		var source = Sdk.requireSource(home, "Building the live development host"),
 			root = Path.join([source, "out", "live-host"]),
 			manifestPath = Path.join([root, "haxeon.json"]);
 		FileSystem.createDirectory(root);
@@ -63,8 +63,8 @@ class LiveHostBuild {
 		if (!FileSystem.exists(manifestPath) || File.getContent(manifestPath) != manifest)
 			File.saveContent(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),
-			output = Path.join([HaxeonProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
-		if (HaxeonProjectBuild.build(project, home, output, {
+			output = Path.join([ProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
+		if (ProjectBuild.build(project, home, output, {
 			jobs: jobs,
 			instrument: instrument,
 			session: session,

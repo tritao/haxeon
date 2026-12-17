@@ -39,12 +39,12 @@ class AotBuild {
 				throw new InternalError('Usage: haxeon dev aot [--toolchain=NAME] [--no-publish] (unexpected "$argument")');
 		home = Path.normalize(home);
 		if (Sys.getEnv("HAXEON_NATIVE_READY") != "1") {
-			var nativeStatus = build.HaxeonBuild.buildNative(new build.BuildEnvironment(home,
+			var nativeStatus = build.BuildMain.buildNative(new build.BuildEnvironment(home,
 				Path.join([home, "out"])));
 			if (nativeStatus != 0)
 				return nativeStatus;
 		}
-		var sdk = build.HaxeonSdk.ofCheckout(home),
+		var sdk = build.Sdk.ofCheckout(home),
 			directory = Path.join([home, "out", "aot"]),
 			output = Path.join([directory, AotCompiler.NAME]),
 			suffix = Sys.systemName() == "Windows" ? ".exe" : "",
@@ -148,7 +148,7 @@ class AotBuild {
 	static function compileWithBytecode(home:String, sdk:String, arguments:Array<String>,
 			environment:Map<String, String>):Int {
 		var compiler = new ToolArtifacts(home).resolve({
-			main: "compiler.driver.HaxeonCompiler",
+			main: "compiler.driver.CompilerMain",
 			classPaths: [],
 			defines: []
 		});
@@ -168,7 +168,7 @@ class AotBuild {
 			"-G",
 			"Ninja",
 			'-DCMAKE_MAKE_PROGRAM=${build.native.NativeCMakeProvider.ninjaExecutable(sdk)}',
-			'-DHaxeon_DIR=${build.HaxeonSdk.cmakeDirectory(sdk)}',
+			'-DHaxeon_DIR=${build.Sdk.cmakeDirectory(sdk)}',
 			'-DC_SOURCES=$output.c',
 			'-DOUTPUT=$output'
 		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, new Map());

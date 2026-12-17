@@ -407,7 +407,7 @@ class LanguageService {
 
 	/**
 	 * The standard library every configuration compiles with: the SDK's, which `haxeon lsp` and `haxeon lint` name
-	 * (`build.HaxeonSdk.stdlib`), or the checkout's for its tools and tests.
+	 * (`build.Sdk.stdlib`), or the checkout's for its tools and tests.
 	 */
 	public final stdlib:String;
 

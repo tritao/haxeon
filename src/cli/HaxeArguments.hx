@@ -12,7 +12,7 @@ typedef HaxeLibrary = {
 	final version:String;
 }
 
-/** One compilation of a Haxe command line, in the terms a Haxeon build takes (`HaxeonCli.haxeCommandLine`). */
+/** One compilation of a Haxe command line, in the terms a Haxeon build takes (`Cli.haxeCommandLine`). */
 typedef HaxeCompilation = {
 	/** The directory its paths are relative to: where the command ran, or the last `--cwd` before the compilation ended. */
 	final directory:String;

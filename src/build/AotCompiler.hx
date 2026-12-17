@@ -22,7 +22,7 @@ import sys.io.File;
  * (`haxeon-aot.sources`, `haxeon-compiler.hl.sources`, ...) holds the digest of those sources when it was built; a program
  * without one, or with another digest, is ignored and the CLI builds it from the sources (in a checkout) as before. So an
  * edit in a checkout never runs an older CLI or compiler, and nothing chooses between them but what is installed. A release ships no compiler sources,
- * as its compiler cannot change: there the digest to match is the one its marker records (`HaxeonSdk.COMPILER_SOURCES`),
+ * as its compiler cannot change: there the digest to match is the one its marker records (`Sdk.COMPILER_SOURCES`),
  * written when the release was made.
  */
 @:nullSafety(Strict)
@@ -92,7 +92,7 @@ class AotCompiler {
 	 * a release, which ships none.
 	 */
 	public static function sources(home:String):Null<String> {
-		var source = HaxeonSdk.source(home);
+		var source = Sdk.source(home);
 		return source == null ? null : Path.join([source, "src"]);
 	}
 
@@ -159,7 +159,7 @@ class AotCompiler {
 		// taken side by side (`ContentDigestCache.prefetch`).
 		var lines:Array<String> = [],
 			paths:Array<Null<String>> = [],
-			roots = CompilerSources.roots(compilerSource).concat([HaxeonSdk.stdlib(home)]);
+			roots = CompilerSources.roots(compilerSource).concat([Sdk.stdlib(home)]);
 		for (index in 0...roots.length) {
 			lines.push('root $index');
 			paths.push(null);
@@ -228,7 +228,7 @@ class SourcesDigest {
 			taken = true;
 			var sources = compilerSource;
 			if (sources == null)
-				digest = HaxeonSdk.field(home, HaxeonSdk.COMPILER_SOURCES);
+				digest = Sdk.field(home, Sdk.COMPILER_SOURCES);
 			else {
 				var verified = AotCompiler.consumeVerified(home, sources);
 				digest = verified != null ? verified : AotCompiler.sourcesDigest(home, sources, digests);

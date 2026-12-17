@@ -490,7 +490,7 @@ cannot parse: `function` fields and property accessors in structure types, and `
 
 ### Measured (2026-11-17)
 
-Static census of the self-compile's HashLink module (`--entry=compiler.tools.HaxeonCompiler`, 786 sources, read from
+Static census of the self-compile's HashLink module (`--entry=compiler.tools.CompilerMain`, 786 sources, read from
 the `.hl` by receiver register type; the IR census agrees, 62,099 `FieldGet` against 61,152 `OField`):
 
 | receiver | gets + sets | share | without constructor stores | weighted by 8^loop depth |

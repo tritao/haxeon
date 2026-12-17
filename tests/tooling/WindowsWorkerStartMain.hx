@@ -1,6 +1,6 @@
 import build.CompilerSources;
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.execution.CompilerClient;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -70,7 +70,7 @@ class WindowsWorkerStartMain {
 	}
 
 	static function artifact(sdk:String, directory:String, stampFile:String):Void {
-		var source = Path.join([HaxeonSdk.source(sdk), "src"]),
+		var source = Path.join([Sdk.source(sdk), "src"]),
 			expected = CompilerSources.workerStamp(sdk, source),
 			written = File.getContent(stampFile);
 		expect(written == expected,

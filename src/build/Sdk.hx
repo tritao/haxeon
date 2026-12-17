@@ -19,7 +19,7 @@ import sys.io.File;
  * found through it.
  */
 @:nullSafety(Strict)
-class HaxeonSdk {
+class Sdk {
 	/** The manifest at an SDK's root. */
 	public static inline final MANIFEST = "haxeon-sdk.toml";
 

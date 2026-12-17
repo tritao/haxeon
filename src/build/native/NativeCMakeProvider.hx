@@ -34,7 +34,7 @@ class NativeCMakeProvider {
 			resolveRealPaths(context);
 		var cached = !context.sharedNative && context.nativeCache != null,
 			home = cached ? NativeCache.canonical(context.compilerHome) : context.compilerHome,
-			scripts = build.HaxeonSdk.cmakeDirectory(home),
+			scripts = build.Sdk.cmakeDirectory(home),
 			layout = context.layout,
 			ninja = ninjaAvailable(context.environment.target, context.compilerHome),
 			ninjaProgram = ninjaExecutable(home),
@@ -520,7 +520,7 @@ class NativeCMakeProvider {
 			"-DPRUNE=" + stale.join(";"),
 			"-DUNPUBLISH=" + unpublished.join(";"),
 			"-P",
-			Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-publish.cmake"])
+			Path.join([build.Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
 		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
 	}
 
@@ -654,7 +654,7 @@ class NativeCMakeProvider {
 	 * to on PATH (always, for a release).
 	 */
 	public static function ninjaExecutable(home:String):String {
-		var source = build.HaxeonSdk.source(home),
+		var source = build.Sdk.source(home),
 			binary = Sys.systemName() == "Windows" ? "ninja.exe" : "ninja",
 			pinned = source == null ? null : Path.join([source, ".tools", "ninja", binary]);
 		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";

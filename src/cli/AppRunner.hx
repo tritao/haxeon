@@ -1,7 +1,7 @@
 package cli;
 
-import build.HaxeonProjectBuild;
-import build.HaxeonSdk;
+import build.ProjectBuild;
+import build.Sdk;
 import build.Target;
 import build.execution.ProcessRunner;
 import build.native.MsvcEnvironment;
@@ -57,7 +57,7 @@ class AppRunner {
 			return directory;
 		}
 		var managed = Path.join([
-			HaxeonProjectBuild.outputDirectory(project, false),
+			ProjectBuild.outputDirectory(project, false),
 			"generated",
 			platform,
 			"runner"
@@ -142,7 +142,7 @@ class AppRunner {
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			module:String, aheadOfTime:Bool = false):String {
 		var fragment = Path.join([
-			HaxeonProjectBuild.outputDirectory(project, false),
+			ProjectBuild.outputDirectory(project, false),
 			"generated",
 			platform,
 			"haxeon.cmake"
@@ -287,7 +287,7 @@ class AppRunner {
 
 	/** The JSON list of the host's exports, which the fragment names as HAXEON_WEB_EXPORTS. */
 	static function webExports(project:ResolvedProject):String
-		return Path.join([HaxeonProjectBuild.outputDirectory(project, false), "generated", "web", "host-exports.json"]);
+		return Path.join([ProjectBuild.outputDirectory(project, false), "generated", "web", "host-exports.json"]);
 
 	static function hostPackages(project:ResolvedProject):Array<String>
 		return [
@@ -351,7 +351,7 @@ class AppRunner {
 			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
 				if (directory != "")
 					candidates.push(Path.join([directory, name]));
-		var source = HaxeonSdk.source(home);
+		var source = Sdk.source(home);
 		if (source != null)
 			candidates.push(Path.join([source, "vendor", "nativekit", ".tools", "emsdk", "upstream", "emscripten",
 				name]));
@@ -490,7 +490,7 @@ class AppRunner {
 			throw new UsageError('Could not copy $source into the web bundle at $destination');
 
 	static function buildDirectory(project:ResolvedProject, platform:String):String
-		return Path.join([HaxeonProjectBuild.outputDirectory(project, false), platform]);
+		return Path.join([ProjectBuild.outputDirectory(project, false), platform]);
 
 	/**
 	 * Whether `binary` needs a fresh CMake configure for `runner`: when the cache or Ninja graph is missing, or when the
@@ -537,7 +537,7 @@ class AppRunner {
 			// One of the two: the bytecode the VM runs, or the program's C, compiled ahead of time.
 			'set(HAXEON_MODULE ${aheadOfTime ? '""' : quote(module)})',
 			'set(HAXEON_MODULE_C ${aheadOfTime ? quote(module + ".c") : '""'})',
-			'set(Haxeon_DIR ${quote(HaxeonSdk.cmakeDirectory(home))})'
+			'set(Haxeon_DIR ${quote(Sdk.cmakeDirectory(home))})'
 		];
 		if (platform == "web") {
 			lines.push('set(HAXEON_WEB_EXPORTS ${quote(webExports(project))})');

@@ -2,7 +2,7 @@ package editor.lsp;
 
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
-import build.HaxeonProjectBuild;
+import build.ProjectBuild;
 import build.Target;
 import build.TargetLayout;
 import compiler.core.FileVersion;
@@ -703,7 +703,7 @@ class ProjectWorkspace {
 		var target = Target.parse(resolved.manifest.target),
 			inputs = CompilerInputs.of(resolved,
 				new TargetLayout(new BuildEnvironment(resolved.root,
-				HaxeonProjectBuild.outputDirectory(resolved, false),
+				ProjectBuild.outputDirectory(resolved, false),
 				BuildProfile.Debug, target))),
 			spelling = new LinkSpelling(Path.directory(file)),
 			roots:Array<String> = [],
@@ -752,7 +752,7 @@ class ProjectWorkspace {
 			if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
 				roots.push(local(projectionRoot));
 		}
-		var generatedShaders = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(resolved, false), target);
+		var generatedShaders = ShaderInputs.output(ProjectBuild.outputDirectory(resolved, false), target);
 		if (ShaderInputs.roots(resolved).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders)))
 			roots.push(local(generatedShaders));
 		if (recordGlobalState) {
@@ -787,7 +787,7 @@ class ProjectWorkspace {
 			documentedPackage = recordGlobalState
 				&& resolved.manifest.documentationRequired ? resolved.rootPackage.name : null;
 		var buildCacheDirectories = [
-			Path.join([HaxeonProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
+			Path.join([ProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
 		];
 		var projectQueries = Path.join([Path.directory(file), ".haxeon", "queries"]);
 		if (!Paths.equals(buildCacheDirectories[0], projectQueries))
@@ -797,7 +797,7 @@ class ProjectWorkspace {
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
 			inputs.escapingClosures, buildCacheDirectories,
 			recordGlobalState && (inputs.entry != null || documentedPackage != null)
-			? build.execution.CompilerClient.checkSessionPath(HaxeonProjectBuild.outputDirectory(resolved,
+			? build.execution.CompilerClient.checkSessionPath(ProjectBuild.outputDirectory(resolved,
 			false)) : null);
 	}
 

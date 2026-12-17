@@ -2,7 +2,7 @@ package build;
 
 import build.BuildEnvironment;
 import build.BuildSession;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.TargetLayout;
 import project.ResolvedProject;
 
@@ -58,7 +58,7 @@ class LoweringContext {
 
 	public final project:Null<ResolvedProject>;
 	public final output:Null<String>;
-	/** Haxeon's home, the SDK the build uses (`HaxeonSdk`); by default the one the checkout being built stages. */
+	/** Haxeon's home, the SDK the build uses (`Sdk`); by default the one the checkout being built stages. */
 	public final compilerHome:String;
 	public final extraDefines:Array<String>;
 
@@ -111,7 +111,7 @@ class LoweringContext {
 
 	public final webHost:Null<String>;
 
-	/** The host the module runs in gives the native libraries, so no package's are built (`HaxeonProjectBuild`). */
+	/** The host the module runs in gives the native libraries, so no package's are built (`ProjectBuild`). */
 	public final nativesFromHost:Bool;
 
 	/** What a check also describes, and where it writes that (`haxeon doc`); null for none. */
@@ -135,7 +135,7 @@ class LoweringContext {
 		this.project = given.project;
 		this.output = given.output;
 		this.compilerHome = given.compilerHome == null
-			? HaxeonSdk.ofCheckout(environment.projectRoot) : given.compilerHome;
+			? Sdk.ofCheckout(environment.projectRoot) : given.compilerHome;
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
 		this.buildCache = given.buildCache;

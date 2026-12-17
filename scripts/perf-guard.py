@@ -128,7 +128,7 @@ SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 PROGRAM_DIRECTORIES = ["src", "lib"]
 # The checkout's compiler entry, and the frozen input's: the input names its entry as it was at input_revision, so a rename in the
 # checkout moves INPUT_ENTRY (and BODY_EDIT's path) only with the input (--repin).
-ENTRY = "compiler.driver.HaxeonCompiler"
+ENTRY = "compiler.driver.CompilerMain"
 INPUT_ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "cli.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the

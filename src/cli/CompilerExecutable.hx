@@ -8,7 +8,7 @@ import haxe.io.Path;
  * The entry point of Haxeon built ahead of time to C (`haxeon-aot`, `build.AotCompiler`): one executable for the CLI and for
  * every role in which the CLI runs the compiler, chosen by the first argument.
  *
- *   haxeon-aot cli ARGUMENTS  the CLI (`cli.HaxeonCli`), which the `haxeon` launcher runs (native/haxeon_main.c)
+ *   haxeon-aot cli ARGUMENTS  the CLI (`cli.Cli`), which the `haxeon` launcher runs (native/haxeon_main.c)
  *   haxeon-aot serve STATE    a compile server (`cli.CompilerServer`), as `hl worker.hl STATE`
  *   haxeon-aot lsp            the language server on standard input and output (`LspMain`), as `haxeon lsp`
  *   haxeon-aot lint ...       the lint rules that need the compiler's analysis (`LintMain`), as `haxeon lint` runs them
@@ -17,7 +17,7 @@ import haxe.io.Path;
  *   haxeon-aot ffi-check ...  the HXI direct-call report (`FfiCheckMain`), as `haxeon ffi check`
  *   haxeon-aot ffi-project ... the Haxe generated for HXI interfaces (`FfiProjectMain`), as `haxeon ffi project`
  *   haxeon-aot hl-stat ...    what a HashLink module is made of (`cli.HlStatCommand`), as `haxeon hl-stat`
- *   haxeon-aot ARGUMENTS      one compile (`compiler.driver.HaxeonCompiler`), as `hl compiler.hl ARGUMENTS`
+ *   haxeon-aot ARGUMENTS      one compile (`compiler.driver.CompilerMain`), as `hl compiler.hl ARGUMENTS`
  *
  * The compiler's own arguments are options (`--entry=...`) and source paths, never these words. Under the JIT each role is a
  * bytecode build of its own, so that none starts by compiling the others' code; ahead of time that costs nothing, and one
@@ -51,7 +51,7 @@ class CompilerExecutable {
 			case "hl-stat":
 				Sys.exit(cli.HlStatCommand.run(arguments.slice(1)));
 			case _:
-				Sys.exit(compiler.driver.HaxeonCompiler.run(arguments));
+				Sys.exit(compiler.driver.CompilerMain.run(arguments));
 		}
 	}
 
@@ -60,7 +60,7 @@ class CompilerExecutable {
 	 * so an edit to the CLI in a checkout never runs an older CLI. The launcher has set the environment the CLI reads (`HAXEON_SDK`).
 	 */
 	static function cli(arguments:Array<String>):Void {
-		var home = build.HaxeonSdk.current();
+		var home = build.Sdk.current();
 		if (home != null) {
 			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
@@ -70,6 +70,6 @@ class CompilerExecutable {
 			else
 				AotCompiler.rememberVerified(home, sources.compilerSource, digest);
 		}
-		HaxeonCli.run(arguments);
+		Cli.run(arguments);
 	}
 }

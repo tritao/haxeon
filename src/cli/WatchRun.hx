@@ -1,6 +1,6 @@
 package cli;
 
-import build.HaxeonProjectBuild;
+import build.ProjectBuild;
 import build.Target;
 import build.execution.OutputCapture;
 import compiler.core.InternalError;
@@ -510,7 +510,7 @@ class WatchRun {
 		if (shaderRoots.length > 0) {
 			for (root in shaderRoots)
 				collect(root, "glsl", result);
-			var generated = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(project, instrument),
+			var generated = ShaderInputs.output(ProjectBuild.outputDirectory(project, instrument),
 				target == null ? Target.detectHost() : target);
 			var dependencies = ShaderInputs.dependencies(generated);
 			if (FileSystem.exists(dependencies))
@@ -565,7 +565,7 @@ class WatchRun {
 		for (root in shaderRoots)
 			shaders.push(normalize(root));
 		if (shaderRoots.length > 0) {
-			var generated = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(project, instrument),
+			var generated = ShaderInputs.output(ProjectBuild.outputDirectory(project, instrument),
 				Target.detectHost());
 			var dependencies = ShaderInputs.dependencies(generated);
 			if (FileSystem.exists(dependencies))

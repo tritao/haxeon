@@ -7,7 +7,7 @@ import sys.io.File;
 
 /** Normal command-line entry point for Haxeon compilation. */
 @:nullSafety(Strict)
-class HaxeonCompiler {
+class CompilerMain {
 	public static function main():Void
 		Sys.exit(run(Sys.args()));
 

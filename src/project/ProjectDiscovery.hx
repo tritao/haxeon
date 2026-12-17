@@ -1,6 +1,6 @@
 package project;
 
-import build.HaxeonSdk;
+import build.Sdk;
 import build.Target;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -29,9 +29,9 @@ class ProjectDiscovery {
 
 	/** What every `haxeon` command acquires packages with: the source cache, and the SDK's registry as the `haxeon` registry. */
 	public static function sourceAcquirer(offline:Bool = false):ProjectSourceAcquirer {
-		var home = HaxeonSdk.current();
+		var home = Sdk.current();
 		return new ProjectSourceAcquirer(SourceCache.root(), null, null, offline,
-			home == null ? null : HaxeonSdk.registryRoot(home));
+			home == null ? null : Sdk.registryRoot(home));
 	}
 
 	public static function lockfilePath(manifestPath:String):String

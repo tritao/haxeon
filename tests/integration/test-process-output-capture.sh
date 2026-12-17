@@ -8,7 +8,7 @@ runtime="$("$root_dir/scripts/hashlink-path.sh")/hl"
 # test is this checkout's: the one the caller pinned, or the cached build of this tree's sources.
 compiler=${HAXEON_COMPILER:-${HAXEON_COMPILER_HL:-}}
 if [[ -z $compiler ]]; then
-	compiler=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)
+	compiler=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)
 fi
 
 sources=()

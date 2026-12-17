@@ -1,6 +1,6 @@
 package build;
 
-/** How much of a project's build runs (`HaxeonProjectBuild.build`). */
+/** How much of a project's build runs (`ProjectBuild.build`). */
 enum BuildScope {
 	/** Every action: the Haxe compile, FFI imports and native libraries. */
 	Full;

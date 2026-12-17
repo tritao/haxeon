@@ -89,7 +89,7 @@ class CompilerClient {
 				: (sourceDigest != null ? [sourceDigest] : []);
 		// A checkout's stamp check or caller's `sourceDigest` already walked the stdlib. A release's stamp is checked against its manifest.
 		if (!hasDigest || compilerSource == null)
-			inputs.push(build.HaxeonSdk.stdlib(home));
+			inputs.push(build.Sdk.stdlib(home));
 		// What builds the worker's bytecode from the sources (`build.CompilerSources.builder`) is part of its identity.
 		if (program == null && compilerSource != null)
 			inputs.push(build.CompilerSources.builder(compilerSource));
@@ -671,7 +671,7 @@ class CompilerClient {
 		}
 		return ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
 			"--run",
-			"compiler.driver.HaxeonCompiler"
+			"compiler.driver.CompilerMain"
 		]).concat(arguments), home, new Map());
 	}
 
@@ -857,11 +857,11 @@ class CompilerClient {
 			if (envBase != null)
 				result = result.concat(["--base-cache=" + envBase]);
 			else if (home != null && home != "") {
-				var sdkBase = build.HaxeonSdk.buildCache(home);
+				var sdkBase = build.Sdk.buildCache(home);
 				if (FileSystem.exists(sdkBase) && FileSystem.isDirectory(sdkBase))
 					result = result.concat(["--base-cache=" + sdkBase]);
 				else {
-					var legacyBase = build.HaxeonSdk.queryStore(home);
+					var legacyBase = build.Sdk.queryStore(home);
 					if (FileSystem.exists(legacyBase) && FileSystem.isDirectory(legacyBase))
 						result = result.concat(["--base-cache=" + legacyBase]);
 				}
@@ -938,7 +938,7 @@ class CompilerClient {
 				throw new InternalError("missing " + hashlink);
 			var directory = preparedSessionDirectory(),
 				identity = new ExecutionAction(new ActionId("compiler-one-shot-v2"), [],
-					compilerRoots(compilerSource).concat([build.HaxeonSdk.stdlib(home)])
+					compilerRoots(compilerSource).concat([build.Sdk.stdlib(home)])
 					.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
 			artifact = Path.join([
@@ -951,7 +951,7 @@ class CompilerClient {
 			var releaseBuild = lockBuild(directory,
 				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
-				ensureArtifact(compilerSource, artifact, home, "compiler.driver.HaxeonCompiler");
+				ensureArtifact(compilerSource, artifact, home, "compiler.driver.CompilerMain");
 			} catch (error:Dynamic) {
 				releaseBuild();
 				throw error;

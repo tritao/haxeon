@@ -47,7 +47,7 @@ class CompilerDriver {
 	}
 
 	/**
-	 * A build no later one in the process follows (`HaxeonCompiler`): one a query store's result answers, writing and typing
+	 * A build no later one in the process follows (`CompilerMain`): one a query store's result answers, writing and typing
 	 * nothing, when everything the build it stands for read and wrote holds (`BuildResults`), and otherwise `compile`'s, whose
 	 * result the store keeps for the next.
 	 */

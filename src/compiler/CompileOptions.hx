@@ -85,7 +85,7 @@ class CompileOptions {
 
 	/**
 	 * Keep what a next build in the same session would reuse: the modules' syntax trees, typed and IR bodies, the pipeline
-	 * snapshot, the caches. Off for a process that compiles once (`HaxeonCompiler`), which releases them before the backend and so
+	 * snapshot, the caches. Off for a process that compiles once (`CompilerMain`), which releases them before the backend and so
 	 * peaks lower. Changes no output, so `key` leaves it out.
 	 */
 	public final keepSession:Bool;
@@ -412,7 +412,8 @@ class CompileOptions {
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE
+				&& flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
 	/**
@@ -428,7 +429,8 @@ class CompileOptions {
 				&& !StringTools.startsWith(flag, ESCAPING_CLOSURES) && !StringTools.startsWith(flag, SCRIPT_MODULE)
 				&& !isScopedNullSafety(flag)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE
+				&& flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
 	static function isScopedNullSafety(flag:String):Bool {
@@ -506,12 +508,10 @@ class CompileOptions {
 				}
 				list.push(value.substr(separator + 1));
 			}
-		return [
-			for (entry in packages) {
-				final entryFriends = friends.get(entry.name);
-				entryFriends != null ? new SourcePackage(entry.name, entry.root, entryFriends) : entry;
-			}
-		];
+		return [for (entry in packages) {
+			final entryFriends = friends.get(entry.name);
+			entryFriends != null ? new SourcePackage(entry.name, entry.root, entryFriends) : entry;
+		}];
 	}
 
 	static function scriptModuleFrom(arguments:Array<String>):Null<String> {

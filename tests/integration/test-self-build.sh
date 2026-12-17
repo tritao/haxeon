@@ -13,7 +13,7 @@ haxeon_export_library_path
 
 work="$haxeon_suite_out/self-build"
 mkdir -p "$work"
-compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)}
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"

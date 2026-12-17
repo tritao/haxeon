@@ -7,10 +7,10 @@ import build.BuildIntent;
 import build.BuildPlan;
 import build.BuildPlanner;
 import build.BuildSession;
-import build.HaxeonProjectBuild;
 import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.PlanLowerer;
+import build.ProjectBuild;
 import build.Target;
 import build.TargetLayout;
 import build.WorkspaceBuild;
@@ -73,8 +73,8 @@ import sys.thread.Thread;
 class BuildSystemMain {
 	/** The SDK the builds lower against: the test driver's (`HAXEON_SDK`), else the checkout's. */
 	static function sdk():String {
-		var current = build.HaxeonSdk.current();
-		return current != null ? current : build.HaxeonSdk.ofCheckout(Sys.getCwd());
+		var current = build.Sdk.current();
+		return current != null ? current : build.Sdk.ofCheckout(Sys.getCwd());
 	}
 
 	static function main():Void {
@@ -976,7 +976,7 @@ class BuildSystemMain {
 			source = Path.join([root, "compiler"]),
 			home = Path.join([root, "home"]);
 		FileSystem.createDirectory(Path.join([home, "stdlib"]));
-		File.saveContent(Path.join([home, build.HaxeonSdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
+		File.saveContent(Path.join([home, build.Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
 		FileSystem.createDirectory(source);
 		File.saveContent(Path.join([source, "A.hx"]), "class A {}
 ");
@@ -1970,7 +1970,7 @@ class BuildSystemMain {
 	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
 	static function checkoutScript(name:String):String {
 		var checkout = Path.join([Sys.getCwd(), "cmake", name]);
-		return FileSystem.exists(checkout) ? checkout : Path.join([build.HaxeonSdk.cmakeDirectory(sdk()), name]);
+		return FileSystem.exists(checkout) ? checkout : Path.join([build.Sdk.cmakeDirectory(sdk()), name]);
 	}
 
 	static function cmakeAvailable():Bool
@@ -2351,7 +2351,7 @@ class BuildSystemMain {
 		var baseline = module + ".hcs", edit = androidCompile(baseline);
 		expect(compilerArguments(edit).indexOf("--baseline=" + baseline) >= 0 && edit.inputs.indexOf(baseline) >= 0,
 			"an edit compiles against the baseline, which is one of its inputs");
-		expect(module == HaxeonProjectBuild.androidModulePath(project, androidTarget),
+		expect(module == ProjectBuild.androidModulePath(project, androidTarget),
 			"the CLI and Gradle find the module where the build writes it");
 		FileTree.remove(root);
 	}

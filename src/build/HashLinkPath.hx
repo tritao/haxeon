@@ -23,7 +23,7 @@ class HashLinkPath {
 	 * leaves the libraries tests load.
 	 */
 	public static function libraryPath(home:String):Array<String> {
-		var source = HaxeonSdk.source(home);
+		var source = Sdk.source(home);
 		return source == null ? [directory(home)] : [Path.join([source, "out"]), directory(home)];
 	}
 }

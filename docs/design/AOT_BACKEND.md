@@ -351,7 +351,7 @@ clang-cl is the compiler the Windows release uses.
 
 ## Shipping the compiler and the CLI
 
-The CLI (`haxeon`, the VM running `haxeon-cli.hl`) runs the compiler in three roles: one compile (`compiler.tools.HaxeonCompiler`,
+The CLI (`haxeon`, the VM running `haxeon-cli.hl`) runs the compiler in three roles: one compile (`compiler.tools.CompilerMain`,
 the one-shot fallback), a compile server per project (`tools.CompilerServer`, which `build.execution.CompilerClient`
 starts and reuses), and the tools that carry the compiler: the language server (`LspMain`, `haxeon lsp`), the typed lint rules
 (`LintMain`) and the FFI tools (`FfiImportMain`, `FfiAuditMain`). Under the JIT each is a bytecode build of its own, made from
@@ -377,7 +377,7 @@ says where it is and whether it is current, and each place that would start the 
   profiled with `haxeon build --compiler-profile-port` stays on the VM, whose diagnostics port it is.
 - `CompilerClient.runOneShot` runs `haxeon-aot ARGUMENTS` instead of `hl compiler.hl ARGUMENTS`, on every platform.
 - `haxeon lsp`, the typed rules of `haxeon lint` and `haxeon ffi` run `haxeon-aot lsp`, `lint`, `ffi-import` or `ffi-audit`
-  (`HaxeonCli.runCompilerRole`).
+  (`Cli.runCompilerRole`).
 
 The executable was `haxeon-compiler` before it held the CLI. It has a new name because the launcher cannot ask an executable which
 roles it has: an older one would take `cli ARGUMENTS` for a compile's arguments, and every `haxeon` command, `haxeon dev aot`
@@ -388,7 +388,7 @@ built from the sources the CLI would otherwise build to bytecode. Its stamp, `ha
 sources (`CompilerSources.roots` and the standard library, by relative path and content, so it does not depend on where the files
 are unpacked); when the executable or the stamp is missing, or the digest differs, the CLI and the compiler run on the VM as
 before. So an edit in a checkout never runs an older CLI or compiler. A release ships no compiler sources, as its compiler cannot
-change: its marker (`haxeon-release.txt`, `build.HaxeonSdk`) records the digest of the sources it was made from, and the stamps
+change: its marker (`haxeon-release.txt`, `build.Sdk`) records the digest of the sources it was made from, and the stamps
 are matched against that, so a release always runs what it ships. `haxeon doctor` says which: ok, stale or not built. A build with
 a stale executable says so once, with the command that rebuilds it. Every command asks, so each file's digest comes from the
 user's store of content digests (`build.execution.DigestStore`, behind every `ContentDigestCache`), kept with the file's stat
@@ -515,7 +515,7 @@ measurable: the IR's inliner already took the small calls. What closed merkletre
 before, under load) was the `Null<Int>` unboxing inline, which the JIT had and the C called `hl_dyn_casti` for; its
 remaining time is the collector and `hl_make_dyn`, which the JIT boxes through its shared small-Int table inline.
 
-Milestone 5: the compiler (`compiler.tools.HaxeonCompiler`, release) builds with `hlc` in about two minutes (517 C
+Milestone 5: the compiler (`compiler.tools.CompilerMain`, release) builds with `hlc` in about two minutes (517 C
 files, about 100 MB with debug information, 18 MB of code), and its self-compile output is byte-identical to the JIT-built
 compiler's (`ba8b4e5ea782` on this base) on the first try: the parity programs had covered what the compiler uses. Bugs
 the compiler's own traces found, each with a program: frames of modules in packages named the bare file

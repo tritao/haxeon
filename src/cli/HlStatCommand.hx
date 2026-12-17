@@ -33,7 +33,7 @@ class HlStatCommand {
 	public static final USAGE =
 		"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]";
 
-	/** The entry `haxeon hl-stat` builds in a checkout whose compiler's program is not current (`HaxeonCli.runCompilerRole`). */
+	/** The entry `haxeon hl-stat` builds in a checkout whose compiler's program is not current (`Cli.runCompilerRole`). */
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 

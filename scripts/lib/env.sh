@@ -8,7 +8,7 @@
 #   haxeon_shared_library NAME          # the file a CMake shared library NAME builds to here: libNAME.so, libNAME.dylib, NAME.dll
 #   haxeon_native_test NAME            # the path of a GC or JIT test helper the native build made (tests/native)
 #   haxeon_source_cli ARGUMENTS...      # run the CLI built from this checkout's sources (HAXEON_TEST_CLI_HL, else `haxeon dev
-#                                       # tool-path cli.HaxeonCli`) on its VM, in the checkout, with the caller's environment:
+#                                       # tool-path cli.Cli`) on its VM, in the checkout, with the caller's environment:
 #                                       # unlike scripts/haxeon, which names its own SDK, it keeps the caller's HAXEON_SDK
 #
 # haxeon_root is the repository root, haxeon_haxe the pinned Haxe and haxeon_hl the checkout's VM, wherever the sourcing script
@@ -109,6 +109,6 @@ haxeon_native_test() {
 
 haxeon_source_cli() {
 	local cli=${HAXEON_TEST_CLI_HL:-}
-	[[ -n $cli ]] || cli=$("$haxeon_root/scripts/haxeon" dev tool-path cli.HaxeonCli) || return 1
+	[[ -n $cli ]] || cli=$("$haxeon_root/scripts/haxeon" dev tool-path cli.Cli) || return 1
 	(haxeon_export_library_path && cd "$haxeon_root" && "$haxeon_hl" "$cli" "$@")
 }

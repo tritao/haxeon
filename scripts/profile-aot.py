@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXECUTABLE = os.path.join(ROOT, "out", "aot", "haxeon-aot")
 DATA = os.path.join(ROOT, "out", "aot", "profile.data")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
-ENTRY = "compiler.driver.HaxeonCompiler"
+ENTRY = "compiler.driver.CompilerMain"
 RUNTIME = "[runtime]"
 
 

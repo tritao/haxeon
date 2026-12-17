@@ -2,8 +2,9 @@ package cli.dev;
 
 import build.AotCompiler;
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.execution.ProcessRunner;
+import cli.LiveHostBuild;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import project.PackageManifest;
@@ -14,7 +15,6 @@ import project.RegistrySourceAcquirer;
 import project.SourceCache;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LiveHostBuild;
 
 /** Parsed options for `haxeon dev package`. */
 typedef ReleasePackageOptions = {
@@ -39,7 +39,7 @@ typedef ReleasePackageOptions = {
  *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, with the pinned Haxe as the CLI builds the
  *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib base
  *   build cache (`build-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
- *   manifest, which records that digest and names no `source`, which makes the directory a release (`build.HaxeonSdk`).
+ *   manifest, which records that digest and names no `source`, which makes the directory a release (`build.Sdk`).
  *
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.
@@ -87,11 +87,11 @@ class ReleasePackage {
 
 	/** Whether a top-level entry of the checkout's `out/sdk` should be copied into a staged release. */
 	public static function shouldCopySdkEntry(entry:String):Bool
-		return entry != HaxeonSdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "queries";
+		return entry != Sdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "queries";
 
 	/** Arguments passed to `StdlibStoreBuild.run` to pre-warm `<releaseRoot>/build-cache`. */
 	public static function stdlibCacheArguments(releaseRoot:String):Array<String>
-		return ["--output=" + HaxeonSdk.buildCache(releaseRoot), "--all-targets", "--build-mode=all"];
+		return ["--output=" + Sdk.buildCache(releaseRoot), "--all-targets", "--build-mode=all"];
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
@@ -100,7 +100,7 @@ class ReleasePackage {
 			version = options.version,
 			archive = options.archive;
 
-		var sdk = HaxeonSdk.ofCheckout(home),
+		var sdk = Sdk.ofCheckout(home),
 			compilerSource = AotCompiler.sources(sdk),
 			native = AotCompiler.executable(sdk);
 		if (compilerSource == null)
@@ -158,8 +158,8 @@ class ReleasePackage {
 			if (PUBLISHING_LEFTOVER.match(entry))
 				FileSystem.deleteFile(Path.join([bin, entry]));
 		// The roots the checkout's SDK names, materialized in the release.
-		cmake(home, ["-E", "copy_directory", HaxeonSdk.stdlib(sdk), Path.join([root, "stdlib"])]);
-		cmake(home, ["-E", "copy_directory", HaxeonSdk.templates(sdk), Path.join([root, "templates"])]);
+		cmake(home, ["-E", "copy_directory", Sdk.stdlib(sdk), Path.join([root, "stdlib"])]);
+		cmake(home, ["-E", "copy_directory", Sdk.templates(sdk), Path.join([root, "templates"])]);
 		publishRegistry(sdk, Path.join([root, "registry"]));
 		// What only a release has; the manifest is written last.
 		for (program in shipped) {
@@ -180,8 +180,8 @@ class ReleasePackage {
 				cmake(home, ["-E", "copy", Path.join([home, file]), root]);
 		requireShortPaths(output, name);
 		var commit = ProcessRunner.capture("git", ["-C", home, "rev-parse", "--short=12", "HEAD"]);
-		File.saveContent(Path.join([root, HaxeonSdk.MANIFEST]),
-			HaxeonSdk.releaseManifest(version, commit.status == 0 ? StringTools.trim(commit.output) : "unknown",
+		File.saveContent(Path.join([root, Sdk.MANIFEST]),
+			Sdk.releaseManifest(version, commit.status == 0 ? StringTools.trim(commit.output) : "unknown",
 			platform(), digest));
 		Sys.println('Staged $root' + (FileSystem.exists(native)
 			? "" : ' (without $native: run "haxeon dev aot" first to include it)'));
@@ -222,7 +222,7 @@ class ReleasePackage {
 	 * which checks that what was published is a whole package graph.
 	 */
 	static function publishRegistry(home:String, registry:String):Void {
-		var checkout = HaxeonSdk.registryRoot(home), index = checkout == null ? null : RegistryIndex.load(checkout);
+		var checkout = Sdk.registryRoot(home), index = checkout == null ? null : RegistryIndex.load(checkout);
 		if (index == null)
 			throw new InternalError('This checkout has no haxeon registry at $checkout: build it with scripts/build-native.sh');
 		var packages = index.liveDirectories(), names = [for (name in index.packages.keys()) name];

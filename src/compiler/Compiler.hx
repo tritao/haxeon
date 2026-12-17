@@ -419,7 +419,7 @@ class Compiler {
 
 	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
 	/**
-	 * A compiler of the standard library at `stdlib`: the SDK's (`build.HaxeonSdk.stdlib`), or the checkout's for its tools
+	 * A compiler of the standard library at `stdlib`: the SDK's (`build.Sdk.stdlib`), or the checkout's for its tools
 	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0020). With `stored`, its query
 	 * database starts from that store (ADR 0025), loaded before anything is set or computed, and `storeLoaded` says whether it was.
 	 */

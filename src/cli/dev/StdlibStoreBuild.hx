@@ -3,7 +3,7 @@ package cli.dev;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.execution.CompilerClient;
 import build.execution.Directories;
 import compiler.core.InternalError;
@@ -168,14 +168,14 @@ class StdlibStoreBuild {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
-		var sdk = HaxeonSdk.ofCheckout(home),
-			options = parseArguments(arguments, HaxeonSdk.buildCache(sdk));
+		var sdk = Sdk.ofCheckout(home),
+			options = parseArguments(arguments, Sdk.buildCache(sdk));
 
 		var vm = HashLinkPath.executable(sdk);
 		if (!FileSystem.exists(vm))
 			throw new InternalError('Missing $vm: build the native runtime first (haxeon dev native)');
 
-		var stdlib = HaxeonSdk.stdlib(sdk),
+		var stdlib = Sdk.stdlib(sdk),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = compilerSource == null
 				|| compilerSource == "" ? AotCompiler.sources(sdk) : compilerSource,

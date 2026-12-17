@@ -83,7 +83,7 @@ class WarningSettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: output,
-					compilerHome: build.HaxeonSdk.current(),
+					compilerHome: build.Sdk.current(),
 					warnings: commandLine
 				})),
 			flags:Array<String> = [];

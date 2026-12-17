@@ -15,4 +15,4 @@ fi
 source "$root_dir/scripts/lib/env.sh"
 haxeon_require_haxe
 
-"$haxe" --cwd "$root_dir" common.hxml --run build.HaxeonBuild "$command"
+"$haxe" --cwd "$root_dir" common.hxml --run build.BuildMain "$command"

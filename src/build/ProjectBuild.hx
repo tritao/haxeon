@@ -16,7 +16,7 @@ import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
 import project.ResolvedProject;
 
-/** How `HaxeonProjectBuild.build` builds, each left out for its default. */
+/** How `ProjectBuild.build` builds, each left out for its default. */
 typedef ProjectBuildOptions = {
 	/** How many independent actions run at once. */
 	final jobs:Int;
@@ -94,7 +94,7 @@ typedef ProjectBuildOptions = {
  * the module Gradle packages and the project's native libraries (docs/design/ANDROID_BUILD.md).
  */
 @:nullSafety(Strict)
-class HaxeonProjectBuild {
+class ProjectBuild {
 	/**
 	 * The project's build directory. The instrumented flavor builds into its own (`build-instrument` beside `build`), so
 	 * its compiler worker, module and instrumented native libraries never mix with the ordinary build's.

@@ -1,10 +1,10 @@
 package build.native;
 
 import build.Artifact;
+import build.LoweringContext;
 import build.Target;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
-import build.LoweringContext;
 import compiler.core.InternalError;
 import haxe.io.Path;
 
@@ -40,7 +40,7 @@ class ConsoleProgram {
 			throw new InternalError("A console program's release build needs its project");
 		var target = context.environment.target,
 			sdk = context.compilerHome,
-			cmake = HaxeonSdk.cmakeDirectory(sdk),
+			cmake = Sdk.cmakeDirectory(sdk),
 			source = Path.join([cmake, "aot"]),
 			tree = directory(buildDirectory, target),
 			output = executablePath(buildDirectory, target, project.rootPackage.name),

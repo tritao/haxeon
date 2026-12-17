@@ -451,8 +451,8 @@ file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet
-    --entry=cli.HaxeonCli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
-    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/cli/HaxeonCli.hx"
+    --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
+    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
   DEPENDS ${_haxeon_cli_sources} "${HAXEON_BOOTSTRAP_COMPILER}" hl
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   COMMENT "Compiling the Haxeon CLI"

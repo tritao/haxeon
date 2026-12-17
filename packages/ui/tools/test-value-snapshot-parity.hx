@@ -68,7 +68,7 @@ function main() {
 		work = Path.join([root, "out", "ui-value-parity"]);
 	var compiler = Environment.variable("HAXEON_COMPILER_HL");
 	if (compiler == null || compiler == "")
-		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.HaxeonCompiler"]);
+		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
 	FileSystem.createDirectory(work);
 	var memory = Path.join([work, "memory.json"]), runner = Path.join([work, "run-wasm.js"]);
 	File.saveContent(memory, Fixtures.MEMORY_CONTRACT + "\n");

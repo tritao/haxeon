@@ -76,7 +76,7 @@ cmake --build "$scratch/nativekit" > "$scratch/nativekit-build.log" 2>&1 || {
 
 (
 	cd "$repo_dir"
-	scripts/haxeon dev run compiler.driver.HaxeonCompiler \
+	scripts/haxeon dev run compiler.driver.CompilerMain \
 		--output="$scratch/probe.hl" \
 		--entry=TraceProbe \
 		--root="$scratch/src" \

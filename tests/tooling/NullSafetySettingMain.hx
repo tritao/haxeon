@@ -87,7 +87,7 @@ class NullSafetySettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: output,
-					compilerHome: build.HaxeonSdk.current(),
+					compilerHome: build.Sdk.current(),
 					selfHosted: selfHosted
 				}));
 			for (action in plan.actions)

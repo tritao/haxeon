@@ -40,7 +40,7 @@ function main() {
 
 /** The compiler of this checkout, built through the tool cache; its progress goes to a log, so the output is the JSON. */
 function compile(arguments:Array<String>):Void
-	Script.check(Script.haxeon(), ["dev", "run", "compiler.driver.HaxeonCompiler"].concat(arguments),
+	Script.check(Script.haxeon(), ["dev", "run", "compiler.driver.CompilerMain"].concat(arguments),
 		{log: Path.join([
 			Path.directory(Path.directory(Script.directory())),
 			"out",

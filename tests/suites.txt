@@ -63,12 +63,12 @@ test-registration                quick,ci    -- scripts/haxeon dev check-tests
 host-bindings                    quick,ci    -- scripts/haxeon dev check-host-bindings
 hashlink-replace                 ci          -- bash tests/integration/test-hashlink-replace.sh
 # haxeon script.hx: a script runs with its arguments, status and neighbours; a compile error fails it quietly.
-haxeon-script                    ci          -- scripts/haxeon tests/integration/test-haxeon-script.hx
+haxeon-script                    ci          -- scripts/haxeon tests/integration/test-script.hx
 # haxeon build.hxml and Haxe arguments: built as stock Haxe builds them, --each/--next, a check without target, unsupported options.
 haxe-command-line                ci          -- scripts/haxeon tests/integration/test-haxe-command-line.hx
 # The project CLI as a user meets it: create, doctor, platforms, host and wasm32 builds, run, Android assets without a toolchain.
 # CI runs it on Windows as a step of its own, where scripts/test.sh does not run.
-haxeon-cli                       ci          -- scripts/haxeon tests/integration/test-haxeon-cli.hx
+haxeon-cli                       ci          -- scripts/haxeon tests/integration/test-cli.hx
 # The CLI's bytecode holds none of the compiler's pipeline (compiler.ir, types.typing, semantic, query, compilation), which the
 # VM would compile at every start of the CLI.
 cli-boundary                     quick,ci    -- bash tests/integration/test-cli-boundary.sh
@@ -80,7 +80,7 @@ project-verbs                    ci          -- scripts/haxeon tests/integration
 project-manifests                ci          -- scripts/haxeon tests/integration/test-project-manifests.hx
 console-release                  ci          -- bash tests/integration/test-console-release.sh
 # haxeon doc: a library's own public modules described without an entry, its internal package and dependency not.
-haxeon-doc                       ci          -- bash tests/integration/test-haxeon-doc.sh
+haxeon-doc                       ci          -- bash tests/integration/test-doc.sh
 # internal: a package's internal declarations serve its own modules; another package's use of one is E1031.
 internal-visibility              ci          -- bash tests/integration/test-internal-visibility.sh
 # ADR 0012: std, the UI and the editor read text through TextIndex, views and searches, not integer positions. Storage reads
@@ -153,7 +153,7 @@ driver-release                   wave        -- scripts/test-driver.sh {jobs} --
 # Compiles each program's live build again in a compile server of its own, which must write the same bytes.
 driver-isolated                  wave        -- scripts/test-driver.sh {jobs} --suite programs --check-isolation
 
-formatter-integration            ci          -- tests/integration/test-haxeon-formatter.sh
+formatter-integration            ci          -- tests/integration/test-formatter.sh
 native-publish-integration       ci          -- bash tests/integration/test-native-publish.sh
 native-cmake-library             ci          -- bash tests/integration/test-native-cmake-library.sh
 native-cmake-libraries           ci          -- bash tests/integration/test-native-cmake-libraries.sh

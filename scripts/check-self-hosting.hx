@@ -17,15 +17,15 @@ function main() {
 	// compile cannot slip into one unnoticed. An entry with a known gap is listed with why it does not build yet; the check
 	// fails once it builds, so the list is cut as gaps close.
 	var buildingEntries = [
-		"compiler.driver.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
+		"compiler.driver.CompilerMain", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
 		"EditorServiceMain",
-		"cli.CompilerServer", "build.HaxeonBuild", "cli.HaxeonCli", "LspMain", "LintMain"
+		"cli.CompilerServer", "build.BuildMain", "cli.Cli", "LspMain", "LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Path.directory(Script.directory()),
 		hl = Script.vm(),
 		work = Path.join([root, "out", "self-hosting"]),
-		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.HaxeonCompiler"]);
+		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
 	FileSystem.createDirectory(work);
 
 	var sources = Path.join([work, "compiler-sources.txt"]);
@@ -35,7 +35,7 @@ function main() {
 	// program cases further down still build in development mode, which covers its metadata.
 	var toolMode = "--build-mode=" + StringTools.trim(Script.output(Script.haxeon(), ["dev", "tool-build-mode"]));
 	var arguments = [
-		toolMode, "--entry=compiler.driver.HaxeonCompiler", "--root=src", "--root=stdlib", '--sources-file=$sources'
+		toolMode, "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib", '--sources-file=$sources'
 	];
 
 	var previous = haxeBuiltCompiler;

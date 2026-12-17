@@ -135,7 +135,7 @@ typedef CompilerRequest = {
 
 	/**
 	 * The standard library (`--stdlib=`, default `stdlib` in the working directory, where the checkout's scripts and tools run):
-	 * the CLI names its SDK's (`build.HaxeonSdk.stdlib`), so a compile does not depend on where it runs.
+	 * the CLI names its SDK's (`build.Sdk.stdlib`), so a compile does not depend on where it runs.
 	 */
 	final stdlib:String;
 	final packageRoots:Array<PackageSourceRoot>;

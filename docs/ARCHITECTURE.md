@@ -102,8 +102,8 @@ Entry points, in `src/`:
 | `FfiAuditMain.hx` | The cross-target C ABI auditor. |
 | `LintMain.hx` | The lint rules that need the compiler's analysis (`haxeon lint --only unbound-local`, `module-namespace` or `throw-non-exception`, and the part of `function-lambda`'s fix only a lambda's type settles; `tools.TypedLint`), through the language service. |
 
-The project CLI (`tools.HaxeonCli`), the compiler CLI (`compiler.tools.HaxeonCompiler`) and the build workflow
-(`build.HaxeonBuild`) are started by main class, through `scripts/haxeon` and the tool cache
+The project CLI (`tools.Cli`), the compiler CLI (`compiler.tools.CompilerMain`) and the build workflow
+(`build.BuildMain`) are started by main class, through `scripts/haxeon` and the tool cache
 ([DEVELOPMENT.md](DEVELOPMENT.md#prebuilt-tools-haxeon-dev-tool-path)).
 
 Folders of `src/`:
@@ -111,9 +111,9 @@ Folders of `src/`:
 | Folder | Holds |
 |---|---|
 | `compiler/` | The compiler. Its packages are in the next table. |
-| `build/` | The build and bootstrap workflow (`HaxeonBuild`), project builds (`HaxeonProjectBuild`), build plans and the artifact cache, the client of the compiler worker, and the native CMake build. |
+| `build/` | The build and bootstrap workflow (`BuildMain`), project builds (`ProjectBuild`), build plans and the artifact cache, the client of the compiler worker, and the native CMake build. |
 | `project/` | `haxeon.json` manifests, package resolution, the lockfile, and source acquisition from paths, git, haxelib and the registry. |
-| `tools/` | The project CLI (`HaxeonCli`), the live host, the Android build and patch commands, lint, the heap inspector, and `tools/dev`: the `haxeon dev` commands for this checkout. |
+| `tools/` | The project CLI (`Cli`), the live host, the Android build and patch commands, lint, the heap inspector, and `tools/dev`: the `haxeon dev` commands for this checkout. |
 | `runtime/` | The host side of a reload domain: loaded modules and plugins, patch sets, the plugin lifecycle, and the native call API. |
 | `editor/` | Editor adapters: the JSON-lines protocol, the LSP server's pieces (`lsp/`) and the profiler view (`profiler/`). |
 | `profiler/` | The profiler session: capture decoding, symbolization and aggregation. |

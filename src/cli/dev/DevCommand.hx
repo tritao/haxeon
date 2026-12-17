@@ -1,8 +1,8 @@
 package cli.dev;
 
+import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
 import haxe.io.Path;
-import cli.dev.ToolArtifacts.ToolRequest;
 
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
@@ -25,13 +25,13 @@ import cli.dev.ToolArtifacts.ToolRequest;
  *       Run a mode of tests/suites.txt (SuiteRunner), 16 jobs by default and 4 with --gate. scripts/test.sh runs it.
  *
  *   haxeon dev native [preset]
- *       Build the VM: HashLink with the Haxeon runtime compiled in (build.HaxeonBuild.buildNative).
+ *       Build the VM: HashLink with the Haxeon runtime compiled in (build.BuildMain.buildNative).
  *
  *   haxeon dev test-driver [jobs] [--suite NAMES] [--test REGEX] [--list]
  *       Run the test driver on private copies of the VM and runtime (TestDriverCommand). scripts/test-driver.sh runs it.
  *
  *   haxeon dev bootstrap [--self]
- *       Refresh the checked-in compiler, or check it against the sources (build.HaxeonBuild). scripts/bootstrap-compiler.sh runs it.
+ *       Refresh the checked-in compiler, or check it against the sources (build.BuildMain). scripts/bootstrap-compiler.sh runs it.
  *
  *   haxeon dev aot [--toolchain=NAME] [--no-publish]
  *       Build the CLI and the compiler ahead of time to C, one executable, and publish it beside the VM, where the haxeon
@@ -56,7 +56,7 @@ class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
-		var home = build.HaxeonSdk.source(sdk);
+		var home = build.Sdk.source(sdk);
 		if (home == null)
 			throw new compiler.core
 				.UsageError('haxeon dev is for working on Haxeon itself and runs only in a checkout of its sources '
@@ -174,10 +174,10 @@ class DevCommand {
 		if (arguments.length > 1)
 			throw new InternalError("native takes at most a preset");
 		var environment = new build.BuildEnvironment(home, Path.join([home, "out"]));
-		return build.HaxeonBuild.buildNative(environment, arguments.length == 1 ? arguments[0] : null);
+		return build.BuildMain.buildNative(environment, arguments.length == 1 ? arguments[0] : null);
 	}
 
-	/** The bootstrap needs the pinned Haxe for its seed, so it runs under it: `build.HaxeonBuild bootstrap` or `bootstrap-self`. */
+	/** The bootstrap needs the pinned Haxe for its seed, so it runs under it: `build.BuildMain bootstrap` or `bootstrap-self`. */
 	static function bootstrap(arguments:Array<String>, home:String):Int {
 		if (arguments.length > 1 || (arguments.length == 1 && arguments[0] != "--self"))
 			throw new InternalError("bootstrap takes only --self");
@@ -187,7 +187,7 @@ class DevCommand {
 			home,
 			"common.hxml",
 			"--run",
-			"build.HaxeonBuild",
+			"build.BuildMain",
 			arguments.length == 1 ? "bootstrap-self" : "bootstrap"
 		]);
 	}

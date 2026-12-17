@@ -5,7 +5,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 ui="$root/packages/ui"
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-showcase-builds.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-compiler=${HAXEON_COMPILER_HL:-$("$root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$root/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)}
 hl="$("$root/scripts/hashlink-path.sh")/hl"
 export LD_LIBRARY_PATH="$root/out:$("$root/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cat > "$work/memory.json" <<'JSON'

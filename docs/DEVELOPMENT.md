@@ -231,7 +231,7 @@ python3 scripts/perf-guard.py --update                          # also write the
 python3 scripts/perf-guard.py --raise=server_live_bytes=REASON  # also write this higher value, with why
 ```
 
-The incremental edits are anchored on a line of `HaxeonCompiler.main` and on `InternalError`'s constructor (`BODY_EDIT` and
+The incremental edits are anchored on a line of `CompilerMain.main` and on `InternalError`'s constructor (`BODY_EDIT` and
 `SIGNATURE_EDIT` in the script); a change that removes an anchor makes the suite say so, and picks another of the same kind.
 
 Say in the commit message what moved and why. A tolerance is changed by editing the file, with its `why`.
@@ -277,7 +277,7 @@ raised.
 Setup is two CMake invocations, wrapped by a script per shell. Everything after that is the `haxeon` command, spelled the
 same everywhere. It is a native executable the build puts beside `hl`: the same VM, running the CLI's bytecode, which the
 build compiles with the checked-in compiler (`bootstrap/compiler.hl`) and publishes next to it (`native/haxeon_main.c`). It belongs to the SDK the build stages in
-`out/sdk`, which it names in `HAXEON_SDK` and whose manifest names the checkout as its `source` (`build.HaxeonSdk`), and needs
+`out/sdk`, which it names in `HAXEON_SDK` and whose manifest names the checkout as its `source` (`build.Sdk`), and needs
 no library path, so its directory can go on `PATH`.
 
 `scripts/haxeon` (Unix) and `scripts\haxeon` (`haxeon.cmd`, `haxeon.ps1`; Windows) run it after bringing it and the CLI's
@@ -300,8 +300,8 @@ The Unix wrappers pass their arguments on; `test.sh` and `test-driver.sh` build 
 `bootstrap-compiler.sh` runs the bootstrap without the CLI, so it works before HashLink is built. `haxeon dev test` runs its
 suites through Bash, so it needs a Unix shell.
 
-`build.HaxeonBuild` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
-(`.tools/haxe/haxe common.hxml --run build.HaxeonBuild native|bootstrap|test|doctor`) is only needed when there is no HashLink
+`build.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
+(`.tools/haxe/haxe common.hxml --run build.BuildMain native|bootstrap|test|doctor`) is only needed when there is no HashLink
 to run the CLI on; its `doctor` checks for git, cmake, ninja and the pinned Haxe.
 
 ## Scripts
@@ -323,7 +323,7 @@ none of those can be, and no alias for any of them:
   `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C).
 
 New scripts for this tree are Haxe, run by `haxeon` ([CLI scripts](reference/cli/build-run.md#scripthx)): `scripts/check-self-hosting.hx`
-and `tests/integration/test-haxeon-script.hx` are examples. They run the same on every platform, which the Bash scripts
+and `tests/integration/test-script.hx` are examples. They run the same on every platform, which the Bash scripts
 in `scripts/` and `tests/integration/` do not; those are ported as they are touched.
 
 ## Formatting
@@ -381,7 +381,7 @@ Scripts in this tree do not build their own copy of the compiler or another entr
 HashLink build:
 
 ```sh
-compiler=$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)   # the compiler CLI
+compiler=$(scripts/haxeon dev tool-path compiler.tools.CompilerMain)   # the compiler CLI
 main=$(scripts/haxeon dev tool-path Main)                                # the compiler entry the driver uses
 probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 ```
@@ -449,7 +449,7 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-`scripts/build-native.sh` runs those two commands, and `build.HaxeonBuild native [preset]` runs the same build without Bash.
+`scripts/build-native.sh` runs those two commands, and `build.BuildMain native [preset]` runs the same build without Bash.
 
 On a fresh Windows checkout, run `scripts/setup.ps1` from a Visual Studio
 developer shell. It installs the pinned tools and selects the `windows-msvc`
@@ -485,10 +485,10 @@ one is made, and how the CLI finds what it runs.
 `bin/haxeon` (`native/haxeon_main.c`) finds its own path (`/proc/self/exe`, `_NSGetExecutablePath` or
 `GetModuleFileNameW`, symbolic links resolved). The directory above `bin` is its SDK (docs/design/SDK_LAYOUT.md), which
 must hold `haxeon-sdk.toml`: the launcher names it in `HAXEON_SDK`, and the CLI finds everything else from it and its
-manifest (`build.HaxeonSdk`): `bin` is the VM's directory (`build.HashLinkPath`), `bin/haxeon-cli.hl` is the CLI, and the
+manifest (`build.Sdk`): `bin` is the VM's directory (`build.HashLinkPath`), `bin/haxeon-cli.hl` is the CLI, and the
 manifest's `[roots]` name the standard library, the templates and the registry. A checkout's `out/sdk/bin/haxeon` is found
 the same way; its manifest's `source` names the checkout, whose tools and sources the commands that need them read there
-(`HaxeonSdk.requireSource`). A release's manifest has no `source`: that is what makes the directory a release. A
+(`Sdk.requireSource`). A release's manifest has no `source`: that is what makes the directory a release. A
 release's archive directory is laid out as a checkout's `out/sdk`.
 
 The CLI runs the compiler as `build.AotCompiler.program` says: the executable (docs/design/AOT_BACKEND.md) when its stamp

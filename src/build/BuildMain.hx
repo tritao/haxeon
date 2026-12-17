@@ -17,7 +17,7 @@ import sys.io.File;
 
 /** Cross-platform entry point for Haxeon's build and bootstrap workflow. */
 @:nullSafety(Strict)
-class HaxeonBuild {
+class BuildMain {
 	static var environment:Null<BuildEnvironment> = null;
 	static var processActionNumber = 0;
 
@@ -102,7 +102,7 @@ class HaxeonBuild {
 			"--hl",
 			stockSeed,
 			"--main",
-			"compiler.driver.HaxeonCompiler"
+			"compiler.driver.CompilerMain"
 		]);
 		if (status != 0)
 			return status;
@@ -182,7 +182,7 @@ class HaxeonBuild {
 		return [
 			'--output=$output',
 			'--build-mode=${ToolArtifacts.BUILD_MODE}',
-			"--entry=compiler.driver.HaxeonCompiler",
+			"--entry=compiler.driver.CompilerMain",
 			"--root=src",
 			"--root=stdlib",
 			'--sources-file=$sourcesFile'
@@ -215,7 +215,7 @@ class HaxeonBuild {
 	/** The test libraries the driver's programs load into the VM by name are in out/. */
 	static function configureRuntimeLibraryPath():Void {
 		var directories = [path(["out"])];
-		Sys.putEnv("HAXEON_SDK", HaxeonSdk.ofCheckout(root()));
+		Sys.putEnv("HAXEON_SDK", Sdk.ofCheckout(root()));
 		var variable = Sys.systemName() == "Windows"
 			? "PATH" : (Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
 		var existing = Sys.getEnv(variable);
@@ -228,7 +228,7 @@ class HaxeonBuild {
 		return path([".tools", "haxe", "haxe" + executableSuffix()]);
 
 	static function hashlink():String
-		return HashLinkPath.executable(HaxeonSdk.ofCheckout(root()));
+		return HashLinkPath.executable(Sdk.ofCheckout(root()));
 
 	static function executableSuffix():String
 		return Sys.systemName() == "Windows" ? ".exe" : "";
@@ -260,7 +260,7 @@ class HaxeonBuild {
 		return currentEnvironment().projectRoot;
 
 	static function usage(status:Int = 0):Int {
-		Sys.println("Usage: haxe common.hxml --run build.HaxeonBuild <command>");
+		Sys.println("Usage: haxe common.hxml --run build.BuildMain <command>");
 		Sys.println("  native [preset]  Configure and build HashLink and the runtime");
 		Sys.println("  bootstrap        Rebuild the checked-in compiler through convergence");
 		Sys.println("  bootstrap-self   Verify the checked-in compiler rebuilds identically");

@@ -543,7 +543,7 @@ class CompilerSession {
 	}
 
 	/**
-	 * Writes the session's query store for a one-shot build (`HaxeonCompiler`) that will not compile again with this session:
+	 * Writes the session's query store for a one-shot build (`CompilerMain`) that will not compile again with this session:
 	 * captures the modules into the database, clears non-persisted query kinds, drops the compiler (`SessionState`, typed and
 	 * semantic programs, pipeline snapshot, backend) and the session's caches so only the database stays live, collects once so
 	 * streaming reuses those pages instead of raising the cold peak (ADR 0025, D2), and streams the segment to disk.

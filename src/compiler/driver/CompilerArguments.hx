@@ -40,7 +40,7 @@ class CompilerArguments {
 			queryStore:QueryStoreMode = Off,
 			queryStoreBase:Null<String> = null,
 			unitCache:Null<String> = null,
-			entry = "compiler.driver.HaxeonCompiler",
+			entry = "compiler.driver.CompilerMain",
 			entryGiven = false,
 			dumpFunction = -1,
 			live = false,

@@ -24,7 +24,7 @@ class NativeSourcesProvider {
 			layout = context.layout,
 			toolchain = new NativeToolchain(environment, context.compilerHome),
 			// The runtime's headers as the SDK installs them, in a release as in a checkout.
-			includeDirs = library.includeDirs.concat([build.HaxeonSdk.includeDirectory(context.compilerHome)]),
+			includeDirs = library.includeDirs.concat([build.Sdk.includeDirectory(context.compilerHome)]),
 			actions:Array<ExecutionAction> = [],
 			artifactActions:Map<String, Array<ActionId>> = [],
 			objectPaths:Map<String, String> = [];
@@ -35,7 +35,7 @@ class NativeSourcesProvider {
 				if (sourceRelative == null)
 					throw new InternalError('Native object ${artifact.id} is missing source detail');
 				var source = ffiName == null ? Path.join([resolvedPackage.root, sourceRelative])
-						: layout.ffiThunkSourcePath(library.packageName, ffiName),
+					: layout.ffiThunkSourcePath(library.packageName, ffiName),
 					output = layout.objectPath(library.packageName, sourceRelative),
 					id = new ActionId('native-compile:${artifact.id.key()}'),
 					inputs = [source],

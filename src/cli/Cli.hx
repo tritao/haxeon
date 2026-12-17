@@ -6,9 +6,9 @@ import build.BuildOutput;
 import build.BuildScope;
 import build.BuildSession;
 import build.HashLinkPath;
-import build.HaxeonProjectBuild;
-import build.HaxeonSdk;
 import build.NativeTargetSupport;
+import build.ProjectBuild;
+import build.Sdk;
 import build.Target;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
@@ -191,7 +191,7 @@ private typedef CommandCapture = {
 
 /** Project-facing build and launch commands for Haxeon applications. */
 @:nullSafety(Strict)
-class HaxeonCli {
+class Cli {
 	/** The directory the user started the CLI from: a launched program runs in its project's directory and learns this one from `HAXEON_INVOKED_FROM`. */
 	static var invokedFrom = "";
 
@@ -246,7 +246,7 @@ class HaxeonCli {
 				case "devices": devices(arguments);
 				case "fmt": fmt(arguments);
 				case "lint":
-					var stdlib = HaxeonSdk.stdlib(haxeonHome()),
+					var stdlib = Sdk.stdlib(haxeonHome()),
 						server = arguments.indexOf(NO_SERVER) < 0;
 					LintCommand.run([for (argument in arguments) if (argument != NO_SERVER) argument], stdlib,
 						(rule, files,
@@ -581,12 +581,12 @@ class HaxeonCli {
 	static function doctor(arguments:Array<String>):Int {
 		if (arguments.length != 0)
 			throw new UsageError('Unexpected doctor argument "${arguments[0]}"');
-		var home = haxeonHome(), suffix = executableSuffix(), source = HaxeonSdk.source(home);
+		var home = haxeonHome(), suffix = executableSuffix(), source = Sdk.source(home);
 		var hashlinkPath = Path.join([HashLinkPath.directory(home), "hl" + suffix]);
 		var missingRequired = false;
 
 		if (source == null)
-			Sys.println('ok: Haxeon release ${HaxeonSdk.field(home, "version")} (${HaxeonSdk.field(home, "platform")}, $home)');
+			Sys.println('ok: Haxeon release ${Sdk.field(home, "version")} (${Sdk.field(home, "platform")}, $home)');
 		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. The pinned
 		// Haxe is only for the bootstrap's seed and driver and for tests, so its absence is no failure.
 		if (source != null) {
@@ -656,7 +656,7 @@ class HaxeonCli {
 		var home = haxeonHome(),
 			script = Path.join([home, "cmake", "haxeon-android-toolchain.cmake"]);
 		if (!FileSystem.exists(script)) {
-			var source = HaxeonSdk.source(home);
+			var source = Sdk.source(home);
 			if (source != null)
 				script = Path.join([source, "cmake", "haxeon-android-toolchain.cmake"]);
 		}
@@ -885,10 +885,10 @@ class HaxeonCli {
 		var home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
 			return Sys.command(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
-		if (HaxeonSdk.isRelease(home))
+		if (Sdk.isRelease(home))
 			throw new InternalError('This Haxeon release has no current compiler to run (${AotCompiler.bytecode(home)}); '
 				+ "install the release again");
-		return new cli.dev.ToolArtifacts(HaxeonSdk.requireSource(home, "This command")).run({
+		return new cli.dev.ToolArtifacts(Sdk.requireSource(home, "This command")).run({
 			main: main,
 			classPaths: [],
 			defines: []
@@ -898,7 +898,7 @@ class HaxeonCli {
 	/** `haxeon lsp`: the language server, given its SDK's standard library. */
 	static function languageServer(arguments:Array<String>):Int {
 		var home = haxeonHome();
-		return runCompilerRole("lsp", "LspMain", ['--stdlib=${HaxeonSdk.stdlib(home)}'].concat(arguments));
+		return runCompilerRole("lsp", "LspMain", ['--stdlib=${Sdk.stdlib(home)}'].concat(arguments));
 	}
 
 	/** `haxeon script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */
@@ -1063,7 +1063,7 @@ class HaxeonCli {
 			throw new UsageError('Option "--patchable" is only valid with "haxeon build --compiler-only"');
 		if (options.strictLive && (!options.watch || options.restart))
 			throw new UsageError('Option "--strict-live" requires "haxeon run --watch" without "--restart"');
-		// Every target goes through the structured build (HaxeonProjectBuild); an Android build then has Gradle package it.
+		// Every target goes through the structured build (ProjectBuild); an Android build then has Gradle package it.
 		var hostBuild = targetInfo.equals(Target.detectHost())
 			&& Target.parse(project.manifest.target).equals(Target.detectHost()),
 			structuredBuild = hostBuild || targetInfo.isWasm() || targetInfo.isAndroid();
@@ -1136,7 +1136,7 @@ class HaxeonCli {
 				throw new UsageError('Option "--gc-concurrent-mark" is only available for host development builds');
 			// A watch patches the app in the live host when its entry class has the host's entry points, unless told to restart.
 			var live = options.patchable || options.watch && !options.restart && watchesLive(project, options);
-			var buildDirectory = HaxeonProjectBuild.outputDirectory(project, instrument);
+			var buildDirectory = ProjectBuild.outputDirectory(project, instrument);
 			// A program compiled ahead of time is C, written at `main.c/`.
 			var output = options.output == null
 				? Path.join([buildDirectory, "host", aheadOfTime ? "main" : "main.hl"]) : resolvePath(options.output,
@@ -1155,7 +1155,7 @@ class HaxeonCli {
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, "host", options.buildMode);
-			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
+			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
 				buildCache: options.buildCache,
@@ -1306,7 +1306,7 @@ class HaxeonCli {
 								cachedLock = lock;
 							}
 							var candidate = cachedProject;
-							var status = HaxeonProjectBuild.build(candidate, home, output, {
+							var status = ProjectBuild.build(candidate, home, output, {
 								defines: options.defines,
 								warnings: options.warnings,
 								buildCache: options.buildCache,
@@ -1361,7 +1361,7 @@ class HaxeonCli {
 			if (app != null && !options.compilerOnly)
 				AppRunner.runnerDirectory(project, app, home, "web");
 			var output = options.output == null ? Path.join([
-				HaxeonProjectBuild.outputDirectory(project, false),
+				ProjectBuild.outputDirectory(project, false),
 				targetName,
 				"main.wasm"
 			]) : resolvePath(options.output, project.root);
@@ -1370,7 +1370,7 @@ class HaxeonCli {
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, targetName, options.buildMode);
-			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
+			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
 				buildCache: options.buildCache,
@@ -1405,7 +1405,7 @@ class HaxeonCli {
 			// left out of Wasm builds by conditional compilation.
 			if (HostCommand.text("node", ["--version"]) == null)
 				throw new UsageError('"haxeon test --target $target" runs the module under Node, which is not on PATH');
-			var runner = Path.join([HaxeonSdk.stdlib(home), "haxeon", "wasm", "test-runner.cjs"]);
+			var runner = Path.join([Sdk.stdlib(home), "haxeon", "wasm", "test-runner.cjs"]);
 			return testStatus(options, ProcessRunner.run("node", [runner, output], project.root, launchEnvironment()));
 		}
 		if (!targetInfo.isAndroid())
@@ -1420,12 +1420,12 @@ class HaxeonCli {
 			applicationId = app == null ? null : app.id;
 		configureAndroidEnvironment(home);
 		// A watch keeps the session so edits reach the compiler worker that built the module.
-		var module = HaxeonProjectBuild.androidModulePath(project, targetInfo),
+		var module = ProjectBuild.androidModulePath(project, targetInfo),
 			session = options.watch ? new BuildSession() : null;
 		if (options.quiet)
 			BuildOutput.capture();
 		var started = announceBuild(options, project, "android", "development");
-		var buildStatus = try HaxeonProjectBuild.build(project, home, module, {
+		var buildStatus = try ProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
 			buildCache: options.buildCache,
@@ -1458,7 +1458,7 @@ class HaxeonCli {
 		if (options.gradleInputs != null)
 			return 0;
 		var androidOutput = options.output == null ? Path.join([
-			HaxeonProjectBuild.outputDirectory(project, false),
+			ProjectBuild.outputDirectory(project, false),
 			"android",
 			"app-debug.apk"
 		]) : resolvePath(options.output, project.root);
@@ -1564,7 +1564,7 @@ class HaxeonCli {
 		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
 			output: options.output != null ? resolvePath(options.output, invokedFrom) : Path.join([
 				options.standardLibrary
-					? Path.join([invokedFrom, "build"]) : HaxeonProjectBuild.outputDirectory(project, false),
+					? Path.join([invokedFrom, "build"]) : ProjectBuild.outputDirectory(project, false),
 				"api.json"
 			]),
 			standardLibrary: options.standardLibrary
@@ -1591,11 +1591,11 @@ class HaxeonCli {
 			?webHost:String):Int {
 		// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
 		var output = Path.join([
-			HaxeonProjectBuild.outputDirectory(project, false),
+			ProjectBuild.outputDirectory(project, false),
 			api != null ? "doc" : "check",
 			"main"
 		]);
-		return HaxeonProjectBuild.build(project, haxeonHome(), output, {
+		return ProjectBuild.build(project, haxeonHome(), output, {
 			defines: options.defines,
 			warnings: options.warnings,
 			buildCache: options.buildCache,
@@ -1974,7 +1974,7 @@ class HaxeonCli {
 			if (configured != null && configured != "")
 				return FileSystem.absolutePath(configured);
 		}
-		var source = HaxeonSdk.source(home);
+		var source = Sdk.source(home);
 		return Path.join([source == null ? home : source, ".tools", "android-sdk"]);
 	}
 
@@ -1985,7 +1985,7 @@ class HaxeonCli {
 		var ndk = androidVersion(home, "ndk");
 		if (ndk != null)
 			Sys.putEnv("ANDROID_NDK_ROOT", Path.join([sdk, "ndk", ndk]));
-		var source = HaxeonSdk.source(home);
+		var source = Sdk.source(home);
 		if (source != null && Sys.getEnv("ANDROID_AVD_HOME") == null)
 			Sys.putEnv("ANDROID_AVD_HOME", Path.join([source, ".tools", "android-avd"]));
 	}
@@ -2629,9 +2629,9 @@ class HaxeonCli {
 		return value == null ? null : haxe.io.Bytes.ofString(value).toString();
 	}
 
-	/** Haxeon's home: the SDK the launcher runs from (`HaxeonSdk.current`). */
+	/** Haxeon's home: the SDK the launcher runs from (`Sdk.current`). */
 	static function haxeonHome():String {
-		var home = HaxeonSdk.current();
+		var home = Sdk.current();
 		if (home == null)
 			throw new InternalError("HAXEON_SDK is not set; run the CLI through its launcher (bin/haxeon, scripts/haxeon in a checkout)");
 		return home;
@@ -2708,8 +2708,8 @@ class HaxeonCli {
 	/** `haxeon version`: this CLI's version, the checkout's commit, which names the compiler, and the VM's version. */
 	static function version():Int {
 		var home = haxeonHome(),
-			source = HaxeonSdk.source(home),
-			released = HaxeonSdk.field(home, "commit"),
+			source = Sdk.source(home),
+			released = Sdk.field(home, "commit"),
 			commit = source == null ? {status: released == null ? 1 : 0,
 				output: released == null ? "" : released} : ProcessRunner.capture("git",
 				["-C", source, "rev-parse", "--short=12", "HEAD"]),

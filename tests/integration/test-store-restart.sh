@@ -14,7 +14,7 @@ haxeon_export_library_path
 mkdir -p "$haxeon_suite_out"
 work=$(mktemp -d "$haxeon_suite_out/store-restart.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)}
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
 compiler_entry=cli.CompilerExecutable
 roots=(src lib/portable stdlib)

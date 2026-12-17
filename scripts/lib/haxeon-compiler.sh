@@ -1,13 +1,13 @@
 # Sourced by the Wasm test scripts; expects `root_dir`.
 #
-# `haxe --run compiler.driver.HaxeonCompiler` re-interprets the whole compiler for every
+# `haxe --run compiler.driver.CompilerMain` re-interprets the whole compiler for every
 # fixture (about 2.5 s each). The compiler is built to HashLink bytecode instead, once per
 # content of its sources (`haxeon dev tool-path`). HAXEON_COMPILER_HL, when set, pins a specific
 # compiler build instead.
 #
 # Starting it costs the VM about a second of compiling the compiler, more than a fixture's compile,
 # so the compiles started in the background are queued and `haxeon_compile_wait` runs them in a few
-# processes, each compiling its share one after the other (`HaxeonCompiler --batch`).
+# processes, each compiling its share one after the other (`CompilerMain --batch`).
 
 hashlink_dir=$("$root_dir/scripts/hashlink-path.sh")
 haxeon_hl="$hashlink_dir/hl"
@@ -22,7 +22,7 @@ haxeon_queued=0
 
 if [[ -z ${HAXEON_COMPILER_HL:-} || ! -f $HAXEON_COMPILER_HL ]]; then
 	export HAXEON_COMPILER_HL
-	HAXEON_COMPILER_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler) || return 1
+	HAXEON_COMPILER_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.CompilerMain) || return 1
 fi
 
 # Compile with the prebuilt compiler; paths are relative to the repository root.

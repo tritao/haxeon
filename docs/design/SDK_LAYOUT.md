@@ -12,7 +12,7 @@ A release and a checkout lay Haxeon out differently, and code branches on which 
 
 - A release has `bin/`, `stdlib/`, `templates/` and `haxeon-release.txt` (`src/tools/dev/ReleasePackage.hx`); a checkout has
   `out/cmake/release/hashlink-runtime/`, `out/cmake/release/hlc-sdk/` and `scripts/haxeon`.
-- The launcher (`native/haxeon_main.c`) has compiled-in checkout paths and a release mode; `HaxeonSdk.isRelease` and
+- The launcher (`native/haxeon_main.c`) has compiled-in checkout paths and a release mode; `Sdk.isRelease` and
   `HashLinkPath` branch on the layout; the hlc SDK is found by three separate lookups (`src/tools/AppRunner.hx`,
   `src/tools/dev/AotBuild.hx`, `src/compiler/backend/c/HlcBuild.hx`).
 - The release layout is defined twice: in `ReleasePackage` and in the `haxeon-hlc-sdk` CMake target.
@@ -104,7 +104,7 @@ The VM's directory is fixed, `out/sdk/bin` in a checkout and `bin` in a release:
 `build.HashLinkPath` give it (the path table that chose it per preset is gone), and the tools pass `HAXEON_SDK` alone.
 
 1. **Stage `out/sdk`, moving no paths.** Install rules and a target that stage `lib`, `include`, `cmake/HaxeonConfig.cmake`,
-   `src` and the manifest, superseding `hlc-sdk`; one `HaxeonSdk.root(home)` replaces the three hlc SDK lookups; the
+   `src` and the manifest, superseding `hlc-sdk`; one `Sdk.root(home)` replaces the three hlc SDK lookups; the
    release copies the staged SDK; `scripts/smoke-test-release.hx` creates, builds and runs the app template from the archive.
 2. **Runner:** `find_package(Haxeon)`, the data-only fragment, the version check, reconfigure on an SDK change.
 3. **Launcher and home:** the launcher finds its SDK from its own path and reads the manifest with its `source` field; the
@@ -112,7 +112,7 @@ The VM's directory is fixed, `out/sdk/bin` in a checkout and `bin` in a release:
    `haxeon-release.txt` (a release is an SDK without `source`). Announced to the other sessions: each worktree rebuilds
    once. The VM's static archives (`libhl.a`, the profiler hooks) are in `lib/<target>`; `HAXEON_HASHLINK_DIR` and
    `HL_GC_TEST_LIBRARY_DIR` are gone. The launcher sets `HAXEON_SDK` alone: Haxeon's home is the SDK, everywhere.
-   `build.HaxeonSdk` is the one place that knows the layout: the manifest's `source` (`requireSource` for what needs a
+   `build.Sdk` is the one place that knows the layout: the manifest's `source` (`requireSource` for what needs a
    checkout: `haxeon dev`, the pinned Haxe, the compiler's sources, the live host), its `[roots]` (`stdlib`,
    `templates`, `registryRoot`), and the SDK's own directories (`cmakeDirectory`, `includeDirectory`). The compiler, the
    language server and the typed lint rules are given the standard library (`--stdlib=PATH`) instead of finding `stdlib` in
@@ -128,7 +128,7 @@ The VM's directory is fixed, `out/sdk/bin` in a checkout and `bin` in a release:
      `haxeon dev package` publishes those packages into the release's `registry/`, then resolves each from it as a check;
    - a live package is resolved with the manifest publishing would write (`RegistryPublisher.publishedManifest`), so a
      project's graph and lockfile are the same in a checkout and a release;
-   - `HaxeonSdk.registryRoot(home)` is the one lookup; the `haxeon` registry is the SDK's for the packages it has, the
+   - `Sdk.registryRoot(home)` is the one lookup; the `haxeon` registry is the SDK's for the packages it has, the
      source cache's for others;
    - NativeKit is built once, by the `nativekit` package (core and GPU module); the packages built on it (`ui`, `audio`,
      `credentials`, `filesystem`) depend on it and use what it gives (`packages/nativekit/cmake/NativeKitPackage.cmake`):

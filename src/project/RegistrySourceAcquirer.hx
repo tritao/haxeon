@@ -19,7 +19,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 	final cacheRoot:String;
 	final sdkRegistry:Null<String>;
 
-	/** `sdkRegistry` is the SDK's registry directory (`build.HaxeonSdk.registryRoot`), consulted first for the `haxeon` registry. */
+	/** `sdkRegistry` is the SDK's registry directory (`build.Sdk.registryRoot`), consulted first for the `haxeon` registry. */
 	public function new(cacheRoot:String, ?sdkRegistry:String) {
 		this.cacheRoot = Path.normalize(cacheRoot);
 		this.sdkRegistry = sdkRegistry;

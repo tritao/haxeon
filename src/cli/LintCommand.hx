@@ -42,7 +42,7 @@ import sys.io.File;
  * names locals that hide another of the function's locals or parameters, and has no fix. The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
- * compiler, or, for the first four, in the compile server of the files' project (`HaxeonCli.lintInCheckServer`, unless
+ * compiler, or, for the first four, in the compile server of the files' project (`Cli.lintInCheckServer`, unless
  * `--no-server`); of those only `missing-import` has a fix.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml or haxeon.json) and

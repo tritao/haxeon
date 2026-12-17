@@ -56,11 +56,11 @@ class HeapInspector {
 			throw new InternalError(cli.CliHelp.HEAP_INSPECT_USAGE);
 		var bytecode = FileSystem.fullPath(paths[0]),
 			dump = FileSystem.fullPath(paths[1]);
-		var home = build.HaxeonSdk.current();
+		var home = build.Sdk.current();
 		if (home == null)
 			throw new InternalError("HAXEON_SDK is missing");
 		// The analyzer is HashLink's hlmem, built with the pinned Haxe from the checkout's vendored sources.
-		var source = build.HaxeonSdk.requireSource(home, "haxeon heap inspect"),
+		var source = build.Sdk.requireSource(home, "haxeon heap inspect"),
 			haxe = Path.join([source, ".tools", "haxe", "haxe"]),
 			hl = Path.join([build.HashLinkPath.directory(home), "hl"]),
 			hlmem = Path.join([source, "vendor", "hashlink", "other", "haxelib"]),

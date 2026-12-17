@@ -22,9 +22,9 @@ def compiler_args(source):
     # The driver moved from compiler.tools to compiler.driver. Bootstrap each
     # revision at its own entry point, then measure both on the baseline tree.
     for package in ("driver", "tools"):
-        entry = f"src/compiler/{package}/HaxeonCompiler.hx"
+        entry = f"src/compiler/{package}/CompilerMain.hx"
         if (source / entry).is_file():
-            return ["--target=hl", f"--entry=compiler.{package}.HaxeonCompiler",
+            return ["--target=hl", f"--entry=compiler.{package}.CompilerMain",
                     "--root=src", "--root=lib/portable", "--root=stdlib", entry]
     raise FileNotFoundError(f"No Haxeon compiler entry point under {source}")
 

@@ -1,7 +1,7 @@
 package cli.dev;
 
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
@@ -13,7 +13,7 @@ import sys.io.Process;
 
 /** An entry point of this checkout to build to HashLink bytecode. */
 typedef ToolRequest = {
-	/** The `-main` class, such as `compiler.driver.HaxeonCompiler`. */
+	/** The `-main` class, such as `compiler.driver.CompilerMain`. */
 	final main:String;
 
 	/** Class paths added after the ones `common.hxml` lists, relative to the checkout or absolute. */
@@ -65,7 +65,7 @@ class ToolArtifacts {
 	 * returns its exit status: `haxeon dev run`, `haxeon lsp` and `haxeon ffi`.
 	 */
 	public function run(request:ToolRequest, arguments:Array<String>):Int
-		return Sys.command(HashLinkPath.executable(HaxeonSdk.ofCheckout(home)), [resolve(request)].concat(arguments));
+		return Sys.command(HashLinkPath.executable(Sdk.ofCheckout(home)), [resolve(request)].concat(arguments));
 
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {
@@ -163,7 +163,7 @@ class ToolArtifacts {
 		for (define in request.defines)
 			arguments.push('--define=$define');
 		arguments.push(source);
-		var status = runForwardingToStderr(HashLinkPath.executable(HaxeonSdk.ofCheckout(home)), arguments);
+		var status = runForwardingToStderr(HashLinkPath.executable(Sdk.ofCheckout(home)), arguments);
 		if (status == 0 && FileSystem.exists(built) && !FileSystem.exists(output))
 			try
 				FileSystem.rename(built, output)

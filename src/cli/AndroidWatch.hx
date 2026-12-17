@@ -2,7 +2,7 @@ package cli;
 
 import build.BuildScope;
 import build.BuildSession;
-import build.HaxeonProjectBuild;
+import build.ProjectBuild;
 import build.Target;
 import compiler.core.InternalError;
 import haxe.Json;
@@ -99,7 +99,7 @@ class AndroidWatch {
 		])
 			if (FileSystem.exists(output + suffix))
 				FileSystem.deleteFile(output + suffix);
-		var status = try HaxeonProjectBuild.build(project, home, output, {
+		var status = try ProjectBuild.build(project, home, output, {
 			defines: defines,
 			jobs: jobs,
 			selfHosted: selfHosted,

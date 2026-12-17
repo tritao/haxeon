@@ -2,7 +2,7 @@ package build.provider;
 
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
-import build.HaxeonSdk;
+import build.Sdk;
 import build.Target.TargetOs;
 import build.LoweringContext;
 import build.execution.ActionId;
@@ -38,8 +38,8 @@ class CompilerProvider {
 		// The compiler is built from the sources of the SDK's checkout (or `HAXEON_COMPILER_SOURCE`) by its self-hosted compiler
 		// (`CompilerSources.builder`); a release has neither and runs the compiler it ships (`AotCompiler.program`).
 		var home = context.compilerHome,
-			source = HaxeonSdk.source(home),
-			stdlib = HaxeonSdk.stdlib(home),
+			source = Sdk.source(home),
+			stdlib = Sdk.stdlib(home),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = compilerSource == null
 				|| compilerSource == "" ? AotCompiler.sources(home) : compilerSource,
@@ -195,7 +195,7 @@ class CompilerProvider {
 			// Where the compiler runs: the checkout for the bootstrap compiler, which reads `stdlib` there; else the SDK.
 			directory = home;
 		if (context.selfHosted) {
-			var checkout = HaxeonSdk.requireSource(home, "--self-hosted"),
+			var checkout = Sdk.requireSource(home, "--self-hosted"),
 				artifact = haxe.io.Path.join([checkout, "bootstrap", "compiler.hl"]);
 			command = build.HashLinkPath.executable(home);
 			argumentsWithLauncher = [artifact].concat(arguments);

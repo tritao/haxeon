@@ -158,9 +158,9 @@ class SuiteRunner {
 			pins = [
 				{variable: "HAXEON_MAIN_HL", main: "Main"},
 				{variable: "HAXEON_COMPILER_SERVER_HL", main: "cli.CompilerServer"},
-				{variable: "HAXEON_COMPILER_HL", main: "compiler.driver.HaxeonCompiler"},
-				{variable: "HAXEON_BUILD_HL", main: "build.HaxeonBuild"},
-				{variable: "HAXEON_TEST_CLI_HL", main: "cli.HaxeonCli"}
+				{variable: "HAXEON_COMPILER_HL", main: "compiler.driver.CompilerMain"},
+				{variable: "HAXEON_BUILD_HL", main: "build.BuildMain"},
+				{variable: "HAXEON_TEST_CLI_HL", main: "cli.Cli"}
 			],
 			resolved = new Map<String, String>(),
 			errors = [],
@@ -198,7 +198,7 @@ class SuiteRunner {
 		// Set before any suite starts: no thread reads or writes the environment after this.
 		for (variable in resolved.keys())
 			Sys.putEnv(variable, resolved.get(variable));
-		Sys.putEnv("HAXEON_SDK", build.HaxeonSdk.ofCheckout(home));
+		Sys.putEnv("HAXEON_SDK", build.Sdk.ofCheckout(home));
 		Sys.putEnv("HAXEON_NATIVE_READY", "1");
 		// The suites that require Wasmtime run the one found here, wherever it was found.
 		var wasmtime = wasmtimePath();

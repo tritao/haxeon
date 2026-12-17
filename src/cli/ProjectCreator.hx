@@ -32,7 +32,7 @@ private typedef RenderedFile = {
  * `haxeon create DIRECTORY --eject [PLATFORM[,...]]`
  * `haxeon create DIRECTORY --update-runner [--platforms LIST]`
  *
- * Makes a project from a template in the SDK's templates (`HaxeonSdk.templates`, templates/README.md), or, in a directory
+ * Makes a project from a template in the SDK's templates (`Sdk.templates`, templates/README.md), or, in a directory
  * that has some of it, adds the files it lacks and leaves every file there as it is. Apps use SDK-managed runners by
  * default (materialized under `build/generated/<platform>/runner/` on build); `--eject` copies runner projects into
  * `<platform>/` for customization, and `--update-runner` updates ejected runners in place while preserving user edits
@@ -44,7 +44,7 @@ class ProjectCreator {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		var options = parse(arguments),
-			templateDirectory = Path.join([build.HaxeonSdk.templates(home), options.template]);
+			templateDirectory = Path.join([build.Sdk.templates(home), options.template]);
 		if (!FileSystem.exists(templateDirectory))
 			throw new UsageError('This Haxeon has no "${options.template}" template ($templateDirectory)');
 		var target = FileSystem.absolutePath(options.directory),
@@ -114,7 +114,7 @@ class ProjectCreator {
 	 */
 	public static function materializeRunner(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			destination:String):Void {
-		var templateDirectory = Path.join([build.HaxeonSdk.templates(home), "app"]),
+		var templateDirectory = Path.join([build.Sdk.templates(home), "app"]),
 			platformSource = Path.join([templateDirectory, platform]);
 		if (!FileSystem.exists(platformSource))
 			throw new UsageError('The app template has no $platform runner; it has: '

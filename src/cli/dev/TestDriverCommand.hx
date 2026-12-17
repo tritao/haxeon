@@ -19,14 +19,14 @@ class TestDriverCommand {
 			jobs = arguments[0];
 			options = arguments.slice(1);
 		}
-		var vm = HashLinkPath.executable(build.HaxeonSdk.ofCheckout(home));
+		var vm = HashLinkPath.executable(build.Sdk.ofCheckout(home));
 		if (!FileSystem.exists(vm)) {
 			Sys.stderr().writeString('Missing $vm; build the native runtime first (scripts/build-native)\n');
 			return 1;
 		}
 		var artifacts = new ToolArtifacts(home), buildTool = pinned("HAXEON_BUILD_HL");
 		if (buildTool == null)
-			buildTool = artifacts.resolve({main: "build.HaxeonBuild", classPaths: [], defines: []});
+			buildTool = artifacts.resolve({main: "build.BuildMain", classPaths: [], defines: []});
 		if (pinned("HAXEON_COMPILER_SERVER_HL") == null)
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL",
 				artifacts.resolve({main: "cli.CompilerServer", classPaths: [], defines: []}));
