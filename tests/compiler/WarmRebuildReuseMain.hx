@@ -625,7 +625,12 @@ class WarmRebuildReuseMain {
 			+ "\tpublic static function traced(n:Int):Int { trace(\"traced\"); return n; }\n}";
 		var calleeSource =
 			"class Callee {\n\tpublic final value:Int;\n\tpublic function new(value:Int) this.value = value * 2;\n}";
-		var userSource = "class User { public static function use(n:Int):Int return new Callee(n).value + 1; }";
+		var userSource =
+			"class User { public static function use(n:Int):Int return new Callee(n).value + Held.LIMIT + new Held<Int>().next(n); }";
+		var heldSource =
+			"class Held<T> {\n\tpublic static inline final LIMIT = 4;\n\tpublic static var made = [for (i in 0...3) i * LIMIT];\n"
+			+ "\tpublic static var twice = (x:Int) -> x * made.length;\n\tpublic var next = (x:Int) -> twice(x) + LIMIT;\n"
+			+ "\tpublic var seen:Array<T> = [];\n\tpublic function new() {}\n}";
 		var mainSource =
 			"class Main { static function main():Int return Moved.above(1) + Moved.below(3) + Moved.traced(2) + User.use(4); }";
 		function calls(result:CompileResult, caller:String, callee:String):Bool {
@@ -649,6 +654,13 @@ class WarmRebuildReuseMain {
 				text: "// a comment\n\n" + calleeSource,
 				kept: ["Callee.new", "User.use", "Moved.below"],
 				changed: []
+			},
+			{
+				label: "lines inserted above initializers",
+				path: "Held.hx",
+				text: "// a comment\n\n" + heldSource,
+				kept: ["Callee.new", "Moved.below"],
+				changed: []
 			}
 		];
 		for (edit in edits)
@@ -658,6 +670,7 @@ class WarmRebuildReuseMain {
 						"Moved.hx" => movedSource,
 						"Callee.hx" => calleeSource,
 						"User.hx" => userSource,
+						"Held.hx" => heldSource,
 						"Main.hx" => mainSource
 					];
 					var compiler = newCompiler(files);

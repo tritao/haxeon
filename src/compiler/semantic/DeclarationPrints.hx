@@ -526,7 +526,10 @@ class DeclarationPrints {
 			if (leftKey == rightKey) {
 				var leftTag = before.tags[left], rightTag = current.tags[right];
 				if (leftTag != rightTag || !before.sameLanes(left, current.lanes, right * 4)) {
-					moved(leftKey, leftTag | rightTag);
+					if (onlyPlaced(leftKey, current))
+						facts.placed(leftKey >> 2);
+					else
+						moved(leftKey, leftTag | rightTag);
 					if (declares(leftKey, leftTag | rightTag) || leftTag & ~rightTag & KEPT != 0)
 						beyondFunctions = true;
 				}
@@ -549,6 +552,14 @@ class DeclarationPrints {
 				right++;
 			}
 		}
+	}
+
+	/** Whether entry `key`, which differs in `current`, is an initializer that is only at other lines there. */
+	function onlyPlaced(key:Int, current:ModulePrints):Bool {
+		if ((key & 3) != FACT || facts.aspect(key >> 2) != FactAspect.Initializer)
+			return false;
+		var was = before.find(key + UNPLACED), now = current.find(key + UNPLACED);
+		return was >= 0 && now >= 0 && before.sameLanes(was, current.lanes, now * 4);
 	}
 
 	/**

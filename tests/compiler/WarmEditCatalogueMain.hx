@@ -899,6 +899,36 @@ class WarmEditCatalogueMain {
 				edit: ["Sizes.hx" => "class Sizes { public static function base(k:Int = 1):Int return k; }"]
 			},
 			{
+				kind: "replace the lambda a static initializer makes with a method",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "class Rule { static function plain(n:Int):Int return n; public static var shared = plain; public var own = (n:Int) -> n * 2; public function new() {} }"]
+			},
+			{
+				kind: "replace the lambda an instance field's initializer makes with a method",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = plain; public function new() {} }"]
+			},
+			{
+				kind: "insert lines above initializers that make lambdas",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "// a comment\n\nclass Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }"]
+			},
+			{
 				kind: "drop the lifetime group of an enum, whose module has no function, so its section reads the same but for the group",
 				files: [
 					"Shape.hx" => "@:lifetime(tree) enum Shape { Dot; Line(n:Int); }",

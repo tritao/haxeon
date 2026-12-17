@@ -9,8 +9,9 @@ import compiler.semantic.DeclarationReads;
 
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last
- * semantic program only while none did. A body or a comment changes none; a signature, a typedef, an enum's cases, an
- * abstract's representation or conversions, and a wire field's id each change one.
+ * semantic program only while none did. A body or a comment changes none, also when it moves the initializers below it; a
+ * signature, a typedef, an enum's cases, an initializer, an abstract's representation or conversions, and a wire field's id each
+ * change one.
  */
 @:access(compiler.Compiler)
 class DeclarationChangesMain {
@@ -54,6 +55,13 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(1) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
+		var holder = "class Holder { public static inline final LIMIT = 4;\n public static var made = [1];\n"
+			+ " public var next = LIMIT + 1;\n public function new() {} }\n"
+			+ "function main():Int return new Holder().next + Holder.made.length;";
+		expectChange("lines inserted above initializers", holder, "// a comment\n\n" + holder, false);
+		expectChange("an edited initializer", holder, StringTools.replace(holder, "LIMIT + 1", "LIMIT + 2"), true);
+		expectChange("an edited initializer below inserted lines", holder,
+			"// a comment\n" + StringTools.replace(holder, "= 4", "= 5"), true);
 		Sys.println("PASS: declaration changes");
 	}
 

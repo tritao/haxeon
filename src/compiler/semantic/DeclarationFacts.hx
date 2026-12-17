@@ -476,10 +476,18 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Records that fact `id`'s print changed in this build. */
 	public function changed(id:Int):Void {
-		ensureLoaded();
-		logChange(id);
+		placed(id);
 		if (declares(cast aspects[id]))
 			declarationChanged();
+	}
+
+	/**
+	 * Records that what fact `id` stands for is at other lines in this build and is otherwise the same: what reads it is made again,
+	 * as its code names those lines, but no declaration changed.
+	 */
+	public function placed(id:Int):Void {
+		ensureLoaded();
+		logChange(id);
 		printChangedAt[id] = revision;
 		stateChangedAt[id] = revision;
 		lastChange = revision;

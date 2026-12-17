@@ -449,6 +449,9 @@ def measure_live(hl, compiler, tree, log_path):
 BODY_EDIT = ("src/compiler/tools/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
                   "?previous:haxe.Exception, ?guardEdit:Int) {")
+# A comment line inside a method: no code changes, and everything below it in the file is a line further down.
+LINE_EDIT = ("src/compiler/ir/passes/inlining/IrInliner.hx", "	static function fits(fn:IrBody):Bool {",
+             "	static function fits(fn:IrBody):Bool {\n\t\t// guard edit")
 # A new method nothing calls yet: the program's functions are no longer the last build's, and nothing else is different.
 METHOD_EDIT = ("src/compiler/ir/passes/inlining/IrInliner.hx", "	static function fits(fn:IrBody):Bool {",
                "	static function guardEdit(fn:IrBody):Int\n\t\treturn fn.rowLimit();\n\n	static function fits(fn:IrBody):Bool {")
@@ -748,8 +751,8 @@ def counted_build(session, label, prefix, out):
 def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     """What an edit costs as a user's edit pays it, in a session of its own, without the incremental part's census and
     invalidation reports, whose work would count: main-thread instructions of a no-op rebuild (the floor every build pays), of a
-    body edit and, with `signature_edit`, of the signature edit and of a new method, where perf is available; and the collections
-    in a body edit and their milliseconds."""
+    body edit and, with `signature_edit`, of a comment line added in a method, of the signature edit and of a new method, where
+    perf is available; and the collections in a body edit and their milliseconds."""
     tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-cost"))
     skip = perf_unavailable()
     pin, prefix = performance_cores() if skip is None else ([], "")
@@ -767,18 +770,24 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
         for index in range(LATENCY_REPEATS):
             edit(tree, BODY_EDIT, forward=index % 2 == 0)
             body.append(counted(f"edit cost body edit {index + 1}"))
-        signature, method = [], []
+        line, signature, method = [], [], []
         if signature_edit:
             if LATENCY_REPEATS % 2:
                 edit(tree, BODY_EDIT, forward=False)
                 session.compile("edit cost body edit undone")
+            for index in range(LATENCY_REPEATS):
+                edit(tree, LINE_EDIT, forward=index % 2 == 0)
+                line.append(counted(f"edit cost line edit {index + 1}"))
+            if LATENCY_REPEATS % 2:
+                edit(tree, LINE_EDIT, forward=False)
+                session.compile("edit cost line edit undone")
             edit(tree, SIGNATURE_EDIT)
             signature.append(counted("edit cost signature edit"))
             edit(tree, METHOD_EDIT)
             method.append(counted("edit cost method edit"))
     finally:
         session.stop()
-    for build in noop + body + signature + method:
+    for build in noop + body + line + signature + method:
         report_build(build)
     metrics = {"body_edit_collections": round(sum(build["collections"] for build in body) / len(body), 2),
                "body_edit_collection_ms": round(sum(build["collection_ms"] for build in body) / len(body), 1)}
@@ -788,6 +797,7 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     metrics.update(noop_instructions=median([build["instructions"] for build in noop]),
                    body_edit_instructions=median([build["instructions"] for build in body]))
     if signature:
+        metrics["line_edit_instructions"] = median([build["instructions"] for build in line])
         metrics["signature_edit_instructions"] = signature[0]["instructions"]
         metrics["method_edit_instructions"] = method[0]["instructions"]
     return metrics
@@ -1674,6 +1684,7 @@ def measure_live_edits(out, owners=False):
 # each is (baseline, metric, label) and appears in the summary the run ends with. A primary metric's row is marked with `*`.
 PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
            (INCREMENTAL_BASELINE, "body_edit_instructions", "body edit"),
+           (INCREMENTAL_BASELINE, "line_edit_instructions", "line edit"),
            (INCREMENTAL_BASELINE, "signature_edit_instructions", "signature edit"),
            (INCREMENTAL_BASELINE, "method_edit_instructions", "new method"),
            (INCREMENTAL_BASELINE, "generated_body_edit_per_unit_instructions", "body edit per generated unit"),

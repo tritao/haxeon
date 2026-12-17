@@ -130,6 +130,11 @@
 			"tolerance": 0.5,
 			"why": "Milliseconds of those collections (the runtime's mark time, gc_mark_micros), the mean of the three: the collector's work, which main-thread instructions leave out as the collector marks on threads of its own. Wall time on a shared machine varies by a third between runs, so the slack catches a collection that costs half again more, not drift."
 		},
+		"line_edit_instructions": {
+			"value": 652675277,
+			"tolerance": 0.03,
+			"why": "Main-thread instructions of an edit that adds a comment line inside a method of a large file, measured as body_edit_instructions is. No code changes and every declaration below is a line further down, as in nearly every edit a user makes: what moving code costs."
+		},
 		"signature_edit_instructions": {
 			"value": 28630223706,
 			"tolerance": 0.03,
@@ -137,7 +142,7 @@
 			"raise_reason": "HashMap replacing native maps.c, IrSccp, ADR 0041 non-null IR, exact live intervals, IrFreshArgumentClones, and UTF-8 strings"
 		},
 		"method_edit_instructions": {
-			"value": 3611123661,
+			"value": 3383845662,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of an edit that adds a method nothing calls yet, after the signature edit, measured as body_edit_instructions is. The program's functions are not the last build's, so no table kept by a function's place holds: what an edit that adds or removes a function costs before its own work."
 		},
