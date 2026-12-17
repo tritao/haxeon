@@ -784,6 +784,7 @@ std-thread-stack-overflow	42
 map-walk-threads	42
 std-io	42
 std-json	42
+std-toml	42
 abstract-classes	42
 typedef-statics	42
 generic-base-specialized-by-subclass	42

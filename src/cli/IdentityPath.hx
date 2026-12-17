@@ -1,5 +1,6 @@
 package cli;
 
+import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -27,10 +28,14 @@ class IdentityPath {
 			Sys.println("Usage: haxeon identity-path [--project PATH] FROM TO");
 			return 2;
 		}
-		var scratch = (Sys.getEnv("TMPDIR") ?? "/tmp") + "/haxeon-identity-path-" + Sys.getEnv("USER") + "-"
-			+ Std.int(Sys.time());
-		FileSystem.createDirectory(scratch);
-		var graph = scratch + "/graph.txt";
+		var dir = switch TempDir.create("haxeon-identity-path-") {
+			case Ok(dir): dir;
+			case Err(error):
+				Sys.println('Could not make a scratch directory: ${error.describe()}');
+				return 1;
+		}
+		defer dir.dispose();
+		var scratch = dir.path.toString(), graph = dir.path.join("graph.txt").toString();
 		Sys.putEnv("HAXEON_IDENTITY_GRAPH", graph);
 		var status = build(options.concat([
 			"--output",
@@ -44,9 +49,7 @@ class IdentityPath {
 			Sys.println("The program does not read code identities (haxeon.build.CodeIdentity), so no graph was made.");
 			return 1;
 		}
-		var text = File.getContent(graph);
-		FileSystem.deleteFile(graph);
-		Sys.println(report(text, names[0], names[1]));
+		Sys.println(report(File.getContent(graph), names[0], names[1]));
 		return 0;
 	}
 

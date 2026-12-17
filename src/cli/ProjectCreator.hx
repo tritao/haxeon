@@ -8,6 +8,7 @@ import portable.ContentDigest;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
+import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -311,15 +312,21 @@ class ProjectCreator {
 			Sys.println('    (binary file differs from the current SDK template)');
 			return;
 		}
-		var tempPath = Path.join([projectRoot, ".haxeon-runner-diff.tmp"]);
+		var scratch = switch TempDir.create("haxeon-runner-diff-") {
+			case Ok(dir): dir;
+			case Err(error):
+				Sys.println('    (differs from the current SDK template; no scratch directory for a diff: ${error.describe()})');
+				return;
+		}
+		defer scratch.dispose();
+		var templatePath = scratch.path.join(Path.withoutDirectory(currentPath)).toString();
 		try {
-			File.saveBytes(tempPath, templateBytes);
-			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, tempPath], projectRoot, new Map(), true);
+			File.saveBytes(templatePath, templateBytes);
+			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, templatePath], projectRoot, new Map(),
+				true);
 		} catch (_:Dynamic) {
 			Sys.println('    (differs from the current SDK template; install git to display a unified diff)');
 		}
-		if (FileSystem.exists(tempPath))
-			FileSystem.deleteFile(tempPath);
 	}
 
 	static function renderRunnerFiles(platformSource:String, platform:String,
