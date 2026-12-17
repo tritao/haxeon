@@ -3,9 +3,9 @@ package haxeon.ui.widgets.collections;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
@@ -95,10 +95,11 @@ internal class VirtualWindow implements Component {
 			state.seen.set(key, true);
 			keys.push(key);
 		}
-		var column = state.column;
+		// The column is the scope's root: the state keeps no node, so a released tree is not kept alive by it.
 		var owner = context.activeScopeFor(this);
-		var root = column != null && !context.bypassRetention && owner != null && owner.root == column
-			&& !range.rowsChanged && state.generation == generation && state.styleRevision == context.styleRevision
+		var column = owner == null ? null : owner.root;
+		var root = column != null && !context.bypassRetention && !range.rowsChanged && state.generation == generation
+			&& state.styleRevision == context.styleRevision
 			&& column.children.length == state.keys.length + 2 ? patch(context, state, column) : buildAll(context,
 			state);
 		state.nextKeys = state.keys;
@@ -118,9 +119,7 @@ internal class VirtualWindow implements Component {
 			views.push(new KeyedView(key, rows.rowView(range.first + offset, key)));
 		}
 		views.push(new KeyedView("after", spacer("after-spacer", range.after)));
-		var column = @:privateAccess new Column("virtual-content", views, range.contentStyle).build(context).node();
-		state.column = column;
-		return column;
+		return @:privateAccess new Column("virtual-content", views, range.contentStyle).build(context).node();
 	}
 
 	/** Moves the rows the window keeps, builds those that enter and detaches those that left, in the column as it is. */
@@ -167,6 +166,7 @@ internal class VirtualWindow implements Component {
 			if (node.parent == column) node.detach();
 			column.insertChild(at, node);
 		}
+		kept.clear();
 		return column;
 	}
 
@@ -184,12 +184,12 @@ internal class VirtualWindow implements Component {
 /** What a window keeps between its runs, to patch its column. */
 private class VirtualWindowState {
 	public final range:VirtualRange = new VirtualRange();
-	public var column:Null<RenderNode> = null;
 	/** The keys of the rows in the column, in order. */
 	public var keys:Array<String> = [];
 	/** The keys of the rows this run shows; swapped with `keys` once it is done. */
 	public var nextKeys:Array<String> = [];
 	public final seen:Map<String, Bool> = new Map();
+	/** Scratch: the rows a patch keeps, by key; empty between runs. */
 	public final kept:Map<String, RenderNode> = new Map();
 	/** Scratch: the column's rows as the last run left them. */
 	public final previousRows:Array<RenderNode> = [];
