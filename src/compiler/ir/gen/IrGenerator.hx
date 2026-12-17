@@ -25,7 +25,6 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedSwitchBinding;
 import compiler.types.TypedBody;
-import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedBodySwitchArm;
 import compiler.types.TypedBody.TypedBodySwitchArrayElement;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
@@ -310,6 +309,8 @@ class IrGenerator {
 			case TInstance(NominalKind.Class, name, _): name;
 			default: return null;
 		};
+		if (recordsReads)
+			readsNow().readLayout(className.name);
 		var fields = facts.observableFieldBitsById.get(className.symbol);
 		if (fields == null)
 			return null;
@@ -1236,11 +1237,13 @@ class IrGenerator {
 /** A switch on an enum or dense `Int` as a jump table (`IrBodyLowering.bodySwitchTablePlan`). Arms are by index; -1 is none (the default). */
 /**
  * The facts of the program lowering read beyond the typed code (`compiler.compilation.LoweringFacts`): the structure shapes whose
- * openness it asked, by name, and the types whose owner it asked, by signature.
+ * openness it asked, by name, the types whose owner it asked, by signature, and the classes whose observable layout it asked, by
+ * name.
  */
 class LoweringReads {
 	public var shapes(default, null):Null<Map<String, Bool>> = null;
 	public var owners(default, null):Null<Map<String, Bool>> = null;
+	public var layouts(default, null):Null<Map<String, Bool>> = null;
 
 	public function new() {}
 
@@ -1251,6 +1254,15 @@ class LoweringReads {
 			shapes = names;
 		}
 		names.set(name, true);
+	}
+
+	public function readLayout(className:String):Void {
+		var names = layouts;
+		if (names == null) {
+			names = [];
+			layouts = names;
+		}
+		names.set(className, true);
 	}
 
 	public function readOwner(signature:String):Void {

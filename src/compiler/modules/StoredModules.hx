@@ -166,7 +166,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		unit.facts = state.declarationFacts;
 		unit.capturedDeclarations = StoredDeclarations.of(unit.declarations, state);
 		// Module records depend on declaration facts and the IR of their typed functions. Generation
-		// reads structure openness and owner aliases. Pipeline and backend results belong to the project.
+		// reads structure openness, owner aliases and observable layouts. Pipeline and backend results belong to the project.
 		function inUnit(name:String):Bool
 			return subset.exists(name);
 		return state.queries.snapshot(storeIdentity, [
@@ -175,6 +175,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			state.declarationFacts.prints.snapshotValidation(inUnit),
 			{kind: state.loweringFacts.openness},
 			{kind: state.loweringFacts.owners},
+			{kind: state.loweringFacts.layouts},
 			// Collect required initializers from the actual headers written before selecting generated IR.
 			{kind: this, write: output -> unit.writeModules(output, 0, boot)},
 			state.irGeneration.snapshotKeys(key -> functions.exists(key) || boot.needs(IrSymbol.at(key)))

@@ -37,6 +37,12 @@ class LoweringFacts {
 	public final owners:ComputedQueryKind<String>;
 
 	/**
+	 * Each class's observable layout (`ProgramFacts.observableLayout`), by name: a read or write of an observable field is lowered
+	 * with the field's bit, which an edit of the class or a class it extends moves.
+	 */
+	public final layouts:ComputedQueryKind<String>;
+
+	/**
 	 * The revision at which a fact last changed, 0 for none: a build scans its units for IR made over a changed fact only when this
 	 * is after what its state last saw (`SessionState.loweringChangesSeen`).
 	 */
@@ -52,6 +58,11 @@ class LoweringFacts {
 			(input, _) -> input.int() != 0 ? OPEN : CLOSED)));
 		owners = queries.register(new ComputedQueryKind<String>("owner-aliases", (left, right) -> left == right, null,
 			symbolName)
+			.persistAs(keys,
+			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
+			(input, _) -> input.text())));
+		layouts = queries.register(new ComputedQueryKind<String>("observable-layouts", (left, right) -> left == right,
+			null, symbolName)
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
 			(input, _) -> input.text())));
@@ -77,6 +88,12 @@ class LoweringFacts {
 			var key = owners.keyOf(slot);
 			if (key >= 0 && owners.kept(key) != null
 				&& put(owners, queries, key, aliases.get(IrSymbol.at(key).name) ?? NO_OWNER))
+				changed = true;
+		}
+		for (slot in 0...layouts.capacity()) {
+			var key = layouts.keyOf(slot);
+			if (key >= 0 && layouts.kept(key) != null
+				&& put(layouts, queries, key, facts.observableLayout(IrSymbol.at(key).name)))
 				changed = true;
 		}
 		if (changed)
@@ -107,17 +124,28 @@ class LoweringFacts {
 		return owners.slotOf(key);
 	}
 
+	/** The slot of class `className`'s observable layout fact, put now from `facts` when nothing read it yet. */
+	function layoutSlot(queries:QueryDatabase, className:String, facts:ProgramFacts):Int {
+		var key = IrSymbol.of(className).id;
+		if (layouts.kept(key) == null)
+			layouts.put(queries, key, facts.observableLayout(className));
+		return layouts.slotOf(key);
+	}
+
 	/** The reads (`QueryRead`) of the facts `reads` names, in order, for a memo put with them (`ComputedQueryKind.put`). */
 	public function readsOf(queries:QueryDatabase, reads:Null<LoweringReads>, facts:ProgramFacts):Array<Int> {
 		var result:Array<Int> = [];
 		if (reads != null) {
-			var shapes = reads.shapes, types = reads.owners;
+			var shapes = reads.shapes, types = reads.owners, classes = reads.layouts;
 			if (shapes != null)
 				for (shape in shapes.keys())
 					result.push(QueryRead.of(openness.index, shapeSlot(queries, shape, facts)));
 			if (types != null)
 				for (signature in types.keys())
 					result.push(QueryRead.of(owners.index, ownerSlot(queries, signature, facts)));
+			if (classes != null)
+				for (className in classes.keys())
+					result.push(QueryRead.of(layouts.index, layoutSlot(queries, className, facts)));
 		}
 		result.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 		return result;
@@ -127,7 +155,7 @@ class LoweringFacts {
 	public function read(queries:QueryDatabase, reads:Null<LoweringReads>, facts:ProgramFacts):Void {
 		if (reads == null)
 			return;
-		var shapes = reads.shapes, types = reads.owners;
+		var shapes = reads.shapes, types = reads.owners, classes = reads.layouts;
 		if (shapes != null)
 			for (shape in shapes.keys()) {
 				shapeSlot(queries, shape, facts);
@@ -137,6 +165,11 @@ class LoweringFacts {
 			for (signature in types.keys()) {
 				ownerSlot(queries, signature, facts);
 				owners.get(queries, IrSymbol.of(signature).id);
+			}
+		if (classes != null)
+			for (className in classes.keys()) {
+				layoutSlot(queries, className, facts);
+				layouts.get(queries, IrSymbol.of(className).id);
 			}
 	}
 
@@ -149,11 +182,15 @@ class LoweringFacts {
 		var slot = generation.slotOf(key);
 		if (slot < 0 || generation.kept(key) != ir)
 			return true;
-		var made = generation.computedIn(slot), shapes = openness.index, types = owners.index;
+		var made = generation.computedIn(slot),
+			shapes = openness.index,
+			types = owners.index,
+			classes = layouts.index;
 		for (position in 0...generation.readsMade(slot)) {
 			var read = generation.readMade(slot, position), kind = QueryRead.kind(read);
 			if (kind == shapes && openness.changedAt(queries, QueryRead.key(read)) > made
-				|| kind == types && owners.changedAt(queries, QueryRead.key(read)) > made)
+				|| kind == types && owners.changedAt(queries, QueryRead.key(read)) > made
+				|| kind == classes && layouts.changedAt(queries, QueryRead.key(read)) > made)
 				return true;
 		}
 		return false;

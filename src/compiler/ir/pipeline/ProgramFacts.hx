@@ -48,6 +48,20 @@ class ProgramFacts {
 	public static function sameObservableFieldBits(left:ProgramFacts, right:ProgramFacts):Bool
 		return left == right || sameSymbolFieldBits(left.observableFieldBitsById, right.observableFieldBitsById);
 
+	/**
+	 * Class `className`'s observable layout, spelt: each observable field with its bit, in bit order; "" for a class that is not
+	 * observable. Lowering reads it where it lowers a field access (`compiler.compilation.LoweringFacts.layouts`).
+	 */
+	public function observableLayout(className:String):String {
+		var id = compiler.core.Symbol.SymbolTable.known(className),
+			fields = id.isNone() ? null : observableFieldBitsById.get(id);
+		if (fields == null)
+			return "";
+		var entries = [for (field => bit in fields) {name: field.name(), bit: bit}];
+		entries.sort((left, right) -> left.bit - right.bit);
+		return [for (entry in entries) entry.name + ":" + entry.bit].join(",");
+	}
+
 	/** Cached sorted observable field bit owners string for `IrPipeline.pruneDependencies`. */
 	public function observableBitsInput(prefix:String):String {
 		var known = cachedObservableBitsInput;

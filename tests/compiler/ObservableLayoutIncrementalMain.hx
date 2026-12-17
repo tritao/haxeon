@@ -31,10 +31,12 @@ class ObservableLayoutIncrementalMain {
 				+ 'return result + std.reactive.ObservableSource.mask * 100 + std.reactive.ObservableSource.lastCount * 10000; }');
 			c.configure("observable-layout", "test", []);
 			c.options = new CompileOptions({inlining: inlineEnabled});
-			if (new IrInterpreter(c.compile("Main").ir).run("Main.main") != 20342) throw "initial layout failed";
+			var initial = new IrInterpreter(c.compile("Main").ir).run("Main.main");
+			if (initial != 20342) throw 'initial layout failed: $initial';
 			c.update("Child.hx", 'class Child extends Base { public var x:Int; public var y:Int; public var b:Int; '
 				+ 'public function new() { super(); x = 0; y = 0; b = 41; } }');
-			if (new IrInterpreter(c.compile("Main").ir).run("Main.main") != 40942) throw "edited layout failed";
+			var afterChildEdit = new IrInterpreter(c.compile("Main").ir).run("Main.main");
+			if (afterChildEdit != 40942) throw 'edited layout failed: $afterChildEdit (inlining $inlineEnabled)';
 			c.update("Base.hx", 'class Base implements Observable { public var added:Int; public var a:Int; '
 				+ 'public function new() { a = 1; } }');
 			var edited = c.compile("Main");
