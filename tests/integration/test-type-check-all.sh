@@ -12,5 +12,5 @@ haxeon_require_haxe
 
 "$haxeon_haxe" --cwd "$haxeon_root" common.hxml -cp tests -cp tests/compiler -cp tests/runtime -cp tests/tooling \
 	--macro "include('compiler', true, null, ['src'])" --macro "include('build', true, null, ['src'])" \
-	--macro "include('', false, null, ['tests/compiler'])" -hl "$haxeon_suite_out/type-check-all.hl" --no-output -main Main
+	--macro "include('', false, null, ['tests/compiler'])" -hl "$haxeon_suite_out/type-check-all.hl" --no-output -main compiler.driver.SimpleMain
 echo "PASS: the compiler, the build tool and the tests/compiler mains type-check with stock Haxe"

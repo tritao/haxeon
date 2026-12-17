@@ -28,7 +28,7 @@ import haxe.io.Path;
 import portable.FileStamp;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LiveRefusal;
+import cli.live.LiveRefusal;
 
 private typedef SourceRead = {
 	final version:Bytes;
@@ -368,7 +368,7 @@ class CompilerSession {
 	}
 
 	/**
-	 * The live host writes `<output>.live.refused` (`cli.LiveRefusal`) when `--strict-live` refuses a revision. The app
+	 * The live host writes `<output>.live.refused` (`cli.live.LiveRefusal`) when `--strict-live` refuses a revision. The app
 	 * keeps running the older revision, so a patch built on the refused one could never apply, and neither could any after
 	 * it. The compiler takes the refused revisions back before it reads the sources, and this build patches the revision
 	 * the app runs, with the refused edits in it again.

@@ -1124,7 +1124,7 @@ def measure_small_project_mode(out, mode, expected_server):
 
 
 # The live part (tests/perf/live-baseline.json): `haxeon run --watch` as a user runs it, on two apps that it patches, timed from the save
-# of each edit to the running app's patch-applied event, from the watch-events file (cli.WatchEvents) and the reports the build
+# of each edit to the running app's patch-applied event, from the watch-events file (cli.live.WatchEvents) and the reports the build
 # prints at the detailed verbosity. Each app takes LIVE_WARM_EDITS unmeasured body edits (the first edits of a session pay for
 # what it has not compiled yet), then LIVE_BODY_EDITS body edits, whose median is kept, and one signature edit, which recompiles
 # the changed function's callers and patches an adapter in. Edits are LIVE_EDIT_GAP_SECONDS apart, as a user's are, so the

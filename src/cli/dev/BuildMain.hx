@@ -1,9 +1,9 @@
-package build;
+package cli.dev;
 
 import haxe.io.Path;
-import cli.dev.ToolArtifacts;
 import build.BuildEnvironment;
 import build.BuildPlanner;
+import build.HashLinkPath;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
@@ -12,6 +12,7 @@ import build.execution.Executor;
 import build.execution.ProcessRunner;
 import build.LoweringContext;
 import build.PlanLowerer;
+import build.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -260,7 +261,7 @@ class BuildMain {
 		return currentEnvironment().projectRoot;
 
 	static function usage(status:Int = 0):Int {
-		Sys.println("Usage: haxe common.hxml --run build.BuildMain <command>");
+		Sys.println("Usage: haxe common.hxml --run cli.dev.BuildMain <command>");
 		Sys.println("  native [preset]  Configure and build HashLink and the runtime");
 		Sys.println("  bootstrap        Rebuild the checked-in compiler through convergence");
 		Sys.println("  bootstrap-self   Verify the checked-in compiler rebuilds identically");

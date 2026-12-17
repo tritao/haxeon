@@ -37,10 +37,10 @@ import build.native.NativeCMakeProvider;
 import build.native.NativeCache;
 import build.native.NativeDependencyScanner;
 import build.native.NativeToolchain;
-import cli.LiveHostBuild;
-import cli.WatchEventLines;
-import cli.WatchEvents;
-import cli.WatchRun;
+import cli.live.LiveHostBuild;
+import cli.live.WatchEventLines;
+import cli.live.WatchEvents;
+import cli.live.WatchRun;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
@@ -1064,7 +1064,7 @@ class BuildSystemMain {
 	}
 
 	/** The watch snapshot stats each Haxe file under the source roots and the manifest, and nothing else. */
-	@:access(cli.WatchRun)
+	@:access(cli.live.WatchRun)
 	static function testWatchSnapshot():Void {
 		var root = temporaryDirectory("watch-snapshot");
 		writePackage(root, '{"version":1,"package":{"name":"watched"},"entry":"Main","sourceRoots":["src"]}',

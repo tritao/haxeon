@@ -23,8 +23,14 @@ import build.native.HostCommand;
 import build.native.NativeCMakeProvider;
 import build.native.ToolchainCheck;
 import cli.HaxeArguments.HaxeCompilation;
-import cli.WatchRun.WatchChange;
-import cli.WatchRun.WatchProfiling;
+import cli.diagnostics.AllocationReport;
+import cli.diagnostics.HeapInspector;
+import cli.live.AndroidWatch;
+import cli.live.LiveEntryPoints;
+import cli.live.LiveHostBuild;
+import cli.live.WatchRun;
+import cli.live.WatchRun.WatchChange;
+import cli.live.WatchRun.WatchProfiling;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
@@ -251,7 +257,8 @@ class Cli {
 					LintCommand.run([for (argument in arguments) if (argument != NO_SERVER) argument], stdlib,
 						(rule, files,
 						fix) -> (server && !fix ? lintInCheckServer(rule, files) : null) ?? runCompilerRole("lint",
-						"LintMain", ['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
+						"cli.LintMain",
+						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
 				case "build": build(arguments, Build);
 				case "check": build(arguments, Check);
 				case "doc": build(arguments, Doc);
@@ -264,7 +271,7 @@ class Cli {
 				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
 					AllocationReport.run(arguments.slice(1));
 				case "heap": HeapInspector.run(arguments);
-				case "hl-stat": runCompilerRole("hl-stat", "cli.HlStatCommand", arguments);
+				case "hl-stat": runCompilerRole("hl-stat", "cli.diagnostics.HlStatCommand", arguments);
 				case "lsp": languageServer(arguments);
 				case "ffi": ffi(arguments);
 				case "dev": cli.dev.DevCommand.run(arguments, haxeonHome());
@@ -866,10 +873,10 @@ class Cli {
 	static function ffi(arguments:Array<String>):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		return switch command {
-			case "import": runCompilerRole("ffi-import", "FfiImportMain", arguments);
-			case "audit": runCompilerRole("ffi-audit", "FfiAuditMain", arguments);
-			case "check": runCompilerRole("ffi-check", "FfiCheckMain", arguments);
-			case "project": runCompilerRole("ffi-project", "FfiProjectMain", arguments);
+			case "import": runCompilerRole("ffi-import", "compiler.ffi.FfiImportMain", arguments);
+			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.FfiAuditMain", arguments);
+			case "check": runCompilerRole("ffi-check", "compiler.ffi.FfiCheckMain", arguments);
+			case "project": runCompilerRole("ffi-project", "compiler.ffi.FfiProjectMain", arguments);
 			case _: throw new UsageError('Usage: haxeon ffi import|audit|check|project ... (unknown ffi command "$command")');
 		};
 	}
@@ -898,7 +905,7 @@ class Cli {
 	/** `haxeon lsp`: the language server, given its SDK's standard library. */
 	static function languageServer(arguments:Array<String>):Int {
 		var home = haxeonHome();
-		return runCompilerRole("lsp", "LspMain", ['--stdlib=${Sdk.stdlib(home)}'].concat(arguments));
+		return runCompilerRole("lsp", "editor.lsp.LspMain", ['--stdlib=${Sdk.stdlib(home)}'].concat(arguments));
 	}
 
 	/** `haxeon script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */

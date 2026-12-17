@@ -1,7 +1,7 @@
+package editor.lsp;
+
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
-import editor.lsp.LspDispatcher;
-import editor.lsp.LspProtocol;
 import haxe.io.Bytes;
 import haxe.io.Eof;
 

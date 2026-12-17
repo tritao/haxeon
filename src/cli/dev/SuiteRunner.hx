@@ -156,10 +156,10 @@ class SuiteRunner {
 		}
 		var artifacts = new ToolArtifacts(home),
 			pins = [
-				{variable: "HAXEON_MAIN_HL", main: "Main"},
+				{variable: "HAXEON_MAIN_HL", main: "compiler.driver.SimpleMain"},
 				{variable: "HAXEON_COMPILER_SERVER_HL", main: "cli.CompilerServer"},
 				{variable: "HAXEON_COMPILER_HL", main: "compiler.driver.CompilerMain"},
-				{variable: "HAXEON_BUILD_HL", main: "build.BuildMain"},
+				{variable: "HAXEON_BUILD_HL", main: "cli.dev.BuildMain"},
 				{variable: "HAXEON_TEST_CLI_HL", main: "cli.Cli"}
 			],
 			resolved = new Map<String, String>(),

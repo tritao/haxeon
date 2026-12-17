@@ -300,8 +300,8 @@ The Unix wrappers pass their arguments on; `test.sh` and `test-driver.sh` build 
 `bootstrap-compiler.sh` runs the bootstrap without the CLI, so it works before HashLink is built. `haxeon dev test` runs its
 suites through Bash, so it needs a Unix shell.
 
-`build.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
-(`.tools/haxe/haxe common.hxml --run build.BuildMain native|bootstrap|test|doctor`) is only needed when there is no HashLink
+`cli.dev.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
+(`.tools/haxe/haxe common.hxml --run cli.dev.BuildMain native|bootstrap|test|doctor`) is only needed when there is no HashLink
 to run the CLI on; its `doctor` checks for git, cmake, ninja and the pinned Haxe.
 
 ## Scripts
@@ -381,8 +381,8 @@ Scripts in this tree do not build their own copy of the compiler or another entr
 HashLink build:
 
 ```sh
-compiler=$(scripts/haxeon dev tool-path compiler.tools.CompilerMain)   # the compiler CLI
-main=$(scripts/haxeon dev tool-path Main)                                # the compiler entry the driver uses
+compiler=$(scripts/haxeon dev tool-path compiler.tools.CompilerMain) # the compiler CLI
+main=$(scripts/haxeon dev tool-path compiler.driver.SimpleMain) # the compiler entry the driver uses
 probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 ```
 
@@ -449,7 +449,7 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-`scripts/build-native.sh` runs those two commands, and `build.BuildMain native [preset]` runs the same build without Bash.
+`scripts/build-native.sh` runs those two commands, and `cli.dev.BuildMain native [preset]` runs the same build without Bash.
 
 On a fresh Windows checkout, run `scripts/setup.ps1` from a Visual Studio
 developer shell. It installs the pinned tools and selects the `windows-msvc`

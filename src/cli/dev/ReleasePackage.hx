@@ -4,7 +4,7 @@ import build.AotCompiler;
 import build.HashLinkPath;
 import build.Sdk;
 import build.execution.ProcessRunner;
-import cli.LiveHostBuild;
+import cli.live.LiveHostBuild;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import project.PackageManifest;

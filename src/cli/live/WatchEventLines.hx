@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 /**
 	The lines one rebuild prints, on their way to the events file as `output-line` events.

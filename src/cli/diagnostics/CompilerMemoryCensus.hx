@@ -1,4 +1,4 @@
-package cli;
+package cli.diagnostics;
 
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;

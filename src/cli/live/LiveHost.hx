@@ -1,6 +1,6 @@
-package cli;
+package cli.live;
 
-import cli.LivePublication.LiveDescription;
+import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxeon.ProfileSpan;

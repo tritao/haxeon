@@ -1,4 +1,4 @@
-package cli;
+package cli.diagnostics;
 
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;

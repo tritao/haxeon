@@ -1,4 +1,4 @@
-package cli;
+package cli.diagnostics;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.driver.CompilerSession;

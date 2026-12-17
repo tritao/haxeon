@@ -1,4 +1,4 @@
-package cli;
+package cli.diagnostics;
 
 import build.execution.ProcessStatus;
 import compiler.core.InternalError;

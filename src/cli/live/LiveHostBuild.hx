@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 import build.AotCompiler;
 import build.BuildSession;
@@ -18,7 +18,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * The live development host (`cli.LiveHost`) that `haxeon run --watch` runs an app in when it can host it
+ * The live development host (`cli.live.LiveHost`) that `haxeon run --watch` runs an app in when it can host it
  * (`missingEntryPoints`): a module built with Haxeon from the compiler's sources, in the ordinary flavor or, under
  * `--profile`, the instrumented one, so a capture shows the host's polling and patching beside the app's calls. A release
  * ships both beside its VM (`AotCompiler.shipped`, which `haxeon dev package` builds with `build`), as it has no sources to
@@ -54,7 +54,7 @@ class LiveHostBuild {
 		var manifest = Json.stringify({
 			version: 1,
 			"package": {name: "haxeon-live-host"},
-			entry: "cli.LiveHost",
+			entry: "cli.live.LiveHost",
 			sourceRoots: [Path.join([source, "src"])],
 			scopeSourceRoots: false,
 			target: "host",

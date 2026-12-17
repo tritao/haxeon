@@ -1,9 +1,7 @@
-package editor;
+package profiler;
 
 import compiler.core.InternalError;
 import haxe.Int64;
-import profiler.HldiClient;
-import profiler.ProfilerSession;
 import profiler.ProfilerSession.ProfileAggregate;
 import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;

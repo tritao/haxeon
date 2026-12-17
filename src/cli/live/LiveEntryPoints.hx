@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 /** The static functions of an app's entry class the live host (`LiveHost`) calls, by name. */
 @:nullSafety(Strict)

@@ -1,3 +1,5 @@
+package compiler.ffi;
+
 import compiler.core.InternalError;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.cxx.CxxHeaderImporter;

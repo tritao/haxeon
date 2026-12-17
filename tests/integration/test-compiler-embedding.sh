@@ -22,10 +22,10 @@ cp "$repo_dir/tests/fixtures/self-hosting/Main.hx" "$project_dir/src/Main.hx"
 HAXEON_SDK="${HAXEON_SDK:-$repo_dir/out/sdk}" HAXEON_COMPILER_SOURCE="$repo_dir/src" \
     haxeon_source_cli run --project "$project_dir/haxeon.json" "$@"
 
-# The library must not replace the consumer's entry with its own compiler CLI Main.
+# The library must not bring its own command-line compiler entry into the consumer's inputs.
 source_manifest="$project_dir/build/host/main.hl.sources.txt"
-if rg -F -x -q "$repo_dir/src/Main.hx" "$source_manifest"; then
-    echo "compiler library must exclude command-line Main from explicit consumer inputs" >&2
+if rg -F -x -q "$repo_dir/src/compiler/driver/SimpleMain.hx" "$source_manifest"; then
+    echo "compiler library must exclude its command-line entry from explicit consumer inputs" >&2
     exit 1
 fi
 rg -F -x -q "$project_dir/src/Main.hx" "$source_manifest"

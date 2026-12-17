@@ -1,3 +1,5 @@
+package cli;
+
 /**
  * The lint rules that need the compiler's analysis, which the command line (`cli.Cli`) does not link the compiler for:
  * `haxeon lint --only RULE FILE...` runs this tool with the rule and the files (`cli.TypedLint`), and `haxeon lint --fix` with

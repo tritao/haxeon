@@ -1,6 +1,7 @@
+package compiler.ffi;
+
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
-import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ir.Ir.IrCNative;
 import sys.io.File;

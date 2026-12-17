@@ -1,4 +1,5 @@
-import editor.LanguageServiceProtocol;
+package editor;
+
 import haxe.io.Eof;
 
 /** Standalone JSON-lines entry point for a Pragtical host process. */

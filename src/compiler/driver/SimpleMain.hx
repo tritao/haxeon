@@ -1,3 +1,5 @@
+package compiler.driver;
+
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
@@ -7,7 +9,7 @@ import sys.io.File;
 
 /** Command-line compiler entry point for producing a complete HashLink module. */
 @:nullSafety(Strict)
-class Main {
+class SimpleMain {
 	static function main():Void
 		compileRequest(Sys.args());
 

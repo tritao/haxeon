@@ -1,4 +1,4 @@
-package editor;
+package profiler;
 
 import compiler.core.InternalError;
 import profiler.ProfilerSession.ProfileStack;

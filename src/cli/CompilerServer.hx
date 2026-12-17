@@ -1,5 +1,8 @@
 package cli;
 
+import cli.diagnostics.AllocationCensus;
+import cli.diagnostics.CompilerMemoryCensus;
+import cli.diagnostics.CompilerMemoryLog;
 import compiler.Compiler;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;

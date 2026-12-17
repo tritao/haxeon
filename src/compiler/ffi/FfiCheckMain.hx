@@ -1,3 +1,5 @@
+package compiler.ffi;
+
 import compiler.core.InternalError;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;

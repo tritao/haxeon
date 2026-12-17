@@ -1,8 +1,9 @@
-package cli;
+package cli.live;
 
 import build.ProjectBuild;
 import build.Target;
 import build.execution.OutputCapture;
+import cli.ProfileCapture;
 import compiler.core.InternalError;
 import compiler.driver.Verbosity;
 import haxe.Json;

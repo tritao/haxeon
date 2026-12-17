@@ -39,7 +39,7 @@ class AotBuild {
 				throw new InternalError('Usage: haxeon dev aot [--toolchain=NAME] [--no-publish] (unexpected "$argument")');
 		home = Path.normalize(home);
 		if (Sys.getEnv("HAXEON_NATIVE_READY") != "1") {
-			var nativeStatus = build.BuildMain.buildNative(new build.BuildEnvironment(home,
+			var nativeStatus = BuildMain.buildNative(new build.BuildEnvironment(home,
 				Path.join([home, "out"])));
 			if (nativeStatus != 0)
 				return nativeStatus;

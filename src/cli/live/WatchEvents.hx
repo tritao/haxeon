@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 import haxe.Json;
 import sys.io.File;

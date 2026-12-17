@@ -1,3 +1,4 @@
+import cli.live.LiveRefusal;
 import compiler.Compiler.CompileResult;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
@@ -7,7 +8,6 @@ import haxe.crypto.Base64;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LiveRefusal;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 

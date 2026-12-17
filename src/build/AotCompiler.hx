@@ -16,7 +16,7 @@ import sys.io.File;
  * A release also ships, beside the VM (`cli.dev.ReleasePackage`), the other programs a checkout builds from the compiler's
  * sources when a command needs them (`shipped`): the compiler's roles as bytecode, `haxeon-compiler.hl`, which it runs on the VM
  * when it has no executable, as it runs the CLI's own bytecode (`haxeon-cli.hl`), and the live development host
- * (`cli.LiveHostBuild`). A release has no pinned Haxe or sources to build them from, as a checkout does.
+ * (`cli.live.LiveHostBuild`). A release has no pinned Haxe or sources to build them from, as a checkout does.
  *
  * Each is used only while it is current: built from the sources the CLI would otherwise build it from. Its stamp
  * (`haxeon-aot.sources`, `haxeon-compiler.hl.sources`, ...) holds the digest of those sources when it was built; a program

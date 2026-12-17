@@ -43,10 +43,10 @@ class LiveStringArrayMain {
 			"a live build must stamp its publication key for the host to poll");
 		CompilerDriver.compile(CompilerArguments.parse([
 			"--target=hl",
-			"--entry=cli.LiveHost",
+			"--entry=cli.live.LiveHost",
 			"--root=src",
 			"--output=" + host,
-			"src/cli/LiveHost.hx"
+			"src/cli/live/LiveHost.hx"
 		]), _ -> {}, new CompilerSession());
 		expect(FileSystem.exists(host), "the live host must build");
 		var status = Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [host, output, "Main", "[]"]);

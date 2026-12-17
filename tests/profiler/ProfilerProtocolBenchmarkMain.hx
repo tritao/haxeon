@@ -1,5 +1,5 @@
-import editor.ProfilerService;
 import haxe.Json;
+import profiler.ProfilerService;
 import sys.thread.Mutex;
 
 class ProfilerProtocolBenchmarkMain {

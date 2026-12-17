@@ -1,5 +1,6 @@
 package cli;
 
+import cli.live.LiveEntryPoints;
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
 import compiler.core.Diagnostic.CompileError;

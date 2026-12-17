@@ -1,5 +1,7 @@
 package cli;
 
+import cli.diagnostics.AllocationReport;
+
 private typedef CommandHelp = {
 	/** The command as typed; a placeholder (`SCRIPT.hx`) for a form that is not a word. */
 	final name:String;

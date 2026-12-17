@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 import build.BuildScope;
 import build.BuildSession;

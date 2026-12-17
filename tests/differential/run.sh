@@ -32,7 +32,7 @@ mkdir -p "$out_dir"
 # Compile with haxeon: the HashLink build of the compiler entry point the caller pinned (HAXEON_MAIN_HL), else the cached build of this
 # tree's sources.
 if [[ -z ${HAXEON_MAIN_HL:-} || ! -f $HAXEON_MAIN_HL ]]; then
-	HAXEON_MAIN_HL=$("$root_dir/scripts/haxeon" dev tool-path Main)
+	HAXEON_MAIN_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.SimpleMain)
 fi
 realtime_compile() {
 	(cd "$root_dir" && run_hl "$root_dir/out:$hashlink_dir" "$HAXEON_MAIN_HL" "$1" "$2")

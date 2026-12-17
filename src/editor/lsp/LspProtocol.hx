@@ -19,7 +19,7 @@ import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.TextEdit;
 import compiler.service.SyntaxFeatures;
-import editor.ProfilerService;
+import profiler.ProfilerService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.ProjectWorkspace;

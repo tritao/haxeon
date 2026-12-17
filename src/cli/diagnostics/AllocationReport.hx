@@ -1,4 +1,4 @@
-package cli;
+package cli.diagnostics;
 
 import compiler.core.InternalError;
 import haxe.Json;

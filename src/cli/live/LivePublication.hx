@@ -1,4 +1,4 @@
-package cli;
+package cli.live;
 
 typedef LiveDescription = {
 	final revision:Int;

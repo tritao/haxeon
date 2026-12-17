@@ -26,7 +26,7 @@ class TestDriverCommand {
 		}
 		var artifacts = new ToolArtifacts(home), buildTool = pinned("HAXEON_BUILD_HL");
 		if (buildTool == null)
-			buildTool = artifacts.resolve({main: "build.BuildMain", classPaths: [], defines: []});
+			buildTool = artifacts.resolve({main: "cli.dev.BuildMain", classPaths: [], defines: []});
 		if (pinned("HAXEON_COMPILER_SERVER_HL") == null)
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL",
 				artifacts.resolve({main: "cli.CompilerServer", classPaths: [], defines: []}));
