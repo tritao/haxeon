@@ -1927,10 +1927,31 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/** The structures attributed to units so far, which typing a helper can add to (`madeBesidesRequests`). */
 	var anonymousUses = 0;
 
-	/** How much typing has made that the program types or lists besides helper requests: what a standalone helper adds nothing to. */
+	/** The generic owners and enum specializations typing asked for so far, each time it asked (`madeBesidesRequests`). */
+	var specializationsAsked = 0;
+
+	/**
+	 * Asks the output being typed for generic owner `owner`. Counted each time, as one asked for before is made again by a build
+	 * whose code that asked first is kept: a helper that asks for one is made with it (`madeBesidesRequests`).
+	 */
+	public function requestOwner(owner:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation):Void {
+		specializationsAsked++;
+		output.requestOwner(owner);
+	}
+
+	/** Asks the output being typed for enum specialization `name` of `type`, counted as `requestOwner` counts. */
+	public function discoverEnum(name:String, type:CompilerType):Void {
+		specializationsAsked++;
+		output.discoverEnum(name, type);
+	}
+
+	/**
+	 * How much typing has made that the program types or lists besides helper requests, with the specializations it asked for: what
+	 * a standalone helper adds nothing to.
+	 */
 	function madeBesidesRequests():Int
 		return programOutput.closureConversion.generatedFunctionCount() + representation.genericOwnerRequestCount()
-			+ enumRepresentations.count() + Lambda.count(keyPaths.definitions) + anonymousUses;
+			+ enumRepresentations.count() + Lambda.count(keyPaths.definitions) + anonymousUses + specializationsAsked;
 
 	/** Makes generated helper `helper` with `make`, recording what it reads as the helper's unit (`requestHelper`). */
 	public function typeHelper<T>(helper:String, make:() -> T, reusable:Bool = false):T {
