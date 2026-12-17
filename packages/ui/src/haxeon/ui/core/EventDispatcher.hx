@@ -144,7 +144,7 @@ class EventDispatcher {
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		rememberPointer(pointerId, x, y);
 		var path = hitPath(x, y);
 		var targetPath = capturedPath(pointerId);
@@ -178,7 +178,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null,
+			data:Null<UiEventData> = null,
 			timestamp:Float = -1.0):Void {
 		if (capturedIds.exists(pointerId)) pointerCancel(pointerId, x, y, modifiers, data);
 		// Suppression belongs to one press/release sequence, never a later one.
@@ -224,7 +224,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier,
 			pointerId:Int,
-			data:Dynamic,
+			data:Null<UiEventData>,
 			timestamp:Float):Void {
 		var currentRoot = root;
 		if (currentRoot == null) return;
@@ -266,7 +266,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		var probe = pointerUpProbe;
 		var stageStarted = probe == null ? 0.0 : PlatformClock.now();
 		rememberPointer(pointerId, x, y);
@@ -323,7 +323,7 @@ class EventDispatcher {
 			x:Float,
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		var path = capturedPath(pointerId);
 		var pressedP = pressedPath(pointerId);
 		if (path.length == 0) path = pressedP;
@@ -361,7 +361,8 @@ class EventDispatcher {
 			modifiers));
 	}
 
-	internal function key(kind:String, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
+	internal function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(),
+			scancode:Int = 0):Bool {
 		var node = focus.focusedNode();
 		if (node == null) {
 			if (kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat) {
@@ -459,7 +460,7 @@ class EventDispatcher {
 		return lastCommandResult.succeeded;
 	}
 
-	internal function text(kind:String, text:Null<String>, data:Dynamic = null):Void {
+	internal function text(kind:UiEventKind, text:Null<String>, data:Null<UiEventData> = null):Void {
 		var node = focus.focusedNode();
 		if (node == null) return;
 		var path = HitTest.pathTo(node);
@@ -470,12 +471,12 @@ class EventDispatcher {
 	}
 
 	/** Dispatches a platform semantic action from its addressed node through capture and bubble. */
-	public function targetEvent(kind:String,
+	public function targetEvent(kind:UiEventKind,
 			id:WidgetId,
 			text:Null<String> = null,
 			deltaX:Float = 0.0,
 			deltaY:Float = 0.0,
-			data:Dynamic = null):Bool {
+			data:Null<UiEventData> = null):Bool {
 		if (root == null || id == null) return false;
 		var path = HitTest.pathTo(root.find(id));
 		if (path.length == 0) return false;
@@ -536,7 +537,7 @@ class EventDispatcher {
 		for (pointerId in hovering) clearPointer(pointerId);
 	}
 
-	internal function focusEvent(id:WidgetId, kind:String):Void {
+	internal function focusEvent(id:WidgetId, kind:UiEventKind):Void {
 		var node = focus.eligibleNode(id);
 		if (node == null) node = findNode(id);
 		if (node == null) return;
@@ -640,7 +641,7 @@ class EventDispatcher {
 	}
 
 	/** Skip constructing a routed event and path snapshot only when no node can observe it. */
-	static function pathHasHandler(path:Array<RenderNode>, last:Int, kind:String):Bool {
+	static function pathHasHandler(path:Array<RenderNode>, last:Int, kind:UiEventKind):Bool {
 		for (index in 0...(last + 1)) if (path[index].hasEventHandler(kind, index == last)) return true;
 		return false;
 	}
@@ -791,7 +792,7 @@ class EventDispatcher {
 		node.invoke(event);
 	}
 
-	function updateDirectState(node:RenderNode, kind:String):Void {
+	function updateDirectState(node:RenderNode, kind:UiEventKind):Void {
 		if (kind == UiEventKind.Focus) setState(node, StyleState.Focused, true);
 		else if (kind == UiEventKind.Blur || kind == UiEventKind.FocusLost) setState(node, StyleState.Focused, false);
 	}

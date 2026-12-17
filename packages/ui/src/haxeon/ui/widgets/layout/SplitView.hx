@@ -295,10 +295,10 @@ class SplitView implements View {
 		divider.on(UiEventKind.KeyDown, handleKey);
 		divider.on(UiEventKind.KeyRepeat, handleKey);
 		divider.on(UiEventKind.AccessibilityIncrement, event -> {
-			updateExtent(pane, pane.extent.value + keyboardStep() * actionGranularity(event), true);
+			updateExtent(pane, pane.extent.value + keyboardStep() * event.accessibilitySteps(), true);
 		});
 		divider.on(UiEventKind.AccessibilityDecrement, event -> {
-			updateExtent(pane, pane.extent.value - keyboardStep() * actionGranularity(event), true);
+			updateExtent(pane, pane.extent.value - keyboardStep() * event.accessibilitySteps(), true);
 		});
 		divider.on(UiEventKind.PointerUp, _ -> drag.dragging = false);
 		divider.on(UiEventKind.PointerCancel, _ -> drag.dragging = false);
@@ -320,10 +320,6 @@ class SplitView implements View {
 
 	static inline function keyboardStep():Float return 8.0;
 
-	static function actionGranularity(event:UiEvent):Int {
-		var action:AccessibilityActionData = cast event.data;
-		return action != null && action.granularity > 1 ? action.granularity : 1;
-	}
 
 	/** Keep nested floating content in its pane's layer, below the resize chrome. */
 	function paneContent(context:BuildContext, key:String, content:ViewRoot):RenderNode {

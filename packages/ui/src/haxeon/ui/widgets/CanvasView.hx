@@ -38,7 +38,7 @@ class CanvasView implements View {
 	/** Optional fingerprint for retaining the encoded display list across builds. */
 	public final cacheKey:Null<String>;
 	final painter:Canvas->ResolvedLayoutItem->Void;
-	final handlers:Map<String, Array<UiEvent->Void>>;
+	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
 
 	/**
 	 * A region painted by `painter`, called with a canvas and the region's laid-out box. Throws when `key` is empty or
@@ -61,7 +61,6 @@ class CanvasView implements View {
 		this.cacheKey = cacheKey;
 		this.painter = painter;
 		this.style = defaultStyle().overriddenBy(style);
-		handlers = new Map();
 	}
 
 	/** Creates a canvas view whose painter does not need resolved geometry. */
@@ -81,16 +80,9 @@ class CanvasView implements View {
 	 * Adds `handler` for events of `kind` on the region, and returns the view, for chaining. Throws without a kind or
 	 * handler.
 	 */
-	public function on(kind:String, @:escaping handler:UiEvent->Void):CanvasView {
-		if (kind == null
-			|| kind.isEmpty()
-			|| handler == null) throw new Exception("Canvas view handlers require an event kind and callback");
-		var values = handlers.get(kind);
-		if (values == null) {
-			values = [];
-			handlers.set(kind, values);
-		}
-		values.push(handler);
+	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):CanvasView {
+		if (kind == null || handler == null) throw new Exception("Canvas view handlers require an event kind and callback");
+		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
 
@@ -103,7 +95,7 @@ class CanvasView implements View {
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);
 			node.onPaint(painter, cacheKey);
-			for (kind in handlers.keys()) for (handler in handlers.get(kind)) node.on(kind, handler);
+			for (entry in handlers) node.on(entry.kind, entry.handler);
 			return node;
 		});
 	}

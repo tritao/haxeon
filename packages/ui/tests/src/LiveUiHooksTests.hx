@@ -103,9 +103,9 @@ class LiveUiHooksTests {
 		// Input between release and rebuild finds no target and must not reach the released handlers.
 		click(context);
 		context.scroll(10, 10, 0, 20);
-		context.key("down", UiKey.Tab);
-		context.key("up", UiKey.Tab);
-		context.text("commit", "x");
+		context.key(UiEventKind.KeyDown, UiKey.Tab);
+		context.key(UiEventKind.KeyUp, UiKey.Tab);
+		context.text(UiEventKind.TextInput, "x");
 		context.pointerLeave();
 		check(oldClicks == 1, "a released handler must not run");
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(second),

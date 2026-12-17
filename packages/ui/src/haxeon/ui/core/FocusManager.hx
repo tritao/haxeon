@@ -236,6 +236,8 @@ class FocusManager {
 		return eligibleNode(id) != null;
 
 	function move(direction:Int):Null<WidgetId> {
+		// A released tree keeps focus by ID for the rebuild; there is nothing to move it to until then.
+		if (root == null) return null;
 		ensureCollected();
 		if (order.length == 0) {
 			focusedId = null;

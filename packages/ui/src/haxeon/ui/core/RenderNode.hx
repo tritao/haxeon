@@ -971,14 +971,14 @@ class RenderNode {
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
 	 * a target's default listener runs once, and an ancestor's default listener does not run for them. */
-	public function on(kind:String, @:escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		return addHandler(kind, handler, deliveryPhase(phase));
 	}
 
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets.controls
-		.Tabs) function onTargetBubble(kind:String,
+		.Tabs) function onTargetBubble(kind:UiEventKind,
 			@:escaping handler:UiEvent->Void):RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}
@@ -994,10 +994,9 @@ class RenderNode {
 		};
 	}
 
-	function addHandler(kind:String, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
+	function addHandler(kind:UiEventKind, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
-		if (kind == null || kind.isEmpty()
-			|| handler == null) throw new Exception("Event handlers require a kind and callback");
+		if (kind == null || handler == null) throw new Exception("Event handlers require a kind and callback");
 		if (handlers == null) handlers = [];
 		handlers.push(new HandlerEntry(kind, phase, handler, primaryClickAlso));
 		return this;
@@ -1606,7 +1605,7 @@ class RenderNode {
 	}
 
 	/** Whether this node can observe the routed event in its position on the path. */
-	@:allow(haxeon.ui.core.EventDispatcher) function hasEventHandler(kind:String, target:Bool):Bool {
+	@:allow(haxeon.ui.core.EventDispatcher) function hasEventHandler(kind:UiEventKind, target:Bool):Bool {
 		var entries = handlers;
 		if (entries != null) for (entry in entries) if ((entry.kind == kind
 			|| (entry.primaryClickAlso && kind == UiEventKind.Click)) && (target
@@ -1707,12 +1706,12 @@ private class LayoutTextStyles {
 
 /** One event handler and the kind and phase it listens to; a node has few, so a flat list beats a map per node. */
 private class HandlerEntry {
-	public final kind:String;
+	public final kind:UiEventKind;
 	public final phase:HandlerPhase;
 	public final handler:UiEvent->Void;
 	public final primaryClickAlso:Bool;
 
-	public function new(kind:String, phase:HandlerPhase, @:escaping handler:UiEvent->Void,
+	public function new(kind:UiEventKind, phase:HandlerPhase, @:escaping handler:UiEvent->Void,
 			primaryClickAlso:Bool = false) {
 		this.kind = kind;
 		this.phase = phase;

@@ -1273,7 +1273,8 @@ class FrameworkSmoke {
 		var sharedSemantics:Semantics = cast sharedRoot.semantics;
 		if (sharedSemantics == null || sharedSemantics.value != "á🙂"
 			|| sharedSemantics.documentLength != 3) return 294;
-		context.text(UiEventKind.TextEdit, null, new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3));
+		context.text(UiEventKind.TextEdit, null,
+			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3)));
 		if (sharedDocument.text != "áx🙂" || sharedEdit == null || sharedEdit.replacementStart != 2
 			|| sharedEdit.replacementEnd != 2 || sharedEdit.replacementText != "x" || sharedEdit.replacedText != ""
 			|| !sharedEdit.hasComposition || sharedEdit.compositionStart != 2
@@ -1281,7 +1282,8 @@ class FrameworkSmoke {
 		sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
 		if (sharedEditor.layout.text != sharedDocument.text
 			|| sharedEditor.compositionStart != 2 || sharedEditor.compositionEnd != 3) return 215;
-		context.text(UiEventKind.TextEdit, null, new PlatformTextEdit(TextEditAction.Commit, "x", 2, 3, 3, 3, -1, -1));
+		context.text(UiEventKind.TextEdit, null,
+			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Commit, "x", 2, 3, 3, 3, -1, -1)));
 		if (sharedDocument.text != "áx🙂" || sharedEditor.compositionStart != -1) return 216;
 		sharedDocument.replace(0, sharedDocument.codepointCount, "external update");
 		context.submit(sharedField, new LayoutFrame(256.0, 192.0));
@@ -1352,7 +1354,7 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Backspace);
 		if (fieldEditor.text != "🙂" || fieldEditor.selectionEnd != 0) return 43;
 		var compositionEdit = new PlatformTextEdit(TextEditAction.Compose, "x", 1, 1, 2, 2, 1, 2);
-		context.text(UiEventKind.TextEdit, null, compositionEdit);
+		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(compositionEdit));
 		if (fieldEditor.text != "🙂x" || fieldEditor.compositionStart != 1
 			|| fieldEditor.compositionEnd != 2) return 44;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
@@ -1361,7 +1363,7 @@ class FrameworkSmoke {
 			|| fieldDiagnostics.compositionEnd != 2
 			|| fieldDiagnostics.compositionText != "x" || fieldDiagnostics.caretRect == null) return 213;
 		var commitEdit = new PlatformTextEdit(TextEditAction.Commit, "x", 1, 2, 2, 2, -1, -1);
-		context.text(UiEventKind.TextEdit, null, commitEdit);
+		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(commitEdit));
 		if (fieldEditor.compositionStart != -1 || fieldEditor.text != "🙂x") return 45;
 		var cancelEdit = new PlatformTextEdit(TextEditAction.SetComposition, null, 0, 0, 2, 2, 1, 2);
 		if (!fieldEditor.applyTextEdit(cancelEdit) || fieldEditor.compositionStart != 1
@@ -1892,10 +1894,10 @@ class FrameworkSmoke {
 		var editSeen = false;
 
 		// The coordinate probe is the caller's listener on the button, so it is passed as a modifier.
-		var buttonLocalX = -1.0;
+		var buttonLocalX = -1.0, probing = false;
 		var buttonProbe = new RootModifier();
 		buttonProbe.on(UiEventKind.PointerDown, event -> {
-			if ((event.data is String) && event.data == "coordinate-test") {
+			if (probing) {
 				buttonLocalX = event.localX;
 				event.preventDefault();
 			}
@@ -1937,22 +1939,14 @@ class FrameworkSmoke {
 		if (context.dirtyFlags != UiDirtyFlag.None) return 221;
 		var rootLocalX = -1.0;
 		root.on(UiEventKind.PointerDown, event -> {
-			if (event.data == "coordinate-test") rootLocalX = event.localX;
+			if (probing) rootLocalX = event.localX;
 		}, UiEventPhase.Capture);
 		var coordinatePoint = new Point(6.0, 7.0);
 		var coordinateGlobal = buttonNode.localToGlobal(coordinatePoint);
-		context.pointerDown(coordinateGlobal.x,
-			coordinateGlobal.y,
-			0,
-			haxeon.ui.core.UiEvent.UiModifier.empty(),
-			0,
-			"coordinate-test");
-		context.pointerUp(coordinateGlobal.x,
-			coordinateGlobal.y,
-			0,
-			haxeon.ui.core.UiEvent.UiModifier.empty(),
-			0,
-			"coordinate-test");
+		probing = true;
+		context.pointerDown(coordinateGlobal.x, coordinateGlobal.y, 0);
+		context.pointerUp(coordinateGlobal.x, coordinateGlobal.y, 0);
+		probing = false;
 		var expectedRootPoint = root.globalToLocal(coordinateGlobal);
 		if (!near(rootLocalX, expectedRootPoint.x) || !near(buttonLocalX, coordinatePoint.x)
 			|| !near(coordinateGlobal.x,
@@ -2004,9 +1998,9 @@ class FrameworkSmoke {
 			hoverLeaves++;
 		});
 		buttonNode.on(UiEventKind.PointerDown, event -> {
-			if (event.pointerId != 0 && event.data != null) {
-				var touchData:UiTouchData = cast event.data;
-				touchPressure = touchData.pressure;
+			switch event.data {
+				case Touch(touch) if (event.pointerId != 0): touchPressure = touch.pressure;
+				default:
 			}
 		});
 		buttonNode.on(UiEventKind.PointerCancel, _ -> {
@@ -2361,7 +2355,7 @@ class FrameworkSmoke {
 		context.pointerUp(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		if (scrollView.controller.offsetY != 0.0) return 246;
 		// A browser may deliver the entire swipe in a single move before lift.
-		var finger = new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0);
+		var finger = UiEventData.Touch(new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0));
 		context.pointerDown(100, 65, 0, UiModifier.empty(), 7, finger);
 		context.pointerMove(100, 62, UiModifier.empty(), 7, finger);
 		scrollbarCheck(scrollController.offsetY == 0, "a small touch stays a tap");

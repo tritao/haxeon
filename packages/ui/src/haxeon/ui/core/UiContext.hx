@@ -1264,13 +1264,15 @@ class UiContext implements Disposable {
 			null,
 			deltaX,
 			deltaY,
-			new AccessibilityActionData(action, selectionStart, selectionEnd, granularity));
-		return events.targetEvent(request.kind,
+			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+		var kind = request.kind;
+		if (kind == null) return false;
+		return events.targetEvent(kind,
 			widgetId,
 			request.value,
 			0.0,
 			0.0,
-			new AccessibilityActionData(action, selectionStart, selectionEnd, granularity));
+			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
 	}
 
 	/** Clears transient pointer state and reports loss of platform window focus. */
@@ -1310,7 +1312,7 @@ class UiContext implements Disposable {
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		updateModifiers(modifiers);
 		events.pointerMove(x, y, modifiers, pointerId, data);
@@ -1323,7 +1325,7 @@ class UiContext implements Disposable {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null,
+			data:Null<UiEventData> = null,
 			timestamp:Float = -1.0):Void {
 		ensureLive();
 		updateModifiers(modifiers);
@@ -1337,7 +1339,7 @@ class UiContext implements Disposable {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		updateModifiers(modifiers);
 		events.pointerUp(x, y, button, modifiers, pointerId, data);
@@ -1349,7 +1351,7 @@ class UiContext implements Disposable {
 			x:Float,
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		events.pointerCancel(pointerId, x, y, modifiers, data);
 		updateCursor();
@@ -1393,7 +1395,7 @@ class UiContext implements Disposable {
 	 * Reports a key event (`UiEventKind.KeyDown`, `KeyUp` or `KeyRepeat`) for the focused widget. Returns whether the
 	 * UI used it, so the host can pass on a key it did not.
 	 */
-	public function key(kind:String, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
+	public function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
 		ensureLive();
 		updateModifiers(modifiers);
 		// NativeKit preserves the keypad key code; UI controls share Enter behavior.
@@ -1405,7 +1407,7 @@ class UiContext implements Disposable {
 	 * Reports typed text (`UiEventKind.TextInput`) or an input method's composition (`TextEdit`) for the focused
 	 * widget.
 	 */
-	public function text(kind:String, value:Null<String>, data:Dynamic = null):Void {
+	public function text(kind:UiEventKind, value:Null<String>, data:Null<UiEventData> = null):Void {
 		ensureLive();
 		events.text(kind, value, data);
 	}

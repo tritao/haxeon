@@ -245,7 +245,7 @@ class NavigationStack implements Component {
 		});
 	}
 
-	static function listenCaptureAndTarget(node:RenderNode, kind:String, @:escaping handler:UiEvent->Void):Void {
+	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, @:escaping handler:UiEvent->Void):Void {
 		node.on(kind, handler, UiEventPhase.Capture);
 		node.on(kind, handler, UiEventPhase.Target);
 	}

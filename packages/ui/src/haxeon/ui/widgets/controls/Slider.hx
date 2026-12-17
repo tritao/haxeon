@@ -207,14 +207,8 @@ class Slider implements Component {
 				if (parsed != null) setValue(parsed);
 			}
 		});
-		node.on(UiEventKind.AccessibilityIncrement, event -> {
-			var action:AccessibilityActionData = cast event.data;
-			setValue(value + step * (action != null && action.granularity > 1 ? action.granularity : 1));
-		});
-		node.on(UiEventKind.AccessibilityDecrement, event -> {
-			var action:AccessibilityActionData = cast event.data;
-			setValue(value - step * (action != null && action.granularity > 1 ? action.granularity : 1));
-		});
+		node.on(UiEventKind.AccessibilityIncrement, event -> setValue(value + step * event.accessibilitySteps()));
+		node.on(UiEventKind.AccessibilityDecrement, event -> setValue(value - step * event.accessibilitySteps()));
 		return node;
 	}
 

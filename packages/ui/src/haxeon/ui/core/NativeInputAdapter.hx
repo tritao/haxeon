@@ -128,7 +128,7 @@ internal class NativeInputAdapter {
 					if (mouseTouchDown)
 						context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers,
 							touchPointerId(0),
-							new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0));
+							UiEventData.Touch(new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0)));
 					return true;
 				}
 				context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers);
@@ -139,8 +139,9 @@ internal class NativeInputAdapter {
 				snapshotModifiers(UiModifier.fromRaw(modifiers.rawValue));
 				if (mouseAsTouch) {
 					if (button.rawValue != NativeKitTypes.PointerButton.Left.rawValue) return true;
-					var touchData = new UiTouchData(TouchTool.Finger, action == InputAction.Press ? 1.0 : 0.0, 0.0,
-						0.0);
+					var touchData = UiEventData.Touch(new UiTouchData(TouchTool.Finger,
+						action == InputAction.Press ? 1.0 : 0.0,
+						0.0, 0.0));
 					if (action == InputAction.Press) {
 						mouseTouchDown = true;
 						context.pointerDown(x / coordinateScale, y / coordinateScale, 0,
@@ -192,10 +193,10 @@ internal class NativeInputAdapter {
 				dispatchKey(key, scancode, action, modifiers);
 				keyKind(action) != null;
 			case TextInput(eventSource, codepoint) if (matchesText(eventSource)):
-				context.text(UiEventKind.TextInput, fromCodepoint(codepoint), codepoint);
+				context.text(UiEventKind.TextInput, fromCodepoint(codepoint));
 				true;
 			case TextEdit(eventSource, edit) if (matchesText(eventSource)):
-				context.text(UiEventKind.TextEdit, edit.text, edit);
+				context.text(UiEventKind.TextEdit, edit.text, UiEventData.Composition(edit));
 				true;
 			case AccessibilityAction(eventSource, nodeId, action, value, selectionStart,
 				selectionEnd, granularity) if (eventSource == accessibilitySource):
@@ -206,7 +207,7 @@ internal class NativeInputAdapter {
 				pointerX = x;
 				pointerY = y;
 				var routedId = touchPointerId(pointerId);
-				var data = new UiTouchData(tool, pressure, tiltX, tiltY);
+				var data = UiEventData.Touch(new UiTouchData(tool, pressure, tiltX, tiltY));
 				if (action == TouchAction.Begin)
 					context.pointerDown(x / coordinateScale, y / coordinateScale, 0,
 						UiModifier.fromRaw(modifiers.rawValue), routedId, data);
@@ -273,7 +274,7 @@ internal class NativeInputAdapter {
 	function matchesText(eventSource:Handle):Bool
 		return eventSource == source || eventSource == accessibilitySource;
 
-	static function keyKind(action:InputAction):Null<String> {
+	static function keyKind(action:InputAction):Null<UiEventKind> {
 		if (action == InputAction.Press)
 			return UiEventKind.KeyDown;
 		if (action == InputAction.Release)

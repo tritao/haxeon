@@ -72,7 +72,7 @@ class GpuViewport implements View {
 	/** Paints over the content, in viewport coordinates; set with `setOverlay`. */
 	public var overlay(default, null):Null<Canvas->ResolvedLayoutItem->Void>;
 	var overlayRevision:Int;
-	final handlers:Map<String, Array<UiEvent->Void>>;
+	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
 	var draggingPointer:Null<Int>;
 	var lastPointerX:Float;
 	var lastPointerY:Float;
@@ -103,7 +103,6 @@ class GpuViewport implements View {
 		this.label = label == null ? "GPU viewport" : label;
 		this.overlay = null;
 		overlayRevision = 1;
-		handlers = new Map();
 		draggingPointer = null;
 		lastPointerX = 0.0;
 		lastPointerY = 0.0;
@@ -125,16 +124,9 @@ class GpuViewport implements View {
 		label);
 
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
-	public function on(kind:String, @:escaping handler:UiEvent->Void):GpuViewport {
-		if (kind == null
-			|| kind.isEmpty()
-			|| handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
-		var values = handlers.get(kind);
-		if (values == null) {
-			values = [];
-			handlers.set(kind, values);
-		}
-		values.push(handler);
+	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):GpuViewport {
+		if (kind == null || handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
+		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
 
@@ -220,7 +212,7 @@ class GpuViewport implements View {
 
 				event.stopPropagation();
 			});
-			for (kind in handlers.keys()) for (handler in handlers.get(kind)) node.on(kind, handler);
+			for (entry in handlers) node.on(entry.kind, entry.handler);
 			return node;
 		});
 	}

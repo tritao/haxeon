@@ -14,8 +14,8 @@ class AccessibilityRequest {
 	/** The action the target must support for the request to apply. */
 	public final capability:AccessibilityAction;
 
-	/** The UI event it is delivered as, or empty for focus requests. */
-	public final kind:String;
+	/** The UI event it is delivered as, or null for focus requests. */
+	public final kind:Null<UiEventKind>;
 
 	/** The new value, for `SetValue`. */
 	public final value:Null<String>;
@@ -29,7 +29,8 @@ class AccessibilityRequest {
 	/** How many steps to move, for increments and decrements; one or less means one. */
 	public final granularity:Int;
 
-	function new(action:AccessibilityRequestAction, capability:AccessibilityAction, kind:String, value:Null<String>,
+	function new(action:AccessibilityRequestAction, capability:AccessibilityAction, kind:Null<UiEventKind>,
+			value:Null<String>,
 			selectionStart:Int, selectionEnd:Int, granularity:Int) {
 		this.action = action;
 		this.capability = capability;
@@ -44,12 +45,12 @@ class AccessibilityRequest {
 	public static function create(action:AccessibilityRequestAction, value:Null<String>, selectionStart:Int,
 			selectionEnd:Int, granularity:Int):AccessibilityRequest {
 		var capability:AccessibilityAction;
-		var kind:String;
+		var kind:Null<UiEventKind>;
 		switch (action) {
 			case Activate: capability = AccessibilityAction.Activate;
 				kind = UiEventKind.Activate;
 			case Focus, ClearFocus: capability = AccessibilityAction.Focus;
-				kind = "";
+				kind = null;
 			case SetValue: capability = AccessibilityAction.SetValue;
 				kind = UiEventKind.AccessibilitySetValue;
 			case SetSelection: capability = AccessibilityAction.SetSelection;

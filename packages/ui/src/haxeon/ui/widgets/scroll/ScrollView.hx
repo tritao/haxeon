@@ -266,7 +266,7 @@ class ScrollView implements View {
 			// slop, so taps reach their buttons and an inner scroll view keeps a drag from the outer one.
 			var touch = context.scopedState(context.id("touch-scroll"), () -> new TouchScrollState()).value;
 			viewport.on(UiEventKind.PointerDown, event -> {
-				if (event.button != 0 || !(event.data is UiTouchData)) return;
+				if (event.button != 0 || !event.data.match(Touch(_))) return;
 				if (touch.tracking && (touch.scrolling || touch.pulling) && touch.pointer != event.pointerId) return;
 				var wasFlinging = controller.isFlinging;
 				controller.cancelAnimation();
@@ -572,7 +572,7 @@ class ScrollView implements View {
 			if (event.button != 0 || track.resolved == null || !visibility.shown.value) return;
 			// A finger on the visible track scrubs from the current position. Never jump
 			// thousands of rows because it landed just beyond the thumb.
-			if (event.data is UiTouchData) {
+			if (event.data.match(Touch(_))) {
 				beginDrag(event);
 				return;
 			}

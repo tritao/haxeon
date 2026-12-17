@@ -80,10 +80,9 @@ class RootModifier {
 	public function new() {}
 
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
-	public function on(kind:String, @:escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
-		if (kind == null || kind.isEmpty()
-			|| handler == null) throw new Exception("Modifier listeners require a kind and callback");
+		if (kind == null || handler == null) throw new Exception("Modifier listeners require a kind and callback");
 		listeners.push(new ModifierListener(kind, handler, phase));
 		return this;
 	}
@@ -250,11 +249,11 @@ private class ModifiedView implements View {
 }
 
 private class ModifierListener {
-	public final kind:String;
+	public final kind:UiEventKind;
 	public final handler:UiEvent->Void;
 	public final phase:UiEventPhase;
 
-	public function new(kind:String, @:escaping handler:UiEvent->Void, phase:UiEventPhase) {
+	public function new(kind:UiEventKind, @:escaping handler:UiEvent->Void, phase:UiEventPhase) {
 		this.kind = kind;
 		this.handler = handler;
 		this.phase = phase;

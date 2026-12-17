@@ -750,7 +750,7 @@ class TextField implements Component {
 				}
 			}
 			if (!enabled || event.button != 0 || textNode.resolved == null) return;
-			if (pan != null && (event.data is UiTouchData)) {
+			if (pan != null && event.data.match(Touch(_))) {
 				if (pan.tracking && pan.panning && pan.pointer != event.pointerId) return;
 				pan.begin(event.pointerId, event.x, event.y);
 				return;
@@ -1057,8 +1057,11 @@ class TextField implements Component {
 			#end
 		});
 		node.on(UiEventKind.TextEdit, event -> {
-			if (!enabled || readOnly || event.data == null) return;
-			var edit:TextEdit = cast event.data;
+			var edit = switch event.data {
+				case Composition(edit): edit;
+				default: null;
+			};
+			if (!enabled || readOnly || edit == null) return;
 			#if wasm
 			if (edit.historyKind == nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Paste
 				&& edit.text != null && delegateEdit(Paste(edit.text))) return;
@@ -1085,8 +1088,11 @@ class TextField implements Component {
 			}
 		});
 		node.on(UiEventKind.AccessibilitySetSelection, event -> {
-			if (!enabled || event.data == null) return;
-			var request:AccessibilityActionData = cast event.data;
+			var request = switch event.data {
+				case Accessibility(action): action;
+				default: null;
+			};
+			if (!enabled || request == null) return;
 			if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
 				editor.resetCaretBlink(PlatformClock.now());
 				updateState();
