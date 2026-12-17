@@ -233,12 +233,6 @@ class FrontendBuild {
 	/** What this build's objects are made under (`publishObjects`), or null in a build that makes none. */
 	public var objectInputs:Null<ObjectInputs> = null;
 
-	/**
-	 * The program's objects in order as this build holds them in the session's database (`ObjectPublication.program`), which keeps
-	 * what the assembly derives from them later in the build; null in a build that keeps no session.
-	 */
-	public var programObjects:Null<FrontendIrAssemblyPhase.ProgramObjects> = null;
-
 	/** The objects this build's typing made for closures, by name, which `publishFunctions` keeps with the functions that made them. */
 	public var closureObjects:Null<Map<String, IrObject>> = null;
 

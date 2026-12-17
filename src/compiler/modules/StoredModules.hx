@@ -11,6 +11,7 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.modules.StoredModuleCodec.StoredDeclarations;
+import compiler.modules.StoredModuleCodec.StoredParse;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
@@ -360,12 +361,18 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	public function hasPendingOutlines():Bool
 		return loadedRecords > 0 && pending.iterator().hasNext();
 
-	/**
-	 * The persisted outline of `module` from the loaded store when its source matches, or null: lets `resolveGraph` discover
-	 * dependencies and declared classes without parsing the file. Does not consume the pending record, which `restore` still
-	 * reads for the module's typed units and products.
-	 */
+	/** The persisted outline of `module` (`storedOutline`), or null. */
 	public function restoreOutline(module:ModuleState):Null<ModuleOutline> {
+		var stored = storedOutline(module);
+		return stored == null ? null : stored.outline;
+	}
+
+	/**
+	 * The persisted outline of `module` from the loaded store when its source matches, with what its parse told the session
+	 * (`StoredParse`), or null: lets `resolveGraph` discover dependencies and declared classes without parsing the file. Does not
+	 * consume the pending record, which `restore` still reads for the module's typed units and products.
+	 */
+	public function storedOutline(module:ModuleState):Null<StoredOutline> {
 		var record = pending.get(module.name);
 		if (record == null)
 			return null;
@@ -375,7 +382,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			return null;
 		// The module's static extension key, which `restore` reads.
 		input.text();
-		return ModuleOutline.read(input);
+		var outline = ModuleOutline.read(input);
+		return outline == null ? null : new StoredOutline(outline, StoredParse.read(input));
 	}
 
 	/**
@@ -461,7 +469,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (contentHash == module.source.contentHash() && secondContentHash == module.source.secondContentHash()
 				&& length == module.source.bytes.length)
 				try {
-					stored = readModule(input, fileOf, staticExtensionKey);
+					var read = readModule(input, fileOf, staticExtensionKey);
+					// The units also read the files `@:embed` read, which the source hash does not cover.
+					if (!read.parse.embeddedChanged())
+						stored = read;
 				} catch (_:StaleRecord) {}
 					else {
 					// The shared helpers a module holds for a declaration in it do not depend on its text, only on what their
@@ -469,6 +480,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					var helpers:Array<RestoredUnit> = [];
 					try {
 						ModuleOutline.read(input);
+						StoredParse.read(input);
 						input.text(); // canonical scope
 						readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
 					} catch (_:StaleRecord) {
@@ -547,6 +559,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.commitLastGood();
 		if (module.outline == null)
 			module.outline = stored.outline;
+		stored.parse.applyTo(module);
 		if (stored.anchorKeys.length > 0)
 			module.source.declareAnchors(stored.anchorStarts, stored.anchorEnds, stored.anchorKeys);
 		module.typedDeclarations = stored.declarations;
@@ -578,6 +591,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.count(state.source.bytes.length);
 		output.text(state.staticExtensionKey());
 		ModuleOutline.write(output, state.outline);
+		StoredParse.write(output, state);
 		output.text(state.canonicalScope());
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
 		var helpers:Array<String> = [], specializations:Array<String> = [], names:Array<String> = [];
@@ -810,6 +824,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			staticExtensionKey:String):RestoredModule {
 		var reader = new ModuleRecordReader(input, fileOf),
 			outline = ModuleOutline.read(input),
+			parse = StoredParse.read(input),
 			canonicalScope = input.text();
 		var units:Array<RestoredUnit> = [];
 		readUnits(input, reader, units, false);
@@ -871,9 +886,21 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			anchorEnds.push(input.count());
 			anchorKeys.push(input.text());
 		}
-		return new RestoredModule(outline, moduleDeclarations, canonicalScope, staticExtensionKey, units,
+		return new RestoredModule(outline, parse, moduleDeclarations, canonicalScope, staticExtensionKey, units,
 			inferredSignatures, declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts,
 			anchorEnds, anchorKeys);
+	}
+}
+
+/** A module's persisted outline with what its parse told the session (`StoredModules.storedOutline`). */
+@:nullSafety(Strict)
+class StoredOutline {
+	public final outline:ModuleOutline;
+	public final parse:StoredParse;
+
+	public function new(outline:ModuleOutline, parse:StoredParse) {
+		this.outline = outline;
+		this.parse = parse;
 	}
 }
 
@@ -967,6 +994,7 @@ private class RestoredUnit {
 @:nullSafety(Strict)
 private class RestoredModule {
 	public final outline:Null<ModuleOutline>;
+	public final parse:StoredParse;
 	public final declarations:Null<ModuleTypedDeclarations>;
 	public final canonicalScope:String;
 	public final staticExtensionKey:String;
@@ -980,13 +1008,14 @@ private class RestoredModule {
 	public final anchorEnds:Array<Int>;
 	public final anchorKeys:Array<String>;
 
-	public function new(outline:Null<ModuleOutline>, declarations:Null<ModuleTypedDeclarations>,
+	public function new(outline:Null<ModuleOutline>, parse:StoredParse, declarations:Null<ModuleTypedDeclarations>,
 			canonicalScope:String, staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>,
 			anchorStarts:Array<Int>, anchorEnds:Array<Int>, anchorKeys:Array<String>) {
 		this.outline = outline;
+		this.parse = parse;
 		this.declarations = declarations;
 		this.canonicalScope = canonicalScope;
 		this.staticExtensionKey = staticExtensionKey;

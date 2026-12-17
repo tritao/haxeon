@@ -16,16 +16,17 @@
     "onDebugInitialConfigurations", "onDebugResolve:haxeon", "onDebugDynamicConfigurations:haxeon"],
   "main": "./dist/extension.js",
   "scripts": {
-    "build": "tsc -p ./ && node scripts/build-adapter.cjs",
+    "compile": "tsc -p ./ && esbuild src/webview/profiler.ts --bundle --format=iife --platform=browser --target=es2022 --minify --outfile=dist/profilerWebview.js",
+    "build": "npm run compile && node scripts/build-adapter.cjs",
     "vscode:prepublish": "npm run build",
-    "check": "tsc -p ./ --noEmit"
+    "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1",
     "vscode-debugadapter": "1.51.0",
     "vscode-debugprotocol": "1.51.0"
   },
-  "devDependencies": {"@types/node": "^22.10.0", "@types/vscode": "^1.90.0", "typescript": "^5.7.2"},
+  "devDependencies": {"@types/node": "^22.10.0", "@types/vscode": "^1.90.0", "esbuild": "^0.28.2", "typescript": "^5.7.2"},
   "contributes": {
     "breakpoints": [{"language": "haxe"}],
     "debuggers": [

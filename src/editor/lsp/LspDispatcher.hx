@@ -90,6 +90,9 @@ class LspDispatcher {
 			cancels = changesDocument ? !unchangedOpen : !joinedBackground;
 		if (resumeDiagnostics && cancels)
 			protocol.cancelPendingDiagnostics();
+		// Registered now rather than when the worker runs it, so a `$/cancelRequest` while it is queued is not lost.
+		if (requestId != null && method != null)
+			protocol.admitRequest(requestId);
 		if (!enqueue({
 			message: message,
 			parsed: parsed,
@@ -100,8 +103,11 @@ class LspDispatcher {
 			workspaceIndex: false,
 			stop: false,
 			generation: 0
-		}, method != "textDocument/semanticTokens/full" && method != "textDocument/semanticTokens/full/delta"))
+		}, method != "textDocument/semanticTokens/full" && method != "textDocument/semanticTokens/full/delta")) {
+			if (requestId != null && method != null)
+				protocol.retireRequest(requestId);
 			return false;
+		}
 		if (unchangedOpen)
 			scheduleDiagnosticsIfIdle();
 		else if (resumeDiagnostics && !joinedBackground)
@@ -122,6 +128,9 @@ class LspDispatcher {
 		debounceGeneration++;
 		diagnosticsPending = false;
 		debounceWake.release();
+		for (task in background)
+			if (task.requestId != null && task.method != null)
+				protocol.retireRequest(task.requestId);
 		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
 		interactive.push({
@@ -183,6 +192,8 @@ class LspDispatcher {
 					var started = Sys.time(),
 						responses = task.parsed != null
 							? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
+					if (task.requestId != null && task.method != null)
+						protocol.retireRequest(task.requestId);
 					for (response in responses)
 						emit(response);
 					var method = task.method;

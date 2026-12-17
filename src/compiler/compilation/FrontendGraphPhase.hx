@@ -259,9 +259,10 @@ class FrontendGraphPhase {
 		if (state.outline != null)
 			return state;
 		var context = build.context;
-		var outline = context.state.storedModules.restoreOutline(state);
-		if (outline == null)
+		var stored = context.state.storedModules.storedOutline(state);
+		if (stored == null)
 			return null;
+		var outline = stored.outline;
 		if (addedNames != null && addedKeys != null && outlineReadsAny(outline, addedNames, addedKeys))
 			return null;
 		var modules = context.state.modules;
@@ -274,6 +275,8 @@ class FrontendGraphPhase {
 		var writable = context.state.writableState(state.name, build.rollbackModules);
 		writable.outline = outline;
 		writable.dependencies = outline.dependencies.copy();
+		// What the parse would have set, which a later configure, input refresh or warning reads of a module not parsed again.
+		stored.parse.applyTo(writable);
 		if (context.session != null)
 			context.session.moduleRecord(writable).resolutionReads = outline.resolutionReads.copy();
 		return writable;

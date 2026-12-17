@@ -41,6 +41,10 @@ class LspDocument {
 	public function range(start:Int, end:Int):Dynamic
 		return {start: position(start), end: position(end)};
 
+	/**
+		Applies `changes` in order. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`
+		(encoding, line table and content hashes) once at the end, not once per change.
+	**/
 	public function applyChanges(version:Int, changes:Array<Dynamic>):Bool {
 		if (version <= this.version)
 			return false;
@@ -48,32 +52,38 @@ class LspDocument {
 			this.version = version;
 			return true;
 		}
-		var candidate = source;
+		var replaced:Null<String> = null, edit:Null<DocumentEdit> = null;
 		for (change in changes) {
 			var text = stringField(change, "text"),
 				range:Dynamic = Reflect.field(change, "range");
-			if (range == null)
-				candidate = text;
-			else {
-				var view = new LspDocument(uri, path, this.version, candidate),
-					start = positionField(range, "start"),
-					end = positionField(range, "end"),
-					startOffset = view.offset(start.line, start.character),
-					endOffset = view.offset(end.line, end.character);
-				if (endOffset < startOffset)
-					throw new InternalError("LSP document change range is reversed");
-				var rawLength:Dynamic = Reflect.field(change, "rangeLength");
-				if (rawLength != null) {
-					if (!(rawLength is Int) || rawLength < 0)
-						throw new InternalError('Field "rangeLength" must be a non-negative integer');
-					var replaced = view.snapshot.slice(startOffset, endOffset);
-					if (rawLength != utf16Length(replaced, 0, replaced.length))
-						throw new InternalError("LSP document change rangeLength does not match the replaced text");
-				}
-				candidate = view.snapshot.slice(0, startOffset) + text + view.snapshot.slice(endOffset,
-					view.snapshot.bytes.length);
+			if (range == null) {
+				replaced = text;
+				edit = null;
+				continue;
 			}
+			var current:DocumentEdit = if (edit != null) edit else {
+				var created = replaced != null ? DocumentEdit.ofText(replaced) : DocumentEdit.ofSnapshot(snapshot,
+					source);
+				edit = created;
+				created;
+			};
+			var start = positionField(range, "start"),
+				end = positionField(range, "end"),
+				startOffset = current.offset(start.line, start.character),
+				endOffset = current.offset(end.line, end.character);
+			if (endOffset < startOffset)
+				throw new InternalError("LSP document change range is reversed");
+			var rawLength:Dynamic = Reflect.field(change, "rangeLength");
+			if (rawLength != null) {
+				if (!(rawLength is Int) || rawLength < 0)
+					throw new InternalError('Field "rangeLength" must be a non-negative integer');
+				if (rawLength != current.utf16Length(startOffset, endOffset))
+					throw new InternalError("LSP document change rangeLength does not match the replaced text");
+			}
+			current.replace(start.line, startOffset, end.line, endOffset, text);
 		}
+		var finalEdit = edit;
+		var candidate = finalEdit != null ? finalEdit.text() : replaced != null ? replaced : source;
 		this.version = version;
 		source = candidate;
 		rebuildLines();
@@ -98,19 +108,104 @@ class LspDocument {
 		return cast field;
 	}
 
-	static function utf16Length(value:String, start:Int, end:Int):Int {
-		var result = 0;
-		for (index in start...end)
-			result += utf16Width(value.charCodeAt(index));
-		return result;
-	}
-
-	static inline function utf16Width(code:Null<Int>):Int
-		return code != null && code > 0xffff ? 2 : 1;
-
 	function rebuildLines():Void {
 		snapshot = new SourceFile(path, source);
 	}
+}
+
+/**
+	The text of an open document while `LspDocument.applyChanges` applies a batch: its UTF-8 bytes and line starts, which each
+	change splices, positions resolving as `SourceFile.byteOffsetAt` does.
+**/
+@:nullSafety(Strict)
+private class DocumentEdit {
+	var bytes:haxe.io.Bytes;
+	var lineStarts:Array<Int>;
+
+	function new(bytes:haxe.io.Bytes, lineStarts:Array<Int>) {
+		this.bytes = bytes;
+		this.lineStarts = lineStarts;
+	}
+
+	public static function ofText(text:String):DocumentEdit {
+		var bytes = haxe.io.Bytes.ofString(text);
+		return new DocumentEdit(bytes, scanLines(bytes));
+	}
+
+	/** The text of `snapshot`, which holds `source`: its bytes are only read, so they are shared unless already let go of. */
+	public static function ofSnapshot(snapshot:SourceFile, source:String):DocumentEdit {
+		var bytes = snapshot.bytes;
+		return bytes.length == snapshot.byteLength ? new DocumentEdit(bytes, scanLines(bytes)) : ofText(source);
+	}
+
+	static function scanLines(bytes:haxe.io.Bytes):Array<Int> {
+		var starts = [0];
+		for (index in 0...bytes.length)
+			if (bytes.get(index) == "\n".code)
+				starts.push(index + 1);
+		return starts;
+	}
+
+	/** The UTF-8 offset of zero-based LSP position `line`:`character` (UTF-16 units), as `SourceFile.byteOffsetAt`. */
+	public function offset(line:Int, character:Int):Int {
+		if (line < 0 || character < 0 || line >= lineStarts.length)
+			throw new InternalError("LSP position is outside the source");
+		var offset = lineStarts[line], end = lineEnd(line), units = 0;
+		while (offset < end && units < character) {
+			var width = utf8Width(bytes.get(offset)),
+				utf16 = width == 4 ? 2 : 1;
+			if (units + utf16 > character)
+				throw new InternalError("LSP position splits a UTF-16 surrogate pair");
+			units += utf16;
+			offset += width;
+		}
+		if (units != character)
+			throw new InternalError("LSP position is outside the source");
+		return offset;
+	}
+
+	/** The length in UTF-16 units of the text from `start` to `end`, offsets `offset` gave. */
+	public function utf16Length(start:Int, end:Int):Int {
+		var units = 0, cursor = start;
+		while (cursor < end) {
+			var width = utf8Width(bytes.get(cursor));
+			units += width == 4 ? 2 : 1;
+			cursor += width;
+		}
+		return units;
+	}
+
+	/** Replaces `startOffset` (on `startLine`) to `endOffset` (on `endLine`) with `text`, keeping the line starts outside it. */
+	public function replace(startLine:Int, startOffset:Int, endLine:Int, endOffset:Int, text:String):Void {
+		var inserted = haxe.io.Bytes.ofString(text),
+			tail = bytes.length - endOffset,
+			next = haxe.io.Bytes.alloc(startOffset + inserted.length + tail);
+		next.blit(0, bytes, 0, startOffset);
+		next.blit(startOffset, inserted, 0, inserted.length);
+		next.blit(startOffset + inserted.length, bytes, endOffset, tail);
+		var delta = inserted.length - (endOffset - startOffset),
+			starts = lineStarts.slice(0, startLine + 1);
+		for (index in 0...inserted.length)
+			if (inserted.get(index) == "\n".code)
+				starts.push(startOffset + index + 1);
+		for (line in endLine + 1...lineStarts.length)
+			starts.push(lineStarts[line] + delta);
+		bytes = next;
+		lineStarts = starts;
+	}
+
+	public function text():String
+		return bytes.getString(0, bytes.length);
+
+	function lineEnd(line:Int):Int {
+		var end = line + 1 < lineStarts.length ? lineStarts[line + 1] - 1 : bytes.length;
+		if (end > lineStarts[line] && bytes.get(end - 1) == "\r".code)
+			end--;
+		return end;
+	}
+
+	static inline function utf8Width(code:Int):Int
+		return code < 0x80 ? 1 : code < 0xE0 ? 2 : code < 0xF0 ? 3 : 4;
 }
 
 /** Owns open-document identity independently of compiler module state. */

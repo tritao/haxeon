@@ -77,34 +77,19 @@ class KeptStructureObjects {
 }
 
 /**
- * The program's objects in name order (`programObjects`), and what the assembly derives from them, each made once while the memo
- * holds: their canonical layouts (`runIrPipeline`) and the structures' printers (`assembleTables`).
- */
-@:nullSafety(Strict)
-class ProgramObjects {
-	public final sorted:Array<IrObject>;
-	public var canonicalList:Null<Array<IrObject>> = null;
-	public var printers:Null<Array<IrFunction>> = null;
-
-	public function new(sorted:Array<IrObject>)
-		this.sorted = sorted;
-}
-
-/**
  * The program's objects as wholes, each a memo at key 0 in the session's database, so a build that changes none of them takes
  * them without visiting every class: what objects are made under (`ObjectInputs`), a fact kept as last build's instance while it
  * is the same; the typed program's objects (`publishObjects`) and those of the structures kept units met
  * (`publishKeptStructures`), each read of the inputs and of the objects and printers it holds (`SessionState.irObjects`,
- * `SessionState.irGeneration`); and all of them in order (`programObjects`), a read of those two. A whole holds while nothing it
- * read changed: an object or a printer made again different, which a lowering fact that changed makes (`LoweringFacts`),
- * or one a rollback dropped. What it was made of besides queries, the typed program, it compares itself.
+ * `SessionState.irGeneration`). A whole holds while nothing it read changed: an object or a printer made again different, which
+ * a lowering fact that changed makes (`LoweringFacts`), or one a rollback dropped. What it was made of besides queries, the typed
+ * program, it compares itself.
  */
 @:nullSafety(Strict)
 class ObjectPublication {
 	public final inputs:ComputedQueryKind<ObjectInputs>;
 	public final published:ComputedQueryKind<PublishedObjects>;
 	public final kept:ComputedQueryKind<KeptStructureObjects>;
-	public final program:ComputedQueryKind<ProgramObjects>;
 
 	public function new(queries:QueryDatabase) {
 		inputs =
@@ -114,8 +99,6 @@ class ObjectPublication {
 			(left, right) -> left == right));
 		kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
 			(left, right) -> left == right));
-		program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
-			(left, right) -> left == right));
 	}
 
 	/** Drops every memo, as `SessionState.irObjects` is dropped: the values hold the typed program and its objects. */
@@ -123,7 +106,6 @@ class ObjectPublication {
 		inputs.clear();
 		published.clear();
 		kept.clear();
-		program.clear();
 	}
 
 	/** The read of the inputs (`QueryRead`), which `publishObjects` put in this build. */
@@ -1009,33 +991,16 @@ class FrontendIrAssemblyPhase {
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.
 		if (printsStructures(context)) {
-			var memo = build.programObjects, printers = memo == null ? null : memo.printers;
-			if (printers == null || checkReuse) {
-				var made:Array<IrFunction> = [];
-				// Every object whose `__string` structureObject pointed at a generated printer.
-				for (object in build.objects)
-					if (object.methods.length == 1 && object.methods[0].name == "__string"
-						&& compiler.semantic.SemanticSignature.isAnonymousName(object.name)
-						&& object.methods[0].functionName.name == IrProgramAssembler.anonymousStringName(object.name)) {
-						var printer = generation.slotOf(object.methods[0].functionName.id);
-						if (!generation.current(queries, printer))
-							throw new InternalError('Anonymous structure "${object.name}" has no generated __string');
-						made.push(generation.value(printer));
-					}
-				if (printers != null) {
-					var same = printers.length == made.length;
-					for (index in 0...made.length)
-						if (same && printers[index] != made[index])
-							same = false;
-					if (!same)
-						throw new InternalError("--check-reuse: the kept structure printers differ from the program's");
+			// Every object whose `__string` structureObject pointed at a generated printer.
+			for (object in build.objects)
+				if (object.methods.length == 1 && object.methods[0].name == "__string"
+					&& compiler.semantic.SemanticSignature.isAnonymousName(object.name)
+					&& object.methods[0].functionName.name == IrProgramAssembler.anonymousStringName(object.name)) {
+					var printer = generation.slotOf(object.methods[0].functionName.id);
+					if (!generation.current(queries, printer))
+						throw new InternalError('Anonymous structure "${object.name}" has no generated __string');
+					build.cached.push(generation.value(printer));
 				}
-				printers = made;
-				if (memo != null)
-					memo.printers = made;
-			}
-			for (fn in printers)
-				build.cached.push(fn);
 		}
 		build.reflectable = keptTables != null ? keptTables.reflectableOf(typedNew, build.keptStructures,
 			checkReuse) : IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
@@ -1103,24 +1068,14 @@ class FrontendIrAssemblyPhase {
 				cached = [];
 				context.state.releaseGeneratedIr();
 			}
-			var memo = build.programObjects,
-				canonicalList = memo == null || checkingReuse ? null : memo.canonicalList;
-			if (canonicalList == null) {
-				canonicalList = [for (object in objects) {
-					if (object.isValue && object.nativeLayout != null) {
-						var canonical = canonicalObjects.get(object.name);
-						if (canonical == null)
-							throw new InternalError('Missing canonical layout for "${object.name}"');
-						canonical;
-					} else object;
-				}];
-				if (memo != null) {
-					var kept = memo.canonicalList;
-					if (kept != null)
-						checkSameObjects("canonical layout", kept, canonicalList);
-					memo.canonicalList = canonicalList;
-				}
-			}
+			var canonicalList = [for (object in objects) {
+				if (object.isValue && object.nativeLayout != null) {
+					var canonical = canonicalObjects.get(object.name);
+					if (canonical == null)
+						throw new InternalError('Missing canonical layout for "${object.name}"');
+					canonical;
+				} else object;
+			}];
 			ir = IrProgramAssembler.assemble(generator, context.targetProfile(), assembleInput, irNatives, objects,
 				build.interfaces,
 				build.enums, build.staticFields,
@@ -1499,32 +1454,17 @@ class FrontendIrAssemblyPhase {
 	 * The program's objects, by name: every object has an owner, and is the program's while its owner is. A class or structure of
 	 * the typed program gives its own, made this build (`publishObjects`), and so does a structure a kept unit met
 	 * (`publishKeptStructures`); a function of the program's modules gives those its typing
-	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it. A session keeps them
-	 * (`ObjectPublication.program`) while the two wholes they are made of hold; `--check-reuse` orders them again and compares.
+	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it. A session keeps their order
+	 * (`SessionState.programObjectOrder`); `--check-reuse` orders them again and compares.
 	 */
 	static function programObjects(build:FrontendBuild):Array<IrObject> {
 		var declared = build.declaredObjects,
 			modules = build.context.state.modules,
 			closureObjects = build.closureObjects,
 			checkReuse = build.context.options.checkReuse,
-			state = build.context.state,
-			queries = state.queries,
-			session = build.context.session,
-			publication = session == null ? null : session.objectPublication,
-			order = publication != null ? state.programObjectOrder : null;
+			order = build.context.session != null ? build.context.state.programObjectOrder : null;
 		build.declaredObjects = [];
 		build.closureObjects = null;
-		var held:Null<ProgramObjects> = null;
-		if (publication != null) {
-			var kind = publication.program;
-			held = kind.kept(0);
-			if (held != null && !kind.current(queries, kind.slotOf(0)))
-				held = null;
-		}
-		if (held != null && !checkReuse) {
-			build.programObjects = held;
-			return held.sorted.copy();
-		}
 		var result = order != null ? order.arranged(declared, closureObjects, build.names, modules) : null;
 		if (result == null || checkReuse) {
 			var byName:Map<String, IrObject> = [for (object in declared) object.name => object];
@@ -1556,17 +1496,6 @@ class FrontendIrAssemblyPhase {
 			else if (order != null && !checkReuse)
 				order.keep(names);
 			result = sorted;
-		}
-		if (held != null) {
-			checkSameOrder("the kept program objects", held.sorted, result);
-			build.programObjects = held;
-		} else if (publication != null && closureObjects != null) {
-			// What the objects are made of besides the two wholes, the modules' functions, is not read: no memo without closures.
-			var reads = [
-				QueryRead.of(publication.published.index, publication.published.slotOf(0)),
-				QueryRead.of(publication.kept.index, publication.kept.slotOf(0))
-			];
-			build.programObjects = publication.program.put(queries, 0, new ProgramObjects(result.copy()), reads);
 		}
 		return result;
 	}

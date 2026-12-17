@@ -54,7 +54,7 @@ class ModuleUnit {
 
 	/**
 	 * The objects the function made when it was typed (its closures' environments, its captured locals' cells), or null for
-	 * none: they are the program's while the function is, and go with it (`FrontendCompilation.programObjects`).
+	 * none: they are the program's while the function is, and go with it (`FrontendIrAssemblyPhase.programObjects`).
 	 */
 	public var made(default, null):Null<Array<IrObject>> = null;
 

@@ -922,3 +922,88 @@ class StoredDeclarations {
 		return true;
 	}
 }
+
+/**
+ * What parsing a module told the session beyond its outline, kept in the module's record so a module restored without parsing has
+ * it too: the defines its conditional compilation read (`Compiler.configure` renders the module again when one changes), the files
+ * `@:embed` read with their digests (`Compiler.refreshInputs`), and the declarations that say `@:noWarning`.
+ */
+@:nullSafety(Strict)
+@:access(compiler.WarningRule.WarningSuppressions)
+class StoredParse {
+	public final conditionalDefines:Array<String>;
+	public final embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput>;
+	public final warningSuppressions:Null<compiler.WarningRule.WarningSuppressions>;
+
+	function new(conditionalDefines:Array<String>, embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput>,
+			warningSuppressions:Null<compiler.WarningRule.WarningSuppressions>) {
+		this.conditionalDefines = conditionalDefines;
+		this.embeddedInputs = embeddedInputs;
+		this.warningSuppressions = warningSuppressions;
+	}
+
+	public static function write(output:QueryStoreWriter, state:ModuleState):Void {
+		output.count(state.conditionalDefines.length);
+		for (name in state.conditionalDefines)
+			output.text(name);
+		output.count(state.embeddedInputs.length);
+		for (input in state.embeddedInputs) {
+			output.text(input.path);
+			output.text(input.digest);
+		}
+		var suppressions = state.warningSuppressions;
+		output.flag(suppressions != null);
+		if (suppressions == null)
+			return;
+		@:privateAccess {
+			output.count(suppressions.starts.length);
+			for (index in 0...suppressions.starts.length) {
+				output.count(suppressions.starts[index]);
+				output.count(suppressions.ends[index]);
+				var listed = suppressions.names[index];
+				output.flag(listed != null);
+				if (listed != null) {
+					output.count(listed.length);
+					for (name in listed)
+						output.text(name);
+				}
+			}
+		}
+	}
+
+	public static function read(input:QueryStoreReader):StoredParse {
+		var conditionalDefines = [for (_ in 0...input.count()) input.text()];
+		var embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput> = [for (_ in 0...input.count()) {
+			var path = input.text();
+			{
+				path:path, digest:input.text()
+			};
+		}];
+		var suppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
+		if (input.flag()) @:privateAccess {
+			var read = new compiler.WarningRule.WarningSuppressions();
+			for (_ in 0...input.count()) {
+				read.starts.push(input.count());
+				read.ends.push(input.count());
+				read.names.push(input.flag() ? [for (_ in 0...input.count()) input.text()] : null);
+			}
+			suppressions = read;
+		}
+		return new StoredParse(conditionalDefines, embeddedInputs, suppressions);
+	}
+
+	/** Whether a file `@:embed` read holds other text now: what was typed from the record embedded the text it held then. */
+	public function embeddedChanged():Bool {
+		for (input in embeddedInputs)
+			if (compiler.core.EmbeddedText.changed(input))
+				return true;
+		return false;
+	}
+
+	/** Gives `module`, restored without parsing, what its parse would have set. */
+	public function applyTo(module:ModuleState):Void {
+		module.conditionalDefines = conditionalDefines.copy();
+		module.embeddedInputs = embeddedInputs.copy();
+		module.warningSuppressions = warningSuppressions;
+	}
+}

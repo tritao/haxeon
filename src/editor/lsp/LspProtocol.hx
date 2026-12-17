@@ -35,6 +35,21 @@ private class LspRequestError extends haxe.Exception {
 	}
 }
 
+/** What a request answered by the editor's own compiler needs of its document's analysis (`servedOrLocal`). */
+private enum LocalRequirement {
+	/** Whatever the analysis left, even failed or stale. */
+	AnyAnalysis;
+
+	/** Current type information (`requireCurrent`). */
+	CurrentTypes;
+
+	/** Current type information, else current syntax (`requireNavigationSyntax`). */
+	NavigationSyntax;
+
+	/** Current type information with every name of the file resolved (`requireCurrent`, `requireResolved`). */
+	ResolvedNames;
+}
+
 private typedef SemanticTokenSnapshot = {
 	final uri:String;
 	final context:String;
@@ -1057,6 +1072,30 @@ class LspProtocol {
 	}
 
 	/**
+	 * `kind` at `offset` of `document` (to `end`; `text` the new name of a rename) answered in the session of its configuration's
+	 * check (`servedQuery`) through `served`; else answered here through `local`, by the editor's own compiler once `document`
+	 * is analysed (`ensureAnalyzed`) and its analysis meets `requirement`.
+	 */
+	function servedOrLocal<T>(document:LspDocument, kind:EditorQueryKind, offset:Int, end:Int, token:CancellationToken,
+			requirement:LocalRequirement, served:EditorAnswer->T, local:LanguageService->T, ?text:String):T {
+		var answer = servedQuery(document, kind, offset, end, token, text);
+		if (answer != null)
+			return served(answer);
+		ensureAnalyzed(document, token);
+		switch requirement {
+			case AnyAnalysis:
+			case CurrentTypes:
+				requireCurrent(document);
+			case NavigationSyntax:
+				requireNavigationSyntax(document);
+			case ResolvedNames:
+				requireCurrent(document);
+				requireResolved(document);
+		}
+		return local(localService());
+	}
+
+	/**
 	 * `query` answered in the session of `configuration`'s check (`CheckSessions.query`), its overlays the configuration's open
 	 * documents: null when none answers it, and the caller answers it here. A refusal (a rename of a program that does not type, a
 	 * hierarchy item that is gone) fails the request with its reason. A served query leaves the editor's own compilers as they
@@ -1303,27 +1342,24 @@ class LspProtocol {
 	}
 
 	function documentSymbols(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = document(request),
-			served = servedQuery(document, DocumentSymbols, 0, 0, token);
-		if (served != null)
-			return [for (symbol in served.symbols ?? [])
-				{
-					name: symbol.name,
-					kind: symbolKind(symbol.kind),
-					detail: symbol.detail,
-					range: servedRangeJson(symbol.range),
-					selectionRange: servedRangeJson(symbol.range)
-				}];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		return [for (symbol in localService().documentSymbols(compilerPath(document)))
-			{
+		var document = document(request);
+		return servedOrLocal(document, DocumentSymbols, 0, 0, token, CurrentTypes,
+			served -> [for (symbol in served.symbols ?? [])
+			({
+				name: symbol.name,
+				kind: symbolKind(symbol.kind),
+				detail: symbol.detail,
+				range: servedRangeJson(symbol.range),
+				selectionRange: servedRangeJson(symbol.range)
+			}:Dynamic)],
+			local -> [for (symbol in local.documentSymbols(compilerPath(document)))
+			({
 				name: symbol.name,
 				kind: symbolKind(symbol.kind),
 				detail: symbol.detail,
 				range: document.range(symbol.span.start, symbol.span.end),
 				selectionRange: document.range(symbol.span.start, symbol.span.end)
-			}];
+			}:Dynamic)]);
 	}
 
 	function workspaceSymbols(request:Dynamic, token:CancellationToken):Array<Dynamic> {
@@ -1373,37 +1409,37 @@ class LspProtocol {
 	function completion(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
-			start = identifierStart(document.snapshot, offset),
-			served = servedQuery(document, Completion, offset, offset, token);
+			start = identifierStart(document.snapshot, offset);
 		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
-		if (served != null)
-			return {isIncomplete: served.incomplete == true,
-				items: [for (item in served.items ?? []) {
-					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
-						item.sortText,
-						item.insertText);
-					if (item.edits.length > 0)
-						Reflect.setField(result, "additionalTextEdits", [for (edit in item.edits)
-							{
-								range: servedRangeJson(edit.range), newText: edit.text
-							}]);
-					result;
-				}]};
-		ensureAnalyzed(document, token);
-		var completion = localService().completeResult(compilerPath(document), offset, token, deferDiagnostics);
-		return {isIncomplete: completion.isIncomplete,
-			items: [for (item in completion.items) {
+		return servedOrLocal(document, Completion, offset, offset, token, AnyAnalysis,
+			served -> ({isIncomplete: served.incomplete == true,
+			items: [for (item in served.items ?? []) {
 				var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
 					item.sortText,
 					item.insertText);
-				if (item.identity != null) Reflect.setField(result, "data", {
-					uri: document.uri,
-					identity: item.identity,
-					revision: item.revision,
-					importPath: item.importPath
-				});
+				if (item.edits.length > 0)
+					Reflect.setField(result, "additionalTextEdits", [for (edit in item.edits)
+						{
+							range: servedRangeJson(edit.range), newText: edit.text
+						}]);
 				result;
-			}]};
+			}]}:Dynamic),
+				local -> {
+			var completion = local.completeResult(compilerPath(document), offset, token, deferDiagnostics);
+			return ({isIncomplete: completion.isIncomplete,
+				items: [for (item in completion.items) {
+					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
+						item.sortText,
+						item.insertText);
+					if (item.identity != null) Reflect.setField(result, "data", {
+						uri: document.uri,
+						identity: item.identity,
+						revision: item.revision,
+						importPath: item.importPath
+					});
+					result;
+				}]}:Dynamic);
+		});
 	}
 
 	/** A completion item that replaces the identifier from `start` to `offset` of `document`. */
@@ -1452,19 +1488,16 @@ class LspProtocol {
 
 	function documentHighlights(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, DocumentHighlights, offset, offset, token);
-		if (served != null)
-			return [for (highlight in served.highlights ?? [])
-				{
-					range: servedRangeJson(highlight.range), kind: highlight.write ? 3 : 2
-				}];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		return [for (highlight in localService().documentHighlights(compilerPath(document), offset, token))
-			{
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, DocumentHighlights, offset, offset, token, CurrentTypes,
+			served -> [for (highlight in served.highlights ?? [])
+			({
+				range: servedRangeJson(highlight.range), kind: highlight.write ? 3 : 2
+			}:Dynamic)],
+			local -> [for (highlight in local.documentHighlights(compilerPath(document), offset, token))
+			({
 				range: document.range(highlight.span.start, highlight.span.end), kind: highlight.write ? 3 : 2
-			}];
+			}:Dynamic)]);
 	}
 
 	function semanticTokens(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1509,19 +1542,16 @@ class LspProtocol {
 	}
 
 	function encodedSemanticTokens(document:LspDocument, token:CancellationToken):Array<Int> {
-		var served = servedQuery(document, SemanticTokens, 0, 0, token);
-		if (served != null)
-			return encodeSemanticTokens(document, served.tokens ?? [], token);
-		ensureAnalyzed(document, token);
-		requireNavigationSyntax(document);
-		return encodeSemanticTokens(document,
-			[for (semantic in localService().semanticTokens(compilerPath(document), token))
-			{
+		var tokens = servedOrLocal(document, SemanticTokens, 0, 0, token, NavigationSyntax,
+			served -> served.tokens ?? [],
+			local -> [for (semantic in local.semanticTokens(compilerPath(document), token))
+			({
 				start: semantic.span.start,
 				end: semantic.span.end,
 				type: semantic.type,
 				modifiers: semantic.modifiers
-			}], token);
+			}:ServedToken)]);
+		return encodeSemanticTokens(document, tokens, token);
 	}
 
 	/** `tokens`, offsets into `document`'s text in order, in LSP's relative encoding. */
@@ -1553,21 +1583,18 @@ class LspProtocol {
 			start = positionOffset(document, required(range, "start")),
 			end = positionOffset(document, required(range, "end"));
 		token.check();
-		var served = servedQuery(document, CodeActions, start, end, token);
-		if (served != null)
-			return [for (action in served.actions ?? [])
-				codeActionJson(action.title, action.preferred,
-				CheckSessions.diagnostics(document.snapshot, [action.diagnostic])[0], [for (edit in action.edits)
-				{
-					path: edit.range.path,
-					range: servedRangeJson(edit.range),
-					newText: edit.text
-				}])];
-		var path = compilerPath(document);
-		ensureAnalyzed(document, token);
-		return [for (action in localService().codeActions(path, start, end))
+		return servedOrLocal(document, CodeActions, start, end, token, AnyAnalysis,
+			served -> [for (action in served.actions ?? [])
+			codeActionJson(action.title, action.preferred,
+			CheckSessions.diagnostics(document.snapshot, [action.diagnostic])[0], [for (edit in action.edits)
+			{
+				path: edit.range.path,
+				range: servedRangeJson(edit.range),
+				newText: edit.text
+			}])],
+			local -> [for (action in local.codeActions(compilerPath(document), start, end))
 			codeActionJson(action.title, action.preferred, action.diagnostic,
-			[for (edit in action.edits) codeActionEdit(edit)])];
+			[for (edit in action.edits) codeActionEdit(edit)])]);
 	}
 
 	/**
@@ -1620,15 +1647,12 @@ class LspProtocol {
 		var document = document(request),
 			range = required(required(request, "params"), "range"),
 			start = positionOffset(document, required(range, "start")),
-			end = positionOffset(document, required(range, "end")),
-			served = servedQuery(document, InlayHints, start, end, token);
-		if (served != null)
-			return [for (hint in served.hints ?? [])
-				inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		return [for (hint in localService().inlayHints(compilerPath(document), start, end, token))
-			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
+			end = positionOffset(document, required(range, "end"));
+		return servedOrLocal(document, InlayHints, start, end, token, CurrentTypes,
+			served -> [for (hint in served.hints ?? [])
+			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)],
+			local -> [for (hint in local.inlayHints(compilerPath(document), start, end, token))
+			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)]);
 	}
 
 	static function inlayHintJson(document:LspDocument, position:Int, label:String, kind:String, paddingLeft:Bool,
@@ -1643,15 +1667,16 @@ class LspProtocol {
 
 	function prepareCallHierarchy(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, PrepareCallHierarchy, offset, offset, token),
-			item = served == null ? null : served.item;
-		if (served != null)
-			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		var item = localService().prepareCallHierarchy(compilerPath(document), offset);
-		return item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)];
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, PrepareCallHierarchy, offset, offset, token, CurrentTypes,
+			served -> {
+				var item = served.item;
+				return (item == null ? null : [servedHierarchyItemJson(item, document.path)]:Dynamic);
+			},
+				local -> {
+			var item = local.prepareCallHierarchy(compilerPath(document), offset);
+			return (item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)]:Dynamic);
+		});
 	}
 
 	function callHierarchyCalls(request:Dynamic, token:CancellationToken, incoming:Bool):Array<Dynamic> {
@@ -1708,15 +1733,16 @@ class LspProtocol {
 
 	function prepareTypeHierarchy(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, PrepareTypeHierarchy, offset, offset, token),
-			item = served == null ? null : served.item;
-		if (served != null)
-			return item == null ? null : [servedHierarchyItemJson(item, document.path)];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		var item = localService().prepareTypeHierarchy(compilerPath(document), offset);
-		return item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)];
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, PrepareTypeHierarchy, offset, offset, token, CurrentTypes,
+			served -> {
+				var item = served.item;
+				return (item == null ? null : [servedHierarchyItemJson(item, document.path)]:Dynamic);
+			},
+				local -> {
+			var item = local.prepareTypeHierarchy(compilerPath(document), offset);
+			return (item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)]:Dynamic);
+		});
 	}
 
 	function typeHierarchyTypes(request:Dynamic, token:CancellationToken, supertypes:Bool):Array<Dynamic> {
@@ -1892,18 +1918,17 @@ class LspProtocol {
 
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, Hover, offset, offset, token);
-		if (served != null)
-			return hoverJson(served.hover, served.documentation);
-		ensureAnalyzed(document, token);
-		var path = compilerPath(document),
-			local = localService(),
-			value = local.hover(path, offset),
-			documentation = local.hoverDocumentation(path, offset);
-		if (value == null)
-			value = local.importHover(path, offset);
-		return hoverJson(value, documentation == null ? null : documentation.markdown);
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, Hover, offset, offset, token, AnyAnalysis,
+			served -> hoverJson(served.hover, served.documentation),
+			local -> {
+				var path = compilerPath(document),
+					value = local.hover(path, offset),
+					documentation = local.hoverDocumentation(path, offset);
+				if (value == null)
+					value = local.importHover(path, offset);
+				return hoverJson(value, documentation == null ? null : documentation.markdown);
+			});
 	}
 
 	/** A hover of `value` (code) and its `documentation` (Markdown, empty or null for none); null without a value. */
@@ -1916,19 +1941,20 @@ class LspProtocol {
 
 	function signatureHelp(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, SignatureHelp, offset, offset, token);
-		if (served != null)
-			return signatureHelpJson(served.signature);
-		ensureAnalyzed(document, token);
-		var value = localService().signatureHelp(compilerPath(document), offset);
-		return signatureHelpJson(value == null ? null : {
-			label: value.label,
-			parameters: value.parameters,
-			activeParameter: value.activeParameter,
-			documentation: value.documentation,
-			parameterDocumentation: value.parameterDocumentation
-		});
+			offset = positionOffset(document, position(request));
+		var signature = servedOrLocal(document, EditorQueryKind.SignatureHelp, offset, offset, token, AnyAnalysis,
+			served -> served.signature,
+			local -> {
+				var value = local.signatureHelp(compilerPath(document), offset);
+				return (value == null ? null : {
+					label: value.label,
+					parameters: value.parameters,
+					activeParameter: value.activeParameter,
+					documentation: value.documentation,
+					parameterDocumentation: value.parameterDocumentation
+				}:Null<ServedSignature>);
+			});
+		return signatureHelpJson(signature);
 	}
 
 	static function signatureHelpJson(value:Null<ServedSignature>):Dynamic {
@@ -1987,55 +2013,46 @@ class LspProtocol {
 
 	function typeDefinition(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, TypeDefinition, offset, offset, token);
-		if (served != null) {
-			var range = served.definition;
-			return range == null ? null : servedLocationJson(range);
-		}
-		ensureAnalyzed(document, token);
-		requireNavigationSyntax(document);
-		var location = localService().typeDefinition(compilerPath(document), offset, token);
-		if (location == null && !localService().isCurrent(compilerPath(document))
-			&& foregroundAnalysisFailure != null)
-			throw new LspRequestError(-32801,
-				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
-		return location == null || location.stale == true
-			|| StringTools.startsWith(location.path,
-			compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path,
-			location.span.start, location.span.end,
-			location.span.file);
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, TypeDefinition, offset, offset, token, NavigationSyntax,
+			served -> {
+				var range = served.definition;
+				return (range == null ? null : servedLocationJson(range):Dynamic);
+			},
+				local -> {
+			var path = compilerPath(document),
+				location = local.typeDefinition(path, offset, token);
+			if (location == null && !local.isCurrent(path) && foregroundAnalysisFailure != null)
+				throw new LspRequestError(-32801,
+					"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
+			return (location == null || location.stale == true
+				|| placeholderPath(location.path) ? null : locationJson(location.path, location.span.start,
+				location.span.end, location.span.file):Dynamic);
+		});
 	}
 
 	function implementations(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, Implementations, offset, offset, token);
-		if (served != null)
-			return [for (range in served.locations ?? []) servedLocationJson(range)];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		return [
-			for (location in localService().implementations(compilerPath(document), offset, token))
-				if (!placeholderPath(location.path))
-				locationJson(location.path, location.span.start, location.span.end, location.span.file)
-		];
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, Implementations, offset, offset, token, CurrentTypes,
+			served -> [for (range in served.locations ?? []) servedLocationJson(range)],
+			local -> [
+				for (location in local.implementations(compilerPath(document), offset, token))
+					if (!placeholderPath(location.path))
+					locationJson(location.path, location.span.start, location.span.end, location.span.file)
+			]);
 	}
 
 	function references(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, References, offset, offset, token);
-		if (served != null)
-			return [for (range in served.locations ?? []) servedLocationJson(range)];
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		var locations = localService().references(compilerPath(document), offset, token);
-		return [
-			for (location in locations)
-				if (!placeholderPath(location.path))
-				locationJson(location.path, location.span.start, location.span.end, location.span.file)
-		];
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, References, offset, offset, token, CurrentTypes,
+			served -> [for (range in served.locations ?? []) servedLocationJson(range)],
+			local -> [
+				for (location in local.references(compilerPath(document), offset, token))
+					if (!placeholderPath(location.path))
+					locationJson(location.path, location.span.start, location.span.end, location.span.file)
+			]);
 	}
 
 	function ensureAnalyzed(document:LspDocument, token:CancellationToken):Void {
@@ -2078,12 +2095,19 @@ class LspProtocol {
 		return local != null && local.workspaceSymbolsIndexNeedsWork();
 	}
 
+	/**
+		Runs `query` under request `id`'s token: the one `admitRequest` registered when the request was queued, which a
+		`$/cancelRequest` may already have cancelled, else a new one.
+	**/
 	function cancellable(id:Dynamic, query:CancellationToken->Dynamic):Array<String> {
-		var token = new CancellationToken(), key = requestKey(id);
+		var key = requestKey(id);
 		requestMutex.acquire();
+		var admitted = activeRequests.get(key),
+			token = admitted != null ? admitted : new CancellationToken();
 		activeRequests.set(key, token);
 		requestMutex.release();
 		try {
+			token.check();
 			var result = query(token);
 			removeRequest(key);
 			return [response(id, result)];
@@ -2103,6 +2127,22 @@ class LspProtocol {
 			token.cancel();
 		requestMutex.release();
 	}
+
+	/**
+		Registers request `id` as it is queued, before it runs, so a `$/cancelRequest` that arrives while it waits cancels it
+		(`cancellable` then answers it cancelled without analysing anything). `retireRequest` drops it once it is answered.
+	**/
+	public function admitRequest(id:Dynamic):Void {
+		var key = requestKey(id);
+		requestMutex.acquire();
+		if (!activeRequests.exists(key))
+			activeRequests.set(key, new CancellationToken());
+		requestMutex.release();
+	}
+
+	/** Drops request `id`'s token (`admitRequest`): it was answered, or will never run. */
+	public function retireRequest(id:Dynamic):Void
+		removeRequest(requestKey(id));
 
 	function removeRequest(key:String):Void {
 		requestMutex.acquire();
@@ -2125,43 +2165,40 @@ class LspProtocol {
 
 	function prepareRename(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
-			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, PrepareRename, offset, offset, token);
-		if (served != null) {
-			var target = served.target;
-			return target == null ? null : {range: servedRangeJson(target), placeholder: served.placeholder ?? ""};
-		}
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		requireResolved(document);
-		var target = localService().renameTarget(compilerPath(document), offset);
-		return target == null ? null : {
-			range: document.range(target.span.start, target.span.end),
-			placeholder: target.name
-		};
+			offset = positionOffset(document, position(request));
+		return servedOrLocal(document, PrepareRename, offset, offset, token, ResolvedNames,
+			served -> {
+				var target = served.target;
+				return (target == null ? null : {
+					range: servedRangeJson(target),
+					placeholder: served.placeholder ?? ""
+				}:Dynamic);
+			},
+				local -> {
+			var target = local.renameTarget(compilerPath(document), offset);
+			return (target == null ? null : {
+				range: document.range(target.span.start, target.span.end),
+				placeholder: target.name
+			}:Dynamic);
+		});
 	}
 
 	function rename(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
-			newName = requiredString(required(request, "params"), "newName"),
-			served = servedQuery(document, Rename, offset, offset, token, newName);
-		if (served != null)
-			return workspaceEditJson([for (edit in served.edits ?? [])
-				{
-					path: edit.range.path,
-					range: servedRangeJson(edit.range),
-					newText: edit.text
-				}]);
-		ensureAnalyzed(document, token);
-		requireCurrent(document);
-		requireResolved(document);
-		var edits:Array<ActionEdit> = [];
-		for (edit in localService().rename(compilerPath(document), offset, newName, token)) {
-			if (edit.stale == true)
-				throw new LspRequestError(-32801, "Rename result is based on stale source");
-			edits.push(codeActionEdit(edit));
-		}
+			newName = requiredString(required(request, "params"), "newName");
+		var edits = servedOrLocal(document, Rename, offset, offset, token, ResolvedNames,
+			served -> [for (edit in served.edits ?? [])
+			({
+				path: edit.range.path,
+				range: servedRangeJson(edit.range),
+				newText: edit.text
+			}:ActionEdit)],
+			local -> [for (edit in local.rename(compilerPath(document), offset, newName, token)) {
+				if (edit.stale == true)
+					throw new LspRequestError(-32801, "Rename result is based on stale source");
+				codeActionEdit(edit);
+			}], newName);
 		return workspaceEditJson(edits);
 	}
 
