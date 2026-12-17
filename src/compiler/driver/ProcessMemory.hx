@@ -33,9 +33,11 @@ class ProcessMemory {
 	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
-	/** Sets the policy of a process that compiles once and exits. */
-	public static function oneShotCompile():Void
+	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
+	public static function oneShotCompile():Void {
+		Collector.allowMoving();
 		applyProfile("throughput");
+	}
 
 	/** Sets the policy of a compile server, before its first request. */
 	public static function compileServer():Void

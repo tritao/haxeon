@@ -33,6 +33,26 @@ class Collector {
 		#end
 	}
 
+	/** Lets `compact` move objects; false when it is too late to (`std.memory.Collector.allowMoving`). */
+	public static function allowMoving():Bool {
+		#if (haxeon && hl)
+		return std.memory.Collector.allowMoving();
+		#elseif hl
+		return Natives.allowMoving();
+		#else
+		return false;
+		#end
+	}
+
+	/** Collects everything, then empties the emptiest pages, copying at most `copyLimitBytes` (`std.memory.Collector.compact`). */
+	public static function compact(copyLimitBytes:Float):Void {
+		#if (haxeon && hl)
+		std.memory.Collector.compact(haxe.Int64.fromFloat(copyLimitBytes));
+		#elseif hl
+		Natives.compact(copyLimitBytes);
+		#end
+	}
+
 	/** Sets the fewest bytes allocated between two collections (`std.memory.Collector.setMinimumTriggerBytes`). */
 	public static function setMinimumTriggerBytes(bytes:Float):Void {
 		#if (haxeon && hl)
@@ -277,6 +297,8 @@ class Collector {
 	@:hlNative("std", "gc_collect") static function collect():Void;
 	@:hlNative("std", "gc_major") static function major():Void;
 	@:hlNative("std", "gc_trim") static function trim():Void;
+	@:hlNative("std", "gc_allow_moving") static function allowMoving():Bool;
+	@:hlNative("std", "gc_compact") static function compact(limit:Float):Bool;
 	@:hlNative("std", "gc_set_min_trigger") static function setMinTrigger(bytes:Float):Void;
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void;
 	@:hlNative("std", "gc_set_mark_threshold") static function setMarkThreshold(fraction:Float):Void;

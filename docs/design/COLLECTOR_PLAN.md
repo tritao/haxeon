@@ -1006,6 +1006,26 @@ leaving `hl_gc_alloc_gen_owner` at `4.31%` of `cpu_core`, `gc_allocator_block_ho
 - **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
   all PASS.
 
+#### Progress (2026-12-17): compaction a program asks for, on the default heap
+
+`hl_gc_compact(limit)` (`std.memory.Collector.compact`) runs a full collection, then a second one that evacuates the
+sparsest pages the first one's marks show, up to `limit` bytes copied. It moves blocks of the fixed and variable size
+classes as well as line pages, so the default VM has it. A one-shot compile calls it at its phase ends
+(`PhaseCollections`), where most of a phase's data has died: the self-compile's peak held
+270 MB of live data and 400 MB of free space in pages that survivors kept mapped.
+
+- **Two collections, not one.** The choice needs each page's live bytes as they are now. `gc_evac_select_candidates_pre_mark`
+  takes them from the collection before, which at a phase end shows the pages as full.
+- **Not at a trigger.** Within a phase what is alive is most of the heap, and the copies are mapped before the pages they
+  leave are released: compacting at every collection raised the peak to 1,442 MB.
+- **A low limit.** 32 MB empties 230 to 340 MB of pages at each phase end; 64 and 128 MB give peaks 45 and 107 MB higher.
+- **Hashes.** An object's identity hash is its address unless blocks may move, so a process asks first
+  (`hl_gc_allow_moving`), and is refused once it hashed an object. Without it, or with concurrent marking, `compact` collects.
+- **Copying without the lock.** Each mark thread takes 8 KB runs of a size class and copies into them.
+
+Self-compile of 1,290 sources, four runs each: peak 1,153 -> 944 MB, wall 19.0 -> 19.4 s, output byte-identical on the VM
+and ahead of time. The guard's input: 782 -> 731 MB. Tests: `test-gc-compact.sh`, `gc-compaction`.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency

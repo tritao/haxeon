@@ -32,6 +32,21 @@ class Collector {
 	/** Unmaps any remaining empty collector pages and returns free C-heap memory to the OS. */
 	@:only(hl) @:hlNative("haxeon_runtime", "__collector_trim") public static extern function trim():Void;
 
+	/**
+	 * Lets `compact` move objects, for the rest of the process. An object's identity hash is otherwise its address, so this
+	 * has to come before the program uses any object as a map's key: false, and nothing ever moves, when one was.
+	 */
+	@:only(hl) @:hlNative("std", "gc_allow_moving") public static extern function allowMoving():Bool;
+
+	/**
+	 * Collects everything, then moves what the emptiest pages still hold together and gives those pages back, copying no more
+	 * than `copyLimitBytes`. For the end of a phase whose data just died: its survivors lie scattered over pages that would
+	 * otherwise stay mapped. The program stops for it, about twice as long as for `collectFully`. False when it only
+	 * collected: without `allowMoving`, or while collections mark concurrently.
+	 */
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_compact") public static extern function compact(copyLimitBytes:Int64):Bool;
+
 	/** Collections since the process started. */
 	@:hlNative("haxeon_runtime", "__collector_collections") public static extern function collections():Int64;
 

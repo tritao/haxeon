@@ -312,6 +312,7 @@ xml-edit-errors	42
 local-function-defaults	42
 enum-abstract-switch	42
 range-counted-loop	22
+gc-compaction	42
 gc-controls	42
 range-comprehension	65
 iterator-index-loop	42

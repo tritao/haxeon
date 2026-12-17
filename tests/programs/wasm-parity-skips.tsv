@@ -16,6 +16,7 @@ span-methods	skip	The parity harness does not provide a native allocator; the ru
 scoped-spans	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 native-memory-flat-struct	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
+gc-compaction	native-only	Compaction is HashLink's; the engine owns Wasm GC's heap and wasm32's collector does not move blocks
 gc-controls	native-only	The collector's controls are HashLink's; Wasm GC has no Collector, wasm32 only collects and counts collections
 sys-println-dynamic	skip	Prints through the host print import, which this suite does not provide (covered by wasm-host-services)
 test-shards	skip	A harness for HashLink test programs: it reads Sys.args and times its groups, which the Wasm hosts do not provide

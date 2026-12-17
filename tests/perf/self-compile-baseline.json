@@ -8,10 +8,10 @@
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 6,
+			"value": 10,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
-			"raise_reason": "A one-shot compile collects within a phase after 384 MB allocated rather than 1 GB (ProcessMemory): one collection more for about a third less peak RSS"
+			"raise_reason": "A phase end compacts with a second collection (PhaseCollections), which takes a fifth off the self-compile's peak"
 		},
 		"live_bytes_tables": {
 			"value": 114504499,

@@ -82,6 +82,12 @@ HL_PRIM void HL_NAME(__collector_trim)( void ) {
 }
 DEFINE_PRIM(_VOID,__collector_trim,_NO_ARG);
 
+HL_PRIM bool HL_NAME(__collector_compact)( int64 copy_limit ) {
+	realtime_clear_dead_stack();
+	return hl_gc_compact((double)copy_limit);
+}
+DEFINE_PRIM(_BOOL,__collector_compact,_I64);
+
 HL_PRIM int64 HL_NAME(__collector_allocated_bytes)( void ) {
 	return count(ALLOCATED_BYTES);
 }
