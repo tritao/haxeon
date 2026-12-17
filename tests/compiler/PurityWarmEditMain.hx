@@ -9,7 +9,8 @@ import compiler.Compiler;
  * (`compiler.semantic.ProgramPurity`), and the answers kept are what inference anew finds. Each edit leaves `Main` alone and changes something its walk asked about elsewhere: a
  * callee's body or its `@:pure`, a field it reads gaining a getter, a method it calls gaining an override, the initializer of a
  * class it constructs. A session of edits then moves answers both ways and back, through a cycle, a string conversion and an
- * abstract operator, which every answer depends on.
+ * abstract operator, which every answer depends on. Another edits an interface's default method, which a class of another module has a
+ * copy of.
  */
 class PurityWarmEditMain {
 	static final boxSource =
@@ -79,6 +80,33 @@ class PurityWarmEditMain {
 		}
 
 		static function main():Int return read(Helper.make());
+	}";
+
+	/** `File` has a copy of the default `read`, whose body the interface's module holds. */
+	static final countsSource =
+		"class Counts {
+		public static var log:Array<Int> = [];
+		public static function one():Int return 1;
+		public static function two():Int return 2;
+	}";
+
+	static final sourceSource =
+		"interface Source {
+		function size():Int;
+		function read():Int return Counts.one();
+	}";
+
+	static final betweenSource = "interface Between extends Source {}";
+
+	static final sourceMainSource =
+		"class File implements Between {
+		public function new() {}
+		public function size():Int return 3;
+	}
+	class Main {
+		static function total(file:File):Int return file.read() + file.size();
+
+		static function main():Int return total(new File());
 	}";
 
 	static function main():Void {
@@ -155,6 +183,38 @@ class PurityWarmEditMain {
 				label: "the member is back",
 				change: files -> files.set("Cycle.hx", cycleSource)
 			}]);
+		session(failures, [
+			"Counts.hx" => countsSource,
+			"Source.hx" => sourceSource,
+			"Between.hx" => betweenSource,
+			"Main.hx" => sourceMainSource
+		], [
+			{
+				label: "an interface's default method calls another function",
+				change: files -> files.set("Source.hx",
+					StringTools.replace(sourceSource, "return Counts.one();", "return Counts.two();"))
+			},
+			{
+				label: "the default method has an effect",
+				change: files -> files.set("Source.hx",
+					StringTools.replace(sourceSource, "return Counts.one();",
+					"{ Counts.log.push(1); return Counts.one(); }"))
+			},
+			{label: "the default method is pure again", change: files -> files.set("Source.hx", sourceSource)},
+			{
+				label: "an interface between redeclares the default",
+				change: files -> files.set("Between.hx",
+					StringTools.replace(betweenSource, "}", "function read():Int { Counts.log.push(2); return 5; } }"))
+			},
+			{label: "the interface between has none again", change: files -> files.set("Between.hx", betweenSource)},
+			{
+				label: "the class declares the default's method",
+				change: files -> files.set("Main.hx",
+					StringTools.replace(sourceMainSource, "public function size()",
+					"public function read():Int { Counts.log.push(3); return 6; } public function size()"))
+			},
+			{label: "the class has the default again", change: files -> files.set("Main.hx", sourceMainSource)}
+		]);
 		memo(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");

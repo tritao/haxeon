@@ -313,13 +313,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			return;
 		}
 		// A class whose made methods changed is held again: one given them or losing them, or one whose made method's signature
-		// goes through a change (an implicit constructor's, through its base's).
+		// goes through a change (an implicit constructor's, through its base's), or a copy of an interface's default whose body changed.
 		var refreshed:Map<String, Bool> = [];
 		for (name in derivedMethods)
 			if (changed.exists(facts.existing(FactAspect.Signature, name)))
 				refreshed.set(QualifiedName.parentOrEmpty(name), true);
 		for (name => declaration in derived)
-			if (!derivedClasses.exists(name) || !sameMethodNames(classes.get(name), declaration))
+			if (!derivedClasses.exists(name) || !sameMethods(classes.get(name), declaration)
+				|| copiesChangedDefault(declaration, changed))
 				refreshed.set(name, true);
 		for (name in derivedClasses.keys())
 			if (!derived.exists(name))
@@ -785,11 +786,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		return null;
 	}
 
-	static function sameMethodNames(left:Null<AstClass>, right:AstClass):Bool {
+	/** Whether two versions of a class declare the same methods, each copy of an interface's default taken from the same one. */
+	static function sameMethods(left:Null<AstClass>, right:AstClass):Bool {
 		if (left == null || left.methods.length != right.methods.length)
 			return false;
 		for (index in 0...left.methods.length)
-			if (left.methods[index].name != right.methods[index].name)
+			if (left.methods[index].name != right.methods[index].name
+				|| defaultBody(left.methods[index]) != defaultBody(right.methods[index]))
 				return false;
 		return true;
 	}
@@ -958,9 +961,35 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			return;
 		}
 		final signature = fn;
-		var role = currentInference.roleOf(key, signature, abstracts);
-		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, key],
-			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged, force);
+		var role = currentInference.roleOf(key, signature, abstracts), body = defaultBody(signature) ?? key;
+		// What was found over another body, which need not have changed, says nothing of this one: a copy of an interface's default
+		// is of another interface's now, or the class declares the method itself.
+		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, body],
+			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged,
+			force || !walkedOver(key, body));
+	}
+
+	/** Whether what is held of function `key` was found over the body of `body`. */
+	function walkedOver(key:String, body:String):Bool {
+		var id = ids.get(key), entry = id == null ? null : entries[id], fact = facts.existing(FactAspect.Body, body);
+		return entry != null && fact >= 0
+			&& entry.reads.indexOf(compiler.query.QueryKind.QueryRead.of(facts.index, fact)) >= 0;
+	}
+
+	/** The interface's method (`Interface.method`) whose body `fn` is a copy of (`InterfaceDefaults`); null for one with its own. */
+	static function defaultBody(fn:AstFunction):Null<String> {
+		var copied = fn.interfaceDefault;
+		return copied == null ? null : copied.owner + "." + fn.name;
+	}
+
+	/** Whether a method of `declaration` is a copy of an interface's default whose body is in `changed`. */
+	function copiesChangedDefault(declaration:AstClass, changed:Map<Int, Bool>):Bool {
+		for (method in declaration.methods) {
+			var body = defaultBody(method);
+			if (body != null && changed.exists(facts.existing(FactAspect.Body, body)))
+				return true;
+		}
+		return false;
 	}
 
 	/** Walks the construction of class `name` again where it changed, or always (`force`). */
