@@ -5,6 +5,7 @@ import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import std.fs.FileObservation;
 import std.fs.FileObservation.FileObserver;
+import std.fs.Path;
 import std.thread.Mutex;
 import sys.FileSystem;
 import sys.io.File;
@@ -79,7 +80,7 @@ class InputFiles {
 		var recording = current();
 		if (recording == null)
 			return;
-		var full = FileObservation.absolute(prefix);
+		var full = absolute(prefix, Sys.getCwd());
 		recording.lock.acquire();
 		recording.ignored.push(full + "/");
 		var parts = full.split("/");
@@ -95,11 +96,44 @@ class InputFiles {
 	public static function ignoreFile(path:String):Void {
 		var recording = current();
 		if (recording != null) {
-			var full = FileObservation.absolute(path);
+			var full = absolute(path, Sys.getCwd());
 			recording.lock.acquire();
 			recording.ignored.push(full);
 			recording.lock.release();
 		}
+	}
+
+	/** `path`, from `directory` when it is relative, without `.`, `..` or repeated separators, so that one file has one name. */
+	static function absolute(path:String, directory:String):String {
+		var parsed = Path.of(path);
+		var combined = parsed.isAbsolute() ? parsed.toString() : Path.of(directory).join(parsed).toString();
+		var parts:Array<String> = [];
+		var prefix = "/";
+		var body = combined;
+		if (combined.startsWith("//")) {
+			prefix = "//";
+			body = combined.slice(combined.indexAfter(combined.indexAfter(combined.startIndex())));
+		} else if (!combined.startsWith("/")) {
+			var slash = combined.find("/");
+			if (slash != null) {
+				var after = combined.indexAfter(slash);
+				prefix = combined.slice(combined.startIndex(), after);
+				body = combined.slice(after);
+			} else {
+				prefix = "";
+			}
+		}
+		for (part in body.split("/")) {
+			if (part == "" || part == ".")
+				continue;
+			if (part == "..") {
+				if (parts.length > 0)
+					parts.pop();
+				continue;
+			}
+			parts.push(part);
+		}
+		return prefix + parts.join("/");
 	}
 
 	static function bytesRead(path:String, bytes:Bytes):Void
@@ -200,7 +234,7 @@ class InputFiles {
 		}
 	}
 
-	/** Notes the answer of `kind` about `full`, an absolute path (`FileObservation.absolute`). */
+	/** Notes the answer of `kind` about `full`, an absolute path (`absolute`). */
 	static function note(full:String, kind:String, answer:String):Void {
 		var recording = current();
 		if (recording == null)
@@ -257,6 +291,9 @@ private class Recording {
 @:access(std.build.InputFiles)
 private class InputRecorder implements FileObserver {
 	public function new() {}
+
+	public function absolute(path:String, directory:String):String
+		return InputFiles.absolute(path, directory);
 
 	public function bytesRead(path:String, bytes:Bytes):Void
 		InputFiles.bytesRead(path, bytes);
