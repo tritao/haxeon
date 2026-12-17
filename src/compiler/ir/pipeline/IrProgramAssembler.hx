@@ -129,6 +129,34 @@ class IrProgramAssembler {
 			reflectableObjectsFrom(typed), null, null, Whole);
 	}
 
+	/**
+	 * `className`'s `IrValueAndArrayLowering.ObservableReadMethod`: records a tracked read of the field with bit `fieldBit`, making
+	 * the object's tracking state, sized for its `count` fields, on its first tracked read.
+	 */
+	static function observableRead(className:String, count:Int):IrFunction {
+		var builder = new IrBuilder(),
+			receiver = builder.argument("this", Obj(className)),
+			fieldBit = builder.argument("fieldBit", I32),
+			sourceType:IrType = Obj(compiler.core.StdlibNames.OBSERVABLE_SOURCE),
+			state = compiler.ir.gen.IrValueAndArrayLowering.ObservableStateField;
+		var source = builder.fieldGet(receiver, state, sourceType),
+			create = builder.createBlock(),
+			record = builder.createBlock();
+		builder.branch(builder.equal(source, builder.constNull(sourceType)), create, record);
+		// Each branch records the read with its own source, so no value meets another where they join.
+		builder.select(create);
+		var created = builder.call(compiler.core.StdlibNames.CREATE_OBSERVABLE_SOURCE, [builder.constInt(count)],
+			sourceType);
+		builder.fieldSet(receiver, state, created);
+		builder.call(compiler.core.StdlibNames.RECORD_OBSERVABLE_READ, [created, fieldBit], Void);
+		builder.returnVoid();
+		builder.select(record);
+		builder.call(compiler.core.StdlibNames.RECORD_OBSERVABLE_READ, [source, fieldBit], Void);
+		builder.returnVoid();
+		return builder.finish(className + "." + compiler.ir.gen.IrValueAndArrayLowering.ObservableReadMethod, Void,
+			Ordinary);
+	}
+
 	/** The program of `functions`, generated IR, and the tables, assembled for the target `profile` (`IrPipeline.assembly`). */
 	public static function assemble(generator:IrGenerator, profile:TargetProfile, functions:Array<IrFunction>,
 			natives:Array<IrNative>, objects:Array<IrObject>, interfaces:Array<IrInterface>, enums:Array<IrEnum>,
@@ -146,10 +174,7 @@ class IrProgramAssembler {
 				var count = generator.facts.observableClassFieldCount(object.name);
 				if (count == null)
 					continue;
-				var builder = new IrBuilder();
-				builder.argument("this", Obj(object.name));
-				builder.returnValue(builder.constInt(count));
-				observableHelpers.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
+				observableHelpers.push(observableRead(object.name, count));
 			}
 		var fieldHelpers = IrNullableScalarFlow.fieldHelpers(objects, stageMemos);
 		var allFunctions:Array<IrFunction> = [];

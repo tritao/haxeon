@@ -26,7 +26,15 @@ import compiler.core.StdlibNames;
 @:allow(compiler.ir.gen)
 @:nullSafety(Strict)
 class IrValueAndArrayLowering {
-	static inline final ObservableStateField:String = "$haxeonObservableState";
+	/** The field an Observable object keeps its tracking state in, null until a tracked read of one of its fields. */
+	public static inline final ObservableStateField:String = "$haxeonObservableState";
+
+	/**
+	 * The method a tracked read of an Observable object's field calls with the field's bit: one per Observable class
+	 * (`IrProgramAssembler`), which makes the object's tracking state on its first tracked read and records the read. A read site
+	 * holds only the branch on `ReactiveRuntime.isTracking` and the call.
+	 */
+	public static inline final ObservableReadMethod:String = "$haxeonObservableRead";
 
 	static function flatValueObjectName(gen:IrGenerator, type:CompilerType):Null<String>
 		return switch type {
@@ -587,35 +595,15 @@ class IrValueAndArrayLowering {
 			resultType:IrType,
 			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = gen.scratch.observableAccessSerial++,
-			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial'),
-			sourceLocal = new TypedLocal('$' + 'observable-read-source:$serial'),
-			sourceType:IrType = Obj(StdlibNames.OBSERVABLE_SOURCE);
+			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial');
 		localTypes.set(receiverLocal, receiverValue.type);
-		localTypes.set(sourceLocal, sourceType);
 		builder.store(receiverLocal, receiverValue);
 		var trackingBlock = builder.createBlock(),
 			readBlock = builder.createBlock();
 		builder.branch(builder.call(StdlibNames.IS_TRACKING, [], Bool), trackingBlock, readBlock);
 		builder.select(trackingBlock);
-		builder.store(sourceLocal,
-			builder.fieldGet(builder.load(receiverLocal, receiverValue.type), ObservableStateField, sourceType));
-		var initializeBlock = builder.createBlock(),
-			recordBlock = builder.createBlock();
-		builder.branch(builder.equal(builder.load(sourceLocal, sourceType), builder.constNull(sourceType)),
-			initializeBlock, recordBlock);
-		builder.select(initializeBlock);
-		var count = builder.methodCall(builder.load(receiverLocal, receiverValue.type), "$haxeonObservableFieldCount",
-			[], I32);
-		builder.store(sourceLocal,
-			builder.call(StdlibNames.CREATE_OBSERVABLE_SOURCE, [count], sourceType));
-		builder.fieldSet(builder.load(receiverLocal, receiverValue.type), ObservableStateField,
-			builder.load(sourceLocal, sourceType));
-		builder.jump(recordBlock);
-		builder.select(recordBlock);
-		builder.call(StdlibNames.RECORD_OBSERVABLE_READ, [
-			builder.load(sourceLocal, sourceType),
-			builder.constInt(fieldBit)
-		], Void);
+		builder.methodCall(builder.load(receiverLocal, receiverValue.type), ObservableReadMethod,
+			[builder.constInt(fieldBit)], Void);
 		builder.jump(readBlock);
 		builder.select(readBlock);
 		return builder.fieldGet(builder.load(receiverLocal, receiverValue.type), field, resultType);

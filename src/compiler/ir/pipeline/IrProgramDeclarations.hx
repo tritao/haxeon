@@ -231,8 +231,9 @@ class IrProgramDeclarations {
 			}
 		if (generator.facts.observableClassFieldCount(classDecl.name) != null)
 			methods.push({
-				name: "$haxeonObservableFieldCount",
-				functionName: compiler.ir.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
+				name: compiler.ir.gen.IrValueAndArrayLowering.ObservableReadMethod,
+				functionName: compiler.ir.IrSymbol.of(classDecl.name + "."
+					+ compiler.ir.gen.IrValueAndArrayLowering.ObservableReadMethod)
 			});
 		return {
 			name: classDecl.name,
