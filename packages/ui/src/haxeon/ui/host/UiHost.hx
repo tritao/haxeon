@@ -369,7 +369,18 @@ internal class HostedUiApp implements App {
 			if (trace != null) trace.failure(error, ui.app());
 			#end
 			var notify = options.onError;
-			defer if (notify != null) notify(error);
+			defer {
+				if (notify != null) notify(error);
+				#if !wasm
+				else {
+					var stderr = Sys.stderr();
+					stderr.writeString('UiHostError (${error.stage}): ${error.details()}\n');
+					for (cleanup in ui.cleanupErrors)
+						stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+					stderr.flush();
+				}
+				#end
+			}
 			throw error;
 		}
 		return !ui.isActive();
