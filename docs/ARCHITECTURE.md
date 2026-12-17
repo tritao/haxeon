@@ -93,10 +93,10 @@ Entry points under `src/`:
 | `compiler/driver/SimpleMain.hx` | The command-line compiler that produces a complete HashLink module. The test driver compiles its program cases with it. |
 | `editor/lsp/LspMain.hx` | The Language Server Protocol server, over stdio. |
 | `editor/EditorServiceMain.hx` | A JSON-lines language service for a Pragtical host process. |
-| `compiler/ffi/FfiImportMain.hx` | The C and C++ header importer, which writes HXI. |
-| `compiler/ffi/FfiAuditMain.hx` | The cross-target C ABI auditor. |
-| `compiler/ffi/FfiCheckMain.hx` | The HXI direct-call report. |
-| `compiler/ffi/FfiProjectMain.hx` | The Haxe generated for HXI interfaces. |
+| `compiler/ffi/ImportMain.hx` | The C and C++ header importer, which writes HXI. |
+| `compiler/ffi/AuditMain.hx` | The cross-target C ABI auditor. |
+| `compiler/ffi/CheckMain.hx` | The HXI direct-call report. |
+| `compiler/ffi/ProjectMain.hx` | The Haxe generated for HXI interfaces. |
 | `cli/lint/LintMain.hx` | The lint rules that need the compiler's analysis (`haxeon lint --only unbound-local`, `module-namespace` or `throw-non-exception`, and the part of `function-lambda`'s fix only a lambda's type settles; `cli.lint.TypedLint`), through the language service. |
 
 The project CLI (`tools.Cli`), the compiler CLI (`compiler.tools.CompilerMain`) and the build workflow

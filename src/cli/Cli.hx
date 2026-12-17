@@ -874,10 +874,10 @@ class Cli {
 	static function ffi(arguments:Array<String>):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		return switch command {
-			case "import": runCompilerRole("ffi-import", "compiler.ffi.FfiImportMain", arguments);
-			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.FfiAuditMain", arguments);
-			case "check": runCompilerRole("ffi-check", "compiler.ffi.FfiCheckMain", arguments);
-			case "project": runCompilerRole("ffi-project", "compiler.ffi.FfiProjectMain", arguments);
+			case "import": runCompilerRole("ffi-import", "compiler.ffi.ImportMain", arguments);
+			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", arguments);
+			case "check": runCompilerRole("ffi-check", "compiler.ffi.CheckMain", arguments);
+			case "project": runCompilerRole("ffi-project", "compiler.ffi.ProjectMain", arguments);
 			case _: throw new UsageError('Usage: haxeon ffi import|audit|check|project ... (unknown ffi command "$command")');
 		};
 	}

@@ -11,7 +11,7 @@ import sys.io.File;
  * (`HxiValidator.directCallBreaches`). The rule is a report: the status is 0 whatever it finds.
  */
 @:nullSafety(Strict)
-class FfiCheckMain {
+class CheckMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 

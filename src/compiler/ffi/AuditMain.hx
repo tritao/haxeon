@@ -11,7 +11,7 @@ import sys.io.File;
 
 /** Cross-target C ABI auditor: `haxeon ffi audit`. */
 @:nullSafety(Strict)
-class FfiAuditMain {
+class AuditMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 

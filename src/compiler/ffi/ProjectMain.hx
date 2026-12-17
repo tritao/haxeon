@@ -12,7 +12,7 @@ import sys.io.File;
  * and modes, and whether HashLink calls it directly or through the runtime's dispatch (ADR 0017).
  */
 @:nullSafety(Strict)
-class FfiProjectMain {
+class ProjectMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 
