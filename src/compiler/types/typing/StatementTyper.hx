@@ -464,6 +464,14 @@ class StatementTyper {
 					var element = session.monomorphs.create("the type of the null it returns", span);
 					if (element != null)
 						compiler.types.Monomorphs.close(expected, TNullable(element));
+				} else if (expected == null && TypeRelations.equals(valueType, TNull)) {
+					// A lambda's first value fixes its result: a null makes it a nullable of what a later return fills, as an
+					// unannotated function's does, and Dynamic when nothing does, as in Haxe.
+					var element = session.monomorphs.create("the type of the null it returns", span);
+					if (element != null) {
+						expected = TNullable(element);
+						context.inferredResult = expected;
+					}
 				}
 				if (builder.exprKindAt(valueId) == KThrowExpression) {
 					builder.pushStmt(builder.emitThrowId(builder.exprArg0At(valueId), span));

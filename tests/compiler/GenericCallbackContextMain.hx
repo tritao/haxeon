@@ -26,6 +26,10 @@ class GenericCallbackContextMain {
 		// Making T must leave U unknown until convert has been typed on the next pass.
 		accepted('Resources.transform(x -> x.value, n -> new Item(), () -> 1) + 1');
 		accepted('Resources.implicit()');
+		// A callback that returns only null makes its result Null<Dynamic>, as Haxe does; a later return fixes it.
+		accepted('Resources.make(() -> null, value -> {}) == null ? 42 : 0');
+		accepted('{ var f = () -> null; f() == null ? 42 : 0; }');
+		accepted('(() -> { if (Math.random() > 2) return null; return 42; })() ?? 0');
 		accepted('Resources.make(function() return new Item(), function(value) { value.dispose(); }).value');
 		accepted('Resources.reversed(function(value) { value.dispose(); }, function() return new Item()).value');
 		accepted('new Factory<String>().make("tag", function() return new Item(), function(value) { value.dispose(); }).value');
