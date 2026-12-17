@@ -1,5 +1,6 @@
 // std.json: the pull reader's tokens, the tree Json.parse builds on it, integers kept apart from other numbers,
-// repeated names refused, errors with their positions, the depth limit, lookup in a large object and printing.
+// repeated names refused, errors with their positions, the depth limit, lookup in a large object, the typed field
+// accessors and printing.
 import std.json.Json;
 import std.json.JsonError;
 import std.json.JsonField;
@@ -29,6 +30,59 @@ function tokens(text:String):String {
 		if (token.match(End | Failed(_)))
 			return read.join(" ");
 	}
+}
+
+// JsonObject's typed accessors: each answers its own JSON type and null for a missing field, `null` or another type.
+function accessors():Int {
+	var object =
+		Json.parse('{"s": "x", "t": true, "f": false, "i": 7, "neg": -2147483648, "max": 2147483647,
+		"over": 2147483648, "under": -2147483649, "whole": 3.0, "frac": 2.5, "bigf": 3e9, "negf": -2147483648.0,
+		"exp": 1e2, "o": {"a": 1}, "l": [1, "y"], "n": null}')
+		.unwrap().asObject();
+	if (object == null)
+		return 12;
+	if (!object.has("s") || !object.has("n") || object.has("missing") || object.has("a"))
+		return 13;
+	if (object.string("s") != "x" || object.string("t") != null || object.string("n") != null
+		|| object.string("missing") != null || object.string("l") != null)
+		return 14;
+	if (object.bool("t") != true || object.bool("f") != false || object.bool("s") != null || object.bool("n") != null
+		|| object.bool("i") != null || object.bool("missing") != null)
+		return 15;
+	if (object.number("i") != 7.0 || object.number("frac") != 2.5 || object.number("over") != 2147483648.0
+		|| object.number("s") != null || object.number("n") != null || object.number("missing") != null)
+		return 16;
+	if (object.int("i") != 7 || object.int("neg") != -2147483648 || object.int("max") != 2147483647
+		|| object.int("whole") != 3 || object.int("negf") != -2147483648 || object.int("exp") != 100
+		|| object.int("over") != null || object.int("under") != null || object.int("frac") != null
+		|| object.int("bigf") != null || object.int("s") != null || object.int("t") != null
+		|| object.int("n") != null || object.int("missing") != null)
+		return 17;
+	var inner = object.object("o");
+	if (inner == null || inner.int("a") != 1 || object.object("l") != null || object.object("n") != null
+		|| object.object("missing") != null)
+		return 18;
+	var items = object.array("l");
+	if (items == null || items.length != 2 || items[1].asText() != "y" || object.array("o") != null
+		|| object.array("n") != null || object.array("missing") != null)
+		return 19;
+	var built = JsonObject.of([
+		new JsonField("nan", Number(Float.NaN)), new JsonField("inf", Number(Float.POSITIVE_INFINITY)),
+		new JsonField("ninf", Number(Float.NEGATIVE_INFINITY)), new JsonField("tiny", Number(-0.5))
+	]);
+	if (built.int("nan") != null || built.int("inf") != null || built.int("ninf") != null || built.int("tiny") != null)
+		return 20;
+	// Above the scan limit the accessors look up through the index.
+	var large = JsonObject.of([
+		for (index in 0...20)
+			new JsonField('k$index', index % 2 == 0 ? Integer(index) : Text('v$index'))
+	]);
+	if (!large.has("k19") || large.has("k20") || large.int("k18") != 18 || large.int("k19") != null
+		|| large.string("k19") != "v19" || large.string("k18") != null || large.number("k0") != 0.0
+		|| large.bool("k1") != null || large.object("k2") != null || large.array("k3") != null
+		|| large.int("k20") != null)
+		return 21;
+	return 0;
 }
 
 function main():Int {
@@ -79,6 +133,9 @@ function main():Int {
 		return 9;
 	if ('$value' != '{"text":"a\\u0001","items":[1,0.5,null],"empty":[]}')
 		return 10;
+	var typed = accessors();
+	if (typed != 0)
+		return typed;
 	var refused = try {
 		JsonObject.of([new JsonField("a", JsonValue.Null), new JsonField("a", JsonValue.Null)]);
 		false;

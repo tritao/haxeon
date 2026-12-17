@@ -1,7 +1,9 @@
 import std.collections.Deque;
+import std.collections.RingBuffer;
 import std.collections.Set;
 
-// std.collections: a set of values kept once by value, and a deque that adds and removes at both ends.
+// std.collections: a set of values kept once by value, a deque that adds and removes at both ends, and a ring buffer
+// that keeps the newest values.
 struct Point implements Hashable {
 	public var x:Int;
 	public var y:Int;
@@ -56,5 +58,68 @@ function main():Int {
 	catch (_:Exception)
 		failed = true;
 	deque.clear();
-	return failed && deque.isEmpty() && deque.popFront() == null ? 42 : 10;
+	if (!failed || !deque.isEmpty() || deque.popFront() != null)
+		return 10;
+	return ringBuffer();
+}
+
+function throws(action:() -> Void):Bool {
+	try
+		action()
+	catch (_:Exception)
+		return true;
+	return false;
+}
+
+function ringBuffer():Int {
+	var ring = new RingBuffer<Int>(4);
+	if (ring.capacity != 4 || ring.length != 0 || !ring.isEmpty() || ring.isFull() || ring.first() != null
+		|| ring.last() != null || ring.toArray().length != 0 || ring.iterator().hasNext())
+		return 11;
+	if (!throws(() -> ring.get(0)) || !throws(() -> ring.get(-1)))
+		return 12;
+	// Partly filled: nothing overwritten yet.
+	ring.push(1);
+	ring.push(2);
+	ring.push(3);
+	if (ring.length != 3 || ring.isEmpty() || ring.isFull() || ring.first() != 1 || ring.last() != 3
+		|| ring.get(0) != 1 || ring.get(2) != 3 || ring.toArray().join(",") != "1,2,3")
+		return 13;
+	if (!throws(() -> ring.get(3)))
+		return 14;
+	ring.push(4);
+	if (!ring.isFull() || ring.toArray().join(",") != "1,2,3,4")
+		return 15;
+	// Wrapped more than once round the ring: only the newest four are kept, oldest first.
+	for (value in 5...12)
+		ring.push(value);
+	if (ring.length != 4 || !ring.isFull() || ring.first() != 8 || ring.last() != 11 || ring.get(1) != 9
+		|| ring.toArray().join(",") != "8,9,10,11")
+		return 16;
+	if (!throws(() -> ring.get(4)) || !throws(() -> ring.get(-1)))
+		return 17;
+	var walked = [for (value in ring) value];
+	if (walked.join(",") != "8,9,10,11")
+		return 18;
+	ring.clear();
+	if (ring.length != 0 || !ring.isEmpty() || ring.first() != null || ring.toArray().length != 0)
+		return 19;
+	ring.push(1);
+	if (ring.toArray().join(",") != "1" || ring.capacity != 4)
+		return 20;
+
+	var single = new RingBuffer<String>(1);
+	single.push("a");
+	if (!single.isFull() || single.first() != "a" || single.last() != "a")
+		return 21;
+	single.push("b");
+	if (single.length != 1 || single.get(0) != "b" || single.toArray().join(",") != "b")
+		return 22;
+	single.clear();
+	if (!single.isEmpty() || single.last() != null)
+		return 23;
+
+	if (!throws(() -> new RingBuffer<Int>(0)) || !throws(() -> new RingBuffer<Int>(-3)))
+		return 24;
+	return 42;
 }

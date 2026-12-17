@@ -47,6 +47,10 @@ function create(path:Path, content:Bytes):Result<Void, FileError>
 function writeAtomic(path:Path, content:Bytes):Result<Void, FileError>
 	return Operations.writeAtomic(null, path, content);
 
+/** Replaces the file `path` with `text` as UTF-8 in one step, as `writeAtomic` does. */
+function writeAtomicText(path:Path, text:String):Result<Void, FileError>
+	return Operations.writeAtomic(null, path, Bytes.ofString(text));
+
 /** What is at `path`, following a symbolic link to what it points to. */
 function metadata(path:Path):Result<Metadata, FileError>
 	return Operations.metadata(null, path, true);

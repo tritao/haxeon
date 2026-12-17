@@ -2,6 +2,7 @@ import haxe.io.Bytes;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
+import std.fs.TempDir;
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
 final dir = "out/std-fs-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
@@ -63,6 +64,11 @@ function files(base:Path):Int {
 	if (failure(Files.writeAtomic(file, Bytes.ofString("atomic"))) != "ok"
 		|| Files.readText(file).unwrapOr("") != "atomic")
 		return 14;
+	if (failure(Files.writeAtomicText(file, "atomic text")) != "ok"
+		|| Files.readText(file).unwrapOr("") != "atomic text"
+		|| failure(Files.writeAtomicText(base.join("missing/inner.txt"), "x")) != "not found")
+		return 19;
+	Files.writeAtomic(file, Bytes.ofString("atomic")).unwrap();
 	if (failure(Files.read(base.join("missing.txt"))) != "not found"
 		|| failure(Files.read(base.join("missing/inner.txt"))) != "not found")
 		return 15;
@@ -123,6 +129,47 @@ function directories(base:Path):Int {
 	return 0;
 }
 
+function tempDirs():Int {
+	var first = TempDir.create("std-fs-").unwrap(), second = TempDir.create("std-fs-").unwrap();
+	if (first.path.toString() == second.path.toString() || !first.path.name().startsWith("std-fs-")
+		|| !Files.metadata(first.path).unwrap().isDirectory())
+		return 50;
+	Files.createDirectory(first.path.join("inner")).unwrap();
+	Files.writeText(first.path.join("inner/leaf.txt"), "leaf").unwrap();
+	first.dispose();
+	if (!first.isDisposed() || failure(Files.metadata(first.path)) != "not found")
+		return 51;
+	first.dispose();
+	second.dispose();
+	if (failure(Files.metadata(second.path)) != "not found")
+		return 52;
+	var kept:Null<Path> = null;
+	var named = TempDir.with("std-fs-", dir -> {
+		kept = dir.path;
+		Files.writeText(dir.path.join("note.txt"), "note").unwrap();
+		return Files.readText(dir.path.join("note.txt")).unwrapOr("");
+	});
+	var used = kept;
+	if (named.unwrapOr("") != "note" || used == null || failure(Files.metadata(used)) != "not found")
+		return 53;
+	kept = null;
+	var thrown = false;
+	try {
+		_ = TempDir.with("std-fs-", dir -> {
+			kept = dir.path;
+			if (Files.metadata(dir.path).isOk())
+				throw new Exception("action failed");
+			return 0;
+		});
+	} catch (error:Exception) {
+		thrown = error.message == "action failed";
+	}
+	used = kept;
+	if (!thrown || used == null || failure(Files.metadata(used)) != "not found")
+		return 54;
+	return 0;
+}
+
 function main():Int {
 	var base:Path = dir;
 	Files.removeTree(base).unwrap();
@@ -134,6 +181,8 @@ function main():Int {
 		failed = canonical(base);
 	if (failed == 0)
 		failed = directories(base);
+	if (failed == 0)
+		failed = tempDirs();
 	Files.removeTree(base).unwrap();
 	return failed == 0 ? 42 : failed;
 }

@@ -86,6 +86,10 @@ class Root implements Disposable {
 	public function writeAtomic(path:Path, content:Bytes):Result<Void, FileError>
 		return Operations.writeAtomic(live(), path, content);
 
+	/** Replaces the file `path` with `text` as UTF-8 in one step, as `Files.writeAtomic` does. */
+	public function writeAtomicText(path:Path, text:String):Result<Void, FileError>
+		return Operations.writeAtomic(live(), path, Bytes.ofString(text));
+
 	/** What is at `path` (`.` for the root itself), following a symbolic link that stays beneath the root. */
 	public function metadata(path:Path):Result<Metadata, FileError>
 		return Operations.metadata(live(), path, true);
