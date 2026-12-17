@@ -15,6 +15,7 @@ import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.ComputedStyle;
@@ -33,7 +34,7 @@ import haxeon.ui.theme.ThemeTokens;
  * Scrollable tab strip over the selected tab's page. A local strip keeps the user's selection itself; a controlled one
  * shows the caller's `selectedKey` and only reports the user's choice through `onChange`.
  */
-class Tabs implements Component {
+class Tabs implements Stateful<TabsState> {
 	/** The style type of Tabs's nodes, "tabs". */
 	public static final WidgetType = new StyleType("tabs");
 
@@ -97,6 +98,12 @@ class Tabs implements Component {
 	public final headerTrailing:Null<View>;
 
 	/**
+	 * Whether a page stays mounted once shown, so it keeps its state while another tab is selected, until its tab goes
+	 * or the strip unmounts. Otherwise only the selected page is mounted, and a page selected again starts afresh.
+	 */
+	public final keepPages:Bool;
+
+	/**
 	 * A tab strip over `items` with `selectedKey` selected. The drag callbacks and `selectionMode` are for dock hosts;
 	 * callers give these and the later inputs by name (`new Tabs("tabs", items, tab, select, selectionMode: Controlled)`).
 	 * Throws when `key` is empty or two tabs share a key.
@@ -113,7 +120,8 @@ class Tabs implements Component {
 			?selectionMode:TabsSelectionMode,
 			?onTabHeaderBuilt:String->RenderNode->Void,
 			?onTabContextMenu:String->UiEvent->Void,
-			?headerTrailing:View) {
+			?headerTrailing:View,
+			keepPages:Bool = false) {
 		if (key == null || key.isEmpty()) throw new Exception("Tabs require a stable key");
 		this.key = key;
 		this.items = items == null ? [] : items.copy();
@@ -128,6 +136,7 @@ class Tabs implements Component {
 		this.onTabHeaderBuilt = onTabHeaderBuilt;
 		this.onTabContextMenu = onTabContextMenu;
 		this.headerTrailing = headerTrailing;
+		this.keepPages = keepPages;
 		var keys:Map<String, Bool> = new Map();
 		for (item in this.items) {
 			if (item == null || keys.exists(item.key)) throw new Exception("Tab keys must be unique");
@@ -143,7 +152,8 @@ class Tabs implements Component {
 		if (key != other.key || selectionMode != other.selectionMode || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0 || headerTrailing != other.headerTrailing
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
-			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged())
+			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged()
+			|| keepPages != other.keepPages)
 			return false;
 		// A local strip's own selection outlives the key it started from.
 		if (selectionMode == TabsSelectionMode.Controlled && selectedKey != other.selectedKey) return false;
@@ -152,11 +162,12 @@ class Tabs implements Component {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot {
+	public function createState(context:BuildContext):TabsState
+		return new TabsState(selectedKey);
+
+	public function body(context:BuildContext, state:TabsState):ViewRoot {
 		var rootId = context.rootId("tabs");
-		var selection = context.lazyState(context.id("selected-tab"), () -> new Signal<String>(selectedKey))
-			.value;
-		var active = selectionMode == TabsSelectionMode.Controlled ? selectedKey : selection.value;
+		var active = selectionMode == TabsSelectionMode.Controlled ? selectedKey : state.selected;
 		if (!isEnabled(active)) active = firstEnabled();
 		selectedKey = active;
 		var latest = context.latestOf(this);
@@ -165,7 +176,7 @@ class Tabs implements Component {
 			if (next == tabs.selectedKey) return;
 			if (tabs.selectionMode == TabsSelectionMode.Local) {
 				tabs.selectedKey = next;
-				selection.value = next;
+				state.selected = next;
 			}
 			var handler = tabs.onChange;
 			if (handler != null) handler(next);
@@ -179,7 +190,8 @@ class Tabs implements Component {
 		tabsSemantics.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabsSemantics;
 		var trailing = headerTrailing;
-		var strip = scrollStrip(buildStrip(context, rootComputed, active, select, latest), context, active,
+		var strip = scrollStrip(buildStrip(context, state, rootComputed, active, select, latest), context, state,
+			active,
 			trailing == null ? LayoutAxis.stretch() : LayoutAxis.grow());
 		if (trailing != null) {
 			var headerStyle = new LayoutStyle {
@@ -202,39 +214,18 @@ class Tabs implements Component {
 		}
 		if (selectedItem != null) {
 			var item:TabItem = cast selectedItem;
-			var panel = context.withScope(new Key("panel:" + item.key), () -> {
-				var panelStyle = new LayoutStyle {
-					width = LayoutAxis.stretch(),
-					height = LayoutAxis.grow(),
-					direction = LayoutDirection.TopToBottom
-				};
-				var node = context.createNode(context.rootId("tab-panel"), LayoutVisualKind.Box, panelStyle);
-				node.semantics = new Semantics(AccessibilityRole.TabPanel, item.label);
-				var contentModifier = new RootModifier();
-				contentModifier.width = LayoutAxis.stretch();
-				var content = context.withStyleParent(rootComputed, () -> {
-					return context.withScope(new Key("content"), () -> context.build(item.content,
-						contentModifier));
-				});
-				// A quiet content boundary is independent of the active-tab accent.
-				var dividerStyle = new LayoutStyle {
-					width = LayoutAxis.stretch(),
-					height = LayoutAxis.fixed(1.0),
-					background = context.theme.tokens.border
-				};
-				var divider = context.createNode(context.rootId("tab-content-divider"), LayoutVisualKind.Box,
-					dividerStyle);
-				divider.hitTestSelf = false;
-				node.add(divider);
-				node.add(content);
-				return node;
-			});
-			root.add(panel);
+			var page:View = new TabPage(item);
+			root.add(context.withScope(new Key("panel:" + item.key),
+				() -> context.withStyleParent(rootComputed, () -> page.build(context))));
 		}
+		// Kept pages stay mounted while their tab is in the strip: one selected again has its state.
+		if (keepPages) for (item in items) if (item.key != active)
+			context.withScope(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.ScopeKey));
 		return root;
 	}
 
 	function buildStrip(context:BuildContext,
+			state:TabsState,
 			rootComputed:ComputedStyle,
 			active:String,
 			@:escaping select:String->Void,
@@ -247,8 +238,7 @@ class Tabs implements Component {
 		};
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
-		var drag = dragged() ? context.lazyState(context.id("tab-drag"),
-			() -> new TabDragState()).value : null;
+		var drag = dragged() ? state.drag : null;
 		for (item in items) {
 			var tabKey = item.key;
 			var buttonStyle = new LayoutStyle();
@@ -348,16 +338,16 @@ class Tabs implements Component {
 	}
 
 	/** Keep intrinsic header widths; overflow belongs to a clipped viewport, not the labels. */
-	function scrollStrip(strip:RenderNode, context:BuildContext, active:String, width:LayoutAxis):ViewRoot {
-		var state = context.lazyState(context.id("tab-scroll-state"), () -> new TabsScrollState()).value;
+	function scrollStrip(strip:RenderNode, context:BuildContext, state:TabsState, active:String,
+			width:LayoutAxis):ViewRoot {
 		var style = new LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
 		var scroll = new ScrollView("tab-viewport",
 			new TabsStripView(strip),
 			style,
 			ScrollAxis.Horizontal,
-			state.controller,
+			state.scroll,
 			onScroll: event -> {
-				if (event.deltaX == 0 && state.controller.scrollBy(event.deltaY, 0)) {
+				if (event.deltaX == 0 && state.scroll.scrollBy(event.deltaY, 0)) {
 					event.preventDefault();
 					event.stopPropagation();
 				}
@@ -368,9 +358,9 @@ class Tabs implements Component {
 			var header = strip.children[index];
 			// Layout keeps the active tab in view as it settles the strip's offset: when it becomes active, and whenever
 			// the strip is resized.
-			if (state.selected != active) {
-				state.selected = active;
-				state.controller.keepInView(false, header.nodeId);
+			if (state.scrolledTo != active) {
+				state.scrolledTo = active;
+				state.scroll.keepInView(false, header.nodeId);
 			}
 		}
 		return viewport;
@@ -526,10 +516,61 @@ private class TabsStripView implements View {
 	public function build(context:BuildContext):ViewRoot return strip;
 }
 
-private class TabsScrollState {
-	public final controller = new ScrollController();
-	public var selected:String = "";
-	public function new() {}
+/** The state of one mounted `Tabs` (ADR 0044): a local strip's selection, its scroll and tab drag. */
+class TabsState implements Observable {
+	/** A local strip's selected tab; a controlled strip shows its caller's. */
+	internal var selected:String;
+
+	@:unobservable internal final scroll:ScrollController = new ScrollController();
+	/** The tab the strip last scrolled into view. */
+	@:unobservable internal var scrolledTo:String = "";
+	@:unobservable internal final drag:TabDragState = new TabDragState();
+
+	internal function new(selected:String)
+		this.selected = selected;
+}
+
+/** A tab's page, a component in its panel's scope so the strip can keep it alive while another tab is selected. */
+private class TabPage implements Component {
+	public static inline var ScopeKey = "page";
+
+	final item:TabItem;
+
+	public function new(item:TabItem)
+		this.item = item;
+
+	public function scopeKey():String
+		return ScopeKey;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is TabPage)) return false;
+		var other:TabPage = cast previous;
+		return item.label == other.item.label && item.content == other.item.content;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var panelStyle = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom
+		};
+		var node = context.createNode(context.rootId("tab-panel"), LayoutVisualKind.Box, panelStyle);
+		node.semantics = new Semantics(AccessibilityRole.TabPanel, item.label);
+		var contentModifier = new RootModifier();
+		contentModifier.width = LayoutAxis.stretch();
+		var content = context.withScope(new Key("content"), () -> context.build(item.content, contentModifier));
+		// A quiet content boundary is independent of the active-tab accent.
+		var dividerStyle = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(1.0),
+			background = context.theme.tokens.border
+		};
+		var divider = context.createNode(context.rootId("tab-content-divider"), LayoutVisualKind.Box, dividerStyle);
+		divider.hitTestSelf = false;
+		node.add(divider);
+		node.add(content);
+		return node;
+	}
 }
 
 /** One stable tab key, accessible label, and lazily built page. */

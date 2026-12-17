@@ -1,3 +1,4 @@
+import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.core.BuildContext;
@@ -8,6 +9,7 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.widgets.controls.Tabs;
 import std.test.Expect;
 
 /** A counter's state: kept per mount, disposed when the mount ends. */
@@ -203,6 +205,39 @@ class StatefulMain {
 		if (!switchBack(true, true)) return Expect.fail("a kept child lost its state at a live-edit release");
 	}
 
+	/** Selects tab a, then b, then a again; returns whether a's page kept its state. */
+	static function tabBack(keepPages:Bool):Bool {
+		CounterLog.reset();
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		ui.verifyRetentionEvery = 1;
+		var frame = new LayoutFrame(300, 200);
+		var items = [new TabItem("a", "A", new Counter(1)), new TabItem("b", "B", new Counter(2))];
+		function tabs(selected:String):View
+			return new Tabs("tabs", items, selected, _ -> {}, selectionMode: TabsSelectionMode.Controlled,
+				keepPages:);
+		var view = tabs("a");
+		function build():View return view;
+		ui.submit(new KeyedRoot("a", build), frame);
+		var first = CounterLog.last;
+		if (first == null) throw new Exception("tab a made no state");
+		view = tabs("b");
+		ui.submit(new KeyedRoot("b", build), frame);
+		ui.submit(new KeyedRoot("b", build), frame);
+		view = tabs("a");
+		ui.submit(new KeyedRoot("a2", build), frame);
+		var kept = !first.disposed;
+		ui.dispose();
+		return kept;
+	}
+
+	public static function keptTabPagesKeepTheirState():Void {
+		if (!tabBack(true)) return Expect.fail("a kept page lost its state");
+		if (tabBack(false)) return Expect.fail("a page not kept kept its state");
+	}
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -229,6 +264,9 @@ class StatefulMain {
 
 @:test function keptChildKeepsItsState():Void
 	StatefulMain.keptChildKeepsItsState();
+
+@:test function keptTabPagesKeepTheirState():Void
+	StatefulMain.keptTabPagesKeepTheirState();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();

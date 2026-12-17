@@ -4,6 +4,7 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -21,6 +22,39 @@ private class Screen implements View {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(40)};
 		var node = context.createNode(context.rootId(name), LayoutVisualKind.Box, style);
 		node.styleType = "screen-" + name;
+		return node;
+	}
+}
+
+/** A screen's own state: made once per mount. */
+class ScreenNotes implements Observable {
+	public static var made = 0;
+	public static var last:Null<ScreenNotes> = null;
+	public var draft:String = "";
+
+	public function new() {
+		made++;
+		last = this;
+	}
+}
+
+/** A screen with state of its own, as a form with a draft. */
+@:access(haxeon.ui.core.ViewRoot) struct NotesScreen implements Stateful<ScreenNotes> implements Equatable {
+	public final name:String;
+
+	public function new(name:String)
+		this.name = name;
+
+	public function scopeKey():String
+		return name;
+
+	public function createState(context:BuildContext):ScreenNotes
+		return new ScreenNotes();
+
+	public function body(context:BuildContext, notes:ScreenNotes):ViewRoot {
+		var style = new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(40)};
+		var node = context.createNode(context.rootId(name), LayoutVisualKind.Box, style);
+		node.styleType = "screen-" + name + ":" + notes.draft;
 		return node;
 	}
 }
@@ -86,6 +120,39 @@ class NavigationScopesMain {
 		ui.dispose();
 	}
 
+
+	/** A screen below the top stays mounted: popped back to, it has the state it was left with. */
+	public static function screensBelowTheTopKeepTheirState():Void {
+		ScreenNotes.made = 0;
+		var ui = new UiContext(LayoutSession.create());
+		ui.verifyRetentionEvery = 1;
+		var frame = new LayoutFrame(300, 400);
+		var controller = new NavigationController({id: "home", build: () -> new NotesScreen("home")});
+		var stack:View = new NavigationStack("screens", controller);
+		function build():View return stack;
+		ui.submit(new KeyedRoot("stack", build), frame);
+		var root = ui.root;
+		if (root == null || find(root, "screen-home:") == null) return Expect.fail("the home screen is not shown");
+		var notes = ScreenNotes.last;
+		if (notes == null) return Expect.fail("the home screen has no state");
+		notes.draft = "kept";
+		ui.submit(new KeyedRoot("stack", build), frame);
+		controller.push({id: "detail", build: () -> new NotesScreen("detail")});
+		frame.deltaSeconds = 0.05;
+		for (_ in 0...20) ui.submit(new KeyedRoot("stack", build), frame);
+		if (controller.pop() != true) return Expect.fail("the stack did not pop");
+		for (_ in 0...20) ui.submit(new KeyedRoot("stack", build), frame);
+		root = ui.root;
+		if (root == null || find(root, "screen-home:kept") == null)
+			return Expect.fail("the home screen lost its draft below the top");
+		// The detail screen popped off is gone; pushed again, it starts afresh.
+		var before = ScreenNotes.made;
+		controller.push({id: "detail", build: () -> new NotesScreen("detail")});
+		for (_ in 0...20) ui.submit(new KeyedRoot("stack", build), frame);
+		if (ScreenNotes.made == before) return Expect.fail("a screen pushed again kept the state of the one popped");
+		ui.dispose();
+	}
+
 	/** A sheet dismissed and opened again under the same key slides in from the bottom again. */
 	public static function reopenedSheetSlidesIn():Void {
 		var ui = new UiContext(LayoutSession.create());
@@ -141,6 +208,9 @@ class NavigationScopesMain {
 #if !wasm
 @:test function navigationScopeMotion():Void
 	NavigationScopesMain.navigationScopeMotion();
+
+@:test function screensBelowTheTopKeepTheirState():Void
+	NavigationScopesMain.screensBelowTheTopKeepTheirState();
 
 @:test function reopenedSheetSlidesIn():Void
 	NavigationScopesMain.reopenedSheetSlidesIn();

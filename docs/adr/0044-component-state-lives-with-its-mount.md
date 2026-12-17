@@ -142,8 +142,13 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    record a container asks for: while it holds a child, the child's mounts stay live, its nodes are kept but not
    submitted, its bodies do not run until it is shown, and a change it depends on runs it when it is shown again. A
    live-edit release drops the kept nodes and keeps the mounts, so the record belongs to core, not to the container. The
-   dock uses it for its cached panels, NavigationStack for the entries below the top (it builds only the top today), and
-   Tabs for visited tabs when asked to. This is Flutter's `Offstage` with `KeepAlive`.
+   dock uses it for its cached panels, NavigationStack for the entries below the top, and Tabs for visited tabs when
+   asked to (`keepPages`). This is Flutter's `Offstage` with `KeepAlive`.
+
+   The record is `BuildContext.keepAlive(scopeKey)`: a body names a component it built in an earlier frame and not in
+   this one, which keeps the component's scope, and the states it holds, as that body's own, so it lasts while each run
+   of the body names it again, or while the body is kept. A live-edit release drops every scope; what a kept one held
+   stays recorded by its identity until it is mounted again, so a hidden child keeps its state through the release.
 
    **State that must outlive its mount is owned by the caller.** Tabs (controlled mode) and TreeView
    (`onExpandedChanged`) can already be driven by their caller, and ScrollView already takes a `ScrollController`.
