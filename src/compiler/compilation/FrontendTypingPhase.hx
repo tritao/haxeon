@@ -1642,9 +1642,7 @@ class FrontendTypingPhase {
 					var fn = state.units.typed(name);
 					if (fn != null && !selected.exists(name) && !invalidated.exists(name)
 						&& (fn.origin == null || !invalidated.exists(fn.origin))) {
-						var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
-							name));
-						if (record != null && record.standalone)
+						if (standaloneHelper(facts, name, fn))
 							helpers.set(name, fn);
 					}
 				}
@@ -1857,6 +1855,21 @@ class FrontendTypingPhase {
 	 * reference-counted roots on `SessionScope.retentionCache`. Refresh a summary when its module or units change.
 	 * Returns null if an excluded unit's owning module cannot be resolved.
 	 */
+	/**
+	 * Whether helper `name` (`fn`) is a unit a build may keep as the last one made it: one made apart from what asked for it
+	 * (`UnitReads.standalone`). A function made with a helper, an enum interface adapter's method with its constructor, has no
+	 * record of its own and is kept as that helper is.
+	 */
+	static function standaloneHelper(facts:compiler.semantic.DeclarationFacts, name:String,
+			fn:compiler.types.TypedAst.TypedFunction):Bool {
+		var unit = compiler.semantic.DeclarationFacts.FactAspect.Unit,
+			record = facts.unitRecord(facts.existing(unit, name));
+		var origin = fn.origin;
+		if (record == null && origin != null)
+			record = facts.unitRecord(facts.existing(unit, origin));
+		return record != null && record.standalone;
+	}
+
 	static function retainedFromPreviousCached(context:CompilationContext, scope:SessionScope,
 			previous:compiler.types.TypedDeclarations, modules:Array<String>, selected:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>,
@@ -1978,8 +1991,7 @@ class FrontendTypingPhase {
 				var fn = state.units.typed(name);
 				if (fn != null) {
 					var typedFn:TypedFunction = fn;
-					var record = facts.unitRecord(facts.existing(unitAspect, name));
-					if (record != null && record.standalone) {
+					if (standaloneHelper(facts, name, typedFn)) {
 						modHelpers.push({name: name, fn: typedFn});
 						target.allHelpers.set(name, typedFn);
 					}

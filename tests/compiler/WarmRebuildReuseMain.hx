@@ -219,6 +219,7 @@ class WarmRebuildReuseMain {
 		linesInsertedAbove(failures);
 		specializationOfAnEditedStructure(failures);
 		keyPathHelpersOfAnEditedUnit(failures);
+		enumInterfaceAdaptersOfAnEditedUnit(failures);
 		helpersOfAnEditedDeclaration(failures);
 		functionMadeGeneric(failures);
 		creatorOfAGenericEnum(failures);
@@ -770,6 +771,46 @@ class WarmRebuildReuseMain {
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
 					failures.push('after an edit of ${edit.label} with a key path${check ? ", checked" : ""}: ${Std.string(error)}');
+				}
+	}
+
+	/**
+	 * An enum value converted to an interface is wrapped in the adapter class of the enum and the interface, whichever code
+	 * converts it: editing one converting function so it converts no more must leave the adapter to the others.
+	 */
+	static function enumInterfaceAdaptersOfAnEditedUnit(failures:Array<String>):Void {
+		var edits = [
+			{label: "the first converting function", path: "First.hx"},
+			{label: "the second converting function", path: "Second.hx"}
+		];
+		for (check in [false, true])
+			for (edit in edits)
+				try {
+					var files = [
+						"Named.hx" => "interface Named { function label():String; }",
+						"Shade.hx"
+							=> "enum Shade implements Named { Red; Green; public function label():String return this == Red ? \"r\" : \"g\"; }",
+						"First.hx"
+							=> "class First { public static function label(s:Shade):String { var n:Named = s; return n.label(); } }",
+						"Second.hx"
+							=> "class Second { public static function label(s:Shade):String { var n:Named = s; return n.label(); } }",
+						"Main.hx"
+							=> "class Main { static function main():Int return First.label(Red) + Second.label(Green) == \"rg\" ? 42 : 1; }"
+					];
+					var compiler = newCompiler(files);
+					compiler.options = new CompileOptions({checkReuse: check});
+					compiler.compile("Main");
+					var warm = rebuild(compiler, files,
+						files -> files.set(edit.path,
+						StringTools.replace(files.get(edit.path) ?? "", "{ var n:Named = s; return n.label(); }",
+						"return s == Red ? \"r\" : \"g\";"))),
+						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+					if (warmBytes.compare(freshBytes) != 0)
+						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+				} catch (error:Dynamic) {
+					failures.push('after an edit of ${edit.label} with an enum interface adapter${check ? ", checked" : ""}: ${Std.string(error)}');
 				}
 	}
 

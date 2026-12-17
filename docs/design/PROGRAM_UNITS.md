@@ -49,7 +49,7 @@ A function its module does not hold is no root, though its record stays: a body 
 **Edges.** A marked unit marks:
 - what its record read of `Unit` facts: the specializations and helpers its typing asked for, including those asked for while
   boxing to `Dynamic`;
-- what was made for it: its lambdas, its dispatch entry, and the per-use helpers made for it (an enum's interface adapter);
+- what was made for it: its lambdas, its dispatch entry, and the per-use helpers made for it (an iteration or function adapter);
 - its physical owner.
 
 Asking for a shared helper records a read of it (`TypingSession.requestHelper`), so the records hold every helper a unit's code

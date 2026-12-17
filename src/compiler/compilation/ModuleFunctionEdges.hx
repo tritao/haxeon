@@ -83,7 +83,7 @@ class ModuleFunctionEdges {
 		for (prefix in sharedPrefixes)
 			if (StringTools.startsWith(name, prefix))
 				return true;
-		return false;
+		return compiler.types.typing.enums.EnumInterfaceAdapter.constructor(name);
 	}
 
 	/** Whether `fn` is a shared provider helper (`Provides.ProviderOperations.sharedAcrossModules`). */
@@ -166,7 +166,8 @@ class ModuleFunctionEdges {
 	/**
 	 * Whether `fn` is written in its origin's body and goes with it: a lambda, or an adapter the body makes for one of its values
 	 * (an iteration or function adapter). A helper that serves every function asking for it belongs to none: a provider's origin is
-	 * its subject (`HelperRequests.subjectOrigin`), and a method of an enum's interface adapter names only its first requester.
+	 * its subject (`HelperRequests.subjectOrigin`), and a method of an enum's interface adapter is made with the adapter's
+	 * constructor, which is such a provider.
 	 */
 	static function writtenInOrigin(fn:TypedFunction):Bool
 		return fn.origin != null && switch fn.originKind {

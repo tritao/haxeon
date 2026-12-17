@@ -299,7 +299,7 @@ class TypingOutput {
 			conversionFrom:ClosureConversionMark, conversionTo:ClosureConversionMark, ownersFrom:Int, ownersTo:Int,
 			enumsFrom:Int, enumsTo:Int, structuresFrom:Int, structuresTo:Int):Void {
 		for (index in requestsFrom...requestsTo)
-			session.requestHelper(HelperRequests.withOrigin(requests.entry(index), copy.name));
+			session.requestHelper(requests.entry(index));
 		closureConversion.copyTo(session.closureConversion, conversionFrom, conversionTo, copy);
 		var target = session.output, made = discovered;
 		if (made != null) {

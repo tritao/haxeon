@@ -24,6 +24,8 @@ enum abstract ProviderOperation(String) to String {
 	var KeyPath = "keypath";
 	/** A key path literal's function or one of its accessors: shared by every use of the path, whichever module. */
 	var KeyPathLiteral = "keypath-literal";
+	/** The constructor of an enum's adapter to an interface: shared by every conversion of the enum to it, whichever module. */
+	var EnumInterfaceAdapter = "enum-interface-adapter";
 	var TypedDispatchEntry = "typed-dispatch-entry";
 	var InterfaceCall = "interface-call";
 	var ClassCall = "class-call";
@@ -109,7 +111,8 @@ class ProviderOperations {
 			|| base == ProviderOperation.Json
 			|| base == ProviderOperation.RawEnum
 			|| base == ProviderOperation.Flags
-			|| base == ProviderOperation.KeyPathLiteral;
+			|| base == ProviderOperation.KeyPathLiteral
+			|| base == ProviderOperation.EnumInterfaceAdapter;
 	}
 
 	/** An operation with a further word that tells apart the helpers of one family for a type: `custom-method:hash`, `wire:value-encode`. */

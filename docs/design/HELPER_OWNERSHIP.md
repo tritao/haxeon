@@ -2,8 +2,7 @@
 
 Status: done. A shared helper's span and origin are its subject's, so the module it is emitted into, and whether a warm build keeps
 it, depend on no requester, on no request order and on no entry (ADR 0003 M4). Gated by `SharedHelperOwnershipMain` and the
-warm-edit sweep's `helper-ownership-*` programs. One registry keeps its first requester on purpose: an enum's interface adapter
-(below).
+warm-edit sweep's `helper-ownership-*` programs. An enum's interface adapter is its enum's too (below).
 
 ## Principle
 
@@ -107,9 +106,10 @@ generated functions with spans of their own, so nothing it holds reaches an edit
 
 ## Per-use helpers
 
-An enum's interface adapter (`EnumInterfaceAdapter`) is a class made for the code that converts the enum value; its constructor and
-methods are not shared providers and keep the requester's origin (`EnumInterfaceAdapterRequest.origin`), which `withOrigin` renames
-for a copied output. Lambdas and iteration or function adapters are written in their function and go with it
+An enum's interface adapter (`EnumInterfaceAdapter`) is a class every conversion of the enum to the interface constructs by name. It
+kept its first requester's origin once, so a warm build that typed that requester again without the conversion dropped the class
+while other code still constructed it. Its constructor is now a shared provider of the enum (`ProviderOperation.EnumInterfaceAdapter`)
+and its methods are made with the constructor; `WarmRebuildReuseMain` covers an edit of either converting function. Lambdas and iteration or function adapters are written in their function and go with it
 (`ModuleFunctionEdges.writtenInOrigin`). Generic specializations still belong to the code that first asked for them; that is a
 separate rule (`unitModule`).
 

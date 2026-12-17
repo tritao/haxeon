@@ -31,7 +31,6 @@ typedef EnumMethodRequest = {
 typedef EnumInterfaceAdapterRequest = {
 	final type:CompilerType;
 	final interfaceType:CompilerType;
-	final origin:String;
 	final span:SourceSpan;
 }
 
@@ -144,21 +143,6 @@ class HelperRequests {
 	/** The request at position `index`, in the order they were made. */
 	public function entry(index:Int):HelperRequest
 		return byKind().entries[index];
-
-	/**
-	 * `request` made again for the copy `origin` renames functions to: an interface adapter, made for the code that converts the
-	 * value, follows that code; a shared helper has no requester to rename (`subjectOrigin`).
-	 */
-	public static function withOrigin(request:HelperRequest, origin:String->String):HelperRequest
-		return switch request {
-			case EnumInterfaceAdapterHelper(name, value): EnumInterfaceAdapterHelper(name, {
-				type: value.type,
-				interfaceType: value.interfaceType,
-				origin: origin(value.origin),
-				span: value.span
-			});
-			default: request;
-		};
 
 	/** What the origin of a shared helper starts with (`subjectOrigin`). */
 	public static inline final SUBJECT_ORIGIN_PREFIX = "$helper-subject:";
