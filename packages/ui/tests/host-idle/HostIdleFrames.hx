@@ -1,11 +1,11 @@
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;

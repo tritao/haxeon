@@ -2,7 +2,6 @@ import haxeon.platform.Runtime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
@@ -63,7 +62,7 @@ class TooltipContentTests {
 	static function hints(root:RenderNode):Int {
 		var count = 0;
 		root.walk(node -> {
-			if (node.layout.text == "Hint") count++;
+			if (node.text == "Hint") count++;
 		});
 		return count;
 	}

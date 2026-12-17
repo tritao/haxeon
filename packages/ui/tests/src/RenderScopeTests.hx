@@ -1,7 +1,6 @@
 import haxeon.ui.Insets;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -32,7 +31,7 @@ import std.test.Expect;
 			var value = primary.value ? first.value : second.value;
 			runs++;
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = '${value + 10}';
+			result.text = '${value + 10}';
 			return result;
 		});
 		var modifier = new RootModifier();
@@ -51,7 +50,7 @@ import std.test.Expect;
 		root = context.currentRoot(root);
 		if (runs != 2 || context.patchedPriors().get(root.id.value) != old
 			|| context.bindingRequestRevision != 1 || root.children.length != 1 || root.children[0] != decoration
-			|| old.parent != null || old.replacedBy != null || root.layout.text != "13"
+			|| old.parent != null || old.replacedBy != null || root.text != "13"
 			|| !root.id.equals(old.id)) return Expect.fail("check 3");
 		context.consumeBindingFrameRequest();
 		primary.value = false;
@@ -77,7 +76,7 @@ import std.test.Expect;
 				throw new Exception("Expected scope failure");
 			}
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = '${41 + value}';
+			result.text = '${41 + value}';
 			return result;
 		});
 		recoveryRoot = recoveryComponent.build(context).node();
@@ -99,7 +98,7 @@ import std.test.Expect;
 		if (context.bindingRequestRevision <= failedRequests) return Expect.fail("check 9");
 		recovering.refresh();
 		recoveryRoot = context.currentRoot(recoveryRoot);
-		if (recoveryRoot.layout.text != "43" || installed.parent != null
+		if (recoveryRoot.text != "43" || installed.parent != null
 			|| holder.children[0] != recoveryRoot) return Expect.fail("check 10");
 		recovering.dispose();
 		if (recoverySource.hasFieldReaders(0)) return Expect.fail("check 11");
@@ -122,20 +121,20 @@ import std.test.Expect;
 			elementScope = context.renderScopeAt(elementRoot);
 		if (elementScope == null) return Expect.fail("check 17");
 		var element = elementRoot;
-		if (elementRoot.layout.style.width.value != 80 || elementRoot.layout.style.height.value != 24
-			|| elementRoot.layout.style.positioning != LayoutPositioning.Absolute
-			|| elementRoot.layout.style.positionX != 7 || !elementRoot.hitTestSelf
-			|| elementRoot.children.length != 0 || element.layout.style.padding.left != 4
-			|| elementRoot.layout.style.zIndex != 9) return Expect.fail("check 12");
+		if (elementRoot.style.width.value != 80 || elementRoot.style.height.value != 24
+			|| elementRoot.style.positioning != LayoutPositioning.Absolute
+			|| elementRoot.style.positionX != 7 || !elementRoot.hitTestSelf
+			|| elementRoot.children.length != 0 || element.style.padding.left != 4
+			|| elementRoot.style.zIndex != 9) return Expect.fail("check 12");
 		publish(context, elementRoot);
 		width.value = 100;
 		elementScope.refresh();
 		var previousElement = elementRoot;
 		elementRoot = context.currentRoot(elementRoot);
 		var prior = context.patchedPriors().get(elementRoot.id.value);
-		if (prior == null || prior != previousElement || prior == elementRoot || prior.layout.style.width.value != 80
-			|| elementRoot.layout.style.width.value != 100
-			|| elementRoot.layout.style.zIndex != 9) return Expect.fail("check 13");
+		if (prior == null || prior != previousElement || prior == elementRoot || prior.style.width.value != 80
+			|| elementRoot.style.width.value != 100
+			|| elementRoot.style.zIndex != 9) return Expect.fail("check 13");
 		context.endPatchFrame();
 		elementScope.refresh();
 		if (context.patchedPriors().get(elementRoot.id.value) != null) return Expect.fail("check 14");

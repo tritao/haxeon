@@ -6,7 +6,6 @@ import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutTransaction;
@@ -28,7 +27,7 @@ import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
 
 class LayoutSessionSmoke {
-	static function rejectsTransaction(node:LayoutNode):Bool {
+	static function rejectsTransaction(node:RenderNode):Bool {
 		try {
 			LayoutTransaction.check(node);
 			return false;
@@ -67,7 +66,7 @@ class LayoutSessionSmoke {
 		rootStyle.height = LayoutAxis.fixed(100);
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		root.style = rootStyle;
-		function absolute(id:Int, z:Int):LayoutNode {
+		function absolute(id:Int, z:Int):RenderNode {
 			var node = RenderNode.box(id);
 			var nodeStyle = node.style;
 			nodeStyle.positioning = LayoutPositioning.Absolute;
@@ -279,7 +278,7 @@ class LayoutSessionSmoke {
 			return (state >> 8) % bound;
 		}
 		var nextId = 40000 + seed * 1000;
-		function randomStyle(node:LayoutNode):Void {
+		function randomStyle(node:RenderNode):Void {
 			var style = node.style;
 			switch next(8) {
 				case 0: style.width = next(2) == 0 ? LayoutAxis.fixed(next(60)) : LayoutAxis.grow();
@@ -300,7 +299,7 @@ class LayoutSessionSmoke {
 			}
 			node.style = style;
 		}
-		function fresh(id:Int):LayoutNode {
+		function fresh(id:Int):RenderNode {
 			var node = next(3) == 0 ? RenderNode.textNode(id, "t" + next(1000)) : RenderNode.box(id);
 			randomStyle(node);
 			return node;
@@ -311,16 +310,16 @@ class LayoutSessionSmoke {
 		rootStyle.height = LayoutAxis.fixed(200);
 		root.style = rootStyle;
 		for (_ in 0...20) {
-			var tree:Array<LayoutNode> = [];
+			var tree:Array<RenderNode> = [];
 			collectTree(root, tree);
 			tree[next(tree.length)].add(fresh(nextId++));
 		}
 		var frame = new LayoutFrame(300, 200);
 		session.submit(root, frame);
-		var detached:Array<LayoutNode> = [];
+		var detached:Array<RenderNode> = [];
 		for (round in 0...rounds) {
 			for (_ in 0...1 + next(5)) {
-				var tree:Array<LayoutNode> = [];
+				var tree:Array<RenderNode> = [];
 				collectTree(root, tree);
 				var node = tree[next(tree.length)];
 				var parent = node.parent;
@@ -385,13 +384,13 @@ class LayoutSessionSmoke {
 		session.dispose();
 	}
 
-	static function collectTree(node:LayoutNode, out:Array<LayoutNode>):Void {
+	static function collectTree(node:RenderNode, out:Array<RenderNode>):Void {
 		out.push(node);
 		for (child in node.children) collectTree(child, out);
 	}
 
-	static function contains(ancestor:LayoutNode, node:LayoutNode):Bool {
-		var at:Null<LayoutNode> = node;
+	static function contains(ancestor:RenderNode, node:RenderNode):Bool {
+		var at:Null<RenderNode> = node;
 		while (at != null) {
 			if (at == ancestor) return true;
 			at = at.parent;
@@ -519,7 +518,7 @@ class LayoutSessionSmoke {
 			context.beginFrame();
 			var root = new TrackedScope("geometry", () -> new ScopeLayoutBody(mode)).build(context);
 			parent.add(root);
-			var items = session.submit(parent.layout, new LayoutFrame(300, 100));
+			var items = session.submit(parent, new LayoutFrame(300, 100));
 			var expectedWidth = mode == 0 ? 48.0 : mode == 1 ? 300.0 : 90.0;
 			var found = 0;
 			for (item in items) if (item.id == root.id.value) {
@@ -530,7 +529,7 @@ class LayoutSessionSmoke {
 			}
 			if (found != 1 || items.length != 3)
 				throw new Exception("A component must contribute exactly its body root and child");
-			session.verifyTree(parent.layout);
+			session.verifyTree(parent);
 			context.dispose();
 		}
 		session.dispose();

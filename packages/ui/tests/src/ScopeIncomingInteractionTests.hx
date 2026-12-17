@@ -1,5 +1,4 @@
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -157,9 +156,9 @@ import std.reactive.Signal;
 		var node = context.createNode(id, LayoutVisualKind.Box);
 		node.setStyleIdentity(new StyleIdentity(Button.WidgetType, "fixture", "fixture", null));
 		node.states = context.interactionStates.get(id);
-		var nodeStyle = node.layout.style;
+		var nodeStyle = node.style;
 		nodeStyle.zIndex = node.states.contains(flag) ? 2 : 1;
-		node.layout.style = nodeStyle;
+		node.style = nodeStyle;
 		return node;
 	}
 }

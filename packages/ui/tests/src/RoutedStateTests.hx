@@ -1,8 +1,8 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;

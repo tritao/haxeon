@@ -45,7 +45,7 @@ import std.reactive.Signal;
 	context.claimRetainedTree(rootA);
 	context.flushRenderScopes(rootA);
 	var returned = context.currentRoot(rootA);
-	if (returned.layout.text != "A2" || context.currentRoot(rootB).layout.text
+	if (returned.text != "A2" || context.currentRoot(rootB).text
 		!= "B") throw new Exception("Returning to a cached instance used another component's body");
 	store.endFrame();
 	context.dispose();

@@ -5,7 +5,6 @@ import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.SurfaceFrameStep;
 import haxeon.ui.LayoutContent;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutTransaction.LayoutSceneStore;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.core.RenderNode;
@@ -107,7 +106,7 @@ class LayoutSession implements Disposable {
 	/**
 	 * Lays `root` out without telling NativeKit: a frame may lay its tree out several times while geometry callbacks
 	 * settle, and `publish` sends the one it settles on. With `retain`, only what the nodes' marks reach is laid out
-	 * again (ADR 0011, section 6). A node's geometry is then made when asked (`LayoutNode.resolved`).
+	 * again (ADR 0011, section 6). A node's geometry is then made when asked (`RenderNode.resolved`).
 	 */
 	internal function solve(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();

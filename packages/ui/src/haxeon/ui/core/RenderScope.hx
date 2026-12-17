@@ -1,6 +1,5 @@
 package haxeon.ui.core;
 
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;

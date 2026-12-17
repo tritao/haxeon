@@ -1559,7 +1559,7 @@ class UiContext implements Disposable {
 		};
 		var id = buildContext.withScope(new haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
-		var node = new RenderNode(id, haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+		var node = new RenderNode(id, haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 		node.setStyleIdentity(new StyleIdentity(DevtoolsOverlayType));
 		node.hitTestSelf = false;
 		node.onPaint((canvas, geometry) -> {

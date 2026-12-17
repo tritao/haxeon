@@ -2,7 +2,6 @@ package haxeon.ui.semantics;
 
 import haxeon.ui.IntIndex;
 import haxeon.ui.IntNodeMap;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.OrderKeys;
 import haxeon.ui.Point;

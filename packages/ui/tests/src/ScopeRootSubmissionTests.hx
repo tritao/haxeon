@@ -1,6 +1,5 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
@@ -28,8 +27,8 @@ import std.test.Expect;
 	var builds = view.builds;
 	width.value = 120;
 	var next = ui.submit(new KeyedRoot("scope-root", build), frame);
-	if (next == first || !next.id.equals(first.id) || next.layout.style.width.value != 120
-		|| next.layout.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
+	if (next == first || !next.id.equals(first.id) || next.style.width.value != 120
+		|| next.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
 		|| view.focuses != 1 || ui.focus.focusedId == null
 		|| !ui.focus.focusedId.equals(next.id)) return Expect.fail("check 2");
 	ui.dispose();

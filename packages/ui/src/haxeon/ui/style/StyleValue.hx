@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import haxeon.ui.widgets.layout.Padding;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;

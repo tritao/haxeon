@@ -1,5 +1,4 @@
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -51,9 +50,9 @@ import std.test.Expect;
 		semantics:), modifier).node();
 	store.endFrame();
 	var control = root;
-	if (root.layout.style.width.value != 120 || root.layout.style.height.value != 32
-		|| root.layout.style.positioning != LayoutPositioning.Absolute || !root.hitTestSelf
-		|| root.children.length != 3 || root.layout.style.zIndex != 9
+	if (root.style.width.value != 120 || root.style.height.value != 32
+		|| root.style.positioning != LayoutPositioning.Absolute || !root.hitTestSelf
+		|| root.children.length != 3 || root.style.zIndex != 9
 		|| !control.focusable || control.semantics != semantics
 		|| decoration.builds != 1) return Expect.fail("check 1");
 	var events = new EventDispatcher(new FocusManager(), context.interactionStates);
@@ -78,8 +77,8 @@ import std.test.Expect;
 		|| refreshedSemantics.value != "First"
 		|| refreshedSemantics.actions != semantics.actions || !refreshed.states.contains(StyleState.Hovered)
 		|| decoration.builds != 2 || root.children.length != 3 || root.children[2] != extra
-		|| extra.parent != root || root.layout.style.width.value != 150
-		|| root.layout.style.zIndex != 9) return Expect.fail("check 3");
+		|| extra.parent != root || root.style.width.value != 150
+		|| root.style.zIndex != 9) return Expect.fail("check 3");
 	events.setRoot(root);
 	events.focusEvent(refreshed.id, UiEventKind.Focus);
 	events.focusEvent(refreshed.id, UiEventKind.Blur);
@@ -109,7 +108,7 @@ import std.test.Expect;
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Hovered)
-		|| reusedRoot.layout.style.width.value != 150) return Expect.fail("check 8");
+		|| reusedRoot.style.width.value != 150) return Expect.fail("check 8");
 	context.interactionStates.set(cachedControl.id, StyleState.Focused);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
@@ -119,7 +118,7 @@ import std.test.Expect;
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Focused)
-		|| reusedRoot.layout.style.width.value != 120) return Expect.fail("check 10");
+		|| reusedRoot.style.width.value != 120) return Expect.fail("check 10");
 	parentEnabled.value = false;
 	context.beginFrame();
 	var changedRoot = context.trackReads(() -> parent.build(context).node());

@@ -31,7 +31,7 @@ class ResolvedLayoutItem {
 	public final baseline:Float;
 
 	/**
-	 * The text it shows instead of its node's, cut with an ellipsis to the width layout gave it (`LayoutNode.truncation`);
+	 * The text it shows instead of its node's, cut with an ellipsis to the width layout gave it (`RenderNode.truncation`);
 	 * null when it shows all of it.
 	 */
 	public final shownText:Null<String>;

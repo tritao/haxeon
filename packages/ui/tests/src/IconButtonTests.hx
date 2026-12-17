@@ -1,4 +1,3 @@
-import haxeon.ui.LayoutNode;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
@@ -25,7 +24,7 @@ import std.test.Expect;
 	var root = context.build(new IconButton("search", IconName.Search, "Search"), modifier).node();
 	store.endFrame();
 	if (root.children.length != 2 || root.children[1] != overlay
-		|| root.layout.style.zIndex != 3) return Expect.fail("check 1");
+		|| root.style.zIndex != 3) return Expect.fail("check 1");
 	var button = root;
 	if (button.semantics == null || button.semantics.role != AccessibilityRole.Button
 		|| button.semantics.label != "Search" || !button.semantics.actions.contains(AccessibilityAction.Activate)
@@ -42,7 +41,7 @@ import std.test.Expect;
 		|| !pressed.id.equals(button.id) || !pressed.states.contains(StyleState.Pressed)
 		|| root.children.length != 2
 		|| root.children[1] != overlay || overlay.parent != root
-		|| root.layout.style.zIndex != 3) return Expect.fail("check 4");
+		|| root.style.zIndex != 3) return Expect.fail("check 4");
 	context.beginFrame();
 	var disabled = new IconButton("disabled", IconName.Close, "Close", null, null, false).build(context).node();
 	store.endFrame();

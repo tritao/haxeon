@@ -111,7 +111,8 @@ private class ShortcutKeycap implements View {
 			height = LayoutAxis.grow(),
 			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute
 		};
-		var surface = context.createNode(context.rootId("keycap-surface"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom,
+		var surface = context.createNode(context.rootId("keycap-surface"),
+			haxeon.ui.core.RenderNode.LayoutVisualKind.Custom,
 			surfaceStyle);
 		surface.hitTestSelf = false;
 		var border = blend(base, ink, selected ? 0.35 : 0.20);

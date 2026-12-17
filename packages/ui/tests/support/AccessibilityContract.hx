@@ -1,7 +1,6 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
@@ -422,7 +421,7 @@ class AccessibilityContract {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		root = context.submit(column, frame);
 		var selectRoot = root.children[0];
-		if (selectRoot.children.length != 2 || selectRoot.layout.style.zIndex <= 0) return false;
+		if (selectRoot.children.length != 2 || selectRoot.style.zIndex <= 0) return false;
 		var option:ResolvedLayoutItem = cast popupOptions(selectRoot.children[1])[0].resolved;
 		var x = option.x + 3.0;
 		var y = option.y + option.height * 0.5;

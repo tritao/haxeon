@@ -1,5 +1,4 @@
 import haxeon.ui.IntNodeMap;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -123,7 +122,7 @@ import std.test.Expect;
 		store.endFrame();
 		value.value = 1;
 		context.flushBindings(root);
-		var valid = value.hasFieldReaders(0) && root.layout.text == "1";
+		var valid = value.hasFieldReaders(0) && root.text == "1";
 		context.dispose();
 		return valid;
 	}

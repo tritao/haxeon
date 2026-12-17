@@ -1,8 +1,9 @@
+import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
@@ -147,12 +148,12 @@ class LiveUiHooksTests {
 		frame.deltaSeconds = 0.0;
 		var transitionView = new TransitionBoxView(false);
 		var styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 0.0, "initial transition color must match unselected state");
+		check(styleRoot.style.background.red == 0.0, "initial transition color must match unselected state");
 		transitionView.selected = true;
 		styleContext.submit(transitionView, frame);
 		frame.deltaSeconds = 0.2;
 		styleRoot = styleContext.submit(transitionView, frame);
-		var midRed = styleRoot.layout.style.background.red;
+		var midRed = styleRoot.style.background.red;
 		check(midRed > 0.1 && midRed < 0.9, 'style transition must be in flight before release: red=$midRed');
 		check(styleContext.animations.activeCount > 0, "style transition must be tracked before release");
 		check(styleContext.buildContext.styleResolver.activeAnimations.keys().hasNext(),
@@ -165,14 +166,14 @@ class LiveUiHooksTests {
 
 		frame.deltaSeconds = 0.0;
 		styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 1.0,
-			'released style transition must snap to target instead of freezing mid-way: red=${styleRoot.layout.style.background.red}');
+		check(styleRoot.style.background.red == 1.0,
+			'released style transition must snap to target instead of freezing mid-way: red=${styleRoot.style.background.red}');
 		transitionView.selected = false;
 		styleContext.submit(transitionView, frame);
 		check(styleContext.animations.activeCount > 0, "style transitions must animate again after release");
 		frame.deltaSeconds = 0.45;
 		styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 0.0, "subsequent style transition must complete after release");
+		check(styleRoot.style.background.red == 0.0, "subsequent style transition must complete after release");
 		styleContext.dispose();
 
 		// 2. ScrollbarVisibilityController must resume and settle instead of freezing mid-fade across release.
@@ -253,7 +254,7 @@ class LiveUiHooksTests {
 	}
 
 	static function scrollbarThumbAlpha(root:RenderNode):Float {
-		var color = root.children[1].children[0].children[0].layout.style.background;
+		var color = root.children[1].children[0].children[0].style.background;
 		return color == null ? -1.0 : color.alpha;
 	}
 }

@@ -29,7 +29,7 @@ import std.reactive.Signal;
 	context.flushBindings(root);
 	var textMatches = false;
 	root.walk(node -> {
-		if (node.layout.text == "1") textMatches = true;
+		if (node.text == "1") textMatches = true;
 	});
 	var valid = value.hasFieldReaders(0) && textMatches;
 	context.dispose();

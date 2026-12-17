@@ -2,7 +2,6 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -64,11 +63,11 @@ import std.test.Expect;
 	}
 }
 
-function shadeOf(node:Null<RenderNode>):Float return node == null ? -1.0 : node.layout.style.background.red;
+function shadeOf(node:Null<RenderNode>):Float return node == null ? -1.0 : node.style.background.red;
 
 function widthOf(node:Null<RenderNode>):Float {
 	if (node == null) return -1.0;
-	return node.layout.style.width.value;
+	return node.style.width.value;
 }
 
 /**

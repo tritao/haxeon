@@ -347,7 +347,7 @@ class BuildContext implements Disposable {
 	 * A node of `kind` styled as `identity`: the one way a widget makes a styled node. Resolves its style
 	 * (`resolveStyled`) and records the identity, the computed style and the states on it (`applyStyled`).
 	 */
-	public function styled(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
+	public function styled(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
 			?local:LayoutStyle, ?authored:StyleState, ?localTextColor:haxeon.ui.Color, inherit:Bool = true):RenderNode {
 		var computed = resolveStyled(id, identity, local, authored, localTextColor, inherit);
 		var node = createResolvedNode(id, kind, computed.toNodeStyle());
@@ -356,13 +356,13 @@ class BuildContext implements Disposable {
 	}
 
 	/** Non-boxing internal equivalent of `styled` when the widget already holds a `LayoutStyle` by value. */
-	internal function styledLocal(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
+	internal function styledLocal(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
 			local:LayoutStyle, authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):RenderNode {
 		// A box no rule styles takes its parent's computed style as is, or the root's; one not inheriting is resolved, so
 		// its children still have a style parent.
 		var parent = inherit ? inheritedOrRoot() : null;
-		if (parent != null && kind == haxeon.ui.LayoutNode.LayoutVisualKind.Box && localTextColor == null
+		if (parent != null && kind == haxeon.ui.core.RenderNode.LayoutVisualKind.Box && localTextColor == null
 			&& !theme.styles.hasRulesForType(identity.type) && !styleSheet.hasRulesForType(identity.type)
 			&& (scopedSheets == null || !scopedSheets.hasRulesForType(identity.type))) {
 			var node = createResolvedNode(id, kind, haxeon.ui.NodeStyle.of(local));
@@ -643,7 +643,7 @@ class BuildContext implements Disposable {
 
 	/** Scope ownership is stored only on actual body roots, without an additional render/layout node. */
 	public function createNode(id:WidgetId,
-			kind:haxeon.ui.LayoutNode.LayoutVisualKind = haxeon.ui.LayoutNode.LayoutVisualKind.Box,
+			kind:haxeon.ui.core.RenderNode.LayoutVisualKind = haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, style, owner) : new RenderNode(id, kind, style);
@@ -652,7 +652,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** `createNode` with a style already resolved (`ComputedStyle.toNodeStyle`), which the node takes as it is. */
-	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind,
+	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, null, owner)

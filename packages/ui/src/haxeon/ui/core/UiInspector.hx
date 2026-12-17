@@ -1,10 +1,8 @@
 package haxeon.ui.core;
 
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import std.text.StringBuilder;
 import haxeon.ui.Rect;
-import haxeon.ui.widgets.text.Text;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.EffectChain;

@@ -1,7 +1,7 @@
 package inspector;
 
 import haxeon.ui.Image;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;

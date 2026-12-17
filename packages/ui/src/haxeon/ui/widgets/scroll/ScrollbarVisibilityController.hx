@@ -3,7 +3,7 @@ package haxeon.ui.widgets.scroll;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildCallbacks;
-import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 

@@ -1,6 +1,5 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -101,7 +100,7 @@ class ScopeSkipMain {
 		parent.own.value = 5;
 		ui.submit(new KeyedRoot("skip", build), frame);
 		var rerun = counted(ui);
-		if (Counted.runs != 2 || rerun == null || rerun.layout.style.width.value != 25) return Expect.fail("check 4");
+		if (Counted.runs != 2 || rerun == null || rerun.style.width.value != 25) return Expect.fail("check 4");
 		parent.label = "b";
 		parent.outer.value = 2;
 		ui.submit(new KeyedRoot("skip", build), frame);

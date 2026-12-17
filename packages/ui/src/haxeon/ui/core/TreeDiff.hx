@@ -499,7 +499,7 @@ internal class TreeDiffFrame {
 			else if (!isNew && hasDeco) decorations.remove(id);
 			if (node.resolvedHandlerCount() > 0) geometryNodes.set(id, node);
 			else if (!isNew && hasGeo) geometryNodes.remove(id);
-			if (node.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
+			if (node.visualKind == haxeon.ui.core.RenderNode.LayoutVisualKind.Custom
 				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
 			else if (!isNew && hasPaint) paintNodes.remove(id);
 			if (node.focusTrap) trapNodes.set(id, node);

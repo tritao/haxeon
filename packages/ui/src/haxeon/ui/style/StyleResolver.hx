@@ -15,7 +15,6 @@ import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleSheet;
-import haxeon.ui.widgets.layout.Padding;
 
 /** Deterministic framework/inheritance/theme/application/scoped/state/local cascade. */
 internal class StyleResolver {

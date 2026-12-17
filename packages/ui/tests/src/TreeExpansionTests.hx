@@ -35,7 +35,7 @@ class TreeExpansionTests {
 	static function hasText(root:RenderNode, value:String):Bool {
 		var found = false;
 		root.walk(node -> {
-			if (node.layout.text == value) found = true;
+			if (node.text == value) found = true;
 		});
 		return found;
 	}

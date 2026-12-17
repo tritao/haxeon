@@ -1,6 +1,5 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -77,13 +76,13 @@ class RootModifierMain {
 		function build():View return caller;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var first = body(ui);
-		if (first == null || first.layout.style.width.sizing != LayoutSizing.Grow
+		if (first == null || first.style.width.sizing != LayoutSizing.Grow
 			|| badges(first) != 1) return Expect.fail("check 1");
 		// The body reruns alone: the modifier moves to its new root once, with its listener and child.
 		caller.size.value = 40;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var rerun = body(ui);
-		if (rerun == null || rerun.layout.style.width.sizing != LayoutSizing.Grow
+		if (rerun == null || rerun.style.width.sizing != LayoutSizing.Grow
 			|| badges(rerun) != 1) return Expect.fail("check 2");
 		var bounds = rerun.globalBounds();
 		ui.pointerDown(bounds.x + 2, bounds.y + 2, 0);
@@ -94,8 +93,8 @@ class RootModifierMain {
 		caller.outer.value = 1;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var plain = body(ui);
-		if (plain == null || plain.layout.style.width.sizing != LayoutSizing.Fixed
-			|| plain.layout.style.width.value != 40
+		if (plain == null || plain.style.width.sizing != LayoutSizing.Fixed
+			|| plain.style.width.value != 40
 			|| badges(plain) != 1) return Expect.fail("check 4");
 		ui.dispose();
 	}

@@ -1,12 +1,12 @@
 package haxeon.ui.widgets.scroll;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.platform.PlatformClock;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
@@ -705,15 +705,6 @@ enum ScrollAxis {
 	Both;
 }
 
-/** When scrollbars show; `Auto` reveals them on pane hover or scroll activity. */
-enum ScrollbarVisibility {
-	/** Scrollbars show while the pane is hovered or scrolling. */
-	Auto;
-	/** Scrollbars always show. */
-	Always;
-	/** Scrollbars never show; the content still scrolls. */
-	Hidden;
-}
 
 /**
  * Mount-owned binding; replacing or unmounting a viewport retires its animation, and so does a release: the controller's

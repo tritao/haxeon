@@ -6,7 +6,6 @@ import haxeon.ui.Image;
 import ShowcaseCube;
 import haxeon.ui.Canvas;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.MeshSurface;
 import haxeon.ui.Rect;

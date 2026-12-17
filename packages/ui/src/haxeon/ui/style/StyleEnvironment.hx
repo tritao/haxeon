@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility;
 
 /** Runtime capabilities/preferences available to conditional style rules. */
 class StyleEnvironment {
@@ -331,4 +330,14 @@ class EnvironmentDimension {
 	/** While it is above `value`. */
 	public function greaterThan(value:Float):EnvironmentCondition
 		return new EnvironmentCondition(Compare(measure, Greater, value));
+}
+
+/** When scrollbars show; `Auto` reveals them on pane hover or scroll activity. */
+enum ScrollbarVisibility {
+	/** Scrollbars show while the pane is hovered or scrolling. */
+	Auto;
+	/** Scrollbars always show. */
+	Always;
+	/** Scrollbars never show; the content still scrolls. */
+	Hidden;
 }

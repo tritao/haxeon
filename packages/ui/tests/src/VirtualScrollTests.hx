@@ -64,7 +64,7 @@ class VirtualScrollTests {
 			var expected = name == "grid" ? rowIndex + ":" + columnIndex : "item-" + rowIndex;
 			var painted = false;
 			root.walk(node -> {
-				if (node.layout.text == expected && node.resolved != null) {
+				if (node.text == expected && node.resolved != null) {
 					var bounds = node.resolved.clippedViewportBounds();
 					if (bounds.width > 0 && bounds.height > 0) painted = true;
 				}
@@ -106,7 +106,7 @@ class VirtualScrollTests {
 			covered();
 			var found = false;
 			root.walk(node -> {
-				if (node.layout.text == "100:4") found = true;
+				if (node.text == "100:4") found = true;
 			});
 			check(found, "horizontal grid scrolling kept the old column window");
 		}

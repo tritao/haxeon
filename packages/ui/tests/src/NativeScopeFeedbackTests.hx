@@ -1,7 +1,6 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.BoundText;
@@ -112,9 +111,9 @@ class NativeScopeFeedbackMain {
 			println("LIVE TEXT missing changed root");
 			return false;
 		}
-		if (mounted.layout.text != source.value || mounted.contentRevision != revision + 1) {
+		if (mounted.text != source.value || mounted.contentRevision != revision + 1) {
 			println("LIVE TEXT changed: text="
-				+ mounted.layout.text + " revision=" + revision + "->" + mounted.contentRevision);
+				+ mounted.text + " revision=" + revision + "->" + mounted.contentRevision);
 			return false;
 		}
 		revision = mounted.contentRevision;
@@ -128,24 +127,24 @@ class NativeScopeFeedbackMain {
 		}
 		// A binding's announced text must never hide an unrelated style mutation. On the root of a component it is caught as a
 		// caller's change to that root.
-		var width = mounted.layout.style.width;
-		var mountedStyle = mounted.layout.style;
+		var width = mounted.style.width;
+		var mountedStyle = mounted.style;
 		mountedStyle.width = LayoutAxis.fixed(111);
-		mounted.layout.style = mountedStyle;
+		mounted.style = mountedStyle;
 		source.value = "another value";
 		var rejected = false;
 		try ui.submit(root, frame) catch (error:Exception) {
 			var message = '$error';
 			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
 		}
-		var mountedStyle = mounted.layout.style;
+		var mountedStyle = mounted.style;
 		mountedStyle.width = width;
-		mounted.layout.style = mountedStyle;
+		mounted.style = mountedStyle;
 		// The rejected frame is built again before the next case.
 		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null) return false;
-		mounted.layout.text = "unannounced text";
+		mounted.text = "unannounced text";
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
 		try ui.submit(root, frame) catch (error:Exception) {

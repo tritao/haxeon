@@ -1,7 +1,6 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
@@ -13,7 +12,7 @@ import haxeon.ui.core.ViewRoot;
 
 /**
  * Fits a single-line label with an ellipsis, preserving both ends by default or only the prefix. Layout cuts the text at
- * the width it gives the label (`LayoutNode.truncation`); its accessible label stays the whole text.
+ * the width it gives the label (`RenderNode.truncation`); its accessible label stays the whole text.
  */
 class MiddleEllipsisText implements View {
 	/** Identifies the label among its siblings. */

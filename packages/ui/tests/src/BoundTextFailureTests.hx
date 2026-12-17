@@ -48,7 +48,7 @@ import std.test.Expect;
 		source.value = 3;
 		if (scheduled != 2) return Expect.fail("check 3");
 		ui.buildContext.flushBindings(node);
-		if (node.layout.text != "3" || node.semantics == null
+		if (node.text != "3" || node.semantics == null
 			|| node.semantics.label != "3") return Expect.fail("check 4");
 		return rebindFailure() ? 42 : 5;
 	}
@@ -73,7 +73,7 @@ import std.test.Expect;
 		source.value = 2;
 		var recovered = true;
 		try context.flushBindings(node) catch (_:Exception) recovered = false;
-		var valid = failed && connected && recovered && node.layout.text == "2";
+		var valid = failed && connected && recovered && node.text == "2";
 		context.dispose();
 		return valid;
 	}

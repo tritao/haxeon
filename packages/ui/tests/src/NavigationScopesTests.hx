@@ -1,6 +1,5 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -38,7 +37,7 @@ class NavigationScopesMain {
 		var root = ui.root;
 		var panel = root == null ? null : find(root, "bottom-sheet-panel");
 		if (panel == null) return -1.0;
-		var transform = panel.layout.style.transform;
+		var transform = panel.style.transform;
 		return transform == null ? 0.0 : transform.ty;
 	}
 

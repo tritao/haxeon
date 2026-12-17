@@ -62,7 +62,7 @@ private class Page implements View {
 	}
 }
 
-function textColor(node:RenderNode):Color return node.layout.textColor;
+function textColor(node:RenderNode):Color return node.textColor;
 
 // Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
 #if !wasm
@@ -93,8 +93,8 @@ function textColor(node:RenderNode):Color return node.layout.textColor;
 	// Outside every scope the application's rule holds; a scope's rules win over it.
 	if (textColor(plain) != green || textColor(inOuter) != red) return Expect.fail("check 2");
 	// The nearer scope wins where both set a property; the outer one's other rules still apply.
-	if (textColor(inInner) != blue || inInner.layout.textStyle.fontSize != 30.0) return Expect.fail("check 3");
-	if (plain.layout.textStyle.fontSize == 30.0) return Expect.fail("check 4");
+	if (textColor(inInner) != blue || inInner.textStyle.fontSize != 30.0) return Expect.fail("check 3");
+	if (plain.textStyle.fontSize == 30.0) return Expect.fail("check 4");
 	if (Label.runs != 1) return Expect.fail("check 5");
 
 	// The page built again under the same sheets keeps the component's body.
@@ -107,7 +107,7 @@ function textColor(node:RenderNode):Color return node.layout.textColor;
 	page.generation.value++;
 	ui.submit(new KeyedRoot("scoped", build), frame);
 	root = ui.root;
-	if (root == null || Label.runs != 2 || root.children[1].children[1].layout.textStyle.fontSize != 12.0)
+	if (root == null || Label.runs != 2 || root.children[1].children[1].textStyle.fontSize != 12.0)
 		return Expect.fail("check 7");
 
 	// A token a scoped rule names restyles the subtree when it changes.

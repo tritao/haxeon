@@ -11,8 +11,6 @@ import haxeon.ui.TextStyle;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutContent;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
-import haxeon.ui.LayoutNode.TextTruncation;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
 import haxeon.ui.LayoutStyle;
@@ -77,10 +75,6 @@ class RenderNode {
 
 	/** The node's numeric ID (`id.value`), unique within its tree: positive. */
 	public final nodeId:Int;
-
-	/** The node in the layout tree: unified with this node so `.layout.*` callers stay intact. */
-	public var layout(get, never):RenderNode;
-	inline function get_layout():RenderNode return this;
 
 	/** What the node draws: a box, text, an image or custom content. */
 	public var visualKind(default, set):LayoutVisualKind = LayoutVisualKind.Box;
@@ -1585,7 +1579,7 @@ class RenderNode {
 	public static function styleFieldsClassified():Bool return (StyleLayoutFields
 		| StylePaintFields | StyleHitFields | StyleTransformFields) == haxeon.Diff.all<NodeStyle>();
 
-	/** Classifies concrete LayoutNode mutations that bypass computed styles. */
+	/** Classifies concrete RenderNode mutations that bypass computed styles. */
 	function layoutInputDiffFlags(previous:RenderNode):UiDirtyFlag {
 		var flags = UiDirtyFlag.empty();
 		var beforeStyle = previous.style;
@@ -1792,4 +1786,19 @@ private class RenderNodePaintData {
 	public var decorationCacheKeys:Null<Array<Null<String>>> = null;
 
 	public function new() {}
+}
+
+/** Rendering/layout representation, independent from semantic role. */
+typedef LayoutVisualKind = NativeKitUI.UiLayoutVisualKind;
+
+/** How layout cuts text wider than its width, with an ellipsis standing for what it leaves out. */
+enum TextTruncation {
+	/** All of it, overflowing. */
+	None;
+
+	/** Its start, then the ellipsis. */
+	End;
+
+	/** Its start and its end around the ellipsis. */
+	Middle;
 }

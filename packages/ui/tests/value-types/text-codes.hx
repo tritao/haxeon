@@ -1,5 +1,4 @@
 import haxeon.ui.FontCollection;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutTransaction;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.RenderNode;

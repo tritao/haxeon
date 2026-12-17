@@ -4,7 +4,6 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -80,7 +79,7 @@ private class DecoratedControl implements View {
 		modifier.zIndex = 3;
 		// As a dock host does with a tab header: an overlay child added by the caller.
 		var overlayStyle = new LayoutStyle {width = LayoutAxis.fixed(5.5), height = LayoutAxis.fixed(7.5)};
-		modifier.add(new RenderNode(context.id("caller-overlay"), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
+		modifier.add(new RenderNode(context.id("caller-overlay"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			overlayStyle));
 		if (decorate != null) decorate(context, modifier);
 		var node = context.build(make(context), modifier);
@@ -345,18 +344,18 @@ private class EditedGauge implements Component {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(30.0), zIndex = shown};
 		var node = context.createNode(context.rootId("gauge"), LayoutVisualKind.Box, style);
 		var label = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
-		label.layout.text = "level " + shown;
-		var labelStyle = label.layout.style;
+		label.text = "level " + shown;
+		var labelStyle = label.style;
 		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -offset);
-		label.layout.style = labelStyle;
+		label.style = labelStyle;
 		node.add(label);
 		return node;
 	}
 	/** The label in `root`'s tree. */
 	public function label(root:RenderNode):RenderNode {
 		var found:Null<RenderNode> = null;
-		root.walk(node -> if (found == null && node.layout.text != null
-			&& node.layout.text.indexOf("level ") == 0) found = node);
+		root.walk(node -> if (found == null && node.text != null
+			&& node.text.indexOf("level ") == 0) found = node);
 		if (found == null) throw new Exception("Missing composite child");
 		return found;
 	}
@@ -796,12 +795,12 @@ private class PopupHost implements View {
 	static function signature(root:RenderNode):String {
 		var out = new StringBuf();
 		root.walk(node -> {
-			var style = node.layout.style, color = style.background, text = node.layout.textColor;
+			var style = node.style, color = style.background, text = node.textColor;
 			// State routed onto a node that no widget built from is invisible; a rebuilt node starts without it.
 			out.add(node.id.value + "|" + node.styleType + "|" + (node.recordsInteraction ? node.states.rawValue
 				: -1) + "|" + color.red + "," + color.green + "," + color.blue + "," + color.alpha + "|" + (text
 				== null ? "-" : text.red + "," + text.green + "," + text.blue + "," + text.alpha)
-				+ "|" + style.visible + "|" + style.zIndex + "|" + node.layout.text + "|" + node.children.length + "|");
+				+ "|" + style.visible + "|" + style.zIndex + "|" + node.text + "|" + node.children.length + "|");
 			var bounds = node.resolved == null ? null : node.globalBounds();
 			out.add(bounds == null ? "-" : bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
 			out.add("\n");
@@ -899,10 +898,10 @@ private class PopupHost implements View {
 				if (node == decoratedNode) attached = true;
 			});
 			check(attached, "The node decorated by the caller was removed on " + key);
-			check(decoratedNode.layout.style.zIndex == 3, "A style change made after build was lost on " + key);
+			check(decoratedNode.style.zIndex == 3, "A style change made after build was lost on " + key);
 			var overlays = 0;
 			decoratedNode.walk(node -> {
-				if (node.layout.style.width.value == 5.5 && node.layout.style.height.value == 7.5) overlays++;
+				if (node.style.width.value == 5.5 && node.style.height.value == 7.5) overlays++;
 			});
 			check(overlays == 1, "A child added after build was lost or duplicated on " + key + " (" + overlays + ")");
 		}
@@ -917,7 +916,7 @@ private class PopupHost implements View {
 	static function find(root:RenderNode, text:String):Null<RenderNode> {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> {
-			if (node.layout.text == text) found = node;
+			if (node.text == text) found = node;
 		});
 		return found;
 	}
@@ -982,8 +981,8 @@ private class PopupHost implements View {
 			check(painted.same(paintTrace(right.children[1], 1)), "Progress paint differs at step " + steps);
 			if (!painted.same(previousPaint)) animatedSteps++;
 			previousPaint = painted;
-			for (node in [slider, progress]) check(node.layout.style.zIndex == 3
-				&& node.layout.style.width.value == 180.0 && node.children.length == 1,
+			for (node in [slider, progress]) check(node.style.zIndex == 3
+				&& node.style.width.value == 180.0 && node.children.length == 1,
 				"Caller style or children were lost or duplicated");
 			for (index in 0...2) check(patched.decorated[index].presses == reference.decorated[index].presses,
 				"Caller listeners differ");
@@ -1055,7 +1054,7 @@ private class PopupHost implements View {
 		}
 		var typed:Null<RenderNode> = null;
 		root.walk(child -> {
-			if (child.layout.text != null && child.layout.text.length == 6) typed = child;
+			if (child.text != null && child.text.length == 6) typed = child;
 		});
 		check(typed != null, "The typed text is not shown");
 		var bounds = root.globalBounds();
@@ -1135,7 +1134,7 @@ private class PopupHost implements View {
 		controller.jumpTo(0, 240);
 		var scrolled = ui.submit(new KeyedRoot("list-height-480", build), frame), found = false;
 		scrolled.walk(node -> {
-			if (node.layout.text == "row-30") found = true;
+			if (node.text == "row-30") found = true;
 		});
 		check(found, "A retained list did not materialize the newly scrolled window");
 		controller.jumpTo(0, 0);
@@ -1261,14 +1260,15 @@ private class PopupHost implements View {
 		var written = new Signal(0);
 		var build = () -> new NodeView(context -> {
 			var style = new LayoutStyle {width = LayoutAxis.fixed(80.0), height = LayoutAxis.fixed(20.0)};
-			var node = new RenderNode(context.id("callback-target"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			var node = new RenderNode(context.id("callback-target"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
+				style);
 			written.value;
 			node.onResolved(geometry -> {
 				seen = geometry.width;
 				if (mode == "edit") {
-					var edited = node.layout.style;
+					var edited = node.style;
 					edited.width = LayoutAxis.fixed(geometry.width + 1.0);
-					node.layout.style = edited;
+					node.style = edited;
 				}
 			});
 			context.afterBuild(() -> if (written.value == 0) written.value = 1);
@@ -1298,10 +1298,11 @@ private class PopupHost implements View {
 			columnStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 			// A fixed width, so a wider label does not widen every row.
 			columnStyle.width = LayoutAxis.fixed(300.0);
-			var column = new RenderNode(context.id("rows"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, columnStyle);
+			var column = new RenderNode(context.id("rows"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
+				columnStyle);
 			for (index in 0...40) {
 				var rowStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
-				var row = new RenderNode(context.id("row-" + index), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
+				var row = new RenderNode(context.id("row-" + index), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 					rowStyle);
 				var text = index == 7 ? label.value : "row " + index;
 				row.add(context.withScope(new haxeon.ui.core.Key("row-" + index),
@@ -1341,7 +1342,7 @@ private class PopupHost implements View {
 		var shown = function():String {
 			var found = "";
 			ui.submit(new KeyedRoot("observed-" + (frameNumber++), build), frame).walk(node -> {
-				if (node.layout.text != null) found = node.layout.text;
+				if (node.text != null) found = node.text;
 			});
 			return found;
 		};
@@ -1369,7 +1370,7 @@ private class PopupHost implements View {
 		shared.title = "b";
 		var pairRoot = siblings.submit(pair, frame), changedLabels = 0;
 		pairRoot.walk(node -> {
-			if (node.layout.text == "b") changedLabels++;
+			if (node.text == "b") changedLabels++;
 		});
 		check(leftBuilds == 2 && rightBuilds == 2 && changedLabels == 2,
 			"Sibling scopes did not independently subscribe to the same Observable field");
@@ -1393,13 +1394,13 @@ private class PopupHost implements View {
 		var submit = () -> ui.submit(new KeyedRoot("edits-" + (frameNumber++), build), frame);
 		var text:Null<RenderNode> = null;
 		submit().walk(node -> {
-			if (node.layout.text == "label") text = node;
+			if (node.text == "label") text = node;
 		});
 		check(text != null, "No text node");
 		var node:RenderNode = cast text;
-		var nodeStyle = node.layout.style;
+		var nodeStyle = node.style;
 		nodeStyle.positionX = 7.0;
-		node.layout.style = nodeStyle;
+		node.style = nodeStyle;
 		submit();
 		check(reported != null && reported.indexOf("changed outside a build") >= 0,
 			"A change outside a build was not reported: " + reported);
@@ -1570,7 +1571,7 @@ private class PopupHost implements View {
 			var left = patched.submit(), right = reference.submit();
 			steps++;
 			// The strip is a component: a rerun replaces its root node, and its modifier puts the caller's additions back.
-			check(left.id.equals(root.id) && left.children.indexOf(caller) >= 0 && left.layout.style.zIndex == 3,
+			check(left.id.equals(root.id) && left.children.indexOf(caller) >= 0 && left.style.zIndex == 3,
 				"Tabs lost their identity or caller additions at step " + steps);
 			check(signature(left) == signature(right), "Tabs differ from a full rebuild at step " + steps);
 			check(patched.tabs.selectedKey == reference.tabs.selectedKey && patched.changes == reference.changes
@@ -1614,7 +1615,7 @@ private class PopupHost implements View {
 			var left = popup.submit(), right = rebuilt.submit();
 			popupSteps++;
 			var node = popup.menu();
-			check(node.children.indexOf(cast popup.caller) >= 0 && node.layout.style.zIndex == 11,
+			check(node.children.indexOf(cast popup.caller) >= 0 && node.style.zIndex == 11,
 				"Popup lost its caller additions at step " + popupSteps);
 			check(signature(left) == signature(right),
 				"Popup differs from a full rebuild at step "
@@ -1721,9 +1722,9 @@ private class PopupHost implements View {
 		var label = gauge.label(root);
 		gauge.offset = 20;
 		@:privateAccess ui.buildContext.recordPrior(label);
-		var labelStyle = label.layout.style;
+		var labelStyle = label.style;
 		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.offset);
-		label.layout.style = labelStyle;
+		label.style = labelStyle;
 		// The component runs again in the same frame as the announced edit to its child.
 		gauge.level.value = 2;
 		ui.submit(new KeyedRoot("edited-composite", build), frame);

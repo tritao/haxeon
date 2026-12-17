@@ -9,7 +9,6 @@ import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutContent;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
@@ -30,7 +29,7 @@ import haxeon.ui.LayoutStyle.LayoutSelfAlignment;
 import haxeon.ui.LayoutStyle.LayoutWrapMode;
 
 /**
- * Lays a `LayoutNode` tree out (ADR 0009). Each axis is solved in two passes: fit sizes go up, a box fitting its flow
+ * Lays a `RenderNode` tree out (ADR 0009). Each axis is solved in two passes: fit sizes go up, a box fitting its flow
  * children with padding and gaps, and sizes come down, percent children taking their share of the parent's inner size,
  * then growing children sharing what is left by weight, or, when it is short, the largest children shrinking first down
  * to their minimums. Widths are solved first, so text wraps at its width before heights are. Positions follow, from the
