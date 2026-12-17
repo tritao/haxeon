@@ -15,6 +15,8 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextInput;
 import std.test.Expect;
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function textInputEditingAndSelection():Void {
 	var fonts = FontCollection.create();
 	defer fonts.dispose();
@@ -56,6 +58,7 @@ import std.test.Expect;
 	ui.key(UiEventKind.KeyDown, UiKey.Enter);
 	Expect.equal(submitted, "ok!");
 }
+#end
 
 /** Lays out a text input, `input` or nothing, under a sized column. */
 @:access(haxeon.ui.core.ViewRoot) private class InputHost implements View {
