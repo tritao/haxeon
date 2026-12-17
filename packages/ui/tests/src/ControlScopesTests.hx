@@ -11,6 +11,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Slider;
 import std.test.Expect;
@@ -91,10 +92,34 @@ class ControlScopesMain {
 		if ((sliderValue(ui) - 0.2).abs() > 1e-9) return Expect.fail("check 9");
 		ui.dispose();
 	}
+
+	/**
+	 * A control's parts take its routed states as routing changes them, without a build: a retained check box shows its
+	 * focus on its indicator, as a fresh build does.
+	 */
+	public static function partsFollowRoutedStates():Void {
+		var ui = new UiContext(LayoutSession.create());
+		ui.verifyRetentionEvery = 1;
+		var frame = new LayoutFrame(300, 200);
+		var panel = new PlainPanel();
+		function build():View return panel;
+		ui.submit(new KeyedRoot("parts", build), frame);
+		var checkbox = find(ui.root, "checkbox");
+		if (checkbox == null || !ui.focusWidget(checkbox.id)) return Expect.fail("the check box takes no focus");
+		ui.submit(new KeyedRoot("parts", build), frame);
+		var indicator = find(ui.root, "checkbox-indicator");
+		if (indicator == null || !indicator.isControlPart) return Expect.fail("the indicator is not a part");
+		if (!indicator.states.contains(StyleState.Focused))
+			return Expect.fail('the focused check box\'s indicator has states ${indicator.states.rawValue}');
+		ui.dispose();
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
 #if !wasm
+@:test function partsFollowRoutedStates():Void
+	ControlScopesMain.partsFollowRoutedStates();
+
 @:test function callerOwnedControlScopes():Void
 	ControlScopesMain.callerOwnedControlScopes();
 #end

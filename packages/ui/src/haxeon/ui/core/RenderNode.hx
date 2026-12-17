@@ -41,6 +41,7 @@ class RenderNode {
 	static inline final FLAG_ENABLED:Int = 1 << 6;
 	static inline final FLAG_RECORDS_INTERACTION:Int = 1 << 7;
 	static inline final FLAG_PAINT_KEY_RESOLVED:Int = 1 << 8;
+	static inline final FLAG_CONTROL_PART:Int = 1 << 9;
 
 	var nodeFlags:Int = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED;
 
@@ -471,12 +472,28 @@ class RenderNode {
 		return states = value;
 	}
 
-	/** Keeps the routed state on the node without claiming that a widget built from it: that is what `recordsInteraction` says. */
+	/**
+	 * Keeps the routed state on the node without claiming that a widget built from it: that is what `recordsInteraction`
+	 * says. Its parts (`isControlPart`) take the same routed states.
+	 */
 	@:allow(haxeon.ui.core.EventDispatcher) function routeStates(value:StyleState):Void {
 		var recorded = recordsInteraction;
 		states = value;
 		setRecordsInteraction(recorded);
+		var routed = value & InteractionStateStore.Routed;
+		for (child in children) if (child.isControlPart) {
+			var next = child.states.remove(InteractionStateStore.Routed) | routed;
+			if (next != child.states) child.routeStates(next);
+		}
 	}
+
+	/**
+	 * Whether the node is a part of a control, such as a check box's indicator, and takes the routed states of its
+	 * parent, the control or another of its parts.
+	 */
+	public var isControlPart(get, never):Bool;
+	inline function get_isControlPart():Bool return flag(FLAG_CONTROL_PART);
+	@:allow(haxeon.ui.core.BuildContext) inline function markControlPart():Void setFlag(FLAG_CONTROL_PART, true);
 
 	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
 	public var styleType:Null<String>;
