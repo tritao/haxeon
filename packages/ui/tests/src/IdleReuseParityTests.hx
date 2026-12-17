@@ -33,7 +33,6 @@ class IdleReuseParity {
 		ui.submitted.gestureRevision = ui.gestures.revision;
 		ui.submitted.theme = ui.buildContext.theme;
 		ui.submitted.styleSheet = ui.buildContext.styleSheet;
-		ui.buildContext.captureRootDependencies();
 		ui.verifyRetentionEvery = 1;
 		ui.submit(root, frame);
 	}

@@ -541,14 +541,72 @@ class BuildContext implements Disposable {
 		viewportHeight = height;
 	}
 
+	/**
+	 * Starts building a tree by hand, outside a `UiContext` frame: IDs are claimed afresh, and the store records the
+	 * states the build uses, so `StateStore.endFrame` releases the others.
+	 */
 	internal function beginFrame():Void {
-		buildBeforeLayoutFeedbackRequested = false;
-		localObserved.clear();
 		claimed.clear();
-		// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
-		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
 		scope = rootScope;
 		stateStore.beginFrame();
+	}
+
+	/** The scope of the frame's root component (`frameRootNode`): null before the first frame and after a release. */
+	var frameRoot:Null<RenderScope> = null;
+
+	/**
+	 * The tree `submitted` stands for, as it is now: the frame root's run in a flush replaces the whole tree, so later
+	 * checks in that flush must not see the one it was given.
+	 */
+	inline function liveTree(submitted:Null<RenderNode>):Null<RenderNode> {
+		var owner = frameRoot;
+		return owner == null || owner.disposed || owner.root == null ? submitted : owner.root;
+	}
+
+	/** The frame's tree as its root component last built it. */
+	internal function frameTree():RenderNode {
+		var owner = frameRoot;
+		var node = owner == null ? null : owner.root;
+		if (node == null) throw new Exception("The frame's root component has no root");
+		return node;
+	}
+
+	/** Whether the root ran in this frame (`frameRootNode`): every scope it left out is then settled, not only those the comparison names. */
+	internal var frameRootRan:Bool = false;
+
+	/** Set while `frameRootNode` mounts the root: the scope made next is the frame root's. */
+	var mountingFrameRoot:Bool = false;
+
+	@:allow(haxeon.ui.core.RenderScope) inline function isFrameRoot(owner:RenderScope):Bool return owner == frameRoot;
+
+	/**
+	 * The frame's tree, built from `root`, the root component: mounted on the first frame, then run again like any
+	 * component, when what it read changed, or with `force`, as a new description of the root, a new style or viewport,
+	 * or a reference build asks. That run is the frame's flush of its pending scopes.
+	 */
+	internal function frameRootNode(root:ScopedView, force:Bool):RenderNode {
+		frameRootRan = false;
+		var owner = frameRoot;
+		if (owner != null && !owner.disposed) {
+			if (force) {
+				// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
+				if (rootScope.cachedEntries() >= 8192) {
+					rootScope = KeyScope.root();
+					owner.keep(root, rootScope.child(new Key(root.scopeKey())), null, null);
+				}
+				owner.forceRun();
+			}
+			var node = owner.root;
+			if (node == null) throw new Exception("The frame's root component has no root");
+			return node;
+		}
+		claimed.clear();
+		frameRootRan = true;
+		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
+		scope = rootScope;
+		mountingFrameRoot = true;
+		defer mountingFrameRoot = false;
+		return mountComponent(root);
 	}
 
 	var buildFeedbackRequested = false;
@@ -574,9 +632,6 @@ class BuildContext implements Disposable {
 	 * rebuild. Views that request feedback from geometry use it to settle within a bounded number of passes.
 	 */
 	public var buildFeedbackPass(default, null):Int = 0;
-
-	/** Resolved constraints changed which children a view must build; settle them before publishing the frame. */
-	public function requestBuildFeedback():Void buildFeedbackRequested = true;
 
 	/** Requests a rebuild before another layout pass can consume geometry from a view the callback just changed. */
 	public function requestBuildFeedbackBeforeLayout():Void {
@@ -1057,7 +1112,6 @@ class BuildContext implements Disposable {
 		retainedEditPriors.truncate(0);
 		editAnnounceEpoch++;
 		patchPriors.clear();
-		rootDependencies.clearDependencies();
 	}
 
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
@@ -1067,7 +1121,6 @@ class BuildContext implements Disposable {
 		styleResolver.finishTransitions();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
-		rootDependencies.dispose();
 		patchPriors.clear();
 	}
 
@@ -1196,6 +1249,10 @@ class BuildContext implements Disposable {
 		var resourceId = stateStore.beginScope();
 		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, scopedSheets);
 		owner.parentScope = activeRenderScope;
+		if (mountingFrameRoot) {
+			mountingFrameRoot = false;
+			frameRoot = owner;
+		}
 		addRenderScope(owner);
 		try {
 			owner.mount(rootId);
@@ -1345,15 +1402,26 @@ class BuildContext implements Disposable {
 	@:allow(haxeon.ui.component.TrackedScope) function restoreRootIdentity(id:Null<WidgetId>):Void pendingScopeRootId =
 		id;
 
-	@:allow(haxeon.ui.core.RenderScope) function beforeRenderScopeChange(root:RenderNode):Void recordPriors(root,
-		root,
-		false);
+	/**
+	 * Keeps what `owner`'s body built as priors before it runs again. A root `owner` forwards from a component inside it is
+	 * that component's body, which answers for itself, so only the root is kept.
+	 */
+	@:allow(haxeon.ui.core.RenderScope) function beforeRenderScopeChange(owner:RenderScope, root:RenderNode):Void {
+		var inner = renderScopeAt(root);
+		if (inner == null || inner == owner) recordPriors(root, root, false);
+		else if (wasSubmitted(root) && !patchPriors.exists(root.id.value)) patchPriors.set(root.id.value, root);
+	}
 
 	@:allow(haxeon.ui.core.RenderScope) function buildRenderScope(owner:RenderScope, rootId:WidgetId):RenderNode {
 		var previousBuilding = buildingRenderScope;
 		// A direct owner.refresh is an independent update too; its mounted IDs are claimed by
 		// the enclosing retained tree, while an initial mount must still enforce duplicate IDs.
-		if (owner.root != null) {
+		if (owner == frameRoot) {
+			// The root's run builds the whole tree, whose IDs it claims afresh.
+			buildingRenderScope = false;
+			claimed.clear();
+			frameRootRan = true;
+		} else if (owner.root != null) {
 			buildingRenderScope = true;
 			scopeBodiesRerun++;
 			var key = owner.component.scopeKey();
@@ -1365,10 +1433,12 @@ class BuildContext implements Disposable {
 		var previousScope = scope, previousParent = styleParent, previousSheets = scopedSheets;
 		var previousRoot = pendingScopeRootId;
 		var previousBuildId = activeBuildRootId, previousBuildingRoot = buildingRoot;
-		pendingScopeRootId = rootId;
-		activeBuildRootId = rootId;
+		// The frame's root reserves no ID: the view builds its root as it would anywhere.
+		var reserved = owner == frameRoot ? null : rootId;
+		pendingScopeRootId = reserved;
+		activeBuildRootId = reserved;
 		buildingRoot = null;
-		var capture = previousObserved == observed ? localObserved : previousObserved;
+		var capture = previousObserved;
 		var dependencyMark = capture.dependencyMarker();
 		scope = owner.capturedScope;
 		styleParent = owner.capturedParent;
@@ -1489,11 +1559,16 @@ class BuildContext implements Disposable {
 
 	@:allow(haxeon.ui.core.RenderScope)
 	function scheduleScope(owner:RenderScope):Void {
+		queueScope(owner);
+		requestBindingFrame();
+	}
+
+	/** Queues `owner` to run at this frame's flush, without asking for another frame. */
+	@:allow(haxeon.ui.core.RenderScope) function queueScope(owner:RenderScope):Void {
 		if (!owner.queued) {
 			owner.queued = true;
 			pendingScopes.push(owner);
 		}
-		requestBindingFrame();
 	}
 
 	/** A pending cached body waits for remount without requesting work while hidden. */
@@ -1529,7 +1604,7 @@ class BuildContext implements Disposable {
 					if (stateStore.scopeOwner(owner.resourceId) != owner) {
 						owner.dispose();
 						progressed = true;
-					} else if (owner.attached(submittedRoot) && !hasPendingScopeAncestor(owner)) {
+					} else if (owner.attached(liveTree(submittedRoot)) && !hasPendingScopeAncestor(owner)) {
 						owner.refresh();
 						progressed = true;
 					}
@@ -1537,7 +1612,8 @@ class BuildContext implements Disposable {
 			}
 		}
 		if (deferUnmount) return;
-		var resolvedRoot = submittedRoot == null ? null : currentRoot(submittedRoot);
+		var top = liveTree(submittedRoot);
+		var resolvedRoot = top == null ? null : currentRoot(top);
 		var candidates = detachedScopeScratch;
 		candidates.truncate(0);
 		for (owner in renderScopes) {
@@ -1687,6 +1763,7 @@ class BuildContext implements Disposable {
 	}
 
 	function clearRenderScopes():Void {
+		frameRoot = null;
 		for (owner in renderScopes) owner.dispose();
 		renderScopes.truncate(0);
 		renderScopeIndex.clear();
@@ -1714,25 +1791,37 @@ class BuildContext implements Disposable {
 				outer.mounted = true;
 				frameMountedScopes.push(outer);
 			}
-			while (outer.parentScope != null && outer.parentScope.root == node) {
-				var ancestor = outer.parentScope;
-				if (ancestor.disposed || parent != null && ancestor.sameSlot(parent)) {
-					outer.parentScope = ancestor.parentScope;
-					intact = false;
-					continue;
-				}
-				outer = ancestor;
-				if (!outer.mounted) {
-					outer.mounted = true;
-					frameMountedScopes.push(outer);
-					intact = false;
-				}
-			}
-			if (outer != parent) {
-				if (outer.parentScope != parent) intact = false;
-				outer.parentScope = parent;
-			} else {
+			if (owner == parent) {
+				// The node is the adopting scope's own root: the scopes forwarding it are that scope's ancestors already.
 				intact = false;
+			} else {
+				// Climb the scopes inside the adopting one that forward the node: the climb ends at the adopting scope, or at
+				// the earlier scope of its slot, which it replaces; the scopes above either are outside it.
+				while (outer.parentScope != null && outer.parentScope != parent && outer.parentScope.root == node) {
+					var ancestor = outer.parentScope;
+					if (parent != null && ancestor.sameSlot(parent)) {
+						outer.parentScope = ancestor.parentScope;
+						intact = false;
+						break;
+					}
+					if (ancestor.disposed) {
+						outer.parentScope = ancestor.parentScope;
+						intact = false;
+						continue;
+					}
+					outer = ancestor;
+					if (!outer.mounted) {
+						outer.mounted = true;
+						frameMountedScopes.push(outer);
+						intact = false;
+					}
+				}
+				if (outer != parent) {
+					if (outer.parentScope != parent) intact = false;
+					outer.parentScope = parent;
+				} else {
+					intact = false;
+				}
 			}
 			if (intact) return;
 			if (owner.root == node) mountedScopeRoots.set(node.id.value, node);
@@ -1778,16 +1867,10 @@ class BuildContext implements Disposable {
 		return stateStore.handle(id);
 	}
 
-	/** Signal and observable-field reads captured by the current frame. */
+	/** The read log of component bodies, the root's included: each takes its slice as its subscriptions. */
 	final observed:Dependencies = new Dependencies(true);
 
-	/** The read log of component bodies: the root must not subscribe to what a body reads. */
-	final localObserved:Dependencies = new Dependencies(true);
-
 	var activeObserved:Dependencies;
-
-	/** Root subscription schedules a frame for any signal read in the mounted tree. */
-	final rootDependencies:Dependencies = new Dependencies();
 
 	/** Runs a build or getter as a read-only reactive tracking scope. */
 	public function trackReads<T>(run:Void->T):T return ReactiveRuntime.withTracking(activeObserved, run);
@@ -1802,22 +1885,11 @@ class BuildContext implements Disposable {
 		return result;
 	}
 
-	/** Replaces the root subscriptions after a successful full build. */
-	public function captureRootDependencies():Void {
-		rootDependencies.replaceSlice(observed, 0);
-		observed.markClean();
-	}
-
-	internal function rootDependenciesDirty():Bool return rootDependencies.dirty;
-
 	/** Records a reused subtree's reads again, so an enclosing cache depends on them too. */
 	public function retainDependencies(dependencies:Dependencies):Void activeObserved.addAll(dependencies);
 
 	/** Called as a frame starts: the log only links reads to the subtrees built in one frame. */
-	public function resetObserved():Void {
-		observed.clear();
-		localObserved.clear();
-	}
+	public function resetObserved():Void observed.clear();
 
 	/**
 	 * Keeps the component whose scope key is `key`, built here in an earlier frame but not in this one, as a resource of

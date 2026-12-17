@@ -30,7 +30,6 @@ class ComponentIdleParity {
 		body = () -> view;
 		ui.buildContext.beginFrame();
 		ui.submitted.root = ui.buildContext.trackReads(() -> view.build(ui.buildContext).node());
-		ui.buildContext.captureRootDependencies();
 		ui.stateStore.endFrame();
 		var nodes = 0;
 		ui.root.walk(_ -> nodes++);

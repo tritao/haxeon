@@ -137,22 +137,19 @@ import std.test.Expect;
 		});
 		context.beginFrame();
 		var host = context.trackReads(() -> new PlainHost(view).build(context).node());
-		context.captureRootDependencies();
 		store.endFrame();
 		var count = Leaf.builds;
 		revision.value = 1;
 		context.flushRenderScopes(host);
-		if (Leaf.builds != count || context.rootDependenciesDirty()) {
-			println("Native read boundary cache refresh: builds="
-				+ Leaf.builds + " expected=" + count + " rootDirty=" + context.rootDependenciesDirty());
+		if (Leaf.builds != count) {
+			println("Native read boundary cache refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
 		context.flushRenderScopes(host);
-		var valid = Leaf.builds == count + 1 && !context.rootDependenciesDirty() && !context.hasPendingRenderScopes();
+		var valid = Leaf.builds == count + 1 && !context.hasPendingRenderScopes();
 		if (!valid) println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
-			+ (count + 1) + " rootDirty=" + context.rootDependenciesDirty() + " pending="
-			+ context.hasPendingRenderScopes());
+			+ (count + 1) + " pending=" + context.hasPendingRenderScopes());
 		context.dispose();
 		return valid;
 	}

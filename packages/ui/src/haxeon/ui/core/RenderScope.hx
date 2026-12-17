@@ -46,6 +46,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	public var disposed(default, null):Bool = false;
 	public var pending(default, null):Bool = false;
+	/** Set by `forceRun`: the next run happens whether or not what the body read changed. */
+	var forced:Bool = false;
 	@:allow(haxeon.ui.core.BuildContext) var queued:Bool = false;
 
 	/**
@@ -117,7 +119,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		if (disposed) return;
 		pending = true;
 		try {
-			if (!dirty) {
+			if (!dirty && !forced) {
 				pending = false;
 				return;
 			}
@@ -126,6 +128,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			throw error;
 		}
 		pending = false;
+		forced = false;
 		var previous = root;
 		var parent = previous == null ? null : previous.parent;
 		var slot = previous == null || parent == null ? -1 : parent.children.indexOf(previous);
@@ -135,13 +138,16 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		beginDependencies();
 		var next:Null<RenderNode> = null;
 		try {
-			if (previous != null) context.beforeRenderScopeChange(previous);
+			if (previous != null) context.beforeRenderScopeChange(this, previous);
 			next = context.buildRenderScope(this, rootId);
-			if (next == null || !next.id.equals(rootId) || next.parent != null && !(next == previous
-				&& next.parent == parent))
+			// The frame's root may be any view, whose root takes whatever ID it builds.
+			if (next == null || !next.id.equals(rootId) && !context.isFrameRoot(this) || next.parent != null
+				&& !(next == previous && next.parent == parent))
 				throw new Exception("A render scope body must produce its reserved, unparented root");
 			var existing = next.scopeOwner();
-			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
+			// The frame's root may be built by a plain view, as an ordinary node; nothing resolves the top through an owner.
+			if ((existing == null || existing.disposed || existing.sameSlot(this))
+				&& (next.canOwnScope() || !context.isFrameRoot(this))) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
 			else if (next != previous) {
 				boundary.reset(next);
@@ -267,6 +273,14 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		requestRun();
 	}
 
+	/** Runs the body again at this frame's flush whether or not what it read changed. */
+	@:allow(haxeon.ui.core.BuildContext) function forceRun():Void {
+		if (disposed) return;
+		forced = true;
+		pending = true;
+		context.queueScope(this);
+	}
+
 	function requestRun():Void {
 		if (disposed || pending) return;
 		pending = true;
@@ -322,6 +336,7 @@ internal class ScopeRootNode extends RenderNode {
 
 	override public function scopeOwner():Null<RenderScope> return owner;
 	override public function setScopeOwner(owner:RenderScope):Void this.owner = owner;
+	override function canOwnScope():Bool return true;
 }
 
 /** Live text keeps its submitted-value bookkeeping when it is also a component's body root. */
@@ -336,6 +351,7 @@ internal class ScopeTextRootNode extends LiveTextNode {
 
 	override public function scopeOwner():Null<RenderScope> return owner;
 	override public function setScopeOwner(owner:RenderScope):Void this.owner = owner;
+	override function canOwnScope():Bool return true;
 }
 
 /** A component instance lifetime, independent of its widget identity. */

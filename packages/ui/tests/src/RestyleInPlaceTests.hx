@@ -1067,13 +1067,15 @@ private class PopupHost implements View {
 	static function buildFeedbackFocus(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), frame = new LayoutFrame(240, 120);
 		ui.verifyRetentionEvery = 1;
-		var revealed = false, target = 0;
+		// The target is revealed by what the resolved layout writes, which the build reads.
+		var revealed = new Signal<Bool>(false);
+		var target = 0;
 		var view:View = DecoratedControl.ofNodes("feedback-focus", context -> {
 			var root = new RenderNode(context.id("feedback-root"),
 				LayoutVisualKind.Box);
 			var id = context.id("late-target");
 			target = id.value;
-			if (revealed) {
+			if (revealed.value) {
 				var style = new LayoutStyle {width = LayoutAxis.fixed(20), height = LayoutAxis.fixed(20)};
 				var child = new RenderNode(id, LayoutVisualKind.Box, style) {
 					focusable = true,
@@ -1083,8 +1085,7 @@ private class PopupHost implements View {
 			} else {
 				context.requestFocusAfterLayout(id);
 				root.onResolved(_ -> {
-					revealed = true;
-					context.requestBuildFeedback();
+					revealed.value = true;
 				});
 			}
 			return root;

@@ -68,6 +68,8 @@ class RenderNode {
 	internal function scopeOwner():Null<RenderScope> return null;
 	/** A retained body root can acquire a new logical owner without allocating a replacement node. */
 	internal function setScopeOwner(owner:RenderScope):Void throw new Exception("Only a reserved component root can own a render scope");
+	/** Whether this node is a component body root, which can carry its owner (`setScopeOwner`). */
+	internal function canOwnScope():Bool return false;
 
 	/** The widget this node renders, which events and focus name it by. */
 	public final id:WidgetId;

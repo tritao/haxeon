@@ -39,8 +39,8 @@ class StateStore implements Disposable {
 	}
 
 	/**
-	 * States a component let go of outside a full frame: its rerun body no longer used them, or the component itself was
-	 * released. A full frame's sweep finds every state no body used; a frame that only reran components sweeps these.
+	 * States a component let go of: its rerun body no longer used them, or the component itself was released. A frame
+	 * sweeps these; a tree built by hand (`beginFrame`) sweeps every state its build did not use.
 	 */
 	final dropped:Array<ResourceId> = [];
 
@@ -197,7 +197,7 @@ class StateStore implements Disposable {
 		managed.add(resource.rawValue);
 	}
 
-	/** Release a native record immediately, including independent updates outside a full-frame sweep. */
+	/** Releases a component's record now, outside any sweep. */
 	internal function releaseScope(owner:RenderScope):Void {
 		var id = owner.resourceId, current = scopes.get(id.rawValue);
 		if (current != null && current != owner) return;

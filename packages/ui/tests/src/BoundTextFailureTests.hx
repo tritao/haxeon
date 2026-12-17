@@ -25,7 +25,6 @@ import std.test.Expect;
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
 		ui.buildContext.beginFrame();
 		var node = ui.buildContext.trackReads(() -> view.build(ui.buildContext).node());
-		ui.buildContext.captureRootDependencies();
 		ui.stateStore.endFrame();
 		// Mount the prepared node in the real context, so the retry exercises its binding-only frame.
 		ui.submitted.root = node;
