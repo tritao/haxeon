@@ -10,7 +10,8 @@ import compiler.types.TypeRelations;
 /**
  * Every type a typed program's functions and fields have, written to a query store segment and read back (ADR 0025, F3): each
  * reads as a type equal to the one written, an anonymous type that names itself included, and the second sight of one anonymous
- * type reads as the same field list.
+ * type reads as the same field list. A field's read-only mark reads as it was written, absent where there was none: a restart
+ * compares types as text too.
  */
 @:access(compiler.query.QueryStoreWriter)
 @:access(compiler.query.QueryStoreReader)
@@ -31,6 +32,7 @@ class CompilerTypeCodecMain {
 		}
 		function walk(tree:Tree, ?depth:Int):Int return tree.value + (depth ?? 0);
 		function pick(choice:Choice<String>, fallback:Meters):Dynamic return choice;
+		function seen(entry:{var id(default, null):Int; final name:String; var count:Int;}):Int return entry.id + entry.count;
 		function big(value:haxe.Int64, bytes:haxe.io.Bytes):Void {}
 		function each(values:Iterator<Int>, visit:(Int, ?String) -> Bool):Void {}
 		function main():Void {
@@ -76,6 +78,20 @@ class CompilerTypeCodecMain {
 		for (index in 0...types.length)
 			if (!TypeRelations.equals(types[index], read[index]))
 				throw new InternalError('type $index reads back as another type');
+		var marked = 0;
+		for (index in 0...types.length)
+			switch [types[index], read[index]] {
+				case [TAnonymous(_, written), TAnonymous(_, again)]:
+					for (position in 0...written.length) {
+						if (written[position].readOnly != again[position].readOnly)
+							throw new InternalError('the read-only mark of "${written[position].name}" reads back as another');
+						if (written[position].readOnly == true)
+							marked++;
+					}
+				case _:
+			}
+		if (marked == 0)
+			throw new InternalError("no read-only structure field among the program's types");
 		var first = read.length - 1, repeated:Null<Array<compiler.types.Type.AnonymousField>> = null;
 		for (index in 0...first)
 			switch [types[index], read[index]] {

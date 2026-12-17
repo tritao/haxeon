@@ -867,7 +867,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 							type:type,
 							optional:optional,
 							isFinal:isFinal,
-							readOnly:input.flag()
+							readOnly:input.flag() ? true : null
 					};
 				}];
 				{

@@ -113,7 +113,8 @@ typedef AnonymousField = {
 	/**
 	 * Set with `isFinal` for a field that is read-only without being `final`: a `(default, null)` or `(default, never)` field, or a
 	 * `function` field. Haxe keeps the two apart where structures convert: a final field stands only for a final one, a read-only
-	 * one only for one that is not final (STRUCTURE_VALUES.md, "Relations").
+	 * one only for one that is not final (STRUCTURE_VALUES.md, "Relations"). True or absent, never false: a type the query store
+	 * gives back is compared with a typed one as text too.
 	 */
 	final ?readOnly:Bool;
 }

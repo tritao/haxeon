@@ -271,7 +271,7 @@ class StructureRelations {
 				type: type,
 				optional: false,
 				isFinal: field.isFinal || readOnly,
-				readOnly: readOnly && !field.isFinal
+				readOnly: readOnly && !field.isFinal ? true : null
 			},
 			problem: Converts
 		};
@@ -297,7 +297,7 @@ class StructureRelations {
 				declarations.types.resultType(method, substitutions), ArgumentFlags.ofArguments(method.arguments)),
 			optional: false,
 			isFinal: !rebindable,
-			readOnly: !rebindable
+			readOnly: rebindable ? null : true
 		};
 
 	/**

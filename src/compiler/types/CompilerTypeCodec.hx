@@ -195,7 +195,7 @@ class CompilerTypeReader {
 						type: fieldType,
 						optional: optional,
 						isFinal: isFinal,
-						readOnly: input.flag()
+						readOnly: input.flag() ? true : null
 					});
 				}
 				TAnonymous(name, fields);
