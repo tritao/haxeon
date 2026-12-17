@@ -2,6 +2,8 @@ package cli;
 
 import compiler.core.InternalError;
 import haxe.io.Path;
+import std.fs.Files;
+import std.fs.Path as FsPath;
 import sys.FileSystem;
 
 /**
@@ -34,14 +36,17 @@ class SourceFiles {
 	}
 
 	static function collect(directory:String, into:Array<String>):Void {
-		var names = FileSystem.readDirectory(directory);
-		names.sort(Reflect.compare);
-		for (name in names) {
-			var path = Path.join([directory, name]);
-			if (FileSystem.isDirectory(path))
-				collect(path, into);
-			else if (StringTools.endsWith(name, ".hx"))
-				into.push(path);
+		var found:Array<String> = [];
+		switch Files.walk(FsPath.of(directory)) {
+			case Ok(entries):
+				for (entry in entries)
+					if (entry.kind != Directory && StringTools.endsWith(entry.name, ".hx"))
+						found.push(Path.join([directory, entry.name]));
+			case Err(error):
+				throw new InternalError('Could not read source directory $directory: $error');
 		}
+		found.sort(Reflect.compare);
+		for (path in found)
+			into.push(path);
 	}
 }

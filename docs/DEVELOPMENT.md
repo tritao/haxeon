@@ -503,9 +503,9 @@ ships no compiler sources, as its compiler cannot change: it matches them agains
 
 Every program a checkout builds from the compiler's sources when a command needs it is prebuilt in a release, beside the
 VM with its stamp (`AotCompiler.shipped`): the compiler and the tools that carry it (`haxeon lsp`, the typed rules of
-`haxeon lint`, `haxeon ffi`), and the live development hosts (`cli.LiveHost`). A release keeps the shared trees of
+`haxeon lint`, `haxeon ffi`), and the live development hosts (`cli.live.LiveHost`). A release keeps the shared trees of
 native packages' CMake builds, which a checkout keeps in `out/native-cache`, under the user's cache
-(`~/.haxeon/cache/native`). Android builds need the checkout's `android/` host and its SDK under `.tools` until their
+(`~/.haxeon/cache/native`). Android builds need the checkout's `native/android/` host and its SDK under `.tools` until their
 runner lands in the SDK (`platforms/android`, docs/design/SDK_LAYOUT.md).
 
 ### Making one

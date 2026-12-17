@@ -296,7 +296,7 @@ internal class HostedUiApp implements App {
 	function poll():Float {
 		var onPoll = context.onPoll;
 		if (onPoll != null && ui.isActive()) {
-			try onPoll() catch (error:Dynamic) ui.fail(UiHostStage.Frame, error);
+			try onPoll() catch (error:Exception) ui.fail(UiHostStage.Frame, error);
 		}
 		var now = PlatformClock.now();
 		#if !wasm
