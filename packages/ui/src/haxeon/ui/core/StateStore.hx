@@ -248,15 +248,22 @@ class StateStore implements Disposable {
 		usageCaptures--;
 	}
 
-	/** Keeps state-backed resources for a retained, temporarily detached subtree. */
+	/** Keeps the resources `ids` names, and what they own, for the current frame. */
 	internal function retain(ids:Array<ResourceId>, recordUsage:Bool = true):Void {
 		if (ids == null) return;
-		for (id in ids) if (id.isScope() ? scopes.exists(id.scopeId().rawValue) : handles.exists(id.payload())) {
-			if (frameActive) frameUsed.add(id.rawValue);
-			if (recordUsage && (frameActive || usageCaptures > 0)) appendUsage(id);
-			var children = ownedStates.get(id.rawValue);
-			if (children != null) retain(children, false);
-		}
+		for (id in ids) retainResource(id, recordUsage);
+	}
+
+	/**
+	 * Keeps the resource `id`, and what it owns, for the current frame; with `recordUsage`, also as a resource of the
+	 * body building now.
+	 */
+	internal function retainResource(id:ResourceId, recordUsage:Bool = true):Void {
+		if (!(id.isScope() ? scopes.exists(id.scopeId().rawValue) : handles.exists(id.payload()))) return;
+		if (frameActive) frameUsed.add(id.rawValue);
+		if (recordUsage && (frameActive || usageCaptures > 0)) appendUsage(id);
+		var children = ownedStates.get(id.rawValue);
+		if (children != null) retain(children, false);
 	}
 
 	/** Marks an initialized state as used by the current render tree. */

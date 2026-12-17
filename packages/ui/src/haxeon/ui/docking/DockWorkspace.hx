@@ -20,8 +20,8 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.core.State;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
@@ -72,10 +72,10 @@ class DockWorkspace implements View {
 	/** Presentation-only suppression; preserves the model, split paths and saved layout. */
 	public final hiddenPanels:Array<String>;
 	final panelContents:Map<String, DockPanelContent>;
-	/** Scratch for `fillPaneCacheKey`; read straight after it fills, before any other pane's key is built. */
+	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
 	final paneKeyHash:KeyHash = new KeyHash();
-	/** Where panel content is keyed while building: under the workspace, by panel ID (see DockPanelView). */
-	var panelScope:Null<KeyScope> = null;
+	/** The scope the workspace builds in: panels are keyed under it, by panel ID (see DockPanelView). */
+	var workspaceScope:Null<KeyScope> = null;
 
 	/**
 	 * A workspace laying out `model`'s panels, `panelContents` building their views. Throws when `key` is empty or
@@ -122,31 +122,19 @@ class DockWorkspace implements View {
 		var mount = mounted.value;
 		mount.bind(model);
 		_interaction = mount.interaction;
-		interaction.beginFrame();
 		var labelWidths:DockTextWidthCache = context.lazyState(context.id("tab-label-width-cache"),
 			() -> new DockTextWidthCache()).value;
-		var panelCache:DockPanelCache = context.resourceState(context.id("panel-tree-cache:" + key),
-			() -> new DockPanelCache(),
-			cache -> cache.dispose()).value;
-		panelCache.bind(model, interaction);
-		panelCache.retain(context);
-		var paneCache:DockPanelCache = context.resourceState(context.id("pane-tree-cache:" + key),
-			() -> new DockPanelCache(16, true),
-			cache -> cache.dispose()).value;
-		paneCache.bind(model, interaction);
-		paneCache.retain(context);
-		panelScope = context.currentScope().child(new Key("dock-panels:" + key));
+		workspaceScope = context.currentScope();
 		var content = buildNode(model.root,
 			context,
 			[],
 			"layout",
 			availableWidth == null ? context.viewportWidth : availableWidth,
 			availableHeight == null ? context.viewportHeight : availableHeight,
-			labelWidths,
-			panelCache,
-			paneCache);
+			labelWidths);
 		var layout = new SizedBox("layout", content, LayoutAxis.grow(), LayoutAxis.grow());
 		var root = new Column(key, [new KeyedView("content", layout)], style).build(context);
+		interaction.dropTargets.setRoot(root.node());
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
 		if (observed) context.reportBuild("dock-workspace", 0.0, PlatformClock.now() - started, root);
 		return root;
@@ -158,9 +146,7 @@ class DockWorkspace implements View {
 			nodeKey:String,
 			availableWidth:Float,
 			availableHeight:Float,
-			labelWidths:DockTextWidthCache,
-			panelCache:DockPanelCache,
-			paneCache:DockPanelCache):View {
+			labelWidths:DockTextWidthCache):View {
 		if (node == null) return new Text("No dock layout");
 		switch (node) {
 			case DockNode.Empty:
@@ -169,10 +155,7 @@ class DockWorkspace implements View {
 				if (hiddenPanels.indexOf(panelId) >= 0) return new haxeon.ui.widgets.layout.Spacer(nodeKey,
 					LayoutAxis.fixed(0),
 					LayoutAxis.fixed(0));
-				return paneView([panelId], panelId, context, nodeKey, availableWidth, paneCache, () -> {
-					return targetView(panelId,
-						buildTabs([panelId], panelId, context, nodeKey, availableWidth, labelWidths, panelCache));
-				});
+				return paneView([panelId], panelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Tabs(panelIds, activePanelId):
 				if (hiddenPanels.length > 0) {
 					panelIds = panelIds == null ? [] : [for (id in panelIds) if (hiddenPanels.indexOf(id) < 0) id];
@@ -181,18 +164,7 @@ class DockWorkspace implements View {
 						LayoutAxis.fixed(0));
 					if (panelIds.indexOf(activePanelId) < 0) activePanelId = panelIds[0];
 				}
-				var targetPanelId = activePanelId == null
-					&& panelIds != null && panelIds.length > 0 ? panelIds[0] : activePanelId;
-				return paneView(panelIds, activePanelId, context, nodeKey, availableWidth, paneCache, () -> {
-					return targetPanelId == null ? buildTabs(panelIds,
-						activePanelId,
-						context,
-						nodeKey,
-						availableWidth,
-						labelWidths,
-						panelCache) : targetView(targetPanelId,
-						buildTabs(panelIds, activePanelId, context, nodeKey, availableWidth, labelWidths, panelCache));
-				});
+				return paneView(panelIds, activePanelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Split(axis, ratio, first, second):
 				return buildSplit(axis,
 					ratio,
@@ -203,19 +175,30 @@ class DockWorkspace implements View {
 					nodeKey,
 					availableWidth,
 					availableHeight,
-					labelWidths,
-					panelCache,
-					paneCache);
+					labelWidths);
 		}
 	}
 
-	function buildTabs(panelIds:Array<String>,
-			activePanelId:String,
+	/** The pane's content: its tab strip over the selected panel, as a drop target when a panel is selected. */
+	internal function paneContent(panelIds:Array<String>,
+			activePanelId:Null<String>,
 			context:BuildContext,
 			nodeKey:String,
 			availableWidth:Float,
 			labelWidths:DockTextWidthCache,
-			panelCache:DockPanelCache):View {
+			targets:DockPaneTargets):View {
+		var selected = selectedPanel(panelIds, activePanelId);
+		var tabs = buildTabs(panelIds, activePanelId, context, nodeKey, availableWidth, labelWidths, targets);
+		return selected == null ? tabs : new DockDropTargetView(tabs, interaction, selected, targets);
+	}
+
+	function buildTabs(panelIds:Array<String>,
+			activePanelId:Null<String>,
+			context:BuildContext,
+			nodeKey:String,
+			availableWidth:Float,
+			labelWidths:DockTextWidthCache,
+			targets:DockPaneTargets):View {
 		var items:Array<TabItem> = [];
 		var visiblePanels:Array<DockPanelDescriptor> = [];
 		if (panelIds != null) for (panelId in panelIds) {
@@ -225,9 +208,7 @@ class DockWorkspace implements View {
 		var selectedId = activePanelId == null && visiblePanels.length > 0 ? visiblePanels[0].id : activePanelId;
 		if (visiblePanels.length == 1
 			&& visiblePanels[0].headerMode == DockPanelHeaderMode.Content)
-			return panelView(visiblePanels[0].id,
-				availableWidth,
-				panelCache);
+			return panelView(visiblePanels[0].id, availableWidth);
 		var allWidth = (visiblePanels.length - 1).max(0) * 4.0;
 		var selectedWidth = allWidth;
 		for (descriptor in visiblePanels) {
@@ -245,7 +226,7 @@ class DockWorkspace implements View {
 		for (descriptor in visiblePanels) {
 			items.push(new TabItem(descriptor.id,
 				descriptor.title,
-				panelView(descriptor.id, availableWidth, panelCache),
+				panelView(descriptor.id, availableWidth),
 				descriptor.enabled,
 				descriptor.icon,
 				!showAllLabels && descriptor.icon != null
@@ -253,7 +234,7 @@ class DockWorkspace implements View {
 				descriptor.badgeCount));
 		}
 		var onTabHeaderBuilt:String->RenderNode->Void = (panelId, node) -> {
-			interaction.registerTabTarget(new DockTabDropTarget(panelId, node));
+			targets.addTabTarget(new DockTabDropTarget(panelId, node));
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.
 			var tabPreview = interaction.preview;
@@ -265,7 +246,7 @@ class DockWorkspace implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 2
 			};
-			var indicator = context.createNode(context.rootId("tab-drop-indicator:" + panelId),
+			var indicator = context.createNode(context.id("tab-drop-indicator:" + panelId),
 				LayoutVisualKind.Custom,
 				indicatorStyle);
 			indicator.hitTestSelf = false;
@@ -289,7 +270,7 @@ class DockWorkspace implements View {
 			direction = LayoutDirection.TopToBottom,
 			childGap = 0.0
 		};
-		return new haxeon.ui.widgets.controls.Tabs(nodeKey, items, activePanelId, next -> model.activate(next),
+		return new haxeon.ui.widgets.controls.Tabs(nodeKey, items, activePanelId ?? "", next -> model.activate(next),
 			tabsStyle,
 			onTabDragStart: (panelId, event) -> interaction.beginTabDrag(panelId, event.pointerId, event.x, event.y),
 			onTabDragMove: (panelId, event) -> interaction.moveTabDrag(panelId, event.pointerId, event.x, event.y),
@@ -297,7 +278,7 @@ class DockWorkspace implements View {
 			onTabDragCancel: (panelId, event) -> interaction.cancelTabDrag(panelId, event.pointerId),
 			selectionMode: TabsSelectionMode.Controlled, onTabHeaderBuilt:,
 			headerTrailing: headerActions == null ? null : headerActions([for (panel in visiblePanels) panel.id],
-			selectedId));
+			selectedId ?? ""));
 	}
 
 	function matchesExpandedGroup(node:DockNode):Bool {
@@ -354,9 +335,7 @@ class DockWorkspace implements View {
 			nodeKey:String,
 			availableWidth:Float,
 			availableHeight:Float,
-			labelWidths:DockTextWidthCache,
-			panelCache:DockPanelCache,
-			paneCache:DockPanelCache):View {
+			labelWidths:DockTextWidthCache):View {
 		var firstPath = path.copy();
 		firstPath.push(0);
 		var secondPath = path.copy();
@@ -368,18 +347,14 @@ class DockWorkspace implements View {
 				nodeKey + ":second",
 				availableWidth,
 				availableHeight,
-				labelWidths,
-				panelCache,
-				paneCache);
+				labelWidths);
 			if (!hasPresentedPanel(second)) return buildNode(first,
 				context,
 				firstPath,
 				nodeKey + ":first",
 				availableWidth,
 				availableHeight,
-				labelWidths,
-				panelCache,
-				paneCache);
+				labelWidths);
 		}
 		if (axis == DockSplitAxis.Vertical && expandedGroup != null) {
 			var firstMatches = matchesExpandedGroup(first);
@@ -390,18 +365,14 @@ class DockWorkspace implements View {
 				nodeKey + ":second",
 				availableWidth,
 				availableHeight,
-				labelWidths,
-				panelCache,
-				paneCache);
+				labelWidths);
 			if (firstMatches && !secondMatches) return buildNode(first,
 				context,
 				firstPath,
 				nodeKey + ":first",
 				availableWidth,
 				availableHeight,
-				labelWidths,
-				panelCache,
-				paneCache);
+				labelWidths);
 		}
 		var horizontal = axis == DockSplitAxis.Horizontal;
 		var available = horizontal ? availableWidth : availableHeight;
@@ -423,83 +394,62 @@ class DockWorkspace implements View {
 			nodeKey + ":first",
 			firstWidth,
 			firstHeight,
-			labelWidths,
-			panelCache,
-			paneCache),
+			labelWidths),
 			buildNode(second,
 			context,
 			secondPath,
 			nodeKey + ":second",
 			secondWidth,
 			secondHeight,
-			labelWidths,
-			panelCache,
-			paneCache),
+			labelWidths),
 			horizontal ? SplitOrientation.Horizontal : SplitOrientation.Vertical, SplitSide.Leading, extent, minimum,
 			maximum, dividerExtent: divider, dividerHairline: true,
 			onResize: next -> model.setSplitRatio(path, next / available));
 	}
 
+	static function selectedPanel(panelIds:Null<Array<String>>, activePanelId:Null<String>):Null<String>
+		return activePanelId == null && panelIds != null && panelIds.length > 0 ? panelIds[0] : activePanelId;
+
 	/**
-	 * One pane (its tab strip and active panel) as a retained subtree: rebuilt only when what it shows, or a hover,
-	 * focus or state inside it, changed. The view is created lazily so a hit skips measuring labels and building tab items.
+	 * One pane: its tab strip and selected panel, as a component of its own for each selected panel. The pane keeps the
+	 * others hidden, so returning to a tab finds its pane, and the panel's state, as it was.
 	 */
 	function paneView(panelIds:Array<String>,
 			activePanelId:Null<String>,
-			context:BuildContext,
 			nodeKey:String,
 			availableWidth:Float,
-			paneCache:DockPanelCache,
-			@:escaping create:Void->View):View {
-		var retainable = fillPaneCacheKey(panelIds, activePanelId, context, nodeKey, availableWidth);
-		var selected = activePanelId == null && panelIds != null && panelIds.length > 0 ? panelIds[0] : activePanelId;
-		// Length prefixes keep arbitrary panel IDs distinct from split-path components.
-		var cacheKey = nodeKey.byteLength() + ":" + nodeKey + ":"
-			+ (selected == null ? "-1:" : selected.byteLength() + ":" + selected);
-		return new DockPaneView(cacheKey, retainable, paneKeyHash.a, paneKeyHash.b, create, paneCache, interaction);
-	}
-
-	/**
-	 * Fills `paneKeyHash` with the pane structure. False when the active panel has not declared tracked retention.
-	 */
-	function fillPaneCacheKey(panelIds:Array<String>,
-			activePanelId:Null<String>,
-			context:BuildContext,
-			nodeKey:String,
-			availableWidth:Float):Bool {
-		if (panelIds == null || panelIds.length == 0) return false;
-		var selected = activePanelId == null ? panelIds[0] : activePanelId;
-		var content = panelContents.get(selected);
-		if (content == null || !content.observed) return false;
-		var hash = paneKeyHash.reset();
-		hash.addString(nodeKey).addString(headerActionsRevision).addFloat(availableWidth).addInt(context.styleRevision)
-			.addFloat(context.viewportWidth).addFloat(context.viewportHeight).addString(selected);
-		for (panelId in panelIds) {
-			var descriptor = model.get(panelId);
-			if (descriptor != null) hash.addString(panelId)
-				.addString(descriptor.title).addInt(descriptor.badgeCount).addInt(descriptor.icon == null ? -1
-				: Type.enumIndex(descriptor.icon)).addBool(descriptor.enabled)
-				.addInt(Type.enumIndex(descriptor.headerMode));
+			labelWidths:DockTextWidthCache):View {
+		var selected = selectedPanel(panelIds, activePanelId);
+		var content = selected == null ? null : panelContents.get(selected);
+		var keepable = content != null && content.observed;
+		if (keepable) {
+			var hash = paneKeyHash.reset();
+			hash.addString(headerActionsRevision).addFloat(availableWidth);
+			for (panelId in panelIds) {
+				var descriptor = model.get(panelId);
+				if (descriptor != null) hash.addString(panelId)
+					.addString(descriptor.title).addInt(descriptor.badgeCount).addInt(descriptor.icon == null ? -1
+					: Type.enumIndex(descriptor.icon)).addBool(descriptor.enabled)
+					.addInt(Type.enumIndex(descriptor.headerMode));
+			}
 		}
-		return true;
+		return new DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth, labelWidths, keepable,
+			paneKeyHash.a, paneKeyHash.b);
 	}
 
-	function panelView(panelId:String, availableWidth:Float, panelCache:DockPanelCache):View {
-		var scope = panelScope;
+	function panelView(panelId:String, availableWidth:Float):View {
+		var scope = workspaceScope;
 		if (scope == null) throw new Exception("Dock panels build only inside a workspace build");
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
 		return descriptor == null ? new Text("Missing panel: " + panelId)
-			: content == null ? new Text("Missing panel content: " + panelId) : new DockPanelView(descriptor,
+			: content == null ? new Text("Missing panel content: " + panelId) : new DockPanelView(model,
+			descriptor,
 			content,
 			availableWidth,
-			panelCache,
-			scope);
+			scope,
+			new Key("dock-panels:" + key));
 	}
-
-	function targetView(targetPanelId:String, child:View):View return new DockDropTargetView(child,
-		interaction,
-		targetPanelId);
 
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
@@ -528,350 +478,130 @@ private class DockWorkspaceMount implements Disposable {
 	public function dispose():Void {}
 }
 
-private class DockPanelView implements View {
-	/** Single-threaded scratch: filled and read within one `build` before any child builds. */
-	static final scratchKey:KeyHash = new KeyHash();
+/**
+ * A panel's content, as a component keyed under the workspace rather than the split path to its pane, so a panel keeps
+ * its state when the layout around it changes: a neighbour closing, or the panel moving to another split.
+ */
+private class DockPanelView implements Component {
+	final model:DockWorkspaceModel;
 	final descriptor:DockPanelDescriptor;
 	final content:DockPanelContent;
 	final availableWidth:Float;
-	final panelCache:DockPanelCache;
-	final scope:KeyScope;
+	final workspaceScope:KeyScope;
+	final panelsKey:Key;
 
-	public function new(descriptor:DockPanelDescriptor,
+	public function new(model:DockWorkspaceModel,
+			descriptor:DockPanelDescriptor,
 			content:DockPanelContent,
 			availableWidth:Float,
-			panelCache:DockPanelCache,
-			scope:KeyScope) {
+			workspaceScope:KeyScope,
+			panelsKey:Key) {
+		this.model = model;
 		this.descriptor = descriptor;
 		this.content = content;
 		this.availableWidth = availableWidth;
-		this.panelCache = panelCache;
-		this.scope = scope;
+		this.workspaceScope = workspaceScope;
+		this.panelsKey = panelsKey;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		var keyed = false;
-		var keyA = 0, keyB = 0;
-		if (content.observed) {
-			keyed = true;
-			var hash = scratchKey.reset();
-			hash.addInt(context.styleRevision).addFloat(context.viewportWidth).addFloat(context.viewportHeight)
-				.addFloat(availableWidth);
-			keyA = hash.a;
-			keyB = hash.b;
-		}
-		var cached = keyed ? panelCache.entry(descriptor.id) : null;
-		var hitStarted = context.buildProbe != null ? PlatformClock.now() : 0.0;
-		if (cached != null && !context.bypassRetention && cached.matches(keyA,
-			keyB) && cached.topologyMatches() && cached.statesMatch(context)) {
-			context.retainStateIds(cached.stateIds);
-			var retained = context.currentRoot(cached.root);
-			context.retainDependencies(cached.observed);
-			cached.replaceRoot(retained);
-			context.claimRetainedTree(retained);
-			retained.detach();
-			if (context.buildProbe != null) context.reportBuild("panel-hit:" + descriptor.id,
-				0.0,
-				PlatformClock.now() - hitStarted,
-				retained);
-			return retained;
-		}
-		if (cached != null) cached.root.detach();
+	public function scopeKey():String return "panel:" + descriptor.id;
+
+	/**
+	 * A panel that observes what it reads is kept while its model and width are the same; any other builds again. Its
+	 * callbacks belong to its model, even when another has a panel of the same ID.
+	 */
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is DockPanelView)) return false;
+		var other:DockPanelView = cast previous;
+		return content.observed && other.content.observed && model == other.model
+			&& descriptor.id == other.descriptor.id && availableWidth == other.availableWidth;
+	}
+
+	public function build(context:BuildContext):ViewRoot
+		return context.withScopeUnder(workspaceScope, panelsKey, () -> context.mountComponent(this));
+
+	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
 		var preparationStarted = observed ? PlatformClock.now() : 0.0;
-		var stateMarker = context.stateUsageMarker();
-		var dependencyMark = context.dependencyMarker();
-		var buildStarted = 0.0;
-		// Keyed under the workspace, not the split path to the pane, so a panel keeps its state when the layout around it
-		// changes: a neighbour closing, or the panel moving to another split.
-		var root = context.withScopeUnder(scope, new Key("panel:" + descriptor.id), () -> {
-			var widthBuilder = content.buildWithWidth, builder = content.build;
-			var view = widthBuilder != null ? widthBuilder(context,
-				availableWidth) : builder != null ? builder(context) : null;
-			if (view == null) view = new Text("Panel returned no content: " + descriptor.id);
-			buildStarted = observed ? PlatformClock.now() : 0.0;
-			return view.build(context);
-		});
+		var widthBuilder = content.buildWithWidth, builder = content.build;
+		var view = widthBuilder != null ? widthBuilder(context,
+			availableWidth) : builder != null ? builder(context) : null;
+		if (view == null) view = new Text("Panel returned no content: " + descriptor.id);
+		var buildStarted = observed ? PlatformClock.now() : 0.0;
+		var root = view.build(context);
 		if (observed) context.reportBuild("panel:" + descriptor.id,
 			buildStarted - preparationStarted,
 			PlatformClock.now() - buildStarted,
 			root);
-		if (keyed) {
-			var usedStates = context.stateIdsUsedSince(stateMarker);
-			var dependencies = context.dependenciesSince(dependencyMark, cached == null ? null : cached.observed);
-			panelCache.put(descriptor.id, keyA, keyB, root.node(), usedStates, dependencies);
-		}
 		return root;
 	}
 }
 
-/** A retained pane: reuses the built tab strip and panel while its key and the interaction state inside it are unchanged. */
-private class DockPaneView implements View {
-	final key:String;
-	final retainable:Bool;
+/** One pane showing one selected panel; kept while its tab strip, panel and interaction are the same. */
+private class DockPaneView implements Component {
+	final workspace:DockWorkspace;
+	final panelIds:Array<String>;
+	final activePanelId:Null<String>;
+	final selected:Null<String>;
+	final nodeKey:String;
+	final availableWidth:Float;
+	final labelWidths:DockTextWidthCache;
+	/** Whether the selected panel observes what it reads, so the pane can be kept by its inputs. */
+	final keepable:Bool;
 	final keyA:Int;
 	final keyB:Int;
-	final create:Void->View;
-	final cache:DockPanelCache;
-	final interaction:DockWorkspaceInteraction;
 
-	public function new(key:String,
-			retainable:Bool,
+	public function new(workspace:DockWorkspace,
+			panelIds:Array<String>,
+			activePanelId:Null<String>,
+			selected:Null<String>,
+			nodeKey:String,
+			availableWidth:Float,
+			labelWidths:DockTextWidthCache,
+			keepable:Bool,
 			keyA:Int,
-			keyB:Int,
-			@:escaping create:Void->View,
-			cache:DockPanelCache,
-			interaction:DockWorkspaceInteraction) {
-		this.key = key;
-		this.retainable = retainable;
+			keyB:Int) {
+		this.workspace = workspace;
+		this.panelIds = panelIds;
+		this.activePanelId = activePanelId;
+		this.selected = selected;
+		this.nodeKey = nodeKey;
+		this.availableWidth = availableWidth;
+		this.labelWidths = labelWidths;
+		this.keepable = keepable;
 		this.keyA = keyA;
 		this.keyB = keyB;
-		this.create = create;
-		this.cache = cache;
-		this.interaction = interaction;
+	}
+
+	/** Length prefixes keep arbitrary panel IDs distinct from split-path components. */
+	static function keyFor(nodeKey:String, selected:Null<String>):String
+		return "pane:" + nodeKey.byteLength() + ":" + nodeKey + ":"
+			+ (selected == null ? "-1:" : selected.byteLength() + ":" + selected);
+
+	public function scopeKey():String return keyFor(nodeKey, selected);
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is DockPaneView)) return false;
+		var other:DockPaneView = cast previous;
+		return keepable && other.keepable && keyA == other.keyA && keyB == other.keyB
+			&& activePanelId == other.activePanelId && workspace.model == other.workspace.model
+			&& workspace.interaction == other.workspace.interaction;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var cached = retainable ? cache.entry(key) : null;
-		if (cached != null && !context.bypassRetention && cached.matches(keyA,
-			keyB) && cached.topologyMatches() && cached.statesMatch(context)) {
-			context.retainStateIds(cached.stateIds);
-			var retained = context.currentRoot(cached.root);
-			context.retainDependencies(cached.observed);
-			cached.replaceRoot(retained);
-			context.claimRetainedTree(retained);
-			retained.detach();
-			interaction.replay(cached.targets, cached.tabTargets);
-			return retained;
-		}
-		if (cached != null) cached.root.detach();
-		var stateMarker = context.stateUsageMarker();
-		var dependencyMark = context.dependencyMarker();
-		var targetMark = interaction.targetCount(), tabMark = interaction.tabTargetCount();
-		var root = create().build(context);
-		if (retainable) {
-			var usedStates = context.stateIdsUsedSince(stateMarker);
-			var dependencies = context.dependenciesSince(dependencyMark, cached == null ? null : cached.observed);
-			cache.put(key,
-				keyA,
-				keyB,
-				root.node(),
-				usedStates,
-				dependencies,
-				interaction.targetsSince(targetMark),
-				interaction.tabTargetsSince(tabMark),
-				context);
-		}
-		return root;
-	}
-}
-
-private class DockPanelCache implements Disposable {
-	final entries:Map<String, DockPanelCacheEntry>;
-	final maxEntries:Int;
-	final checkTopology:Bool;
-	/** Bounded caches keep the most recently used keys last. */
-	final recent:Array<String>;
-	var model:Null<DockWorkspaceModel> = null;
-	var interaction:Null<DockWorkspaceInteraction> = null;
-
-	public function new(maxEntries:Int = 0, checkTopology:Bool = false) {
-		entries = new Map();
-		this.maxEntries = maxEntries;
-		this.checkTopology = checkTopology;
-		recent = [];
+		if (panelIds != null) for (panelId in panelIds) if (panelId != selected) context.keepAlive(keyFor(nodeKey,
+			panelId));
+		return context.mountComponent(this);
 	}
 
-	/** Cached callbacks and drop targets belong to this model and interaction, even if another has the same revision. */
-	public function bind(nextModel:DockWorkspaceModel, nextInteraction:DockWorkspaceInteraction):Void {
-		if (model == nextModel && interaction == nextInteraction) return;
-		for (entry in entries) entry.observed.dispose();
-		entries.clear();
-		recent.truncate(0);
-		model = nextModel;
-		interaction = nextInteraction;
-	}
-
-	public function entry(panelId:String):Null<DockPanelCacheEntry> {
-		var found = entries.get(panelId);
-		if (found != null && maxEntries > 0) {
-			recent.remove(panelId);
-			recent.push(panelId);
-		}
-		return found;
-	}
-
-	public function put(panelId:String,
-			keyA:Int,
-			keyB:Int,
-			root:RenderNode,
-			stateIds:Array<ResourceId>,
-			observed:haxeon.ui.core.Dependencies,
-			?targets:Array<DockDropTarget>,
-			?tabTargets:Array<DockTabDropTarget>,
-			?context:BuildContext):Void {
-		var previous = entries.get(panelId);
-		if (previous != null) {
-			if (previous.root != root) previous.root.detach();
-			if (previous.observed != observed) previous.observed.dispose();
-		}
-		if (maxEntries > 0) {
-			recent.remove(panelId);
-			recent.push(panelId);
-			if (recent.length > maxEntries) {
-				// The current render tree may still own this root; release only the cache's reference.
-				var evicted = recent.shift();
-				if (evicted != null) {
-					var old = entries.get(evicted);
-					entries.remove(evicted);
-					if (old != null) old.observed.dispose();
-				}
-			}
-		}
-		entries.set(panelId,
-			new DockPanelCacheEntry(keyA,
-			keyB,
-			root,
-			stateIds,
-			observed,
-			targets,
-			tabTargets,
-			checkTopology,
-			context));
-	}
-
-	public function retain(context:BuildContext):Void {
-		for (entry in entries) context.retainStateIds(entry.stateIds);
-	}
-
-	public function dispose():Void {
-		for (entry in entries) entry.dispose();
-		entries.clear();
-		recent.truncate(0);
-		model = null;
-		interaction = null;
-	}
-}
-
-private class DockPanelCacheEntry implements Disposable {
-	final keyA:Int;
-	final keyB:Int;
-	public var root(default, null):RenderNode;
-	public final stateIds:Array<ResourceId>;
-	/** Drop targets the build registered; a hit replays them because the interaction forgets them every frame. */
-	public final targets:Array<DockDropTarget>;
-	public final tabTargets:Array<DockTabDropTarget>;
-	/** Observable fields and signals the subtree's build read outside widget state, interaction states included. */
-	public final observed:haxeon.ui.core.Dependencies;
-	/** A hidden pane cannot be reused after one of its retained children moved to another tree. */
-	final topologyNodes:Null<Array<RenderNode>>;
-	final topologyParents:Null<Array<Null<RenderNode>>>;
-	final topologyPositions:Null<Array<Int>>;
-	final topologyChildCounts:Null<Array<Int>>;
-
-	public function new(keyA:Int,
-			keyB:Int,
-			root:RenderNode,
-			stateIds:Array<ResourceId>,
-			observed:haxeon.ui.core.Dependencies,
-			?targets:Array<DockDropTarget>,
-			?tabTargets:Array<DockTabDropTarget>,
-			checkTopology:Bool = false,
-			?context:BuildContext) {
-		this.keyA = keyA;
-		this.keyB = keyB;
-		this.root = root;
-		this.stateIds = stateIds == null ? [] : stateIds.copy();
-		this.observed = observed;
-		this.targets = targets == null ? [] : targets;
-		this.tabTargets = tabTargets == null ? [] : tabTargets;
-		if (checkTopology) {
-			if (context == null) throw new Exception("Pane topology snapshots require a build context");
-			var topologyContext:BuildContext = context;
-			var nodes:Array<RenderNode> = [],
-				parents:Array<Null<RenderNode>> = [],
-				positions:Array<Int> = [],
-				childCounts:Array<Int> = [];
-			function capture(node:RenderNode, childIndex:Int, variableParent:Bool):Void {
-				var parent = node == root ? null : node.parent;
-				nodes.push(node);
-				parents.push(parent);
-				positions.push(parent == null ? -1 : variableParent ? -2 : childIndex);
-				// A component's body is captured too: a retained subtree inside it can move to another pane, and when
-				// the component runs again its new children only cost this pane a rebuild.
-				var native = topologyContext.renderScopeAt(node);
-				var children = node.children;
-				childCounts.push(native == null ? children.length : -1);
-				var childVar = native != null;
-				for (i in 0...children.length) capture(children[i], i, childVar);
-			}
-			capture(root, -1, false);
-			topologyNodes = nodes;
-			topologyParents = parents;
-			topologyPositions = positions;
-			topologyChildCounts = childCounts;
-		} else {
-			topologyNodes = null;
-			topologyParents = null;
-			topologyPositions = null;
-			topologyChildCounts = null;
-		}
-	}
-
-	public function topologyMatches():Bool {
-		var nodes = topologyNodes,
-			parents = topologyParents,
-			positions = topologyPositions,
-			counts = topologyChildCounts;
-		if (nodes == null) return true;
-		if (parents == null || positions == null
-			|| counts == null) throw new Exception("Incomplete pane topology snapshot");
-		if (RenderNode.latest(root) != root) return false;
-		var rootOwner = root.scopeOwner();
-		if (rootOwner != null) {
-			var current = rootOwner.currentRoot(root);
-			if (!current.id.equals(root.id)) return false;
-			root = current;
-		}
-		for (index in 0...nodes.length) {
-			var oldNode = nodes[index], native = oldNode.scopeOwner();
-			if (native != null) {
-				var current = native.currentRoot(oldNode);
-				if (!current.id.equals(oldNode.id)) return false;
-				nodes[index] = current;
-			}
-			var oldParent = parents[index];
-			if (oldParent != null) {
-				var nativeParent = oldParent.scopeOwner();
-				if (nativeParent != null) {
-					var current = nativeParent.currentRoot(oldParent);
-					if (!current.id.equals(oldParent.id)) return false;
-					parents[index] = current;
-				}
-			}
-
-			var node = nodes[index], parent = parents[index];
-			if (counts[index] >= 0 && node.children.length != counts[index]) return false;
-			if (node != root && positions[index] == -2
-				&& (node.parent != parent || parent == null || parent.children.indexOf(node) < 0)) return false;
-			if (node != root && positions[index] != -2
-				&& (node.parent != parent || parent == null || positions[index] < 0
-				|| positions[index] >= parent.children.length || parent.children[positions[index]] != node))
-				return false;
-		}
-		return true;
-	}
-
-	public function matches(otherA:Int, otherB:Int):Bool return keyA == otherA && keyB == otherB;
-
-	/** The pane's root component ran again; keep the replacement. */
-	public function replaceRoot(next:RenderNode):Void root = next;
-
-	public function statesMatch(context:BuildContext):Bool return observed.current();
-
-	public function dispose():Void {
-		root.detach();
-		observed.dispose();
+	public function body(context:BuildContext):ViewRoot {
+		var targets = context.resourceState(context.id("drop-targets"),
+			() -> new DockPaneTargets(),
+			pane -> pane.release()).value;
+		targets.reset();
+		workspace.interaction.dropTargets.addPane(targets);
+		return workspace.paneContent(panelIds, activePanelId, context, nodeKey, availableWidth, labelWidths, targets)
+			.build(context);
 	}
 }
 
@@ -879,14 +609,17 @@ private class DockDropTargetView implements View {
 	final child:View;
 	final interaction:DockWorkspaceInteraction;
 	final targetPanelId:String;
+	final targets:DockPaneTargets;
 
-	public function new(child:View, interaction:DockWorkspaceInteraction, targetPanelId:String) {
+	public function new(child:View, interaction:DockWorkspaceInteraction, targetPanelId:String,
+			targets:DockPaneTargets) {
 		if (child == null || interaction == null
 			|| targetPanelId == null)
 			throw new Exception("Dock drop target views require a child, interaction, and target");
 		this.child = child;
 		this.interaction = interaction;
 		this.targetPanelId = targetPanelId;
+		this.targets = targets;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -900,7 +633,7 @@ private class DockDropTargetView implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 2
 			};
-			var previewNode = context.createNode(context.rootId("drop-preview:" + targetPanelId),
+			var previewNode = context.createNode(context.id("drop-preview:" + targetPanelId),
 				LayoutVisualKind.Custom,
 				previewStyle);
 			previewNode.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, targetPanelId));
@@ -916,7 +649,7 @@ private class DockDropTargetView implements View {
 			modifier.add(previewNode);
 		}
 		var node = context.build(child, modifier);
-		interaction.registerTarget(new DockDropTarget(targetPanelId, node.node()));
+		targets.setTarget(new DockDropTarget(targetPanelId, node.node()));
 		return node;
 	}
 

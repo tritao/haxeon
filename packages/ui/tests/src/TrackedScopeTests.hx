@@ -136,10 +136,8 @@ import std.test.Expect;
 	replacementSource.value = 2;
 	context.flushRenderScopes(replacementRoot);
 	if (replacementRuns != 4) return Expect.fail("check 14");
-	// A dock cache retains the enclosing build's state IDs while its panel is hidden.
-	// The scope's current resources must remain reachable through that retained owner.
+	// A component kept alive while it is hidden keeps its resources through its owner.
 	context.beginFrame();
-	var cachedMark = context.stateUsageMarker();
 	var cachedSource = new Signal<Int>(0), cachedRuns = 0;
 	var cachedResource = new TrackedScope("cached-resource", () -> {
 		var _ = cachedSource.value;
@@ -147,21 +145,19 @@ import std.test.Expect;
 		return new ScopeResourceLeaf("cached");
 	});
 	var cachedRoot = context.trackReads(() -> cachedResource.build(context).node());
-	var cachedIds = context.stateIdsUsedSince(cachedMark);
 	store.endFrame();
 	var releasedBeforeHide = ScopeResourceLeaf.released;
 	context.beginFrame();
-	context.retainStateIds(cachedIds);
+	if (context.keepAlive("cached-resource") != cachedRoot) return Expect.fail("check 19");
 	store.endFrame();
 	context.pruneRenderScopes(new IntNodeMap(16));
 	if (ScopeResourceLeaf.released != releasedBeforeHide) return Expect.fail("check 15");
 	cachedSource.value = 1;
 	context.flushRenderScopes(null);
 	if (cachedRuns != 1 || context.hasPendingRenderScopes()) return Expect.fail("check 16");
+	// Built again after what it read changed, it runs again.
 	context.beginFrame();
-	context.retainStateIds(cachedIds);
-	context.claimRetainedTree(cachedRoot);
-	context.flushRenderScopes(cachedRoot);
+	context.trackReads(() -> cachedResource.build(context).node());
 	store.endFrame();
 	if (cachedRuns != 2 || !cachedSource.hasFieldReaders(0)) return Expect.fail("check 17");
 	context.beginFrame();

@@ -1775,9 +1775,6 @@ class BuildContext implements Disposable {
 		return stateStore.handle(id);
 	}
 
-	/** Captures state usage so a retained subtree can keep its resources mounted. */
-	public function stateUsageMarker():Int return stateStore.usageMarker();
-
 	/** Signal and observable-field reads captured by the current frame. */
 	final observed:Dependencies = new Dependencies(true);
 
@@ -1819,16 +1816,23 @@ class BuildContext implements Disposable {
 		localObserved.clear();
 	}
 
-	/** Returns state IDs touched after a retained subtree build marker. */
-	internal function stateIdsUsedSince(marker:Int,
-			?previous:Array<ResourceId>):Array<ResourceId> return stateStore.usedIdsSince(marker,
-		previous);
+	/**
+	 * Keeps the component whose scope key is `key`, built here in an earlier frame but not in this one, as a resource of
+	 * the body building now: its state, and its body for when it is built here again with equal inputs. A view that shows
+	 * one of several components keeps the others this way. Returns the kept body's root, or null when there is none.
+	 */
+	public function keepAlive(key:String):Null<RenderNode> {
+		var previousScope = scope;
+		scope = scope.child(new Key(key));
+		defer scope = previousScope;
+		var owner = mountedScopes.get(resolveId("scope").value);
+		if (owner == null || owner.disposed) return null;
+		stateStore.retainResource(ResourceId.scope(owner.resourceId));
+		return owner.root;
+	}
 
-	/** Keeps state-backed resources alive for a retained subtree this frame. */
-	internal function retainStateIds(ids:Array<ResourceId>):Void stateStore.retain(ids, true);
-
-	/** Claims IDs belonging to a retained render subtree without rebuilding it. */
-	public function claimRetainedTree(root:RenderNode):Void {
+	/** Claims the IDs of a kept render subtree, which was not built again. */
+	function claimRetainedTree(root:RenderNode):Void {
 		if (root == null) throw new Exception("A retained render subtree is required");
 		if (root.mayContainScope) adoptRenderScopes(root, activeRenderScope);
 		// Independent builds claim their completed tree when it returns to the enclosing build.

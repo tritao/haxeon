@@ -18,9 +18,7 @@ class RetainedWidgetIdMain {
 	public static function prepare():Void {
 		context = new BuildContext(new StateStore());
 		context.beginFrame();
-		var marker = context.stateUsageMarker();
 		var root = new TrackedScope("cached", () -> new RetainedBody()).build(context).node();
-		var ids = context.stateIdsUsedSince(marker);
 		var owner = context.renderScopeAt(root);
 		if (owner == null) throw new Exception("Fixture failed to mount its native scope");
 		childId = root.children[0].id;
@@ -29,7 +27,7 @@ class RetainedWidgetIdMain {
 		abandonedScope = context.scope;
 		context.stateStore.endFrame();
 		context.beginFrame();
-		context.retainStateIds(ids);
+		if (context.keepAlive("cached") != root) throw new Exception("Keeping the body alive did not find it");
 		context.stateStore.endFrame();
 		mounted = new IntNodeMap(16);
 		context.pruneKeyCaches(mounted, true);

@@ -17,13 +17,11 @@ import std.reactive.Signal;
 	context.trackReads(() -> view.build(context).node());
 	store.endFrame();
 	context.beginFrame();
-	var marker = context.stateUsageMarker();
 	var root = context.trackReads(() -> view.build(context).node());
-	var ids = context.stateIdsUsedSince(marker);
 	store.endFrame();
-	// Retain the native owner and its resources without rebuilding the mounted body.
+	// Keep the component and its resources without building it again.
 	context.beginFrame();
-	context.retainStateIds(ids);
+	context.keepAlive("lifetime");
 	store.endFrame();
 	value.value = 1;
 	context.flushBindings(root);

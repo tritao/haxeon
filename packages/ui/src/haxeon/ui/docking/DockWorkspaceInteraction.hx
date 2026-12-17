@@ -10,8 +10,8 @@ internal class DockWorkspaceInteraction implements Observable {
 	public final model:DockWorkspaceModel;
 	public var draggingPanelId(default, null):Null<String>;
 	public var preview(default, null):Null<DockDropPreview>;
-	final targets:Array<DockDropTarget>;
-	final tabTargets:Array<DockTabDropTarget>;
+	/** Where a dragged tab can be dropped; build bookkeeping, not tracked like the drag. */
+	public final dropTargets:DockDropTargets = new DockDropTargets();
 	var pointerId:Int;
 
 	public function new(model:DockWorkspaceModel) {
@@ -20,55 +20,7 @@ internal class DockWorkspaceInteraction implements Observable {
 		this.model = model;
 		draggingPanelId = null;
 		preview = null;
-		targets = [];
-		tabTargets = [];
 		pointerId = -1;
-	}
-
-	/** Replaces render targets after each workspace rebuild. */
-	public function beginFrame():Void {
-		targets.splice(0, targets.length);
-		tabTargets.splice(0, tabTargets.length);
-	}
-
-	/** How many drop targets are registered so far, so a retained subtree can record the ones its build adds. */
-	public function targetCount():Int
-		return targets.length;
-
-	public function tabTargetCount():Int
-		return tabTargets.length;
-
-	public function targetsSince(mark:Int):Array<DockDropTarget>
-		return targets.slice(mark);
-
-	public function tabTargetsSince(mark:Int):Array<DockTabDropTarget>
-		return tabTargets.slice(mark);
-
-	/** Registers the targets a retained subtree recorded, since beginFrame() cleared them and its build did not run. */
-	public function replay(recorded:Array<DockDropTarget>, recordedTabs:Array<DockTabDropTarget>):Void {
-		for (target in recorded)
-			registerTarget(target);
-		for (target in recordedTabs)
-			registerTabTarget(target);
-	}
-
-	/** Registers one tab header as a precise before/after reorder target. */
-	public function registerTabTarget(target:DockTabDropTarget):Void {
-		if (target == null)
-			return;
-		for (existing in tabTargets)
-			if (existing.targetPanelId == target.targetPanelId && existing.node == target.node)
-				return;
-		tabTargets.push(target);
-	}
-
-	public function registerTarget(target:DockDropTarget):Void {
-		if (target == null)
-			return;
-		for (existing in targets)
-			if (existing.node == target.node)
-				return;
-		targets.push(target);
 	}
 
 	public function beginTabDrag(panelId:String, nextPointerId:Int, x:Float, y:Float):Bool {
@@ -115,26 +67,33 @@ internal class DockWorkspaceInteraction implements Observable {
 		if (dragged != null) {
 			// Header targets win over broad panel targets so a center drop can
 			// reorder an existing tab group instead of merely appending a tab.
-			for (index in 0...tabTargets.length) {
-				var tabTarget = tabTargets[tabTargets.length - index - 1];
-				var tabZone = tabTarget.zoneAt(x, y);
-				if (tabZone != null && (dragged == tabTarget.targetPanelId
-					|| model.canDock(dragged, tabTarget.targetPanelId, tabZone))) {
-					next = new DockDropPreview(dragged, tabTarget.targetPanelId, tabZone);
-					break;
+			for (pane in dropTargets.panes) {
+				if (pane.released)
+					continue;
+				for (tabTarget in pane.tabTargets) {
+					var tabZone = tabTarget.zoneAt(x, y);
+					if (tabZone != null && dropTargets.shown(tabTarget.node) && (dragged == tabTarget.targetPanelId
+						|| model.canDock(dragged, tabTarget.targetPanelId, tabZone))) {
+						next = new DockDropPreview(dragged, tabTarget.targetPanelId, tabZone);
+						break;
+					}
 				}
+				if (next != null)
+					break;
 			}
+			if (next == null)
+				for (pane in dropTargets.panes) {
+					var target = pane.target;
+					if (pane.released || target == null)
+						continue;
+					var zone = target.zoneAt(x, y);
+					if (zone != null && dropTargets.shown(target.node) && (dragged == target.targetPanelId
+						|| model.canDock(dragged, target.targetPanelId, zone))) {
+						next = new DockDropPreview(dragged, target.targetPanelId, zone);
+						break;
+					}
+				}
 		}
-		if (next == null && dragged != null)
-			for (index in 0...targets.length) {
-				var target = targets[targets.length - index - 1];
-				var zone = target.zoneAt(x, y);
-				if (zone != null && (dragged == target.targetPanelId
-					|| model.canDock(dragged, target.targetPanelId, zone))) {
-					next = new DockDropPreview(dragged, target.targetPanelId, zone);
-					break;
-				}
-			}
 		if (preview == null && next != null || preview != null && !preview.same(next)) {
 			preview = next;
 		}
@@ -144,6 +103,71 @@ internal class DockWorkspaceInteraction implements Observable {
 		draggingPanelId = null;
 		pointerId = -1;
 		preview = null;
+	}
+}
+
+/** The drop targets of each built pane, the hidden ones included. */
+internal class DockDropTargets {
+	public final panes:Array<DockPaneTargets> = [];
+	/** The workspace's root: a target counts while its node is under it. */
+	var root:Null<RenderNode> = null;
+
+	public function new() {}
+
+	/** The workspace was built with `next` as its root. */
+	public function setRoot(next:RenderNode):Void
+		root = next;
+
+	/** Adds the targets of a pane whose body is building; a pane that was built before keeps its place. */
+	public function addPane(pane:DockPaneTargets):Void {
+		var index = 0;
+		while (index < panes.length)
+			if (panes[index].released)
+				panes.splice(index, 1);
+			else
+				index++;
+		if (panes.indexOf(pane) < 0)
+			panes.push(pane);
+	}
+
+	public function shown(node:RenderNode):Bool {
+		var current:Null<RenderNode> = node;
+		while (current != null && current != root)
+			current = current.parent;
+		return current != null;
+	}
+}
+
+/** The drop targets one pane's build made: its panel area and its tab headers. Released with the pane. */
+internal class DockPaneTargets {
+	public var target(default, null):Null<DockDropTarget> = null;
+	public final tabTargets:Array<DockTabDropTarget> = [];
+	public var released(default, null):Bool = false;
+
+	public function new() {}
+
+	/** The pane builds again and registers its targets afresh. */
+	public function reset():Void {
+		target = null;
+		tabTargets.truncate(0);
+	}
+
+	public function setTarget(next:DockDropTarget):Void
+		target = next;
+
+	/** Registers one tab header as a precise before/after reorder target; a header built again replaces its last one. */
+	public function addTabTarget(next:DockTabDropTarget):Void {
+		for (index in 0...tabTargets.length)
+			if (tabTargets[index].targetPanelId == next.targetPanelId) {
+				tabTargets[index] = next;
+				return;
+			}
+		tabTargets.push(next);
+	}
+
+	public function release():Void {
+		released = true;
+		reset();
 	}
 }
 
