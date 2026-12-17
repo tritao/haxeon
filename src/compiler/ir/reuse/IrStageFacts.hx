@@ -287,6 +287,10 @@ class IrStageFacts extends QueryKindBase {
 		ensureLoaded();
 		if (key >= spaceOf.length || spaceOf[key] < 0)
 			return database.revision;
+		// A dropped fact's id is given to the next one made (`id`), which can be of a stage this build has not come to. The memo that
+		// read the dropped fact does not hold; one that read this fact is of that stage or a later one, and is checked after it ran.
+		if (sources[spaceOf[key]] == null)
+			return database.revision;
 		bring(database, key);
 		return changes[key];
 	}

@@ -4,6 +4,10 @@ import compiler.Compiler;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
+import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
+import compiler.ir.reuse.IrStageFacts;
+import compiler.query.ComputedQueryKind;
+import compiler.query.QueryDatabase;
 
 /**
  * A warm build after an edit that changes only a fact an IR stage reads about another function or declaration, and not the
@@ -57,8 +61,10 @@ class WarmStageFactsMain {
 	}
 
 	static function stablePositions():Void {
-		var first = indexedFunction("indexed", 1), last = indexedFunction("indexed", 2),
-			helper = indexedFunction("extra", 3), positions:Array<Int> = [];
+		var first = indexedFunction("indexed", 1),
+			last = indexedFunction("indexed", 2),
+			helper = indexedFunction("extra", 3),
+			positions:Array<Int> = [];
 		var before = new IrFunctionIndex("before", [first, last], null, positions);
 		before.materialize();
 		if (!before.holds(last) || before.holds(first))
@@ -73,8 +79,42 @@ class WarmStageFactsMain {
 			throw "Reusing positions must read current functions and keep additions local";
 	}
 
+	/**
+	 * A memo of a stage two builds did not use outlives a fact it read: the fact's id then names one of a later stage. Checked before
+	 * that stage runs, the memo does not hold, and nothing asks the stage.
+	 */
+	static function droppedFact():Void {
+		var database = new QueryDatabase(),
+			facts = database.register(new IrStageFacts()),
+			memos = database.register(new ComputedQueryKind<Int>("memo", (left, right) -> left == right)),
+			source = new CountedFacts();
+		function build(stage:String, keys:Array<String>):Int {
+			database.newRevision(false);
+			var space = facts.run(database, stage, source);
+			for (key in keys)
+				facts.read(database, facts.id(space, 0, key));
+			return space;
+		}
+		// More facts than a build leaves unread without dropping them.
+		var many = [for (index in 0...3000) "fact " + index];
+		var first = build("first", many), slot = memos.slotFor(1);
+		memos.begin(database, slot);
+		facts.read(database, facts.id(first, 0, "fact 0"));
+		memos.end(database, slot, 1);
+		database.sweep();
+		build("first", ["another"]);
+		if (database.sweep() < many.length)
+			throw "The facts no build read must be dropped";
+		build("later", [for (key in many) "later " + key]);
+		database.sweep();
+		build("first", ["another"]);
+		if (memos.current(database, slot))
+			throw "A memo that read a dropped fact must not hold";
+	}
+
 	static function main():Void {
 		stablePositions();
+		droppedFact();
 		var failures:Array<String> = [];
 		edit(failures, "after the first callee a reader asks about stops being a nullable scalar candidate",
 			files -> files.set("Calc.hx",
@@ -130,7 +170,8 @@ class WarmStageFactsMain {
 			compiler.update("Probe.hx", source);
 			compiler.addSourceRoot("stdlib");
 			var warm = compiler.compile("Main"), fresh = newCompiler(files, release, true).compile("Main");
-			if (warm.artifact.hashLink().hashLinkBytes().flatten().compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
 				throw 'warm and fresh modules differ for $source';
 		}
 	}
@@ -172,4 +213,12 @@ class WarmStageFactsMain {
 			compiler.update(path, text);
 		return compiler;
 	}
+}
+
+/** Facts that all have the same value. */
+private class CountedFacts extends IrFactSource {
+	public function new() {}
+
+	override public function fact(kind:Int, key:String):Int
+		return 1;
 }
