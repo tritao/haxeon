@@ -56,11 +56,13 @@ class NullSafetySettingMain {
 		var root = temporaryDirectory("null-safety-inputs"),
 			app = Path.join([root, "app"]),
 			lib = Path.join([root, "lib"]),
-			plain = Path.join([root, "plain"]);
+			plain = Path.join([root, "plain"]),
+			native = Path.join([root, "native"]);
 		// The root package is unscoped (its entry is outside it): a rule per top-level entry of its root.
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nnullSafety = "strict"\n\n[package]\nname = "app"\n\n'
-			+ '[dependencies]\nlib = { path = "../lib" }\nplain = { path = "../plain" }\n');
+			+ '[dependencies]\nlib = { path = "../lib" }\nplain = { path = "../plain" }\n'
+			+ '"app-native" = { path = "../native" }\n');
 		for (file in ["src/Main.hx", "src/Util.hx", "src/ui/Button.hx", "src/ui/widgets/Slider.hx"])
 			write(app, file, "\n");
 		// A dependency is scoped: its package name, and each top-level entry of its unscoped root.
@@ -71,6 +73,9 @@ class NullSafetySettingMain {
 		write(plain, "haxeon.json",
 			'{"version":1,"package":{"name":"plain"},"sourceRoots":["src"],"nullSafety":"off"}');
 		write(plain, "src/Plain.hx", "\n");
+		// A native provider has no sources, so no paths of its own, though its name is no dot path.
+		write(native, "haxeon.json", '{"version":1,"package":{"name":"app-native"},"sourceRoots":["."]}');
+		write(native, "CMakeLists.txt", "\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),

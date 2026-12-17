@@ -203,11 +203,12 @@ class CompilerInputs {
 
 	/**
 	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: its
-	 * package name when it has `scoped` roots, and for its `unscopedRoots` each top-level entry they hold among its sources, a
-	 * directory as a package and a file as a module (rules on them reach every module below).
+	 * package name when its `scoped` roots hold sources, and for its `unscopedRoots` each top-level entry they hold among its
+	 * sources, a directory as a package and a file as a module (rules on them reach every module below). A package without
+	 * sources (a native provider, whose name need not be a dot path) has none.
 	 */
 	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
-		var paths:Array<String> = scoped ? [resolvedPackage.name] : [],
+		var scopedSources = false,
 			entries:Array<String> = [],
 			dirGroups:Map<String, Array<Array<String>>> = [],
 			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))];
@@ -217,8 +218,10 @@ class CompilerInputs {
 			for (root in roots)
 				if (StringTools.startsWith(path, root) && (owner == null || root.length > owner.length))
 					owner = root;
-			if (owner == null)
+			if (owner == null) {
+				scopedSources = true;
 				continue;
+			}
 			var relative = path.substr(owner.length),
 				slash = relative.indexOf("/");
 			if (slash < 0) {
@@ -257,7 +260,7 @@ class CompilerInputs {
 				entries.push(dotted);
 		}
 		entries.sort(Reflect.compare);
-		return paths.concat(entries);
+		return scoped && scopedSources ? [resolvedPackage.name].concat(entries) : entries;
 	}
 
 	/** The compiler's name for what a build target runs: Wasm modules for a Wasm target, HashLink code otherwise. */
