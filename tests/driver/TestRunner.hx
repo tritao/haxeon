@@ -153,10 +153,26 @@ class TestRunner {
 		return arguments;
 	}
 
-	/** Compiles a program to HashLink in a compile server, in a fresh session; a warm run builds and rebuilds it in one. */
+	/**
+	 * Compiles a program to HashLink in a compile server, in a fresh session; a warm run builds and rebuilds it in one, on a thread
+	 * of its own from now, so warm runs overlap each other and the other compiles as single requests do.
+	 */
 	function compileProgram(source:String, output:String, run:ProgramRun):RunningCommand {
-		if (run.warm)
-			return {finish: () -> warmEdit(source, output, run)};
+		if (run.warm) {
+			compileWorkers();
+			var result:Null<CommandResult> = null, done = new sys.thread.Lock();
+			sys.thread.Thread.create(() -> {
+				result = try warmEdit(source, output, run) catch (error:Dynamic) {
+					status: 1, output: 'the warm edit rebuilds of $source failed: $error\n'
+				};
+				done.release();
+			});
+			return {finish: () -> {
+				done.wait();
+				return result ?? throw new haxe.Exception('the warm edit rebuilds of $source gave no result');
+			}
+			};
+		}
 		var roots = [Path.directory(source)],
 			pending = compileWorkers().start(programRequest(source, output, run, roots).concat(["--session=fresh"]));
 		// One build per program is checked, the live one, which keeps the most of a compile's state.
@@ -202,7 +218,10 @@ class TestRunner {
 			temp = Sys.getEnv("TMPDIR");
 		if (temp == null || temp == "")
 			temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
-		var directory = Path.join([temp, 'haxeon-warm-edit-${Std.random(0x3fffffff)}']);
+		var directory = Path.join([
+			temp,
+			'haxeon-warm-edit-${run.test.name}${run.plain ? "" : "-live"}-${Std.random(0x3fffffff)}'
+		]);
 		FileSystem.createDirectory(directory);
 		var copy = Path.join([directory, name]),
 			roots = [directory, Path.directory(source)];

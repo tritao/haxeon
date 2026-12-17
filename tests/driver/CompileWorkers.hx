@@ -148,12 +148,14 @@ class CompileWorker {
 /**
  * The compile servers the program cases compile in: a program's compile does not start the VM or load the compiler, and each
  * asks for a fresh session (`--session=fresh`), so it owes nothing to the programs compiled before it. A server serves one
- * request at a time and returns to the pool when its answer has been read; one that stopped is not used again.
+ * request at a time and returns to the pool when its answer has been read; one that stopped is not used again. Warm edits take
+ * and return servers from threads of their own, so the pool is shared under a lock.
  */
 class CompileWorkers {
 	final command:Array<String>;
 	final directory:String;
 	final idle:Array<CompileWorker> = [];
+	final lock = new sys.thread.Mutex();
 	var started = 0;
 
 	/** `command` starts a compile server once the rendezvous path is appended; rendezvous files go in `directory`. */
@@ -164,25 +166,41 @@ class CompileWorkers {
 	}
 
 	/** Starts servers until `count` are idle, all at once, so the requests that follow do not wait for them one by one. */
-	public function prestart(count:Int):Void
+	public function prestart(count:Int):Void {
+		lock.acquire();
 		while (idle.length < count)
-			idle.push(new CompileWorker(command, Path.join([directory, 'compile-worker-${started++}.json'])));
-
-	function acquire():CompileWorker {
-		while (idle.length > 0) {
-			var worker = idle.pop();
-			if (worker.alive())
-				return worker;
-			worker.shutdown();
-		}
-		return new CompileWorker(command, Path.join([directory, 'compile-worker-${started++}.json']));
+			idle.push(new CompileWorker(command, rendezvous()));
+		lock.release();
 	}
 
-	function release(worker:CompileWorker):Void
-		if (worker.alive())
-			idle.push(worker);
-		else
+	/** The rendezvous path of the next server started; the caller holds `lock`. */
+	function rendezvous():String
+		return Path.join([directory, 'compile-worker-${started++}.json']);
+
+	function acquire():CompileWorker {
+		lock.acquire();
+		while (idle.length > 0) {
+			var worker = idle.pop();
+			if (worker.alive()) {
+				lock.release();
+				return worker;
+			}
 			worker.shutdown();
+		}
+		var path = rendezvous();
+		lock.release();
+		return new CompileWorker(command, path);
+	}
+
+	function release(worker:CompileWorker):Void {
+		if (!worker.alive()) {
+			worker.shutdown();
+			return;
+		}
+		lock.acquire();
+		idle.push(worker);
+		lock.release();
+	}
 
 	/** Sends one compile request now; `finish` waits for its answer. */
 	public function start(arguments:Array<String>):{finish:Void->CompileOutcome} {
@@ -201,7 +219,10 @@ class CompileWorkers {
 	 * whatever runs meanwhile.
 	 */
 	public function isolated(arguments:Array<String>):{finish:Void->CompileOutcome} {
-		var worker = new CompileWorker(command, Path.join([directory, 'compile-worker-${started++}.json']));
+		lock.acquire();
+		var path = rendezvous();
+		lock.release();
+		var worker = new CompileWorker(command, path);
 		return {finish: () -> {
 			var outcome = try worker.compile(arguments) catch (error:Dynamic) {
 				status: 1, output: 'the isolated compile server failed: $error\n'
@@ -226,8 +247,10 @@ class CompileWorkers {
 	}
 
 	public function close():Void {
+		lock.acquire();
 		for (worker in idle)
 			worker.shutdown();
 		idle.truncate(0);
+		lock.release();
 	}
 }
