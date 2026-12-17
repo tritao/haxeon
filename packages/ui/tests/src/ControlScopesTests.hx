@@ -23,7 +23,7 @@ private class PlainPanel implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var style = new LayoutStyle {
 			width = LayoutAxis.fixed(300),

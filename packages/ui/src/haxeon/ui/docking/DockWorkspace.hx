@@ -112,7 +112,7 @@ class DockWorkspace implements View {
 		this.hiddenPanels = hiddenPanels == null ? [] : hiddenPanels.copy();
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
 		var mounted:State<DockWorkspaceMount> = context.resourceState(context.id("workspace-mount:" + key), () -> {
@@ -550,7 +550,7 @@ private class DockPanelView implements View {
 		this.scope = scope;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var keyed = false;
 		var keyA = 0, keyB = 0;
 		if (content.observed) {
@@ -632,7 +632,7 @@ private class DockPaneView implements View {
 		this.interaction = interaction;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var cached = retainable ? cache.entry(key) : null;
 		if (cached != null && !context.bypassRetention && cached.matches(keyA,
 			keyB) && cached.topologyMatches() && cached.statesMatch(context)) {
@@ -890,7 +890,7 @@ private class DockDropTargetView implements View {
 		this.targetPanelId = targetPanelId;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		// The preview overlay goes on the child's root through a modifier: the child may be a component that owns it.
 		var modifier = new RootModifier();
 		var activePreview = interaction.preview;

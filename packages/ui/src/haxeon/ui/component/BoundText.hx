@@ -33,7 +33,7 @@ class BoundText implements View {
 		this.textStyle = textStyle;
 		this.role = role;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var state:State<LiveTextBinding> = context.resourceState(context.id("bound-text:" + key),
 			() -> new LiveTextBinding(read, context),
 			binding -> binding.dispose());

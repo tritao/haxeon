@@ -121,7 +121,7 @@ class SplitView implements View {
 		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var horizontal = orientation == SplitOrientation.Horizontal;
 			var rootStyle = style;

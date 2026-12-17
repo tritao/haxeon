@@ -2,6 +2,7 @@ import haxeon.platform.Runtime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -14,7 +15,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A row of a page, a component of its own: a change to its value rebuilds it and nothing else. */
-class ValueRow implements View {
+class ValueRow implements Component {
 	final key:String;
 	final label:String;
 	final value:Signal<String>;
@@ -25,7 +26,7 @@ class ValueRow implements View {
 		this.value = value;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return key;
 
 	public function inputsEqual(previous:View):Bool

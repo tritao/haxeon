@@ -20,6 +20,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
@@ -211,7 +212,7 @@ class PropertyEditor implements View implements Observable {
 		revision++;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var children:Array<KeyedView> = [];
 		var categoryKeys:Map<String, Bool> = new Map();
 		for (descriptor in descriptors) {
@@ -430,7 +431,7 @@ class PropertyEditor implements View implements Observable {
  * One property's row, as a component: its inputs are the editor options it lays out with, and its body depends on the
  * property's value and on the error and pending edit of its row state.
  */
-private class PropertyEditorRow implements View {
+private class PropertyEditorRow implements Component {
 	final owner:PropertyEditor;
 	final descriptor:PropertyDescriptor;
 	final enabled:Bool;
@@ -447,7 +448,7 @@ private class PropertyEditorRow implements View {
 		searchQuery = options.searchQuery;
 	}
 
-	public function scopeKey():Null<String> return descriptor.id;
+	public function scopeKey():String return descriptor.id;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropertyEditorRow)) return false;
@@ -505,7 +506,7 @@ private class PropertyEditorRowContent implements View {
 		this.value = value;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildWithId(context, null);
+	public function build(context:BuildContext):ViewRoot return buildWithId(context, null);
 
 	function buildRoot(context:BuildContext, id:Null<WidgetId>, children:Array<KeyedView>,
 			style:LayoutStyle):RenderNode {

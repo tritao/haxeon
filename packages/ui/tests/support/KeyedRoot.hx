@@ -1,4 +1,5 @@
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
@@ -7,7 +8,7 @@ import haxeon.ui.core.ViewRoot;
  * the frame reused, while nothing its body read changed; another key runs its body again. The body builds the view
  * `make` returns, so a test can rebuild on purpose by changing the key, or hold the frame by keeping it.
  */
-class KeyedRoot implements View {
+class KeyedRoot implements Component {
 	public final key:String;
 
 	final make:Void->View;
@@ -17,7 +18,7 @@ class KeyedRoot implements View {
 		this.make = make;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "keyed-root";
 
 	public function inputsEqual(previous:View):Bool

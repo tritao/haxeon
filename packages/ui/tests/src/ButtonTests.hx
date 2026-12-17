@@ -132,7 +132,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonDecoration implements View {
 	public var builds = 0;
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		if (context.inheritedStyle == null) throw new Exception("Button child did not inherit computed style");
 		builds++;
 		return context.createNode(context.rootId("decoration"), LayoutVisualKind.Box);

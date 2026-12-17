@@ -5,6 +5,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -100,14 +101,14 @@ private class ShowcaseListModel implements ListViewModel {
 }
 
 /** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
-private class ListRangeStatus implements View {
+private class ListRangeStatus implements Component {
 	final explorer:UiExplorer;
 
 	public function new(explorer:UiExplorer) {
 		this.explorer = explorer;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "list-range-status";
 
 	public function inputsEqual(previous:View):Bool

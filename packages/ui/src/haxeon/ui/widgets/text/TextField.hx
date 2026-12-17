@@ -35,6 +35,7 @@ import haxeon.ui.core.State;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.AccessibilityRequest;
@@ -63,7 +64,7 @@ import std.process.OperatingSystem;
  * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
  * building are inputs, compared by identity.
  */
-class TextField implements View {
+class TextField implements Component {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
 	public static final WidgetType = new StyleType("text-field");
 
@@ -327,7 +328,7 @@ class TextField implements View {
 		this.pageHeightProvider = pageHeightProvider;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TextField)) return false;
@@ -1391,7 +1392,7 @@ class FieldControl implements View {
 	public function new(control:View)
 		this.control = control;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		for (kind in STOPS)
 			modifier.on(kind, event -> event.stopPropagation());

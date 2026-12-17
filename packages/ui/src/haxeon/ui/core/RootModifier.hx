@@ -246,7 +246,7 @@ private class ModifiedView implements View {
 		this.modifier = modifier;
 	}
 
-	public function body(context:BuildContext):ViewRoot return context.build(view, modifier);
+	public function build(context:BuildContext):ViewRoot return context.build(view, modifier);
 }
 
 private class ModifierListener {

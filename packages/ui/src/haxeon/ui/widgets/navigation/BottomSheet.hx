@@ -9,6 +9,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -42,7 +43,7 @@ private class SheetMotion {
  * Slides up from the bottom over a scrim; drag the handle down or tap the scrim (or press Escape) to dismiss. It is an
  * overlay like Dialog, so place it last among the siblings it covers; the caller removes it in `onDismiss`.
  */
-class BottomSheet implements View {
+class BottomSheet implements Component {
 	/** The style type of its root, "bottom-sheet". */
 	public static final WidgetType = new StyleType("bottom-sheet");
 
@@ -93,7 +94,7 @@ class BottomSheet implements View {
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		// The content view is rebuilt with its caller's state.

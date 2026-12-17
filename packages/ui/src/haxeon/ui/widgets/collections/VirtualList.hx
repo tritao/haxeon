@@ -7,6 +7,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.NodeStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
@@ -23,7 +24,7 @@ import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
-class VirtualList implements View {
+class VirtualList implements Component {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -154,7 +155,7 @@ class VirtualList implements View {
 		materializedLast = 0;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	/** One instance is one list: what it shows changes only through the state and controller its body reads. */
 	public function inputsEqual(previous:View):Bool return previous == this;
@@ -522,12 +523,12 @@ class VirtualList implements View {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-private class VirtualListWindow implements View {
+private class VirtualListWindow implements Component {
 	final list:VirtualList;
 
 	public function new(list:VirtualList) this.list = list;
 
-	public function scopeKey():Null<String> return "window";
+	public function scopeKey():String return "window";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualListWindow)) return false;
@@ -539,7 +540,7 @@ private class VirtualListWindow implements View {
 }
 
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */
-private class VirtualCollectionRow implements View {
+private class VirtualCollectionRow implements Component {
 	final list:VirtualList;
 	public final scopedKey:String;
 	final index:Int;
@@ -550,7 +551,7 @@ private class VirtualCollectionRow implements View {
 		this.index = index;
 	}
 
-	public function scopeKey():Null<String> return "row";
+	public function scopeKey():String return "row";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualCollectionRow)) return false;
@@ -582,7 +583,7 @@ private class VirtualCollectionRow implements View {
 }
 
 /** A retained row slot whose structure builds once and updates in place via `slotIndex`. */
-private class VirtualBoundSlot implements View {
+private class VirtualBoundSlot implements Component {
 	static final ContentKey:Key = new Key("content");
 	final list:VirtualList;
 	final slotId:Int;
@@ -599,7 +600,7 @@ private class VirtualBoundSlot implements View {
 		this.builder = builder;
 	}
 
-	public function scopeKey():Null<String> return 'slot:$slotId';
+	public function scopeKey():String return 'slot:$slotId';
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualBoundSlot)) return false;

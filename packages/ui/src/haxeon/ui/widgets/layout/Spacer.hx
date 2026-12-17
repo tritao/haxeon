@@ -26,7 +26,7 @@ class Spacer implements View {
 		style.height = height == null ? GrowAxis : height;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var previousScope = context.scope;
 		context.scope = previousScope.child(key);
 		defer context.scope = previousScope;

@@ -6,7 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
@@ -80,13 +80,13 @@ class ExplorerShell {
  * The selected page as a component of its own: it reads the selected page, so opening one builds the page again and not
  * the shell around it.
  */
-struct PageView implements ValueView {
+struct PageView implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "page";
 
 	public function body(context:BuildContext):ViewRoot

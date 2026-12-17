@@ -31,7 +31,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonsView implements View {
 	public var handler:UiEvent->Void;
 	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var root = new Column("buttons", [
 			new KeyedView("first", new CanvasView("first", (_, _) -> {}, style, "First")),
@@ -264,7 +264,7 @@ private class TransitionBoxView implements View {
 	public function new(selected:Bool)
 		this.selected = selected;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
 		return context.styled(context.rootId("box"), LayoutVisualKind.Box,
 			new StyleIdentity(Button.WidgetType, "live-box", "live-box"), style,

@@ -8,13 +8,13 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.HitTest;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiInspector;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.widgets.CanvasView;
@@ -154,13 +154,13 @@ class InspectionOverlay {
 }
 
 /** The inspector's highlight as a component of its own: hovering builds it again, not the explorer's root. */
-struct InspectionHighlight implements ValueView {
+struct InspectionHighlight implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "inspector-highlight";
 
 	public function body(context:BuildContext):ViewRoot

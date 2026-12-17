@@ -10,6 +10,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -31,7 +32,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** Model-backed virtual tree with lazy visible-branch indexing and stable selection state. */
-class TreeView implements View {
+class TreeView implements Component {
 	/**
 	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -478,7 +479,7 @@ class TreeView implements View {
 		controller.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : model.extentAt(nodeKey)));
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	/** One instance is one tree: what it shows changes only through the state, controller and model its body reads. */
 	public function inputsEqual(previous:View):Bool return previous == this;
@@ -1191,7 +1192,7 @@ private class TreeViewRow implements View {
 		this.onContextMenu = onContextMenu;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
@@ -1327,7 +1328,7 @@ private class TreeDisclosure implements View {
 		this.onToggle = onToggle;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.fixed(20.0),

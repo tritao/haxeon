@@ -30,6 +30,6 @@ class Row implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.build(context, key, WidgetType, style, children);
 }

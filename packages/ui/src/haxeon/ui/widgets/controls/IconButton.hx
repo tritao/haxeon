@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
@@ -16,7 +17,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
-class IconButton implements View {
+class IconButton implements Component {
 	/** The class an icon button adds to `Button.WidgetType`. */
 	public static final IconButtonClass = new StyleClass("icon-button");
 
@@ -58,7 +59,7 @@ class IconButton implements View {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is IconButton)) return false;

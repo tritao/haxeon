@@ -1,6 +1,6 @@
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 
 /**
@@ -9,13 +9,13 @@ import haxeon.ui.core.ViewRoot;
  * come from observed state (ExplorerState) or from the build context; the explorer soak's retention check finds what does
  * not.
  */
-struct ExplorerRoot implements ValueView {
+struct ExplorerRoot implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "explorer";
 
 	public function body(context:BuildContext):ViewRoot {

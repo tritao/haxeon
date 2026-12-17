@@ -25,7 +25,7 @@ class Divider implements View {
 		this.color = color;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var id = context.keyedRootId(key, "divider");
 		var style = new LayoutStyle {
 			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),

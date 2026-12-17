@@ -13,7 +13,7 @@ import std.test.Expect;
 
 @:access(haxeon.ui.core.ViewRoot) class ScopeLeaf implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
+	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
 		LayoutVisualKind.Box);
 }
 
@@ -21,7 +21,7 @@ import std.test.Expect;
 	final key:String;
 	public static var released = 0;
 	public function new(key:String) this.key = key;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		context.resourceState(context.id("resource-" + key), () -> key, _ -> released++);
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
 	}

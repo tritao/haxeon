@@ -4,6 +4,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
@@ -13,12 +14,12 @@ import haxeon.ui.core.ViewRoot;
 import std.reactive.Signal;
 import std.test.Expect;
 
-private class Body implements View {
+private class Body implements Component {
 	final size:Signal<Int>;
 
 	public function new(size:Signal<Int>) this.size = size;
 
-	public function scopeKey():Null<String> return "body";
+	public function scopeKey():String return "body";
 
 	public function inputsEqual(previous:View):Bool return false;
 
@@ -39,7 +40,7 @@ private class Caller implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("caller"), LayoutVisualKind.Box, style);
 		var modifier = new RootModifier();

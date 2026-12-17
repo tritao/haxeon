@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -15,7 +16,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
-class Chip implements View {
+class Chip implements Component {
 	/** The style type of its root, "chip". */
 	public static final WidgetType = new StyleType("chip");
 
@@ -53,7 +54,7 @@ class Chip implements View {
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Chip)) return false;

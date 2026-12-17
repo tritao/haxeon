@@ -48,7 +48,7 @@ class WindowFrame implements View {
 		return result;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var root = context.createNode(context.rootId("frame"), LayoutVisualKind.Box, style);

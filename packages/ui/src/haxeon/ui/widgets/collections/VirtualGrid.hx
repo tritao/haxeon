@@ -11,6 +11,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
@@ -23,7 +24,7 @@ import haxeon.ui.widgets.layout.Spacer;
 
 import haxeon.ui.widgets.collections.VirtualViewport;
 /** Fixed-row virtual grid with optional variable-width columns. */
-class VirtualGrid implements View {
+class VirtualGrid implements Component {
 	/**
 	 * Identifies the grid among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -142,7 +143,7 @@ class VirtualGrid implements View {
 		this.fallbackViewportHeight = viewportHeight;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	/** One instance is one grid: what it shows changes only through the state and controller its body reads. */
 	public function inputsEqual(previous:View):Bool return previous == this;
@@ -308,7 +309,7 @@ private class VirtualGridRow implements View {
 		this.onCellBuilt = onCellBuilt;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var children:Array<KeyedView> = [];
 			children.push(new KeyedView("before",
@@ -389,7 +390,7 @@ private class VirtualGridCell implements View {
 		this.onCellBuilt = onCellBuilt;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
 			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);

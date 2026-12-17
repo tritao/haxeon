@@ -79,6 +79,7 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.semantics.AccessibilityBridge;
@@ -7073,7 +7074,7 @@ private class TranslatedCanvas implements View {
 	public function new(style:LayoutStyle)
 		this.style = style;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var moved = style;
 		if (offset != 0.0)
 			moved.transform = Transform2D.translation(offset, 0.0);
@@ -7298,7 +7299,7 @@ private class DockPanelSmoke implements View {
 		this.create = create;
 		this.dispose = dispose;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		context.resourceState(context.id("panel-resource"), () -> {
 			create();
 			return 1;
@@ -7310,7 +7311,7 @@ private class DockPanelSmoke implements View {
 private class ExternalScrollbarSmoke implements View {
 	final controller:ScrollController;
 	public function new(controller:ScrollController) this.controller = controller;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new haxeon.ui.core.Key("external-scrollbar-smoke"), () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.fixed(240),
@@ -7344,13 +7345,13 @@ private class ModifiedView implements View {
 		this.modifier = modifier;
 	}
 
-	public function body(context:BuildContext):ViewRoot return context.build(view, modifier);
+	public function build(context:BuildContext):ViewRoot return context.build(view, modifier);
 }
 
 private class DecoratedButtonSmoke implements View {
 	final decorated:Bool;
 	public function new(decorated:Bool) this.decorated = decorated;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		// A plain focusable box the caller owns, so it may restyle it: a component's root belongs to its body.
 		var boxStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.fixed(28)};
 		var node = context.createNode(context.rootId("decoration-normalization"), LayoutVisualKind.Box, boxStyle);
@@ -7384,7 +7385,7 @@ private class OverlaySmokeView implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		return new Text("Retained overlay").build(context);
 	}
@@ -7406,7 +7407,7 @@ private class SmokeBuildCount {
 }
 
 /** A component root over observed state, as an application's (UiApplication). */
-private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
+private struct SmokeComponentRoot implements haxeon.ui.core.Component implements Equatable {
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
 	final builds:haxeon.ui.core.Shared<SmokeBuildCount>;
 
@@ -7415,7 +7416,7 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 		this.builds = new haxeon.ui.core.Shared(builds);
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "smoke-root";
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
@@ -7425,7 +7426,7 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 }
 
 /** A component root holding a resource until its state's label reads "Released". */
-private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
+private struct SmokeResourceRoot implements haxeon.ui.core.Component implements Equatable {
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
 	final counts:haxeon.ui.core.Shared<SmokeBuildCount>;
 
@@ -7434,7 +7435,7 @@ private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
 		this.counts = new haxeon.ui.core.Shared(counts);
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "resource-root";
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
@@ -7447,13 +7448,13 @@ private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
 }
 
 /** A component root that writes, once it is laid out, the signal it read: it never settles. */
-private struct UnsettledRoot implements haxeon.ui.core.ValueView {
+private struct UnsettledRoot implements haxeon.ui.core.Component implements Equatable {
 	final count:haxeon.ui.core.Shared<std.reactive.Signal<Int>>;
 
 	public function new(count:std.reactive.Signal<Int>)
 		this.count = new haxeon.ui.core.Shared(count);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "unsettled-root";
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {

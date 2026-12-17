@@ -4,6 +4,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
@@ -160,14 +161,14 @@ import std.test.Expect;
 @:test function renderScopes():Void
 	RenderScopeMain.renderScopes();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
-@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements View {
+@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements Component {
 	final key:String;
 	final make:BuildContext->RenderNode;
 	public function new(key:String, @:escaping make:BuildContext->RenderNode) {
 		this.key = key;
 		this.make = make;
 	}
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 	public function inputsEqual(previous:View):Bool return previous == this;
 	public function body(context:BuildContext):ViewRoot return make(context);
 }

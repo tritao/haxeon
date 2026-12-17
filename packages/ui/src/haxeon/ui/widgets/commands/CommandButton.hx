@@ -69,7 +69,7 @@ class CommandButton implements View {
 		this.leadingIcon = leadingIcon;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
 		var invocation = invocationContext;
 		var command = commands.get(commandId);

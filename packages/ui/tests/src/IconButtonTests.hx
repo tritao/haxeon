@@ -1,5 +1,6 @@
 import haxeon.ui.LayoutNode;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
@@ -81,14 +82,14 @@ import std.test.Expect;
 }
 
 /** A component whose only input is the model its undo button calls. */
-@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements View {
+@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements Component {
 	public static var builds = 0;
 	public static var button:Null<IconButton>;
 	final owner:HistoryOwner;
 
 	public function new(owner:HistoryOwner) this.owner = owner;
 
-	public function scopeKey():Null<String> return "history";
+	public function scopeKey():String return "history";
 
 	public function inputsEqual(previous:View):Bool {
 		return (previous is HistoryRow) && (cast previous:HistoryRow).owner == owner;

@@ -204,7 +204,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return inspector;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		if (storeRevision != catalog.store.revision) refresh();
 		var headerStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -497,7 +497,7 @@ private class SettingsFocusRegion implements View {
 		this.child = child;
 		this.built = built;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = child.build(context);
 		built(node);
 		return node;

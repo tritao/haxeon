@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -13,7 +14,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
 
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
-class Snackbar implements View {
+class Snackbar implements Component {
 	/** The style type of its root, "snackbar". */
 	public static final WidgetType = new StyleType("snackbar");
 
@@ -46,7 +47,7 @@ class Snackbar implements View {
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Snackbar)) return false;

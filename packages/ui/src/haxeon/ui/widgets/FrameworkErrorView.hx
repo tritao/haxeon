@@ -24,7 +24,7 @@ class FrameworkErrorView implements View {
 		this.stage = stage;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),

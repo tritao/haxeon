@@ -236,7 +236,7 @@ class TextInput implements View {
 		return cell;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var id = context.rootId("text-input");
 			var stateCell = acquireState(context, id, value);

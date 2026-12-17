@@ -24,6 +24,6 @@ class ScopedStyleSheet implements View {
 		this.child = child;
 	}
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return context.withStyleSheet(sheet, () -> child.build(context));
 }

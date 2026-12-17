@@ -5,6 +5,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
@@ -18,7 +19,7 @@ import std.test.Expect;
  * A component whose body reads `label` and binds its box's background to `shade` and its width to `wide`: what the
  * binding reads is the binding's, so a change to it runs no body.
  */
-@:access(haxeon.ui.core.ViewRoot) class ShadedBox implements View {
+@:access(haxeon.ui.core.ViewRoot) class ShadedBox implements Component {
 	public static var bodies = 0;
 	public static var box:Null<RenderNode> = null;
 
@@ -32,7 +33,7 @@ import std.test.Expect;
 		this.label = label;
 	}
 
-	public function scopeKey():Null<String> return "shaded";
+	public function scopeKey():String return "shaded";
 
 	public function inputsEqual(previous:View):Bool return previous is ShadedBox;
 
@@ -56,7 +57,7 @@ import std.test.Expect;
 
 	public function new(child:Null<View>) this.child = child;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("host"), LayoutVisualKind.Box);
 		if (child != null) root.add(child.build(context).node());
 		return root;
@@ -140,14 +141,14 @@ function shadedScenario(verify:Bool):Void {
 #end
 
 /** A component that, once built, writes what its binding reads from `afterBuild`, as a widget syncing its state does. */
-@:access(haxeon.ui.core.ViewRoot) class SyncedBox implements View {
+@:access(haxeon.ui.core.ViewRoot) class SyncedBox implements Component {
 	public static var box:Null<RenderNode> = null;
 
 	final shade:Signal<Float>;
 
 	public function new(shade:Signal<Float>) this.shade = shade;
 
-	public function scopeKey():Null<String> return "synced";
+	public function scopeKey():String return "synced";
 
 	public function inputsEqual(previous:View):Bool return previous is SyncedBox;
 
@@ -175,14 +176,14 @@ function shadedScenario(verify:Bool):Void {
 #end
 
 /** A component whose binding styles its own root, which its caller sizes through a modifier. */
-@:access(haxeon.ui.core.ViewRoot) class BoundRoot implements View {
+@:access(haxeon.ui.core.ViewRoot) class BoundRoot implements Component {
 	public static var root:Null<RenderNode> = null;
 
 	final shade:Signal<Float>;
 
 	public function new(shade:Signal<Float>) this.shade = shade;
 
-	public function scopeKey():Null<String> return "bound-root";
+	public function scopeKey():String return "bound-root";
 
 	public function inputsEqual(previous:View):Bool return previous is BoundRoot;
 
@@ -200,7 +201,7 @@ function shadedScenario(verify:Bool):Void {
 
 	public function new(shade:Signal<Float>) this.shade = shade;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("bound-root-host"), LayoutVisualKind.Box);
 		var modifier = new RootModifier();
 		modifier.width = LayoutAxis.fixed(123.0);
@@ -249,7 +250,7 @@ function shadedScenario(verify:Bool):Void {
 		this.hovered = hovered;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("hover-host"), LayoutVisualKind.Box);
 		if (!shown.value) return root;
 		var style = new LayoutStyle();

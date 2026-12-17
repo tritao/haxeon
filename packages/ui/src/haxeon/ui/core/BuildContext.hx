@@ -1110,7 +1110,7 @@ class BuildContext implements Disposable {
 	public function build(view:View, ?modifier:RootModifier):ViewRoot {
 		if (view == null) throw new Exception("A view is required");
 		if (modifier == null) return view.build(this);
-		if (view.scopeKey() == null) {
+		if (!(view is Component)) {
 			var node = view.build(this).node();
 			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
 			// modifier after each body run, with its direct caller's.
@@ -1150,9 +1150,8 @@ class BuildContext implements Disposable {
 	}
 
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
-	public function mountComponent(component:View):RenderNode {
+	public function mountComponent(component:Component):RenderNode {
 		var key = component.scopeKey();
-		if (key == null) throw new Exception("Only a component, a view with a scope key, mounts in a scope of its own");
 		var modifier = pendingModifier;
 		pendingModifier = null;
 		var previousScope = scope;
@@ -1243,7 +1242,7 @@ class BuildContext implements Disposable {
 	/** `nodesCreated` by the scope key of the component whose body built them, with the components it mounted. */
 	public final nodesByComponent:Map<String, Int> = [];
 
-	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId):Bool {
+	function canReuseScope(previous:RenderScope, component:Component, rootId:WidgetId):Bool {
 		var root = previous.root;
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
 		return !bypassRetention && !previous.disposed && !previous.pending && root != null && root.id.equals(rootId)
@@ -1252,8 +1251,23 @@ class BuildContext implements Disposable {
 			&& previous.builtHeight == viewportHeight
 			&& !StyleDiff.compare(previous.capturedParent, styleParent).changed
 			&& (previous.capturedSheets == scopedSheets || StyleScope.same(previous.capturedSheets, scopedSheets))
-			&& component.inputsEqual(previous.latest);
+			&& sameInputs(previous.latest, component);
 	}
+
+	/**
+	 * Whether `next` describes what `previous` did: by value when both are `Equatable` (structs, whose `==` the compiler
+	 * writes), else by the class component's `inputsEqual`.
+	 */
+	internal static function sameInputs(previous:View, next:Component):Bool {
+		if (isEquatable(previous) && isEquatable(next)) {
+			var before:Equatable = cast previous, after:Equatable = cast next;
+			return before == after;
+		}
+		return next.inputsEqual(previous);
+	}
+
+	static inline function isEquatable(view:View):Bool
+		return view is Equatable;
 
 	function addRenderScope(owner:RenderScope):Void {
 		renderScopeIndex.set(owner.resourceId.rawValue, renderScopes.length);
@@ -1280,13 +1294,13 @@ class BuildContext implements Disposable {
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
-	public function mountedComponent(root:RenderNode):Null<View> {
+	public function mountedComponent(root:RenderNode):Null<Component> {
 		var owner = root.scopeOwner();
 		return owner == null ? null : owner.component;
 	}
 
 	/**
-	 * For a value component's body (`ValueView`): the newest description of the component whose body is running, as handlers
+	 * For a struct component's body: the newest description of the component whose body is running, as handlers
 	 * that outlive this run must read callbacks. A struct description is a new box each time it is a `View`, so it is found by
 	 * the running scope, not by identity as `latestOf` finds a class instance.
 	 */
@@ -1302,7 +1316,7 @@ class BuildContext implements Disposable {
 	 * For a component's body: the newest description of `component`, as handlers that outlive this run must read callbacks.
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
-	public function latestOf<T:View>(component:T):Void->T {
+	public function latestOf<T:Component>(component:T):Void->T {
 		var current = activeRenderScope;
 		if (current == null || current.component != component) return () -> component;
 		final owner:RenderScope = current;
@@ -1310,7 +1324,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The active scope owning `component`, or null outside its component scope; lets internal widgets read `owner.latest` without an extra closure. */
-	internal function activeScopeFor(component:View):Null<RenderScope> {
+	internal function activeScopeFor(component:Component):Null<RenderScope> {
 		var current = activeRenderScope;
 		return current != null && current.component == component ? current : null;
 	}
@@ -1335,7 +1349,7 @@ class BuildContext implements Disposable {
 		if (owner.root != null) {
 			buildingRenderScope = true;
 			scopeBodiesRerun++;
-			var key = owner.component.scopeKey() ?? "";
+			var key = owner.component.scopeKey();
 			rerunByComponent.set(key, (rerunByComponent.get(key) ?? 0) + 1);
 		}
 		var marker = stateStore.beginUsage();
@@ -1375,7 +1389,7 @@ class BuildContext implements Disposable {
 		}
 		var nodesBefore = nodesCreated;
 		var result = readComponentBody(owner.component, capture);
-		var key = owner.component.scopeKey() ?? "";
+		var key = owner.component.scopeKey();
 		nodesByComponent.set(key, (nodesByComponent.get(key) ?? 0) + nodesCreated - nodesBefore);
 		owner.builtStyleRevision = styleRevision;
 		owner.builtWidth = viewportWidth;
@@ -1392,7 +1406,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
-	function readComponentBody(component:View, capture:Dependencies):RenderNode {
+	function readComponentBody(component:Component, capture:Dependencies):RenderNode {
 		var frame = ReactiveRuntime.enterTracking(capture);
 		defer ReactiveRuntime.leaveTracking(frame);
 		return component.body(this).node();

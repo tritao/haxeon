@@ -1,8 +1,8 @@
 package inspector;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 
 /**
@@ -10,13 +10,13 @@ import haxeon.ui.core.ViewRoot;
  * explorer samples (ExplorerState.live) is in `InspectorContent` and `InspectorAudit`, so a new sample, as on every hover,
  * builds those again and not the drawer.
  */
-struct InspectorView implements ValueView {
+struct InspectorView implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "inspector";
 
 	public function body(context:BuildContext):ViewRoot
@@ -24,13 +24,13 @@ struct InspectorView implements ValueView {
 }
 
 /** The inspected node's details in the drawer's current tab: built again for each new sample of the tree. */
-struct InspectorContent implements ValueView {
+struct InspectorContent implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "inspector-content";
 
 	public function body(context:BuildContext):ViewRoot
@@ -38,13 +38,13 @@ struct InspectorContent implements ValueView {
 }
 
 /** The drawer's accessibility audit line: built again when the sampled issues change. */
-struct InspectorAudit implements ValueView {
+struct InspectorAudit implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "inspector-audit";
 
 	public function body(context:BuildContext):ViewRoot

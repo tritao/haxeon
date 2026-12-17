@@ -14,6 +14,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
@@ -30,7 +31,7 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
-class Button implements View {
+class Button implements Component {
 	/** The style type of buttons, "button". */
 	public static final WidgetType = new StyleType("button");
 
@@ -177,7 +178,7 @@ class Button implements View {
 		if (this.selected) semanticDescription.states |= AccessibilityState.Selected;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Button)) return false;

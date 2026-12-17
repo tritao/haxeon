@@ -27,7 +27,7 @@ private class SelectionIndicatorView implements View {
 		this.color = color;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var indicator = overlay(context, key);
 		paintCheck(indicator);
 		return indicator;

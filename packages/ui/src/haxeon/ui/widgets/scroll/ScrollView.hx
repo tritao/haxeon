@@ -13,6 +13,7 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -20,7 +21,6 @@ import haxeon.ui.core.Shared;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.semantics.Semantics;
@@ -127,7 +127,7 @@ class ScrollView implements View {
 		this.onTouchScrollStart = onTouchScrollStart;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("scroll");
 			var viewport = context.styled(id, LayoutVisualKind.Box,
@@ -617,7 +617,7 @@ class ScrollView implements View {
  * and axis keeps it. Hosted outside
  * the viewport, it forwards its keys (through the newest description's handler) and its wheel to the scroll view.
  */
-internal struct Scrollbar implements ValueView {
+internal struct Scrollbar implements Component implements Equatable {
 	final owner:String;
 	final controller:Shared<ScrollController>;
 	final visibility:Shared<ScrollbarVisibilityController>;
@@ -633,7 +633,7 @@ internal struct Scrollbar implements ValueView {
 		this.forwardKey = forwardKey;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return vertical ? "vertical-scrollbar" : "horizontal-scrollbar";
 
 	public function body(context:BuildContext):ViewRoot {

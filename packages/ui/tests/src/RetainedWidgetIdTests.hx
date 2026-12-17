@@ -66,7 +66,7 @@ class RetainedWidgetIdMain {
 	RetainedWidgetIdMain.retainedWidgetIds();
 @:access(haxeon.ui.core.ViewRoot) private class RetainedBody implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("body"));
 		root.add(context.createNode(context.id("child")));
 		return root;

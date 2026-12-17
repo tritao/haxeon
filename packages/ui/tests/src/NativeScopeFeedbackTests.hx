@@ -7,6 +7,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
@@ -16,14 +17,14 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
-class FeedbackBody implements View {
+class FeedbackBody implements Component {
 	final value:Int;
 	final revision:Signal<Int>;
 	public function new(value:Int, revision:Signal<Int>) {
 		this.value = value;
 		this.revision = revision;
 	}
-	public function scopeKey():Null<String> return "body";
+	public function scopeKey():String return "body";
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is FeedbackBody)) return false;
 		var other:FeedbackBody = cast previous;
@@ -35,7 +36,7 @@ class FeedbackBody implements View {
 class FeedbackGeometry implements View {
 	final revision:Signal<Int>;
 	public function new(revision:Signal<Int>) this.revision = revision;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, style);
 		root.states = context.interactionStates.get(root.id);
@@ -279,7 +280,7 @@ private class TransientRemountView implements View {
 		this.showCard = showCard;
 		this.onAfterBuild = onAfterBuild;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
 		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
 		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fit()};
@@ -303,7 +304,7 @@ private class ZeroMarksLeafView implements View {
 	public function new(extraCount:Signal<Int>) {
 		this.extraCount = extraCount;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
 		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
 		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(180)};

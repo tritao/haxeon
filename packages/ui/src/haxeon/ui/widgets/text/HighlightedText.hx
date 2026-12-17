@@ -71,7 +71,7 @@ class HighlightedText implements View {
 	static inline function isWhitespace(code:Int):Bool
 		return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = new Text(value, style, color, textStyle, role).makeNode(context);
 		var ranges = matches(value, query);
 		var fonts = context.fonts;

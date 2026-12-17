@@ -59,7 +59,7 @@ class Spinner implements View {
 		this.running = running;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		return context.withScope(new Key(key), () -> {
 			var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);

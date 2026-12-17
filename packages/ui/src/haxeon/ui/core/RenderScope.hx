@@ -5,7 +5,6 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier.AppliedModifier;
-import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleScope;
 import std.reactive.ReactiveDependencySet;
@@ -23,10 +22,10 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
 
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
-	public final component:View;
+	public final component:Component;
 
 	/** The newest equal description of it, whose callbacks a kept body calls. */
-	public var latest(default, null):View;
+	public var latest(default, null):Component;
 
 	public var capturedScope(default, null):KeyScope;
 	public var capturedParent(default, null):Null<ComputedStyle>;
@@ -62,7 +61,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public function new(resourceId:ScopeResourceId,
 			identityId:Int,
 			context:BuildContext,
-			component:View,
+			component:Component,
 			scope:KeyScope,
 			parent:Null<ComputedStyle>,
 			sheets:Null<StyleScope>) {
@@ -276,7 +275,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
-	@:allow(haxeon.ui.core.BuildContext) function keep(description:View, scope:KeyScope,
+	@:allow(haxeon.ui.core.BuildContext) function keep(description:Component, scope:KeyScope,
 			parent:Null<ComputedStyle>, sheets:Null<StyleScope>):Void {
 		latest = description;
 		capturedScope = scope;

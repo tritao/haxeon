@@ -92,7 +92,7 @@ class Select<T> implements View {
 		this.accessibilityLabel = accessibilityLabel;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;

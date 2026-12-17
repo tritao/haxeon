@@ -394,7 +394,7 @@ class UiContext implements Disposable {
 
 	/**
 	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root that is a
-	 * component equal to the last one submitted (`View.inputsEqual`) is submitted as unchanged: when nothing it read has
+	 * component equal to the last one submitted (`BuildContext.sameInputs`) is submitted as unchanged: when nothing it read has
 	 * changed since, the submitted frame is reused, and only components that did are built again. An application's root
 	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
 	 */
@@ -402,7 +402,8 @@ class UiContext implements Disposable {
 		submittingView = view;
 		var focusBefore = focus.focusedId;
 		var previous = submitted.view;
-		var unchanged = view != null && view.scopeKey() != null && previous != null && view.inputsEqual(previous);
+		var unchanged = view != null && previous != null && isComponent(view)
+			&& BuildContext.sameInputs(previous, (cast view:Component));
 		var result = submitInternal(frame, unchanged, submittingRoot, true, 0);
 		submittingView = null;
 		submitted.view = view;
@@ -556,6 +557,9 @@ class UiContext implements Disposable {
 	function comparableDump():String return UiInspector.dump(root,
 		focus.focusedId,
 		haxeon.ui.style.StyleState.Hovered | haxeon.ui.style.StyleState.Pressed);
+
+	static inline function isComponent(view:View):Bool
+		return view is Component;
 
 	static function describeDifference(live:String, rebuilt:String):String {
 		var left = live.split("\n"), right = rebuilt.split("\n");

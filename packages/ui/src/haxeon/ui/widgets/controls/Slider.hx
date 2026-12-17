@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -29,7 +30,7 @@ import haxeon.ui.theme.ThemeTokens;
  * The caller owns the value: an edit updates the slider's adopted state, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements View {
+class Slider implements Component {
 	/** The style type of Slider's nodes, "slider". */
 	public static final WidgetType = new StyleType("slider");
 
@@ -101,7 +102,7 @@ class Slider implements View {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Slider)) return false;

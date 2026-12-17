@@ -84,7 +84,7 @@ class Menu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
 		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus:" + key),
 			() -> new MenuFocusState()).value;

@@ -5,6 +5,7 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleProperty;
@@ -20,14 +21,14 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component showing one text, counting its body's runs: a scope that is kept unless its context changes. */
-private class Label implements View {
+private class Label implements Component {
 	public static var runs = 0;
 
 	final value:String;
 
 	public function new(value:String) this.value = value;
 
-	public function scopeKey():Null<String> return "label-" + value;
+	public function scopeKey():String return "label-" + value;
 
 	public function inputsEqual(previous:View):Bool
 		return previous is Label && (cast previous:Label).value == value;
@@ -49,7 +50,7 @@ private class Page implements View {
 		this.inner = inner;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		generation.value;
 		return new Column("page", [
 			new KeyedView("plain", new Text("plain")),

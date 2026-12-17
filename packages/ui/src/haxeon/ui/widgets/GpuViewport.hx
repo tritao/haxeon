@@ -181,7 +181,7 @@ class GpuViewport implements View {
 		overlayRevision++;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("viewport");
 			var identity = new StyleIdentity(WidgetType, key, key);

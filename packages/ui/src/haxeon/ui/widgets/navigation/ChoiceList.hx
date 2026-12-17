@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -20,7 +21,7 @@ import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
-class ChoiceList implements View {
+class ChoiceList implements Component {
 	/** The style type of its root, "choice-list". */
 	public static final WidgetType = new StyleType("choice-list");
 
@@ -79,7 +80,7 @@ class ChoiceList implements View {
 			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ChoiceList)) return false;
@@ -248,7 +249,7 @@ private class RenderNodeView implements haxeon.ui.core.View {
 
 	public function new(node:RenderNode) this.node = node;
 
-	public function body(context:BuildContext):ViewRoot return node;
+	public function build(context:BuildContext):ViewRoot return node;
 }
 
 /** One option in a ChoiceList; `depth` indents nested options. */

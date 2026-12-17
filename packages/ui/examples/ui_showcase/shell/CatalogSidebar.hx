@@ -8,8 +8,8 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -22,13 +22,13 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the search text, so opening a page builds it again (keeping the entries whose selection is unchanged) and not the
  * explorer's root.
  */
-struct CatalogSidebar implements ValueView {
+struct CatalogSidebar implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "catalog-sidebar";
 
 	public function body(context:BuildContext):ViewRoot

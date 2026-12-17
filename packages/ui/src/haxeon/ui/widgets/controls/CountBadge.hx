@@ -22,7 +22,7 @@ class CountBadge implements View {
 	final count:Int;
 	/** A badge showing `count`, for a control whose own accessible label already says it. */
 	public function new(count:Int) this.count = count;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {
 			width = LayoutAxis.fit(22),
 			height = LayoutAxis.fixed(18),

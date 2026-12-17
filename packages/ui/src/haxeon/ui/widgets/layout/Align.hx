@@ -40,7 +40,7 @@ class Align implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
 
 	static function defaultStyle():LayoutStyle {

@@ -25,7 +25,7 @@ import std.reactive.Signal;
 class WidthBox implements View {
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var width = context.state(context.id("box-width"), -1.0);
 		var style = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(20)};
 		var root = new RenderNode(context.id("box"), LayoutVisualKind.Box, style);

@@ -30,7 +30,7 @@ import std.reactive.Signal;
 		this.flag = flag;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var selected = version.value;
 		context.retainStateIds(incomingIds);
 		context.retainStateIds(outgoingIds);
@@ -151,7 +151,7 @@ import std.reactive.Signal;
 		this.flag = flag;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var id = context.rootId("leaf");
 		var node = context.createNode(id, LayoutVisualKind.Box);

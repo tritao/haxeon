@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -16,7 +17,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
-class BottomBar implements View {
+class BottomBar implements Component {
 	/** The style type of its root, "bottom-bar". */
 	public static final WidgetType = new StyleType("bottom-bar");
 
@@ -72,7 +73,7 @@ class BottomBar implements View {
 		this.bottomInset = bottomInset;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is BottomBar)) return false;

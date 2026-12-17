@@ -807,7 +807,7 @@ class LayoutSessionSmoke {
 private class ScopeLayoutBody implements View {
 	final mode:Int;
 	public function new(mode:Int) this.mode = mode;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {
 			width = mode == 0 ? LayoutAxis.fit() : mode == 1 ? LayoutAxis.grow() : LayoutAxis.fixed(90),
 			height = LayoutAxis.fit(),

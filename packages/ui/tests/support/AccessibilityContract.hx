@@ -680,7 +680,7 @@ class AccessibilityContract {
 private class DisabledSemanticContainer implements haxeon.ui.core.View {
 	public function new() {}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var root = new RenderNode(context.id("disabled-container"), LayoutVisualKind.Box, style) {
 			enabled = false,
@@ -695,7 +695,7 @@ private class DisabledSemanticContainer implements haxeon.ui.core.View {
 private class AccessibilityMetadataView implements haxeon.ui.core.View {
 	public function new() {}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var rootStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(256.0),
 			height = LayoutAxis.fixed(192.0),

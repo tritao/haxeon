@@ -287,7 +287,7 @@ primitives rather than becoming one combined widget. `VirtualList` can remain
 as a small fixed-row primitive while callers migrate to a uniform ListView
 model where model semantics are needed.
 
-An application's root is a component (a `ValueView`) over observed state,
+An application's root is a component (a struct `Component`) over observed state,
 submitted with `UiContext.submit` every frame. When it equals the root submitted
 before and nothing it read has changed, the submitted tree and layout are reused
 whole; a change rebuilds only the components that read it. Reuse is invalidated

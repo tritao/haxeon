@@ -36,7 +36,7 @@ class WindowTitleBar implements View {
 		this.controls = controls;
 		this.height = height;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(height),

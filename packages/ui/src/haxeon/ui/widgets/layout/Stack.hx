@@ -32,7 +32,7 @@ class Stack implements View {
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,

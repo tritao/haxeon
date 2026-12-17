@@ -10,6 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
@@ -23,7 +24,7 @@ import std.reactive.Signal;
 class Rows implements View {
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var column = AccessibilityUpdateTests.node(context, "rows", 180, 0, AccessibilityRole.List, "Rows");
 		for (index in 0...12) column.add(AccessibilityUpdateTests.item(context, "row " + index));
 		// A row under a transform has surface-local bounds, which a scroll above it moves.
@@ -44,7 +45,7 @@ class CountedRows implements View {
 		this.count = count;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var column = AccessibilityUpdateTests.node(context, "counted", 180, 0, AccessibilityRole.List, "Counted");
 		for (index in 0...count.value) column.add(AccessibilityUpdateTests.item(context, "counted " + index));
 		return column;
@@ -65,7 +66,7 @@ class Scene implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = AccessibilityUpdateTests.node(context, "root", 600, 0, null, null);
 		// A fixed height, so an item coming at the end moves nothing else.
 		var first = AccessibilityUpdateTests.node(context, "first", 200, 240, AccessibilityRole.List, "First");
@@ -106,7 +107,7 @@ class Scene implements View {
 }
 
 /** A live-region component that patches independently so `patchOnly` reaches `canDefer`. */
-class LiveRegion implements View {
+class LiveRegion implements Component {
 	final key:String;
 	final role:AccessibilityRole;
 	final label:Signal<String>;
@@ -117,7 +118,7 @@ class LiveRegion implements View {
 		this.label = label;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is LiveRegion)) return false;
@@ -134,14 +135,14 @@ class LiveRegion implements View {
 }
 
 /** A scene with a scroll view, a focusable control, and Status/Alert live regions for coalescing checks. */
-class CoalesceScene implements View {
+class CoalesceScene implements Component {
 	public final scroller = new ScrollController();
 	public final status = new Signal<String>("Ready");
 	public final alert = new Signal<String>("None");
 
 	public function new() {}
 
-	public function scopeKey():Null<String> return "coalesce-scene";
+	public function scopeKey():String return "coalesce-scene";
 
 	public function inputsEqual(previous:View):Bool return previous == this;
 

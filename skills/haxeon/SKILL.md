@@ -208,7 +208,7 @@ frame.submit([step]);
 
 - **Standalone 2D:** record with `Canvas`, retain via `list.update(canvas)` on `DisplayList.create()`, then `haxeon.canvas.Renderer` → `render(list, surface)` or `frameStep`. Inside UI use `CanvasView`.
 - **`haxeon.ui.host`:** `UiHost.run` (on demand), `UiHost.open` (host ticks), `EmbeddedUiHost.attach` (foreign surface).
-  - Use `struct` + `haxeon.ui.core.ValueView` to skip equal subtrees; `new KeyedView(id, child)` for moving siblings. Configure the style struct with `new LayoutStyle { width = LayoutAxis.grow() }`.
+  - Use a `struct` implementing `haxeon.ui.core.Component` and `Equatable` to skip equal subtrees; `new KeyedView(id, child)` for moving siblings. Configure the style struct with `new LayoutStyle { width = LayoutAxis.grow() }`.
 - **UI over GPU:** `UiOverlay.attach(window, surface, runtime.events)`; `overlay.invalidate()` on external changes. Bind `uiStep = overlay.frameStep(view, frame, tick)`; submit `[gpuStep, uiStep]` and defer both disposals.
 - **GPU in UI:** offscreen `picture = image.graphicsImage()` → `new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), w, h)` → `new GpuViewport("scene", content)`. Invalidate content and overlay on redraw. Dispose overlay → content.surface → picture → renderer.
 

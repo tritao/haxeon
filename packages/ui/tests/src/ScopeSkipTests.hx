@@ -4,6 +4,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
@@ -14,7 +15,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component that counts how often its body runs. */
-private class Counted implements View {
+private class Counted implements Component {
 	public static var runs = 0;
 
 	final label:String;
@@ -25,7 +26,7 @@ private class Counted implements View {
 		this.own = own;
 	}
 
-	public function scopeKey():Null<String> return "counted";
+	public function scopeKey():String return "counted";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Counted)) return false;
@@ -51,7 +52,7 @@ private class Parent implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("parent"), LayoutVisualKind.Box, style);
@@ -68,7 +69,7 @@ private class ClickParent implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var run = ++generation;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("click-parent"), LayoutVisualKind.Box, style);

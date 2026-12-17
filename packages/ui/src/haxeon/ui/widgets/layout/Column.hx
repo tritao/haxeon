@@ -31,7 +31,7 @@ class Column implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return buildWithId(context, context.keyedRootId(key, "column"));
 
 	/** Build with an ID already claimed by a self-updating owner. */

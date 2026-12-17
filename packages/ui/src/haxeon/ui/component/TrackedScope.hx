@@ -3,11 +3,12 @@ import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 
 /** A tracked, independently re-running plain Haxe view body. */
-class TrackedScope implements View {
+class TrackedScope implements Component {
 	final key:String;
 	final describeView:Void->View;
 	final style:Null<LayoutStyle>;
@@ -20,7 +21,7 @@ class TrackedScope implements View {
 		describeView = body;
 		this.style = style;
 	}
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TrackedScope)) return false;
 		var other:TrackedScope = cast previous;

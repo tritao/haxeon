@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -30,7 +31,7 @@ import haxeon.ui.LayoutStyle.LayoutAlignmentX;
  * this instance's observable `checked`, which reruns the control's scope at once, and reports it through `onChange`; a
  * parent that builds again with another value replaces it.
  */
-class BinaryControl implements View implements Observable {
+class BinaryControl implements Component implements Observable {
 	/** The style type of a checkbox, "checkbox". */
 	public static final CheckboxType = new StyleType("checkbox");
 
@@ -114,7 +115,7 @@ class BinaryControl implements View implements Observable {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is BinaryControl)) return false;

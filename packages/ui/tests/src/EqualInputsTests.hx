@@ -3,6 +3,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
@@ -12,7 +13,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component kept while its key and value are equal, whatever builder each description brings. */
-@:access(haxeon.ui.core.ViewRoot) class PropsChild implements View {
+@:access(haxeon.ui.core.ViewRoot) class PropsChild implements Component {
 	final key:String;
 	final value:Int;
 	final make:Void->View;
@@ -21,7 +22,7 @@ import std.test.Expect;
 		this.value = value;
 		this.make = make;
 	}
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropsChild)) return false;
 		var other:PropsChild = cast previous;
@@ -34,7 +35,7 @@ import std.test.Expect;
 	final source:Signal<Int>;
 	public static var builds = 0;
 	public function new(source:Signal<Int>) this.source = source;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var _ = source.value;
 		return context.createNode(context.rootId("leaf"), LayoutVisualKind.Box);
@@ -44,7 +45,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) class ReparentContainer implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("container"), LayoutVisualKind.Box);
 		root.add(child.build(context).node());
 		return root;
@@ -53,14 +54,14 @@ import std.test.Expect;
 
 @:access(haxeon.ui.core.ViewRoot) class EmptyReparentBody implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("empty"),
+	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("empty"),
 		LayoutVisualKind.Box);
 }
 
 @:access(haxeon.ui.core.ViewRoot) class PlainHost implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("plain-host"), LayoutVisualKind.Box);
 		root.add(child.build(context).node());
 		return root;

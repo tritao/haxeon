@@ -6,6 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -28,7 +29,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * window. Unmeasured rows use the model estimate until they enter that
  * window, so variable-height scroll positions can converge as rows are seen.
  */
-class ListView implements View {
+class ListView implements Component {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -163,7 +164,7 @@ class ListView implements View {
 		return controller.jumpTo(controller.offsetX, target);
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	/** One instance is one list: what it shows changes only through the state, controller and model its body reads. */
 	public function inputsEqual(previous:View):Bool return previous == this;
@@ -402,7 +403,7 @@ class ListView implements View {
 }
 
 /** A list's window: the rows its offset and viewport need, run again for a scroll and for each run of the list. */
-private class ListWindow implements View {
+private class ListWindow implements Component {
 	final list:ListView;
 	final generation:Int;
 
@@ -411,7 +412,7 @@ private class ListWindow implements View {
 		this.generation = generation;
 	}
 
-	public function scopeKey():Null<String> return "window";
+	public function scopeKey():String return "window";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ListWindow)) return false;
@@ -426,7 +427,7 @@ private class ListWindow implements View {
  * One row, a scope of its own: it holds what it shows and calls its list for the rest, so a row that stays in the
  * window with the same item, place and state is kept, and only rows that come into view build.
  */
-private class ListViewRow implements View {
+private class ListViewRow implements Component {
 	final list:ListView;
 	final itemKey:String;
 	final setSize:Int;
@@ -448,7 +449,7 @@ private class ListViewRow implements View {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return "row";
+	public function scopeKey():String return "row";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ListViewRow)) return false;

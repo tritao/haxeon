@@ -16,6 +16,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -41,7 +42,7 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal class SelectionPopup implements View {
+internal class SelectionPopup implements Component {
 	/** The style type of the options list, "selection-popup". */
 	public static final WidgetType = new StyleType("selection-popup");
 
@@ -100,7 +101,7 @@ internal class SelectionPopup implements View {
 		this.onActive = onActive;
 	}
 
-	public function scopeKey():Null<String> return "options";
+	public function scopeKey():String return "options";
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is SelectionPopup)) return false;
@@ -295,7 +296,7 @@ internal class SelectionPopup implements View {
 private class SelectionPopupContent implements View {
 	final node:RenderNode;
 	public function new(node:RenderNode) this.node = node;
-	public function body(context:BuildContext):ViewRoot return node;
+	public function build(context:BuildContext):ViewRoot return node;
 }
 
 private class SelectionPopupScrollState {

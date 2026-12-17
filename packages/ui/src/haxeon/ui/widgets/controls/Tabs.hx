@@ -15,6 +15,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.ComputedStyle;
@@ -33,7 +34,7 @@ import haxeon.ui.theme.ThemeTokens;
  * Scrollable tab strip over the selected tab's page. A local strip keeps the user's selection itself; a controlled one
  * shows the caller's `selectedKey` and only reports the user's choice through `onChange`.
  */
-class Tabs implements View {
+class Tabs implements Component {
 	/** The style type of Tabs's nodes, "tabs". */
 	public static final WidgetType = new StyleType("tabs");
 
@@ -135,7 +136,7 @@ class Tabs implements View {
 		}
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Tabs)) return false;
@@ -523,7 +524,7 @@ private class TabDragState {
 private class TabsStripView implements View {
 	final strip:RenderNode;
 	public function new(strip:RenderNode) this.strip = strip;
-	public function body(context:BuildContext):ViewRoot return strip;
+	public function build(context:BuildContext):ViewRoot return strip;
 }
 
 private class TabsScrollState {
@@ -593,7 +594,7 @@ enum TabsSelectionMode {
 	Controlled;
 }
 
-private class TabCloseSlot implements View {
+private class TabCloseSlot implements Component {
 	final key:String;
 	final tabKey:String;
 	final label:String;
@@ -613,7 +614,7 @@ private class TabCloseSlot implements View {
 		this.latest = latest;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TabCloseSlot)) return false;

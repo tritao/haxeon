@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -22,7 +23,7 @@ import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
-class Radio implements View {
+class Radio implements Component {
 	/** The style type of a radio button, "radio". */
 	public static final WidgetType = new StyleType("radio");
 
@@ -92,7 +93,7 @@ class Radio implements View {
 			: onSelect;
 	}
 
-	public function scopeKey():Null<String> return key.rawValue;
+	public function scopeKey():String return key.rawValue;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Radio)) return false;

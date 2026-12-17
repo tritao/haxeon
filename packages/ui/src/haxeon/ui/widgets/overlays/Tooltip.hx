@@ -177,7 +177,7 @@ class Tooltip implements View {
 		this.dismissRevision = dismissRevision;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		if (!hoverEnabled) return context.withScope(key, () -> anchor.build(context));
 		if (placement != null) return buildPositioned(context);
 		return context.withScope(key, () -> {
@@ -378,7 +378,7 @@ private class AnonymousTooltipContent implements View {
 		this.showContent = showContent;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var nodeId = context.rootId("tooltip");
 		var node = context.styled(nodeId, LayoutVisualKind.Custom,
 			new StyleIdentity(Tooltip.WidgetType, "tooltip", "tooltip"), style);
@@ -571,7 +571,7 @@ class TooltipOverlayHost implements View {
 	final content:View;
 	/** Hosts `content`, lifting its tooltips above it so a clipped container does not cut them off. */
 	public function new(content:View) this.content = content;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var lifted = context.lazyState(context.id("lifted-tooltips"),
 			() -> new haxeon.ui.IntNodeMap<{
 				tip:RenderNode,

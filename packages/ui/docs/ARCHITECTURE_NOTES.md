@@ -161,9 +161,9 @@ The rules the whole UI follows:
   Widgets that compose a text primitive into a node of their own use its `makeNode` factory.
 - **The render tree is output-only.** Scroll offsets, fades and animated transforms are layer properties (ADR 0002
   stage 7); independent nodes are placed after layout without another solve (stage 6); `willEditRetained` goes.
-- **One kind of view.** `View` is the one interface: a view writes its `body`, and naming a `scopeKey` (with
-  `inputsEqual`) makes it a component with a scope of its own; without one it is the cheap plain form, built in its
-  parent's scope. `View.build`, a default, mounts a component or builds a plain body. (Done: `ScopeView` is gone.)
+- **Views and components.** A plain `View` writes `build` and builds in its parent's scope; a `Component` writes its
+  `body` and a `scopeKey`, and its default `build` mounts it in a scope of its own (ADR 0044, which replaced the single
+  interface whose nullable `scopeKey` chose the form).
 - **The frame is a pipeline of typed stages:** input, settle state, run components, settle structure, compare, layout
   and its feedback, paint and composite, semantics. Reference and verify modes are options of the pipeline.
 - **Events are typed enums**, not strings.
@@ -194,15 +194,15 @@ It needs, in this order:
 
 ### Converting to value descriptions
 
-Only a struct or an enum implements an interface that extends `Equatable`, so `View` cannot become one without every
-component converting at once. The conversion is per component instead:
+Only a struct or an enum implements an interface that extends `Equatable`, so `Component` does not extend it, and the
+conversion is per component:
 
-- **`ValueView extends View, Equatable`.** A component converts by becoming a struct implementing it, with its inputs
-  as fields and its constructor the memberwise initializer. Its default `inputsEqual` is `previous == this` (equality
-  through an interface: same dynamic type and equal fields), so it writes no comparison.
+- **A struct implementing `Component` and `Equatable`.** A component converts by becoming one, with its inputs as fields
+  and its constructor the memberwise initializer. The framework compares two `Equatable` descriptions by value
+  (`BuildContext.sameInputs`: same dynamic type and equal fields), so it writes no comparison.
 - **Fields, by kind.** A style is a `LayoutStyle` (a value); an event callback a `Null<Handler<F>>` (presence); a child
   a `Child`; a list of children an `Array<Child>` (element by element); anything else its type's equality.
-- **`Child`, a struct around a `View`.** Two are equal when both views are `ValueView`s and equal, or when they are the
+- **`Child`, a struct around a `View`.** Two are equal when both views are `Equatable` and equal, or when they are the
   same view: a class component still compares by identity, so a description holding one keeps its body only when the
   child is the same instance, as today. As components convert, more children compare by value and more bodies keep.
 - **Order.** Leaves first (`Text`, `Icon`, `Spacer`, `Divider`, `Button`), then the containers that hold them (`Row`,

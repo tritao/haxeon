@@ -80,7 +80,7 @@ class SearchField implements View {
 		this.onSubmit = onSubmit;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var touchDensity = context.density == Density.Touch;
 		var style = defaultStyle(context.theme.tokens, touchDensity).overriddenBy(this.style);
 		// The icon and the text centred in the row, whatever the caller's style says.

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -25,7 +26,7 @@ import haxeon.ui.widgets.navigation.NavigationController;
  * old one out (220 ms) via style bindings so neither screen rebuilds during the slide. Dragging right from the left
  * edge interactively pops the top screen. Back is `NavigationController.handleBack`.
  */
-class NavigationStack implements View {
+class NavigationStack implements Component {
 	/** The style type of its root, "navigation-stack". */
 	public static final WidgetType = new StyleType("navigation-stack");
 
@@ -70,7 +71,7 @@ class NavigationStack implements View {
 		this.swipeBackEnabled = swipeBackEnabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		// Screens come from callbacks that may read application state, so the stack is rebuilt with its parent

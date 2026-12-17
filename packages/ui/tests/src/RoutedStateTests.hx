@@ -18,7 +18,7 @@ import std.test.Expect;
 
 	public function new(label:Signal<Int>) this.label = label;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("plain-root"), LayoutVisualKind.Box);
 		label.value;
 		var focusable = context.createNode(context.id("plain-focusable"), LayoutVisualKind.Box);

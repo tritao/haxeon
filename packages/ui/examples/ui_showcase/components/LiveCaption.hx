@@ -1,8 +1,8 @@
 package components;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 
 /** The explorer's live readings a caption can show (ExplorerState.live). */
@@ -18,7 +18,7 @@ enum LiveReading {
  * A caption showing one of the explorer's live readings: a component of its own, so a new sample (UiExplorer.
  * sampleLiveReadings) builds it again and not the page it is on, which is built by the explorer's root.
  */
-struct LiveCaption implements ValueView {
+struct LiveCaption implements Component implements Equatable {
 	final explorer:Shared<UiExplorer>;
 	final reading:LiveReading;
 
@@ -27,7 +27,7 @@ struct LiveCaption implements ValueView {
 		this.reading = reading;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "live-caption";
 
 	public function body(context:BuildContext):ViewRoot {

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -28,7 +29,7 @@ import haxeon.ui.theme.ThemeTokens;
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
  * `mode` reruns the bar's scope.
  */
-class ProgressBar implements View implements Observable {
+class ProgressBar implements Component implements Observable {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
 	public static final WidgetType = new StyleType("progress-bar");
 
@@ -90,7 +91,7 @@ class ProgressBar implements View implements Observable {
 		this.animationDuration = animationDuration;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function scopeKey():String return key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ProgressBar)) return false;
