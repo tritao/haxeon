@@ -1,4 +1,10 @@
-# Event phases
+# Events
+
+`UiEvent.kind` is the closed `UiEventKind` enum, and `UiEvent.data` is a `UiEventData` case for the kinds that carry more
+than the event's fields: `Touch` for touch and pen input, `Composition` for `TextEdit`, and `Accessibility` for
+accessibility requests. A handler matches the case it expects; there is no untyped payload.
+
+## Phases
 
 `UiEvent.phase` is the closed `UiEventPhase` enum: `Capture`, `Target`, or `Bubble`.
 `RenderNode.on(kind, handler, phase)` takes that enum and defaults to `UiEventPhase.Bubble`.

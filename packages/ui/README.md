@@ -109,7 +109,7 @@ Custom nodes can provide intrinsic dimensions and an optional baseline through
 their `LayoutContent`, or the session's measure callback. The solver keeps each
 node's last measurements while the same content at the same version measures it
 with the same constraints; changing the version invalidates only that node's
-measurements. Haxe callers can use `LayoutNode.custom` with
+measurements. Haxe callers can use `RenderNode.custom` with
 `LayoutMeasuredContent` for canvas, native-view, and editor surfaces, or
 `LayoutImageContent` for immutable image dimensions. For content that also
 paints, `LayoutRenderableContent` pairs a provider with a retained Canvas
