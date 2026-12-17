@@ -23,7 +23,14 @@ function self(mode:String):Command {
 /** The recording run: reads, queries and writes through sys and std.fs, then saves the list. */
 function record():Int {
 	// A query before the program first uses InputFiles: noted all the same, and handed to it once it does.
-	if (sys.FileSystem.exists(dir + "/early.txt"))
+	// A pending observation is relative to the directory at the read, even if installation happens elsewhere.
+	var original = Sys.getCwd();
+	if (!Sys.setCwd(dir))
+		return 57;
+	var exists = sys.FileSystem.exists("./early.txt");
+	if (!Sys.setCwd(original))
+		return 58;
+	if (exists)
 		return 56;
 	if (!InputFiles.isRecording())
 		return 50;
