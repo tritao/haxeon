@@ -3,7 +3,6 @@ package compiler.ir.passes.objects;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.core.StdlibNames;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
@@ -186,14 +185,10 @@ class IrClassTypeTests extends IrFunctionPass {
 				var object = objects.get(name);
 				object != null && !object.isValue && !IrClassIds.BUILTIN_CLASSES.contains(name) ? 1 : 0;
 			case "interface":
-				interfaces.exists(name) && !isValueCapability(name) ? 1 : 0;
+				interfaces.exists(name) ? 1 : 0;
 			default: 0;
 		};
 	}
-
-	static function isValueCapability(name:String):Bool
-		return name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE
-			|| name == StdlibNames.DIFFABLE;
 
 	override public function parallel():Bool
 		return true;

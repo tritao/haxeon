@@ -807,6 +807,7 @@ text-graphemes	42
 other-names	42
 interface-defaults	42
 interface-equality	42
+capability-type-tests	42
 struct-argument-passing	42
 struct-setter-construction	42
 struct-accessor-expansion	42

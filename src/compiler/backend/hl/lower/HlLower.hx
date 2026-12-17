@@ -47,7 +47,6 @@ import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.Parallel;
-import compiler.core.StdlibNames;
 import compiler.backend.hl.lower.HlLowerOverlay.HlLowerMerger;
 import compiler.backend.hl.lower.HlLowerOverlay.HlWorkerFactLog;
 import compiler.backend.hl.lower.HlLowerOverlay.HlWorkerLog;
@@ -5391,14 +5390,9 @@ class HlLower {
 		}
 		return [
 			for (name in closeInterfaces(object.interfaces))
-				// These interfaces describe compiler-selected value operations, resolved statically: the runtime's test does not list them.
-				if (!inherited.exists(SymbolTable.intern(name)) && !isValueCapability(name)) name
+				if (!inherited.exists(SymbolTable.intern(name))) name
 		];
 	}
-
-	static function isValueCapability(name:String):Bool
-		return name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE
-			|| name == StdlibNames.DIFFABLE;
 
 	function closeInterfaces(names:Array<String>):Array<String> {
 		var result:Array<String> = [], seen = new SymbolMap<Bool>();
