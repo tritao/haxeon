@@ -61,9 +61,9 @@ class LanguageServiceProtocol {
 		activeRequests.set(requestKey, token);
 		activeRequestsMutex.release();
 		serviceMutex.acquire();
+		var result:Dynamic = null;
 		try {
 			token.check();
-			var result:Dynamic;
 			switch method {
 				case "update":
 					service.update(requiredString(request, "path"), requiredString(request, "source"));
