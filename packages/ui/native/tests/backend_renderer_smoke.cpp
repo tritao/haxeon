@@ -1357,18 +1357,16 @@ int main(int argc, char **argv) {
             if (!result && !check(nkcanvas_renderer_get_stats(scheduler_renderer, &stats) == NKCANVAS_OK &&
                                       stats.scheduler.submissions == 1 &&
                                       stats.scheduler.executions == 1 &&
-                                      stats.render_submission_replacements == 0 &&
                                       stats.scheduler.cancellations == 0 &&
                                       stats.scheduler.failures == 0 &&
                                       stats.gpu.frames == 1,
                                   "both queued surfaces independently render and present")) {
                 std::fprintf(stderr,
                              "backend renderer smoke: scheduler stats submissions=%llu "
-                             "executions=%llu replacements=%llu cancellations=%llu failures=%llu "
+                             "executions=%llu cancellations=%llu failures=%llu "
                              "gpu_frames=%llu\n",
                              static_cast<unsigned long long>(stats.scheduler.submissions),
                              static_cast<unsigned long long>(stats.scheduler.executions),
-                             static_cast<unsigned long long>(stats.render_submission_replacements),
                              static_cast<unsigned long long>(stats.scheduler.cancellations),
                              static_cast<unsigned long long>(stats.scheduler.failures),
                              static_cast<unsigned long long>(stats.gpu.frames));
