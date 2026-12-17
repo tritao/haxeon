@@ -1097,12 +1097,19 @@ class BuildContext implements Disposable {
 		rootScope.pruneIds(idKeep);
 		idKeep.clear();
 		stateStore.prunePathsWithRetained(mounted, retained);
+		if (releasedKept.size() > 0) for (identity in releasedKept.keys()) {
+			var held = releasedKept.get(identity);
+			if (held == null || !stateStore.holdsAny(held)) releasedKept.remove(identity);
+		}
 		prunedIdCount = rootScope.cachedIds();
 		prunedScopeEntries = rootScope.cachedEntries() - prunedIdCount;
 	}
 
 	/** Drops the component bodies, which hold the build closures of the retained tree; the next frame builds afresh. */
 	public function releaseRetained():Void {
+		mountedScopes.forEach((identity, owner) -> {
+			if (!owner.disposed && !owner.mounted) releasedKept.set(identity, stateStore.heldStates(owner.resourceId));
+		});
 		clearRenderScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
@@ -1116,6 +1123,7 @@ class BuildContext implements Disposable {
 
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
 	public function dispose():Void {
+		releasedKept.clear();
 		clearRenderScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
@@ -1258,6 +1266,7 @@ class BuildContext implements Disposable {
 			owner.mount(rootId);
 			stateStore.installScope(owner);
 			mountedScopes.set(identity.value, owner);
+			if (releasedKept.size() > 0) releasedKept.remove(identity.value);
 			if (modifier != null) owner.setModifier(modifier);
 		} catch (error:Exception) {
 			owner.dispose();
@@ -1894,17 +1903,33 @@ class BuildContext implements Disposable {
 	/**
 	 * Keeps the component whose scope key is `key`, built here in an earlier frame but not in this one, as a resource of
 	 * the body building now: its state, and its body for when it is built here again with equal inputs. A view that shows
-	 * one of several components keeps the others this way. Returns the kept body's root, or null when there is none.
+	 * one of several components keeps the others this way, and the body keeping one becomes its parent. After a live-edit
+	 * release, which drops every scope, it keeps the state the component held. Returns the kept body's root, or null when
+	 * there is none.
 	 */
 	public function keepAlive(key:String):Null<RenderNode> {
 		var previousScope = scope;
 		scope = scope.child(new Key(key));
 		defer scope = previousScope;
-		var owner = mountedScopes.get(resolveId("scope").value);
-		if (owner == null || owner.disposed) return null;
+		var identity = resolveId("scope").value;
+		var owner = mountedScopes.get(identity);
+		if (owner == null || owner.disposed) {
+			var held = releasedKept.get(identity);
+			if (held != null) for (id in held) stateStore.retainResource(id);
+			return null;
+		}
 		stateStore.retainResource(ResourceId.scope(owner.resourceId));
+		// The body keeping it is now its parent: the scope it was built in may be replaced by a new description.
+		var keeper = activeRenderScope;
+		if (keeper != null && keeper != owner) owner.parentScope = keeper;
 		return owner.root;
 	}
+
+	/**
+	 * What each component kept alive and not shown held as a live-edit release dropped its scope, by the component's
+	 * identity: `keepAlive` keeps these states until the component is mounted again, which builds it afresh with them.
+	 */
+	final releasedKept:IntNodeMap<Array<ResourceId>> = new IntNodeMap(16);
 
 	/** Claims the IDs of a kept render subtree, which was not built again. */
 	function claimRetainedTree(root:RenderNode):Void {

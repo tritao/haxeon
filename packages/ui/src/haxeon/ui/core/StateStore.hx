@@ -237,6 +237,31 @@ class StateStore implements Disposable {
 		return result;
 	}
 
+	/**
+	 * The states the scope `id` owns, and those that what it owns owns in turn: what a component's mount holds once its
+	 * scope is gone, as a live-edit release drops it.
+	 */
+	internal function heldStates(id:ScopeResourceId):Array<ResourceId> {
+		var held:Array<ResourceId> = [];
+		seenScratch.clear();
+		collectHeld(ResourceId.scope(id), held);
+		return held;
+	}
+
+	function collectHeld(owner:ResourceId, held:Array<ResourceId>):Void {
+		var children = ownedStates.get(owner.rawValue);
+		if (children != null) for (child in children) if (seenScratch.add(child.rawValue)) {
+			if (!child.isScope() && handles.exists(child.payload())) held.push(child);
+			collectHeld(child, held);
+		}
+	}
+
+	/** Whether any of the states `ids` names still exists. */
+	internal function holdsAny(ids:Array<ResourceId>):Bool {
+		for (id in ids) if (!id.isScope() && handles.exists(id.payload())) return true;
+		return false;
+	}
+
 	/** Finish an independently retained build without copying its state reads into its enclosing cache. */
 	var usageCaptures:Int = 0;
 	internal function beginUsage():Int {

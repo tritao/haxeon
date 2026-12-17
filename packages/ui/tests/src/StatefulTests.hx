@@ -1,6 +1,8 @@
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
@@ -101,6 +103,29 @@ private class Empty implements View {
 		return context.createNode(context.rootId("empty"), LayoutVisualKind.Box);
 }
 
+/** Shows the counter `shown` of two, a and b, keeping the other one alive when `keep`. */
+@:access(haxeon.ui.core.ViewRoot) struct Switcher implements Component implements Equatable {
+	public final shown:String;
+	public final keep:Bool;
+
+	public function new(shown:String, keep:Bool) {
+		this.shown = shown;
+		this.keep = keep;
+	}
+
+	public function scopeKey():String
+		return "switcher";
+
+	public function body(context:BuildContext):ViewRoot {
+		var root = context.createNode(context.rootId("switcher"), LayoutVisualKind.Box);
+		var child:View = new Counter(shown == "a" ? 1 : 2);
+		root.add(context.withScope(new Key(shown), () -> child.build(context).node()));
+		var other = shown == "a" ? "b" : "a";
+		if (keep) context.withScope(new Key(other), () -> context.keepAlive("counter"));
+		return root;
+	}
+}
+
 class StatefulMain {
 	public static function stateLivesWithTheMount():Void {
 		CounterLog.reset();
@@ -141,6 +166,43 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** Shows a, then b, then a again; returns whether a's state came back. */
+	static function switchBack(keep:Bool, release:Bool):Bool {
+		CounterLog.reset();
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(100, 100);
+		var view:View = new Switcher("a", keep);
+		function build():View return view;
+		ui.submit(new KeyedRoot("1", build), frame);
+		var first = CounterLog.last;
+		if (first == null) throw new Exception("a made no state");
+		first.count = 7;
+		view = new Switcher("b", keep);
+		ui.submit(new KeyedRoot("2", build), frame);
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (release) {
+			ui.releaseRetained();
+			ui.submit(new KeyedRoot("4", build), frame);
+		}
+		// While hidden, a change to what a's body read does not run it.
+		var bodies = CounterLog.bodies;
+		first.count = 8;
+		ui.submit(new KeyedRoot(release ? "4" : "3", build), frame);
+		if (keep && CounterLog.bodies != bodies) throw new Exception("a hidden body ran");
+		view = new Switcher("a", keep);
+		ui.submit(new KeyedRoot("5", build), frame);
+		var kept = !first.disposed && CounterLog.created == 2;
+		if (kept && CounterLog.bodies == bodies) throw new Exception("a shown again did not run with its change");
+		ui.dispose();
+		return kept;
+	}
+
+	public static function keptChildKeepsItsState():Void {
+		if (!switchBack(true, false)) return Expect.fail("a kept child lost its state");
+		if (switchBack(false, false)) return Expect.fail("a child not kept kept its state");
+		if (!switchBack(true, true)) return Expect.fail("a kept child lost its state at a live-edit release");
+	}
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -164,6 +226,9 @@ class StatefulMain {
 #if !wasm
 @:test function stateLivesWithTheMount():Void
 	StatefulMain.stateLivesWithTheMount();
+
+@:test function keptChildKeepsItsState():Void
+	StatefulMain.keptChildKeepsItsState();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();
