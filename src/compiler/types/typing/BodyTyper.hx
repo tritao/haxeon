@@ -419,7 +419,7 @@ class BodyTyper implements BodyTyping {
 				physicalOwner, ownerTypeArguments, inference);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			// The editor indexes what the body's statements that type give (`TypingSession.typePartialBodies`): a declared body, as
 			// a specialization's is its generic function's. An unannotated one reads the signature the table settled then.
@@ -444,7 +444,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			partialBody = false;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			partialBody = false;
 			throw error;
 		}
@@ -458,7 +458,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1368,7 +1368,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeFieldInitializerExpression(field, scope, type, label);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1412,7 +1412,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeInferredFieldInitializerExpression(declared, scope, owner, provisional);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}

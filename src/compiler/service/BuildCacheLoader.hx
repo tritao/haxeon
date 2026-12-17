@@ -2,11 +2,11 @@ package compiler.service;
 
 import compiler.backend.BackendTargets;
 import compiler.core.Paths;
+import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
-import compiler.driver.QueryStoreFiles;
 import haxe.Json;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -91,7 +91,7 @@ class BuildCacheLoader {
 			var legacyQueries = Path.join([sdkRoot, "queries"]);
 			if (FileSystem.exists(legacyQueries) && FileSystem.isDirectory(legacyQueries))
 				return legacyQueries;
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		return null;
 	}
 
@@ -115,7 +115,7 @@ class BuildCacheLoader {
 			absRoot = FileSystem.absolutePath(root);
 			if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
 				return null;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 		var rootKey = Paths.key(absRoot) + (isBase ? ":base" : ":project");
@@ -132,7 +132,7 @@ class BuildCacheLoader {
 				if (FileSystem.isDirectory(sub))
 					candidates.push({dir: sub, used: QueryStoreFiles.lastUsedTime(sub)});
 			}
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		// Prefer the most recently used store directory when a cache root holds multiple configurations.
 		candidates.sort((left, right) -> left.used > right.used ? -1 : left.used < right.used ? 1
 			: Reflect.compare(left.dir, right.dir));
@@ -167,7 +167,7 @@ class BuildCacheLoader {
 		var base:Dynamic;
 		try {
 			base = Json.parse(rest.substr(0, projectSep));
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return false;
 		}
 		if (base == null)

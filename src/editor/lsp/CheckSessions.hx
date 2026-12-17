@@ -87,7 +87,7 @@ class CheckSessions {
 			if (!FileSystem.exists(linkPath)
 				|| FileSystem.stat(linkPath).mtime.getTime() < FileSystem.stat(configuration.file).mtime.getTime())
 				return null;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 		return CompilerClient.checkSessionLink(linkPath);

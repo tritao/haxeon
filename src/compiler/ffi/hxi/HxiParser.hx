@@ -273,7 +273,7 @@ class HxiParser {
 			try {
 				value = Int64.parseString(token.text);
 				parsed = true;
-			} catch (_:Dynamic)
+			} catch (_:haxe.Exception)
 				fail('Flag integer literal "${token.text}" is outside the signed 64-bit range', token.span);
 		}
 		if (!parsed)

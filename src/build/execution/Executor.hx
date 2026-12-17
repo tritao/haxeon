@@ -140,7 +140,7 @@ class Executor implements ExecutionBackend {
 								environment: withBuildStart(action, variables)
 							});
 							processActions.push({action: action, fingerprint: fingerprint});
-						} catch (error:Dynamic) {
+						} catch (error:haxe.Exception) {
 							waveResults.set(action.id.key(),
 								new ActionResult(action.id, 1, false, false, null, Std.string(error)));
 						}
@@ -153,7 +153,7 @@ class Executor implements ExecutionBackend {
 				var statuses:Array<Int>;
 				try {
 					statuses = ProcessRunner.runConcurrent(processTasks, workerCount, environment.buildRoot);
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					statuses = [for (_ in processTasks) 1];
 					for (item in processActions)
 						waveResults.set(item.action.id.key(),
@@ -184,7 +184,7 @@ class Executor implements ExecutionBackend {
 						waveResults.set(item.action.id.key(),
 							new ActionResult(item.action.id, status, false, false, item.fingerprint,
 							status == 0 ? null : 'Action exited with status $status'));
-					} catch (error:Dynamic) {
+					} catch (error:haxe.Exception) {
 						waveResults.set(item.action.id.key(),
 							new ActionResult(item.action.id, 1, false, false, null, Std.string(error)));
 					}
@@ -332,7 +332,7 @@ class Executor implements ExecutionBackend {
 						slotted--;
 						mutex.release();
 						signal.release();
-						var status = try wait() catch (_:Dynamic) 1,
+						var status = try wait() catch (_:haxe.Exception) 1,
 							granted = new Lock();
 						mutex.acquire();
 						slotRequests.push(granted);
@@ -344,8 +344,8 @@ class Executor implements ExecutionBackend {
 					}
 					var actionStarted = Sys.time() * 1000.0;
 					var result = try executeAction(currentAction, dependencyFingerprints, null, false,
-						outsideSlot) catch (error:Dynamic) new ActionResult(currentAction.id, 1, false, false, null,
-						Std.string(error));
+						outsideSlot) catch (error:haxe.Exception)
+						new ActionResult(currentAction.id, 1, false, false, null, Std.string(error));
 					result.elapsedMs = Sys.time() * 1000.0 - actionStarted;
 					if (holdsToken && server != null)
 						server.release();
@@ -445,7 +445,7 @@ class Executor implements ExecutionBackend {
 		try {
 			if (FileSystem.exists(path))
 				FileSystem.deleteFile(path);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 
 	/** Tells an action under a shared tree's lock when this execution began (see `haxeon-locked.cmake`). */
 	function withBuildStart(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
@@ -574,7 +574,7 @@ class Executor implements ExecutionBackend {
 			}
 			return new ActionResult(action.id, status, false, false, fingerprint,
 				status == 0 ? null : 'Action exited with status $status');
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			return new ActionResult(action.id, 1, false, false, null, Std.string(error));
 		}
 	}

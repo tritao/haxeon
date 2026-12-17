@@ -262,7 +262,7 @@ class LspProtocol {
 		var request:Dynamic;
 		try {
 			request = Json.parse(message);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return [error(null, -32700, "Parse error")];
 		}
 		return handleParsed(request);
@@ -343,7 +343,7 @@ class LspProtocol {
 			return id == null ? [] : [error(id, failure.code, failure.message)];
 		} catch (_:CancellationError) {
 			return id == null ? [] : [error(id, -32800, "Request cancelled")];
-		} catch (failure:Dynamic) {
+		} catch (failure:haxe.Exception) {
 			return id == null ? [] : [error(id, -32603, Std.string(failure))];
 		}
 	}
@@ -952,7 +952,7 @@ class LspProtocol {
 								diagnosticMutex.release();
 							}
 							throw cancel;
-						} catch (_:CompileError) {} catch (_:Dynamic) {
+						} catch (_:CompileError) {} catch (_:haxe.Exception) {
 							portable.CurrentThread.recoverStackOverflow();
 						}
 						if (trackBackground) {
@@ -2078,7 +2078,7 @@ class LspProtocol {
 			throw cancelled
 		catch (error:CompileError) {
 			foregroundAnalysisFailure = error.diagnostic.format();
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			foregroundAnalysisFailure = Std.string(error);
 		}
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;

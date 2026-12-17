@@ -83,7 +83,7 @@ class CompilationUnitSession {
 
 			var created = new Compiler(request.stdlib, null, null, stored);
 			return created.storeLoaded ? created : null;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			report("compilation unit cache ignored: " + Std.string(error));
 			return null;
 		}
@@ -182,7 +182,7 @@ class CompilationUnitSession {
 
 			// 4. Enforce bounded disk cache size while protecting all keys used or saved in this build.
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 
 	/**
@@ -447,7 +447,7 @@ class CompilationUnitSession {
 			var full = FileSystem.fullPath(path);
 			if (full != null)
 				return Paths.key(full);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		return Paths.key(Path.normalize(path));
 	}
 

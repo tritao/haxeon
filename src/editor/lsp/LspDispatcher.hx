@@ -218,7 +218,7 @@ class LspDispatcher {
 						scheduleWorkspaceIndexFromWorker();
 				}
 			}
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		stopped.release();
 	}
 
@@ -419,7 +419,7 @@ class LspDispatcher {
 	}
 
 	static function parseMessage(message:String):Dynamic {
-		return try Json.parse(message) catch (_:Dynamic) null;
+		return try Json.parse(message) catch (_:haxe.Exception) null;
 	}
 
 	static function parsedMethod(parsed:Dynamic):Null<String> {

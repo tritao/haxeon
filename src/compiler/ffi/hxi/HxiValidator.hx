@@ -453,7 +453,8 @@ class HxiValidator {
 									fail('Owned output parameter "${parameter.name}" must point to a typed opaque pointer',
 										parameter.span);
 								else
-									validateReleaseFunction(value, '$name.${parameter.name}', outputValue, releaseSymbol,
+									validateReleaseFunction(value, '$name.${parameter.name}', outputValue,
+										releaseSymbol,
 										declarations, parameter.span);
 							case Borrowed | Unspecified:
 						}
@@ -591,7 +592,7 @@ class HxiValidator {
 				}
 			case _: return;
 		};
-		var classified = try abi.classify(pointee) catch (error:Dynamic) {
+		var classified = try abi.classify(pointee) catch (error:haxe.Exception) {
 			fail(Std.string(error), span);
 			VoidValue;
 		};
@@ -880,7 +881,7 @@ class HxiValidator {
 					fail("Callbacks support scalar, aggregate, and pointer arguments with scalar, aggregate, or void results",
 						span);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			fail(Std.string(error), span);
 		}
 

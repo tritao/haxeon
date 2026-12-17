@@ -126,7 +126,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		File.saveContent(Path.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
 		FileSystem.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
-			try FileSystem.deleteDirectory(temporary) catch (_:Dynamic) {}
+			try FileSystem.deleteDirectory(temporary) catch (_:haxe.Exception) {}
 	}
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {

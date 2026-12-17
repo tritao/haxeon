@@ -173,7 +173,7 @@ class ShaderBuild {
 				signature: record.requiredString("signature"),
 				output: record.requiredString("output")
 			};
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

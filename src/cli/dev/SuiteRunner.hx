@@ -181,7 +181,7 @@ class SuiteRunner {
 					mutex.acquire();
 					resolved.set(pin.variable, path);
 					mutex.release();
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					mutex.acquire();
 					errors.push('${pin.main}: $error');
 					mutex.release();
@@ -215,7 +215,7 @@ class SuiteRunner {
 			try {
 				for (suite in members)
 					lane.results.push(runOne(suite, false));
-			} catch (error:Dynamic) {
+			} catch (error:haxe.Exception) {
 				summaryMutex.acquire();
 				failed = true;
 				summaryMutex.release();
@@ -245,7 +245,7 @@ class SuiteRunner {
 							break;
 						results[index] = runOne(members[index], false);
 					}
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					summaryMutex.acquire();
 					failed = true;
 					summaryMutex.release();
@@ -331,7 +331,7 @@ class SuiteRunner {
 			return 127;
 		}
 		launchMutex.acquire();
-		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Dynamic) {
+		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:haxe.Exception) {
 			launchMutex.release();
 			File.saveContent(log, 'Could not start bash: $error\n');
 			return 127;
@@ -339,7 +339,7 @@ class SuiteRunner {
 		launchMutex.release();
 		process.stdin.close();
 		var output:Null<sys.io.FileOutput> = null, buffer = Bytes.alloc(16384);
-		var failure:Dynamic = null;
+		var failure:Null<haxe.Exception> = null;
 		try {
 			output = File.write(log);
 			while (true) {
@@ -352,14 +352,14 @@ class SuiteRunner {
 					try {
 						Sys.stdout().writeBytes(buffer, 0, count);
 						Sys.stdout().flush();
-					} catch (error:Dynamic) {
+					} catch (error:haxe.Exception) {
 						consoleMutex.release();
 						throw error;
 					}
 					consoleMutex.release();
 				}
 			}
-		} catch (_:haxe.io.Eof) {} catch (error:Dynamic) {
+		} catch (_:haxe.io.Eof) {} catch (error:haxe.Exception) {
 			failure = error;
 		}
 		if (output != null)
@@ -468,17 +468,17 @@ class SuiteRunner {
 		if (!FileSystem.exists("/proc/loadavg"))
 			return "n/a";
 		var input = File.read("/proc/loadavg");
-		var text = try input.readAll().toString() catch (_:Dynamic) "";
+		var text = try input.readAll().toString() catch (_:haxe.Exception) "";
 		input.close();
 		var value = text.split(" ")[0];
 		return value == "" ? "n/a" : value;
 	}
 
 	static function cores():String
-		return try StringTools.trim(capture("getconf", ["_NPROCESSORS_ONLN"])) catch (_:Dynamic) "n/a";
+		return try StringTools.trim(capture("getconf", ["_NPROCESSORS_ONLN"])) catch (_:haxe.Exception) "n/a";
 
 	static function git(home:String, arguments:Array<String>):String
-		return try StringTools.rtrim(capture("git", ["-C", home].concat(arguments))) catch (_:Dynamic) "";
+		return try StringTools.rtrim(capture("git", ["-C", home].concat(arguments))) catch (_:haxe.Exception) "";
 
 	static function capture(command:String, arguments:Array<String>):String {
 		var process = new Process(command, arguments);

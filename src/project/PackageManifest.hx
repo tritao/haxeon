@@ -372,7 +372,7 @@ class PackageManifest {
 		var raw:Dynamic;
 		try {
 			raw = isToml(path) ? TomlParser.parse(content) : Json.parse(content);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
 		if (!ManifestSchema.isObject(raw))
@@ -464,7 +464,7 @@ class PackageManifest {
 				throw new InternalError('$path "unscopedSourceRoots" must name roots listed in "sourceRoots"');
 		try {
 			Target.parse(target);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError('$path has an invalid target "$target": ${Std.string(error)}');
 		}
 		var rawDependencies = raw.optionalObject("dependencies");
@@ -521,7 +521,7 @@ class PackageManifest {
 			for (supportedTarget in supportedTargets)
 				try {
 					Target.parse(supportedTarget);
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${Std.string(error)}');
 				}
 			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets);

@@ -164,7 +164,7 @@ class TestRegistration {
 				if (bytes.get(index) == 0)
 					return "";
 			return bytes.toString();
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return "";
 		}
 	}

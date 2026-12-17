@@ -105,7 +105,7 @@ class FunctionLambdas {
 		var wrapped = new SourceFile(file.path, "class L { static function f() " + file.slice(start, end) + " }");
 		return try AstPredicates.endsInExpression(new Parser(new Lexer(wrapped).tokenize()).parseProgram().classes[0]
 			.methods[0].body.decode())
-			catch (_:Dynamic) true;
+			catch (_:haxe.Exception) true;
 	}
 
 	/** The row of the bracket that closes the one at `open`, or -1. */

@@ -75,7 +75,7 @@ class WorkspaceManifest {
 			parsed:Dynamic;
 		try {
 			parsed = Json.parse(File.getContent(absolute));
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError('Invalid workspace file $absolute: $error');
 		}
 		var document = ManifestObject.tryOf(parsed, absolute),

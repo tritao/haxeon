@@ -281,18 +281,17 @@ class CompilerServer {
 					if (activity && running)
 						try
 							publishState()
-						catch (_:Dynamic) {}
+						catch (_:haxe.Exception) {}
 					if (!answered)
 						send(client, Status(status));
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
 					// Keep internal failures in the worker log without changing the protocol or printing source diagnostics twice.
-					if (request != null && CompilerSession.traceFailures(request) && (error is haxe.Exception)
-						&& !(error is CompileError) && !(error is UsageError)) {
-						var exception:haxe.Exception = cast error;
+					if (request != null && CompilerSession.traceFailures(request) && !(error is CompileError)
+						&& !(error is UsageError)) {
 						var stage = answered ? "background compile" : "compile";
-						Sys.println('$stage failed for ${request.entry}: ' + exception.details());
+						Sys.println('$stage failed for ${request.entry}: ' + error.details());
 					} else if (answered)
 						Sys.println("background compile failed: " + Std.string(error));
 					if (!answered)
@@ -305,7 +304,7 @@ class CompilerServer {
 							} else
 								send(client, Message(Std.string(error)));
 							send(client, Status(1));
-						} catch (_:Dynamic) {}
+						} catch (_:haxe.Exception) {}
 				}
 				if (!answered) {
 					if (compiled)
@@ -344,7 +343,7 @@ class CompilerServer {
 				if (activity)
 					idleDeadline = Sys.time() + idleSeconds;
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
 		}
 		recordLiveState(session);
@@ -357,12 +356,12 @@ class CompilerServer {
 		try {
 			if (File.getContent(statePath) == descriptor)
 				FileSystem.deleteFile(statePath);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		listener.close();
 		if (shutdown != null) {
 			try
 				send(shutdown, Status(0))
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 			shutdown.close();
 		}
 	}
@@ -375,8 +374,7 @@ class CompilerServer {
 			session:CompilerSession):ServedCompile {
 		var cancellation = new CancellationToken();
 		var retyped = 0;
-		var failed = false;
-		var failure:Dynamic = null;
+		var failure:Null<haxe.Exception> = null;
 		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
 		var staged:Dynamic = Reflect.copy(request);
@@ -450,8 +448,7 @@ class CompilerServer {
 				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
 					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
 					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
-			catch (error:Dynamic) {
-				failed = true;
+			catch (error:haxe.Exception) {
 				failure = error;
 			}
 			if (counting)
@@ -468,7 +465,7 @@ class CompilerServer {
 			// The person who asked for the build waits on it: else a loaded machine may run it on efficiency cores.
 			compile = std.thread.Thread.spawn("haxeon.compile", run, std.thread.Thread.ThreadUrgency.Interactive);
 			watchRequester(client, finished, cancellation);
-		} catch (_:Dynamic)
+		} catch (_:haxe.Exception)
 			cancellation.cancel();
 		// Joined, not only finished: the collection after the build must not scan the thread's stack, whose stale values it would
 		// keep alive, more or fewer as the thread happens to be further along leaving.
@@ -477,14 +474,15 @@ class CompilerServer {
 			started.join();
 		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
 		// next build starts from them.
-		if (failed) {
+		var thrown = failure;
+		if (thrown != null) {
 			session.descriptors.forget();
 			for (output in outputs)
 				try
 					if (FileSystem.exists(output.temporary))
 						FileSystem.deleteFile(output.temporary)
-				catch (_:Dynamic) {}
-			throw failure;
+				catch (_:haxe.Exception) {}
+			throw thrown;
 		}
 		CompilerMemoryLog.record(request.output, session);
 		// A check builds nothing: what it can publish is its API description (`--api-json`).
@@ -526,13 +524,13 @@ class CompilerServer {
 					promote();
 					session.confirmPublishedOutput(request.output);
 					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					session.descriptors.forget();
 					for (output in outputs)
 						try
 							if (FileSystem.exists(output.temporary))
 								FileSystem.deleteFile(output.temporary)
-						catch (_:Dynamic) {}
+						catch (_:haxe.Exception) {}
 					Sys.println("could not write the full module: " + Std.string(error));
 				}
 			}
@@ -677,7 +675,7 @@ class CompilerServer {
 	 * one at its end.
 	 */
 	static function requesterGone(client:Socket):Bool
-		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:Dynamic) true;
+		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:haxe.Exception) true;
 
 	/**
 	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
@@ -762,7 +760,7 @@ class CompilerServer {
 		try {
 			if (session.recordLiveState())
 				Sys.println('recorded live history: ${Math.round((Sys.time() - started) * 1000)} ms');
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			Sys.println("could not record live history: " + Std.string(error));
 		}
 	}
@@ -790,7 +788,7 @@ class CompilerServer {
 					cancellation.cancel();
 					try
 						watched.input.readByte()
-					catch (_:Dynamic) {}
+					catch (_:haxe.Exception) {}
 					break;
 				}
 		while (!finished()) {}
@@ -813,7 +811,7 @@ class CompilerServer {
 			client.setTimeout(REQUESTER_CLOSE_SECONDS);
 			while (Sys.time() < deadline)
 				client.input.readByte();
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 
 	static function send(client:Socket, response:CompilerServerResponse):Void

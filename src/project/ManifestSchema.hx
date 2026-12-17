@@ -51,7 +51,7 @@ class ManifestObject {
 		var parsed:Dynamic;
 		try {
 			parsed = haxe.Json.parse(content);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError('Could not parse ${kind == null ? "" : kind + " "}$path: ${Std.string(error)}');
 		}
 		return of(parsed, path);

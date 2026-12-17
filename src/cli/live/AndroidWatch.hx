@@ -107,7 +107,7 @@ class AndroidWatch {
 			session: session,
 			target: target,
 			baseline: baseline
-		}) catch (error:Dynamic) {
+		}) catch (error:haxe.Exception) {
 			Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
 			1;
 		};
@@ -147,7 +147,7 @@ class AndroidWatch {
 
 	/** Sends the edit; the device's acknowledgement makes its baseline the one the next edit compiles against. */
 	static function send(edit:AndroidEdit, baseline:String):Void {
-		var reply = try exchange(edit.payload) catch (error:Dynamic) {
+		var reply = try exchange(edit.payload) catch (error:haxe.Exception) {
 			Sys.println('haxeon: could not send the ${edit.kind}: $error (is the app running?)');
 			FileSystem.deleteFile(edit.baseline);
 			return;
@@ -192,7 +192,7 @@ class AndroidWatch {
 			var status = socket.input.readInt32(), revision = socket.input.readInt32();
 			socket.close();
 			return {status: status, revision: revision};
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			socket.close();
 			throw error;
 		}

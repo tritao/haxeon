@@ -53,7 +53,7 @@ class WatchEvents {
 	public static function reset(path:String):Void {
 		try
 			File.saveContent(path, "")
-		catch (error:Dynamic)
+		catch (error:haxe.Exception)
 			Sys.stderr().writeString('haxeon: could not start $path: ${Std.string(error)}\n');
 	}
 
@@ -89,6 +89,6 @@ class WatchEvents {
 			output.writeString(text);
 			output.close();
 			#end
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 }

@@ -29,10 +29,10 @@ class AtomicFile {
 		while (true) {
 			try {
 				if (Sys.systemName() == "Windows" && FileSystem.exists(destination))
-					try FileSystem.deleteFile(destination) catch (_:Dynamic) {}
+					try FileSystem.deleteFile(destination) catch (_:haxe.Exception) {}
 				FileSystem.rename(source, destination);
 				return;
-			} catch (error:Dynamic) {
+			} catch (error:haxe.Exception) {
 				if (Sys.time() >= deadline)
 					throw error;
 			}
@@ -58,11 +58,11 @@ class AtomicFile {
 		try {
 			File.saveContent(temporary, content);
 			replaceFile(temporary, path);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			try
 				if (FileSystem.exists(temporary))
 					FileSystem.deleteFile(temporary)
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 			throw error;
 		}
 		#end

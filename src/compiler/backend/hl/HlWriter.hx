@@ -99,10 +99,10 @@ class HlWriter {
 			open = false;
 			destination.close();
 			sys.FileSystem.rename(temporary, path);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			if (open)
-				try destination.close() catch (_:Dynamic) {}
-			try sys.FileSystem.deleteFile(temporary) catch (_:Dynamic) {}
+				try destination.close() catch (_:haxe.Exception) {}
+			try sys.FileSystem.deleteFile(temporary) catch (_:haxe.Exception) {}
 			throw error;
 		}
 	}

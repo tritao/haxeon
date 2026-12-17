@@ -44,7 +44,7 @@ class MsvcEnvironment {
 				unavailable.set(tools.argument, true);
 				result = false;
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			ensureMutex.release();
 			throw error;
 		}

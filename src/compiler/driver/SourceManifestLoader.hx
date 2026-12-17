@@ -117,7 +117,7 @@ class SourceManifestLoader {
 				}
 				compiler.update(place.path, source, place.module, place.physical, place.packageCode);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError("Could not load compiler source " + current + ": " + Std.string(error));
 		}
 		// The manifest is the program's list of files, not the session's identity: a file it no longer names leaves the program

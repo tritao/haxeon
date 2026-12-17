@@ -508,7 +508,7 @@ class WasmLinearModuleBuilder {
 			for (argument in fn.arguments)
 				try
 					parameters.push(WasmModuleSupport.requireValueType(argument.type))
-				catch (error:Dynamic)
+				catch (error:haxe.Exception)
 					throw new InternalError('Wasm function ${fn.name} has an unsupported parameter type: $error');
 			var results:Array<WasmValueType> = [],
 				signature = scalarAbi.signatures.get(fn.symbol.symbolId());
@@ -517,7 +517,7 @@ class WasmLinearModuleBuilder {
 					for (result in scalarAbi.resultTypes(signature))
 						WasmModuleSupport.requireValueType(result)
 				]
-			catch (error:Dynamic)
+			catch (error:haxe.Exception)
 				throw new InternalError('Wasm function ${fn.name} has an unsupported result type: $error');
 			var type:WasmFunctionType = {parameters: parameters, results: results};
 			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));

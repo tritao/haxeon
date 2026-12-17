@@ -67,7 +67,7 @@ class ProgramProject {
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
 				try
 					FileTree.remove(directory)
-				catch (_:Dynamic) {} // in use by another run, or already gone: the next run tries again
+				catch (_:haxe.Exception) {} // in use by another run, or already gone: the next run tries again
 		}
 	}
 }

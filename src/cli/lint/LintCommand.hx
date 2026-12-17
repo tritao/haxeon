@@ -164,9 +164,10 @@ class LintCommand {
 			var source = File.getContent(path), file = new SourceFile(path, source);
 			// Unused imports read the raw tokens: with directives blanked out, an import used only in an inactive branch would look
 			// unused, so a file the raw lexer rejects (it has `#if`) is not judged. Order reads through the directives.
-			var tokens:Null<Array<compiler.syntax.Token>> = try new Lexer(file).tokenize() catch (_:Dynamic) null;
+			var tokens:Null<Array<compiler.syntax.Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception)
+				null;
 			var orderTokens:Null<Array<compiler.syntax.Token>> = checkOrder
-				? (try ImportOrder.tokens(path, source) catch (_:Dynamic) null) : null;
+				? (try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null) : null;
 			var roots = command.rootsFor(path, source),
 				resolve = (importPath:String) -> command.resolve(roots, importPath),
 				off = rulesOff(source);
@@ -176,11 +177,11 @@ class LintCommand {
 				resolve).filter(block -> block.sorted != null) : [];
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics)
-				? (try FormatTokenTools.code(path, source) catch (_:Dynamic) null) : null;
+				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
-				? (try FunctionLambdas.find(path, source) catch (_:Dynamic)[]) : [];
+				? (try FunctionLambdas.find(path, source) catch (_:haxe.Exception)[]) : [];
 			var emptied = checkResize && !off.exists("resize-to-empty") && code != null ? ResizeToEmpty.find(code) : [];
 			var booleans = checkBooleans && !off.exists("redundant-boolean")
 				&& code != null ? RedundantBooleans.find(code, source) : [];
@@ -432,7 +433,7 @@ class LintCommand {
 		var roots:Array<String> = [], directory = Path.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decode(key, File.getContent(key))
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
 			for (sourceRoot in sourceRoots ?? ["src"])
@@ -486,7 +487,7 @@ class LintCommand {
 		if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 			try
 				program = new Parser(new Lexer(new SourceFile(path, File.getContent(path))).tokenize()).parseProgram()
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 		programs.set(path, program);
 		return program;
 	}

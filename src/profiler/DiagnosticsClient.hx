@@ -55,7 +55,7 @@ class DiagnosticsClient {
 		try {
 			socket.connect(new Host(host), port);
 			bytes = readExact(16);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			close();
 			throw error;
 		}
@@ -79,7 +79,7 @@ class DiagnosticsClient {
 			}
 			try
 				requestService(SERVICE_CONTROL, CONTROL_AUTHENTICATE, Bytes.ofString(token))
-			catch (_:Dynamic) {
+			catch (_:haxe.Exception) {
 				close();
 				throw new InternalError("HLDI authentication failed");
 			}
@@ -140,7 +140,7 @@ class DiagnosticsClient {
 		closed = true;
 		try
 			socket.close()
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 
 	function request(type:Int, payload:Bytes):Bytes {

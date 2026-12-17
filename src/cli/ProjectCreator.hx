@@ -324,7 +324,7 @@ class ProjectCreator {
 			File.saveBytes(templatePath, templateBytes);
 			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, templatePath], projectRoot, new Map(),
 				true);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			Sys.println('    (differs from the current SDK template; install git to display a unified diff)');
 		}
 	}

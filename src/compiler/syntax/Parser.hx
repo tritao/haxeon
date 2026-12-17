@@ -2686,7 +2686,7 @@ class Parser {
 			exprStack.truncate(savedExprLen);
 			activeBuilder = prevBuilder;
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
 			activeBuilder = prevBuilder;

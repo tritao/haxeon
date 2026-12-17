@@ -206,7 +206,7 @@ class NativeCache {
 		try {
 			if (usable(marker))
 				return;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return;
 		}
 		var home = scriptHome;
@@ -226,11 +226,11 @@ class NativeCache {
 			FileSystem.rename(marker, aside);
 			if (usable(aside) && !FileSystem.exists(marker))
 				FileSystem.rename(aside, marker);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		try {
 			if (FileSystem.exists(aside))
 				FileSystem.deleteFile(aside);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 
 	/**

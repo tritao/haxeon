@@ -858,7 +858,7 @@ class LanguageService {
 			recoverCurrentSyntax(entryModule);
 			PeakProbe.mark("lsp-recover-done");
 			throw error;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			var message = Std.string(error);
 			if ((roots == null || roots.length == 0) && message == "Stack overflow")
 				recordAnalysisOutcome(entryModule, Failed(message));
