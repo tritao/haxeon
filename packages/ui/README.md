@@ -173,14 +173,7 @@ The `nativekit_ui_layout_invariants` test runs 2,000 deterministic randomized
 trees by default. Increase coverage for sanitizer jobs with, for example,
 `NKUI_LAYOUT_FUZZ_CASES=100000 build-ui/nativekit_ui_layout_invariants_test`.
 
-With examples enabled, run the C API showcase with:
-
-```sh
-./build-ui/nativekit_ui_c_api
-```
-
-It supports `--smoke-test` for a bounded rendering run. The Haxe framework
-showcase lives under `examples/ui_showcase`, and its web app under
+The Haxe framework showcase lives under `examples/ui_showcase`, and its web app under
 `examples/ui_showcase_web`. The framework's tests are the tests
 project in `tests` (`@:test` functions in `tests/src`, helpers in
 `tests/support`), run with `scripts/haxeon test --project packages/ui`; on Linux

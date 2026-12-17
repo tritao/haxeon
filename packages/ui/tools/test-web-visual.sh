@@ -45,8 +45,8 @@ if [[ ! -f "$artifact_dir/index.html" || ! -f "$host_wasm_artifact" || ! -f "$gu
 fi
 nativekit_dir=${NATIVEKIT_DIR:-"$(cd "$repo_dir/../.." && pwd)/vendor/nativekit"}
 stale_native_source=$(find "$repo_dir/native/src" "$repo_dir/native/include" \
-    "$repo_dir/native/cmake" "$repo_dir/native/vendor" "$repo_dir/examples/ui_showcase_web/native" \
-    "$nativekit_dir/src" "$nativekit_dir/include" \
+    "$repo_dir/native/cmake" "$repo_dir/examples/ui_showcase_web/native" \
+    "$nativekit_dir/src" "$nativekit_dir/include" "$nativekit_dir/modules" \
     \( -type d \( -name .git -o -name build -o -name build-web -o -name build-ui \
         -o -name .tools \) -prune \) -o \
     \( -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' \
@@ -58,6 +58,8 @@ haxe_source_dirs=(
     "$repo_dir/bindings"
     "$repo_dir/examples/ui_showcase"
     "$haxeon_dir/packages/platform/bindings"
+    "$haxeon_dir/packages/canvas/src"
+    "$haxeon_dir/packages/canvas/bindings"
 )
 [[ ! -d "$haxeon_dir/src" ]] || haxe_source_dirs+=("$haxeon_dir/src")
 stale_haxe_source=$(find "${haxe_source_dirs[@]}" -type f \
