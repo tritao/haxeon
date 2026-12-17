@@ -57,8 +57,6 @@ import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
-import compiler.types.TypedAst.TypedSwitchArrayPattern;
-import compiler.types.TypedAst.TypedSwitchArrayElement;
 import compiler.core.Diagnostic;
 import compiler.core.UnresolvedNameKind;
 import compiler.core.Diagnostic.CompileError;
@@ -2163,11 +2161,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId: valueId,
-					enumName: info.enumName,
-					index: info.index,
-					bindings: [],
-					predicates: []
+					valueId:valueId,
+						enumName:info.enumName,
+						index:info.index,
+						bindings:[],
+						predicates:[]
 				};
 			case Call(name, written, span, reference):
 				var info = patternConstructor(name, span, reference, expected, scope);
@@ -2188,11 +2186,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId: valueId,
-					enumName: info.enumName,
-					index: info.index,
-					bindings: bindings,
-					predicates: predicates
+					valueId:valueId,
+						enumName:info.enumName,
+						index:info.index,
+						bindings:bindings,
+						predicates:predicates
 				};
 			default: null;
 		};
@@ -3753,7 +3751,10 @@ class BodyTyper implements BodyTyping {
 
 	/** An inline field's initializer, against its annotation `expected`, or giving an unannotated one (`expected` null) its type. */
 	public function typeInlineInitializer(field:compiler.syntax.Ast.AstField, owner:String, expected:Null<CompilerType>,
-			typeParameters:Array<String>):{initializer:TypedBody, value:Null<TypedExpression>} {
+			typeParameters:Array<String>):{
+				initializer:TypedBody,
+				value:Null<TypedExpression>
+			} {
 		var expression = requiredInitializer(field), name = field.name;
 		var body = enterBody(owner + ".__inline", declarationTypeSubstitutions(owner, typeParameters), owner);
 		body.resolution = session.syntaxResolutions.ofInitializer(field);
@@ -5319,7 +5320,8 @@ class BodyTyper implements BodyTyping {
 			return;
 		var valueId = predicate.valueId,
 			literal = valueId == TypedExprId.NONE ? null : enumLiteralId(b, valueId);
-		node.key = literal != null ? 'enum:${literal.index}' : valueId == TypedExprId.NONE ? null : constantPatternKeyId(b,
+		node.key = literal != null ? 'enum:${literal.index}' : valueId == TypedExprId.NONE
+			? null : constantPatternKeyId(b,
 			valueId);
 		if (node.key == null)
 			node.opaque = true;
