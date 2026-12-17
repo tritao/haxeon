@@ -6,7 +6,7 @@ import haxeon.Hashing;
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
 	public inline function new(value:Null<String>) {
-		if (value == null || value.isEmpty()) throw "Widget keys must not be empty";
+		if (value == null || value.isEmpty()) throw new Exception("Widget keys must not be empty");
 		this = value;
 	}
 
@@ -55,7 +55,7 @@ class KeyScope {
 
 	/** The scope `key` names within this one, made once and reused while its tree keeps it. */
 	public function child(key:Key):KeyScope {
-		if (key == null) throw "A key scope requires a key";
+		if (key == null) throw new Exception("A key scope requires a key");
 		var name = key.rawValue;
 		var found = table.findScope(this, name);
 		if (found != null) return found;
@@ -86,13 +86,13 @@ class KeyScope {
 
 	/** FNV-1a of this scope's path followed by `localKey`'s segment: the hash of `widgetPath(localKey)`'s text. */
 	internal function localHash(localKey:String):Int {
-		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
+		if (localKey == null || localKey.isEmpty()) throw new Exception("Local widget keys must not be empty");
 		return segmentHash(hash, localKey);
 	}
 
 	/** The path of the widget `localKey` names in this scope: the one cached with its ID, or a new one. */
 	public function widgetPath(localKey:String):WidgetPath {
-		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
+		if (localKey == null || localKey.isEmpty()) throw new Exception("Local widget keys must not be empty");
 		return table.findPath(this, localKey) ?? new WidgetPath(this, localKey);
 	}
 
@@ -104,7 +104,7 @@ class KeyScope {
 
 	/** Caches `id` as the one resolved for `path`, a path of this scope. */
 	internal function cacheWidgetId(path:WidgetPath, id:WidgetId):Void {
-		if (path.scope != this) throw "A widget path is cached in its own scope";
+		if (path.scope != this) throw new Exception("A widget path is cached in its own scope");
 		if (path.id == null) table.addPath(path);
 		path.id = id;
 	}
@@ -257,7 +257,7 @@ private class KeyTable {
 
 	static function placeScope(slots:Array<Null<KeyScope>>, scope:KeyScope):Void {
 		var parent = scope.parent;
-		if (parent == null) throw "The root scope is not held in its table";
+		if (parent == null) throw new Exception("The root scope is not held in its table");
 		var mask = slots.length - 1, slot = @:privateAccess KeyScope.slotHash(parent, scope.key) & mask;
 		while (slots[slot] != null) slot = (slot + 1) & mask;
 		slots[slot] = scope;

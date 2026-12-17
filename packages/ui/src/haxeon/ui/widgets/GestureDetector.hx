@@ -21,7 +21,7 @@ class GestureDetector implements View {
 
 	/** Shows `child`, feeding its pointer events to `recognizers`. */
 	public function new(key:String, child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
-		if (child == null) throw "GestureDetector requires a child view";
+		if (child == null) throw new Exception("GestureDetector requires a child view");
 		this.key = new Key(key);
 		this.child = child;
 		this.recognizers = recognizers == null ? [] : recognizers.copy();

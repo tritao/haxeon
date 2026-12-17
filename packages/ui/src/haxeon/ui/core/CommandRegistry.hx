@@ -44,9 +44,9 @@ class CommandRegistry implements Observable {
 	public function register(command:Command, scope:String = GlobalScope):Void {
 		validateScope(scope);
 		if (command == null)
-			throw "Command registry cannot register null commands";
+			throw new Exception("Command registry cannot register null commands");
 		if (commands.exists(command.id))
-			throw 'Command ${command.id} is already registered';
+			throw new Exception('Command ${command.id} is already registered');
 		commandsRevision++;
 		commands.set(command.id, command);
 		commandScopes.set(command.id, scope);
@@ -65,9 +65,9 @@ class CommandRegistry implements Observable {
 		var pending:Map<String, Bool> = new Map();
 		for (command in entries) {
 			if (command == null)
-				throw "Command registry cannot register null commands";
+				throw new Exception("Command registry cannot register null commands");
 			if (commands.exists(command.id) || pending.exists(command.id))
-				throw 'Command ${command.id} is already registered';
+				throw new Exception('Command ${command.id} is already registered');
 			pending.set(command.id, true);
 		}
 		commandsRevision++;
@@ -150,7 +150,7 @@ class CommandRegistry implements Observable {
 	 */
 	public function setShortcuts(id:String, shortcuts:Array<Shortcut>):Void {
 		if (id == null || id.isEmpty() || shortcuts == null)
-			throw "Custom shortcuts require a command ID and a list";
+			throw new Exception("Custom shortcuts require a command ID and a list");
 		var unique:Array<Shortcut> = [];
 		for (shortcut in shortcuts)
 			if (shortcut != null && !Lambda.exists(unique, existing -> existing.equals(shortcut)))
@@ -278,7 +278,7 @@ class CommandRegistry implements Observable {
 	/** Runs a callback with a temporary highest-priority scope. */
 	public function withScope<T>(scope:String, callback:Void->T):T {
 		if (callback == null)
-			throw "Command scope callbacks cannot be null";
+			throw new Exception("Command scope callbacks cannot be null");
 		pushScope(scope);
 		defer popScope(scope);
 		return callback();
@@ -290,7 +290,7 @@ class CommandRegistry implements Observable {
 		if (command == null)
 			return false;
 		var succeeded = false;
-		try succeeded = command.execute() catch (error:Dynamic) {
+		try succeeded = command.execute() catch (error:Exception) {
 			notifyInvocation(id, CommandResult.failed(error));
 			throw error;
 		}
@@ -392,7 +392,7 @@ class CommandRegistry implements Observable {
 	public function installHistoryCommands(history:EditHistory,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (history == null)
-			throw "History commands require an edit history";
+			throw new Exception("History commands require an edit history");
 		registerAll([new Command(undoId, "Undo", () -> {
 			history.undo();
 		}, new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
@@ -405,7 +405,7 @@ class CommandRegistry implements Observable {
 	public function installDocumentHistoryCommands(document:EditorDocument,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (document == null)
-			throw "Document history commands require a document";
+			throw new Exception("Document history commands require a document");
 		registerAll([Command.contextual(undoId, "Undo", context -> {
 			if (context.document != document)
 				return CommandResult.rejected("The active document changed");
@@ -424,7 +424,7 @@ class CommandRegistry implements Observable {
 
 	function validateScope(scope:String):Void {
 		if (scope == null || scope.isEmpty())
-			throw "Command scopes require a stable name";
+			throw new Exception("Command scopes require a stable name");
 	}
 
 	static function sameStrings(first:Array<String>, second:Array<String>):Bool {

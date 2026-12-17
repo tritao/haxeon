@@ -25,8 +25,7 @@ class Thread<T> {
 	var run:Null<Void->T>;
 	var done = false;
 	var result:T;
-	var failed = false;
-	var failure:Dynamic = null;
+	var failure:Null<Exception> = null;
 	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
 	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
 
@@ -84,8 +83,9 @@ class Thread<T> {
 		var leaving = exited;
 		if (leaving != null)
 			nativeAwaitExit(leaving);
-		if (failed)
-			throw failure;
+		var thrown = failure;
+		if (thrown != null)
+			throw thrown.unwrap();
 		return result;
 	}
 
@@ -138,11 +138,8 @@ class Thread<T> {
 		var value:T;
 		try {
 			value = call();
-		} catch (error:Dynamic) {
-			finish(() -> {
-				failed = true;
-				failure = error;
-			});
+		} catch (error:Exception) {
+			finish(() -> failure = error);
 			// Uncaught, so the runtime prints it where it happened.
 			throw error;
 		}

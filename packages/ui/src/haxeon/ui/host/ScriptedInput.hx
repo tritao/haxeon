@@ -38,20 +38,20 @@ internal class ScriptedInput {
 	public function new(path:String) {
 		var script = switch Json.parse(File.getContent(path)) {
 			case Ok(value): value;
-			case Err(error): throw 'Input script is not JSON: $error';
+			case Err(error): throw new Exception('Input script is not JSON: $error');
 		}
 		var version = script.field("version"),
 			eventsValue = script.field("events"),
 			source = eventsValue == null ? null : eventsValue.asList();
 		if (version == null || version.asNumber() != 1 || source == null)
-			throw "Invalid input script version/events";
-		if (source.length == 0) throw "Input script cannot be empty";
+			throw new Exception("Invalid input script version/events");
+		if (source.length == 0) throw new Exception("Input script cannot be empty");
 		var previous = -1.0;
 		var expanded:Array<TimedEvent> = [];
 		for (item in source) {
 			var atValue = item.field("at"), at = atValue == null ? null : atValue.asNumber();
 			if (at == null || at < 0 || at < previous)
-				throw "Input script times must be finite, nonnegative and ordered";
+				throw new Exception("Input script times must be finite, nonnegative and ordered");
 			previous = at;
 			expand(item, at, expanded);
 		}
@@ -67,7 +67,7 @@ internal class ScriptedInput {
 		var kindValue = item.field("kind");
 		if (kindValue == null || kindValue.match(Null)) kindValue = item.field("type");
 		var kind = kindValue == null ? null : kindValue.asText();
-		if (kind == null) throw 'Unsupported scripted input kind: $kindValue';
+		if (kind == null) throw new Exception('Unsupported scripted input kind: $kindValue');
 		switch kind {
 			case "move":
 				add(at, PointerTo(number(item, "x", kind), number(item, "y", kind)));
@@ -81,12 +81,12 @@ internal class ScriptedInput {
 				var text = item.field("text");
 				var textValue = text == null ? null : text.asText();
 				if (textValue == null || textValue.isEmpty())
-					throw "Text events require non-empty text";
+					throw new Exception("Text events require non-empty text");
 				add(at, TypeText(textValue));
 			case "checkpoint":
 				var label = item.field("label");
 				var labelValue = label == null ? null : label.asText();
-				if (labelValue == null) throw "Checkpoint requires a text label";
+				if (labelValue == null) throw new Exception("Checkpoint requires a text label");
 				add(at, Checkpoint(labelValue));
 			case "touch":
 				var actionValue = item.field("action");
@@ -95,7 +95,7 @@ internal class ScriptedInput {
 					case "move": NativeKitTypes.TouchAction.Move;
 					case "end": NativeKitTypes.TouchAction.End;
 					case "cancel": NativeKitTypes.TouchAction.Cancel;
-					case _: throw "Touch action must be begin, move, end or cancel";
+					case _: throw new Exception("Touch action must be begin, move, end or cancel");
 				}
 				add(at,
 					TouchAt(action, number(item, "x", kind), number(item, "y", kind), integer(item, "id", kind, 0)));
@@ -111,7 +111,7 @@ internal class ScriptedInput {
 					id = integer(item, "id", kind, 0);
 				var msValue = item.field("ms"),
 					ms = msValue == null || msValue.match(Null) ? 200.0 : number(item, "ms", kind);
-				if (ms <= 0) throw "Drag ms must be positive";
+				if (ms <= 0) throw new Exception("Drag ms must be positive");
 				add(at, TouchAt(NativeKitTypes.TouchAction.Begin, x, y, id));
 				var step = 1;
 				while (step * DRAG_STEP_SECONDS * 1000.0 < ms) {
@@ -125,17 +125,17 @@ internal class ScriptedInput {
 				add(at, BackRequest);
 			case "resize":
 				var width = number(item, "width", kind), height = number(item, "height", kind);
-				if (width <= 0 || height <= 0) throw "Resize events require positive width/height";
+				if (width <= 0 || height <= 0) throw new Exception("Resize events require positive width/height");
 				add(at, ResizeTo(width.toInt(), height.toInt()));
 			case _:
-				throw 'Unsupported scripted input kind: $kindValue';
+				throw new Exception('Unsupported scripted input kind: $kindValue');
 		}
 	}
 
 	/** The number `item.name` holds, which a `kind` event requires. JSON numbers are finite. */
 	static function number(item:JsonValue, name:String, kind:String):Float {
 		var value = item.field(name), result = value == null ? null : value.asNumber();
-		if (result == null) throw 'Scripted $kind events require a numeric $name';
+		if (result == null) throw new Exception('Scripted $kind events require a numeric $name');
 		return result;
 	}
 
@@ -143,12 +143,12 @@ internal class ScriptedInput {
 	static function integer(item:JsonValue, name:String, kind:String, fallback:Null<Int>):Int {
 		var value = item.field(name);
 		if (value == null || value.match(Null)) {
-			if (fallback == null) throw 'Scripted $kind events require an integer $name';
+			if (fallback == null) throw new Exception('Scripted $kind events require an integer $name');
 			return fallback;
 		}
 		var result = value.asInteger();
 		if (result == null || result < -2147483648 || result > 2147483647)
-			throw 'Scripted $kind event $name must be an integer';
+			throw new Exception('Scripted $kind event $name must be an integer');
 		return result.toInt();
 	}
 
@@ -237,10 +237,10 @@ internal class ScriptedInput {
 	static function resize(window:WindowHandle, width:Int, height:Int):Void {
 		var position = NativeKit.nk_window_get_position(window);
 		if (position.status != NativeKitTypes.Result.Ok)
-			throw "Window position query failed: " + NativeKit.nk_last_error();
+			throw new Exception("Window position query failed: " + NativeKit.nk_last_error());
 		if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
 			!= NativeKitTypes.Result.Ok)
-			throw "Scripted resize failed: " + NativeKit.nk_last_error();
+			throw new Exception("Scripted resize failed: " + NativeKit.nk_last_error());
 	}
 }
 

@@ -82,7 +82,7 @@ class NativeKitHttpEventTests {
 			if (!result)
 				trace('HttpClient smoke incomplete: headers $headersOk, complete $completeOk, stream $streamOk '
 					+ 'body "${body.toString()}"');
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			trace("HttpClient smoke failed: " + error);
 			result = false;
 		}

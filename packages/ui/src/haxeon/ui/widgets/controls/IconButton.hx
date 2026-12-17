@@ -48,7 +48,8 @@ class IconButton implements View {
 			?style:LayoutStyle,
 			enabled:Bool = true) {
 		if (key == null || key.isEmpty()
-			|| label == null || label.isEmpty()) throw "Icon buttons require a stable key and accessible label";
+			|| label == null
+			|| label.isEmpty()) throw new Exception("Icon buttons require a stable key and accessible label");
 		this.key = key;
 		this.icon = icon;
 		this.label = label;

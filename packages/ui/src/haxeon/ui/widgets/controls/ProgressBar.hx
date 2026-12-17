@@ -79,7 +79,7 @@ class ProgressBar implements View implements Observable {
 			animationDuration:Float = 0.22) {
 		if (key == null || key.isEmpty() || !finite(value)
 			|| !finite(minimum) || !finite(maximum)
-			|| maximum <= minimum) throw "Progress values and range are invalid";
+			|| maximum <= minimum) throw new Exception("Progress values and range are invalid");
 		this.key = key;
 		this.label = label;
 		this.value = value.clamp(minimum, maximum);

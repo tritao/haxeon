@@ -20,7 +20,7 @@ function main():Int {
 	var discreteRejected = false;
 	try StyleValue.direction(LayoutDirection.LeftToRight)
 		.interpolateTo(StyleValue.direction(LayoutDirection.TopToBottom),
-		0.5) catch (_:Dynamic) discreteRejected = true;
+		0.5) catch (_:Exception) discreteRejected = true;
 	if (!discreteRejected) return 10;
 	var declarations = [
 		StyleValue.direction(LayoutDirection.LeftToRight),
@@ -74,7 +74,7 @@ function main():Int {
 	var invalid = new LayoutStyle();
 	invalid.width = LayoutAxis.fixed(-1);
 	var rejected = false;
-	try LayoutTransaction.check(new RenderNode(new WidgetId(2), LayoutVisualKind.Box, invalid)) catch (_:Dynamic)
+	try LayoutTransaction.check(new RenderNode(new WidgetId(2), LayoutVisualKind.Box, invalid)) catch (_:Exception)
 		rejected = true;
 	return rejected ? 42 : 6;
 }

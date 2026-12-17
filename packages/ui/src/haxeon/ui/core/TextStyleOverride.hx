@@ -47,11 +47,11 @@ class TextStyleOverride {
 			?wrap:TextWrap, ?alignment:TextAlignment, ?lineHeight:Float,
 			?direction:TextDirection, ?color:Color, ?tabWidth:Int) {
 		if (fontSize != null && (!finite(fontSize) || fontSize <= 0.0))
-			throw "Text style override font size is invalid";
+			throw new Exception("Text style override font size is invalid");
 		if (letterSpacing != null && !finite(letterSpacing))
-			throw "Text style override letter spacing is invalid";
+			throw new Exception("Text style override letter spacing is invalid");
 		if (lineHeight != null && (!finite(lineHeight) || lineHeight < 0.0))
-			throw "Text style override line height is invalid";
+			throw new Exception("Text style override line height is invalid");
 		this.font = font;
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
@@ -60,7 +60,7 @@ class TextStyleOverride {
 		this.lineHeight = lineHeight;
 		this.direction = direction;
 		this.color = color;
-		if (tabWidth != null && tabWidth < 0) throw "Tab width cannot be negative";
+		if (tabWidth != null && tabWidth < 0) throw new Exception("Tab width cannot be negative");
 		this.tabWidth = tabWidth;
 	}
 

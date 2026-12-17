@@ -73,7 +73,7 @@ import std.test.Expect;
 			if (value == 1) {
 				// A retained child can be detached while constructing the next body, before a later child fails.
 				recoveryRoot.detach();
-				throw "Expected scope failure";
+				throw new Exception("Expected scope failure");
 			}
 			var result = build.createNode(build.rootId("body"));
 			result.layout.text = '${41 + value}';
@@ -88,7 +88,7 @@ import std.test.Expect;
 		var installed = recoveryRoot;
 		recoverySource.value = 1;
 		var failed = false;
-		try recovering.refresh() catch (_:Dynamic) failed = true;
+		try recovering.refresh() catch (_:Exception) failed = true;
 		if (!failed
 			|| holder.children.length != 1 || holder.children[0] != installed
 			|| installed.parent != holder) return Expect.fail("check 8");
@@ -147,7 +147,7 @@ import std.test.Expect;
 		});
 		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);
 		var rejected = false;
-		try duplicate.build(context).node() catch (error:Dynamic) rejected =
+		try duplicate.build(context).node() catch (error:Exception) rejected =
 			'$error'.indexOf("Duplicate widget ID")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed

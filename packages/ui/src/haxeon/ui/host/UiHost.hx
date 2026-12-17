@@ -137,7 +137,7 @@ internal class HostedUiApp implements App {
 		fonts = FontCollection.create();
 		try {
 			fonts.addDefaultFonts();
-		} catch (e:Dynamic) {
+		} catch (e:Exception) {
 			fonts.dispose();
 			surface.dispose();
 			throw e;

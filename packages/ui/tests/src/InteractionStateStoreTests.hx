@@ -59,7 +59,7 @@ class InteractionStateStoreMain {
 		prepare();
 		if (!store.get(null).isEmpty()) return Expect.fail("check 1");
 		var rejected = false;
-		try store.set(null, StyleState.empty()) catch (_:Dynamic) rejected = true;
+		try store.set(null, StyleState.empty()) catch (_:Exception) rejected = true;
 		if (!rejected || perform(8) != 8) return Expect.fail("check 2");
 		var performed = 0;
 		Expect.noAllocations("interaction-state-store", () -> performed = perform(1024));

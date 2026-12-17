@@ -17,7 +17,7 @@ struct TextStyle implements Hashable {
 	public function new(fontSize:Float = 16.0, font:FontFamily = FontFamily.Default,
 			letterSpacing:Float = 0.0) {
 		if (fontSize <= 0.0 || fontSize.isNaN() || letterSpacing.isNaN())
-			throw "Text style values are invalid";
+			throw new Exception("Text style values are invalid");
 		this.font = font;
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
@@ -89,7 +89,7 @@ class TextColorRange {
 	/** Colors the characters from `start` to `end`. */
 	public function new(start:Int, end:Int, color:Color) {
 		if (start < 0 || end <= start)
-			throw "Text color ranges require a nonempty range";
+			throw new Exception("Text color ranges require a nonempty range");
 		this.start = start;
 		this.end = end;
 		this.color = color;

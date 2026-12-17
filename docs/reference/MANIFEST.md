@@ -167,8 +167,8 @@ is checked against that method: its callers may pass a closure that lives only a
 `warnings` sets how the package's own code reports each warning: `"off"` leaves it out, `"warn"` (the default) reports it,
 and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
 `static-init-cycle` `W1002`, `null-safety` `W1003`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
-`W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `shader` `W4001`), and `all`
-sets every warning before a named one refines it:
+`W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `throw-non-exception`
+`W1010`, `catch-dynamic` `W1011`, `shader` `W4001`), and `all` sets every warning before a named one refines it:
 
 ```toml
 [warnings]

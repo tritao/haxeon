@@ -10,7 +10,7 @@ class WidgetId {
 	/** The id `value`; `BuildContext.id` and `KeyScope.widgetId` make the ids of keyed widgets. */
 	public function new(value:Int) {
 		if (value <= 0)
-			throw "Widget IDs must be positive 31-bit values";
+			throw new Exception("Widget IDs must be positive 31-bit values");
 		this.value = value;
 	}
 

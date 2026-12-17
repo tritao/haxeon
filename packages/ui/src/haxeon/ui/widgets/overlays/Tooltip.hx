@@ -159,7 +159,7 @@ class Tooltip implements View {
 			groupVisible:Bool = false, ?boundsProvider:Void->Rect, startAtAnchorMiddle:Bool = false,
 			fillAnchor:Bool = false, ?showWhen:Void->Bool, requirePointerMovement:Bool = false,
 			dismissRevision:Int = 0) {
-		if (anchor == null || content == null) throw "Tooltip requires an anchor and content view";
+		if (anchor == null || content == null) throw new Exception("Tooltip requires an anchor and content view");
 		this.key = new Key(key);
 		this.anchor = anchor;
 		this.content = content;

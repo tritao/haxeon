@@ -93,7 +93,7 @@ class StateStore implements Disposable {
 
 	@:allow(haxeon.ui.core.BuildContext) function handle<T>(id:WidgetId):State<T> {
 		var result = handles.get(id.value);
-		if (result == null) throw 'Widget state has not been initialized for ${describe(id)}';
+		if (result == null) throw new Exception('Widget state has not been initialized for ${describe(id)}');
 		return cast result;
 	}
 
@@ -148,7 +148,7 @@ class StateStore implements Disposable {
 	 * an id.
 	 */
 	public function initialize<T>(id:WidgetId, initial:T):Void {
-		if (id == null) throw "State requires a widget ID";
+		if (id == null) throw new Exception("State requires a widget ID");
 		if (!handles.exists(id.value)) handles.set(id.value, new State<T>(this, id, initial));
 		markUsed(id);
 	}
@@ -191,7 +191,7 @@ class StateStore implements Disposable {
 	internal function installScope(owner:RenderScope):Void {
 		var id = owner.resourceId;
 		var previous = scopes.get(id.rawValue);
-		if (previous != null && previous != owner) throw "Native scope resource already has an owner";
+		if (previous != null && previous != owner) throw new Exception("Native scope resource already has an owner");
 		scopes.set(id.rawValue, owner);
 		var resource = ResourceId.scope(id);
 		managed.add(resource.rawValue);
@@ -261,14 +261,14 @@ class StateStore implements Disposable {
 
 	/** Marks an initialized state as used by the current render tree. */
 	public function touch(id:WidgetId):Void {
-		if (id == null || !contains(id)) throw "Widget state has not been initialized";
+		if (id == null || !contains(id)) throw new Exception("Widget state has not been initialized");
 		markUsed(id);
 		var children = ownedStates.get(ResourceId.widget(id).rawValue);
 		if (children != null) retain(children, false);
 	}
 
 	internal function touchScope(id:ScopeResourceId):Void {
-		if (!scopes.exists(id.rawValue)) throw "Native scope has not been initialized";
+		if (!scopes.exists(id.rawValue)) throw new Exception("Native scope has not been initialized");
 		var resource = ResourceId.scope(id);
 		markUsedResource(resource);
 		var children = ownedStates.get(resource.rawValue);
@@ -276,7 +276,8 @@ class StateStore implements Disposable {
 	}
 
 	@:allow(haxeon.ui.core.State) function check(id:WidgetId):Void {
-		if (id == null || !handles.exists(id.value)) throw 'Widget state has not been initialized for ${describe(id)}';
+		if (id == null || !handles.exists(id.value))
+			throw new Exception('Widget state has not been initialized for ${describe(id)}');
 	}
 
 	/** Releases resource-backed state that was absent from the completed tree. */
@@ -286,7 +287,7 @@ class StateStore implements Disposable {
 		var stale:Array<ResourceId> = nested ? [] : staleScratch;
 		stale.truncate(0);
 		sweeping = true;
-		var failure:Null<CaughtFailure> = null;
+		var failure:Null<Exception> = null;
 		if (sweepingDropped) {
 			// Releasing a dropped scope drops what it owned in turn.
 			while (dropped.length > 0) {
@@ -316,12 +317,12 @@ class StateStore implements Disposable {
 		frameUsed.clear();
 		frameUseCount = 0;
 		frameActive = false;
-		if (failure != null) throw failure.error;
+		if (failure != null) throw failure;
 	}
 
 	/** Disposes the states and scopes `stale` names, and forgets them; the first failure, after releasing them all. */
-	function release(stale:Array<ResourceId>):Null<CaughtFailure> {
-		var failure:Null<CaughtFailure> = null;
+	function release(stale:Array<ResourceId>):Null<Exception> {
+		var failure:Null<Exception> = null;
 		for (id in stale) {
 			try {
 				if (id.isScope()) {
@@ -331,8 +332,8 @@ class StateStore implements Disposable {
 					var disposer = disposers.get(id.payload());
 					if (disposer != null) disposer();
 				}
-			} catch (error:Dynamic) {
-				if (failure == null) failure = new CaughtFailure(error);
+			} catch (error:Exception) {
+				if (failure == null) failure = error;
 			}
 			managed.remove(id.rawValue);
 			if (id.isScope()) scopes.remove(id.scopeId().rawValue);
@@ -377,13 +378,13 @@ class StateStore implements Disposable {
 	public function onDispose(id:WidgetId, @:escaping disposer:Void->Void):Void {
 		if (id == null || disposer == null || !handles.exists(id.value)
 			|| disposers.exists(id.value))
-			throw "State disposal requires initialized state and one callback per widget ID";
+			throw new Exception("State disposal requires initialized state and one callback per widget ID");
 		disposers.set(id.value, disposer);
 	}
 
 	/** Enables per-frame liveness cleanup for widget state without registering a disposer callback. */
 	public function trackUnmount(id:WidgetId):Void {
-		if (id == null || !handles.exists(id.value)) throw "State tracking requires initialized state";
+		if (id == null || !handles.exists(id.value)) throw new Exception("State tracking requires initialized state");
 		managed.add(ResourceId.widget(id).rawValue);
 	}
 
@@ -397,7 +398,7 @@ class StateStore implements Disposable {
 	public function dispose():Void {
 		var nested = sweeping;
 		sweeping = true;
-		var failure:Null<CaughtFailure> = null;
+		var failure:Null<Exception> = null;
 		// Disposing a scope takes it out of `managed`, so the walk is over a copy.
 		var ids:Array<Int> = [];
 		managed.copyTo(ids);
@@ -406,15 +407,15 @@ class StateStore implements Disposable {
 			var owner = id.isScope() ? scopes.get(id.scopeId().rawValue) : null;
 			try {
 				if (owner != null) owner.dispose();
-			} catch (error:Dynamic) {
-				if (failure == null) failure = new CaughtFailure(error);
+			} catch (error:Exception) {
+				if (failure == null) failure = error;
 			}
 		}
 		disposers.forEachValue(disposer -> {
 			try {
 				disposer();
-			} catch (error:Dynamic) {
-				if (failure == null) failure = new CaughtFailure(error);
+			} catch (error:Exception) {
+				if (failure == null) failure = error;
 			}
 		});
 		disposers.clear();
@@ -433,7 +434,7 @@ class StateStore implements Disposable {
 		paths.clear();
 		pathIds.truncate(0);
 		sweeping = nested;
-		if (failure != null) throw failure.error;
+		if (failure != null) throw failure;
 	}
 
 	/** Logical length is independent of capacity, including nested usage captures. */
@@ -448,12 +449,4 @@ class StateStore implements Disposable {
 		if (frameActive) frameUsed.add(id.rawValue);
 		if (frameActive || usageCaptures > 0) appendUsage(id);
 	}
-}
-
-/** A caught value, so that one that is null still reads as a failure. */
-private class CaughtFailure {
-	public final error:Dynamic;
-
-	public function new(error:Dynamic)
-		this.error = error;
 }

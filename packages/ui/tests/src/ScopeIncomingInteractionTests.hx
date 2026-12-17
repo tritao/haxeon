@@ -76,7 +76,8 @@ import std.reactive.Signal;
 		marker = context.stateUsageMarker();
 		view.outgoing = seedLeaf(context, flag, nested);
 		view.outgoingIds = context.stateIdsUsedSince(marker);
-		if (!view.incoming.id.equals(view.outgoing.id)) throw "Fixture needs two physical owners of one logical slot";
+		if (!view.incoming.id.equals(view.outgoing.id))
+			throw new Exception("Fixture needs two physical owners of one logical slot");
 		ui.stateStore.endFrame();
 		context.beginFrame();
 		var built = context.trackReads(() -> context.withScope(new Key("root"), () -> top.build(context).node()));
@@ -105,19 +106,22 @@ import std.reactive.Signal;
 		} else ui.interactionStates.set(view.outgoing.id, enter ? flag : StyleState.empty());
 		view.version.value = 1;
 		if (context.rootDependenciesDirty()
-			== nested) throw "Fixture did not select its intended root/ancestor update path";
+			== nested) throw new Exception("Fixture did not select its intended root/ancestor update path");
 		var before = InteractionLeaf.builds;
 		var reached = false;
-		try ui.submit(top, frame) catch (error:Dynamic) {
+		try ui.submit(top, frame) catch (error:Exception) {
 			if ('$error' != "incoming layout boundary") throw error;
 			reached = true;
 		}
 		ui.stateStore.dispose();
 		context.dispose();
-		if (!reached || !session.matched) throw "Incoming cached scope missed the pending interaction: flag="
-			+ flag.rawValue + " enter=" + enter + " nested=" + nested;
-		if (session.revision < 20) throw "Incoming cached node reset the submitted revision: " + session.revision;
-		if (InteractionLeaf.builds != before + 1) throw "Incoming interaction rebuilt its body more than once";
+		if (!reached
+			|| !session.matched) throw new Exception("Incoming cached scope missed the pending interaction: flag="
+			+ flag.rawValue + " enter=" + enter + " nested=" + nested);
+		if (session.revision < 20)
+			throw new Exception("Incoming cached node reset the submitted revision: " + session.revision);
+		if (InteractionLeaf.builds != before + 1)
+			throw new Exception("Incoming interaction rebuilt its body more than once");
 	}
 
 	public static function scopeIncomingInteraction():Void {
@@ -176,6 +180,6 @@ import std.reactive.Signal;
 	override function solve(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		matched = root.children.length == 1 && root.children[0].style.zIndex == expected;
 		if (root.children.length == 1) revision = root.children[0].contentRevision;
-		throw "incoming layout boundary";
+		throw new Exception("incoming layout boundary");
 	}
 }

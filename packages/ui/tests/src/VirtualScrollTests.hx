@@ -170,7 +170,7 @@ class VirtualScrollTests {
 		count.value = 5;
 		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		var clamped = current;
-		if (clamped == null) throw "missing clamped collection";
+		if (clamped == null) throw new Exception("missing clamped collection");
 		check(controller.offsetY == 0 && clamped.materializedFirst == 0 && clamped.materializedLast == 5,
 			"data shrink painted stale rows after clamping the offset");
 		shrinkingUi.dispose();

@@ -102,7 +102,8 @@ class UiEvent {
 			scancode:Int = 0,
 			pointerId:Int = 0,
 			timestamp:Float = -1.0) {
-		if (kind == null || kind.isEmpty() || target == null) throw "Routed events require a kind and target";
+		if (kind == null || kind.isEmpty()
+			|| target == null) throw new Exception("Routed events require a kind and target");
 		this.kind = kind;
 		this.target = target;
 		this.x = x;
@@ -135,7 +136,7 @@ class UiEvent {
 	inline function get_globalY():Float return y;
 
 	@:allow(haxeon.ui.core.EventDispatcher) function setCurrentTarget(node:RenderNode):Void {
-		if (node == null) throw "Routed events require a current target";
+		if (node == null) throw new Exception("Routed events require a current target");
 		currentTarget = node.id;
 		var geometry = node.resolved;
 		if (geometry == null || !geometry.canMapViewport()) {

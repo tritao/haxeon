@@ -11,8 +11,8 @@ import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitCanvas;
+import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitUI;
 import std.io.Stdio;
 
@@ -111,7 +111,7 @@ class LayoutSession implements Disposable {
 	 */
 	internal function solve(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
-		if (frame == null) throw "Layout session frame cannot be null";
+		if (frame == null) throw new Exception("Layout session frame cannot be null");
 		var started = measureCost ? PlatformClock.now() : 0.0;
 		solver.attach(this, measureFunction);
 		solver.solve(root, frame.width, frame.height, retain);
@@ -125,7 +125,7 @@ class LayoutSession implements Disposable {
 			reference.attach(this, measureFunction);
 			reference.solve(root, frame.width, frame.height);
 			var difference = solver.differenceFrom(reference);
-			if (difference != null) throw "The retained layout differs from a full solve: " + difference;
+			if (difference != null) throw new Exception("The retained layout differs from a full solve: " + difference);
 		}
 		#end
 		lastNodesLaidOut = solver.nodesLaidOut;
@@ -134,7 +134,8 @@ class LayoutSession implements Disposable {
 		#if !wasm
 		if (verifyLayout && retain) {
 			var difference = solver.hitTestingDifference();
-			if (difference != null) throw "The kept hit-test bounds differ from rebuilt ones: " + difference;
+			if (difference != null)
+				throw new Exception("The kept hit-test bounds differ from rebuilt ones: " + difference);
 		}
 		if (measureCost)
 			_ = Stdio.stderr().writeText("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
@@ -210,7 +211,7 @@ class LayoutSession implements Disposable {
 	/** `hitTest` into caller-owned storage. */
 	public function hitTestInto(x:Float, y:Float, path:Array<Int>):Void {
 		ensureLive();
-		if (path == null) throw "Hit-test output storage cannot be null";
+		if (path == null) throw new Exception("Hit-test output storage cannot be null");
 		solver.hitTest(x, y, path);
 	}
 
@@ -218,9 +219,9 @@ class LayoutSession implements Disposable {
 	public function item(node:RenderNode):Rect {
 		ensureLive();
 		if (node == null)
-			throw "Layout item node cannot be null";
+			throw new Exception("Layout item node cannot be null");
 		var item = solver.itemOfId(node.nodeId);
-		if (item == null) throw 'Layout item ${node.nodeId} is not present in the latest resolved frame';
+		if (item == null) throw new Exception('Layout item ${node.nodeId} is not present in the latest resolved frame');
 		return item.bounds();
 	}
 
@@ -241,7 +242,7 @@ class LayoutSession implements Disposable {
 	public function clearCustomPaint(nodeId:Int):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw "Custom paint node ID must be positive";
+			throw new Exception("Custom paint node ID must be positive");
 		UiResult.check(NativeKitUI.nkui_layout_session_clear_custom_paint(value, nodeId),
 			"layoutSession.clearCustomPaint");
 	}
@@ -250,7 +251,7 @@ class LayoutSession implements Disposable {
 	public function clearCustomPaintComposite(nodeId:Int):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw "Custom paint node ID must be positive";
+			throw new Exception("Custom paint node ID must be positive");
 		UiResult.check(NativeKitUI.nkui_layout_session_clear_custom_paint_composite(value, nodeId),
 			"layoutSession.clearCustomPaintComposite");
 	}
@@ -259,7 +260,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaint(nodeId:Int, displayList:DisplayList):Void {
 		ensureLive();
 		if (nodeId <= 0 || displayList == null || displayList.isDisposed())
-			throw "Custom paint requires a live display list and node ID";
+			throw new Exception("Custom paint requires a live display list and node ID");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint(value, nodeId,
 			displayList.nativeHandle()), "layoutSession.setCustomPaint");
 	}
@@ -268,7 +269,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaintComposite(nodeId:Int, displayList:DisplayList):Void {
 		ensureLive();
 		if (nodeId <= 0 || displayList == null || displayList.isDisposed())
-			throw "Custom paint composite requires a live display list and node ID";
+			throw new Exception("Custom paint composite requires a live display list and node ID");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint_composite(value, nodeId,
 			displayList.nativeHandle()), "layoutSession.setCustomPaintComposite");
 	}
@@ -277,7 +278,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaintCachePolicy(nodeId:Int, policy:NativeKitUI.UiLayoutCachePolicy):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw "Custom paint cache policy is invalid";
+			throw new Exception("Custom paint cache policy is invalid");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint_cache_policy(value,
 			nodeId, policy), "layoutSession.setCustomPaintCachePolicy");
 	}
@@ -286,7 +287,7 @@ class LayoutSession implements Disposable {
 	public function setCachePolicy(nodeId:Int, policy:NativeKitUI.UiLayoutCachePolicy):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw "Render subtree cache policy is invalid";
+			throw new Exception("Render subtree cache policy is invalid");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_cache_policy(value, nodeId, policy),
 			"layoutSession.setCachePolicy");
 	}
@@ -365,7 +366,7 @@ class LayoutSession implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Layout session has been disposed";
+			throw new Exception("Layout session has been disposed");
 	}
 
 	function collectRenderableContents():Void {
@@ -377,7 +378,7 @@ class LayoutSession implements Disposable {
 			if (content == null)
 				continue;
 			if (node.visualKind != LayoutVisualKind.Custom)
-				throw "Intrinsic content requires a Custom layout node";
+				throw new Exception("Intrinsic content requires a Custom layout node");
 			var renderable = content.asRenderable();
 			if (renderable != null) {
 				renderableIds.push(node.nodeId);

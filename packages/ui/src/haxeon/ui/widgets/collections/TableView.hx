@@ -112,10 +112,12 @@ class TableView implements View {
 			<= 0.0 || !finite(viewportWidth) || !finite(viewportHeight) || selectedRow < -1 || selectedRow >= rowCount
 			|| selectedColumn < -1 || (columns.length == 0 && selectedColumn >= 0)
 			|| (columns.length > 0 && selectedColumn
-			>= columns.length)) throw "TableView requires stable keys, valid dimensions, and a cell builder";
+			>= columns.length))
+			throw new Exception("TableView requires stable keys, valid dimensions, and a cell builder");
 		var columnKeys:Map<String, Bool> = new Map();
 		for (column in columns) {
-			if (column == null || columnKeys.exists(column.key)) throw "Table columns require unique metadata keys";
+			if (column == null
+				|| columnKeys.exists(column.key)) throw new Exception("Table columns require unique metadata keys");
 			columnKeys.set(column.key, true);
 		}
 		this.key = key;
@@ -221,12 +223,13 @@ class TableView implements View {
 				column:Int) -> {
 					var columnData = columns[column];
 					var child = cellBuilder(row, columnData);
-					if (child == null) throw 'TableView cell builder returned null for $row,${columnData.key}';
+					if (child == null)
+						throw new Exception('TableView cell builder returned null for $row,${columnData.key}');
 					return new TableSelectionCell("selection", child,
 						selectionRow.value == row && selectionColumn.value == column);
 				}, bodyStyle, (row:Int, column:Int) -> {
 				var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
-				if (rowKey == null || rowKey.isEmpty()) throw 'TableView row $row has an empty key';
+				if (rowKey == null || rowKey.isEmpty()) throw new Exception('TableView row $row has an empty key');
 				return '$rowKey:${columns[column].key}';
 			}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
 				return selectionRow.value == row && selectionColumn.value == column;
@@ -259,8 +262,8 @@ class TableView implements View {
 
 	/** Resizes a column, clamping interactive changes to a usable minimum. */
 	public function resizeColumn(index:Int, width:Float):Bool {
-		if (index < 0 || index >= columns.length) throw "Table column index is out of range";
-		if (!finite(width)) throw "Table column width must be finite";
+		if (index < 0 || index >= columns.length) throw new Exception("Table column index is out of range");
+		if (!finite(width)) throw new Exception("Table column width must be finite");
 		var next = minimumColumnWidth.max(width);
 		if (!columns[index].resize(next)) return false;
 		columnRevision++;
@@ -516,7 +519,7 @@ class TableColumn {
 	/** A column headed `label`, `width` pixels wide. */
 	public function new(key:String, label:String, width:Float) {
 		if (key == null || key.isEmpty() || width <= 0.0 || !finite(width))
-			throw "Table columns require a stable key and finite positive width";
+			throw new Exception("Table columns require a stable key and finite positive width");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.width = width;
@@ -525,7 +528,7 @@ class TableColumn {
 	/** Updates the logical width and reports whether it changed. */
 	public function resize(next:Float):Bool {
 		if (next <= 0.0 || !finite(next))
-			throw "Table column width must be finite and positive";
+			throw new Exception("Table column width must be finite and positive");
 		if (next == width)
 			return false;
 		width = next;

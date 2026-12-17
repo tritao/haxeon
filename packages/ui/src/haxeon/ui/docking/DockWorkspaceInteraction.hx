@@ -16,7 +16,7 @@ internal class DockWorkspaceInteraction implements Observable {
 
 	public function new(model:DockWorkspaceModel) {
 		if (model == null)
-			throw "Dock interaction requires a workspace model";
+			throw new Exception("Dock interaction requires a workspace model");
 		this.model = model;
 		draggingPanelId = null;
 		preview = null;
@@ -155,7 +155,7 @@ internal class DockDropPreview {
 
 	public function new(sourcePanelId:String, targetPanelId:String, zone:DockDropZone) {
 		if (sourcePanelId == null || targetPanelId == null || zone == null)
-			throw "Dock previews require source, target, and zone";
+			throw new Exception("Dock previews require source, target, and zone");
 		this.sourcePanelId = sourcePanelId;
 		this.targetPanelId = targetPanelId;
 		this.zone = zone;
@@ -173,7 +173,7 @@ internal class DockDropTarget {
 
 	public function new(targetPanelId:String, node:RenderNode) {
 		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
-			throw "Dock drop targets require a target panel and render node";
+			throw new Exception("Dock drop targets require a target panel and render node");
 		this.targetPanelId = targetPanelId;
 		this.node = node;
 	}
@@ -217,7 +217,7 @@ internal class DockTabDropTarget {
 
 	public function new(targetPanelId:String, node:RenderNode) {
 		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
-			throw "Tab drop targets require a target panel and render node";
+			throw new Exception("Tab drop targets require a target panel and render node");
 		this.targetPanelId = targetPanelId;
 		this.node = node;
 	}

@@ -37,7 +37,7 @@ import nativekit.ffi.NativeKitAudioTypes;
 		|| source.rawValue != 3
 		|| destination.rawValue != 6 || polarity.rawValue != 1 || sourceKind.rawValue != 1
 		|| sourceParameter.rawValue != 0)
-		throw "DSP enum raw value changed";
+		throw new Exception("DSP enum raw value changed");
 }
 
 /** A DSP engine renders patches, wavetables and modulation offline. */
@@ -80,10 +80,10 @@ import nativekit.ffi.NativeKitAudioTypes;
 		wavetable = null;
 		instrument.setOscillatorParameter(1, DspOscillatorParameter.Level, 0.2);
 		if ((instrument.oscillatorParameter(1, DspOscillatorParameter.Level) - 0.2).abs() > 0.0001)
-			throw "Haxe DSP oscillator parameter did not round-trip";
+			throw new Exception("Haxe DSP oscillator parameter did not round-trip");
 		instrument.setParameter(DspParameter.Gain, 0.5);
 		if (instrument.parameter(DspParameter.Gain) != 0.5)
-			throw "Haxe DSP instrument parameter did not round-trip";
+			throw new Exception("Haxe DSP instrument parameter did not round-trip");
 		var target = new DspRenderTarget(64, 1);
 		engine.render(target, [
 			DspEvent.noteOn(instrument, 7, 69),
@@ -96,19 +96,19 @@ import nativekit.ffi.NativeKitAudioTypes;
 			if (renderedSamples.getInt32(index * 4) != 0)
 				containsSignal = true;
 		if (!containsSignal)
-			throw "Haxe DSP render did not produce a signal";
+			throw new Exception("Haxe DSP render did not produce a signal");
 		if (renderedSamples.getInt32(48 * 4) != 0)
-			throw "Haxe DSP parameter event did not apply at its frame offset";
+			throw new Exception("Haxe DSP parameter event did not apply at its frame offset");
 		engine.render(target, [DspEvent.parameterRamp(instrument, DspParameter.Gain, 0.0, 0.5, 64)]);
 		if (instrument.parameter(DspParameter.Gain) != 0.5)
-			throw "Haxe DSP parameter ramp did not reach its end value";
+			throw new Exception("Haxe DSP parameter ramp did not reach its end value");
 		engine.render(target, [DspEvent.noteOff(7)]);
 		var capabilities = engine.capabilities();
 		if (!capabilities.contains(DspCapabilities.Wavetable)
 			|| !capabilities.contains(DspCapabilities.Lfo)
 			|| !capabilities.contains(DspCapabilities.Modulation))
-			throw "Haxe DSP capabilities omitted modulation support";
-	} catch (error:Dynamic) {
+			throw new Exception("Haxe DSP capabilities omitted modulation support");
+	} catch (error:Exception) {
 		if (instrument != null)
 			instrument.dispose();
 		if (patch != null)
@@ -131,8 +131,8 @@ import nativekit.ffi.NativeKitAudioTypes;
 
 function reject(action:Void->Void):Void {
 	var rejected = false;
-	try action() catch (_:Dynamic) rejected = true;
-	if (!rejected) throw "Invalid DaisySP configuration was accepted";
+	try action() catch (_:Exception) rejected = true;
+	if (!rejected) throw new Exception("Invalid DaisySP configuration was accepted");
 }
 /** DaisySP sources check their controls and render through the engine. */
 @:test function daisySources():Void {
@@ -141,7 +141,7 @@ function reject(action:Void->Void):Void {
 	var fm = new DspSourceOptions(DspSourceKind.Fm2).set(DspSourceParameter.Ratio, 3).set(DspSourceParameter.Index,
 		7);
 	if (fm.get(DspSourceParameter.Ratio) != 3
-		|| fm.get(DspSourceParameter.Index) != 7) throw "DaisySP source controls did not round-trip";
+		|| fm.get(DspSourceParameter.Index) != 7) throw new Exception("DaisySP source controls did not round-trip");
 	reject(() -> {
 		fm.set(DspSourceParameter.Damping, 0.5);
 	});
@@ -169,12 +169,12 @@ function reject(action:Void->Void):Void {
 			var target = new DspRenderTarget(256, 1);
 			engine.render(target, [DspEvent.noteOn(instrument, kind, 60)]);
 			for (i in 0...256) if (!target.samples.getFloat(i * 4).isFinite())
-				throw "Nonfinite DaisySP managed render";
+				throw new Exception("Nonfinite DaisySP managed render");
 			engine.render(target, [DspEvent.noteOff(kind)]);
 			for (_ in 0...40) engine.render(target, []);
 			instrument.dispose();
 		}
-	} catch (error:Dynamic) {
+	} catch (error:Exception) {
 		engine.dispose();
 		throw error;
 	}

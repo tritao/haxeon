@@ -11,7 +11,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 	public function new(@:escaping compute:Void->T) {
 		super();
 		if (compute == null)
-			throw "Derived requires a computation";
+			throw new Exception("Derived requires a computation");
 		this.compute = compute;
 	}
 
@@ -24,7 +24,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 		if (computing) throw new DerivedCycleError();
 		try {
 			ensureCurrent();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			// Other failures still subscribe the reader so it can recover when an input changes.
 			// A cycle must never add the edge that would make the dependency graph cyclic.
 			if (!(error is DerivedCycleError)) recordRead();
@@ -54,7 +54,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 			initialized = true;
 			publish = (hadValue && changed) || wasFailed;
 			computing = false;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			computing = false;
 			// Keep old links until a successful pull; partially discovered links are pruned on the next run.
 			markFailed();

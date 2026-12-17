@@ -18,7 +18,7 @@ import haxeon.ui.widgets.controls.Checkbox;
 		ui.submit(view, frame);
 		var resources = ui.buildContext.stateStore.diagnosticCounts().resources;
 		if (baseline < 0) baseline = resources;
-		if (resources != baseline) throw "Reused physical root kept obsolete native owners alive";
+		if (resources != baseline) throw new Exception("Reused physical root kept obsolete native owners alive");
 	}
 	ui.dispose();
 	session.dispose();

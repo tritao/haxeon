@@ -68,7 +68,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			sheets:Null<StyleScope>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
-			|| component == null) throw "A render scope requires an identity, lifetime, context and component";
+			|| component == null)
+			throw new Exception("A render scope requires an identity, lifetime, context and component");
 		this.resourceId = resourceId;
 		this.identityId = identityId;
 		this.context = context;
@@ -104,12 +105,12 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** Checks derived inputs before running; unchanged inputs leave the tree untouched. */
 	public function mount(rootId:WidgetId):Void {
-		if (root != null || rootId == null) throw "A native scope mounts one initial body";
+		if (root != null || rootId == null) throw new Exception("A native scope mounts one initial body");
 		refreshBody(rootId);
 	}
 
 	public function refresh():Void {
-		if (root == null) throw "A native scope must be mounted before refresh";
+		if (root == null) throw new Exception("A native scope must be mounted before refresh");
 		refreshBody(root.id);
 	}
 
@@ -122,7 +123,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				pending = false;
 				return;
 			}
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			pending = false;
 			throw error;
 		}
@@ -139,7 +140,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			if (previous != null) context.beforeRenderScopeChange(previous);
 			next = context.buildRenderScope(this, rootId);
 			if (next == null || !next.id.equals(rootId) || next.parent != null && !(next == previous
-				&& next.parent == parent)) throw "A render scope body must produce its reserved, unparented root";
+				&& next.parent == parent))
+				throw new Exception("A render scope body must produce its reserved, unparented root");
 			var existing = next.scopeOwner();
 			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
@@ -167,7 +169,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				}
 			}
 			finishDependencies();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (previous != null && parent != null && previous.parent != parent) {
 				previous.detach();
 				parent.insertChild(slot, previous);

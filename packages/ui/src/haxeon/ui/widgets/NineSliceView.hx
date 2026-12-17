@@ -58,7 +58,8 @@ class NineSliceView implements View {
 			?style:LayoutStyle) {
 		if (key == null || key.isEmpty() || image == null || image.isDisposed() || left < 0.0 || top < 0.0
 			|| right < 0.0
-			|| bottom < 0.0) throw "Nine-slice views require a stable key, live image, and non-negative insets";
+			|| bottom < 0.0)
+			throw new Exception("Nine-slice views require a stable key, live image, and non-negative insets");
 		this.key = key;
 		this.image = image;
 		this.left = left;

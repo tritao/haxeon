@@ -305,7 +305,7 @@ class WindowIcon {
 	public function new(width:Int, height:Int, stride:Int, pixels:Bytes) {
 		if (width <= 0 || height <= 0 || pixels == null || width > 0x1fffffff || stride < width * 4
 			|| height > (0x7fffffff / stride).toInt() || pixels.length != stride * height)
-			throw "Window icon dimensions, stride, and byte count must agree";
+			throw new Exception("Window icon dimensions, stride, and byte count must agree");
 		this.width = width;
 		this.height = height;
 		this.stride = stride;
@@ -323,11 +323,11 @@ class ApplicationIconSet {
 	/** A set of 1 to 16 `images`, copied; throws for none, too many, or more bytes than an `Int` counts. */
 	public function new(images:Array<WindowIcon>) {
 		if (images == null || images.length == 0 || images.length > 16)
-			throw "An application icon set requires 1 to 16 images";
+			throw new Exception("An application icon set requires 1 to 16 images");
 		var total = 0;
 		for (image in images) {
 			if (image == null || image.pixels.length > 0x7fffffff - total)
-				throw "Application icon set is too large";
+				throw new Exception("Application icon set is too large");
 			total += image.pixels.length;
 		}
 		this.images = images.copy();

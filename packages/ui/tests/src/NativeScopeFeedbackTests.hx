@@ -133,7 +133,7 @@ class NativeScopeFeedbackMain {
 		mounted.layout.style = mountedStyle;
 		source.value = "another value";
 		var rejected = false;
-		try ui.submit(root, frame) catch (error:Dynamic) {
+		try ui.submit(root, frame) catch (error:Exception) {
 			var message = '$error';
 			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
 		}
@@ -147,7 +147,7 @@ class NativeScopeFeedbackMain {
 		mounted.layout.text = "unannounced text";
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
-		try ui.submit(root, frame) catch (error:Dynamic) {
+		try ui.submit(root, frame) catch (error:Exception) {
 			textRejected = '$error'.indexOf("changed outside a build") >= 0;
 		}
 		ui.dispose();
@@ -227,29 +227,46 @@ class NativeScopeFeedbackMain {
 		var session = LayoutSession.create();
 		session.verifyTransactions = true;
 		var frame = new LayoutFrame(200, 200);
-		var root = RenderNode.box(51000, new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)});
-		var oldParent = RenderNode.box(51001, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
-		var child = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		var root = RenderNode.box(51000,
+			new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)});
+		var oldParent = RenderNode.box(51001, new LayoutStyle {
+			width = LayoutAxis.fixed(100),
+			height = LayoutAxis.fixed(50)
+		});
+		var child = RenderNode.box(51002,
+			new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
 		oldParent.add(child);
 		root.add(oldParent);
 		session.submit(root, frame, true);
 
 		// Pass 0: move `child` under a brand-new (admitted) parent and solve so `child`'s layout box adopts `newParent`.
 		oldParent.remove(child);
-		var newParent = RenderNode.box(51003, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
+		var newParent = RenderNode.box(51003, new LayoutStyle {
+			width = LayoutAxis.fixed(100),
+			height = LayoutAxis.fixed(50)
+		});
 		newParent.add(child);
-		newParent.add(RenderNode.box(51004, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		newParent.add(RenderNode.box(51004, new LayoutStyle {
+			width = LayoutAxis.fixed(10),
+			height = LayoutAxis.fixed(10)
+		}));
 		root.add(newParent);
 		session.solve(root, frame, true);
 
 		// Pass 1 (before publish): replace `child` in place with an identical-style replacement and solve again so
 		// `childReplacement.marks` settles to 0 while `childReplacement.replaced == child` and `newParent` is still admitted.
-		var childReplacement = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		var childReplacement = RenderNode.box(51002, new LayoutStyle {
+			width = LayoutAxis.fixed(40),
+			height = LayoutAxis.fixed(20)
+		});
 		newParent.replaceChild(child, childReplacement);
 		session.submit(root, frame, true);
 
 		// Next frame: mutating `newParent` must not re-admit `childReplacement` as an unknown node.
-		newParent.add(RenderNode.box(51005, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		newParent.add(RenderNode.box(51005, new LayoutStyle {
+			width = LayoutAxis.fixed(10),
+			height = LayoutAxis.fixed(10)
+		}));
 		session.submit(root, frame, true);
 		session.dispose();
 	}

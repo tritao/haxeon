@@ -18,7 +18,7 @@ class LayoutFrame {
 	/** A frame of a `width` by `height` viewport. */
 	public function new(width:Float, height:Float) {
 		if (width <= 0.0 || height <= 0.0)
-			throw "Layout frame dimensions must be positive";
+			throw new Exception("Layout frame dimensions must be positive");
 		this.width = width;
 		this.height = height;
 		deltaSeconds = 0.0;
@@ -27,7 +27,7 @@ class LayoutFrame {
 	/** Sets the viewport's size, and returns the frame. */
 	public function setViewport(width:Float, height:Float):LayoutFrame {
 		if (width <= 0.0 || height <= 0.0)
-			throw "Layout frame dimensions must be positive";
+			throw new Exception("Layout frame dimensions must be positive");
 		this.width = width;
 		this.height = height;
 		return this;

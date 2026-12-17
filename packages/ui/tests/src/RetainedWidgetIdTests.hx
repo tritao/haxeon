@@ -22,7 +22,7 @@ class RetainedWidgetIdMain {
 		var root = new TrackedScope("cached", () -> new RetainedBody()).build(context).node();
 		var ids = context.stateIdsUsedSince(marker);
 		var owner = context.renderScopeAt(root);
-		if (owner == null) throw "Fixture failed to mount its native scope";
+		if (owner == null) throw new Exception("Fixture failed to mount its native scope");
 		childId = root.children[0].id;
 		childScope = owner.capturedScope;
 		context.id("abandoned");
@@ -33,8 +33,9 @@ class RetainedWidgetIdMain {
 		context.stateStore.endFrame();
 		mounted = new IntNodeMap(16);
 		context.pruneKeyCaches(mounted, true);
-		if (childScope.cachedWidgetId("child") != childId) throw "Pruning dropped a child ID of a retained native body";
-		if (abandonedScope.cachedWidgetId("abandoned") != null) throw "Pruning retained an abandoned ID";
+		if (childScope.cachedWidgetId("child") != childId)
+			throw new Exception("Pruning dropped a child ID of a retained native body");
+		if (abandonedScope.cachedWidgetId("abandoned") != null) throw new Exception("Pruning retained an abandoned ID");
 	}
 	public static function perform(frames:Int):Int {
 		for (_ in 0...frames) {
@@ -55,7 +56,8 @@ class RetainedWidgetIdMain {
 		context.beginFrame();
 		context.stateStore.endFrame();
 		context.pruneKeyCaches(mounted, true);
-		if (childScope.cachedWidgetId("child") != null) throw "Disposed native body kept its child ID cache";
+		if (childScope.cachedWidgetId("child") != null)
+			throw new Exception("Disposed native body kept its child ID cache");
 		context.dispose();
 	}
 }

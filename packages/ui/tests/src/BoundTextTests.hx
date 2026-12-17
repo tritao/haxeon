@@ -77,9 +77,10 @@ import std.test.Expect;
 		var restored = reads == 2 && node.layout.text == "three";
 		context.stateStore.dispose();
 		context.dispose();
-		if (!hidden) throw "Hidden binding read early: reads=" + reads + " text=" + node.layout.text;
-		if (!restored) throw "Remounted binding stayed stale: reads=" + reads + " text=" + node.layout.text;
-		if (source.hasFieldReaders(0)) throw "Disposed binding kept its subscription";
+		if (!hidden) throw new Exception("Hidden binding read early: reads=" + reads + " text=" + node.layout.text);
+		if (!restored)
+			throw new Exception("Remounted binding stayed stale: reads=" + reads + " text=" + node.layout.text);
+		if (source.hasFieldReaders(0)) throw new Exception("Disposed binding kept its subscription");
 		return true;
 	}
 }

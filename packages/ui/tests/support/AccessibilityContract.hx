@@ -599,7 +599,7 @@ class AccessibilityContract {
 			var semantics:Null<Semantics> = cast node.semantics;
 			if (semantics != null && semantics.role == role && semantics.label == label) found = node;
 		});
-		if (found == null) throw "Missing accessible node: " + label;
+		if (found == null) throw new Exception("Missing accessible node: " + label);
 		return cast found;
 	}
 

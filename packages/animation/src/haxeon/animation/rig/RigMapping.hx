@@ -19,7 +19,7 @@ class RigMapping {
 	public function new(name:String, joints:Map<String, String>) {
 		for (code in joints.keys())
 			if (HumanBone.fromRaw(code) == null)
-				throw 'Rig mapping "$name" names an unknown bone "$code"';
+				throw new Exception('Rig mapping "$name" names an unknown bone "$code"');
 		this.name = name;
 		this.joints = joints;
 	}

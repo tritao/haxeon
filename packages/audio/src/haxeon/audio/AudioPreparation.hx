@@ -68,7 +68,7 @@ class AudioPreparation<T> implements Disposable {
 	}
 	function execute(job:PreparationJob<T>):PreparationResult<T> {
 		try return {job: job, value: job.prepare(), error: null, success: true}
-		catch (error:Dynamic) return {job: job, value: null, error: error, success: false};
+		catch (error:Exception) return {job: job, value: null, error: error, success: false};
 	}
 	#if !wasm
 	function run():Void {
@@ -97,7 +97,7 @@ class AudioPreparation<T> implements Disposable {
 		results.truncate(0);
 		outstanding -= ready.length;
 		condition.release();
-		var failure:Dynamic = null, failed = false;
+		var failure:Null<Exception> = null;
 		for (result in ready) {
 			try {
 				if (disposed) {
@@ -105,24 +105,21 @@ class AudioPreparation<T> implements Disposable {
 				} else if (!result.success) result.job.failed(result.error);
 				else {
 					var value:T = cast result.value;
-					try result.job.ready(value) catch (error:Dynamic) {
-						var cleanup:Dynamic = null, cleanupFailed = false;
-						try result.job.discard(value) catch (discardError:Dynamic) {
-							cleanupFailed = true;
+					try result.job.ready(value) catch (error:Exception) {
+						var cleanup:Null<Exception> = null;
+						try result.job.discard(value) catch (discardError:Exception) {
 							cleanup = discardError;
 						}
 						result.job.failed(error);
-						if (cleanupFailed) throw cleanup;
+						if (cleanup != null) throw cleanup;
 					}
 				}
-			} catch (error:Dynamic) {
-				if (!failed) {
-					failed = true;
+			} catch (error:Exception) {
+				if (failure == null)
 					failure = error;
-				}
 			}
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure;
 	}
 	public function dispose():Void {
 		if (disposed) return;
@@ -140,15 +137,13 @@ class AudioPreparation<T> implements Disposable {
 		outstanding = 0;
 		condition.release();
 		disposed = true;
-		var failure:Dynamic = null, failed = false;
+		var failure:Null<Exception> = null;
 		for (result in abandoned) if (result.success) {
-			try result.job.discard(cast result.value) catch (error:Dynamic) {
-				if (!failed) {
-					failed = true;
+			try result.job.discard(cast result.value) catch (error:Exception) {
+				if (failure == null)
 					failure = error;
-				}
 			}
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure;
 	}
 }

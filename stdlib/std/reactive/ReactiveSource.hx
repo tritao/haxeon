@@ -17,7 +17,7 @@ class ReactiveSource {
 	/** Ordinary reactive sources have one dependency; Observable sources have field bits. */
 	@:allow(std.reactive.ReactiveDependencySet)
 	function checkFieldBit(fieldBit:Int):Void {
-		if (fieldBit != 0) throw 'Reactive dependency bit $fieldBit is outside the source';
+		if (fieldBit != 0) throw new Exception('Reactive dependency bit $fieldBit is outside the source');
 	}
 
 	@:allow(std.reactive.ReactiveDependencySet)

@@ -109,7 +109,8 @@ class SearchPicker implements View {
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
 		if (key == null || key.isEmpty()
-			|| model == null || buildRow == null) throw "SearchPicker requires a stable key, a model and a row builder";
+			|| model == null
+			|| buildRow == null) throw new Exception("SearchPicker requires a stable key, a model and a row builder");
 		this.key = key;
 		this.model = model;
 		this.buildRow = buildRow;

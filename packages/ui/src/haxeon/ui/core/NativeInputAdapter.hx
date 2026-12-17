@@ -42,7 +42,7 @@ internal class NativeInputAdapter {
 	 */
 	public function new(context:UiContext, source:Handle, ?accessibilitySource:Handle) {
 		if (context == null || !source.isValid())
-			throw "Native input requires a UI context and window handle";
+			throw new Exception("Native input requires a UI context and window handle");
 		this.context = context;
 		this.source = source;
 		this.accessibilitySource = accessibilitySource == null ? source : accessibilitySource;
@@ -65,9 +65,9 @@ internal class NativeInputAdapter {
 	/** Subscribes this adapter to the runtime's shared event pump. */
 	public function attach(events:EventPump, redrawOnInput:Bool = false):Void {
 		if (events == null)
-			throw "Native input requires a NativeKit event pump";
+			throw new Exception("Native input requires a NativeKit event pump");
 		if (events.isDisposed())
-			throw "Native input cannot attach to a disposed NativeKit event pump";
+			throw new Exception("Native input cannot attach to a disposed NativeKit event pump");
 		if (attachedEvents == events) {
 			this.redrawOnInput = redrawOnInput;
 			return;
@@ -89,7 +89,7 @@ internal class NativeInputAdapter {
 				// mode. Logical capture remains authoritative when a backend does
 				// not support the platform operation.
 				NativeKit.nk_window_set_cursor_mode_checked(window, captured ? CursorMode.Captured : CursorMode.Normal);
-			} catch (_:Dynamic) {
+			} catch (_:Exception) {
 				// Unsupported capture must not interrupt logical event routing.
 			}
 		});
@@ -177,7 +177,7 @@ internal class NativeInputAdapter {
 							context.pointerReenter(NativeKit.nk_pointer_button_get_state_checked(window,
 								NativeKitTypes.NativeKitTypesEnumDecoders.decodePointerButton(button))
 								== InputAction.Press, pointerX / coordinateScale, pointerY / coordinateScale);
-					} catch (_:Dynamic) {}
+					} catch (_:Exception) {}
 				}
 				true;
 			case WindowStateChanged(eventSource, flags) if (matches(eventSource)):
@@ -319,7 +319,7 @@ internal class NativeCursorController {
 
 	public function new(source:Handle) {
 		if (source == null || !source.isValid())
-			throw "Native cursor control requires a live window handle";
+			throw new Exception("Native cursor control requires a live window handle");
 		window = new WindowHandle(source.rawValue);
 		cursors = new Map();
 		capabilityChecked = false;
@@ -346,7 +346,7 @@ internal class NativeCursorController {
 			try {
 				owner = NativeKit.nk_cursor_create_standard_checked(key);
 				cursors.set(key, owner);
-			} catch (_:Dynamic) {
+			} catch (_:Exception) {
 				available = false;
 				return;
 			}
@@ -383,7 +383,7 @@ internal class NativeCursorController {
 		try {
 			NativeKit.nk_window_set_cursor_checked(window, cursor);
 			return true;
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			available = false;
 			return false;
 		}

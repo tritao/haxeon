@@ -445,7 +445,7 @@ class DockPanelGrouping {
 
 	/** Membership of `group`. */
 	public function new(group:String, shareTabs:Bool = true) {
-		if (group == null || group.isEmpty()) throw "Dock grouping requires a name";
+		if (group == null || group.isEmpty()) throw new Exception("Dock grouping requires a name");
 		this.group = group;
 		this.shareTabs = shareTabs;
 	}
@@ -492,7 +492,7 @@ class DockPanelDescriptor implements Observable {
 			?icon:IconName, headerMode:DockPanelHeaderMode = DockPanelHeaderMode.Dock,
 			?grouping:DockPanelGrouping) {
 		if (id == null || id.isEmpty() || title == null || title.isEmpty())
-			throw "Dock panels require a stable ID and title";
+			throw new Exception("Dock panels require a stable ID and title");
 		this.id = id;
 		this.title = title;
 		this.closable = closable;

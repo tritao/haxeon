@@ -11,7 +11,7 @@ class ComponentStoryRegistry {
 	/** Adds `story`. Throws when its id is taken. Returns this registry. */
 	public function register(story:ComponentStory):ComponentStoryRegistry {
 		if (story == null || byId.exists(story.id))
-			throw "Component story IDs must be unique";
+			throw new Exception("Component story IDs must be unique");
 		stories.push(story);
 		byId.set(story.id, story);
 		return this;

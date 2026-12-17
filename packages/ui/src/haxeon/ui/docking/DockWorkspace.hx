@@ -92,14 +92,16 @@ class DockWorkspace implements View {
 			headerActionsRevision:String = "",
 			?expandedGroup:Array<String>,
 			?hiddenPanels:Array<String>) {
-		if (key == null || key.isEmpty() || model == null) throw "Dock workspaces require a stable key and model";
+		if (key == null || key.isEmpty()
+			|| model == null) throw new Exception("Dock workspaces require a stable key and model");
 		this.key = key;
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		this.panelContents = new Map();
 		if (panelContents != null) for (content in panelContents) {
 			if (content == null
-				|| this.panelContents.exists(content.panelId)) throw "Dock workspace panel content IDs must be unique";
+				|| this.panelContents.exists(content.panelId))
+				throw new Exception("Dock workspace panel content IDs must be unique");
 			this.panelContents.set(content.panelId, content);
 		}
 		this.availableHeight = availableHeight;
@@ -485,7 +487,7 @@ class DockWorkspace implements View {
 
 	function panelView(panelId:String, availableWidth:Float, panelCache:DockPanelCache):View {
 		var scope = panelScope;
-		if (scope == null) throw "Dock panels build only inside a workspace build";
+		if (scope == null) throw new Exception("Dock panels build only inside a workspace build");
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
 		return descriptor == null ? new Text("Missing panel: " + panelId)
@@ -785,7 +787,7 @@ private class DockPanelCacheEntry implements Disposable {
 		this.targets = targets == null ? [] : targets;
 		this.tabTargets = tabTargets == null ? [] : tabTargets;
 		if (checkTopology) {
-			if (context == null) throw "Pane topology snapshots require a build context";
+			if (context == null) throw new Exception("Pane topology snapshots require a build context");
 			var topologyContext:BuildContext = context;
 			var nodes:Array<RenderNode> = [],
 				parents:Array<Null<RenderNode>> = [],
@@ -823,7 +825,8 @@ private class DockPanelCacheEntry implements Disposable {
 			positions = topologyPositions,
 			counts = topologyChildCounts;
 		if (nodes == null) return true;
-		if (parents == null || positions == null || counts == null) throw "Incomplete pane topology snapshot";
+		if (parents == null || positions == null
+			|| counts == null) throw new Exception("Incomplete pane topology snapshot");
 		if (RenderNode.latest(root) != root) return false;
 		var rootOwner = root.scopeOwner();
 		if (rootOwner != null) {
@@ -880,7 +883,8 @@ private class DockDropTargetView implements View {
 
 	public function new(child:View, interaction:DockWorkspaceInteraction, targetPanelId:String) {
 		if (child == null || interaction == null
-			|| targetPanelId == null) throw "Dock drop target views require a child, interaction, and target";
+			|| targetPanelId == null)
+			throw new Exception("Dock drop target views require a child, interaction, and target");
 		this.child = child;
 		this.interaction = interaction;
 		this.targetPanelId = targetPanelId;
@@ -1044,7 +1048,7 @@ class DockPanelContent {
 	public function new(panelId:String, build:Null<DockPanelBuilder>,
 			?buildWithWidth:WidthAwareDockPanelBuilder) {
 		if (panelId == null || panelId.isEmpty() || (build == null && buildWithWidth == null))
-			throw "Dock panel content requires a stable panel ID and builder";
+			throw new Exception("Dock panel content requires a stable panel ID and builder");
 		this.panelId = panelId;
 		this.build = build;
 		this.buildWithWidth = buildWithWidth;

@@ -47,7 +47,7 @@ class AnimationController implements Animation {
 	/** Moves the controller to `scheduler`, carrying a running tween over. */
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
-			throw "Animation controller requires a scheduler";
+			throw new Exception("Animation controller requires a scheduler");
 		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
@@ -140,7 +140,7 @@ class Tween {
 	 */
 	public function new(from:Float, to:Float, duration:Float, easing:Easing = Easing.Linear) {
 		if (!finite(from) || !finite(to) || !finite(duration) || duration < 0.0)
-			throw "Tween endpoints and duration must be finite, and the duration non-negative";
+			throw new Exception("Tween endpoints and duration must be finite, and the duration non-negative");
 		this.from = from;
 		this.to = to;
 		this.duration = duration;
@@ -150,7 +150,7 @@ class Tween {
 	/** Its value `seconds` after the start, holding `to` once the duration has passed. */
 	public function valueAt(seconds:Float):Float {
 		if (!finite(seconds))
-			throw "Tween sample time must be finite";
+			throw new Exception("Tween sample time must be finite");
 		var progress = duration == 0.0 ? 1.0 : seconds / duration;
 		var eased = easing.apply(progress);
 		return from + (to - from) * eased;
@@ -232,7 +232,7 @@ class SpringController implements Animation {
 			?scheduler:AnimationScheduler, ?onUpdate:Float->Void) {
 		if (!finite(initial) || !finite(stiffness) || !finite(damping) || !finite(mass) || !finite(tolerance)
 			|| stiffness <= 0.0 || damping < 0.0 || mass <= 0.0 || tolerance <= 0.0)
-			throw "Spring parameters must be finite and physically valid";
+			throw new Exception("Spring parameters must be finite and physically valid");
 		value = initial;
 		velocity = 0.0;
 		target = initial;
@@ -250,7 +250,7 @@ class SpringController implements Animation {
 	/** Sets where the spring settles, starting it with `initialVelocity`. */
 	public function setTarget(value:Float, initialVelocity:Float = 0.0):Void {
 		if (!finite(value) || !finite(initialVelocity))
-			throw "Spring target and velocity must be finite";
+			throw new Exception("Spring target and velocity must be finite");
 		target = value;
 		velocity = initialVelocity;
 		running = true;
@@ -260,7 +260,7 @@ class SpringController implements Animation {
 	/** Moves the spring to `scheduler`, carrying its motion over. */
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
-			throw "Spring controller requires a scheduler";
+			throw new Exception("Spring controller requires a scheduler");
 		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
@@ -282,7 +282,7 @@ class SpringController implements Animation {
 		if (!active)
 			return false;
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw "Spring time must be finite and non-negative";
+			throw new Exception("Spring time must be finite and non-negative");
 		var remaining = deltaSeconds;
 		while (remaining > 0.0) {
 			var step = remaining > 1.0 / 120.0 ? 1.0 / 120.0 : remaining;

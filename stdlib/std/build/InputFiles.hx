@@ -207,7 +207,7 @@ class InputFiles {
 				if (answer(entry[0], entry[1]) != entry[2])
 					return false;
 			return true;
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			return false;
 		}
 	}
@@ -229,7 +229,7 @@ class InputFiles {
 					}
 				default: "unknown kind";
 			}
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			return "unreadable";
 		}
 	}

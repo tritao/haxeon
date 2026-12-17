@@ -66,7 +66,7 @@ class AnimationAsset {
 	public static function load(path:String):AnimationAsset {
 		var loaded = AnimKitNative.ak_asset_load_file(path);
 		if (loaded.status != AnimKitNativeConstants.AK_OK)
-			throw 'Failed to load glTF asset "$path": ${AnimKitNative.ak_last_error()}';
+			throw new Exception('Failed to load glTF asset "$path": ${AnimKitNative.ak_last_error()}');
 		return new AnimationAsset(loaded.out_asset);
 	}
 
@@ -74,7 +74,7 @@ class AnimationAsset {
 	public static function fromBytes(data:Bytes):AnimationAsset {
 		var loaded = AnimKitNative.ak_asset_load_memory_slice(data, 0, data.length);
 		if (loaded.status != AnimKitNativeConstants.AK_OK)
-			throw 'Failed to load glTF asset: ${AnimKitNative.ak_last_error()}';
+			throw new Exception('Failed to load glTF asset: ${AnimKitNative.ak_last_error()}');
 		return new AnimationAsset(loaded.out_asset);
 	}
 
@@ -233,7 +233,7 @@ class AnimationAsset {
 	@:allow(haxeon.animation.AnimationInstance)
 	function handle():ak_asset_handle {
 		if (disposed)
-			throw "Animation asset has been disposed";
+			throw new Exception("Animation asset has been disposed");
 		return owner.borrow();
 	}
 
@@ -255,6 +255,6 @@ class AnimationAsset {
 	@:allow(haxeon.animation.AnimationInstance)
 	static function check(status:Int, operation:String):Void {
 		if (status != AnimKitNativeConstants.AK_OK)
-			throw 'AnimKit $operation failed with status $status';
+			throw new Exception('AnimKit $operation failed with status $status');
 	}
 }

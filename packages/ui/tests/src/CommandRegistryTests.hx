@@ -115,7 +115,8 @@ import std.test.Expect;
 	Expect.equal(observedLabel, "");
 	Expect.equal(commandCount.value, 0);
 
-	registry.register(new Command("file.save", "Save Document", () -> {}, new Shortcut(UiKey.S, UiModifier.Control)), "editor");
+	registry.register(new Command("file.save", "Save Document", () -> {}, new Shortcut(UiKey.S, UiModifier.Control)),
+		"editor");
 	ReactiveRuntime.flushEffects();
 	Expect.equal(commandEffectRuns, 4);
 	Expect.equal(observedLabel, "Save Document");
@@ -163,7 +164,7 @@ import std.test.Expect;
 			new Command("atomic.new", "Atomic New", () -> {}),
 			new Command("bulk.one", "Duplicate Existing", () -> {})
 		]);
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		duplicateThrew = true;
 	}
 	Expect.that(duplicateThrew, "registerAll should reject IDs already in the registry");
@@ -175,7 +176,7 @@ import std.test.Expect;
 			new Command("atomic.dup", "First", () -> {}),
 			new Command("atomic.dup", "Second", () -> {})
 		]);
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		internalDuplicateThrew = true;
 	}
 	Expect.that(internalDuplicateThrew, "registerAll should reject duplicate IDs within the batch");
@@ -187,7 +188,7 @@ import std.test.Expect;
 			new Command("atomic.null", "Before Null", () -> {}),
 			null
 		]);
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		nullThrew = true;
 	}
 	Expect.that(nullThrew, "registerAll should reject null commands");
@@ -217,7 +218,7 @@ import std.test.Expect;
 		guardedEffect = new Effect(() -> {
 			registry.register(new Command("illegal.tracked", "Illegal", () -> {}));
 		});
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		writeGuardThrew = true;
 	}
 	Expect.that(writeGuardThrew, "register inside a tracking scope must throw");

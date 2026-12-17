@@ -49,9 +49,9 @@ class DockWorkspaceModel implements Observable {
 	/** Registers `panel`. Throws when its id is taken. */
 	public function register(panel:DockPanelDescriptor):Void {
 		if (panel == null)
-			throw "Dock workspace cannot register a null panel";
+			throw new Exception("Dock workspace cannot register a null panel");
 		if (panels.exists(panel.id))
-			throw 'Dock panel ${panel.id} is already registered';
+			throw new Exception('Dock panel ${panel.id} is already registered');
 		var next = copyPanels(panels);
 		next.set(panel.id, panel);
 		panels = next;
@@ -320,7 +320,7 @@ class DockWorkspaceModel implements Observable {
 	function validateLayout(layout:DockNode):Void {
 		var error = layout.validate(panelMap());
 		if (error != null)
-			throw error;
+			throw new Exception(error);
 	}
 
 	function chooseActive(preferred:Null<String>):Null<String>
@@ -354,7 +354,7 @@ class DockWorkspaceCommands {
 	public static function install(model:DockWorkspaceModel, registry:CommandRegistry,
 			prefix:String = "dock", scope:String = CommandRegistry.GlobalScope):Void {
 		if (model == null || registry == null || prefix == null || prefix.isEmpty())
-			throw "Dock commands require a workspace, registry, and stable prefix";
+			throw new Exception("Dock commands require a workspace, registry, and stable prefix");
 		registry.register(Command.contextual(prefix + ".close", "Close panel", context -> {
 			var panelId = context.parameters.getString("panel");
 			if (panelId == null)

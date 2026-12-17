@@ -95,14 +95,14 @@ class SplitView implements View {
 			maximumExtent:Float = 480.0, collapsed:Bool = false, dividerExtent:Float = 8.0, ?dividerVisualExtent:Float,
 			dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle, ?onResize:Float->Void,
 			?onCollapsedChanged:Bool->Void) {
-		if (leading == null || trailing == null) throw "SplitView requires leading and trailing views";
+		if (leading == null || trailing == null) throw new Exception("SplitView requires leading and trailing views");
 		if (!finite(extent)
 			|| !finite(minimumExtent) || !finite(maximumExtent) || !finite(dividerExtent)
 			|| minimumExtent < 0.0 || maximumExtent < minimumExtent
 			|| dividerExtent < 0.0
 			|| (dividerVisualExtent != null
 			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent)))
-			throw "SplitView extent policy is invalid";
+			throw new Exception("SplitView extent policy is invalid");
 		this.key = new Key(key);
 		this.leading = leading;
 		this.trailing = trailing;

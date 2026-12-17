@@ -23,16 +23,16 @@ class KeyValueMain {
 		if (root.child(new Key("same")) != root.child(new Key("same"))) return Expect.fail("check 1");
 		var left = root.child(new Key("ab")).child(new Key("c")).widgetId("leaf");
 		var right = root.child(new Key("a")).child(new Key("bc")).widgetId("leaf");
-		if (left.equals(right)) throw "Key path boundaries collided";
+		if (left.equals(right)) throw new Exception("Key path boundaries collided");
 		var unicode = "a:b|λ/😀";
-		if (new Key(unicode).rawValue != unicode) throw "Key contents changed";
+		if (new Key(unicode).rawValue != unicode) throw new Exception("Key contents changed");
 		for (invalid in [null, ""]) {
 			var rejected = false;
-			try new Key(invalid) catch (error:Dynamic) {
+			try new Key(invalid) catch (error:Exception) {
 				if ('$error' != "Widget keys must not be empty") throw error;
 				rejected = true;
 			}
-			if (!rejected) throw "Invalid key accepted";
+			if (!rejected) throw new Exception("Invalid key accepted");
 		}
 		prepare();
 		perform(8);

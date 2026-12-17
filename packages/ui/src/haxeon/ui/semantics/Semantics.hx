@@ -143,7 +143,7 @@ class Semantics {
 	/** Sets an editor value when its code-point length is already cached. */
 	public function setValueWithLength(next:Null<String>, length:Int):Void {
 		if (length < 0)
-			throw "Document length cannot be negative";
+			throw new Exception("Document length cannot be negative");
 		storedValue = next;
 		valueSource = null;
 		documentLength = length;
@@ -202,7 +202,7 @@ class Semantics {
 	/** Defers assembling an editable document until a consumer reads its value. */
 	public function setValueSource(source:SemanticsValueSource, length:Int):Void {
 		if (length < 0)
-			throw "Document length cannot be negative";
+			throw new Exception("Document length cannot be negative");
 		storedValue = null;
 		valueSource = source;
 		valueRevision = source.semanticsValueRevision();

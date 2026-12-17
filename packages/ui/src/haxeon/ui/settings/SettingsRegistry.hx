@@ -33,23 +33,23 @@ class SettingsRegistry {
 
 	internal function add(definition:SettingDefinition):SettingDefinition {
 		if (definition == null)
-			throw "Setting definition cannot be null";
+			throw new Exception("Setting definition cannot be null");
 		var existing = byPath.get(definition.path);
 		if (existing != null) {
 			if (existing.type != definition.type
 				|| !PropertyValue.same(existing.defaultValue, definition.defaultValue))
-				throw 'Setting "${definition.path}" is already defined with a different type or default';
+				throw new Exception('Setting "${definition.path}" is already defined with a different type or default');
 			return existing;
 		}
 		var child = prefixes.get(definition.path);
 		if (child != null)
-			throw 'Setting "${definition.path}" cannot share a path prefix with "$child"';
+			throw new Exception('Setting "${definition.path}" cannot share a path prefix with "$child"');
 		var parts = definition.path.split("/");
 		if (parts.length > 1) {
 			var prefix = parts[0];
 			for (i in 1...parts.length) {
 				if (byPath.exists(prefix))
-					throw 'Setting "${definition.path}" cannot share a path prefix with "$prefix"';
+					throw new Exception('Setting "${definition.path}" cannot share a path prefix with "$prefix"');
 				if (!prefixes.exists(prefix)) prefixes.set(prefix, definition.path);
 				prefix += "/" + parts[i];
 			}

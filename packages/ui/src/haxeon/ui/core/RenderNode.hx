@@ -69,7 +69,7 @@ class RenderNode {
 	/** Ordinary nodes carry no owner field; only component body roots override this method. */
 	internal function scopeOwner():Null<RenderScope> return null;
 	/** A retained body root can acquire a new logical owner without allocating a replacement node. */
-	internal function setScopeOwner(owner:RenderScope):Void throw "Only a reserved component root can own a render scope";
+	internal function setScopeOwner(owner:RenderScope):Void throw new Exception("Only a reserved component root can own a render scope");
 
 	/** The widget this node renders, which events and focus name it by. */
 	public final id:WidgetId;
@@ -557,7 +557,7 @@ class RenderNode {
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
 			?style:LayoutStyle,
 			?resolved:NodeStyle) {
-		if (id == null) throw "Render nodes require a stable widget ID";
+		if (id == null) throw new Exception("Render nodes require a stable widget ID");
 		this.id = id;
 		this.nodeId = id.value;
 		storedStyle = resolved != null ? resolved : (style == null ? new NodeStyle() : NodeStyle.of(style));
@@ -668,7 +668,7 @@ class RenderNode {
 	/** Creates a Custom node backed by a reusable intrinsic content provider. */
 	public static function custom(id:Int, content:LayoutContent, ?style:LayoutStyle):RenderNode {
 		if (content == null)
-			throw "Custom layout nodes require intrinsic content";
+			throw new Exception("Custom layout nodes require intrinsic content");
 		var node = new RenderNode(new WidgetId(id), LayoutVisualKind.Custom, style);
 		node.intrinsicContent = content;
 		return node;
@@ -704,10 +704,11 @@ class RenderNode {
 		var child = root.node();
 		if (child == null
 			|| child == this
-			|| child.parent != null) throw "A render node must have one parent and cannot contain itself";
+			|| child.parent != null)
+			throw new Exception("A render node must have one parent and cannot contain itself");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == child) throw "Render tree contains a cycle";
+			if (ancestor == child) throw new Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		includeScopesOf(child);
@@ -722,13 +723,14 @@ class RenderNode {
 
 	/** Inserts an unparented child at a stable slot in the render tree. */
 	public function insertChild(index:Int, child:RenderNode):RenderNode {
-		if (index < 0 || index > children.length) throw "A child insertion requires a valid slot";
+		if (index < 0 || index > children.length) throw new Exception("A child insertion requires a valid slot");
 		if (child == null
 			|| child == this
-			|| child.parent != null) throw "A render node must have one parent and cannot contain itself";
+			|| child.parent != null)
+			throw new Exception("A render node must have one parent and cannot contain itself");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == child) throw "Render tree contains a cycle";
+			if (ancestor == child) throw new Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		if (children == NoChildren) children = [];
@@ -812,7 +814,7 @@ class RenderNode {
 	/** Puts `next` where this node is in its parent, and detaches this node. */
 	public function replaceWith(next:RenderNode):RenderNode {
 		var owner = parent;
-		if (owner == null) throw "Only a node with a parent can be replaced in place";
+		if (owner == null) throw new Exception("Only a node with a parent can be replaced in place");
 		owner.replaceChild(this, next);
 		replacedBy = next;
 		return next;
@@ -820,16 +822,18 @@ class RenderNode {
 
 	/** Replaces one child without redirecting references to the removed node. */
 	public function replaceChild(previous:RenderNode, next:RenderNode):RenderNode {
-		if (previous == null || previous.parent != this) throw "A replaced child must belong to this render node";
+		if (previous == null
+			|| previous.parent != this) throw new Exception("A replaced child must belong to this render node");
 		if (next == null
-			|| next == this || next.parent != null) throw "A replacement render node must be a fresh, unparented node";
+			|| next == this
+			|| next.parent != null) throw new Exception("A replacement render node must be a fresh, unparented node");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == next) throw "Render tree contains a cycle";
+			if (ancestor == next) throw new Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		var index = children.indexOf(previous);
-		if (index < 0) throw "Render tree is inconsistent: node is missing from its parent";
+		if (index < 0) throw new Exception("Render tree is inconsistent: node is missing from its parent");
 		children[index] = next;
 		includeScopesOf(next);
 		next.parent = this;
@@ -920,7 +924,7 @@ class RenderNode {
 
 	/** Converts a point from this node's local space into another node's local space. */
 	public function localToNode(point:Point, other:RenderNode):Point {
-		if (other == null) throw "Coordinate conversion requires another render node";
+		if (other == null) throw new Exception("Coordinate conversion requires another render node");
 		return other.globalToLocal(localToGlobal(point));
 	}
 
@@ -930,7 +934,7 @@ class RenderNode {
 	/** The node's bounds in viewport coordinates. Throws before layout. */
 	public function globalBounds():Rect {
 		if (!hasResolvedGeometry())
-			throw "Render node has no resolved geometry; submit the UI first";
+			throw new Exception("Render node has no resolved geometry; submit the UI first");
 		return viewportBounds();
 	}
 
@@ -939,7 +943,7 @@ class RenderNode {
 	 * layout.
 	 */
 	public function containsGlobalPoint(point:Point):Bool {
-		if (point == null) throw "Global points cannot be null";
+		if (point == null) throw new Exception("Global points cannot be null");
 		return requireResolved().hitTest(point.x, point.y);
 	}
 
@@ -981,7 +985,8 @@ class RenderNode {
 
 	function addHandler(kind:String, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
-		if (kind == null || kind.isEmpty() || handler == null) throw "Event handlers require a kind and callback";
+		if (kind == null || kind.isEmpty()
+			|| handler == null) throw new Exception("Event handlers require a kind and callback");
 		if (handlers == null) handlers = [];
 		handlers.push(new HandlerEntry(kind, phase, handler, primaryClickAlso));
 		return this;
@@ -991,13 +996,13 @@ class RenderNode {
 	 * Other mouse buttons remain available to raw Click/context-menu handlers.
 	 */
 	public function onActivate(@:escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
-		if (handler == null) throw "Activation handlers require a callback";
+		if (handler == null) throw new Exception("Activation handlers require a callback");
 		return addHandler(UiEventKind.Activate, handler, deliveryPhase(phase), true);
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
 	public function onPointerDownOutside(@:escaping handler:UiEvent->Void):RenderNode {
-		if (handler == null) throw "Outside pointer handlers require a callback";
+		if (handler == null) throw new Exception("Outside pointer handlers require a callback");
 		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
 		outsidePointerDownHandlers.push(handler);
 		return this;
@@ -1023,7 +1028,7 @@ class RenderNode {
 	 * its geometry. Returns the node.
 	 */
 	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RenderNode {
-		if (handler == null) throw "Resolved geometry handlers cannot be null";
+		if (handler == null) throw new Exception("Resolved geometry handlers cannot be null");
 		if (resolvedHandlers == null) resolvedHandlers = [];
 		resolvedHandlers.push(handler);
 		return this;
@@ -1031,7 +1036,7 @@ class RenderNode {
 
 	/** Assigns this node's bounds to the native window-chrome hit-test map. */
 	public function setWindowDecoration(kind:WindowDecorationRegionKind, ?decorationCursor:CursorShape):RenderNode {
-		if (kind == null) throw "Window decoration regions require a kind";
+		if (kind == null) throw new Exception("Window decoration regions require a kind");
 		windowDecoration = kind;
 		windowDecorationCursor = decorationCursor;
 		if (decorationCursor != null) cursor = decorationCursor;
@@ -1068,9 +1073,10 @@ class RenderNode {
 	 * change for reasons other than size or computed style.
 	 */
 	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
-		if (visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
-		if (handler == null) throw "Render paint handlers cannot be null";
-		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
+		if (visualKind != LayoutVisualKind.Custom)
+			throw new Exception("Custom paint handlers require a Custom render node");
+		if (handler == null) throw new Exception("Render paint handlers cannot be null");
+		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Render paint cache keys cannot be empty");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var handlersList = data.handlers;
@@ -1093,9 +1099,10 @@ class RenderNode {
 	 * decoration that are not represented by computed style or geometry.
 	 */
 	public function addDecoration(decoration:Decoration, ?cacheKey:String):RenderNode {
-		if (visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
-		if (decoration == null) throw "Render decorations cannot be null";
-		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
+		if (visualKind != LayoutVisualKind.Custom)
+			throw new Exception("Render decorations require a Custom render node");
+		if (decoration == null) throw new Exception("Render decorations cannot be null");
+		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Render decoration cache keys cannot be empty");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var decoList = data.decorations;
@@ -1122,7 +1129,8 @@ class RenderNode {
 	@:allow(haxeon.ui.core.TreeDiff) function syncPaintKind():Void {
 		if (!hasPaintHandler() || visualKind == LayoutVisualKind.Custom) return;
 		if (visualKind
-			!= LayoutVisualKind.Box) throw "Custom decorations require a Box or Custom render node (" + styleKey + ")";
+			!= LayoutVisualKind.Box)
+			throw new Exception("Custom decorations require a Box or Custom render node (" + styleKey + ")");
 		visualKind = LayoutVisualKind.Custom;
 	}
 
@@ -1659,7 +1667,7 @@ class RenderNode {
 	}
 
 	function requireResolved():ResolvedLayoutItem {
-		if (resolved == null) throw "Render node has no resolved geometry; submit the UI first";
+		if (resolved == null) throw new Exception("Render node has no resolved geometry; submit the UI first");
 		return cast resolved;
 	}
 	static function styleDirtyFlags(impact:StyleImpact):UiDirtyFlag {

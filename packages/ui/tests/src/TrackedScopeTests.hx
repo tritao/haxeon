@@ -114,7 +114,7 @@ import std.test.Expect;
 	// Each description has a new body, so a parent run builds it again rather than keeping the equal one.
 	function replacement():TrackedScope return new TrackedScope("replacement", () -> {
 		var _ = replacementSource.value;
-		if (rejectReplacement) throw "expected replacement failure";
+		if (rejectReplacement) throw new Exception("expected replacement failure");
 		replacementRuns++;
 		return new ScopeLeaf();
 	});
@@ -124,7 +124,7 @@ import std.test.Expect;
 	context.beginFrame();
 	rejectReplacement = true;
 	var failedReplacement = false;
-	try context.trackReads(() -> replacement().build(context).node()) catch (_:Dynamic) failedReplacement = true;
+	try context.trackReads(() -> replacement().build(context).node()) catch (_:Exception) failedReplacement = true;
 	store.endFrame();
 	rejectReplacement = false;
 	if (!failedReplacement || !replacementSource.hasFieldReaders(0)) return Expect.fail("check 21");

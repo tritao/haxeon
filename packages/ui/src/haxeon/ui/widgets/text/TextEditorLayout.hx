@@ -91,9 +91,9 @@ class TextEditorLayout implements Disposable {
 	public function new(fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
 			paragraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer) {
 		if (fonts == null || fonts.isDisposed())
-			throw "Editor layout requires a live font collection";
+			throw new Exception("Editor layout requires a live font collection");
 		if (width <= 0.0 || textStyle == null || paragraphStyle == null)
-			throw "Editor layout arguments are invalid";
+			throw new Exception("Editor layout arguments are invalid");
 		this.fonts = fonts;
 		this.width = width;
 		this.textStyle = textStyle;
@@ -141,7 +141,7 @@ class TextEditorLayout implements Disposable {
 			nextParagraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer):Void {
 		ensureLive();
 		if (nextWidth <= 0.0 || nextTextStyle == null || nextParagraphStyle == null)
-			throw "Editor layout update arguments are invalid";
+			throw new Exception("Editor layout update arguments are invalid");
 		var actualText = value == null ? "" : value;
 		var nextOffsets = offsetMap == null ? new TextDocumentBuffer(actualText) : offsetMap;
 		if (nextOffsets.text != actualText)
@@ -154,7 +154,7 @@ class TextEditorLayout implements Disposable {
 			nextTextStyle:TextStyle, nextParagraphStyle:ParagraphStyle):Void {
 		ensureLive();
 		if (nextOffsets == null || nextWidth <= 0.0 || nextTextStyle == null || nextParagraphStyle == null)
-			throw "Editor layout update arguments are invalid";
+			throw new Exception("Editor layout update arguments are invalid");
 		var styleChanged = textStyle.font != nextTextStyle.font || textStyle.fontSize != nextTextStyle.fontSize
 			|| textStyle.letterSpacing != nextTextStyle.letterSpacing || paragraphStyle.wrap != nextParagraphStyle.wrap
 			|| paragraphStyle.alignment != nextParagraphStyle.alignment || paragraphStyle.lineHeight
@@ -258,7 +258,7 @@ class TextEditorLayout implements Disposable {
 			oldDocumentLength:Int):Void {
 		ensureLive();
 		if (nextOffsets == null)
-			throw "Editor layout update requires a document";
+			throw new Exception("Editor layout update requires a document");
 		if (paragraphs.length == 0) {
 			updateDocument(nextOffsets, width, textStyle, paragraphStyle);
 			return;
@@ -361,7 +361,7 @@ class TextEditorLayout implements Disposable {
 	/** First visual caret of a logical paragraph, using retained shaping geometry. */
 	public function paragraphCaret(index:Int):TextCaret {
 		ensureLive();
-		if (index < 0 || index >= paragraphLineCount) throw "Paragraph index out of bounds";
+		if (index < 0 || index >= paragraphLineCount) throw new Exception("Paragraph index out of bounds");
 		return caretAt(offsets.paragraphRangeAtIndex(index).start, 0);
 	}
 
@@ -492,7 +492,7 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		if (constraints == null || constraints.maxWidth < constraints.minWidth
 			|| constraints.maxHeight < constraints.minHeight)
-			throw "Editor layout constraints are invalid";
+			throw new Exception("Editor layout constraints are invalid");
 		var measured = measure();
 		var measuredWidth = measured.width.max(constraints.minWidth);
 		if (constraints.maxWidth.isFinite())
@@ -617,7 +617,7 @@ class TextEditorLayout implements Disposable {
 			includeBackground:Bool = true):Void {
 		ensureLive();
 		if (canvas == null)
-			throw "Editor layout paint arguments are invalid";
+			throw new Exception("Editor layout paint arguments are invalid");
 		if (includeBackground)
 			paintDecorations(canvas, true, minY, maxY, minX, maxX);
 		var low = recordIndexAtY(minY);
@@ -656,10 +656,10 @@ class TextEditorLayout implements Disposable {
 			var recordLimit = index + 1 < paragraphs.length ? paragraphs[index + 1].start : record.end;
 			var values = provider(record.start, recordLimit);
 			if (values == null)
-				throw "Text decoration provider returned null";
+				throw new Exception("Text decoration provider returned null");
 			for (value in values) {
 				if (value == null || value.end > offsets.codepointCount)
-					throw "Text decoration is outside the document";
+					throw new Exception("Text decoration is outside the document");
 				var isBackground = value.kind == Background || value.kind == WholeLineBackground;
 				if (isBackground != behindText)
 					continue;
@@ -810,7 +810,7 @@ class TextEditorLayout implements Disposable {
 	public function wholeLineRects(start:Int, end:Int, minY:Float, maxY:Float):Array<Rect> {
 		ensureLive();
 		if (start < 0 || end < start || end > offsets.codepointCount || maxY < minY)
-			throw "Whole-line range is outside the document";
+			throw new Exception("Whole-line range is outside the document");
 		var result:Array<Rect> = [];
 		var low = recordIndexAtY(minY);
 		var lineWidth = width.max(contentWidth);
@@ -855,7 +855,7 @@ class TextEditorLayout implements Disposable {
 		record.hasRenderPackedRanges = false;
 		var supplied = provider(record.start, record.end);
 		if (supplied == null)
-			throw "Text foreground provider returned null";
+			throw new Exception("Text foreground provider returned null");
 		var recordStart = record.start;
 		var recordEnd = record.end;
 		var previousEnd = 0;
@@ -863,7 +863,7 @@ class TextEditorLayout implements Disposable {
 		var matched = 0;
 		for (range in supplied) {
 			if (range == null || range.start < previousEnd)
-				throw "Text foreground ranges must be sorted and disjoint";
+				throw new Exception("Text foreground ranges must be sorted and disjoint");
 			previousEnd = range.end;
 			var start = range.start.max(recordStart);
 			var end = range.end.min(recordEnd);
@@ -909,7 +909,7 @@ class TextEditorLayout implements Disposable {
 		var suppliedLength = buffer.length;
 		if (suppliedLength % 3 != 0) {
 			buffer.truncate(0);
-			throw "Packed text foreground ranges must contain (start, end, rgba32) triplets";
+			throw new Exception("Packed text foreground ranges must contain (start, end, rgba32) triplets");
 		}
 		var previousEnd = 0;
 		var writePos = 0;
@@ -920,7 +920,7 @@ class TextEditorLayout implements Disposable {
 			var rgba32 = buffer[readPos + 2];
 			if (rangeStart < previousEnd || rangeEnd <= rangeStart) {
 				buffer.truncate(0);
-				throw "Text foreground ranges must be sorted and disjoint";
+				throw new Exception("Text foreground ranges must be sorted and disjoint");
 			}
 			previousEnd = rangeEnd;
 			var start = rangeStart > recordStart ? rangeStart : recordStart;
@@ -987,7 +987,7 @@ class TextEditorLayout implements Disposable {
 	public function offsetFromPosition(position:TextPosition):Int {
 		ensureLive();
 		if (position == null)
-			throw "Text position cannot be null";
+			throw new Exception("Text position cannot be null");
 		var record = paragraphAtOffset(position.offset);
 		return (record.layout
 			.offsetFromPosition(new TextPosition((position.offset - record.start).clamp(0, record.end - record.start),
@@ -998,7 +998,7 @@ class TextEditorLayout implements Disposable {
 	public function caret(position:TextPosition):TextCaret {
 		ensureLive();
 		if (position == null)
-			throw "Text position cannot be null";
+			throw new Exception("Text position cannot be null");
 		return caretAt(position.offset, position.affinity);
 	}
 
@@ -1019,9 +1019,9 @@ class TextEditorLayout implements Disposable {
 			minY:Float = -1.0e30, maxY:Float = 1.0e30):Array<Rect> {
 		ensureLive();
 		if (start == null || end == null)
-			throw "Text selection endpoints cannot be null";
+			throw new Exception("Text selection endpoints cannot be null");
 		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
-			throw "Text selection geometry bounds are invalid";
+			throw new Exception("Text selection geometry bounds are invalid");
 		// Hits identify glyph edges, not necessarily logical insertion offsets.
 		// Order the resolved offsets while keeping each affinity with its glyph.
 		var startOffset = offsetFromPosition(start), endOffset = offsetFromPosition(end);
@@ -1063,9 +1063,9 @@ class TextEditorLayout implements Disposable {
 			minY:Float = -1.0e30, maxY:Float = 1.0e30):Array<TextRangeRect> {
 		ensureLive();
 		if (start == null || end == null)
-			throw "Text selection endpoints cannot be null";
+			throw new Exception("Text selection endpoints cannot be null");
 		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
-			throw "Text selection geometry bounds are invalid";
+			throw new Exception("Text selection geometry bounds are invalid");
 		var startOffset = offsetFromPosition(start), endOffset = offsetFromPosition(end);
 		var forward = startOffset <= endOffset;
 		var firstPosition = forward ? start : end;
@@ -1214,7 +1214,7 @@ class TextEditorLayout implements Disposable {
 	public function moveWord(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		ensureLive();
 		if (direction != -1 && direction != 1)
-			throw "Text word movement arguments are invalid";
+			throw new Exception("Text word movement arguments are invalid");
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
 		var local = (offset - record.start).clamp(0, record.end - record.start);
@@ -1235,7 +1235,7 @@ class TextEditorLayout implements Disposable {
 	public function moveParagraph(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		ensureLive();
 		if (direction != -1 && direction != 1)
-			throw "Text paragraph movement arguments are invalid";
+			throw new Exception("Text paragraph movement arguments are invalid");
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
 		var local = (offset - record.start).clamp(0, record.end - record.start);
@@ -1416,7 +1416,7 @@ class TextEditorLayout implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Editor layout has been disposed";
+			throw new Exception("Editor layout has been disposed");
 	}
 
 	function clearRangeGeometryCache():Void

@@ -71,7 +71,7 @@ class Dialog implements View {
 	public function new(key:String, title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
 			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true) {
 		if (content == null || !finite(width)
-			|| width <= 0.0) throw "Dialog requires content and a positive finite width";
+			|| width <= 0.0) throw new Exception("Dialog requires content and a positive finite width");
 		this.key = new Key(key);
 		this.title = title == null ? "" : title;
 		this.content = content;

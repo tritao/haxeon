@@ -16,7 +16,7 @@ internal class LiveTextBinding extends NodeBinding {
 	public function new(@:escaping read:Void->String, context:BuildContext) {
 		super(context);
 		this.read = read;
-		try evaluate(false) catch (error:Dynamic) {
+		try evaluate(false) catch (error:Exception) {
 			disposed = true;
 			clearDependencies();
 			throw error;
@@ -49,10 +49,10 @@ internal class LiveTextBinding extends NodeBinding {
 		var previousNode = node, previousRead = read;
 		node = null;
 		read = next;
-		try evaluate(false) catch (error:Dynamic) {
+		try evaluate(false) catch (error:Exception) {
 			node = previousNode;
 			read = previousRead;
-			try evaluate(false) catch (_:Dynamic) {}
+			try evaluate(false) catch (_:Exception) {}
 			throw error;
 		}
 	}

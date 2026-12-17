@@ -108,7 +108,7 @@ class ScrollView implements View {
 			?onPullRefresh:Void->Void,
 			?onTouchScrollStart:Void->Void) {
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
-			&& axis != ScrollAxis.Both)) throw "ScrollView requires a child and a supported axis";
+			&& axis != ScrollAxis.Both)) throw new Exception("ScrollView requires a child and a supported axis");
 		this.key = new Key(key);
 		this.child = child;
 		this.axis = axis;

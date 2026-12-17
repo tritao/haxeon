@@ -52,7 +52,7 @@ class ShortcutsPanel implements View implements Observable {
 	/** A panel editing `bindings`. Throws when `key` is empty. */
 	public function new(key:String, bindings:ShortcutBindings, ?onChanged:Void->Void, shortcutWidth:Float = 240.0) {
 		if (key == null || key.isEmpty())
-			throw "Shortcut panels require a stable key";
+			throw new Exception("Shortcut panels require a stable key");
 		this.key = key;
 		this.bindings = bindings;
 		filter = "";

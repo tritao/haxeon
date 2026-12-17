@@ -14,7 +14,7 @@ class MenuInteractionChecks {
 		var returnFocusView = new Button("Menu origin", null, null, "menu-focus-origin");
 		// Pointer invocation owns keyboard focus without choosing an action.
 		var origin = context.submit(returnFocusView, dialogFrame);
-		if (!context.focusWidget(origin.id)) throw "Menu origin must accept focus";
+		if (!context.focusWidget(origin.id)) throw new Exception("Menu origin must accept focus");
 		var pointerChoice = "";
 		var menuFocusLabel = function():String {
 			var focused = context.focus.focusedNode();
@@ -34,64 +34,71 @@ class MenuInteractionChecks {
 		var pointerMenu = pointerMenuView(false);
 		var pointerRoot = context.submit(pointerMenu, dialogFrame);
 		if (context.focus.focusedId == null || !context.focus.focusedId.equals(pointerRoot.id))
-			throw "Pointer menu must focus the menu without selecting an item";
+			throw new Exception("Pointer menu must focus the menu without selecting an item");
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		context.key(UiEventKind.KeyDown, UiKey.Space);
-		if (pointerChoice != "" || pointerDismissals != 0) throw "An unselected menu must ignore Enter and Space";
+		if (pointerChoice != ""
+			|| pointerDismissals != 0) throw new Exception("An unselected menu must ignore Enter and Space");
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (menuFocusLabel() != "First") throw "Down must select the first enabled action";
+		if (menuFocusLabel() != "First") throw new Exception("Down must select the first enabled action");
 		pointerRoot = context.submit(pointerMenu, dialogFrame);
-		if (menuFocusLabel() != "First") throw "Rebuilding a menu must preserve its selection";
+		if (menuFocusLabel() != "First") throw new Exception("Rebuilding a menu must preserve its selection");
 		context.key(UiEventKind.KeyRepeat, UiKey.Down);
-		if (menuFocusLabel() != "Last") throw "Held Down must skip disabled actions";
+		if (menuFocusLabel() != "Last") throw new Exception("Held Down must skip disabled actions");
 		context.key(UiEventKind.KeyRepeat, UiKey.Up);
-		if (menuFocusLabel() != "First") throw "Held Up must skip disabled actions";
+		if (menuFocusLabel() != "First") throw new Exception("Held Up must skip disabled actions");
 		context.key(UiEventKind.KeyDown, UiKey.Up);
-		if (menuFocusLabel() != "Last") throw "Up must wrap past disabled actions";
+		if (menuFocusLabel() != "Last") throw new Exception("Up must wrap past disabled actions");
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (pointerChoice != "last"
-			|| pointerDismissals != 1) throw "Enter must activate the selected action exactly once";
+			|| pointerDismissals != 1) throw new Exception("Enter must activate the selected action exactly once");
 		origin = context.submit(returnFocusView, dialogFrame);
-		if (!origin.id.equals(context.focus.focusedId)) throw "Menu dismissal must restore the originating focus";
+		if (!origin.id.equals(context.focus.focusedId))
+			throw new Exception("Menu dismissal must restore the originating focus");
 		pointerRoot = context.submit(pointerMenu, dialogFrame);
 		if (!pointerRoot.id.equals(context.focus.focusedId))
-			throw "Reopening a pointer menu must clear the previous selection";
+			throw new Exception("Reopening a pointer menu must clear the previous selection");
 		context.key(UiEventKind.KeyDown, UiKey.Up);
-		if (menuFocusLabel() != "Last") throw "Up from an unselected menu must select the last enabled action";
+		if (menuFocusLabel() != "Last")
+			throw new Exception("Up from an unselected menu must select the last enabled action");
 		var firstPointerItem:Null<RenderNode> = null;
 		pointerRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
 				&& node.semantics.label == "First") firstPointerItem = node;
 		});
-		if (firstPointerItem == null) throw "Missing first menu item";
+		if (firstPointerItem == null) throw new Exception("Missing first menu item");
 		var firstItemId = firstPointerItem.id;
 		var firstBounds = firstPointerItem.globalBounds();
 		context.pointerMove(firstBounds.x + firstBounds.width / 2, firstBounds.y + firstBounds.height / 2);
-		if (!firstItemId.equals(context.focus.focusedId)) throw "Pointer movement must replace the keyboard selection";
+		if (!firstItemId.equals(context.focus.focusedId))
+			throw new Exception("Pointer movement must replace the keyboard selection");
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
-		if (pointerDismissals != 2) throw "Escape must dismiss an unactivated menu";
+		if (pointerDismissals != 2) throw new Exception("Escape must dismiss an unactivated menu");
 		context.submit(returnFocusView, dialogFrame);
 		// Opened from the keyboard, the same menu selects its first enabled action.
 		pointerMenu = pointerMenuView(true);
 		context.submit(pointerMenu, dialogFrame);
-		if (menuFocusLabel() != "First") throw "Keyboard invocation must select the first enabled action";
+		if (menuFocusLabel() != "First")
+			throw new Exception("Keyboard invocation must select the first enabled action");
 		context.pointerMove(1.0, 1.0);
 		var backdropFocus = menuFocusLabel();
 		if (backdropFocus != "First")
-			throw 'Moving over the backdrop must preserve keyboard selection. Focus: $backdropFocus';
+			throw new Exception('Moving over the backdrop must preserve keyboard selection. Focus: $backdropFocus');
 		context.pointerMove(firstBounds.x + firstBounds.width / 2, firstBounds.y + firstBounds.height / 2);
 		context.pointerMove(1.0, 1.0);
-		if (menuFocusLabel() != "Menu") throw "Moving from an item to the backdrop must clear pointer selection";
+		if (menuFocusLabel() != "Menu")
+			throw new Exception("Moving from an item to the backdrop must clear pointer selection");
 		context.submit(returnFocusView, dialogFrame);
 		var emptyDismissals = 0;
 		var emptyMenuRoot = context.submit(new Menu("empty-menu-smoke", [], 16.0, 16.0, () -> {
 			emptyDismissals++;
 		}), dialogFrame);
-		if (!emptyMenuRoot.id.equals(context.focus.focusedId)) throw "Empty menus must own keyboard focus";
+		if (!emptyMenuRoot.id.equals(context.focus.focusedId))
+			throw new Exception("Empty menus must own keyboard focus");
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
-		if (emptyDismissals != 1) throw "Empty menus must ignore activation and support Escape";
+		if (emptyDismissals != 1) throw new Exception("Empty menus must ignore activation and support Escape");
 		context.submit(returnFocusView, dialogFrame);
 	}
 }

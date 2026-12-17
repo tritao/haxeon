@@ -203,7 +203,7 @@ class TextInput implements View {
 			?onSubmit:String->Void,
 			readOnly:Bool = false,
 			enabled:Bool = true) {
-		if (key == null || key.isEmpty()) throw "TextInput requires a non-empty key";
+		if (key == null || key.isEmpty()) throw new Exception("TextInput requires a non-empty key");
 		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;

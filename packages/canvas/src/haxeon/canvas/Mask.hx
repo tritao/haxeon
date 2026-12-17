@@ -37,18 +37,18 @@ class Mask {
 	function new(kind:MaskKind, radius:Float, x0:Float, y0:Float, x1:Float, y1:Float,
 			alpha0:Float, alpha1:Float, image:Null<Image>) {
 		if (kind == null)
-			throw "Mask kind is required";
+			throw new Exception("Mask kind is required");
 		for (value in [radius, x0, y0, x1, y1, alpha0, alpha1])
 			if (!value.isFinite())
-				throw "Mask parameters must be finite";
+				throw new Exception("Mask parameters must be finite");
 		if ((kind == MaskKind.RoundedRect || kind == MaskKind.Circle) && radius < 0.0)
-			throw "Mask radius must be non-negative";
+			throw new Exception("Mask radius must be non-negative");
 		if (kind == MaskKind.LinearGradient && (alpha0 < 0.0 || alpha0 > 1.0 || alpha1 < 0.0 || alpha1 > 1.0))
-			throw "Mask gradient alpha must be in the range 0..1";
+			throw new Exception("Mask gradient alpha must be in the range 0..1");
 		if (kind == MaskKind.Image && (image == null || image.isDisposed()))
-			throw "Image masks require a live image";
+			throw new Exception("Image masks require a live image");
 		if (kind != MaskKind.Image && image != null)
-			throw "Only image masks may reference an image";
+			throw new Exception("Only image masks may reference an image");
 		this.kind = kind;
 		this.radius = radius;
 		this.x0 = x0;

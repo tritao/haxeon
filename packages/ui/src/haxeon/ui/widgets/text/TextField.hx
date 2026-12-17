@@ -275,8 +275,9 @@ class TextField implements View {
 			?pageHeightProvider:Void->Float,
 			?leading:View,
 			?trailing:View) {
-		if (key == null || key.isEmpty()) throw "Text fields require a stable key";
-		if (onEdit != null && document == null) throw "Transaction callbacks require a shared EditorKit document";
+		if (key == null || key.isEmpty()) throw new Exception("Text fields require a stable key");
+		if (onEdit != null
+			&& document == null) throw new Exception("Transaction callbacks require a shared EditorKit document");
 		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
@@ -406,7 +407,8 @@ class TextField implements View {
 		for (selection in additionalSelections) {
 			if (selection.anchor == selection.focus) hasAdditionalCaret = true;
 			if (selection.anchor > editor.documentLength()
-				|| selection.focus > editor.documentLength()) throw "Additional selection is outside the document";
+				|| selection.focus > editor.documentLength())
+				throw new Exception("Additional selection is outside the document");
 		}
 		editor.updateStyle(resolvedTextStyle, paragraph);
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
@@ -1246,7 +1248,7 @@ class TextField implements View {
 			paragraphStyle:ParagraphStyle,
 			document:Null<TextDocument>):State<TextEditorState> {
 		if (context.fonts == null
-			|| context.fonts.isDisposed()) throw "Text fields require fonts on their build context";
+			|| context.fonts.isDisposed()) throw new Exception("Text fields require fonts on their build context");
 		if (context.stateStore.contains(id)) return context.existingState(id);
 		var fonts = context.fonts;
 		return context.resourceState(id, () -> {

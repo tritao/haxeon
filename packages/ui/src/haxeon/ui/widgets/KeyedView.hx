@@ -17,7 +17,7 @@ class KeyedView {
 	/** `view` under the key `key`. Throws when `key` is empty or there is no view. */
 	public function new(key:String, view:View) {
 		if (view == null)
-			throw "A keyed view requires a view";
+			throw new Exception("A keyed view requires a view");
 		this.key = new Key(key);
 		this.view = view;
 	}

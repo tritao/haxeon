@@ -332,7 +332,7 @@ class MenuItem {
 		this.separatorBefore = separatorBefore;
 		this.isHeading = isHeading;
 		if (key == null || key.isEmpty())
-			throw "Menu items require stable non-empty keys";
+			throw new Exception("Menu items require stable non-empty keys");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		hasSelectHandler = onSelect != null;

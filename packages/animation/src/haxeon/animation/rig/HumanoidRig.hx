@@ -29,7 +29,7 @@ class HumanoidRig {
 				missing.push(bone.rawValue);
 		}
 		if (missing.length > 0)
-			throw 'Rig "${mapping.name}" lacks humanoid bones: ${missing.join(", ")}';
+			throw new Exception('Rig "${mapping.name}" lacks humanoid bones: ${missing.join(", ")}');
 	}
 
 	/** Uses the first preset that provides every required bone. */
@@ -38,11 +38,11 @@ class HumanoidRig {
 		for (preset in RigMapping.presets()) {
 			try {
 				return new HumanoidRig(asset, preset);
-			} catch (error:String) {
-				errors.push(error);
+			} catch (error:Exception) {
+				errors.push(error.message);
 			}
 		}
-		throw 'No humanoid rig preset matches this asset (${errors.join("; ")})';
+		throw new Exception('No humanoid rig preset matches this asset (${errors.join("; ")})');
 	}
 
 	/** The asset joint for a standard bone, or -1 when the rig lacks it. */

@@ -40,7 +40,7 @@ class TreeSelectionTests {
 				&& node.semantics.label == key)
 				y = node.globalBounds().y + 12;
 		});
-		if (y < 0) throw 'Row $key is not visible';
+		if (y < 0) throw new Exception('Row $key is not visible');
 		return y;
 	}
 
@@ -140,7 +140,7 @@ class TreeSelectionTests {
 				"Controlled selection differs from a fresh tree");
 		}
 		var mounted = controlled.root;
-		if (mounted == null) throw "Controlled tree was not mounted";
+		if (mounted == null) throw new Exception("Controlled tree was not mounted");
 		var controlledY = rowY(mounted, "item-4");
 		controlled.pointerDown(60, controlledY, 0);
 		controlled.pointerUp(60, controlledY, 0);

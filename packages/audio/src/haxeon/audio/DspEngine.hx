@@ -313,13 +313,13 @@ class DspEngine implements Disposable {
 	public function dispose():Void {
 		if (disposed)
 			return;
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		if (deviceAttached) {
 			try {
 				AudioResult.check(NativeKitAudio.nk_audio_dsp_engine_detach_device(value),
 					"audio.dsp.engine.detachDevice");
 				deviceAttached = false;
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				failure = error;
 			}
 		}
@@ -327,7 +327,7 @@ class DspEngine implements Disposable {
 			var instrument = instruments[instruments.length - 1 - index];
 			try {
 				instrument.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}

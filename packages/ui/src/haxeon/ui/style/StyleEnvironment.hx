@@ -78,7 +78,7 @@ class StyleEnvironment {
 	/** Sets the viewport's size, counting a change only when it differs. Throws when a side is not positive. */
 	public function setViewport(width:Float, height:Float):Void {
 		if (width <= 0.0 || height <= 0.0)
-			throw "Style environment viewport must be positive";
+			throw new Exception("Style environment viewport must be positive");
 		if (this.width == width && this.height == height)
 			return;
 		this.width = width;
@@ -90,7 +90,7 @@ class StyleEnvironment {
 	function get_pixelDensity():Float return pixelDensityValue;
 	function set_pixelDensity(value:Float):Float {
 		if (value <= 0.0)
-			throw "Style environment pixel density must be positive";
+			throw new Exception("Style environment pixel density must be positive");
 		if (pixelDensityValue != value) {
 			pixelDensityValue = value;
 			revision++;
@@ -101,7 +101,7 @@ class StyleEnvironment {
 	function get_platform():String return platformValue;
 	function set_platform(value:String):String {
 		if (value == null || value.isEmpty())
-			throw "Style environment platform must be non-empty";
+			throw new Exception("Style environment platform must be non-empty");
 		if (platformValue != value) {
 			platformValue = value;
 			revision++;
@@ -139,7 +139,7 @@ class StyleEnvironment {
 	function get_textScale():Float return textScaleValue;
 	function set_textScale(value:Float):Float {
 		if (value <= 0.0)
-			throw "Style environment text scale must be positive";
+			throw new Exception("Style environment text scale must be positive");
 		if (textScaleValue != value) {
 			textScaleValue = value;
 			revision++;

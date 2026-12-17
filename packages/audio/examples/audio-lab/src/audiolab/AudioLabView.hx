@@ -43,7 +43,7 @@ class AudioLabView implements View {
 	static final white:Color = Color.rgba(0.92, 0.95, 1.0, 1.0);
 
 	public function new(lab:AudioLabEngine) {
-		if (lab == null) throw "Audio Lab view requires an engine";
+		if (lab == null) throw new Exception("Audio Lab view requires an engine");
 		this.lab = lab;
 	}
 

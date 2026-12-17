@@ -89,7 +89,7 @@ class Slider implements View {
 		if (key == null || key.isEmpty()
 			|| !finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
 			<= 0.0)
-			throw 'Slider "$key" values and range are invalid: value $value, range $minimum to $maximum, step $step';
+			throw new Exception('Slider "$key" values and range are invalid: value $value, range $minimum to $maximum, step $step');
 		this.key = key;
 		this.accessibleName = accessibleName == null ? "" : accessibleName;
 		this.minimum = minimum;

@@ -72,7 +72,7 @@ import nativekit.ffi.NativeKitTypes;
 			new TextColorRange(0, 3, Color.rgba(1.0, 0.0, 0.0)),
 			new TextColorRange(2, 4, Color.rgba(0.0, 1.0, 0.0))
 		]);
-	} catch (_:String) {
+	} catch (_:Exception) {
 		overlapRejected = true;
 	}
 	if (!overlapRejected)
@@ -144,7 +144,7 @@ import nativekit.ffi.NativeKitTypes;
 				defer step.dispose();
 				acquired.submit([step]);
 				submitted = acquired.token();
-			} catch (_:Dynamic) {
+			} catch (_:Exception) {
 				return Expect.fail("check 16");
 			}
 		}
@@ -171,7 +171,7 @@ import nativekit.ffi.NativeKitTypes;
 	var staleRejected = false;
 	try {
 		canvas.setPaint(paint);
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		staleRejected = true;
 	}
 	if (!staleRejected)

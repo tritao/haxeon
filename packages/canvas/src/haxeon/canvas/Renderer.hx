@@ -4,8 +4,8 @@ import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.SurfaceFrameStep;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitCanvas;
+import nativekit.ffi.NativeKitTypes;
 
 /** Typed renderer facade for retained UI display lists. */
 class Renderer implements Disposable {
@@ -44,7 +44,8 @@ class Renderer implements Disposable {
 	/** Draws `list` into `surface` with the sizes `frame` gives. */
 	public function renderFrame(list:DisplayList, surface:Surface, frame:FrameInfo):Void {
 		ensureLive();
-		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_render_frame(value, list.nativeHandle(), surface.nativeHandle(),
+		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_render_frame(value, list.nativeHandle(),
+			surface.nativeHandle(),
 			frame.nativeValue()), "renderer.renderFrame");
 	}
 
@@ -62,7 +63,7 @@ class Renderer implements Disposable {
 	public function registerCustomEffect(registration:CustomEffectRegistration):Void {
 		ensureLive();
 		if (registration == null)
-			throw "Custom effect registration is required";
+			throw new Exception("Custom effect registration is required");
 		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_register_custom_effect(value,
 			registration.nativeValue()), "renderer.registerCustomEffect");
 	}
@@ -126,7 +127,7 @@ class Renderer implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Renderer has been disposed";
+			throw new Exception("Renderer has been disposed");
 	}
 }
 

@@ -21,22 +21,23 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 	}
 
 	/** Reads what the value depends on and works it out, tracked. */
-	function compute():Void throw "A node binding computes its value";
+	function compute():Void throw new Exception("A node binding computes its value");
 
 	/** Gives the node the value worked out; `edit` when the node may be in the submitted tree, which must hear of it. */
-	function apply(edit:Bool):Void throw "A node binding applies its value";
+	function apply(edit:Bool):Void throw new Exception("A node binding applies its value");
 
 	/** The node it keeps up to date, if it has one. */
-	@:allow(haxeon.ui.core.BuildContext) function boundNode():Null<RenderNode> throw "A node binding has a node";
+	@:allow(haxeon.ui.core
+		.BuildContext) function boundNode():Null<RenderNode> throw new Exception("A node binding has a node");
 
 	/** Lets go of its node and the build's functions on a release; the next build binds it again. */
-	public function releaseBuild():Void throw "A node binding lets go of its build";
+	public function releaseBuild():Void throw new Exception("A node binding lets go of its build");
 
 	/** Works the value out again, with what it reads tracked as its dependencies, and applies it. */
 	function evaluate(edit:Bool):Void {
 		beginDependencies();
 		var frame = ReactiveRuntime.enterTracking(this);
-		try compute() catch (error:Dynamic) {
+		try compute() catch (error:Exception) {
 			ReactiveRuntime.leaveTracking(frame);
 			failDependencies();
 			throw error;
@@ -67,7 +68,7 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 			if (isDirty) evaluate(true);
 			else apply(true);
 			pending = false;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			markFailed();
 			throw error;
 		}

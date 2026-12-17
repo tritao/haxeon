@@ -77,7 +77,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** A panel over the settings in `store`. Throws when `key` is empty. */
 	public function new(key:String, store:SettingsStore, ?onChanged:Void->Void, labelWidth:Float = 260.0,
 			compact:Bool = false) {
-		if (key == null || key.isEmpty()) throw "Settings panels require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Settings panels require a stable key");
 		this.key = key;
 		catalog = new SettingsCatalog(store);
 		filter = "";
@@ -454,7 +454,7 @@ private class SettingsTreeModel implements TreeViewModel {
 	}
 
 	public function rootKeyAt(index:Int):String {
-		if (index < 0 || index >= roots.length) throw "Settings tree root index is out of range";
+		if (index < 0 || index >= roots.length) throw new Exception("Settings tree root index is out of range");
 		return roots[index];
 	}
 
@@ -465,7 +465,8 @@ private class SettingsTreeModel implements TreeViewModel {
 
 	public function childKeyAt(parentKey:String, index:Int):String {
 		var under = children.get(parentKey);
-		if (under == null || index < 0 || index >= under.length) throw "Settings tree child index is out of range";
+		if (under == null || index < 0
+			|| index >= under.length) throw new Exception("Settings tree child index is out of range");
 		return under[index];
 	}
 

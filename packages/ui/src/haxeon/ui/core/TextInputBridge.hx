@@ -52,7 +52,7 @@ class TextInputBridge implements Disposable {
 	public function attach(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed())
-			throw "Text input requires a live NativeKit surface";
+			throw new Exception("Text input requires a live NativeKit surface");
 		if (this.surface == surface)
 			return;
 		deactivatePlatform();
@@ -256,7 +256,7 @@ class TextInputBridge implements Disposable {
 			return false;
 		}
 		if (result != Result.Ok)
-			throw 'NativeKit $operation failed: $result';
+			throw new Exception('NativeKit $operation failed: $result');
 		platformSupported = true;
 		platformChecked = true;
 		return true;
@@ -264,7 +264,7 @@ class TextInputBridge implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Text input bridge has been disposed";
+			throw new Exception("Text input bridge has been disposed");
 	}
 
 	// Keep values rather than caller-owned rectangles, which may change in place.
@@ -308,13 +308,13 @@ class TextInputBridge implements Disposable {
 		if (rects == null || rects.length == 0)
 			return EmptyRangeBytes;
 		if (rects.length > (0x7fffffff / 32).toInt())
-			throw "Text input geometry contains too many rectangles";
+			throw new Exception("Text input geometry contains too many rectangles");
 		var bytes = haxe.io.Bytes.alloc(rects.length * 32);
 		for (index in 0...rects.length) {
 			var rect = rects[index];
 			if (rect == null || rect.start < 0 || rect.end < rect.start || !finite(rect.x) || !finite(rect.y)
 				|| !finite(rect.width) || !finite(rect.height) || rect.width < 0.0 || rect.height < 0.0)
-				throw "Text input range geometry contains an invalid rectangle";
+				throw new Exception("Text input range geometry contains an invalid rectangle");
 			var offset = index * 32;
 			bytes.setInt32(offset, 32);
 			bytes.setFloat(offset + 4, rect.x);

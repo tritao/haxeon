@@ -120,7 +120,7 @@ class UiExplorer implements Disposable {
 			?demoImagePath:String,
 			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
-			throw "UI Explorer requires a live font collection";
+			throw new Exception("UI Explorer requires a live font collection");
 		this.fonts = fonts;
 		this.ownsFonts = ownsFonts != false;
 		state = new ExplorerState();
@@ -171,7 +171,7 @@ class UiExplorer implements Disposable {
 			state.windowChromeStatus = onOpenWindowDemo()
 				? "Demo window opened — drag the header and resize its edges."
 				: "The demo window is already open.";
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			state.windowChromeStatus = "Could not open the demo window: " + error;
 		}
 	}
@@ -325,7 +325,7 @@ class UiExplorer implements Disposable {
 			webView = view;
 			view.show(false);
 			view.setHtml(webViewDemoHtml());
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			webView = null;
 		}
 	}
@@ -452,7 +452,7 @@ class UiExplorer implements Disposable {
 		if (path != null && path.length > 0) {
 			try {
 				return Image.loadFile(path);
-			} catch (_:Dynamic) {}
+			} catch (_:Exception) {}
 		}
 		return createDemoImage(160, 96);
 	}
@@ -487,12 +487,12 @@ class UiExplorer implements Disposable {
 			if (findExpandedCombo() == null) {
 				var combo = findCombo();
 				if (combo == null || !context.focusWidget(combo))
-					throw "UI smoke test could not focus the Select control";
+					throw new Exception("UI smoke test could not focus the Select control");
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
 				resubmitted = submitRoot(frame);
 			}
 			if (findExpandedCombo() == null)
-				throw "UI smoke test could not open the Select control";
+				throw new Exception("UI smoke test could not open the Select control");
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
 			resubmitted = submitRoot(frame);

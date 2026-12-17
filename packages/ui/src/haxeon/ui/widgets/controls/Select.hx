@@ -74,7 +74,7 @@ class Select<T> implements View {
 	 */
 	public function new(key:String, options:Array<SelectOption<T>>, value:T, ?onChange:T->Void, ?style:LayoutStyle,
 			enabled:Bool = true, ?accessibilityLabel:String) {
-		if (key == null || key.isEmpty()) throw "Select requires a stable non-empty key";
+		if (key == null || key.isEmpty()) throw new Exception("Select requires a stable non-empty key");
 		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		this.value = value;
@@ -85,7 +85,7 @@ class Select<T> implements View {
 
 		var keys:Map<String, Bool> = new Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw "Select option keys must be unique";
+			if (option == null || keys.exists(option.key)) throw new Exception("Select option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.enabled = enabled;
@@ -316,7 +316,7 @@ class SelectOption<T> {
 	/** An option for a `Select` or `ComboBox`. Throws when `key` is empty. */
 	public function new(key:String, label:String, value:T, enabled:Bool = true) {
 		if (key == null || key.isEmpty())
-			throw "Select options require stable non-empty keys";
+			throw new Exception("Select options require stable non-empty keys");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.value = value;

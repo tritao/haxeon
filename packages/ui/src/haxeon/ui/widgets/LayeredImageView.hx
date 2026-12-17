@@ -36,7 +36,8 @@ class ImageLayer {
 	/** A layer drawing `image` over the given fraction of the view. */
 	public function new(image:Image, x:Float, y:Float, width:Float, height:Float, opacity:Float = 1.0) {
 		if (image == null || image.isDisposed() || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0 || opacity < 0.0
-			|| opacity > 1.0) throw "Image layers require a live image, positive normalized bounds, and valid opacity";
+			|| opacity > 1.0)
+			throw new Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
 		this.image = image;
 		this.x = x;
 		this.y = y;
@@ -64,7 +65,8 @@ class LayeredImageView implements View {
 	public function new(key:String, layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
 		if (key == null || key.isEmpty()
 			|| layers == null
-			|| layers.length == 0) throw "Layered image views require a stable key and at least one layer";
+			|| layers.length == 0)
+			throw new Exception("Layered image views require a stable key and at least one layer");
 		this.key = key;
 		this.layers = layers.copy();
 		this.label = label;

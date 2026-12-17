@@ -36,21 +36,21 @@ class ExplorerFocusSequence {
 						explorer.context.buildContext.existingState(widgetId);
 					var editor:TextEditorState = cast editorState.value;
 					if (selectTextArea && !editor.setSelection(6, 15))
-						throw "UI visual test could not select TextArea text";
+						throw new Exception("UI visual test could not select TextArea text");
 					if (showComposition) {
 						editor.setSelection(15, 15);
 						if (editor.selectionStart != 15 || editor.selectionEnd != 15)
-							throw "UI visual test could not place composition caret";
+							throw new Exception("UI visual test could not place composition caret");
 						var composition = new TextEdit(TextEditAction.SetComposition, null,
 							0, 0, 15, 15, 6, 15);
 						editor.applyTextEdit(composition);
 						if (editor.compositionStart != 6 || editor.compositionEnd != 15)
-							throw "UI visual test could not set composition range";
+							throw new Exception("UI visual test could not set composition range");
 					}
 					editorState.update(editor);
 				}
 			}
 		if (!focused)
-			throw "UI smoke test could not focus a TextField";
+			throw new Exception("UI smoke test could not focus a TextField");
 	}
 }

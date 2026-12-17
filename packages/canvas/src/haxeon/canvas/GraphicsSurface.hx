@@ -2,8 +2,8 @@ package haxeon.canvas;
 
 import haxeon.platform.GraphicsImageRef;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitCanvas;
+import nativekit.ffi.NativeKitTypes;
 
 /** Typed compositable surface produced by NativeKit's renderer. */
 class GraphicsSurface extends CanvasResource {
@@ -18,7 +18,7 @@ class GraphicsSurface extends CanvasResource {
 	/** Imports a retained backend-neutral image produced by Graphics. */
 	public static function fromImage(image:GraphicsImageRef):GraphicsSurface {
 		if (image == null)
-			throw "graphicsSurface.fromImage requires an image";
+			throw new Exception("graphicsSurface.fromImage requires an image");
 		return fromHandle(image.nativeHandle());
 	}
 

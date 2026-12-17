@@ -87,7 +87,7 @@ class AnimationInstance {
 	public function setJointRotations(source:Int, joints:Array<Int>, rotations:Array<Array<Float>>,
 			weights:Array<Float>):Void {
 		if (joints.length != rotations.length || joints.length != weights.length)
-			throw "Joint turns need one rotation and one weight per joint";
+			throw new Exception("Joint turns need one rotation and one weight per joint");
 		var records = Bytes.alloc(joints.length * JOINT_TURN_RECORD);
 		for (index in 0...joints.length) {
 			var at = index * JOINT_TURN_RECORD;
@@ -176,7 +176,7 @@ class AnimationInstance {
 
 	function handle():ak_instance_handle {
 		if (disposed)
-			throw "Animation instance has been disposed";
+			throw new Exception("Animation instance has been disposed");
 		return owner.borrow();
 	}
 }

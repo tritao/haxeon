@@ -44,7 +44,7 @@ function main():Int {
 	Reflect.setField(root, "icon", null);
 	if (optional.index() != -1) return 8;
 	var rejected = false;
-	try Reflect.setField(root, "icon", TextRole.Body) catch (_:Dynamic) rejected = true;
+	try Reflect.setField(root, "icon", TextRole.Body) catch (_:Exception) rejected = true;
 	if (!rejected || optional.index() != -1) return 9;
 	return 42;
 }

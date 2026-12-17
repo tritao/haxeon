@@ -57,7 +57,7 @@ class PropertyTests {
 		});
 		check(late == 1, "Late subscription receives completion");
 		var twice = false;
-		try ticket.resolve(Applied) catch (_:Dynamic) twice = true;
+		try ticket.resolve(Applied) catch (_:Exception) twice = true;
 		check(twice, "Completion is one-shot");
 		var context = new BuildContext(new StateStore());
 		context.setCommandContext(commands);
@@ -175,7 +175,7 @@ class PropertyTests {
 				next -> {
 					switch next {
 						case Custom(_, value): current = value;
-						default: throw "Wrong custom value";
+						default: throw new Exception("Wrong custom value");
 					}
 				});
 			var root = view.build(context).node();

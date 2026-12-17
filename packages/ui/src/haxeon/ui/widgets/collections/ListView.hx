@@ -109,7 +109,8 @@ class ListView implements View {
 			?selectionProvider:Void->Int,
 			?onScroll:UiEvent->Void) {
 		if (key == null || key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
-			|| selectedIndex < -1) throw "ListView requires a stable key, model, and valid viewport height";
+			|| selectedIndex < -1)
+			throw new Exception("ListView requires a stable key, model, and valid viewport height");
 		this.key = key;
 		this.model = model;
 		this.itemMetadata = itemMetadata;
@@ -142,7 +143,7 @@ class ListView implements View {
 	/** Selects an item, or clears selection with -1. */
 	public function select(index:Int):Bool {
 		ensureModelMetrics();
-		if (index < -1 || index >= cachedCount) throw "ListView selection index is out of range";
+		if (index < -1 || index >= cachedCount) throw new Exception("ListView selection index is out of range");
 		if (index >= 0 && !itemEnabled(index)) return false;
 		if (index == selectedIndex) return false;
 		selectedIndex = index;
@@ -157,7 +158,7 @@ class ListView implements View {
 	/** Scrolls the requested item to the top of the viewport. */
 	public function scrollTo(index:Int):Bool {
 		ensureModelMetrics();
-		if (index < 0 || index >= cachedCount) throw "ListView scroll index is out of range";
+		if (index < 0 || index >= cachedCount) throw new Exception("ListView scroll index is out of range");
 		var target = extentIndex == null ? 0.0 : extentOffset(index);
 		return controller.jumpTo(controller.offsetX, target);
 	}
@@ -232,7 +233,7 @@ class ListView implements View {
 			for (index in window.first...window.last) {
 				var itemIndex = index;
 				var itemKey = itemKeyAt(itemIndex);
-				if (seenItemKeys.exists(itemKey)) throw 'ListView contains duplicate item key $itemKey';
+				if (seenItemKeys.exists(itemKey)) throw new Exception('ListView contains duplicate item key $itemKey');
 				seenItemKeys.set(itemKey, true);
 				var row = new ListViewRow(this, itemKey, cachedCount, itemIndex, window.extentAt(itemIndex),
 					selectedIndex == itemIndex, itemMetadata == null ? null : itemMetadata.labelAt(itemIndex),
@@ -316,10 +317,10 @@ class ListView implements View {
 		}
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var count = model.count();
-		if (count < 0) throw "ListView model count must be non-negative";
+		if (count < 0) throw new Exception("ListView model count must be non-negative");
 		var estimatedExtent = model.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw "ListView estimated extent must be finite and positive";
+			|| !finite(estimatedExtent)) throw new Exception("ListView estimated extent must be finite and positive");
 		cachedUniform = model.extentIsUniform();
 		cachedCount = count;
 		extentIndex = new VirtualExtentIndex(count,
@@ -336,7 +337,7 @@ class ListView implements View {
 	function validatedTotalExtent():Null<Float> {
 		var total = model.totalExtent();
 		if (total == null) return null;
-		if (total < 0.0 || !finite(total)) throw "ListView total extent must be finite and non-negative";
+		if (total < 0.0 || !finite(total)) throw new Exception("ListView total extent must be finite and non-negative");
 		return total;
 	}
 
@@ -363,7 +364,8 @@ class ListView implements View {
 				}
 				context.dependenciesSince(mark, dependencies);
 			}
-			if (extent <= 0.0 || !finite(extent)) throw 'ListView extent for index $index must be finite and positive';
+			if (extent <= 0.0
+				|| !finite(extent)) throw new Exception('ListView extent for index $index must be finite and positive');
 			extentCache.set(itemKey, extent);
 			if (indexMetrics.setExtent(index, extent)) changed = true;
 		}
@@ -374,7 +376,7 @@ class ListView implements View {
 		var cached = itemKeys.get(index);
 		if (cached != null) return cached;
 		var itemKey = model.keyAt(index);
-		if (itemKey == null || itemKey.isEmpty()) throw 'ListView item $index has an empty key';
+		if (itemKey == null || itemKey.isEmpty()) throw new Exception('ListView item $index has an empty key');
 		itemKeys.set(index, itemKey);
 		return itemKey;
 	}
@@ -387,7 +389,7 @@ class ListView implements View {
 
 	function requiredExtentIndex():VirtualExtentIndex {
 		var result = extentIndex;
-		if (result == null) throw "ListView extent metrics are not initialized";
+		if (result == null) throw new Exception("ListView extent metrics are not initialized");
 		return result;
 	}
 
@@ -460,7 +462,7 @@ private class ListViewRow implements View {
 	public function body(context:BuildContext):ViewRoot {
 		// Built here, so what the item reads reruns this row alone.
 		var child = list.model.buildItem(index);
-		if (child == null) throw 'ListView model returned null for index $index';
+		if (child == null) throw new Exception('ListView model returned null for index $index');
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(extent),

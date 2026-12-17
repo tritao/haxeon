@@ -61,7 +61,7 @@ class InteractionStateStore implements Disposable {
 
 	/** Sets the widget `id`'s states, waking the builds that read the ones that changed. */
 	public function set(id:Null<WidgetId>, value:StyleState):Void {
-		if (id == null) throw "Interaction state requires a widget ID";
+		if (id == null) throw new Exception("Interaction state requires a widget ID");
 		var entry = values.get(id.value);
 		if (entry == null) {
 			if (value.isEmpty()) return;

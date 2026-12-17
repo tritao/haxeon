@@ -27,7 +27,7 @@ class DockWorkspaceSnapshot {
 	public function new(root:DockNode, activePanelId:Null<String>,
 			version:Int = CurrentVersion, ?excludedPanels:Array<String>) {
 		if (root == null || version <= 0)
-			throw "Dock workspace snapshots require a root and positive version";
+			throw new Exception("Dock workspace snapshots require a root and positive version");
 		this.version = version;
 		// Filter transient panels as part of the defensive copy when requested.
 		this.root = excludedPanels == null ? root.clone() : root.copyExcluding(excludedPanels);
@@ -40,10 +40,10 @@ class DockWorkspaceSnapshotCodec {
 	/** The snapshot as JSON. Throws when its layout is invalid. */
 	public static function encode(snapshot:DockWorkspaceSnapshot):String {
 		if (snapshot == null)
-			throw "Cannot encode a null dock workspace snapshot";
+			throw new Exception("Cannot encode a null dock workspace snapshot");
 		var error = snapshot.root.validate(null);
 		if (error != null)
-			throw error;
+			throw new Exception(error);
 		return Json.print(object([
 			new JsonField("version", Integer(snapshot.version)),
 			new JsonField("activePanelId", optionalText(snapshot.activePanelId)),
@@ -186,6 +186,6 @@ class DockWorkspaceStorage {
 	static function validate(model:DockWorkspaceModel, storage:DockWorkspacePersistence,
 			key:String):Void {
 		if (model == null || storage == null || key == null || key.isEmpty())
-			throw "Dock workspace storage requires a model, storage, and stable key";
+			throw new Exception("Dock workspace storage requires a model, storage, and stable key");
 	}
 }

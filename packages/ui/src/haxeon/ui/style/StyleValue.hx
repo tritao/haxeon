@@ -29,7 +29,7 @@ class StyleValue {
 
 	function new(property:StylePropertyBase) {
 		if (property == null)
-			throw "Style declarations require a property";
+			throw new Exception("Style declarations require a property");
 		this.property = property;
 	}
 
@@ -40,7 +40,7 @@ class StyleValue {
 	/* Writes the value into `style`'s storage, by the setter of its kind. */
 	@:allow(haxeon.ui.style.StyleBuilder)
 	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		throw "Style declarations require a concrete value kind";
+		throw new Exception("Style declarations require a concrete value kind");
 
 	/*
 	 * Reads the theme tokens the declaration refers to, so what tracks the read sees them change, and adds their values
@@ -51,15 +51,15 @@ class StyleValue {
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */
 	public function inspect():Dynamic
-		throw "Style declarations require a concrete value kind";
+		throw new Exception("Style declarations require a concrete value kind");
 
 	/** Compares two declarations according to their property's value semantics. */
 	public function sameAs(other:StyleValue):Bool
-		throw "Style declarations require a concrete value kind";
+		throw new Exception("Style declarations require a concrete value kind");
 
 	/** Produces a typed interpolated declaration for a property that supports transitions. */
 	public function interpolateTo(other:StyleValue, amount:Float):StyleValue
-		throw "Style property does not support interpolation";
+		throw new Exception("Style property does not support interpolation");
 
 	/** Copies exposed reference values at the dynamic inspection boundary. */
 	public function inspectForRead():Dynamic {
@@ -373,7 +373,7 @@ private class StyleColorValue extends StyleValue {
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
 		if (!typed.hasInterpolation
-			|| other.property != property) throw "Style property does not support interpolation";
+			|| other.property != property) throw new Exception("Style property does not support interpolation");
 		return new StyleColorValue(typed, typed.interpolateColor(value, (cast other:StyleColorValue).value, amount));
 	}
 }
@@ -434,7 +434,7 @@ private class StyleFloatValue extends StyleValue {
 			&& value == (cast other:StyleFloatValue).value;
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
-			|| other.property != property) throw "Style property does not support interpolation";
+			|| other.property != property) throw new Exception("Style property does not support interpolation");
 		var target = (cast other:StyleFloatValue).value;
 		return new StyleFloatValue(cast property, value + (target - value) * amount);
 	}
@@ -457,7 +457,7 @@ private class StyleScalarValue extends StyleValue {
 			case PositioningValue: style.setPositioning(toPositioning(value), source);
 			case WrapModeValue: style.setWrapMode(toWrapMode(value), source);
 			case AlignSelfValue: style.setAlignSelf(toAlignSelf(value), source);
-			case _: throw 'Unknown scalar style property ${property.name}';
+			case _: throw new Exception('Unknown scalar style property ${property.name}');
 		}
 	override public function inspect():Dynamic
 		return switch property.kind {
@@ -583,11 +583,11 @@ private class StyleReferenceValue<T> extends StyleValue {
 			var left = StyleValue.maskOf(this), right = StyleValue.maskOf(other);
 			return left == right || (left != null && right != null && left.isEqual(right));
 		}
-		throw 'Unknown reference property ${property.name}';
+		throw new Exception('Unknown reference property ${property.name}');
 	}
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
-			|| other.property != property) throw "Style property does not support interpolation";
+			|| other.property != property) throw new Exception("Style property does not support interpolation");
 		if (property == StyleProperty.Decorations) {
 			var blended = StyleProperty.interpolateDecorationsValue(StyleValue.decorationsOf(this),
 				StyleValue.decorationsOf(other), amount);
@@ -599,7 +599,7 @@ private class StyleReferenceValue<T> extends StyleValue {
 				StyleValue.effectsOf(other), amount);
 			return new StyleReferenceValue(typed, blended);
 		}
-		throw "Style property does not support interpolation";
+		throw new Exception("Style property does not support interpolation");
 	}
 }
 

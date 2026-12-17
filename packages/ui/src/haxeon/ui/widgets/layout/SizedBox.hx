@@ -26,7 +26,7 @@ class SizedBox implements View {
 	 * (a clip, say).
 	 */
 	public function new(key:String, child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle) {
-		if (child == null) throw "SizedBox requires a child view";
+		if (child == null) throw new Exception("SizedBox requires a child view");
 		this.key = new Key(key);
 		this.child = child;
 		var box = new LayoutStyle {

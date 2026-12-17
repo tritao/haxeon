@@ -99,7 +99,7 @@ class Circuit {
 			if (x >= 0)
 				return y * width + x;
 		}
-		throw 'The layout has no "$marker"';
+		throw new Exception('The layout has no "$marker"');
 	}
 
 	static function countNodes():Int {

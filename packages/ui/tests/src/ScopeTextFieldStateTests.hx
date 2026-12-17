@@ -15,7 +15,8 @@ import haxeon.ui.widgets.text.TextField;
 	for (_ in 0...3) {
 		context.beginFrame();
 		var root = view.build(context);
-		if (context.renderScopeAt(@:privateAccess root.node()) == null) throw "Editor root lost its scope owner";
+		if (context.renderScopeAt(@:privateAccess root.node()) == null)
+			throw new Exception("Editor root lost its scope owner");
 		context.stateStore.endFrame();
 	}
 	context.dispose();

@@ -77,7 +77,7 @@ internal class DesktopWindowSetup {
 				offset += icon.pixels.length;
 			}
 			if (NativeKit.nk_window_set_icons(window, pixels, images) != Result.Ok)
-				throw "Window icons failed: " + NativeKit.nk_last_error();
+				throw new Exception("Window icons failed: " + NativeKit.nk_last_error());
 		}
 		// A saved placement is applied while the window is still hidden (Windows), so it opens there without a jump.
 		// One that cannot be applied, or lies on no monitor, is ignored. It was saved at the scale of the monitor the
@@ -93,7 +93,7 @@ internal class DesktopWindowSetup {
 		// A window maximized from the start still has the bounds it opened with to save.
 		restoredPlacement = readPlacement();
 		if (deferShow && NativeKit.nk_window_show(window, true) != Result.Ok)
-			throw "Window show failed: " + NativeKit.nk_last_error();
+			throw new Exception("Window show failed: " + NativeKit.nk_last_error());
 		if (placement != null && placement.maximized)
 			NativeKit.nk_window_maximize(window);
 		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
@@ -139,16 +139,17 @@ internal class DesktopWindowSetup {
 			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
 		var limits = new WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
 		if (NativeKit.nk_window_set_size_limits(window, limits) != Result.Ok)
-			throw "Window size limits failed: " + NativeKit.nk_last_error();
+			throw new Exception("Window size limits failed: " + NativeKit.nk_last_error());
 		// New limits alone need not resize a window that is already smaller.
 		var size = NativeKit.nk_window_get_size(window);
-		if (size.status != Result.Ok) throw "Window size query failed: " + NativeKit.nk_last_error();
+		if (size.status != Result.Ok) throw new Exception("Window size query failed: " + NativeKit.nk_last_error());
 		var width = size.out_width.max(minimumWidth), height = size.out_height.max(minimumHeight);
 		if (width != size.out_width || height != size.out_height) {
 			var position = NativeKit.nk_window_get_position(window);
-			if (position.status != Result.Ok) throw "Window position query failed: " + NativeKit.nk_last_error();
+			if (position.status != Result.Ok)
+				throw new Exception("Window position query failed: " + NativeKit.nk_last_error());
 			if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height) != Result.Ok)
-				throw "Window minimum resize failed: " + NativeKit.nk_last_error();
+				throw new Exception("Window minimum resize failed: " + NativeKit.nk_last_error());
 		}
 	}
 
@@ -213,12 +214,12 @@ internal class EventRecording {
 		var directory = haxe.io.Path.directory(path);
 		if (directory != "") switch Files.createDirectory(directory) {
 			case Ok(_):
-			case Err(error): throw 'Event recording directory failed: $error';
+			case Err(error): throw new Exception('Event recording directory failed: $error');
 		}
 		println("recording events in " + path);
 		var handle = switch FileHandle.open(path, OpenMode.Write) {
 			case Ok(opened): opened;
-			case Err(error): throw 'Event recording failed: $error';
+			case Err(error): throw new Exception('Event recording failed: $error');
 		};
 		switch handle.write(Bytes.ofString(Json.print(record("start", [
 			new JsonField("width", Integer(width)),
@@ -228,7 +229,7 @@ internal class EventRecording {
 			case Ok(_):
 			case Err(error):
 				handle.dispose();
-				throw 'Event recording failed: $error';
+				throw new Exception('Event recording failed: $error');
 		}
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {

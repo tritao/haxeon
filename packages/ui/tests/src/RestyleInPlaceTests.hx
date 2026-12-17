@@ -148,7 +148,7 @@ private class InspectionDecoration extends haxeon.ui.style.Decoration {
 	public function new() super();
 	override public function copy():haxeon.ui.style.Decoration {
 		copies++;
-		if (fail) throw "inspection copy failed";
+		if (fail) throw new Exception("inspection copy failed");
 		return this;
 	}
 }
@@ -356,7 +356,7 @@ private class EditedGauge implements View {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> if (found == null && node.layout.text != null
 			&& node.layout.text.indexOf("level ") == 0) found = node);
-		if (found == null) throw "Missing composite child";
+		if (found == null) throw new Exception("Missing composite child");
 		return found;
 	}
 }
@@ -505,24 +505,24 @@ private class PopupRig implements View {
 
 	function anchorId():haxeon.ui.core.WidgetId {
 		var id = anchor;
-		if (id == null) throw "The popup's anchor is not built";
+		if (id == null) throw new Exception("The popup's anchor is not built");
 		return id;
 	}
 
 	/** The popup's current root. */
 	public function menu():RenderNode {
 		var root = submitted;
-		if (root == null) throw "Popup is not built";
+		if (root == null) throw new Exception("Popup is not built");
 		var found:Null<RenderNode> = null;
 		root.walk(node -> if (found == null && node.styleType == "selection-popup") found = node);
-		if (found == null) throw "Popup is not built";
+		if (found == null) throw new Exception("Popup is not built");
 		return found;
 	}
 	/** The popup's option row at `position`. */
 	public function option(position:Int):RenderNode {
 		var root = submitted;
 		var node = root == null ? null : root.find(link.optionIds[position]);
-		if (node == null) throw "Missing popup option " + position;
+		if (node == null) throw new Exception("Missing popup option " + position);
 		return node;
 	}
 	public function submit():RenderNode {
@@ -609,8 +609,8 @@ private class PopupHost implements View {
 		check(InspectionDecoration.copies == snapshotCopies, "A tree dump skipped an inspection copy hook");
 		InspectionDecoration.fail = true;
 		var snapshotFailed = false, dumpFailed = false;
-		try haxeon.ui.core.UiInspector.snapshot(node, null) catch (_:Dynamic) snapshotFailed = true;
-		try haxeon.ui.core.UiInspector.dump(node, null) catch (_:Dynamic) dumpFailed = true;
+		try haxeon.ui.core.UiInspector.snapshot(node, null) catch (_:Exception) snapshotFailed = true;
+		try haxeon.ui.core.UiInspector.dump(node, null) catch (_:Exception) dumpFailed = true;
 		InspectionDecoration.fail = false;
 		check(snapshotFailed && dumpFailed, "A tree dump swallowed an inspection copy failure");
 		var undisturbedBuilder = new haxeon.ui.style.StyleBuilder();
@@ -1151,7 +1151,7 @@ private class PopupHost implements View {
 			check(notifications == 0, "External list selection notified its owner");
 		}
 		var root = ui.root;
-		if (root == null) throw "Missing controlled list";
+		if (root == null) throw new Exception("Missing controlled list");
 		var row:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (node.semantics != null
@@ -1159,7 +1159,7 @@ private class PopupHost implements View {
 				&& node.semantics.positionInSet == 1) row = node;
 		});
 		var target = row;
-		if (target == null) throw "Missing first list row";
+		if (target == null) throw new Exception("Missing first list row");
 		var bounds = target.globalBounds();
 		ui.pointerDown(bounds.x + 10, bounds.y + 10, 0);
 		ui.pointerUp(bounds.x + 10, bounds.y + 10, 0);
@@ -1505,8 +1505,8 @@ private class PopupHost implements View {
 			else if (current is Bool) next = !current;
 			else if (current is Int) next = current + 1;
 			else if (current is Float) next = current + 1.0;
-			else throw "Semantics gained the field "
-				+ name + " of a type this test cannot change; extend it, and Semantics.same";
+			else throw new Exception("Semantics gained the field "
+				+ name + " of a type this test cannot change; extend it, and Semantics.same");
 			Reflect.setField(changed, name, next);
 			check(!Semantics.same(base, changed), "Semantics.same ignores " + name);
 			compared++;
@@ -1579,14 +1579,14 @@ private class PopupHost implements View {
 		for (name in ["second", "first", "second"]) {
 			for (rig in [patched, reference]) {
 				var current = rig.ui.root;
-				if (current == null) throw "Missing tabs";
+				if (current == null) throw new Exception("Missing tabs");
 				var target = control(current, name), bounds = target.globalBounds();
 				rig.ui.pointerMove(bounds.x + 10, bounds.y + bounds.height / 2);
 			}
 			compareTabs();
 			for (rig in [patched, reference]) {
 				var current = rig.ui.root;
-				if (current == null) throw "Missing tabs";
+				if (current == null) throw new Exception("Missing tabs");
 				var bounds = control(current, name).globalBounds();
 				rig.ui.pointerDown(bounds.x + 10, bounds.y + bounds.height / 2, 0);
 				rig.ui.pointerUp(bounds.x + 10, bounds.y + bounds.height / 2, 0);
@@ -1639,7 +1639,7 @@ private class PopupHost implements View {
 		}
 		for (rig in [popup, rebuilt]) {
 			var option = rig.option(4), resolved = option.resolved;
-			if (resolved == null) throw "Missing popup option geometry";
+			if (resolved == null) throw new Exception("Missing popup option geometry");
 			var bounds = resolved.clippedViewportBounds();
 			rig.ui.pointerDown(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
 			rig.ui.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);

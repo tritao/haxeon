@@ -72,7 +72,7 @@ class ResolvedLayoutItem {
 	/** Converts a point from this node's local space into viewport space. */
 	public function localToViewport(point:Point):Point {
 		if (point == null)
-			throw "Local points cannot be null";
+			throw new Exception("Local points cannot be null");
 		var absoluteX = x + point.x, absoluteY = y + point.y;
 		return new Point(transform.transformedX(absoluteX, absoluteY), transform.transformedY(absoluteX, absoluteY));
 	}
@@ -91,7 +91,7 @@ class ResolvedLayoutItem {
 	/** Attempts to convert a viewport point into this node's local space. */
 	public function tryViewportToLocal(point:Point):Null<Point> {
 		if (point == null)
-			throw "Viewport points cannot be null";
+			throw new Exception("Viewport points cannot be null");
 		if (!canMapViewport())
 			return null;
 		return new Point(viewportToLocalX(point.x, point.y), viewportToLocalY(point.x, point.y));
@@ -101,7 +101,7 @@ class ResolvedLayoutItem {
 	public function viewportToLocal(point:Point):Point {
 		var result = tryViewportToLocal(point);
 		if (result == null)
-			throw "Resolved layout transform is not invertible";
+			throw new Exception("Resolved layout transform is not invertible");
 		return result;
 	}
 
@@ -163,7 +163,7 @@ class ResolvedLayoutItem {
 	/** Converts a viewport point back to this node's pre-transform layout space. */
 	public function viewportToLayout(x:Float, y:Float):Point {
 		if (!transform.isInvertible())
-			throw "Resolved layout transform is not invertible";
+			throw new Exception("Resolved layout transform is not invertible");
 		return new Point(transform.inverseTransformedX(x, y), transform.inverseTransformedY(x, y));
 	}
 

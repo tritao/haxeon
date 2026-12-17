@@ -30,7 +30,7 @@ import std.test.Expect;
 	var outside = 0;
 	node.onPointerDownOutside(delivery -> {
 		if (delivery.phase != UiEventPhase.Target || !delivery.currentTarget.equals(node.id)
-			|| !delivery.target.equals(target.id)) throw "Invalid outside notification delivery";
+			|| !delivery.target.equals(target.id)) throw new Exception("Invalid outside notification delivery");
 		outside++;
 	});
 	node.invokePointerDownOutside(new UiEvent(UiEventKind.PointerDown, target.id));

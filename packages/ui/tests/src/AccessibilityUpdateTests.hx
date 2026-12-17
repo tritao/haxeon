@@ -221,7 +221,7 @@ class AccessibilityUpdateTests {
 			change();
 			try {
 				ui.submit(scene, frame);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				throw name + ": " + error;
 			}
 		}
@@ -308,7 +308,7 @@ class AccessibilityUpdateTests {
 		ui.flushDeferredAccessibility(settledFlushAt);
 		check(ui.nextAccessibilityFlushAt() < 0.0, "flush at deadline should clear deferred state");
 		var projection = @:privateAccess ui.submitted.accessibility;
-		if (projection == null) throw "expected accessibility projection";
+		if (projection == null) throw new Exception("expected accessibility projection");
 		check(projection.changedCount() == 2,
 			"settled scroll flush should update content and transformed row, got " + projection.changedCount());
 		var diff = projection.differenceFromFull();

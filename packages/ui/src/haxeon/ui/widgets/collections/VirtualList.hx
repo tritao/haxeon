@@ -133,7 +133,7 @@ class VirtualList implements View {
 			|| itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
 			|| (itemBuilder == null && slotBuilder == null) || viewportHeight <= 0.0
 			|| !finite(viewportHeight))
-			throw "VirtualList requires a stable key, valid dimensions, and an item builder";
+			throw new Exception("VirtualList requires a stable key, valid dimensions, and an item builder");
 		this.key = key;
 		this.itemCount = itemCount;
 		this.itemHeight = itemHeight;
@@ -427,7 +427,7 @@ class VirtualList implements View {
 
 	function mountSlot(context:BuildContext, slotId:Int, index:Int):RenderNode {
 		var builder = slotBuilder;
-		if (builder == null) throw "VirtualList slot builder is missing";
+		if (builder == null) throw new Exception("VirtualList slot builder is missing");
 		var st = slotState(slotId, index);
 		var existing = slotId < slotNodes.length ? slotNodes[slotId] : null;
 		if (existing != null) {
@@ -510,7 +510,7 @@ class VirtualList implements View {
 
 	static inline function resolveCustomRowKey(resolver:Int->String, index:Int):String {
 		var rowKey = resolver(index);
-		if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
+		if (rowKey == null || rowKey.isEmpty()) throw new Exception('VirtualList item $index has an empty key');
 		return rowKey;
 	}
 
@@ -560,9 +560,9 @@ private class VirtualCollectionRow implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var builder = @:privateAccess list.itemBuilder;
-		if (builder == null) throw 'VirtualList item builder is missing for index $index';
+		if (builder == null) throw new Exception('VirtualList item builder is missing for index $index');
 		var child = builder(index);
-		if (child == null) throw 'VirtualList item builder returned null for index $index';
+		if (child == null) throw new Exception('VirtualList item builder returned null for index $index');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
 		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
@@ -609,7 +609,7 @@ private class VirtualBoundSlot implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var child = builder(slotIndex);
-		if (child == null) throw 'VirtualList slot builder returned null for slot $slotId';
+		if (child == null) throw new Exception('VirtualList slot builder returned null for slot $slotId');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
 		var semantics = new Semantics(AccessibilityRole.CollectionItem) {

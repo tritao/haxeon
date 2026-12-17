@@ -55,7 +55,8 @@ class CommandButton implements View {
 			?displayLabel:String,
 			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
 		if (key == null || key.isEmpty()
-			|| commandId == null || commandId.isEmpty()) throw "Command buttons require stable keys and command IDs";
+			|| commandId == null
+			|| commandId.isEmpty()) throw new Exception("Command buttons require stable keys and command IDs");
 		this.key = key;
 		this.commandId = commandId;
 		this.registry = registry;

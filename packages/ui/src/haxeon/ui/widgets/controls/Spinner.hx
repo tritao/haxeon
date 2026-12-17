@@ -48,8 +48,8 @@ class Spinner implements View {
 			?color:Color,
 			speed:Float = 1.0,
 			running:Bool = true) {
-		if (key == null || key.isEmpty()) throw "Spinners require a stable key";
-		if (!finite(speed) || speed <= 0.0) throw "Spinner speed must be finite and positive";
+		if (key == null || key.isEmpty()) throw new Exception("Spinners require a stable key");
+		if (!finite(speed) || speed <= 0.0) throw new Exception("Spinner speed must be finite and positive");
 		this.key = key;
 		this.label = label == null || label.isEmpty() ? "Loading" : label;
 		this.kind = kind;
@@ -125,9 +125,9 @@ internal class SpinnerPainter implements Disposable {
 	public function new(scheduler:AnimationScheduler, color:Color, speed:Float,
 			kind:SpinnerKind = SpinnerKind.Ring) {
 		if (scheduler == null)
-			throw "Spinner painter requires an animation scheduler";
+			throw new Exception("Spinner painter requires an animation scheduler");
 		if (!finite(speed) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		this.scheduler = scheduler;
 		this.color = color;
 		this.kind = kind;
@@ -144,7 +144,7 @@ internal class SpinnerPainter implements Disposable {
 			madeArc = createArc();
 			madeBar = createBar();
 			madePaint = SolidPaint.create(color);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (madePaint != null)
 				madePaint.dispose();
 			if (madeBar != null)
@@ -164,9 +164,9 @@ internal class SpinnerPainter implements Disposable {
 	/** Updates paint, speed, and kind while retaining the resource identity. */
 	public function configure(nextKind:SpinnerKind, nextColor:Color, speed:Float):Void {
 		if (nextColor == null)
-			throw "Spinner painter requires a color";
+			throw new Exception("Spinner painter requires a color");
 		if (!finite(speed) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		kind = nextKind;
 		animation.setKind(kind);
 		animation.speed = speed;
@@ -193,7 +193,7 @@ internal class SpinnerPainter implements Disposable {
 	/** Encodes the current spinner frame into a canvas command stream. */
 	public function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
 		if (canvas == null || geometry == null)
-			throw "Spinner painting requires a canvas and geometry";
+			throw new Exception("Spinner painting requires a canvas and geometry");
 		var size = geometry.width.min(geometry.height);
 		if (size <= 0.0)
 			return;
@@ -328,14 +328,14 @@ internal class SpinnerClock implements DelayedAnimation {
 
 	public function new(speed:Float, kind:SpinnerKind) {
 		if (!(speed == speed && speed - speed == 0.0) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		this.speed = speed;
 		setKind(kind);
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!(deltaSeconds == deltaSeconds && deltaSeconds - deltaSeconds == 0.0) || deltaSeconds < 0.0)
-			throw "Spinner time must be finite and non-negative";
+			throw new Exception("Spinner time must be finite and non-negative");
 		var elapsed = deltaSeconds;
 		var count = 1;
 		if (!continuous) {

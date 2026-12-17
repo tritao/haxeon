@@ -78,12 +78,13 @@ class Shape implements View {
 			?cacheKey:String) {
 		if (key == null || key.isEmpty() || path == null || paint == null
 			|| path.isDisposed()
-			|| paint.isDisposed()) throw "Shapes require a stable key and live path and paint resources";
+			|| paint.isDisposed()) throw new Exception("Shapes require a stable key and live path and paint resources");
 		if (!filled
 			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0))
-			throw "Shape stroke width must be positive and finite";
-		if (!miterLimit.isFinite() || miterLimit <= 0.0) throw "Shape miter limit must be positive and finite";
-		if (cacheKey != null && cacheKey.isEmpty()) throw "Shape cache keys cannot be empty";
+			throw new Exception("Shape stroke width must be positive and finite");
+		if (!miterLimit.isFinite()
+			|| miterLimit <= 0.0) throw new Exception("Shape miter limit must be positive and finite");
+		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Shape cache keys cannot be empty");
 		this.key = key;
 		this.path = path;
 		this.paint = paint;

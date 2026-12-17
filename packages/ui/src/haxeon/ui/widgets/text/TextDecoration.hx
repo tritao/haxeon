@@ -23,9 +23,9 @@ class TextDecoration {
 	/** A decoration of the text from `start` to `end`. */
 	public function new(start:Int, end:Int, color:Color, kind:TextDecorationKind) {
 		if (start < 0 || end < start || kind == null)
-			throw "Text decoration arguments are invalid";
+			throw new Exception("Text decoration arguments are invalid");
 		if (start == end && kind != WholeLineBackground)
-			throw "Only a whole-line decoration may have an empty range";
+			throw new Exception("Only a whole-line decoration may have an empty range");
 		this.start = start;
 		this.end = end;
 		this.color = color;

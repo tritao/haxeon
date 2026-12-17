@@ -55,7 +55,7 @@ class PlotView implements View {
 
 	/** A plot of `model`. Throws when `key` is empty or there is no model. */
 	public function new(key:String, model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true) {
-		if (key == null || key.isEmpty() || model == null) throw "Plots require a stable key and model";
+		if (key == null || key.isEmpty() || model == null) throw new Exception("Plots require a stable key and model");
 		this.key = key;
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
@@ -77,7 +77,8 @@ class PlotView implements View {
 			axisColor:Color,
 			gridDivisions:Int = 8,
 			padding:Float = 12.0):Void {
-		if (gridDivisions < 1 || !finite(padding) || padding < 0.0) throw "Plot appearance values are invalid";
+		if (gridDivisions < 1 || !finite(padding)
+			|| padding < 0.0) throw new Exception("Plot appearance values are invalid");
 		this.background = background;
 		this.gridColor = gridColor;
 		this.axisColor = axisColor;

@@ -244,7 +244,7 @@ class UiContext implements Disposable {
 		this.session = session == null ? LayoutSession.create() : session;
 		submittingRoot = () -> {
 			var view = submittingView;
-			if (view == null) throw "No active view is being submitted";
+			if (view == null) throw new Exception("No active view is being submitted");
 			return view;
 		};
 		stateStore = new StateStore();
@@ -338,7 +338,7 @@ class UiContext implements Disposable {
 	/** Sets fonts for text-aware widgets and the native layout session. */
 	public function setFonts(fonts:FontCollection):Void {
 		ensureLive();
-		if (fonts == null || fonts.isDisposed()) throw "UI context requires a live font collection";
+		if (fonts == null || fonts.isDisposed()) throw new Exception("UI context requires a live font collection");
 		session.setFonts(fonts);
 		buildContext.setFonts(fonts);
 		submitted.styleRevision = -1;
@@ -359,7 +359,8 @@ class UiContext implements Disposable {
 	/** Attaches the host surface used by platform text-input synchronization. */
 	public function attachPlatformSurface(surface:Surface):Void {
 		ensureLive();
-		if (surface == null || surface.isDisposed()) throw "UI context requires a live NativeKit surface";
+		if (surface == null
+			|| surface.isDisposed()) throw new Exception("UI context requires a live NativeKit surface");
 		buildContext.setPlatformSurface(surface);
 	}
 
@@ -372,7 +373,7 @@ class UiContext implements Disposable {
 	/** Attaches the NativeKit-owned window that receives declarative chrome regions. */
 	public function attachPlatformWindow(window:WindowHandle):Void {
 		ensureLive();
-		if (window == null || !window.isValid()) throw "UI context requires a live NativeKit window";
+		if (window == null || !window.isValid()) throw new Exception("UI context requires a live NativeKit window");
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = window;
 		sentDecorations.truncate(0);
@@ -456,7 +457,7 @@ class UiContext implements Disposable {
 		var difference = verifyRetention(frame);
 		if (difference != null) {
 			var report = onRetentionMismatch;
-			if (report == null) throw difference;
+			if (report == null) throw new Exception(difference);
 			report(difference);
 		}
 		return cast root;
@@ -483,7 +484,7 @@ class UiContext implements Disposable {
 		buildContext.bypassRetention = true;
 		try {
 			submitInternal(frame, false, submittingRoot, false, 0);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			buildContext.bypassRetention = false;
 			verifying = false;
 			frame.deltaSeconds = delta;
@@ -510,7 +511,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Geometry callbacks edited nodes layout had already placed:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -536,7 +537,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Nodes of the submitted tree changed outside a build:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -545,7 +546,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "The kept index or tree shape differs from the tree:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -580,7 +581,7 @@ class UiContext implements Disposable {
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
 			buildContext.retryBindings();
@@ -662,7 +663,7 @@ class UiContext implements Disposable {
 		var submitStartedAt = RenderCost.time();
 		diagnosticStage = 1;
 		ensureLive();
-		if (frame == null || build == null) throw "A UI frame requires a view and layout frame";
+		if (frame == null || build == null) throw new Exception("A UI frame requires a view and layout frame");
 		@:privateAccess buildContext.buildFeedbackPass = buildFeedbackPass;
 		if (buildFeedbackPass == 0) {
 			frameLayoutSolves = 0;
@@ -738,9 +739,10 @@ class UiContext implements Disposable {
 			() -> view == null ? null : view.build(buildContext).node()));
 		if (!patchOnly) buildContext.captureRootDependencies();
 		if (next == null
-			|| (!patchOnly && next.parent != null)) throw "A view must produce one unparented render tree root";
+			|| (!patchOnly && next.parent != null))
+			throw new Exception("A view must produce one unparented render tree root");
 		buildContext.settlingStructure = true;
-		try next = settleStructure(next, patchOnly) catch (error:Dynamic) {
+		try next = settleStructure(next, patchOnly) catch (error:Exception) {
 			buildContext.settlingStructure = false;
 			throw error;
 		}
@@ -842,7 +844,7 @@ class UiContext implements Disposable {
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
 		var requestedBuildFeedback = resolvedBuildFeedback || callbackBuildFeedback;
 		if (requestedBuildFeedback || buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()) {
-			if (buildFeedbackPass >= 7) throw unsettled("build");
+			if (buildFeedbackPass >= 7) throw new Exception(unsettled("build"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			submitted.root = next;
@@ -967,7 +969,7 @@ class UiContext implements Disposable {
 			|| (reconcileNewFocus
 			&& focusChanged && (nextFocus != null || (previousFocus != null && nodesById.exists(previousFocus.value)))))
 			{
-			if (buildFeedbackPass >= 7) throw unsettled("interaction");
+			if (buildFeedbackPass >= 7) throw new Exception(unsettled("interaction"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
@@ -1082,7 +1084,8 @@ class UiContext implements Disposable {
 	/** Publishes the submitted tree's accessibility projection to `surface`, deferring scroll churn when coalescing is enabled. */
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
-		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";
+		if (surface == null
+			|| surface.isDisposed()) throw new Exception("Accessibility projection requires a live NativeKit surface");
 		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
@@ -1113,7 +1116,7 @@ class UiContext implements Disposable {
 	public function frameStep(renderer:Renderer, acquired:haxeon.platform.SurfaceFrame,
 			frame:FrameInfo):haxeon.platform.SurfaceFrameStep {
 		var step = prepareRender(renderer, null, acquired, frame);
-		if (step == null) throw "Surface frame step unavailable";
+		if (step == null) throw new Exception("Surface frame step unavailable");
 		return step;
 	}
 
@@ -1124,7 +1127,7 @@ class UiContext implements Disposable {
 		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		diagnosticStage = 20;
 		ensureLive();
-		if (root == null) throw "Submit a view before rendering the UI context";
+		if (root == null) throw new Exception("Submit a view before rendering the UI context");
 		diagnosticStage = 21;
 		diagnosticStage = 22;
 		var paintedNodes = 0, paintSkippedNodes = 0, emptyPaintNodes = 0;
@@ -1144,7 +1147,7 @@ class UiContext implements Disposable {
 		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
 		if (acquired == null) {
-			if (surface == null) throw "Render surface is required";
+			if (surface == null) throw new Exception("Render surface is required");
 			session.render(renderer, surface, frame);
 		} else
 			step = session.frameStep(renderer, acquired, frame);
@@ -1769,7 +1772,7 @@ class UiContext implements Disposable {
 		try {
 			var window:WindowHandle = cast decorationWindow;
 			NativeKit.nk_window_set_decoration_regions_checked(window, []);
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			// Context disposal must remain best-effort if the host already destroyed the window.
 		}
 	}
@@ -1789,7 +1792,7 @@ class UiContext implements Disposable {
 	}
 
 	function ensureLive():Void {
-		if (disposed) throw "UI context has been disposed";
+		if (disposed) throw new Exception("UI context has been disposed");
 	}
 
 	static function enabledAlongPath(node:RenderNode):Bool {

@@ -209,7 +209,8 @@ class TreeView implements View {
 		if (key == null
 			|| key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
-			&& selectedKey.isEmpty())) throw "TreeView requires a stable key, model, and valid viewport height";
+			&& selectedKey.isEmpty()))
+			throw new Exception("TreeView requires a stable key, model, and valid viewport height");
 		this.key = key;
 		this.model = model;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -245,7 +246,8 @@ class TreeView implements View {
 		materializedLast = 0;
 		this.expandedKeys = new Map();
 		if (expandedKeys != null) for (expandedKey in expandedKeys) {
-			if (expandedKey == null || expandedKey.isEmpty()) throw "TreeView expanded keys must be non-empty";
+			if (expandedKey == null
+				|| expandedKey.isEmpty()) throw new Exception("TreeView expanded keys must be non-empty");
 			this.expandedKeys.set(expandedKey, true);
 		}
 		expandedState = null;
@@ -273,7 +275,8 @@ class TreeView implements View {
 	public function select(nextKey:Null<String>, notify:Bool = true):Bool {
 		ensureTreeMetrics();
 		if (nextKey != null
-			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey))) throw "TreeView selection key is not visible";
+			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey)))
+			throw new Exception("TreeView selection key is not visible");
 		if (nextKey == selectedKey && !hasExtraSelection()) return false;
 		extraSelected.clear();
 		selectionAnchor = nextKey;
@@ -313,7 +316,7 @@ class TreeView implements View {
 	public function extendSelection(nodeKey:String, notify:Bool = true):Bool {
 		ensureTreeMetrics();
 		var end = indexOfKey(nodeKey);
-		if (end == null) throw "TreeView selection key is not visible";
+		if (end == null) throw new Exception("TreeView selection key is not visible");
 		var anchor = selectionAnchor != null && branchByKey.exists(selectionAnchor) ? selectionAnchor : selectedKey;
 		var start = anchor == null ? null : indexOfKey(anchor);
 		if (start == null) return select(nodeKey, notify);
@@ -336,7 +339,7 @@ class TreeView implements View {
 	/** Adds or removes one row, keeping the rest of the selection. */
 	public function toggleSelection(nodeKey:String, notify:Bool = true):Bool {
 		ensureTreeMetrics();
-		if (!branchByKey.exists(nodeKey)) throw "TreeView selection key is not visible";
+		if (!branchByKey.exists(nodeKey)) throw new Exception("TreeView selection key is not visible");
 		if (nodeKey == selectedKey) {
 			selectedKey = null;
 			for (key in extraSelected.keys()) {
@@ -459,7 +462,7 @@ class TreeView implements View {
 	public function scrollTo(nodeKey:String):Bool {
 		ensureTreeMetrics();
 		var index = indexOfKey(nodeKey);
-		if (index == null) throw "TreeView scroll key is not visible";
+		if (index == null) throw new Exception("TreeView scroll key is not visible");
 		return controller.jumpTo(controller.offsetX, extentOffset(cast index));
 	}
 
@@ -470,7 +473,7 @@ class TreeView implements View {
 	public function scrollIntoView(nodeKey:String):Void {
 		ensureTreeMetrics();
 		var index = indexOfKey(nodeKey);
-		if (index == null) throw "TreeView scroll key is not visible";
+		if (index == null) throw new Exception("TreeView scroll key is not visible");
 		var start = extentOffset(cast index);
 		controller.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : model.extentAt(nodeKey)));
 	}
@@ -554,7 +557,7 @@ class TreeView implements View {
 				ensureEntryDetails(entry);
 				var nodeKey = entry.key;
 				var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
-				if (item == null) throw 'TreeView model returned null for key $nodeKey';
+				if (item == null) throw new Exception('TreeView model returned null for key $nodeKey');
 				var row = new TreeViewRow("row", nodeKey, item,
 					entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
 					() -> {
@@ -765,20 +768,21 @@ class TreeView implements View {
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var estimatedExtent = model.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw "TreeView estimated extent must be finite and positive";
+			|| !finite(estimatedExtent)) throw new Exception("TreeView estimated extent must be finite and positive");
 		cachedUniform = model.extentIsUniform();
 		var rootCount = model.rootCount();
-		if (rootCount < 0) throw "TreeView root count must be non-negative";
+		if (rootCount < 0) throw new Exception("TreeView root count must be non-negative");
 		var roots:Array<String> = [];
 		var rootMetadata = model.rootRange(0, rootCount);
 		if (rootMetadata == null
-			|| rootMetadata.length != rootCount) throw "TreeView root range returned an invalid number of entries";
+			|| rootMetadata.length != rootCount)
+			throw new Exception("TreeView root range returned an invalid number of entries");
 		rootInitialExpansion = new Map();
 		for (index in 0...rootCount) {
 			var metadata = rootMetadata[index];
-			if (metadata == null) throw 'TreeView root $index returned null metadata';
+			if (metadata == null) throw new Exception('TreeView root $index returned null metadata');
 			var rootKey = metadata.key;
-			if (rootKey == null || rootKey.isEmpty()) throw 'TreeView root $index has an empty key';
+			if (rootKey == null || rootKey.isEmpty()) throw new Exception('TreeView root $index has an empty key');
 			rootInitialExpansion.set(rootKey, metadata.initiallyExpanded);
 			roots.push(rootKey);
 		}
@@ -818,7 +822,7 @@ class TreeView implements View {
 			rootIndex:Int,
 			siblingIndex:Int,
 			parentBranch:Null<TreeBranch>):TreeBranch {
-		if (branchByKey.exists(nodeKey)) throw 'TreeView contains a duplicate visible key $nodeKey';
+		if (branchByKey.exists(nodeKey)) throw new Exception('TreeView contains a duplicate visible key $nodeKey');
 		var branch = new TreeBranch(nodeKey,
 			parentKey,
 			depth,
@@ -835,7 +839,7 @@ class TreeView implements View {
 
 	function populateExpandedBranch(branch:TreeBranch):Void {
 		var childCount = model.childCount(branch.key);
-		if (childCount < 0) throw 'TreeView child count for ${branch.key} must be non-negative';
+		if (childCount < 0) throw new Exception('TreeView child count for ${branch.key} must be non-negative');
 		branch.detailsKnown = true;
 		branch.hasChildren = childCount > 0 || (hasChildrenHint != null && hasChildrenHint(branch.key));
 		if (!branch.hasChildren) {
@@ -854,7 +858,7 @@ class TreeView implements View {
 		for (childIndex in 0...childCount) {
 			var childKey = model.childKeyAt(branch.key, childIndex);
 			if (childKey == null
-				|| childKey.isEmpty()) throw 'TreeView child ${branch.key}:$childIndex has an empty key';
+				|| childKey.isEmpty()) throw new Exception('TreeView child ${branch.key}:$childIndex has an empty key');
 			var child = buildBranch(childKey,
 				branch.key,
 				branch.depth + 1,
@@ -924,7 +928,7 @@ class TreeView implements View {
 	}
 
 	function entryAt(index:Int):TreeEntry {
-		if (index < 0 || index >= visibleCount) throw "TreeView visible index is out of range";
+		if (index < 0 || index >= visibleCount) throw new Exception("TreeView visible index is out of range");
 		var low = 0;
 		var high = rootKeys.length;
 		while (low < high) {
@@ -935,7 +939,7 @@ class TreeView implements View {
 		var rootIndex = low;
 		var rootKey = rootKeys[rootIndex];
 		var rootBranch = expandedBranches.get(rootKey);
-		if (rootBranch == null) throw "TreeView visible index is out of range";
+		if (rootBranch == null) throw new Exception("TreeView visible index is out of range");
 		var localIndex = index - rootOffsets[rootIndex];
 		return branchEntryAt(rootBranch, localIndex);
 	}
@@ -952,7 +956,7 @@ class TreeView implements View {
 			if (offsets[middle + 1] <= remaining) low = middle + 1;
 			else high = middle;
 		}
-		if (low >= children.length) throw "TreeView branch index is out of range";
+		if (low >= children.length) throw new Exception("TreeView branch index is out of range");
 		return branchEntryAt(children[low], remaining - offsets[low]);
 	}
 
@@ -964,7 +968,7 @@ class TreeView implements View {
 			return;
 		}
 		var childCount = model.childCount(entry.key);
-		if (childCount < 0) throw 'TreeView child count for ${entry.key} must be non-negative';
+		if (childCount < 0) throw new Exception('TreeView child count for ${entry.key} must be non-negative');
 		entry.hasChildren = childCount > 0;
 		entry.detailsKnown = true;
 	}
@@ -977,7 +981,8 @@ class TreeView implements View {
 			var entry = entryAt(index);
 			ensureEntryDetails(entry);
 			var extent = model.extentAt(entry.key);
-			if (extent <= 0.0 || !finite(extent)) throw 'TreeView extent for ${entry.key} must be finite and positive';
+			if (extent <= 0.0
+				|| !finite(extent)) throw new Exception('TreeView extent for ${entry.key} must be finite and positive');
 			entry.extent = extent;
 			if (indexMetrics.setExtent(index, extent)) changed = true;
 		}
@@ -1024,7 +1029,7 @@ class TreeView implements View {
 
 	function requiredExtentIndex():VirtualExtentIndex {
 		var result = extentIndex;
-		if (result == null) throw "TreeView extent metrics are not initialized";
+		if (result == null) throw new Exception("TreeView extent metrics are not initialized");
 		return result;
 	}
 

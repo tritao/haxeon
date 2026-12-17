@@ -114,7 +114,7 @@ class Tabs implements View {
 			?onTabHeaderBuilt:String->RenderNode->Void,
 			?onTabContextMenu:String->UiEvent->Void,
 			?headerTrailing:View) {
-		if (key == null || key.isEmpty()) throw "Tabs require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Tabs require a stable key");
 		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.selectedKey = selectedKey == null ? "" : selectedKey;
@@ -130,7 +130,7 @@ class Tabs implements View {
 		this.headerTrailing = headerTrailing;
 		var keys:Map<String, Bool> = new Map();
 		for (item in this.items) {
-			if (item == null || keys.exists(item.key)) throw "Tab keys must be unique";
+			if (item == null || keys.exists(item.key)) throw new Exception("Tab keys must be unique");
 			keys.set(item.key, true);
 		}
 	}
@@ -572,7 +572,7 @@ class TabItem {
 	public function new(key:String, label:String, content:View, enabled:Bool = true,
 			?icon:IconName, ?displayLabel:String, badgeCount:Int = 0, ?iconView:View, ?onClose:Void->Void) {
 		if (key == null || key.isEmpty() || content == null)
-			throw "Tabs require stable keys and content views";
+			throw new Exception("Tabs require stable keys and content views");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.displayLabel = displayLabel;

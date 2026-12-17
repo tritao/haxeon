@@ -9,21 +9,21 @@ class AudioLabSmoke {
 		var init = new InitOptions();
 		init.set_api_version(NativeKit.nk_api_version());
 		if (NativeKit.nk_init(init) != Result.Ok)
-			throw "Audio Lab smoke test could not initialize NativeKit";
+			throw new Exception("Audio Lab smoke test could not initialize NativeKit");
 
 		var lab = new AudioLabEngine();
 		lab.noteOn(60, 0.8);
 		lab.setFilterCutoff(620.0);
 		lab.advance(0.03);
 		if (lab.frame <= 0 || lab.eventCount <= 0 || lab.peak <= 0.0 || lab.rms <= 0.0)
-			throw "Audio Lab smoke test did not render a live voice";
+			throw new Exception("Audio Lab smoke test did not render a live voice");
 
 		for (id in AudioLabPreset.ids()) {
 			lab.selectPreset(id);
 			lab.noteOn(64, 0.7);
 			lab.advance(0.02);
 			if (lab.preset != id || lab.peak <= 0.0)
-				throw "Audio Lab preset did not produce signal: " + AudioLabPreset.label(id);
+				throw new Exception("Audio Lab preset did not produce signal: " + AudioLabPreset.label(id));
 		}
 
 		// Bursts before a render boundary and overlapping release tails must
@@ -32,20 +32,21 @@ class AudioLabSmoke {
 		for (_ in 0...3) {
 			for (note in 0...128) lab.noteOn(48 + note % 24, 0.5);
 			if (lab.activeVoices != AudioLabEngine.MAX_VOICES)
-				throw "Audio Lab burst exceeded bounded polyphony";
+				throw new Exception("Audio Lab burst exceeded bounded polyphony");
 			lab.advance(0.03);
 		}
 		// DaisySP release is an exponential time constant, not time to silence.
 		for (_ in 0...1000) lab.advance(0.01);
 		if (lab.activeVoices != 0 || lab.peak > 0.001)
-			throw "Audio Lab replacement voices did not release: active=" + lab.activeVoices + " peak=" + lab.peak
-				+ " frame=" + lab.frame;
+			throw new Exception("Audio Lab replacement voices did not release: active=" + lab.activeVoices + " peak="
+				+ lab.peak
+				+ " frame=" + lab.frame);
 
 		lab.toggleTracker();
 		lab.advance(0.25);
 		for (_ in 0...2000) lab.advance(0.01);
 		if (!lab.trackerPlaying || lab.trackerStep == 0)
-			throw "Audio Lab tracker clock did not advance";
+			throw new Exception("Audio Lab tracker clock did not advance");
 		lab.dispose();
 		// Exercise the live path when a device is available; offline coverage above
 		// remains mandatory on headless hosts.
@@ -61,7 +62,7 @@ class AudioLabSmoke {
 				live.noteOn(64);
 				live.advance(0.03);
 				if (live.eventCount <= 0 || live.reverbWet != 0.3 || live.compressionRatio != 4.0)
-					throw "Audio Lab live controls did not reach the playback host";
+					throw new Exception("Audio Lab live controls did not reach the playback host");
 			}
 			live.dispose();
 		}

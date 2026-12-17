@@ -38,7 +38,7 @@ internal class AccessibilityBridge implements Disposable {
 	/** A bridge publishing to `surface`'s accessibility tree. */
 	public function new(surface:Surface) {
 		if (surface == null || surface.isDisposed())
-			throw "Accessibility projection requires a live NativeKit surface";
+			throw new Exception("Accessibility projection requires a live NativeKit surface");
 		this.surface = surface;
 		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = false;
@@ -202,9 +202,9 @@ internal class AccessibilityBridge implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Accessibility bridge has been disposed";
+			throw new Exception("Accessibility bridge has been disposed");
 		if (surface.isDisposed())
-			throw "Accessibility host surface has been disposed";
+			throw new Exception("Accessibility host surface has been disposed");
 	}
 
 

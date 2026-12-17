@@ -63,7 +63,7 @@ class DisplayList implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Display list has been disposed";
+			throw new Exception("Display list has been disposed");
 	}
 }
 

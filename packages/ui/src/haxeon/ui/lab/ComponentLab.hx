@@ -43,7 +43,7 @@ class ComponentLab implements Observable {
 	public function new(?initialStory:String,
 			?registry:ComponentStoryRegistry) {
 		for (story in registry == null ? makeStories() : registry.all()) stories.push(story);
-		if (stories.length == 0) throw "Component Lab requires at least one story";
+		if (stories.length == 0) throw new Exception("Component Lab requires at least one story");
 		selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
 	}
 

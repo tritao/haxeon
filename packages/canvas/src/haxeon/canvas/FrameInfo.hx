@@ -26,7 +26,7 @@ class FrameInfo {
 			pixelScale:Float) {
 		if (logicalWidth <= 0.0 || logicalHeight <= 0.0 || framebufferWidth <= 0 || framebufferHeight <= 0
 			|| pixelScale <= 0.0)
-			throw "Frame dimensions and pixel scale must be positive";
+			throw new Exception("Frame dimensions and pixel scale must be positive");
 		this.logicalWidth = logicalWidth;
 		this.logicalHeight = logicalHeight;
 		this.framebufferWidth = framebufferWidth;
@@ -40,7 +40,7 @@ class FrameInfo {
 			framebufferHeight:Int, pixelScale:Float):FrameInfo {
 		if (logicalWidth <= 0.0 || logicalHeight <= 0.0 || framebufferWidth <= 0 || framebufferHeight <= 0
 			|| pixelScale <= 0.0)
-			throw "Frame dimensions and pixel scale must be positive";
+			throw new Exception("Frame dimensions and pixel scale must be positive");
 		this.logicalWidth = logicalWidth;
 		this.logicalHeight = logicalHeight;
 		this.framebufferWidth = framebufferWidth;

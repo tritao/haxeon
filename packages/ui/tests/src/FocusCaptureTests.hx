@@ -15,7 +15,7 @@ import std.test.Expect;
 	for (kind in [UiEventKind.Focus, UiEventKind.Blur]) {
 		root.on(kind, event -> {
 			if (!event.target.equals(target.id) || event.phase != UiEventPhase.Capture
-				|| !event.currentTarget.equals(root.id)) throw "Invalid captured focus event";
+				|| !event.currentTarget.equals(root.id)) throw new Exception("Invalid captured focus event");
 			seen.push("root");
 			if (detach) wrapper.detach();
 		}, UiEventPhase.Capture);
@@ -24,11 +24,12 @@ import std.test.Expect;
 			if (stop) event.stopPropagation();
 		}, UiEventPhase.Capture);
 		target.on(kind, event -> {
-			if (event.phase != UiEventPhase.Capture) throw "Target capture listener ran in the wrong phase";
+			if (event.phase != UiEventPhase.Capture)
+				throw new Exception("Target capture listener ran in the wrong phase");
 			seen.push("target-capture");
 		}, UiEventPhase.Capture);
 		target.on(kind, event -> {
-			if (event.phase != UiEventPhase.Target) throw "Target listener ran outside target delivery";
+			if (event.phase != UiEventPhase.Target) throw new Exception("Target listener ran outside target delivery");
 			seen.push("target");
 		});
 		root.on(kind, _ -> bubbles++);

@@ -34,7 +34,7 @@ class Toolbar implements View {
 	public function new(key:String, commandIds:Array<String>, ?registry:CommandRegistry,
 			?invocationContext:CommandContext, ?style:LayoutStyle) {
 		if (key == null || key.isEmpty())
-			throw "Toolbars require a stable key";
+			throw new Exception("Toolbars require a stable key");
 		this.key = key;
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
 		this.registry = registry;

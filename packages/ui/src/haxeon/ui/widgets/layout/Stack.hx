@@ -89,7 +89,7 @@ class StackChild {
 			clipToParent:Bool = true) {
 		if (key == null || key.isEmpty() || view == null || !finite(x) || !finite(y) || zIndex < -32768
 			|| zIndex > 32767)
-			throw "Stack children require a key, finite position, view, and valid z-index";
+			throw new Exception("Stack children require a key, finite position, view, and valid z-index");
 		this.key = key;
 		this.view = view;
 		this.x = x;

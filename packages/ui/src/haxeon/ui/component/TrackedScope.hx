@@ -14,7 +14,8 @@ class TrackedScope implements View {
 
 	/** A scope keyed `key` that runs `body` again on its own when what it read changes. */
 	public function new(key:String, @:escaping body:Void->View, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty() || body == null) throw "A re-running scope needs a key and body";
+		if (key == null || key.isEmpty()
+			|| body == null) throw new Exception("A re-running scope needs a key and body");
 		this.key = key;
 		describeView = body;
 		this.style = style;
@@ -29,7 +30,7 @@ class TrackedScope implements View {
 		// Description construction can build helper nodes; only the returned body's root owns this identity.
 		var reserved = context.deferRootIdentity();
 		var result = describe(context, reserved);
-		if (result == null) throw "A re-running scope returned no view";
+		if (result == null) throw new Exception("A re-running scope returned no view");
 		var root = result.build(context).node();
 		if (style != null) root.style = root.style.overriddenBy(style);
 		return root;
@@ -39,7 +40,7 @@ class TrackedScope implements View {
 			var result = describeView();
 			context.restoreRootIdentity(reserved);
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			context.restoreRootIdentity(reserved);
 			throw error;
 		}

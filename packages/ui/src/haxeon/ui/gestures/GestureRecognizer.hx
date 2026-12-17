@@ -26,7 +26,7 @@ class GestureRecognizer {
 		if (!finite(threshold) || !finite(interval)
 			|| threshold < 0.0 || interval < 0.0
 			|| ((kind == GestureKind.DoubleTap || kind == GestureKind.LongPress) && interval == 0.0))
-			throw "Gesture thresholds and intervals must be finite and valid";
+			throw new Exception("Gesture thresholds and intervals must be finite and valid");
 		this.kind = kind;
 		this.threshold = threshold;
 		this.interval = interval;

@@ -7,7 +7,9 @@ import build.PlanLowerer;
 import build.TargetLayout;
 import build.execution.ExecutionPlan;
 import compiler.CompileOptions;
+import compiler.Compiler;
 import compiler.WarningRule;
+import compiler.core.Diagnostic;
 import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
@@ -26,6 +28,7 @@ class WarningSettingMain {
 	static function main():Void {
 		testManifest();
 		testCompilerInputs();
+		testExceptionWarnings();
 		Sys.println("PASS: warning settings are read, derived per package, ordered with -W, and passed to the compiler");
 	}
 
@@ -106,6 +109,70 @@ class WarningSettingMain {
 			"the language server's configuration has the build's rules");
 		FileTree.remove(root);
 	}
+
+	/**
+	 * Strict code that throws a value that is no Exception warns `throw-non-exception` (W1010), and a catch of Dynamic warns
+	 * `catch-dynamic` (W1011); code that is not strict keeps to Haxe and does not. A bare `catch (e)` catches Exception, as in
+	 * Haxe 4.2, so it does not warn. Each warning's level follows its name's rules.
+	 */
+	static function testExceptionWarnings():Void {
+		function compileWarnings(source:String, ?rules:Array<WarningRule>):Array<Diagnostic> {
+			var compiler = new Compiler("stdlib");
+			if (rules != null)
+				compiler.options = compiler.options.withWarnings(rules);
+			compiler.update("Main.hx", source);
+			return compiler.warnings(compiler.compile("Main").moduleNames);
+		}
+		function strict(body:String):String
+			return '@:nullSafety(Strict) class Main {\n  public static function main():Int {\n$body\n    return 0;\n  }\n}';
+		function codes(warnings:Array<Diagnostic>):String
+			return [for (warning in warnings) warning.code].join(" ");
+		var throwsString = strict('    if (Sys.args().length > 99) throw "bad";'),
+			thrown = compileWarnings(throwsString);
+		expect(codes(thrown) == "W1010" && thrown[0].message.indexOf("non-Exception value (String)") >= 0,
+			"throwing a String in strict code warns W1010: " + describe(thrown));
+		expect(compileWarnings(strict('    if (Sys.args().length > 99) throw new haxe.Exception("bad");')).length == 0,
+			"throwing an Exception does not warn");
+		expect(compileWarnings('class Main { public static function main():Int { if (Sys.args().length > 99) throw "bad"; return 0; } }')
+			.length == 0, "code that is not strict does not warn");
+		var catchesDynamic =
+			strict('    try Sys.args() catch (e:Dynamic) trace(e);\n    try Sys.args() catch (_:Dynamic) {}'),
+			caught = compileWarnings(catchesDynamic);
+		expect(codes(caught) == "W1011 W1011" && caught[0].message.indexOf("Catching Dynamic") >= 0,
+			"a catch of Dynamic warns W1011, ignored binding or not: " + describe(caught));
+		expect(compileWarnings('class Main { public static function main():Int { try Sys.args() catch (e:Dynamic) trace(e); return 0; } }')
+			.length == 0, "a catch of Dynamic in code that is not strict does not warn");
+		// A bare catch is an Exception catch: it reads Exception's fields, and a String throw it catches warns only as a throw.
+		expect(codes(compileWarnings(strict('    var message:String = try throw new haxe.Exception("x") catch (e) e.message;\n'
+			+ '    try Sys.args() catch (_) {}\n    if (message != "x") return 1;'))) == "",
+			"a bare catch catches Exception and does not warn");
+		var notDynamic = try {
+			compileWarnings(strict('    try Sys.args() catch (e) e.noSuchField;'));
+			"";
+		} catch (error:compiler.core.Diagnostic.CompileError) error.diagnostic.format();
+		expect(notDynamic.indexOf("noSuchField") >= 0,
+			'a bare catch binding is typed Exception, not Dynamic: $notDynamic');
+		// The rules set each warning's level by name.
+		expect(compileWarnings(throwsString, [WarningRule.parse("throw-non-exception=off")]).length == 0,
+			"throw-non-exception=off leaves W1010 out");
+		expect(compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=off")]).length == 0,
+			"catch-dynamic=off leaves W1011 out");
+		var raised = compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=error")]);
+		expect(raised.length == 2 && raised[0].severity.match(Error) && raised[0].code == "W1011",
+			"catch-dynamic=error raises W1011 to an error: " + describe(raised));
+		var raisedThrow = compileWarnings(throwsString, [
+			WarningRule.parse("all=off"),
+			WarningRule.parse("throw-non-exception=error")
+		]);
+		expect(raisedThrow.length == 1 && raisedThrow[0].severity.match(Error) && raisedThrow[0].code == "W1010",
+			"throw-non-exception=error refines all=off: " + describe(raisedThrow));
+		expect(WarningRule.nameOf(compiler.core.DiagnosticCode.THROW_NON_EXCEPTION) == "throw-non-exception"
+			&& WarningRule.nameOf(compiler.core.DiagnosticCode.CATCH_DYNAMIC) == "catch-dynamic",
+			"the codes have their names");
+	}
+
+	static function describe(diagnostics:Array<Diagnostic>):String
+		return '[' + [for (diagnostic in diagnostics) diagnostic.format()].join("; ") + ']';
 
 	static function failure(run:() -> Void):String {
 		try {

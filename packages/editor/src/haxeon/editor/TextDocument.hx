@@ -17,8 +17,9 @@ class TextDocument implements Observable {
 	@:unobservable var buffer:TextDocumentBuffer;
 
 	/** A document holding `value`. */
-	public function new(value:String) {buffer = new TextDocumentBuffer(value);
-	revision = buffer.revision;
+	public function new(value:String) {
+		buffer = new TextDocumentBuffer(value);
+		revision = buffer.revision;
 	}
 
 	private function storage():TextDocumentBuffer return buffer;
@@ -93,12 +94,13 @@ class TextDocumentBuffer {
 	var lastEdit:Null<TextDocumentEdit>;
 
 	/** A buffer holding `value`. */
-	public function new(value:String) {revision = 0;
-	segments = split(value == null ? "" : value);
-	codepointStarts = [];
-	paragraphStarts = [];
-	cachedText = value == null ? "" : value;
-	reindex();
+	public function new(value:String) {
+		revision = 0;
+		segments = split(value == null ? "" : value);
+		codepointStarts = [];
+		paragraphStarts = [];
+		cachedText = value == null ? "" : value;
+		reindex();
 	}
 
 	/** The whole text, joined from its segments. */
@@ -187,7 +189,7 @@ class TextDocumentBuffer {
 	/** The code points of paragraph `number`, without its line break. Throws when there is no such paragraph. */
 	public function paragraphRangeAtIndex(number:Int):TextRange {
 		if (number < 0 || number >= paragraphCount())
-			throw "Paragraph index is outside the document";
+			throw new Exception("Paragraph index is outside the document");
 		var first = segmentAtPrefix(paragraphStarts, number);
 		while (first > 0 && paragraphStarts[first - 1] + segments[first - 1].paragraphCount() - 1 >= number)
 			first--;
@@ -255,7 +257,7 @@ class TextDocumentBuffer {
 					end--;
 			}
 			if (end <= start)
-				throw "Document segment boundary did not advance";
+				throw new Exception("Document segment boundary did not advance");
 			result.push(new TextOffsetMap(bytes.sub(start, end - start).toString()));
 			start = end;
 		}
@@ -268,12 +270,12 @@ class TextDocumentBuffer {
 
 	function checkPosition(position:Int):Void {
 		if (position < 0 || position > codepointCount)
-			throw "Code-point offset is outside the document";
+			throw new Exception("Code-point offset is outside the document");
 	}
 
 	function checkRange(start:Int, end:Int):Void {
 		if (start < 0 || end < start || end > codepointCount)
-			throw "Code-point range is outside the document";
+			throw new Exception("Code-point range is outside the document");
 	}
 }
 

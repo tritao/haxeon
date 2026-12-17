@@ -62,7 +62,7 @@ class NavigationStack implements View {
 	public function new(key:String, controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
 			swipeBackEnabled:Bool = true) {
 		if (key == null || key.isEmpty() || controller == null)
-			throw "Navigation stacks require a stable key and a controller";
+			throw new Exception("Navigation stacks require a stable key and a controller");
 		this.key = key;
 		this.controller = controller;
 		this.style = style ?? new LayoutStyle();

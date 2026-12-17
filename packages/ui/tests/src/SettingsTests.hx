@@ -121,7 +121,7 @@ class SettingsTests {
 		var thrown = false;
 		try {
 			work();
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			thrown = true;
 		}
 		check(thrown, message);
@@ -517,7 +517,7 @@ class SettingsTests {
 	static function shown(panel:SettingsPanel):PropertyInspector {
 		var inspector:Null<PropertyInspector> = panel.currentInspector();
 		if (inspector == null)
-			throw "the panel shows no inspector";
+			throw new Exception("the panel shows no inspector");
 		return inspector;
 	}
 

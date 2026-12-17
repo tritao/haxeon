@@ -38,7 +38,7 @@ class AppShell implements View {
 	public function new(key:String, content:View, ?topBar:View, ?sidebar:View,
 			?inspector:View, ?style:LayoutStyle, ?bodyStyle:LayoutStyle, ?bottomBar:View) {
 		if (content == null)
-			throw "AppShell requires a content view";
+			throw new Exception("AppShell requires a content view");
 		this.key = new Key(key);
 		this.content = content;
 		this.topBar = topBar;

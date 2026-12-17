@@ -74,7 +74,7 @@ class MixerTests {
 		var duration = voice.lengthSeconds();
 		voice.dispose();
 		if ((duration - frames / 48000.0).abs() > 0.000001)
-			throw "PCM clip duration did not match its frame count";
+			throw new Exception("PCM clip duration did not match its frame count");
 	}
 
 	static function verifyPcmClips():Void {
@@ -87,18 +87,18 @@ class MixerTests {
 			rejected = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument;
 		}
 		if (!rejected)
-			throw "Incomplete PCM frame should raise InvalidArgument";
+			throw new Exception("Incomplete PCM frame should raise InvalidArgument");
 	}
 
 	/** Content a decoder cannot read, and a SoundFont file that cannot be leased, are answers, not mistakes. */
 	static function verifyLoadErrors():Void {
 		var notAudio = Bytes.ofString("not audio, not a bank");
 		if (!Clip.fromMemory(notAudio).match(Err(InvalidData(_))))
-			throw "Clip.fromMemory of bytes that are not audio should be InvalidData";
+			throw new Exception("Clip.fromMemory of bytes that are not audio should be InvalidData");
 		if (!Clip.fromFile("/nonexistent/haxeon-audio-smoke.wav").match(Err(NotFound)))
-			throw "Clip.fromFile of a missing file should be NotFound";
+			throw new Exception("Clip.fromFile of a missing file should be NotFound");
 		if (!SoundFont.fromMemory(notAudio).match(Err(InvalidData(_))))
-			throw "SoundFont.fromMemory of bytes that are not a bank should be InvalidData";
+			throw new Exception("SoundFont.fromMemory of bytes that are not a bank should be InvalidData");
 		var directory = "build/soundfonts";
 		Files.createDirectory(directory).unwrap();
 		Files.writeText('$directory/not-a-bank.sf2', "not a bank").unwrap();
@@ -116,7 +116,7 @@ class MixerTests {
 		cache.dispose();
 		Files.removeTree(directory).unwrap();
 		if (answers.indexOf(false) >= 0 || stats.failedLoads != 2 || stats.banks != 0)
-			throw "SoundFontCache.acquire answered " + answers + " with " + stats;
+			throw new Exception("SoundFontCache.acquire answered " + answers + " with " + stats);
 	}
 
 	/** Leases share a bank across spellings of its path and across threads, and a held lease pins the budget. */
@@ -137,7 +137,7 @@ class MixerTests {
 		var stats = cache.stats();
 		cache.dispose();
 		if (!pinned || presets != 1 || stats.loads != 2 || stats.hits != 1 || stats.evictions != 1 || stats.banks != 1)
-			throw 'SoundFontCache leases: pinned $pinned, presets $presets, $stats';
+			throw new Exception('SoundFontCache leases: pinned $pinned, presets $presets, $stats');
 
 		cache = new SoundFontCache();
 		var finished = new std.thread.Semaphore();
@@ -162,7 +162,7 @@ class MixerTests {
 		cache.dispose();
 		Files.removeTree(directory).unwrap();
 		if (leased != 4 || stats.loads != 1 || stats.hits != 3)
-			throw 'SoundFontCache across threads: $leased leased, $stats';
+			throw new Exception('SoundFontCache across threads: $leased leased, $stats');
 	}
 
 	public static function checkMixer():Void {
@@ -199,13 +199,13 @@ class MixerTests {
 			var resource = new Resource("file:///nativekit-audio-smoke.wav", "audio/wav", "smoke.wav");
 			if (resource.uri != "file:///nativekit-audio-smoke.wav" || resource.mimeType != "audio/wav"
 				|| resource.displayName != "smoke.wav")
-				throw "Haxe resource descriptor did not retain metadata";
+				throw new Exception("Haxe resource descriptor did not retain metadata");
 			var nativeResource = resource.nativeValue();
 			if (nativeResource.get_struct_size() != ResourceValue.byteSize()
 				|| nativeResource.get_flags() != resource.flags
 				|| nativeResource.get_uri() != resource.uri || nativeResource.get_mime_type() != resource.mimeType
 				|| nativeResource.get_display_name() != resource.displayName)
-				throw "Haxe resource descriptor did not build its ABI value";
+				throw new Exception("Haxe resource descriptor did not build its ABI value");
 			resourceCache = ResourceCache.create();
 			audioBank = new AudioBank(resourceCache, runtime.events);
 			var bankFailed = false;
@@ -219,7 +219,7 @@ class MixerTests {
 			bankEntry = audioBank.loadAsync("missing-audio",
 				new Resource("file:///nativekit-audio-bank-missing.wav", "audio/wav", "missing.wav"));
 			if (!bankEntry.isLoading() && !bankEntry.isFailed())
-				throw "Haxe audio bank returned an invalid load state";
+				throw new Exception("Haxe audio bank returned an invalid load state");
 			for (_ in 0...20) {
 				if (bankFailed)
 					break;
@@ -227,10 +227,10 @@ class MixerTests {
 				while (runtime.events.poll()) {}
 			}
 			if (!bankFailed || !bankEntry.isFailed() || bankFailure == null || bankEntry.loadError() == null)
-				throw "Haxe audio bank did not deliver its async failure lifecycle";
+				throw new Exception("Haxe audio bank did not deliver its async failure lifecycle");
 			if (audioBank.find("missing-audio") != bankEntry || !audioBank.unload("missing-audio")
 				|| audioBank.find("missing-audio") != null || audioBank.count() != 0)
-				throw "Haxe audio bank did not unload its failed entry";
+				throw new Exception("Haxe audio bank did not unload its failed entry");
 			bankEntry = null;
 			audioBank.dispose();
 			audioBank = null;
@@ -238,84 +238,84 @@ class MixerTests {
 			resourceCache = null;
 			var deviceCount = Mixer.deviceCount();
 			if (deviceCount <= 0)
-				throw "Haxe audio device enumeration returned no playback devices";
+				throw new Exception("Haxe audio device enumeration returned no playback devices");
 			if (Mixer.deviceName(0).length == 0)
-				throw "Haxe audio device enumeration returned an empty device name";
+				throw new Exception("Haxe audio device enumeration returned an empty device name");
 			Mixer.deviceIsDefault(0);
 			var deviceOptions = new DeviceOptions {sampleRate = 48000, channels = 2, noAutoStart = true};
 			Mixer.configureDevice(deviceOptions).unwrap();
 			if (Mixer.deviceState() != DeviceState.Uninitialized)
-				throw "Haxe audio device did not remain uninitialized before start";
+				throw new Exception("Haxe audio device did not remain uninitialized before start");
 			Mixer.startDevice().unwrap();
 			if (Mixer.deviceState() != DeviceState.Started)
-				throw "Haxe audio device did not start";
+				throw new Exception("Haxe audio device did not start");
 			Mixer.stopDevice();
 			if (Mixer.deviceState() != DeviceState.Stopped)
-				throw "Haxe audio device did not stop";
+				throw new Exception("Haxe audio device did not stop");
 			Mixer.restartDevice().unwrap();
 			if (Mixer.deviceState() != DeviceState.Started)
-				throw "Haxe audio device did not restart";
+				throw new Exception("Haxe audio device did not restart");
 			if (Mixer.sampleRate() != 48000)
-				throw "Haxe audio device configuration did not apply its sample rate";
+				throw new Exception("Haxe audio device configuration did not apply its sample rate");
 			Mixer.setMasterVolume(0.75);
 			if (Mixer.masterVolume() != 0.75)
-				throw "Haxe audio master volume did not round-trip";
+				throw new Exception("Haxe audio master volume did not round-trip");
 			Mixer.setListenerPosition(new Vector3(4.0, 2.0, -3.0));
 			var listenerPosition = Mixer.listenerPosition();
 			if (listenerPosition.x != 4.0 || listenerPosition.y != 2.0 || listenerPosition.z != -3.0)
-				throw "Haxe audio listener position did not round-trip";
+				throw new Exception("Haxe audio listener position did not round-trip");
 			Mixer.setListenerDirection(new Vector3(0.0, 0.0, -1.0));
 			var listenerDirection = Mixer.listenerDirection();
 			if (listenerDirection.x != 0.0 || listenerDirection.y != 0.0 || listenerDirection.z != -1.0)
-				throw "Haxe audio listener direction did not round-trip";
+				throw new Exception("Haxe audio listener direction did not round-trip");
 			Mixer.setListenerVelocity(new Vector3(1.0, 0.0, 0.0));
 			var listenerVelocity = Mixer.listenerVelocity();
 			if (listenerVelocity.x != 1.0 || listenerVelocity.y != 0.0 || listenerVelocity.z != 0.0)
-				throw "Haxe audio listener velocity did not round-trip";
+				throw new Exception("Haxe audio listener velocity did not round-trip");
 			Mixer.setListenerWorldUp(new Vector3(0.0, 1.0, 0.0));
 			var listenerWorldUp = Mixer.listenerWorldUp();
 			if (listenerWorldUp.x != 0.0 || listenerWorldUp.y != 1.0 || listenerWorldUp.z != 0.0)
-				throw "Haxe audio listener world up did not round-trip";
+				throw new Exception("Haxe audio listener world up did not round-trip");
 			Mixer.setListenerCone(new Cone(0.5, 1.5, 0.25));
 			var listenerCone = Mixer.listenerCone();
 			if (listenerCone.innerAngleRadians != 0.5 || listenerCone.outerAngleRadians != 1.5
 				|| listenerCone.outerGain != 0.25)
-				throw "Haxe audio listener cone did not round-trip";
+				throw new Exception("Haxe audio listener cone did not round-trip");
 			Mixer.setSpeedOfSound(340.0);
 			if (Mixer.speedOfSound() != 340.0)
-				throw "Haxe audio speed of sound did not round-trip";
+				throw new Exception("Haxe audio speed of sound did not round-trip");
 			var sampleRate = Mixer.sampleRate();
 			if (sampleRate <= 0)
-				throw "Haxe audio sample rate was invalid";
+				throw new Exception("Haxe audio sample rate was invalid");
 			var nowFrames = Mixer.timeFrames();
 			parentBus = Bus.create();
 			bus = Bus.create(parentBus);
 			if (!bus.hasParent())
-				throw "Haxe audio bus did not retain its parent";
+				throw new Exception("Haxe audio bus did not retain its parent");
 			bus.setParent(null);
 			if (bus.hasParent())
-				throw "Haxe audio bus did not detach from its parent";
+				throw new Exception("Haxe audio bus did not detach from its parent");
 			bus.setParent(parentBus);
 			if (!bus.hasParent())
-				throw "Haxe audio bus did not reattach to its parent";
+				throw new Exception("Haxe audio bus did not reattach to its parent");
 			bus.setVolume(0.5);
 			if (bus.volume() != 0.5)
-				throw "Haxe audio bus volume did not round-trip";
+				throw new Exception("Haxe audio bus volume did not round-trip");
 			baseSnapshot = MixSnapshot.create();
 			baseSnapshot.captureBus(bus);
 			if (baseSnapshot.busCount() != 1)
-				throw "Haxe audio mix snapshot did not capture its bus";
+				throw new Exception("Haxe audio mix snapshot did not capture its bus");
 			duckSnapshot = MixSnapshot.create();
 			duckSnapshot.setBus(bus, 0.1, true);
 			duckSnapshot.apply(0);
 			if ((bus.volume() - 0.1).abs() > 0.0001 || !bus.isMuted())
-				throw "Haxe audio mix snapshot did not apply its duck target";
+				throw new Exception("Haxe audio mix snapshot did not apply its duck target");
 			baseSnapshot.apply(0);
 			if (bus.volume() != 0.5 || bus.isMuted())
-				throw "Haxe audio mix snapshot did not restore its base target";
+				throw new Exception("Haxe audio mix snapshot did not restore its base target");
 			duckSnapshot.clear();
 			if (duckSnapshot.busCount() != 0)
-				throw "Haxe audio mix snapshot did not clear its targets";
+				throw new Exception("Haxe audio mix snapshot did not clear its targets");
 			duckSnapshot.dispose();
 			duckSnapshot = null;
 			baseSnapshot.dispose();
@@ -325,34 +325,34 @@ class MixerTests {
 			delay = bus.addDelay(64, 0.5);
 			if (lowPass.type() != EffectType.LowPass || highPass.type() != EffectType.HighPass
 				|| delay.type() != EffectType.Delay)
-				throw "Haxe audio bus effect types did not round-trip";
+				throw new Exception("Haxe audio bus effect types did not round-trip");
 			if (lowPass.position() != 0 || highPass.position() != 1 || delay.position() != 2)
-				throw "Haxe audio bus effect positions did not round-trip";
+				throw new Exception("Haxe audio bus effect positions did not round-trip");
 			highPass.setPosition(0);
 			delay.setPosition(1);
 			if (highPass.position() != 0 || delay.position() != 1 || lowPass.position() != 2)
-				throw "Haxe audio bus effect reorder did not round-trip";
+				throw new Exception("Haxe audio bus effect reorder did not round-trip");
 			delay.setEnabled(false);
 			if (delay.isEnabled())
-				throw "Haxe audio bus effect bypass did not round-trip";
+				throw new Exception("Haxe audio bus effect bypass did not round-trip");
 			delay.setEnabled(true);
 			lowPass.setLowPass(4000.0, 4);
 			var lowPassSettings = lowPass.lowPass();
 			if (lowPassSettings.cutoffFrequencyHz != 4000.0 || lowPassSettings.order != 4)
-				throw "Haxe audio low-pass settings did not round-trip";
+				throw new Exception("Haxe audio low-pass settings did not round-trip");
 			highPass.setHighPass(250.0, 2);
 			var highPassSettings = highPass.highPass();
 			if (highPassSettings.cutoffFrequencyHz != 250.0 || highPassSettings.order != 2)
-				throw "Haxe audio high-pass settings did not round-trip";
+				throw new Exception("Haxe audio high-pass settings did not round-trip");
 			delay.setDelayWet(0.25);
 			if (delay.delayWet() != 0.25)
-				throw "Haxe audio delay wet gain did not round-trip";
+				throw new Exception("Haxe audio delay wet gain did not round-trip");
 			delay.setDelayDry(0.75);
 			if (delay.delayDry() != 0.75)
-				throw "Haxe audio delay dry gain did not round-trip";
+				throw new Exception("Haxe audio delay dry gain did not round-trip");
 			delay.setDelayDecay(0.5);
 			if (delay.delayDecay() != 0.5)
-				throw "Haxe audio delay decay did not round-trip";
+				throw new Exception("Haxe audio delay decay did not round-trip");
 			highPass.dispose();
 			highPass = null;
 			delay.dispose();
@@ -361,12 +361,12 @@ class MixerTests {
 			var send = bus.addSend(returnBus, 0.25);
 			send.setVolume(0.5);
 			if (send.volume() != 0.5)
-				throw "Haxe audio send gain did not round-trip";
+				throw new Exception("Haxe audio send gain did not round-trip");
 			returnBus.dispose();
 			send.dispose(); // Native destruction of either endpoint invalidates the send.
 			send.dispose();
 			if (!send.isDisposed())
-				throw "Haxe audio send did not dispose after its destination";
+				throw new Exception("Haxe audio send did not dispose after its destination");
 			if (Mixer.channels() == 2) {
 				var stereoDelay = bus.addStereoDelay();
 				stereoDelay.setDelayTempo(120.0, 0.5);
@@ -374,7 +374,7 @@ class MixerTests {
 				if (stereoDelay.type() != EffectType.StereoDelay || stereoDelay.parameter(EffectParameter.DelaySeconds)
 					!= 0.25 || stereoDelay.parameter(EffectParameter.DelayBeats) != 0.5
 					|| stereoDelay.parameter(EffectParameter.PingPong) != 1.0)
-					throw "Haxe stereo delay tempo controls did not round-trip";
+					throw new Exception("Haxe stereo delay tempo controls did not round-trip");
 				stereoDelay.reset();
 				stereoDelay.dispose();
 				var reverb = bus.addReverb();
@@ -382,7 +382,7 @@ class MixerTests {
 				reverb.setParameter(EffectParameter.DecaySeconds, 0.6);
 				if (reverb.type() != EffectType.Reverb || reverb.parameter(EffectParameter.Wet) != 0.25
 					|| reverb.latencyFrames() != 0 || (reverb.tailFrames() - sampleRate * 0.6).abs() > 1)
-					throw "Haxe reverb controls did not round-trip";
+					throw new Exception("Haxe reverb controls did not round-trip");
 				reverb.reset();
 				reverb.setEnabled(false);
 				reverb.dispose();
@@ -391,7 +391,7 @@ class MixerTests {
 			dynamics.setParameter(EffectParameter.ThresholdDb, -20.0);
 			dynamics.setParameter(EffectParameter.Ratio, 4.0);
 			if (dynamics.type() != EffectType.Dynamics || dynamics.parameter(EffectParameter.Ratio) != 4.0)
-				throw "Haxe dynamics controls did not round-trip";
+				throw new Exception("Haxe dynamics controls did not round-trip");
 			dynamics.reset();
 			dynamics.dispose();
 			var liveOptions = new haxeon.audio.DspEngineOptions {sampleRate = sampleRate, channels = Mixer.channels()};
@@ -419,27 +419,27 @@ class MixerTests {
 			completion = clip.createVoice(new VoiceOptions());
 			completion.setBus(bus);
 			if (first.nativeHandle().rawValue == second.nativeHandle().rawValue)
-				throw "Haxe audio voices did not receive independent handles";
+				throw new Exception("Haxe audio voices did not receive independent handles");
 			if (!completion.isReady())
-				throw "Haxe synchronous audio voice did not start ready";
+				throw new Exception("Haxe synchronous audio voice did not start ready");
 			var concurrency = new BusConcurrencyOptions();
 			concurrency.maxVoices = 1;
 			bus.setConcurrency(concurrency);
 			var queriedConcurrency = bus.concurrency();
 			if (queriedConcurrency.maxVoices != 1 || queriedConcurrency.stealPolicy != VoiceStealPolicy.None
 				|| queriedConcurrency.virtualize)
-				throw "Haxe audio bus concurrency policy did not round-trip";
+				throw new Exception("Haxe audio bus concurrency policy did not round-trip");
 			first.setPriority(1);
 			second.setPriority(2);
 			first.start();
 			var rejected = false;
 			try {
 				second.start();
-			} catch (_:Dynamic) {
+			} catch (_:Exception) {
 				rejected = true;
 			}
 			if (!rejected)
-				throw "Haxe audio bus concurrency limit did not reject a voice";
+				throw new Exception("Haxe audio bus concurrency limit did not reject a voice");
 			transitionSubscription = runtime.events.listen(value -> {
 				switch value {
 					case AudioVoiceStolen(source) if (source.rawValue == first.nativeHandle().rawValue):
@@ -460,9 +460,9 @@ class MixerTests {
 			second.start();
 			while (runtime.events.poll()) {}
 			if (!stolenTransition)
-				throw "Haxe audio voice stealing event was not delivered";
+				throw new Exception("Haxe audio voice stealing event was not delivered");
 			if (first.isPlaying() || !second.isPlaying())
-				throw "Haxe audio bus priority stealing did not select the lower-priority voice";
+				throw new Exception("Haxe audio bus priority stealing did not select the lower-priority voice");
 			concurrency.stealPolicy = VoiceStealPolicy.None;
 			concurrency.virtualize = true;
 			bus.setConcurrency(concurrency);
@@ -471,15 +471,15 @@ class MixerTests {
 			second.start();
 			while (runtime.events.poll()) {}
 			if (!virtualizedTransition)
-				throw "Haxe audio voice virtualization event was not delivered";
+				throw new Exception("Haxe audio voice virtualization event was not delivered");
 			if (!second.isVirtualized() || !second.isPlaying())
-				throw "Haxe audio voice virtualization did not activate";
+				throw new Exception("Haxe audio voice virtualization did not activate");
 			first.stop();
 			while (runtime.events.poll()) {}
 			if (!resumedTransition)
-				throw "Haxe audio voice resume event was not delivered";
+				throw new Exception("Haxe audio voice resume event was not delivered");
 			if (second.isVirtualized() || !second.isPlaying())
-				throw "Haxe audio virtualized voice did not resume";
+				throw new Exception("Haxe audio virtualized voice did not resume");
 			transitionSubscription.dispose();
 			transitionSubscription = null;
 			concurrency.maxVoices = 0;
@@ -497,7 +497,7 @@ class MixerTests {
 			};
 			cue = AudioCue.fromClips([clip, clip], runtime.events, bus, cueOptions);
 			if (cue.variantCount() != 2 || cue.variant(0) != clip || cue.variant(1) != clip)
-				throw "Haxe audio cue did not retain its clip variants";
+				throw new Exception("Haxe audio cue did not retain its clip variants");
 			var playOverrides = new AudioPlayOptions {
 				volume = 0.25,
 				pitch = 1.5,
@@ -507,10 +507,10 @@ class MixerTests {
 			cueVoice = cue.play(playOverrides);
 			if (cueVoice == null || cue.activeVoiceCount() != 1 || cue.voiceCount() != 1 || cue.variantIndex(cueVoice)
 				!= 0 || cueVoice.volume() != 0.25 || cueVoice.pitch() != 1.5 || cueVoice.priority() != 3)
-				throw "Haxe audio cue did not apply per-play overrides";
+				throw new Exception("Haxe audio cue did not apply per-play overrides");
 			var cuePosition = cueVoice.position();
 			if (cuePosition.x != 1.0 || cuePosition.y != 2.0 || cuePosition.z != -3.0)
-				throw "Haxe audio cue did not apply its per-play position";
+				throw new Exception("Haxe audio cue did not apply its per-play position");
 			for (_ in 0...20) {
 				if (cue.activeVoiceCount() == 0)
 					break;
@@ -518,14 +518,14 @@ class MixerTests {
 				while (runtime.events.poll()) {}
 			}
 			if (cue.activeVoiceCount() != 0)
-				throw "Haxe audio cue did not retire its completed voice";
+				throw new Exception("Haxe audio cue did not retire its completed voice");
 			var reusedCueVoice = cue.play();
 			if (reusedCueVoice == null || cue.variantIndex(reusedCueVoice) != 1 || cue.voiceCount() != 2
 				|| reusedCueVoice.volume() != 0.5 || reusedCueVoice.pitch() != 1.25 || reusedCueVoice.priority() != 1)
-				throw "Haxe audio cue did not select its next variant or range values";
+				throw new Exception("Haxe audio cue did not select its next variant or range values");
 			var nextCueVoice = cue.play();
 			if (nextCueVoice != cueVoice || cue.variantIndex(nextCueVoice) != 0 || cue.voiceCount() != 2)
-				throw "Haxe audio cue did not round-robin and reuse the matching variant pool";
+				throw new Exception("Haxe audio cue did not round-robin and reuse the matching variant pool");
 			cue.stopAll();
 			var polyOptions = new AudioCueOptions();
 			polyOptions.maxVoices = 1;
@@ -533,11 +533,11 @@ class MixerTests {
 			polyCue = AudioCue.fromClips([clip], runtime.events, bus, polyOptions);
 			polyVoice = polyCue.play();
 			if (polyVoice == null || polyCue.play() != null)
-				throw "Haxe audio cue drop overflow policy did not cap polyphony";
+				throw new Exception("Haxe audio cue drop overflow policy did not cap polyphony");
 			polyCue.overflow = haxeon.audio.Enums.AudioCueOverflow.StealOldest;
 			var stolenCueVoice = polyCue.play();
 			if (stolenCueVoice != polyVoice || polyCue.activeVoiceCount() != 1)
-				throw "Haxe audio cue steal overflow policy did not recycle the oldest voice";
+				throw new Exception("Haxe audio cue steal overflow policy did not recycle the oldest voice");
 			polyCue.stopAll();
 			polyCue.dispose();
 			polyCue = null;
@@ -548,12 +548,12 @@ class MixerTests {
 			emitter.setVelocity(new Vector3(0.5, 0.0, -0.25));
 			emitterVoice = emitter.play();
 			if (emitterVoice == null || emitter.activeVoiceCount() != 1)
-				throw "Haxe audio emitter did not start a cue voice";
+				throw new Exception("Haxe audio emitter did not start a cue voice");
 			var emitterPosition = emitterVoice.position();
 			if (emitterPosition.x != 3.0 || emitterPosition.y != 4.0 || emitterPosition.z != -5.0)
-				throw "Haxe audio emitter did not apply its position";
+				throw new Exception("Haxe audio emitter did not apply its position");
 			if (!emitter.stop(emitterVoice) || emitter.activeVoiceCount() != 0)
-				throw "Haxe audio emitter did not stop its voice";
+				throw new Exception("Haxe audio emitter did not stop its voice");
 			emitter.dispose();
 			emitter = null;
 			emitterVoice = null;
@@ -597,12 +597,12 @@ class MixerTests {
 			};
 			var firstTrackVoice = trackPlayer.play(firstTrack);
 			if (firstTrackVoice == null || trackPlayer.currentTrack() != firstTrack || trackStarted != 1)
-				throw "Haxe audio track player did not start its current track";
+				throw new Exception("Haxe audio track player did not start its current track");
 			var transitionOptions = new AudioTransitionOptions {fadeInSeconds = 0.01, fadeOutSeconds = 0.01};
 			var secondTrackVoice = trackPlayer.transitionTo(secondTrack, transitionOptions);
 			if (secondTrackVoice == null || trackPlayer.currentTrack() != secondTrack || !trackPlayer.isTransitioning()
 				|| !transitionStarted)
-				throw "Haxe audio track player did not schedule its crossfade";
+				throw new Exception("Haxe audio track player did not schedule its crossfade");
 			for (_ in 0...20) {
 				if (!trackPlayer.isTransitioning())
 					break;
@@ -612,12 +612,12 @@ class MixerTests {
 			}
 			if (trackPlayer.isTransitioning() || trackPlayer.currentVoice() != secondTrackVoice || !transitionCompleted
 				|| trackEnded != 1)
-				throw "Haxe audio track player did not complete its shared-clock crossfade";
+				throw new Exception("Haxe audio track player did not complete its shared-clock crossfade");
 			queuedTrackStarted = false;
 			trackPlayer.play(finiteTrack);
 			trackPlayer.queue(firstTrack);
 			if (trackPlayer.queuedTrack() != firstTrack)
-				throw "Haxe audio track player did not retain its queued track";
+				throw new Exception("Haxe audio track player did not retain its queued track");
 			for (_ in 0...20) {
 				if (trackPlayer.currentTrack() == firstTrack)
 					break;
@@ -626,17 +626,18 @@ class MixerTests {
 				trackPlayer.update();
 			}
 			if (trackPlayer.currentTrack() != firstTrack)
-				throw "Haxe audio track player current track did not advance after natural completion";
+				throw new Exception("Haxe audio track player current track did not advance after natural completion");
 			if (trackPlayer.queuedTrack() != null)
-				throw "Haxe audio track player did not clear its queued track after natural completion";
+				throw new Exception("Haxe audio track player did not clear its queued track after natural completion");
 			if (trackStarted != 4)
-				throw "Haxe audio track player started an unexpected number of tracks: " + trackStarted + " first="
-					+ firstTrackStarts + " second=" + secondTrackStarts + " finite=" + finiteTrackStarts;
+				throw new Exception("Haxe audio track player started an unexpected number of tracks: " + trackStarted
+					+ " first="
+					+ firstTrackStarts + " second=" + secondTrackStarts + " finite=" + finiteTrackStarts);
 			if (!queuedTrackStarted)
-				throw "Haxe audio track player did not start its queued track after natural completion";
+				throw new Exception("Haxe audio track player did not start its queued track after natural completion");
 			trackPlayer.stop(0.01);
 			if (!trackPlayer.isStopping())
-				throw "Haxe audio track player did not schedule its fade-out";
+				throw new Exception("Haxe audio track player did not schedule its fade-out");
 			for (_ in 0...20) {
 				if (trackPlayer.currentTrack() == null)
 					break;
@@ -645,7 +646,7 @@ class MixerTests {
 				trackPlayer.update();
 			}
 			if (trackPlayer.currentTrack() != null || trackPlayer.isStopping() || trackEnded != 4)
-				throw "Haxe audio track player did not complete its fade-out";
+				throw new Exception("Haxe audio track player did not complete its fade-out");
 			trackPlayer.dispose();
 			trackPlayer = null;
 			cue.dispose();
@@ -654,53 +655,53 @@ class MixerTests {
 			clip.dispose();
 			clip = null;
 			if (!first.isLooping())
-				throw "Haxe audio looping state did not round-trip";
+				throw new Exception("Haxe audio looping state did not round-trip");
 			first.setVolume(0.5);
 			if (first.volume() != 0.5)
-				throw "Haxe audio volume did not round-trip";
+				throw new Exception("Haxe audio volume did not round-trip");
 			first.setSpatializationEnabled(true);
 			if (!first.isSpatializationEnabled())
-				throw "Haxe audio spatialization state did not round-trip";
+				throw new Exception("Haxe audio spatialization state did not round-trip");
 			first.setPosition(new Vector3(8.0, -1.0, -6.0));
 			var sourcePosition = first.position();
 			if (sourcePosition.x != 8.0 || sourcePosition.y != -1.0 || sourcePosition.z != -6.0)
-				throw "Haxe audio voice position did not round-trip";
+				throw new Exception("Haxe audio voice position did not round-trip");
 			first.setDirection(new Vector3(0.0, 0.0, 1.0));
 			var sourceDirection = first.direction();
 			if (sourceDirection.x != 0.0 || sourceDirection.y != 0.0 || sourceDirection.z != 1.0)
-				throw "Haxe audio voice direction did not round-trip";
+				throw new Exception("Haxe audio voice direction did not round-trip");
 			first.setVelocity(new Vector3(-2.0, 0.0, 0.5));
 			var sourceVelocity = first.velocity();
 			if (sourceVelocity.x != -2.0 || sourceVelocity.y != 0.0 || sourceVelocity.z != 0.5)
-				throw "Haxe audio voice velocity did not round-trip";
+				throw new Exception("Haxe audio voice velocity did not round-trip");
 			first.setAttenuationModel(AttenuationModel.Linear);
 			if (first.attenuationModel() != AttenuationModel.Linear)
-				throw "Haxe audio attenuation model did not round-trip";
+				throw new Exception("Haxe audio attenuation model did not round-trip");
 			first.setPositioning(Positioning.Relative);
 			if (first.positioning() != Positioning.Relative)
-				throw "Haxe audio positioning did not round-trip";
+				throw new Exception("Haxe audio positioning did not round-trip");
 			first.setRolloff(0.75);
 			if (first.rolloff() != 0.75)
-				throw "Haxe audio rolloff did not round-trip";
+				throw new Exception("Haxe audio rolloff did not round-trip");
 			first.setGainLimits(0.25, 0.75);
 			var gainLimits:GainLimits = first.gainLimits();
 			if (gainLimits.min != 0.25 || gainLimits.max != 0.75)
-				throw "Haxe audio gain limits did not round-trip";
+				throw new Exception("Haxe audio gain limits did not round-trip");
 			first.setDistanceLimits(2.0, 100.0);
 			var distanceLimits:DistanceLimits = first.distanceLimits();
 			if (distanceLimits.min != 2.0 || distanceLimits.max != 100.0)
-				throw "Haxe audio distance limits did not round-trip";
+				throw new Exception("Haxe audio distance limits did not round-trip");
 			first.setDopplerFactor(0.5);
 			if (first.dopplerFactor() != 0.5)
-				throw "Haxe audio Doppler factor did not round-trip";
+				throw new Exception("Haxe audio Doppler factor did not round-trip");
 			first.setCone(new Cone(0.25, 1.25, 0.25));
 			var sourceCone = first.cone();
 			if (sourceCone.innerAngleRadians != 0.25 || sourceCone.outerAngleRadians != 1.25
 				|| sourceCone.outerGain != 0.25)
-				throw "Haxe audio voice cone did not round-trip";
+				throw new Exception("Haxe audio voice cone did not round-trip");
 			first.setDirectionalAttenuationFactor(0.25);
 			if (first.directionalAttenuationFactor() != 0.25)
-				throw "Haxe audio directional attenuation did not round-trip";
+				throw new Exception("Haxe audio directional attenuation did not round-trip");
 			var fadeFrames = (sampleRate / 100).toInt();
 			first.fade(Voice.CURRENT_VOLUME, 0.25, fadeFrames);
 			first.fadeAt(0.25, 0.5, fadeFrames,
@@ -712,7 +713,7 @@ class MixerTests {
 			second.start();
 			completion.start();
 			if (!bus.isPlaying())
-				throw "Haxe audio bus did not observe playback";
+				throw new Exception("Haxe audio bus did not observe playback");
 			var completed = false;
 			completionSubscription = runtime.events.listen(value -> {
 				switch value {
@@ -729,12 +730,12 @@ class MixerTests {
 				runtime.events.poll();
 			}
 			if (!completed)
-				throw "Haxe audio voice completion event was not delivered";
+				throw new Exception("Haxe audio voice completion event was not delivered");
 			completionSubscription.dispose();
 			completionSubscription = null;
 			bus.setMuted(true);
 			if (!bus.isMuted())
-				throw "Haxe audio mute state did not round-trip";
+				throw new Exception("Haxe audio mute state did not round-trip");
 			bus.setMuted(false);
 			bus.stop();
 			first.stop();
@@ -751,9 +752,9 @@ class MixerTests {
 			parentBus.dispose();
 			parentBus = null;
 			if (!lowPass.isDisposed())
-				throw "Haxe audio bus did not release its child effect";
+				throw new Exception("Haxe audio bus did not release its child effect");
 			lowPass = null;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (transitionSubscription != null)
 				transitionSubscription.dispose();
 			if (completionSubscription != null)
@@ -807,7 +808,7 @@ class MixerTests {
 			&& error.operation == "DspRenderTarget.new";
 	}
 	if (!argument)
-		throw "Audio argument errors must use BindingError";
+		throw new Exception("Audio argument errors must use BindingError");
 }
 
 /**

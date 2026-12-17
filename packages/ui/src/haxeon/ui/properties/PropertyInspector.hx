@@ -107,11 +107,11 @@ class PropertyInspector implements View {
 			scrollable:Bool = true,
 			showScrollbar:Bool = true,
 			?onSectionExpanded:String->Bool->Void) {
-		if (key == null || key.isEmpty()) throw "Property inspectors require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Property inspectors require a stable key");
 		this.key = key;
 		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
 		this.sections = sections == null ? groupDescriptors(descriptors == null ? [] : descriptors) : sections.copy();
-		if (this.sections.length == 0) throw "Property inspectors require at least one section";
+		if (this.sections.length == 0) throw new Exception("Property inspectors require at least one section");
 		this.descriptors = collectDescriptors(this.sections);
 		if (descriptors != null && sections != null) validateDescriptorSet(descriptors, this.descriptors);
 		this.style = defaultStyle().overriddenBy(style);
@@ -123,13 +123,13 @@ class PropertyInspector implements View {
 		this.editors = new Map();
 		this.sectionByDescriptor = new Map();
 		for (section in this.sections) {
-			if (editors.exists(section.id)) throw "Inspector section IDs must be unique";
+			if (editors.exists(section.id)) throw new Exception("Inspector section IDs must be unique");
 			var editor = new PropertyEditor("section:" + section.id, section.descriptors, null, this.registry);
 			editor.showCategoryHeaders(false);
 			editors.set(section.id, editor);
 			for (descriptor in section.descriptors) {
 				if (sectionByDescriptor.exists(descriptor.id))
-					throw "Inspector descriptor IDs must be unique across sections";
+					throw new Exception("Inspector descriptor IDs must be unique across sections");
 				sectionByDescriptor.set(descriptor.id, editor);
 			}
 		}
@@ -144,7 +144,7 @@ class PropertyInspector implements View {
 
 	/** Updates the container style without discarding editor drafts or section state. */
 	public function setStyle(next:LayoutStyle):Void {
-		if (next == null) throw "Property inspector style cannot be null";
+		if (next == null) throw new Exception("Property inspector style cannot be null");
 		style = next;
 	}
 
@@ -167,7 +167,7 @@ class PropertyInspector implements View {
 	/** Changes a section's expansion state for the next submitted frame. */
 	public function setSectionExpanded(sectionId:String, expanded:Bool):Bool {
 		var section = findSection(sectionId);
-		if (section == null) throw 'Unknown inspector section: $sectionId';
+		if (section == null) throw new Exception('Unknown inspector section: $sectionId');
 		var changed = section.setExpanded(expanded);
 		if (changed && onSectionExpanded != null) onSectionExpanded(section.id, section.expanded);
 		return changed;
@@ -252,7 +252,7 @@ class PropertyInspector implements View {
 		var groups:Array<Array<PropertyDescriptor>> = [];
 		var groupOf:Map<String, Int> = new Map();
 		for (descriptor in descriptors == null ? [] : descriptors) {
-			if (descriptor == null) throw "Inspector descriptors cannot be null";
+			if (descriptor == null) throw new Exception("Inspector descriptors cannot be null");
 			var category = descriptor.category == null
 				|| descriptor.category.isEmpty() ? "General" : descriptor.category;
 			var id = category == "General" ? "general" : "category:" + category;
@@ -272,20 +272,21 @@ class PropertyInspector implements View {
 
 	static function collectDescriptors(sections:Array<PropertyInspectorSection>):Array<PropertyDescriptor> {
 		var result:Array<PropertyDescriptor> = [];
-		for (section in sections) if (section == null) throw "Inspector sections cannot be null";
+		for (section in sections) if (section == null) throw new Exception("Inspector sections cannot be null");
 		else for (descriptor in section.descriptors) result.push(descriptor);
 		return result;
 	}
 
 	static function validateDescriptorSet(expected:Array<PropertyDescriptor>, actual:Array<PropertyDescriptor>):Void {
-		if (expected.length != actual.length) throw "Inspector descriptors must match its sections";
+		if (expected.length != actual.length) throw new Exception("Inspector descriptors must match its sections");
 		var ids:Map<String, Bool> = new Map();
 		for (descriptor in expected) {
-			if (descriptor == null || ids.exists(descriptor.id)) throw "Inspector descriptor IDs must be unique";
+			if (descriptor == null
+				|| ids.exists(descriptor.id)) throw new Exception("Inspector descriptor IDs must be unique");
 			ids.set(descriptor.id, true);
 		}
 		for (descriptor in actual) if (!ids.exists(descriptor.id))
-			throw "Inspector descriptors must match its sections";
+			throw new Exception("Inspector descriptors must match its sections");
 	}
 
 	static function defaultStyle():LayoutStyle {

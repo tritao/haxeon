@@ -18,7 +18,7 @@ class CommandScope implements View {
 	/** Shows `child`, with `scope`'s shortcuts first while focus is inside it. */
 	public function new(scope:String, child:View) {
 		if (scope == null || scope.isEmpty() || child == null)
-			throw "Command scopes require a stable name and child view";
+			throw new Exception("Command scopes require a stable name and child view");
 		this.scope = scope;
 		this.child = child;
 	}

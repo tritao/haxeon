@@ -61,7 +61,7 @@ class StyleBuilder {
 	/* The tokens to resolve a token declaration against. Throws when the builder has none. */
 	internal function themeTokens():haxeon.ui.theme.ThemeTokens {
 		var result = tokens;
-		if (result == null) throw "A declaration of a theme token needs the theme's tokens";
+		if (result == null) throw new Exception("A declaration of a theme token needs the theme's tokens");
 		return result;
 	}
 
@@ -82,7 +82,7 @@ class StyleBuilder {
 
 	/** Sets a declaration's value. */
 	internal function setDeclaration(value:StyleValue, source:Null<StyleSource>):Void {
-		if (value == null) throw "Computed styles require a declaration";
+		if (value == null) throw new Exception("Computed styles require a declaration");
 		value.writeTo(this, source);
 	}
 

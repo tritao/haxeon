@@ -69,7 +69,7 @@ class SearchField implements View {
 			?label:String,
 			enabled:Bool = true,
 			?onSubmit:String->Void) {
-		if (key == null || key.isEmpty()) throw "Search fields require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Search fields require a stable key");
 		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;

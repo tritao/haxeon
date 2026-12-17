@@ -35,7 +35,7 @@ class ActivationTests {
 				&& node.semantics.actions.contains(AccessibilityAction.Activate)
 				&& (label == "" || node.semantics.label == label)) target = node;
 		});
-		if (target == null) throw "Missing activation target: " + label;
+		if (target == null) throw new Exception("Missing activation target: " + label);
 		var node:RenderNode = cast target;
 		var bounds = node.globalBounds();
 		var x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;

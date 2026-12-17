@@ -124,7 +124,7 @@ class PluginSlot {
 		try {
 			previous.plugin.deactivate();
 			previous.activation = GenerationInactive;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			previous.activation = GenerationUnknown;
 			tryDisposeInactive(candidate);
 			fail('Previous generation deactivation failed: ${Std.string(error)}');
@@ -150,7 +150,7 @@ class PluginSlot {
 		lastCleanupError = null;
 		try
 			dispose(previous.module)
-		catch (error:Dynamic) {
+		catch (error:Exception) {
 			retirementBacklog.push(previous);
 			lastCleanupError = Std.string(error);
 			throw new Exception('plugin slot "$name" started generation $generation but retiring the previous one failed: $lastCleanupError');
@@ -173,7 +173,7 @@ class PluginSlot {
 				fail('Active generation deactivation failed: $lastCleanupError');
 			try
 				dispose(owned.module)
-			catch (error:Dynamic) {
+			catch (error:Exception) {
 				lastCleanupError = Std.string(error);
 				fail('Module disposal failed: $lastCleanupError');
 			}
@@ -185,7 +185,7 @@ class PluginSlot {
 				fail('Retired generation deactivation failed: $lastCleanupError');
 			try
 				dispose(retired.module)
-			catch (error:Dynamic) {
+			catch (error:Exception) {
 				lastCleanupError = Std.string(error);
 				fail('Retired module disposal failed: $lastCleanupError');
 			}
@@ -200,7 +200,7 @@ class PluginSlot {
 			previous.plugin.activate();
 			previous.activation = GenerationActive;
 			status = Active;
-		} catch (recovery:Dynamic) {
+		} catch (recovery:Exception) {
 			previous.activation = GenerationUnknown;
 			fail('Recovery failed after ${Std.string(cause)}: ${Std.string(recovery)}');
 		}
@@ -213,7 +213,7 @@ class PluginSlot {
 			owned.plugin.deactivate();
 			owned.activation = GenerationInactive;
 			return true;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			owned.activation = GenerationUnknown;
 			lastCleanupError = Std.string(error);
 			return false;
@@ -223,7 +223,7 @@ class PluginSlot {
 	function tryDisposeInactive(owned:OwnedGeneration):Bool {
 		try
 			dispose(owned.module)
-		catch (error:Dynamic) {
+		catch (error:Exception) {
 			retirementBacklog.push(owned);
 			lastCleanupError = Std.string(error);
 			return false;

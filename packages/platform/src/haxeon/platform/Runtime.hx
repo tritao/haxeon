@@ -172,7 +172,7 @@ class Runtime implements Disposable {
 		try {
 			windows.releaseAll();
 			NativeKit.nk_shutdown();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			disposing = false;
 			throw error;
 		}

@@ -167,7 +167,9 @@ The current subset includes:
   declared method must be declared too. It is a declaration, never inferred from a body; Haxe ignores the metadata, so
   the same source builds there with a `return` placeholder after the call (which Haxeon accepts).
 - `try`/`catch` binding `Dynamic`, `Int`, `Float`, `Bool`, `String`, a class, an interface or an enum
-  (`catch (e:haxe.io.Error)`); a clause catches the values of its type and lets the others reach the next clause.
+  (`catch (e:haxe.io.Error)`); a clause catches the values of its type and lets the others reach the next clause. A bare
+  `catch (e)` catches `Exception`, as in Haxe 4.2. In `Strict` code a catch of `Dynamic` warns (`W1011`, `catch-dynamic`), and
+  so does throwing a value that is no `Exception` (`W1010`, `throw-non-exception`).
 - In unchecked code a nullable `Int`, `Float`, `Bool` or `Int64` reads as the plain type wherever one is needed, null giving its default (0,
   0.0, false), as in Haxe: an assignment, argument or return (`var count:Int = map.get(key)` is 0 for a missing key), an
   arithmetic, bitwise or ordering operand, `++` and `--`, a condition, an array index, a range bound or the receiver of a

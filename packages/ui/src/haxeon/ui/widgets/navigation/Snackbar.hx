@@ -37,7 +37,8 @@ class Snackbar implements View {
 
 	/** A message bar showing `text`, with an action when `actionLabel` is given. */
 	public function new(key:String, text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty() || text == null) throw "Snackbars require a stable key and text";
+		if (key == null || key.isEmpty()
+			|| text == null) throw new Exception("Snackbars require a stable key and text");
 		this.key = key;
 		this.text = text;
 		this.actionLabel = actionLabel;

@@ -57,7 +57,7 @@ class StyleSheet {
 	public function when(condition:EnvironmentCondition, selector:StyleSelector,
 			declarations:Array<StyleValue>):StyleRule {
 		if (condition == null)
-			throw "Conditional style rules require an environment condition";
+			throw new Exception("Conditional style rules require an environment condition");
 		var result = new StyleRule(name, selector, declarations, rules.length, condition);
 		rules.push(result);
 		revision++;
@@ -223,7 +223,7 @@ class StyleRule {
 	public function new(stylesheet:String, selector:StyleSelector,
 			declarations:Array<StyleValue>, order:Int, ?condition:EnvironmentCondition) {
 		if (selector == null || declarations == null || declarations.length == 0)
-			throw "Style rules require a selector and declarations";
+			throw new Exception("Style rules require a selector and declarations");
 		this.stylesheet = stylesheet == null ? "" : stylesheet;
 		this.selector = selector;
 		this.declarations = declarations.copy();
@@ -301,13 +301,13 @@ class StyleSelector {
 
 	/** Matches the box keyed `value`. */
 	public static function key(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "Key selectors require a value";
+		if (value == null || value.isEmpty()) throw new Exception("Key selectors require a value");
 		return new StyleSelector(null, value);
 	}
 
 	/** Matches the box with the ID `value`. */
 	public static function id(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "ID selectors require a value";
+		if (value == null || value.isEmpty()) throw new Exception("ID selectors require a value");
 		return new StyleSelector(null, null, value);
 	}
 

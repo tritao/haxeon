@@ -28,11 +28,11 @@ import std.test.Expect;
 		prepare();
 		if (perform(8) != 8) return Expect.fail("check 1");
 		var rejected = false;
-		try context.claimRetainedTree(root) catch (error:Dynamic) {
+		try context.claimRetainedTree(root) catch (error:Exception) {
 			if ('$error' != "Duplicate retained widget ID 1") throw error;
 			rejected = true;
 		}
-		if (!rejected) throw "Duplicate retained IDs were accepted";
+		if (!rejected) throw new Exception("Duplicate retained IDs were accepted");
 		var claimed = 0;
 		Expect.noAllocations("retained-claims", () -> claimed = perform(1024));
 		Expect.equal(claimed, 1024);

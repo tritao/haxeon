@@ -18,12 +18,12 @@ import std.reactive.Signal;
 			context.beginFrame();
 			reads.value = i;
 			var root = view.build(context).node();
-			if (context.renderScopeAt(root) == null) throw "Stateful body lost its native owner";
+			if (context.renderScopeAt(root) == null) throw new Exception("Stateful body lost its native owner");
 			context.stateStore.endFrame();
 		}
 		context.dispose();
 		context.stateStore.dispose();
-		if (reads.hasFieldReaders(0)) throw "Disposed stateful scope retained a reader";
+		if (reads.hasFieldReaders(0)) throw new Exception("Disposed stateful scope retained a reader");
 	}
 	public static function installationFailure():Void {
 		var store = new RejectingScopeStore();
@@ -32,12 +32,13 @@ import std.reactive.Signal;
 		var view = new TrackedScope("rejected", () -> new Checkbox("check", '${source.value}'));
 		context.beginFrame();
 		var failed = false;
-		try view.build(context).node() catch (error:Dynamic) {
+		try view.build(context).node() catch (error:Exception) {
 			if ('$error' != "Expected installation failure") throw error;
 			failed = true;
 		}
 		if (!failed || source.hasFieldReaders(0)
-			|| context.renderScopes.length != 0) throw "Failed installation retained a subscribed native owner";
+			|| context.renderScopes.length != 0)
+			throw new Exception("Failed installation retained a subscribed native owner");
 		context.dispose();
 		store.dispose();
 	}
@@ -47,7 +48,7 @@ import std.reactive.Signal;
 	ScopeRootStateMain.scopeRootState();
 @:access(haxeon.ui.core.ViewRoot) private class RejectingScopeStore extends StateStore {
 	override public function installScope(owner:haxeon.ui.core.RenderScope):Void {
-		throw "Expected installation failure";
+		throw new Exception("Expected installation failure");
 	}
 }
 

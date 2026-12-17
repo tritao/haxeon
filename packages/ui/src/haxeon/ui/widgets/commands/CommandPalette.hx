@@ -53,7 +53,7 @@ class CommandPalette implements View {
 			x:Float = 0.0, y:Float = 0.0, query:String = "",
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void, centered:Bool = false) {
 		if (key == null || key.isEmpty())
-			throw "Command palettes require a stable key";
+			throw new Exception("Command palettes require a stable key");
 		this.key = key;
 		this.registry = registry;
 		this.invocationContext = invocationContext;
@@ -103,20 +103,21 @@ private class CommandPaletteModel implements SearchPickerModel {
 
 	public function new(registry:CommandRegistry, context:CommandContext, query:String, selected:Int,
 			@:escaping onQuery:String->Void, @:escaping onSelection:Int->Void, onResult:Null<CommandResult->Void>,
-			onDismiss:Null<Void->Void>) {commands = [];
-	this.context = context == null ? new CommandContext() : context;
-	this.queryValue = query;
-	this.selected = selected;
-	this.onQuery = onQuery;
-	this.onSelection = onSelection;
-	this.onResult = onResult;
-	this.onDismiss = onDismiss;
-	var needle = query == null ? "" : query.toLowerCase();
-	for (id in registry.ids()) {
-		var command = registry.get(id);
-		if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
-	}
-	this.registry = registry;
+			onDismiss:Null<Void->Void>) {
+		commands = [];
+		this.context = context == null ? new CommandContext() : context;
+		this.queryValue = query;
+		this.selected = selected;
+		this.onQuery = onQuery;
+		this.onSelection = onSelection;
+		this.onResult = onResult;
+		this.onDismiss = onDismiss;
+		var needle = query == null ? "" : query.toLowerCase();
+		for (id in registry.ids()) {
+			var command = registry.get(id);
+			if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
+		}
+		this.registry = registry;
 	}
 	public function query():String return queryValue;
 	public function selectedIndex():Int

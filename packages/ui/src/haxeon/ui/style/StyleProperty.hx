@@ -82,7 +82,7 @@ class StylePropertyBase {
 	internal function new(kind:StyleValueKind, name:String, record:StyleRecord, bit:Int, inherited:Bool,
 			impact:StyleImpact, interpolated:Bool = false) {
 		if (name == null || name.isEmpty())
-			throw "Style properties require a name";
+			throw new Exception("Style properties require a name");
 		this.name = name;
 		this.slot = nextSlot++;
 		this.kind = kind;
@@ -100,11 +100,11 @@ class StylePropertyBase {
 
 	/* The value `style` holds, as a declaration. */
 	internal function declarationIn(style:ComputedStyle):StyleValue
-		throw 'Style property $name has no value kind';
+		throw new Exception('Style property $name has no value kind');
 
 	/* The value `builder` holds so far, as a declaration. */
 	internal function declarationInBuilder(builder:StyleBuilder):StyleValue
-		throw 'Style property $name has no value kind';
+		throw new Exception('Style property $name has no value kind');
 
 	/* A value unlike the default, for the registry's check of where the property is held; null for a field of its own. */
 	function probe():Null<StyleValue>
@@ -143,7 +143,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 				(slot == StyleProperty.BackdropEffects.slot ? style.values.backdropEffects : style.values.effects)
 				?? EffectChain.empty());
 			case MaskValue: StyleValue.mask(style.values.mask);
-			case _: throw 'Style property $name has a value kind of its own class';
+			case _: throw new Exception('Style property $name has a value kind of its own class');
 		};
 
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
@@ -160,7 +160,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 				(slot == StyleProperty.BackdropEffects.slot ? builder.values.backdropEffects : builder.values.effects)
 				?? EffectChain.empty());
 			case MaskValue: StyleValue.mask(builder.values.mask);
-			case _: throw 'Style property $name has a value kind of its own class';
+			case _: throw new Exception('Style property $name has a value kind of its own class');
 		};
 
 	override function probe():Null<StyleValue>
@@ -609,10 +609,10 @@ class StyleProperty {
 			baseProperty(SliderThumbColor)
 		];
 		if (created.length != StylePropertyBase.slotCount())
-			throw "Every style property needs its place in StyleProperty.all()";
+			throw new Exception("Every style property needs its place in StyleProperty.all()");
 		for (index in 0...created.length)
 			if (created[index].slot != index)
-				throw 'Style property ${created[index].name} is not in its slot';
+				throw new Exception('Style property ${created[index].name} is not in its slot');
 		StyleDiff.checkFields(created);
 		definitions = created;
 		return created;
@@ -638,7 +638,7 @@ class StyleColorProperty extends StylePropertyBase {
 
 	/** The color `amount` of the way from `left` to `right`. */
 	public function interpolateColor(left:Color, right:Color, amount:Float):Color {
-		if (!hasInterpolation) throw "Style property does not support interpolation";
+		if (!hasInterpolation) throw new Exception("Style property does not support interpolation");
 		return StyleProperty.interpolateColorValue(left, right, amount);
 	}
 

@@ -108,7 +108,8 @@ class VirtualGrid implements View {
 		if (key == null || key.isEmpty() || rowCount < 0
 			|| columnCount < 0 || rowHeight <= 0.0 || columnWidth <= 0.0 || !finite(rowHeight) || !finite(columnWidth)
 			|| cellBuilder == null || viewportWidth <= 0.0 || viewportHeight <= 0.0 || !finite(viewportWidth)
-			|| !finite(viewportHeight)) throw "VirtualGrid requires stable keys, valid dimensions, and a cell builder";
+			|| !finite(viewportHeight))
+			throw new Exception("VirtualGrid requires stable keys, valid dimensions, and a cell builder");
 		this.key = key;
 		this.rowCount = rowCount;
 		this.columnCount = columnCount;
@@ -121,9 +122,10 @@ class VirtualGrid implements View {
 		this.onCellKeyDown = onCellKeyDown;
 		this.onCellBuilt = onCellBuilt;
 		if (columnWidths != null
-			&& columnWidths.length != columnCount) throw "VirtualGrid column extents must match the column count";
+			&& columnWidths.length != columnCount)
+			throw new Exception("VirtualGrid column extents must match the column count");
 		if (columnWidths != null) for (width in columnWidths) if (width <= 0.0
-			|| !finite(width)) throw "VirtualGrid column extents must be finite and positive";
+			|| !finite(width)) throw new Exception("VirtualGrid column extents must be finite and positive");
 		this.columnWidths = columnWidths == null ? null : columnWidths.copy();
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
 		materializedFirst = 0;
@@ -313,9 +315,10 @@ private class VirtualGridRow implements View {
 				new Spacer("before-spacer", LayoutAxis.fixed(beforeWidth), LayoutAxis.grow())));
 			for (column in firstColumn...lastColumn) {
 				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell(rowIndex, column);
-				if (cellKey == null || cellKey.isEmpty()) throw 'VirtualGrid cell $rowIndex,$column has an empty key';
+				if (cellKey == null
+					|| cellKey.isEmpty()) throw new Exception('VirtualGrid cell $rowIndex,$column has an empty key');
 				var cell = cellBuilder(rowIndex, column);
-				if (cell == null) throw 'VirtualGrid cell builder returned null for $rowIndex,$column';
+				if (cell == null) throw new Exception('VirtualGrid cell builder returned null for $rowIndex,$column');
 				var cellWidth = columnWidths == null ? columnWidth : columnWidths[column];
 				children.push(new KeyedView('cell:$cellKey',
 					new VirtualGridCell("cell",

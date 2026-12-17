@@ -74,7 +74,7 @@ class ComboBoxTests {
 				return null;
 			}
 			var found = find(input());
-			if (found == null) throw "The combo box has no toggle";
+			if (found == null) throw new Exception("The combo box has no toggle");
 			return found;
 		}
 		// Inside the field's border, against its right side, and as tall as its content.

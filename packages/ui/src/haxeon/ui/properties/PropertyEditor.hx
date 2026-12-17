@@ -121,12 +121,13 @@ class PropertyEditor implements View implements Observable {
 			descriptors:Array<PropertyDescriptor>,
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry) {
-		if (key == null || key.isEmpty()) throw "Property editors require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Property editors require a stable key");
 		this.key = key;
 		this.descriptors = descriptors == null ? [] : descriptors.copy();
 		rows = new Map();
 		for (descriptor in this.descriptors) {
-			if (descriptor == null || rows.exists(descriptor.id)) throw "Property descriptor IDs must be unique";
+			if (descriptor == null
+				|| rows.exists(descriptor.id)) throw new Exception("Property descriptor IDs must be unique");
 			rows.set(descriptor.id, new PropertyRowState());
 		}
 		this.style = defaultStyle().overriddenBy(style);
@@ -184,7 +185,7 @@ class PropertyEditor implements View implements Observable {
 				row.draft = null;
 				row.error = null;
 			case Pending(_):
-				throw "Expected a completed edit";
+				throw new Exception("Expected a completed edit");
 		}
 		return switch result {
 			case Applied:
@@ -258,7 +259,7 @@ class PropertyEditor implements View implements Observable {
 
 	@:allow(haxeon.ui.properties) function rowState(descriptor:PropertyDescriptor):PropertyRowState {
 		var row = rows.get(descriptor.id);
-		if (row == null) throw 'Unknown property ${descriptor.id}';
+		if (row == null) throw new Exception('Unknown property ${descriptor.id}');
 		return row;
 	}
 

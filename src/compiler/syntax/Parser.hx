@@ -2158,7 +2158,8 @@ class Parser {
 				var catchStart = spanOf(consume(TokenKind.Catch));
 				consume(TokenKind.LeftParen);
 				var catchToken = consume(TokenKind.Identifier), catchName = textOf(catchToken);
-				var catchType = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
+				// As in Haxe 4.2, `catch (e)` with no type catches Exception, which catches every thrown value.
+				var catchType = match(TokenKind.Colon) ? parseType() : NamedType(StdlibNames.EXCEPTION);
 				consume(TokenKind.RightParen);
 				var catchCount = parseTryBody(), catchStartPool = lastSliceStart;
 				end = statementEndCol(catchStartPool, catchCount);
@@ -4043,8 +4044,8 @@ class Parser {
 			var catchStart = spanOf(consume(TokenKind.Catch));
 			consume(TokenKind.LeftParen);
 			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
-			// As in Haxe, `catch (e)` with no type catches everything.
-			var type = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
+			// As in Haxe 4.2, `catch (e)` with no type catches Exception, which catches every thrown value.
+			var type = match(TokenKind.Colon) ? parseType() : NamedType(StdlibNames.EXCEPTION);
 			consume(TokenKind.RightParen);
 			var caught = parseExpressionBranch();
 			end = b.exprSpanAt(caught);

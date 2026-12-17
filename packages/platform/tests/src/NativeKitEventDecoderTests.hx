@@ -317,9 +317,9 @@ class NativeKitEventDecoderTests {
 			case _: false;
 		};
 
-		if (!messageOk) throw "message completion decoding failed";
-		if (!resourcesOk) throw "resource completion decoding failed";
-		if (!resourceCacheEventsOk) throw "resource cache event decoding failed";
+		if (!messageOk) throw new Exception("message completion decoding failed");
+		if (!resourcesOk) throw new Exception("resource completion decoding failed");
+		if (!resourceCacheEventsOk) throw new Exception("resource cache event decoding failed");
 		return decodedResourceIsReusable() && unknownRejected && rawOk && nonMatch && editOk && extraButtonsOk
 			&& invalidButtonRejected && typedKeyOk && typedHatOk && typedNavigationOk && accessibilityOk
 			&& newerAccessibilityOk && taskOk && notificationsOk
@@ -397,7 +397,7 @@ class NativeKitEventDecoderTests {
 		return new Handle(value);
 
 	static function throws(action:Void->Void):Bool {
-		try action() catch (_:Dynamic) return true;
+		try action() catch (_:Exception) return true;
 		return false;
 	}
 }

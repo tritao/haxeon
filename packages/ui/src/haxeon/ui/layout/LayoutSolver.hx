@@ -1143,7 +1143,7 @@ internal class LayoutSolver {
 		if (!everything && ownsNodes && box.attached && box.laidOut && box.node == node && box.changeStamp != solveStamp
 			&& marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) == 0)
 			return box;
-		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
+		if (box.seen == solveStamp) throw new Exception("Layout node IDs must be unique");
 		box.seen = solveStamp;
 		var wasAttached = box.attached && box.node == node;
 		box.node = node;
@@ -2115,7 +2115,7 @@ internal class LayoutSolver {
 			locatingIn = box;
 			try {
 				scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				locatingIn = null;
 				throw error;
 			}
@@ -2238,7 +2238,8 @@ internal class LayoutSolver {
 		if (parent != null) {
 			// The shift is in viewport space; the node moves in its parent's layout space.
 			var determinant = parent.wa * parent.wd - parent.wb * parent.wc;
-			if (determinant.abs() < 0.000001) throw "An anchored node's parent transform is not invertible";
+			if (determinant.abs() < 0.000001)
+				throw new Exception("An anchored node's parent transform is not invertible");
 			var layoutX = (parent.wd * dx - parent.wc * dy) / determinant;
 			var layoutY = (parent.wa * dy - parent.wb * dx) / determinant;
 			dx = layoutX;
@@ -2256,7 +2257,7 @@ internal class LayoutSolver {
 	function earlier(id:Int, anchored:LayoutBox):LayoutBox {
 		var box = ownsNodes ? laidOutBox(id) : referenceBox(id);
 		if (box == null || box == anchored || !before(box, anchored))
-			throw "A layout anchor must name a node before the anchored node";
+			throw new Exception("A layout anchor must name a node before the anchored node");
 		return box;
 	}
 
@@ -2305,7 +2306,7 @@ internal class LayoutSolver {
 	static inline function parentOf(box:LayoutBox):LayoutBox {
 		var parent = box.parentBox;
 		if (parent == null)
-			throw "A box has fewer ancestors than its depth";
+			throw new Exception("A box has fewer ancestors than its depth");
 		return parent;
 	}
 
@@ -2428,7 +2429,7 @@ internal class LayoutBox {
 	public var node(get, set):RenderNode;
 	inline function get_node():RenderNode {
 		var current = boundNode;
-		if (current == null) throw "Layout box has no owner";
+		if (current == null) throw new Exception("Layout box has no owner");
 		return current;
 	}
 	inline function set_node(value:RenderNode):RenderNode {
@@ -2631,7 +2632,7 @@ internal class LayoutBox {
 	/** The stacking context it owns; only for an owner. */
 	public function ownStacking():StackingContext {
 		var current = stacking;
-		if (current == null) throw "Layout box " + id + " owns no stacking context";
+		if (current == null) throw new Exception("Layout box " + id + " owns no stacking context");
 		return current;
 	}
 

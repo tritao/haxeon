@@ -49,7 +49,7 @@ class WindowChromeDemo implements Disposable {
 	var closeRequested:Bool = false;
 	var disposed:Bool = false;
 	var clientActionPressed:Bool = false;
-	var failure:Null<Dynamic>;
+	var failure:Null<Exception>;
 	var renderedFrames:Int = 0;
 	var closeAfterFrames:Int = 0;
 	var diagnosticComplete:Null<Void->Void>;
@@ -63,7 +63,7 @@ class WindowChromeDemo implements Disposable {
 		try {
 			demo.initialize(runtime, graphicsApi, owner, theme);
 			return demo;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			demo.dispose();
 			throw error;
 		}
@@ -73,7 +73,7 @@ class WindowChromeDemo implements Disposable {
 
 	function initialize(runtime:Runtime, graphicsApi:GraphicsApi, owner:Window, theme:Theme):Void {
 		if (runtime == null || runtime.isDisposed() || owner == null
-			|| owner.isDisposed()) throw "Window chrome demo requires a live runtime and owner window";
+			|| owner.isDisposed()) throw new Exception("Window chrome demo requires a live runtime and owner window");
 
 		var windowOptions = new NativeWindowOptions();
 		windowOptions.set_width(width);
@@ -123,7 +123,7 @@ class WindowChromeDemo implements Disposable {
 			case WindowResize(source, newWidth, newHeight) if (source.rawValue == windowId):
 				width = newWidth;
 				height = newHeight;
-				try surface.setBounds(0, 0, width, height) catch (error:Dynamic) {
+				try surface.setBounds(0, 0, width, height) catch (error:Exception) {
 					failure = error;
 					closeRequested = true;
 				}
@@ -131,7 +131,7 @@ class WindowChromeDemo implements Disposable {
 				scale = newScale > 0.0 ? newScale : 1.0;
 			case SurfaceReady(source) if (source.rawValue == surfaceId):
 				try startFrameLoop();
-				catch (error:Dynamic) {
+				catch (error:Exception) {
 					failure = error;
 					closeRequested = true;
 				}
@@ -179,7 +179,7 @@ class WindowChromeDemo implements Disposable {
 	function startFrameLoop():Void {
 		if (disposed || frameSubscription != null) return;
 		var rawSurface = surface;
-		if (rawSurface == null) throw "window chrome surface is unavailable";
+		if (rawSurface == null) throw new Exception("window chrome surface is unavailable");
 		final activeSurface = rawSurface;
 		// Each frame brings its framebuffer's size: a surface not ready yet (macOS, before the window's first frame)
 		// reports none.
@@ -188,7 +188,7 @@ class WindowChromeDemo implements Disposable {
 			try {
 				renderFrame(framebufferWidth, framebufferHeight);
 				if (!closeRequested) activeSurface.requestFrame();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				failure = error;
 				closeRequested = true;
 			}
@@ -239,7 +239,7 @@ class WindowChromeDemo implements Disposable {
 
 	function buildRoot():View {
 		var activeContext = context;
-		if (activeContext == null) throw "Window chrome demo UI context is unavailable";
+		if (activeContext == null) throw new Exception("Window chrome demo UI context is unavailable");
 		var theme = activeContext.buildContext.theme;
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var contentStyle = new LayoutStyle {

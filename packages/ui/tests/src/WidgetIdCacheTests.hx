@@ -35,7 +35,7 @@ private class ParityKeep implements WidgetIdKeep {
 			ids.push(id);
 			scope.cacheWidgetId(scope.widgetPath(localKey), id);
 		}
-		if (scope.cachedIds() != 256) throw "Every cached ID is counted";
+		if (scope.cachedIds() != 256) throw new Exception("Every cached ID is counted");
 		// Windows that alternate drop the rows that left, with their paths, and stay the same size.
 		for (frame in 0...8) {
 			keep.parity = frame & 1;
@@ -44,10 +44,11 @@ private class ParityKeep implements WidgetIdKeep {
 				scope.cacheWidgetId(scope.widgetPath(localKeys[i]), ids[i]);
 			scope.pruneIds(keep);
 			if (scope.cachedIds() != 128
-				|| scope.cachedEntries() != 128) throw "A prune keeps one parity and its paths";
+				|| scope.cachedEntries() != 128) throw new Exception("A prune keeps one parity and its paths");
 			for (i in 0...localKeys.length) {
 				var kept = scope.cachedWidgetId(localKeys[i]);
-				if ((i & 1) == keep.parity ? kept != ids[i] : kept != null) throw "A prune keeps exactly what it keeps";
+				if ((i & 1) == keep.parity ? kept != ids[i] : kept != null)
+					throw new Exception("A prune keeps exactly what it keeps");
 			}
 		}
 		keep.all = true;

@@ -41,7 +41,7 @@ class KeyChordTests {
 				&& node.semantics.label == key)
 				y = node.globalBounds().y + 12;
 		});
-		if (y < 0) throw 'Row $key is not visible';
+		if (y < 0) throw new Exception('Row $key is not visible');
 		return y;
 	}
 

@@ -133,7 +133,7 @@ import std.test.Expect;
 	public var builds = 0;
 	public function new() {}
 	public function body(context:BuildContext):ViewRoot {
-		if (context.inheritedStyle == null) throw "Button child did not inherit computed style";
+		if (context.inheritedStyle == null) throw new Exception("Button child did not inherit computed style");
 		builds++;
 		return context.createNode(context.rootId("decoration"), LayoutVisualKind.Box);
 	}

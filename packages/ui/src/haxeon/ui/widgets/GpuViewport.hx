@@ -88,7 +88,8 @@ class GpuViewport implements View {
 			?label:String,
 			panButton:Int = 0,
 			enabled:Bool = true) {
-		if (key == null || key.isEmpty() || content == null) throw "GPU viewports require a stable key and content";
+		if (key == null || key.isEmpty()
+			|| content == null) throw new Exception("GPU viewports require a stable key and content");
 		this.key = key;
 		this.content = content;
 		this.camera = camera == null ? new ViewportCamera() : camera;
@@ -127,7 +128,8 @@ class GpuViewport implements View {
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
 	public function on(kind:String, @:escaping handler:UiEvent->Void):GpuViewport {
 		if (kind == null
-			|| kind.isEmpty() || handler == null) throw "GPU viewport handlers require an event kind and callback";
+			|| kind.isEmpty()
+			|| handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
 		var values = handlers.get(kind);
 		if (values == null) {
 			values = [];
@@ -149,7 +151,7 @@ class GpuViewport implements View {
 	 * on `camera` and ends the fitting.
 	 */
 	public function fitToView(margin:Float = 16.0):GpuViewport {
-		if (!finite(margin) || margin < 0.0) throw "Viewport fit margin must be finite and non-negative";
+		if (!finite(margin) || margin < 0.0) throw new Exception("Viewport fit margin must be finite and non-negative");
 		fitMargin = margin;
 		return this;
 	}
@@ -157,7 +159,7 @@ class GpuViewport implements View {
 	/** Sets the flat background and the grid. Throws when `gridSize` is not positive and finite. */
 	public function setAppearance(background:Color, gridColor:Color, gridSize:Float = 1.0,
 			gridEnabled:Bool = true):Void {
-		if (!finite(gridSize) || gridSize <= 0.0) throw "Viewport appearance values are invalid";
+		if (!finite(gridSize) || gridSize <= 0.0) throw new Exception("Viewport appearance values are invalid");
 		this.background = background;
 		this.backgroundTop = background;
 		this.backgroundBottom = background;
@@ -168,7 +170,7 @@ class GpuViewport implements View {
 
 	/** Sets a vertical top-to-bottom viewport background gradient. */
 	public function setBackgroundGradient(top:Color, bottom:Color):Void {
-		if (top == null || bottom == null) throw "Viewport gradient colors are required";
+		if (top == null || bottom == null) throw new Exception("Viewport gradient colors are required");
 		backgroundTop = top;
 		backgroundBottom = bottom;
 	}
@@ -355,7 +357,7 @@ class ViewportCamera implements Observable {
 			minZoom:Float = 0.01, maxZoom:Float = 100.0) {
 		if (!finite(zoom) || !finite(panX) || !finite(panY) || !finite(minZoom) || !finite(maxZoom) || minZoom <= 0.0
 			|| maxZoom < minZoom)
-			throw "Viewport camera values must be finite and ordered";
+			throw new Exception("Viewport camera values must be finite and ordered");
 		this.minZoom = minZoom;
 		this.maxZoom = maxZoom;
 		this.zoom = zoom.clamp(minZoom, maxZoom);
@@ -367,7 +369,7 @@ class ViewportCamera implements Observable {
 	/** Sets the zoom, clamped into range. Returns whether it changed. Throws when `value` is not finite. */
 	public function setZoom(value:Float):Bool {
 		if (!finite(value))
-			throw "Viewport zoom must be finite";
+			throw new Exception("Viewport zoom must be finite");
 		var next = value.clamp(minZoom, maxZoom);
 		if (next == zoom)
 			return false;
@@ -379,7 +381,7 @@ class ViewportCamera implements Observable {
 	/** Sets the pan. Returns whether it changed. */
 	public function setPan(x:Float, y:Float):Bool {
 		if (!finite(x) || !finite(y))
-			throw "Viewport pan must be finite";
+			throw new Exception("Viewport pan must be finite");
 		if (x == panX && y == panY)
 			return false;
 		panX = x;
@@ -395,7 +397,7 @@ class ViewportCamera implements Observable {
 	/** Keeps the world point under the given viewport point fixed while zooming. */
 	public function zoomAt(factor:Float, viewportX:Float, viewportY:Float):Bool {
 		if (!finite(factor) || factor <= 0.0 || !finite(viewportX) || !finite(viewportY))
-			throw "Viewport zoom gesture values must be finite and positive";
+			throw new Exception("Viewport zoom gesture values must be finite and positive");
 		var worldX = panX + viewportX / zoom;
 		var worldY = panY + viewportY / zoom;
 		var nextZoom = (zoom * factor).clamp(minZoom, maxZoom);
@@ -414,7 +416,7 @@ class ViewportCamera implements Observable {
 		if (!finite(contentWidth) || !finite(contentHeight) || !finite(viewportWidth) || !finite(viewportHeight)
 			|| contentWidth <= 0.0 || contentHeight <= 0.0 || viewportWidth <= 0.0 || viewportHeight <= 0.0
 			|| margin < 0.0)
-			throw "Viewport fit dimensions must be finite and positive";
+			throw new Exception("Viewport fit dimensions must be finite and positive");
 		var availableWidth = (viewportWidth - margin * 2.0).max(1.0);
 		var availableHeight = (viewportHeight - margin * 2.0).max(1.0);
 		var nextZoom = ((availableWidth / contentWidth).min(availableHeight / contentHeight)).clamp(minZoom, maxZoom);
@@ -461,7 +463,7 @@ class GraphicsSurfaceViewportContent implements ViewportContent {
 	public function new(surface:GraphicsSurface, width:Float, height:Float) {
 		if (surface == null || surface.isDisposed() || width <= 0.0 || height <= 0.0 || !finite(width)
 			|| !finite(height))
-			throw "Graphics viewport content requires a live surface and positive dimensions";
+			throw new Exception("Graphics viewport content requires a live surface and positive dimensions");
 		this.surface = surface;
 		contentWidth = width;
 		contentHeight = height;
@@ -487,7 +489,7 @@ class GraphicsSurfaceViewportContent implements ViewportContent {
 	/** Draws the surface scaled into `destination`. */
 	public function paint(canvas:Canvas, destination:Rect):Void {
 		if (canvas == null || destination == null)
-			throw "Graphics viewport painting requires a canvas and destination";
+			throw new Exception("Graphics viewport painting requires a canvas and destination");
 		canvas.drawSurface(surface, destination);
 	}
 

@@ -32,11 +32,11 @@ class LinearGradientPaint extends Paint {
 	public static function create(startX:Float, startY:Float, endX:Float, endY:Float,
 			stops:Array<GradientStop>):LinearGradientPaint {
 		if (stops == null || stops.length < 2 || stops.length > NativeKitCanvasConstants.NKCANVAS_GRADIENT_MAX_STOPS)
-			throw "Linear gradients require between two and eight stops";
+			throw new Exception("Linear gradients require between two and eight stops");
 		var nativeStops:Array<nkcanvas_gradient_stop> = [];
 		for (stop in stops) {
 			if (stop == null)
-				throw "Linear gradient stops cannot be null";
+				throw new Exception("Linear gradient stops cannot be null");
 			nativeStops.push(stop.nativeValue());
 		}
 		var made = NativeKitCanvas.nkcanvas_paint_create_linear_gradient(startX, startY, endX, endY,
@@ -56,7 +56,7 @@ class GradientStop {
 	/** A stop of `color` at `offset`. */
 	public function new(offset:Float, color:Color) {
 		if (offset < 0.0 || offset > 1.0)
-			throw "Gradient stop offset must be in the range 0..1";
+			throw new Exception("Gradient stop offset must be in the range 0..1");
 		this.offset = offset;
 		this.color = color;
 	}

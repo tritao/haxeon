@@ -24,7 +24,7 @@ class Padding implements View {
 
 	/** `child` with `insets` of space around it. */
 	public function new(key:String, child:View, ?insets:Insets, ?style:LayoutStyle) {
-		if (child == null) throw "Padding requires a child view";
+		if (child == null) throw new Exception("Padding requires a child view");
 		this.key = new Key(key);
 		this.child = child;
 		this.insets = insets == null ? new Insets(0.0, 0.0, 0.0, 0.0) : insets;

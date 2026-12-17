@@ -88,10 +88,11 @@ class GestureArena {
 	var elapsedSeconds:Float;
 	internal var revision(default, null):Int;
 
-	internal function new() {active = new Map();
-	lastTaps = new Map();
-	elapsedSeconds = 0.0;
-	revision = 0;
+	internal function new() {
+		active = new Map();
+		lastTaps = new Map();
+		elapsedSeconds = 0.0;
+		revision = 0;
 	}
 
 	/** Monotonic UI time accumulated from submitted frame deltas. */
@@ -228,7 +229,7 @@ class GestureArena {
 	/** Advances gesture timers by the current frame's non-negative delta time. */
 	public function advance(deltaSeconds:Float):Void {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw "Gesture time must be finite and non-negative";
+			throw new Exception("Gesture time must be finite and non-negative");
 		var hadActive = active.size() > 0;
 		elapsedSeconds += deltaSeconds;
 		if (hadActive) for (sequence in active) {

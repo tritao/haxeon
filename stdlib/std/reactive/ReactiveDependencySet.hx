@@ -58,7 +58,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 
 	/** Records one field dependency on a shared observable object source. */
 	public function trackField(source:ReactiveSource, fieldBit:Int):Void {
-		if (source == null) throw "Reactive dependencies require a source";
+		if (source == null) throw new Exception("Reactive dependencies require a source");
 		source.checkFieldBit(fieldBit);
 		if (captureOnly) {
 			if (captureSources == null) {
@@ -298,7 +298,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 
 	/** Replaces dependencies from a reusable slice of source objects. */
 	public function setDependencies(sources:Array<ReactiveSource>, start:Int, end:Int):Void {
-		if (captureOnly) throw "A capture-only dependency log cannot subscribe";
+		if (captureOnly) throw new Exception("A capture-only dependency log cannot subscribe");
 		beginDependencies();
 		var limit = end > sources.length ? sources.length : end;
 		var first = start < 0 ? 0 : start > limit ? limit : start;

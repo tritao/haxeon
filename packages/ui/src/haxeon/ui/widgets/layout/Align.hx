@@ -27,7 +27,7 @@ class Align implements View {
 			alignmentX:LayoutAlignmentX = LayoutAlignmentX.Center,
 			alignmentY:LayoutAlignmentY = LayoutAlignmentY.Center,
 			?style:LayoutStyle) {
-		if (child == null) throw "Align requires a child view";
+		if (child == null) throw new Exception("Align requires a child view");
 		this.key = new Key(key);
 		this.child = child;
 		this.style = defaultStyle().overriddenBy(style);

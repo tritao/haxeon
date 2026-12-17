@@ -50,11 +50,11 @@ import std.test.Expect;
 		var last = store.beginScope();
 		var first = store.beginScope();
 		if (high.rawValue != 0x40000000 || last.rawValue != 0x7fffffff
-			|| first.rawValue != 1) throw "Scope resource counter lost its payload or wrap";
+			|| first.rawValue != 1) throw new Exception("Scope resource counter lost its payload or wrap");
 		for (id in [high, last]) {
 			var scope = ResourceId.scope(id), widget = ResourceId.widget(new WidgetId(id.rawValue));
 			if (!scope.isScope() || widget.isScope()
-				|| scope == widget) throw "Resource domains depend on the encoded sign";
+				|| scope == widget) throw new Exception("Resource domains depend on the encoded sign");
 		}
 		store.endFrame();
 		store.dispose();

@@ -69,7 +69,7 @@ class ChoiceList implements View {
 	/** A searchable list of `items` with `selected` chosen. Throws when `key` is empty. */
 	public function new(key:String, items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
 			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String) {
-		if (key == null || key.isEmpty()) throw "Choice lists require a stable key";
+		if (key == null || key.isEmpty()) throw new Exception("Choice lists require a stable key");
 		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();

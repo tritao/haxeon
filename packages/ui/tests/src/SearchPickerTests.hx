@@ -48,7 +48,7 @@ class SearchPickerTests {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
 				&& node.semantics.label == label) found = node;
 		});
-		if (found == null) throw "Missing result: " + label;
+		if (found == null) throw new Exception("Missing result: " + label);
 		return found;
 	}
 	static function click(ui:UiContext, node:RenderNode, button:Int):Void {

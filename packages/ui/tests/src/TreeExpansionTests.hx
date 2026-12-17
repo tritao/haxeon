@@ -48,7 +48,7 @@ class TreeExpansionTests {
 					if (node.semantics != null && node.semantics.role == AccessibilityRole.Button) found = node;
 				});
 		});
-		if (found == null) throw "Missing disclosure for " + rowKey;
+		if (found == null) throw new Exception("Missing disclosure for " + rowKey);
 		return found;
 	}
 	public static function checkTreeExpansion():Void {

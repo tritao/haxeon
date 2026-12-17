@@ -191,7 +191,7 @@ class PropertyOption {
 	/** An option `key` shown as `label`. Throws for an empty key. */
 	public function new(key:String, label:String, enabled:Bool = true) {
 		if (key == null || key.isEmpty())
-			throw "Property options require a stable key";
+			throw new Exception("Property options require a stable key");
 		this.key = key;
 		this.label = label == null ? key : label;
 		this.enabled = enabled;

@@ -13,7 +13,7 @@ class EffectChain {
 		if (effects != null)
 			for (effect in effects) {
 				if (effect == null)
-					throw "VisualEffect chains cannot contain null effects";
+					throw new Exception("VisualEffect chains cannot contain null effects");
 				this.effects.push(effect.copy());
 			}
 	}
@@ -120,7 +120,7 @@ class EffectChain {
 		for (effect in effects) {
 			var next = effect.colorMatrixOrNull();
 			if (next == null)
-				throw "This effect is not supported by the color-matrix pass";
+				throw new Exception("This effect is not supported by the color-matrix pass");
 			result = multiply(next, result);
 		}
 		return result;

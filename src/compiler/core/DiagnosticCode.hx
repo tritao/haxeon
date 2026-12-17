@@ -58,5 +58,7 @@ enum abstract DiagnosticCode(String) to String {
 	var UNREACHABLE_AFTER_TRY = "W1007";
 	var HIDDEN_BUILTIN_TYPE = "W1008";
 	var DYNAMIC_NON_NULL = "W1009";
+	var THROW_NON_EXCEPTION = "W1010";
+	var CATCH_DYNAMIC = "W1011";
 	var SHADER_WARNING = "W4001";
 }

@@ -37,12 +37,12 @@ import std.test.Expect;
 	store.initialize(b, 0);
 	store.onUnmount(a, () -> {
 		countA++;
-		throw "expected";
+		throw new Exception("expected");
 	});
 	store.onUnmount(b, () -> countB++);
 	var failed = false;
 	store.beginFrame();
-	try store.endFrame() catch (_:Dynamic) failed = true;
+	try store.endFrame() catch (_:Exception) failed = true;
 	if (!failed || store.contains(a) || store.contains(b) || countA != 3 || countB != 2) return Expect.fail("check 5");
 	store.initialize(a, 0);
 	store.initialize(b, 0);

@@ -21,14 +21,14 @@ class NativeKitFileWatchTests {
 				case Err(Unsupported):
 					deleteTree(root);
 					return true;
-				case Err(error): throw "FileWatch.create: " + error.describe();
+				case Err(error): throw new Exception("FileWatch.create: " + error.describe());
 			};
 			if (!watch.exclude(root + "/build").isOk())
-				throw "a subtree could not be excluded";
+				throw new Exception("a subtree could not be excluded");
 			if (!watch.add(root, true).isOk() || !watch.add(root + "/gone", false).isOk())
-				throw "a directory could not be watched";
+				throw new Exception("a directory could not be watched");
 			if (!watch.add(root + "/missing", false).match(Err(NotFound)))
-				throw "a missing directory was not NotFound";
+				throw new Exception("a missing directory was not NotFound");
 
 			Files.writeText(root + "/build/inner/hidden.txt", "hidden").unwrap();
 			Files.writeText(root + "/a/b/deep.txt", "deep").unwrap();
@@ -36,7 +36,7 @@ class NativeKitFileWatchTests {
 				"a change deep in the tree was not reported");
 			// The excluded change was written first, so it would have arrived before the deep one.
 			if (changed(received, root + "/build/inner/hidden.txt"))
-				throw "a change in an excluded subtree was reported";
+				throw new Exception("a change in an excluded subtree was reported");
 
 			Files.delete(root + "/gone").unwrap();
 			await(events, () -> any(received, event -> switch event {
@@ -44,18 +44,18 @@ class NativeKitFileWatchTests {
 				case _: false;
 			}), "a deleted registration was not reported lost");
 			if (watch.directories().length != 1)
-				throw "a lost registration was kept: " + watch.directories();
+				throw new Exception("a lost registration was kept: " + watch.directories());
 
 			watch.remove(root);
 			if (watch.directories().length != 0)
-				throw "removing the root left registrations";
+				throw new Exception("removing the root left registrations");
 			watch.dispose();
 			watch.dispose();
 			if (!watch.isDisposed())
-				throw "a disposed watch reports live";
+				throw new Exception("a disposed watch reports live");
 			deleteTree(root);
 			return true;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			println("FAIL: FileWatch: " + error);
 			if (watch != null)
 				watch.dispose();

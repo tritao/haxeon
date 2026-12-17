@@ -420,6 +420,21 @@ check). A type with a natural default (`Int`, `Bool`, `Null<T>`, `Dynamic`) and 
 Converting a `Dynamic` to a bare type parameter (`T`) in `Strict` code is the null-safety error `E1005` instead: the body
 shared by the types `T` stands for cannot tell `String` from `Null<String>`, so no check can reject the null there.
 
+## W1010: Throwing a value that is not an Exception
+
+Code checked by `Strict` null safety throws a value that is not statically an `Exception` (a `String`, an `Int`, an
+anonymous record, `Dynamic`). A catch of `Exception` wraps such a value in a `ValueException`, so it loses its own stack and
+the catch sees a wrapper. Throw an `Exception` subclass instead, or return a `Result` for a failure the caller is expected
+to handle. Code that is not `Strict` keeps to Haxe, where throwing any value is usual, and does not warn; `haxeon lint
+--only throw-non-exception` lists every such throw whatever the mode.
+
+## W1011: Catching Dynamic
+
+Code checked by `Strict` null safety catches `Dynamic` (`catch (e:Dynamic)`, or `catch (_:Dynamic)`). Catch `Exception`
+instead: it catches every thrown value too, wrapping one that is no exception in a `ValueException` whose `value` is the
+thrown value, and its binding has a type. A bare `catch (e)` catches `Exception`, as in Haxe 4.2. Code that is not `Strict`
+does not warn.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

@@ -24,7 +24,7 @@ import std.reactive.Signal;
 		value.value = i;
 		ui.submit(new KeyedRoot("stable", build), frame);
 		if (ui.buildContext.stateStore.diagnosticCounts().resources
-			!= baseline) throw "Native patch updates retained obsolete component owners";
+			!= baseline) throw new Exception("Native patch updates retained obsolete component owners");
 	}
 	ui.dispose();
 	session.dispose();

@@ -175,7 +175,7 @@ internal class StyleResolver {
 			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
 			?environment:StyleEnvironment, ?localTextColor:Color, ?scoped:StyleScope):ComputedStyle {
 		if (target == null)
-			throw "Style resolution requires a target";
+			throw new Exception("Style resolution requires a target");
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
@@ -566,7 +566,7 @@ internal class StyleResolver {
 	 * refer to does; either change drops the cached styles.
 	 */
 	public function useTokens(tokens:haxeon.ui.theme.ThemeTokens, revision:Int):Void {
-		if (tokens == null) throw "Style resolution requires theme tokens";
+		if (tokens == null) throw new Exception("Style resolution requires theme tokens");
 		this.tokens = tokens;
 		tokensRevision = revision;
 	}
@@ -1084,7 +1084,7 @@ class StyleTransition {
 	 */
 	public function new(property:StylePropertyBase, duration:Float, easing:Easing = Easing.EaseOut) {
 		if (property == null || duration < 0.0)
-			throw "Style transitions require a property, duration, and valid easing";
+			throw new Exception("Style transitions require a property, duration, and valid easing");
 		this.property = property;
 		this.duration = duration;
 		this.easing = easing;

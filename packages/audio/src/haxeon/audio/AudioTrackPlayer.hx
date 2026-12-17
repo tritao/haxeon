@@ -117,7 +117,7 @@ class AudioTrackPlayer implements Disposable {
 				oldVoice.fadeAt(Voice.CURRENT_VOLUME, 0.0, fadeOutFrames, start);
 				oldVoice.scheduleStop(start + fadeOutFrames);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			stopAndDispose(incoming);
 			throw error;
 		}
@@ -345,7 +345,7 @@ class AudioTrackPlayer implements Disposable {
 			}
 			voice.start();
 			return voice;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			stopAndDispose(voice);
 			throw error;
 		}
@@ -495,10 +495,10 @@ class AudioTrackPlayer implements Disposable {
 			return;
 		try {
 			voice.clearSchedule();
-		} catch (_:Dynamic) {}
+		} catch (_:Exception) {}
 		try {
 			voice.stop();
-		} catch (_:Dynamic) {}
+		} catch (_:Exception) {}
 		voice.dispose();
 	}
 

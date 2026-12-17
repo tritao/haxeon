@@ -34,7 +34,7 @@ import haxeon.ui.widgets.controls.Select;
 		var requested = 0;
 		context.setFocusRequester(id -> {
 			requested++;
-			if (!focus.focus(id)) throw "Selection requested focus on a non-focusable label or icon";
+			if (!focus.focus(id)) throw new Exception("Selection requested focus on a non-focusable label or icon");
 			return true;
 		});
 		var view = new Select("select", [new SelectOption("a", "A", 1), new SelectOption("b", "B", 2)], 1);
@@ -44,7 +44,7 @@ import haxeon.ui.widgets.controls.Select;
 		focus.rebuild(root);
 		events.setRoot(root);
 		var trigger = root.children[0];
-		if (!focus.focus(trigger.id)) throw "Trigger must be focusable";
+		if (!focus.focus(trigger.id)) throw new Exception("Trigger must be focusable");
 		events.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.empty());
 		context.beginFrame();
 		root = view.build(context).node();
@@ -54,7 +54,8 @@ import haxeon.ui.widgets.controls.Select;
 		trigger = root.children[0];
 		focus.focus(trigger.id);
 		events.key(UiEventKind.KeyDown, UiKey.Escape, UiModifier.empty());
-		if (requested != 1 || !trigger.id.equals(focus.focusedId)) throw "Closing Select did not focus its trigger";
+		if (requested != 1
+			|| !trigger.id.equals(focus.focusedId)) throw new Exception("Closing Select did not focus its trigger");
 		events.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.empty());
 		context.beginFrame();
 		root = view.build(context).node();
@@ -64,9 +65,10 @@ import haxeon.ui.widgets.controls.Select;
 		trigger = root.children[0];
 		focus.focus(trigger.id);
 		events.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.empty());
-		if (requested != 2 || focus.focusedId.equals(trigger.id)) throw "Arrow navigation did not focus an option";
+		if (requested != 2
+			|| focus.focusedId.equals(trigger.id)) throw new Exception("Arrow navigation did not focus an option");
 		events.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.empty());
-		if (requested != 3) throw "Popup navigation did not request option focus";
+		if (requested != 3) throw new Exception("Popup navigation did not request option focus");
 		context.dispose();
 		context.stateStore.dispose();
 	}

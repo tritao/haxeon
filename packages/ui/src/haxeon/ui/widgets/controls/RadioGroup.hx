@@ -48,7 +48,7 @@ class RadioGroup implements View {
 		for (option in this.options) {
 			if (option == null
 				|| keys.exists(option.key)
-				|| values.exists(option.value)) throw "Radio option keys and values must be unique";
+				|| values.exists(option.value)) throw new Exception("Radio option keys and values must be unique");
 			keys.set(option.key, true);
 			values.set(option.value, true);
 		}
@@ -135,7 +135,7 @@ class RadioOption {
 	/** An option for a `RadioGroup`. Throws when `key` or `value` is empty. */
 	public function new(key:String, label:String, value:String, enabled:Bool = true) {
 		if (key == null || key.isEmpty() || value == null || value.isEmpty())
-			throw "Radio options require stable keys and non-empty values";
+			throw new Exception("Radio options require stable keys and non-empty values");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.value = value;

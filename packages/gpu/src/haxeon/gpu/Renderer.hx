@@ -104,8 +104,8 @@ class Renderer implements Disposable {
 		try {
 			draw();
 			endFrame();
-		} catch (error:Dynamic) {
-			try abortFrame() catch (_:Dynamic) {}
+		} catch (error:Exception) {
+			try abortFrame() catch (_:Exception) {}
 			throw error;
 		}
 	}

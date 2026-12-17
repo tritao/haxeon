@@ -106,12 +106,12 @@ class ComboBox<T> implements View {
 			?placeholder:String,
 			?onQueryChange:String->Void,
 			enabled:Bool = true) {
-		if (key == null || key.isEmpty()) throw "ComboBox requires a stable non-empty key";
+		if (key == null || key.isEmpty()) throw new Exception("ComboBox requires a stable non-empty key");
 		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		var keys:Map<String, Bool> = new Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw "ComboBox option keys must be unique";
+			if (option == null || keys.exists(option.key)) throw new Exception("ComboBox option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.value = value;

@@ -76,7 +76,8 @@ class BottomSheet implements View {
 
 	/** A sheet titled `title` showing `content`. Throws when `key` is empty or there is no content. */
 	public function new(key:String, title:String, content:View, @:escaping onDismiss:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty() || content == null) throw "Bottom sheets require a stable key and content";
+		if (key == null || key.isEmpty()
+			|| content == null) throw new Exception("Bottom sheets require a stable key and content");
 		this.key = key;
 		this.title = title == null ? "" : title;
 		this.content = content;

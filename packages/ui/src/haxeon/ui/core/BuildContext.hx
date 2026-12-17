@@ -198,7 +198,7 @@ class BuildContext implements Disposable {
 			?styleSheet:StyleSheet,
 			?interactionStates:InteractionStateStore,
 			?commands:CommandRegistry) {
-		if (stateStore == null) throw "Build context requires a state store";
+		if (stateStore == null) throw new Exception("Build context requires a state store");
 		this.stateStore = stateStore;
 		activeObserved = observed;
 		this.fonts = fonts;
@@ -261,14 +261,14 @@ class BuildContext implements Disposable {
 
 	/** Replaces the palette used by subsequently built widgets. */
 	public function setTheme(theme:Theme):Void {
-		if (theme == null) throw "Build context requires a theme";
+		if (theme == null) throw new Exception("Build context requires a theme");
 		this.theme = theme;
 		styleEpoch++;
 	}
 
 	/** Replaces the application stylesheet layered above the active theme. */
 	public function setStyleSheet(styleSheet:StyleSheet):Void {
-		if (styleSheet == null) throw "Build context requires a stylesheet";
+		if (styleSheet == null) throw new Exception("Build context requires a stylesheet");
 		this.styleSheet = styleSheet;
 		styleEpoch++;
 	}
@@ -290,7 +290,7 @@ class BuildContext implements Disposable {
 
 	/** Builds descendants with the given computed style as their inheritance source. */
 	public function withStyleParent<T>(parent:Null<ComputedStyle>, build:Void->T):T {
-		if (parent == null || build == null) throw "A style parent and build callback are required";
+		if (parent == null || build == null) throw new Exception("A style parent and build callback are required");
 		var previous = styleParent;
 		styleParent = parent;
 		defer styleParent = previous;
@@ -303,7 +303,7 @@ class BuildContext implements Disposable {
 	 * changes, and a change to the sheet itself shows when the subtree next builds.
 	 */
 	public function withStyleSheet<T>(sheet:StyleSheet, build:Void->T):T {
-		if (sheet == null || build == null) throw "A style sheet and build callback are required";
+		if (sheet == null || build == null) throw new Exception("A style sheet and build callback are required");
 		var previous = scopedSheets;
 		scopedSheets = new StyleScope(sheet, previous, theme.tokens);
 		defer scopedSheets = previous;
@@ -482,7 +482,7 @@ class BuildContext implements Disposable {
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
 	public function setFocusRequester(@:escaping requester:WidgetId->Bool):Void {
-		if (requester == null) throw "Build context requires a focus request route";
+		if (requester == null) throw new Exception("Build context requires a focus request route");
 		focusRequester = requester;
 	}
 
@@ -491,7 +491,7 @@ class BuildContext implements Disposable {
 
 	/** Installs the focus route for targets revealed by the next layout. */
 	public function setDeferredFocusRequester(@:escaping requester:WidgetId->Void):Void {
-		if (requester == null) throw "Build context requires a deferred focus route";
+		if (requester == null) throw new Exception("Build context requires a deferred focus route");
 		deferredFocusRequester = requester;
 	}
 
@@ -506,13 +506,14 @@ class BuildContext implements Disposable {
 
 	/** Provides the font collection used by text-layout-backed widgets. */
 	public function setFonts(fonts:FontCollection):Void {
-		if (fonts == null || fonts.isDisposed()) throw "Build context requires a live font collection";
+		if (fonts == null || fonts.isDisposed()) throw new Exception("Build context requires a live font collection");
 		this.fonts = fonts;
 	}
 
 	/** Provides the NativeKit surface used for IME and other platform services. */
 	public function setPlatformSurface(surface:Surface):Void {
-		if (surface == null || surface.isDisposed()) throw "Build context requires a live NativeKit surface";
+		if (surface == null
+			|| surface.isDisposed()) throw new Exception("Build context requires a live NativeKit surface");
 		platformSurface = surface;
 		textInput.attach(surface);
 	}
@@ -527,7 +528,8 @@ class BuildContext implements Disposable {
 	/** Installs the logical viewport used while building the current frame. */
 	public function setViewport(width:Float, height:Float):Void {
 		if (width <= 0.0 || height <= 0.0
-			|| !finite(width) || !finite(height)) throw "Build viewport dimensions must be positive and finite";
+			|| !finite(width)
+			|| !finite(height)) throw new Exception("Build viewport dimensions must be positive and finite");
 		viewportWidth = width;
 		viewportHeight = height;
 	}
@@ -694,7 +696,7 @@ class BuildContext implements Disposable {
 
 	function claimId(id:WidgetId, localKey:String):Void {
 		if (!buildingRenderScope && !claimed.add(id.value))
-			throw 'Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${scope.widgetPath(localKey).toString()}';
+			throw new Exception('Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${scope.widgetPath(localKey).toString()}');
 	}
 
 	/** Logical owner/resource identities need not introduce a render node or claim a retained body's root twice. */
@@ -827,16 +829,14 @@ class BuildContext implements Disposable {
 		var queue = pendingBindings;
 		var reapply = reapplyBindings;
 		if ((queue == null || queue.length == 0) && (reapply == null || reapply.length == 0)) return;
-		var failed = false;
-		var firstError:Dynamic = null;
+		var firstError:Null<Exception> = null;
 		if (queue != null && queue.length > 0) {
 			var index = 0;
 			while (index < queue.length) {
 				var binding = queue[index++];
 				if (binding.disposed) continue;
-				try binding.flush(root) catch (error:Dynamic) {
-					if (!failed) firstError = error;
-					failed = true;
+				try binding.flush(root) catch (error:Exception) {
+					if (firstError == null) firstError = error;
 				}
 			}
 			var kept = 0;
@@ -850,14 +850,13 @@ class BuildContext implements Disposable {
 			var index = 0;
 			while (index < reapply.length) {
 				var binding = reapply[index];
-				try binding.flush(root) catch (error:Dynamic) {
-					if (!failed) firstError = error;
-					failed = true;
+				try binding.flush(root) catch (error:Exception) {
+					if (firstError == null) firstError = error;
 				}
 				if (index < reapply.length && reapply[index] == binding) index++;
 			}
 		}
-		if (failed) throw firstError;
+		if (firstError != null) throw firstError;
 	}
 
 	@:allow(haxeon.ui.core.UiContext) function retryBindings():Void {
@@ -889,7 +888,8 @@ class BuildContext implements Disposable {
 
 	/** Start the lifetime of geometry feedback priors after event edits for this submission have been captured. */
 	public function beginLayoutSubmission(previousInstances:IntNodeMap<RenderNode>):Void {
-		if (previousInstances == null) throw "A layout submission requires its previous physical instances";
+		if (previousInstances == null)
+			throw new Exception("A layout submission requires its previous physical instances");
 		submittedInstances = previousInstances;
 		retainedEditEpoch++;
 	}
@@ -921,7 +921,7 @@ class BuildContext implements Disposable {
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
 		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
-			throw "A geometry callback changed a render node; change it while building, or in afterBuild";
+			throw new Exception("A geometry callback changed a render node; change it while building, or in afterBuild");
 		if (node.editRecordedEpoch == editAnnounceEpoch) return;
 		node.editRecordedEpoch = editAnnounceEpoch;
 		if (RenderCost.enabled) RenderCost.edits.push(node.styleType == null ? "node" : node.styleType);
@@ -1108,7 +1108,7 @@ class BuildContext implements Disposable {
 	 * decorate it this way instead of editing what `build` returned: the modifier is applied after each body run.
 	 */
 	public function build(view:View, ?modifier:RootModifier):ViewRoot {
-		if (view == null) throw "A view is required";
+		if (view == null) throw new Exception("A view is required");
 		if (modifier == null) return view.build(this);
 		if (view.scopeKey() == null) {
 			var node = view.build(this).node();
@@ -1126,7 +1126,7 @@ class BuildContext implements Disposable {
 		var node = view.build(this);
 		if (pendingModifier != null) {
 			pendingModifier = null;
-			throw "A component's build must mount it with mountComponent";
+			throw new Exception("A component's build must mount it with mountComponent");
 		}
 		return node;
 	}
@@ -1145,14 +1145,14 @@ class BuildContext implements Disposable {
 			var change = owner.callerChanges();
 			var ownerRoot = owner.root;
 			if (change != null && ownerRoot != null)
-				throw 'A caller changed the ${change} of component root ${stateStore.describe(ownerRoot.id)}; pass a RootModifier to BuildContext.build instead';
+				throw new Exception('A caller changed the ${change} of component root ${stateStore.describe(ownerRoot.id)}; pass a RootModifier to BuildContext.build instead');
 		}
 	}
 
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
 	public function mountComponent(component:View):RenderNode {
 		var key = component.scopeKey();
-		if (key == null) throw "Only a component, a view with a scope key, mounts in a scope of its own";
+		if (key == null) throw new Exception("Only a component, a view with a scope key, mounts in a scope of its own");
 		var modifier = pendingModifier;
 		pendingModifier = null;
 		var previousScope = scope;
@@ -1172,7 +1172,7 @@ class BuildContext implements Disposable {
 			previous.keep(component, scope, styleParent, scopedSheets);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
-			if (root == null) throw "Reused render scope has no root";
+			if (root == null) throw new Exception("Reused render scope has no root");
 			// Swapping the modifier edits a submitted root: announce it so the frame compares it with what was shown.
 			if (previous.hasModifier() || modifier != null) recordPrior(root);
 			previous.setModifier(null);
@@ -1196,7 +1196,7 @@ class BuildContext implements Disposable {
 			stateStore.installScope(owner);
 			mountedScopes.set(identity.value, owner);
 			if (modifier != null) owner.setModifier(modifier);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			owner.dispose();
 			removeRenderScope(owner);
 			// A failed description did not replace the mounted instance. Its distinct
@@ -1206,7 +1206,7 @@ class BuildContext implements Disposable {
 			throw error;
 		}
 		var mountedRoot = owner.root;
-		if (mountedRoot == null) throw "Mounted render scope has no root";
+		if (mountedRoot == null) throw new Exception("Mounted render scope has no root");
 		mountedScopeRoots.set(mountedRoot.id.value, mountedRoot);
 		frameMountedScopes.push(owner);
 		return mountedRoot;
@@ -1293,7 +1293,7 @@ class BuildContext implements Disposable {
 	public function latestDescription<T:View>():Void->T {
 		var current = activeRenderScope;
 		if (current == null)
-			throw "latestDescription is for a component's body";
+			throw new Exception("latestDescription is for a component's body");
 		final owner:RenderScope = current;
 		return () -> cast owner.latest;
 	}
@@ -1682,7 +1682,8 @@ class BuildContext implements Disposable {
 		keeps one identity, and its state, wherever it moves. Keys must be unique among the subtrees built under `base`.
 	**/
 	public function withScopeUnder<T>(base:KeyScope, key:Key, build:Void->T):T {
-		if (base == null || key == null || build == null) throw "A scoped build requires a scope, a key and a callback";
+		if (base == null || key == null
+			|| build == null) throw new Exception("A scoped build requires a scope, a key and a callback");
 		var previous = scope;
 		scope = base.child(key);
 		defer scope = previous;
@@ -1767,7 +1768,7 @@ class BuildContext implements Disposable {
 
 	/** Claims IDs belonging to a retained render subtree without rebuilding it. */
 	public function claimRetainedTree(root:RenderNode):Void {
-		if (root == null) throw "A retained render subtree is required";
+		if (root == null) throw new Exception("A retained render subtree is required");
 		if (root.mayContainScope) adoptRenderScopes(root, activeRenderScope);
 		// Independent builds claim their completed tree when it returns to the enclosing build.
 		if (buildingRenderScope) return;
@@ -1775,13 +1776,14 @@ class BuildContext implements Disposable {
 	}
 
 	function claimRetainedIds(node:RenderNode):Void {
-		if (!claimed.add(node.id.value)) throw 'Duplicate retained widget ID ${node.id.value}';
+		if (!claimed.add(node.id.value)) throw new Exception('Duplicate retained widget ID ${node.id.value}');
 		for (child in node.children) claimRetainedIds(child);
 	}
 
 	/** Opens an already initialized value without supplying an unused placeholder. */
 	public function existingState<T>(id:WidgetId):State<T> {
-		if (!stateStore.contains(id)) throw 'Widget state has not been initialized for ${stateStore.describe(id)}';
+		if (!stateStore.contains(id))
+			throw new Exception('Widget state has not been initialized for ${stateStore.describe(id)}');
 		stateStore.touch(id);
 		return stateStore.handle(id);
 	}
@@ -1793,7 +1795,7 @@ class BuildContext implements Disposable {
 	 * starts again from the body's style. Structure, handlers, semantics and hit testing stay with the body.
 	 */
 	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
-		if (node == null || write == null) throw "A style binding needs a node and a function";
+		if (node == null || write == null) throw new Exception("A style binding needs a node and a function");
 		var state:State<StyleBinding> = cast resourceStateRaw(id("style-binding:" + node.id.value),
 			() -> (new StyleBinding(this):Dynamic),
 			binding -> (cast binding:StyleBinding).dispose());
@@ -1802,7 +1804,7 @@ class BuildContext implements Disposable {
 
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
 	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
-		if (node == null || read == null) throw "A semantics label binding needs a node and a getter";
+		if (node == null || read == null) throw new Exception("A semantics label binding needs a node and a getter");
 		var state:State<SemanticsLabelBinding> = cast resourceStateRaw(id("label-binding:" + node.id.value),
 			() -> (new SemanticsLabelBinding(this):Dynamic),
 			binding -> (cast binding:SemanticsLabelBinding).dispose());
@@ -1811,7 +1813,7 @@ class BuildContext implements Disposable {
 
 	/** Lazily creates widget state that is released automatically when its widget unmounts (no disposer needed). */
 	public function scopedState<T>(id:WidgetId, create:Void->T):State<T> {
-		if (id == null || create == null) throw "Scoped state requires an ID and factory";
+		if (id == null || create == null) throw new Exception("Scoped state requires an ID and factory");
 		if (!stateStore.contains(id)) {
 			stateStore.initialize(id, create());
 			stateStore.trackUnmount(id);
@@ -1822,7 +1824,7 @@ class BuildContext implements Disposable {
 	/** Lazily creates resource-backed state and releases it when its widget unmounts. */
 	public function resourceState<T>(id:WidgetId, create:Void->T, @:escaping dispose:T->Void):State<T> {
 		if (id == null || create == null
-			|| dispose == null) throw "Resource state requires an ID, factory, and disposer";
+			|| dispose == null) throw new Exception("Resource state requires an ID, factory, and disposer");
 		return cast resourceStateRaw(id, () -> (create():Dynamic), value -> dispose(cast value));
 	}
 

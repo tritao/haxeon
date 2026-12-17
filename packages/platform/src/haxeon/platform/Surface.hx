@@ -130,7 +130,7 @@ class Surface implements Disposable {
 		var callback = new SurfaceFrameCallbackCallback(handlerBridge.invoke);
 		try
 			NativeKit.nk_surface_set_frame_callback_checked(value, callback)
-		catch (error:Dynamic) {
+		catch (error:Exception) {
 			callback.close();
 			throw error;
 		}

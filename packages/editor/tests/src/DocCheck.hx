@@ -2,7 +2,7 @@ import haxeon.editor.TextDocument;
 import haxeon.editor.TextOffsetMap;
 
 class DocCheck {
-	static function check(ok:Bool, label:String):Void if (!ok) throw label;
+	static function check(ok:Bool, label:String):Void if (!ok) throw new Exception(label);
 	static function validate(doc:TextDocument, expected:String, step:Int):Void {
 		var map = new TextOffsetMap(expected);
 		check(doc.text == expected, "text at " + step);
@@ -58,11 +58,12 @@ class DocCheck {
 			]);
 		check(onLight[0] < 0.1 && onDark[0] > 0.5, "edges contrast with their surface");
 		var rejected = false;
-		try haxeon.editor.ViewportLook.preset(haxeon.editor.ViewportLook.PresetNames.length) catch (_:Dynamic)
+		try haxeon.editor.ViewportLook.preset(haxeon.editor.ViewportLook.PresetNames.length) catch (_:Exception)
 			rejected = true;
 		check(rejected, "unknown viewport lighting preset is rejected");
 		rejected = false;
-		try new haxeon.editor.ViewportLook.ViewportLight([0, 0, 0], 1, [1, 1, 1], 0) catch (_:Dynamic) rejected = true;
+		try new haxeon.editor.ViewportLook.ViewportLight([0, 0, 0], 1, [1, 1, 1],
+			0) catch (_:Exception) rejected = true;
 		check(rejected, "a light needs a direction");
 	}
 	static function editRecords():Void {

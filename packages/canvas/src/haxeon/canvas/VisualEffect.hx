@@ -61,19 +61,19 @@ class VisualEffect {
 
 	/** Encodes this normalized effect directly into `buffer` without downcast switches. */
 	internal function writeTo(buffer:CanvasCommandBuffer):Void
-		throw "Effect chain normalization left an unsupported operation";
+		throw new Exception("Effect chain normalization left an unsupported operation");
 
 	/** `value` when it is finite; otherwise throws `message`. Concrete effects check their parameters with it. */
 	public static function requireFinite(value:Float, message:String):Float {
 		if (!value.isFinite())
-			throw message;
+			throw new Exception(message);
 		return value;
 	}
 
 	/** `value` when it is finite and not negative; otherwise throws `message`. */
 	public static function requireNonNegative(value:Float, message:String):Float {
 		if (!value.isFinite() || value < 0.0)
-			throw message;
+			throw new Exception(message);
 		return value;
 	}
 
@@ -167,7 +167,7 @@ class ColorFactorEffect extends VisualEffect {
 			case EffectKind.Brightness: "Brightness factor must be finite and non-negative";
 			case EffectKind.Contrast: "Contrast factor must be finite and non-negative";
 			case EffectKind.Saturate: "Saturation factor must be finite and non-negative";
-			default: throw "A color factor effect is brightness, contrast or saturation";
+			default: throw new Exception("A color factor effect is brightness, contrast or saturation");
 		});
 	}
 
@@ -262,7 +262,7 @@ class ColorMatrixEffect extends VisualEffect {
 	public function new(matrix:Array<Float>) {
 		super(EffectKind.ColorMatrix);
 		if (matrix == null || matrix.length != ComponentCount)
-			throw "Color matrices require 20 components";
+			throw new Exception("Color matrices require 20 components");
 		this.matrix = [];
 		for (value in matrix)
 			this.matrix.push(VisualEffect.requireFinite(value,

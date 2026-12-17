@@ -217,7 +217,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function new(fonts:FontCollection, text:String, ?textStyle:TextStyle,
 			?paragraphStyle:ParagraphStyle, ?document:TextDocument) {
 		if (fonts == null || fonts.isDisposed())
-			throw "Text editor requires a live font collection";
+			throw new Exception("Text editor requires a live font collection");
 		var initialText = text == null ? "" : text;
 		sharedDocument = document;
 		offsets = document == null ? new TextDocumentBuffer(initialText) : document.storage();
@@ -323,7 +323,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	internal function syncDocument(document:TextDocument, ?deferHistoryClear:Bool = false):Bool {
 		if (document == null)
-			throw "Text editor document cannot be null";
+			throw new Exception("Text editor document cannot be null");
 		sharedDocument = document;
 		return syncBuffer(document.storage(), document.revision, deferHistoryClear);
 	}
@@ -405,7 +405,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function updateStyle(nextTextStyle:TextStyle, nextParagraphStyle:ParagraphStyle):Bool {
 		ensureLive();
 		if (nextTextStyle == null || nextParagraphStyle == null)
-			throw "Text editor styles cannot be null";
+			throw new Exception("Text editor styles cannot be null");
 		var changed = textStyle.font != nextTextStyle.font || textStyle.fontSize != nextTextStyle.fontSize
 			|| textStyle.letterSpacing != nextTextStyle.letterSpacing || paragraphStyle.wrap != nextParagraphStyle.wrap
 			|| paragraphStyle.alignment != nextParagraphStyle.alignment || paragraphStyle.lineHeight
@@ -625,7 +625,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Imports an external anchored selection only when its logical value differs. */
 	public function setAnchoredSelection(value:TextSelection, ?deferHistoryBreak:Bool = false):Bool {
 		ensureLive();
-		if (value == null) throw "Anchored selection is required";
+		if (value == null) throw new Exception("Anchored selection is required");
 		if (value.anchor == selectionAnchor && value.focus == selectionFocus
 			&& value.anchorAffinity == selectionAnchorAffinity && value.focusAffinity == selectionFocusAffinity)
 			return false;
@@ -671,7 +671,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Autocorrect: TextEditorHistoryKind.Autocorrect;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Composition: TextEditorHistoryKind.Composition;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Generic: TextEditorHistoryKind.Generic;
-			default: throw "Invalid native text edit history kind";
+			default: throw new Exception("Invalid native text edit history kind");
 		};
 	}
 
@@ -1015,7 +1015,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Deletes a selection or one shaped word as a single edit. */
 	public function deleteWord(direction:Int, macStyle:Bool = false):Bool {
 		ensureLive();
-		if (direction != -1 && direction != 1) throw "Word deletion direction must be -1 or 1";
+		if (direction != -1 && direction != 1) throw new Exception("Word deletion direction must be -1 or 1");
 		if (selectionStart != selectionEnd) return replace(selectionStart, selectionEnd, "");
 		var other = layout.moveWord(selectionFocus, direction, macStyle);
 		return replace(other.min(selectionFocus),
@@ -1241,7 +1241,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Text editor state has been disposed";
+			throw new Exception("Text editor state has been disposed");
 	}
 
 	static inline function finite(value:Float):Bool
@@ -1344,7 +1344,7 @@ class TextSelection {
 
 	/** A selection from `anchor` to `focus`. */
 	public function new(anchor:Int, focus:Int, anchorAffinity:Int = 0, focusAffinity:Int = 0) {
-		if (anchor < 0 || focus < 0) throw "Selection offsets must be non-negative";
+		if (anchor < 0 || focus < 0) throw new Exception("Selection offsets must be non-negative");
 		this.anchor = anchor;
 		this.focus = focus;
 		this.anchorAffinity = anchorAffinity;

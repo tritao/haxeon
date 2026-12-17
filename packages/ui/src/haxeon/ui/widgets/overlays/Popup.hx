@@ -125,7 +125,7 @@ class Popup implements View {
 			flipHorizontally:Bool = false,
 			?onOutsideClick:UiEvent->Bool) {
 		if (child == null || !finite(x)
-			|| !finite(y)) throw "Popup requires content and a finite parent-relative position";
+			|| !finite(y)) throw new Exception("Popup requires content and a finite parent-relative position");
 		this.key = new Key(key);
 		this.child = child;
 		this.x = x;
