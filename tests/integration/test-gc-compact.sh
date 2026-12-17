@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compaction (hl_gc_compact) gives back the pages survivors lie scattered over and keeps what it moves, with and without
-# young collections, and moves nothing once an object was hashed by its address. Many runs on four mark threads, as a race
+# young collections and concurrent marking, and moves nothing once an object was hashed by its address. Many runs on four mark threads, as a race
 # between the threads that copy shows in a few runs only.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -21,4 +21,5 @@ for young in 0 1; do
     done
     cat "$work/out"
 done
+HL_GC_CONCURRENT_MARK=1 HL_GC_CONCURRENT_VERIFY=2 "$work/compact"
 "$work/compact" refuse

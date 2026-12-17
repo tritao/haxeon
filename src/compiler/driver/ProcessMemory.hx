@@ -34,6 +34,7 @@ class ProcessMemory {
 	static inline final ONE_SHOT_HEAP_TARGET_BYTES = 440.0 * MEGABYTE;
 	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 192.0 * MEGABYTE;
 	static inline final ONE_SHOT_LIVE_RATIO = 0.5;
+	static inline final IDLE_COPY_LIMIT_BYTES = 256.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
@@ -43,8 +44,19 @@ class ProcessMemory {
 	}
 
 	/** Sets the policy of a compile server, before its first request. */
-	public static function compileServer():Void
+	public static function compileServer():Void {
+		Collector.allowMoving();
 		applyProfile("server");
+	}
+
+	/**
+	 * Gives back the pages the last builds left sparse, once no request has come for a while (`CompilerServer`): the process stops
+	 * for it, which an edit must not wait on.
+	 */
+	public static function whileIdle():Void {
+		Collector.compact(IDLE_COPY_LIMIT_BYTES);
+		Collector.trim();
+	}
 
 	/** Sets the policy of a language server (`haxeon lsp`), before its first request. */
 	public static function languageServer():Void

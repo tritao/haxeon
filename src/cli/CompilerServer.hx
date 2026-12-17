@@ -143,17 +143,23 @@ class CompilerServer {
 		try {
 			var running = true;
 			var idleDeadline = Sys.time() + idleSeconds;
+			// Whether a build ran since the heap was compacted.
+			var compacts = false;
 			while (running) {
-				// A live publication's history and the query store are written once no request has followed the build for a while,
-				// off the edit's path.
+				// A live publication's history and the query store are written, and the heap is compacted, once no request has
+				// followed the build for a while, off the edit's path.
 				var wait = Math.max(0, idleDeadline - Sys.time());
-				if (session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
+				if (compacts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
 					wait = Math.min(wait, PAUSE_SECONDS);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
 					recordLiveState(session);
 					saveQueryStore(session);
 					if (Sys.time() >= idleDeadline)
 						break;
+					if (compacts) {
+						compacts = false;
+						ProcessMemory.whileIdle();
+					}
 					continue;
 				}
 				var client = listener.accept(), answered = false, activity = false, compiled = false, status = 0;
@@ -330,8 +336,10 @@ class CompilerServer {
 					if (built != null && Sys.getEnv("HAXEON_COMPILER_CENSUS") != null
 						&& CompilerMemoryCensus.run(session))
 						running = false;
-					if (!once && running)
+					if (!once && running) {
 						ProcessMemory.betweenRequests();
+						compacts = true;
+					}
 				}
 				if (activity)
 					idleDeadline = Sys.time() + idleSeconds;
