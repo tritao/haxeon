@@ -49,14 +49,18 @@ class HlcFunctionLower {
 
 	var body:IrBody = EMPTY_BODY;
 
-	/** Where the C text goes; null while the function is collected (`collect`), which writes nothing. */
-	var out:Null<StringBuf>;
+	/** Where the C text of the function being lowered goes, what it names, and the source paths its `#line`s name. */
+	var out = new StringBuf();
 
-	/** Per-lowering usage sink, `#line` source paths, and value-array read flag for parallel-safe lowering. */
-	var usage:Null<HlcUsage> = null;
-	var sourcePaths:Null<SymbolMap<Bool>> = null;
+	var usage = new HlcUsage();
+	var sourcePaths:SymbolMap<Bool> = new SymbolMap();
+
+	/** Whether the function last lowered reads value arrays inline, which `hlc.h`'s view helper serves. */
 	public var readsValueArrays(default, null) = false;
-	var parallelReadOnly = false;
+
+	/** The C string literal of each source path a `#line` named, kept across functions. */
+	final quotedPaths:SymbolMap<String> = new SymbolMap();
+
 	var valueTypes:Array<Int> = [];
 	var nullValues:Array<Bool> = [];
 	var nonNull = new IrValueMarks();
@@ -89,97 +93,163 @@ class HlcFunctionLower {
 	}
 
 	/**
-	 * Records what lowering the function in slot `slot`, whose body is `source`, uses, and writes nothing: it is lowered as
-	 * `lower` lowers it, so every type, global and inline allocation it names is interned in the module's tables (`HlcModule`
-	 * hands out no C names while it collects). Every function is collected before any is written, so the C names are settled
-	 * first and lowering then only reads the tables (`HlcModule.typeIndex` and the others fail for anything not collected).
+	 * Interns in the module's tables what lowering the function in slot `slot`, whose body is `source`, looks up, and writes
+	 * nothing. Every function is collected before any is lowered, so the C names are settled first and lowering only reads the
+	 * tables (`HlcModule.typeIndex` and the others fail for anything not collected). It visits what `lower` looks up in the
+	 * order `lower` looks it up, without writing any text: the scalar locals' types, the type of every value a reachable row
+	 * defines, the typed interface key, then each reachable row's operands (a value a reachable row defines is collected
+	 * already, so these add the arguments; a phi's only from a reachable predecessor, as `edge` reads them) and what the row
+	 * names by itself: String literals, enum constants, structure records and field names, type values, the call error of a
+	 * dynamic closure call, inline allocations and the Bytes header.
 	 */
-	public function collect(source:IrBody, slot:Int):Void
-		lower(source, slot, null);
+	public function collect(source:IrBody, slot:Int):Void {
+		body = source;
+		markReachable();
+		valueTypes.truncate(0);
+		for (_ in 0...body.valueLimit())
+			valueTypes.push(-1);
+		scalarLocalTypes.truncate(0);
+		scalarLocals.reset(body, module.view, type -> {
+			scalarLocalTypes.push(module.collectType(type));
+			return scalarLocalTypes.length - 1;
+		});
+		eachRow((_, row) -> {
+			var output = body.output(row);
+			if (output.exists())
+				collectValue(output);
+		});
+		var key = module.view.typedInterfaceKey(body.name);
+		if (key != null)
+			module.collectType(IrType.Abstract(key));
+		eachRow((_, row) -> collectRow(row));
+	}
 
-	/** Writes the C definition of the function in slot `slot`, whose body is `source`, to `output`; `collect` passes none. */
-	public function lower(source:IrBody, slot:Int, output:Null<StringBuf>):Void {
-		usage = output == null ? null : module.usage;
-		sourcePaths = null;
-		parallelReadOnly = false;
-		readsValueArrays = false;
-		lowerBody(source, slot, output);
-		if (readsValueArrays)
-			module.readsValueArrays = true;
+	/** The HashLink type of `value`, interned (`collect`). */
+	function collectValue(value:IrValueId):Int {
+		var known = valueTypes[value];
+		if (known < 0) {
+			known = module.collectTypeById(body.valueTypeId(value));
+			valueTypes[value] = known;
+		}
+		return known;
+	}
+
+	/** What lowering row `row` (`lowerRow`, `lowerTerminator`, `edge`) looks up besides the types of the values it defines. */
+	function collectRow(row:Int):Void {
+		var opcode = body.opcode(row);
+		if (opcode == IrOpcode.Phi) {
+			for (index in 0...body.operandCount(row))
+				if (reachable[body.blockIndex(body.auxInt(row, index))])
+					collectValue(body.operand(row, index));
+		} else
+			for (index in 0...body.operandCount(row))
+				collectValue(body.operand(row, index));
+		switch opcode {
+			case IrOpcode.ConstString:
+				module.collectStringConstant(body.string(row));
+			case IrOpcode.TypeValue:
+				collectTypeValue(body.typeOperand(row));
+			case IrOpcode.CallClosure:
+				if (types.kind(collectValue(body.operand(row, 0))) == HlType.Dyn)
+					module.collectStringConstant(HlLoweringDecisions.CALL_ERROR);
+			case IrOpcode.NewObject, IrOpcode.ValueInit:
+				var output = body.output(row);
+				if (module.inlineAllocation && scalarLocals.get(output) == null) {
+					var type = collectValue(output);
+					if (types.kind(type) == HlType.Obj)
+						module.collectAllocation(type);
+				}
+			case IrOpcode.StructureGet, IrOpcode.StructureSet:
+				switch body.valueType(body.operand(row, 0)) {
+					case Structure(shape):
+						module.collectType(IrType.Obj(shape));
+						module.collectStringConstant(IrStructureAccess.fieldName(body, row));
+					default:
+				}
+			case IrOpcode.MakeEnum:
+				if (HlLoweringDecisions.isEnumConstant(body, row))
+					module.collectEnumConstant(body.symbol(row).name, body.auxInt(row, 1));
+			case IrOpcode.Call:
+				var base = fastPathBase(body.symbol(row).name);
+				switch HlLoweringDecisions.classifyCall(base, body.symbol(row).intrinsic()) {
+					case BytesGet, BytesSet:
+						module.collectRuntimeHeader(BytesHeader);
+					case Plain, StringEqual if (isDirectBytesCall(base)):
+						module.collectRuntimeHeader(BytesHeader);
+					default:
+				}
+			default:
+		}
+	}
+
+	/** What `typeValue` looks up for `type`. */
+	function collectTypeValue(type:IrType):Void {
+		if (HlLoweringDecisions.sizedElementTypeNative(type) != null)
+			return;
+		var nested = HlLoweringDecisions.nestedArrayElement(type);
+		if (nested != null)
+			collectTypeValue(nested);
+		else
+			switch type {
+				case Virtual(_):
+				default: module.collectType(type);
+			}
 	}
 
 	/**
-	 * Parallel-safe lowering into caller-owned `output`, `targetUsage`, and `targetPaths` without mutating `module` or `types`.
-	 * Callers must have run `collect` and `settleNames` first.
+	 * Writes the C definition of the function in slot `slot`, whose body is `source`, to `output`, recording what it names in
+	 * `targetUsage` and the source paths of its `#line`s in `targetPaths`. It only reads the module, which `collect` and
+	 * `HlcModule.settleNames` made final, so each thread lowers with its own instance.
 	 */
-	public function lowerInto(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
+	public function lower(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
 			targetPaths:SymbolMap<Bool>):Void {
+		out = output;
 		usage = targetUsage;
 		sourcePaths = targetPaths;
-		parallelReadOnly = true;
 		readsValueArrays = false;
-		lowerBody(source, slot, output);
+		lowerBody(source, slot);
 	}
 
 	inline function cTypeOf(index:Int):String
-		return types.cTypeInto(index, usage);
+		return types.cType(index, usage);
 
 	inline function structNameOf(index:Int):String
-		return types.structNameInto(index, usage);
-
-	inline function fieldsOf(index:Int):Array<HlcField>
-		return parallelReadOnly ? types.knownFields(index) : types.fields(index);
+		return types.structName(index, usage);
 
 	inline function functionPointerOf(slot:Int):String
-		return module.functionPointerInto(slot, usage);
+		return module.functionPointer(slot, usage);
 
 	inline function typeDescriptorOf(type:Int):String
-		return module.typeDescriptorInto(type, usage);
+		return module.typeDescriptor(type, usage);
 
 	inline function globalPointerOf(global:Int):String
-		return module.globalPointerInto(global, usage);
+		return module.globalPointer(global, usage);
 
-	inline function allocationOf(type:Int):String
-		return parallelReadOnly ? module.allocationInto(type, usage) : module.allocation(type);
-
-	inline function typeIndexOf(type:IrType):Int
-		return parallelReadOnly ? module.lookupTypeIndex(type) : module.typeIndex(type);
-
-	inline function runtimeHeaderOf(kind:HlRuntimeHeader):Int
-		return parallelReadOnly ? module.lookupRuntimeHeader(kind) : module.runtimeHeader(kind);
-
-	inline function stringConstantOf(value:String):Int
-		return parallelReadOnly ? module.lookupStringConstant(value) : module.stringConstant(value);
-
-	inline function enumConstantOf(name:String, constructor:Int):Int
-		return parallelReadOnly ? module.lookupEnumConstant(name, constructor) : module.enumConstant(name, constructor);
-
+	/** The C string literal of `path` for a `#line` directive, recording that a directive names it. */
 	function linePathOf(path:String):String {
-		if (parallelReadOnly) {
-			if (sourcePaths != null)
-				sourcePaths.set(SymbolTable.intern(path), true);
-			return HlcModule.quote(path);
+		var id = SymbolTable.intern(path);
+		sourcePaths.set(id, true);
+		var quoted = quotedPaths.get(id);
+		if (quoted == null) {
+			quoted = HlcModule.quote(path);
+			quotedPaths.set(id, quoted);
 		}
-		return module.linePath(path);
+		return quoted;
 	}
 
-	function lowerBody(source:IrBody, slot:Int, output:Null<StringBuf>):Void {
+	function lowerBody(source:IrBody, slot:Int):Void {
 		body = source;
-		out = output;
 		temporaries = 0;
 		lastLine = -1;
 		lastPath = "";
 		directive = "";
 		linesSinceDirective = 0;
-		// The proofs that drop checks change only the text, which collecting does not write.
-		if (out != null) {
-			var receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(body),
-				receiver = receiverClass != null
-					&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, module.object(receiverClass));
-			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph.reset(body), nonNullScratch,
-				receiver, module.nonNullFieldsOfId, module.nonNullArgumentsOf(body.name), module.returnsNonNullId,
-				module.isNonNullGlobalId);
-		}
+		var receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(body),
+			receiver = receiverClass != null
+				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, module.object(receiverClass));
+		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph.reset(body), nonNullScratch, receiver,
+			module.nonNullFieldsOfId, module.nonNullArgumentsOf(body.name), module.returnsNonNullId,
+			module.isNonNullGlobalId);
 		var limit = body.valueLimit();
 		valueTypes.truncate(0);
 		nullValues.truncate(0);
@@ -201,7 +271,7 @@ class HlcFunctionLower {
 		}
 		scalarLocalTypes.truncate(0);
 		scalarLocals.reset(body, module.view, type -> {
-			scalarLocalTypes.push(typeIndexOf(type));
+			scalarLocalTypes.push(module.typeIndex(type));
 			return scalarLocalTypes.length - 1;
 		});
 		hasTry = false;
@@ -235,7 +305,7 @@ class HlcFunctionLower {
 		lastLine = -1;
 		// The definition repeats the declaration's section and inlining (`HLC_FUNCTION`): MSVC's `code_seg` applies where a
 		// function is defined.
-		write('HLC_FUNCTION ${module.prototypeInto(slot, [for (argument in arguments) v(argument)], usage)} {\n');
+		write('HLC_FUNCTION ${module.prototype(slot, [for (argument in arguments) v(argument)], usage)} {\n');
 		var isArgument:Map<Int, Bool> = [];
 		for (index in 0...arguments.length)
 			isArgument.set(arguments[index], true);
@@ -295,8 +365,7 @@ class HlcFunctionLower {
 	}
 
 	inline function write(text:String):Void
-		if (out != null)
-			out.add(text);
+		out.add(text);
 
 	/** The runtime call `name` is, or is the shared helper of (`IrSharedRuntimeCalls`). */
 	static function fastPathBase(name:String):String {
@@ -312,7 +381,7 @@ class HlcFunctionLower {
 			signature:{arguments:Array<Int>, result:Int}):Void {
 		var slotNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
 			entryNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
-			keyType = typeIndexOf(IrType.Abstract(key)),
+			keyType = module.typeIndex(IrType.Abstract(key)),
 			slotType = module.slotResult(slotNative);
 		var receiver = '(vdynamic*)${v(arguments[0])}';
 		write('\t{ static ${cTypeOf(slotType)} slot_cache; ${cTypeOf(slotType)} slot = hlc_atomic_load(&slot_cache); if( !slot ) { slot = ${callExpression(slotNative, [typeAddress(keyType)], [module.typeRef])}; hlc_atomic_store(&slot_cache, slot); }\n');
@@ -451,8 +520,6 @@ class HlcFunctionLower {
 
 	/** A `#line` directive when the row's source line differs from the last one written, so C debug info names Haxe lines. */
 	function position(row:Int):Void {
-		if (out == null)
-			return;
 		var position = body.position(row), located = position.located();
 		// Rows of no source are where `HlLower` puts them: line 1 of `<generated>`.
 		var sources = module.code.sources,
@@ -473,14 +540,11 @@ class HlcFunctionLower {
 	var linesSinceDirective = 0;
 
 	function line(text:String):Void {
-		var output = out;
-		if (output == null)
-			return;
 		if (linesSinceDirective++ > 0 && directive != "")
-			output.add(directive);
-		output.add("\t");
-		output.add(text);
-		output.add("\n");
+			out.add(directive);
+		out.add("\t");
+		out.add(text);
+		out.add("\n");
 	}
 
 	/** Loads `output` from `address`, a `char*`, as `aux` says: the size shifted left by one, then whether it is signed. */
@@ -502,11 +566,11 @@ class HlcFunctionLower {
 		return valueNames[id];
 	}
 
-	/** The HashLink type of `value`, interned on first use: a value no reachable row defines may name a type the assembly never registered. */
+	/** The HashLink type of `value`, looked up on first use, as only the values `collect` visits were collected. */
 	function typeOf(value:IrValueId):Int {
 		var known = valueTypes[value];
 		if (known < 0) {
-			known = typeIndexOf(body.valueType(value));
+			known = module.typeIndexById(body.valueTypeId(value));
 			valueTypes[value] = known;
 		}
 		return known;
@@ -547,7 +611,7 @@ class HlcFunctionLower {
 	}
 
 	function nullCheck(row:Int, receiver:IrValueId, ?field:String):Void {
-		if (out == null || nonNull.has(row) || scalarLocals.get(receiver) != null)
+		if (nonNull.has(row) || scalarLocals.get(receiver) != null)
 			return;
 		// The JIT names the field a failed check was for; a check before anything else reads "Null access".
 		if (field != null)
@@ -570,7 +634,7 @@ class HlcFunctionLower {
 		return typeAddress(switch type {
 			// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
 			case Virtual(name): module.symbols.interfaceType(name);
-			default: typeIndexOf(type);
+			default: module.typeIndex(type);
 		});
 	}
 
@@ -584,7 +648,7 @@ class HlcFunctionLower {
 		Pointer stores may read their previous value for the concurrent collector.
 		Any operation outside this list can observe the object or interrupt initialization. */
 	function inlineNew(row:Int, type:Int):String {
-		var args = '&${allocationOf(type)},${typeAddress(type)}', name = structNameOf(type);
+		var args = '&${module.allocation(type, usage)},${typeAddress(type)}', name = structNameOf(type);
 		var object = body.output(row), next = body.nextRow(row), count = 0, bytes = 0;
 		while (next >= 0) {
 			switch body.opcode(next) {
@@ -653,7 +717,7 @@ class HlcFunctionLower {
 				else
 					line('${v(output)} = NULL;');
 			case IrOpcode.ConstString:
-				var global = stringConstantOf(body.string(row));
+				var global = module.stringConstant(body.string(row));
 				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
 			case IrOpcode.TypeValue:
 				assign(row, typeValue(body.typeOperand(row)), module.typeRef);
@@ -896,9 +960,9 @@ class HlcFunctionLower {
 		var recordType:IrType = switch body.valueType(object) {
 			case Structure(shape): Obj(shape);
 			default: throw new InternalError('A structure access on a value that is not a structure in ${body.name}');
-		}, record = typeIndexOf(recordType);
+		}, record = module.typeIndex(recordType);
 		var field:Null<HlcField> = null;
-		for (candidate in fieldsOf(record))
+		for (candidate in types.fields(record))
 			if (candidate.name == name)
 				field = candidate;
 		if (field == null)
@@ -906,7 +970,7 @@ class HlcFunctionLower {
 		var place = '((${structNameOf(record)}*)${v(object)})->f${field.index}',
 			storage = integerStorage(recordType, name, field.type),
 			slot = module.requireSlot(IrStructureAccess.helper(body, row)),
-			global = stringConstantOf(name);
+			global = module.stringConstant(name);
 		line('if( ${v(object)} && ((hl_type**)${v(object)})[0] == ${typeAddress(record)} ) {');
 		if (write) {
 			if (storage != null)
@@ -954,7 +1018,7 @@ class HlcFunctionLower {
 
 	/** Whether `index` is in range of `array`: checked since nothing could shrink it, or proved by the loops around the access. */
 	function inRange(array:IrValueId, index:IrValueId):Bool
-		return out == null || arrayBounds.isProven(array, index)
+		return arrayBounds.isProven(array, index)
 			|| arrayBounds.provenByLoop(array, index, currentBlock);
 
 	function requireArray(array:IrValueId):Void
@@ -970,7 +1034,7 @@ class HlcFunctionLower {
 
 	function fieldOf(object:IrValueId, name:String):HlcField {
 		var type = objectType(object);
-		for (field in fieldsOf(type))
+		for (field in types.fields(type))
 			if (field.name == name)
 				return field;
 		throw new InternalError('Object ${types.typeName(type)} has no field $name in ${body.name}');
@@ -1285,20 +1349,17 @@ class HlcFunctionLower {
 
 	/** `HlLower.lowerRuntimeFastPath`'s byte read and write, as `lowerArrayPush` writes a push. */
 	function lowerBytesAccess(row:Int, base:String, get:Bool):Void {
-		var native = module.requireSlot(base), header = runtimeHeaderOf(BytesHeader);
-		if (out == null)
-			return;
+		var native = module.requireSlot(base), header = module.runtimeHeader(BytesHeader);
 		var slow = callOf(row, native), out = target(row);
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
 		var headerStruct = structNameOf(header),
 			data = "",
 			length = "";
-		if (this.out != null)
-			for (field in fieldsOf(header))
-				if (field.name == "data")
-					data = 'f${field.index}';
-				else if (field.name == "length")
-					length = 'f${field.index}';
+		for (field in types.fields(header))
+			if (field.name == "data")
+				data = 'f${field.index}';
+			else if (field.name == "length")
+				length = 'f${field.index}';
 		var index = v(body.operand(row, 1));
 		line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && (unsigned)$index < (unsigned)b$id->$length) ) {');
 		if (get)
@@ -1314,26 +1375,19 @@ class HlcFunctionLower {
 	 * `native/runtime/bytes.c` with `memcpy` so clang/gcc emit single load/store instructions without strict-aliasing UB.
 	 */
 	function lowerDirectBytesCall(row:Int, name:String):Bool {
-		switch name {
-			case "__bytes_length", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float", "__bytes_get_double",
-				"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double", "__bytes_try_blit":
-			default:
-				return false;
-		}
-		var header = runtimeHeaderOf(BytesHeader);
+		if (!isDirectBytesCall(name))
+			return false;
+		var header = module.runtimeHeader(BytesHeader);
 		if (name != "__bytes_length" && name != "__bytes_get_data")
 			module.requireSlot(name);
-		if (out == null)
-			return true;
 		var headerStruct = structNameOf(header),
 			data = "",
 			length = "";
-		if (this.out != null)
-			for (field in fieldsOf(header))
-				if (field.name == "data")
-					data = 'f${field.index}';
-				else if (field.name == "length")
-					length = 'f${field.index}';
+		for (field in types.fields(header))
+			if (field.name == "data")
+				data = 'f${field.index}';
+			else if (field.name == "length")
+				length = 'f${field.index}';
 		var receiver = v(body.operand(row, 0)), out = target(row), id = temporaries++;
 		switch name {
 			case "__bytes_length":
@@ -1369,6 +1423,15 @@ class HlcFunctionLower {
 		}
 		return true;
 	}
+
+	/** Whether `name` is a Bytes intrinsic `lowerDirectBytesCall` writes inline, reading the Bytes header's fields. */
+	static function isDirectBytesCall(name:String):Bool
+		return switch name {
+			case "__bytes_length", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float", "__bytes_get_double",
+				"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double", "__bytes_try_blit":
+				true;
+			default: false;
+		};
 
 	/**
 	 * Direct straight-line C lowering for hot leaf runtime primitives (`strings.c`, `core.c`, `int64.c`, scalar `arrays.c`):
@@ -1728,7 +1791,7 @@ class HlcFunctionLower {
 		line('if( !${v(closure)} ) hl_null_access();');
 		if (types.kind(typeOf(closure)) == HlType.Dyn) {
 			var slot = module.requireSlot("__reflect_is_function");
-			var error = stringConstantOf(HlLoweringDecisions.CALL_ERROR);
+			var error = module.stringConstant(HlLoweringDecisions.CALL_ERROR);
 			line('if( !${callExpression(slot, [v(closure)], [typeOf(closure)])} ) hl_throw((vdynamic*)*${globalAddress(error)});');
 			var id = temporaries++;
 			line('{ vdynamic *args$id[] = {${[for (value in arguments) '(vdynamic*)${v(value)}'].concat(["NULL"]).join(",")}};');
@@ -1790,7 +1853,7 @@ class HlcFunctionLower {
 		}
 		var arguments = operandsFrom(row, 0);
 		if (HlLoweringDecisions.isEnumConstant(body, row)) {
-			var global = enumConstantOf(body.symbol(row).name, constructor);
+			var global = module.enumConstant(body.symbol(row).name, constructor);
 			line('${v(output)} = (venum*)*${globalAddress(global)};');
 			line('if( !${v(output)} ) { ${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor); hl_gc_store_ref(${globalAddress(global)},(void*)${v(output)},NULL); }');
 			return;

@@ -329,9 +329,9 @@ class HxiHaxeEmitter {
 						if (resultType == null)
 							throw new InternalError('Missing result type for "${fn.name}"');
 						{
-							size: size,
-							alignment: alignment,
-							pointerFree: pointerFreeValue(resultType, declarations, [])
+							size:size,
+								alignment:alignment,
+								pointerFree:pointerFreeValue(resultType, declarations, [])
 						};
 					case _: null;
 				};
@@ -2318,11 +2318,13 @@ class HxiHaxeEmitter {
 				].join(" || ");
 				output.add('\tif ($overflow) {\n');
 			} else {
-				// The size query's result is ignored: many APIs report insufficient capacity there.
+				// The size query's status stands only when nothing is left to fetch: with a size, many APIs report
+				// insufficient capacity there; without one, it is the answer (a failure such as not-found, or an empty
+				// success), and a second call would repeat any prompt or round-trip behind it.
 				var query = [for (index in 0...queryArguments.length) queryArguments[index]];
 				for (queried in queries)
 					query[query.indexOf('__out_${queried.name}')] = "null";
-				output.add('\t__hxi_raw_$nativeName(${query.join(", ")});\n');
+				output.add('\t${status}__hxi_raw_$nativeName(${query.join(", ")});\n');
 			}
 			var indent = retry ? "\t\t" : "\t";
 			for (query in queries) {
@@ -2332,9 +2334,12 @@ class HxiHaxeEmitter {
 				output.add('$indent${queriedStorage(query, !retry)}\n');
 				output.add('${indent}__hxi_struct_setI32(__out_${query.count}, 0, $capacity);\n');
 			}
-			output.add('$indent$status$call;\n');
 			if (retry)
-				output.add('\t}\n');
+				output.add('$indent$status$call;\n\t}\n');
+			else {
+				var fetch = [for (query in queries) '__capacity_${query.name} != 0'].join(" || ");
+				output.add('\tif ($fetch) $status$call;\n');
+			}
 			for (query in queries) {
 				var capacity = '__capacity_${query.name}',
 					length = '__length_${query.name}',
@@ -3548,7 +3553,8 @@ class HxiHaxeEmitter {
 					owner = separator < 0 ? "" : projected.haxeType.substr(0, separator),
 					name = projected.haxeType.substr(separator + 1),
 					module = separator < 0
-						? (profile == null ? null : profile.typeModule != null ? profile.typeModule : profile.functionModule)
+						? (profile == null ? null : profile.typeModule != null
+						? profile.typeModule : profile.functionModule)
 						: compiler.core.QualifiedName.last(owner);
 				if (module == null) module = abi.interfaceName;
 				if (module == null) throw new InternalError("Missing native enum owning module");
@@ -3560,7 +3566,8 @@ class HxiHaxeEmitter {
 		The native integer `raw` as the type `value` projects to: flags masked to their declared bits, a closed enum checked by
 		its decoder, a plain integer itself.
 	**/
-	static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi, profile:Null<HxiProjectionProfile>):String {
+	static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi,
+			profile:Null<HxiProjectionProfile>):String {
 		var mask = nativeFlagsMask(value, abi);
 		if (mask != null) {
 			var projected = project(value, false, profile);

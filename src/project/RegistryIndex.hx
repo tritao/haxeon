@@ -116,20 +116,20 @@ class RegistryIndex {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
 		}
-		if (!Reflect.isObject(raw) || (raw is Array))
+		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$path must contain a JSON object');
 		var rawPackages:Dynamic = Reflect.field(raw, "packages");
-		if (!Reflect.isObject(rawPackages) || (rawPackages is Array))
+		if (!ManifestSchema.isObject(rawPackages))
 			throw new InternalError('$path "packages" must be an object');
 		var packages:Map<String, Array<RegistryVersion>> = new Map();
 		for (name in Reflect.fields(rawPackages)) {
 			var packageData:Dynamic = Reflect.field(rawPackages, name),
 				rawVersions:Dynamic = Reflect.field(packageData, "versions");
-			if (!Reflect.isObject(packageData) || (packageData is Array) || !(rawVersions is Array))
+			if (!ManifestSchema.isObject(packageData) || !(rawVersions is Array))
 				throw new InternalError('$path package "$name" requires a versions array');
 			var versions:Array<RegistryVersion> = [];
 			for (rawVersion in (cast rawVersions:Array<Dynamic>)) {
-				if (!Reflect.isObject(rawVersion) || (rawVersion is Array))
+				if (!ManifestSchema.isObject(rawVersion))
 					throw new InternalError('$path package "$name" contains an invalid release');
 				var version = requiredString(rawVersion, "version", path),
 					livePath = optionalString(rawVersion, "path", '$path package "$name" release "$version"'),
@@ -168,7 +168,7 @@ class RegistryIndex {
 			raw = {version: 1, packages: {}};
 		}
 		var rawPackages:Dynamic = Reflect.field(raw, "packages");
-		if (!Reflect.isObject(rawPackages) || (rawPackages is Array))
+		if (!ManifestSchema.isObject(rawPackages))
 			throw new InternalError('$path "packages" must be an object');
 		var packageData:Dynamic = Reflect.field(rawPackages, name);
 		if (packageData == null) {

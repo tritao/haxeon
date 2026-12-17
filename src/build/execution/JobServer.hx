@@ -34,28 +34,47 @@ class JobServer {
 	public static function start(directory:String, tokens:Int):Null<JobServer> {
 		if (Sys.systemName() == "Windows" || tokens < 1)
 			return null;
-		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
+		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]),
+			process:Null<Process> = null;
 		try {
-			if (!FileSystem.exists(directory))
-				FileSystem.createDirectory(directory);
-			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0)
+			Directories.ensure(directory);
+			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0) {
+				removeFifo(fifo);
 				return null;
+			}
 			// `$0` is the FIFO and `$1` the token bytes. Exit once Haxeon is gone so an aborted build leaves no pool.
 			var script =
 				'exec 9<>"$$0" || exit 1; printf %s "$$1" >&9; echo ready; while kill -0 $$PPID 2>/dev/null; do sleep 1; done',
-				process = new Process("sh", ["-c", script, fifo, StringTools.lpad("", "+", tokens)]);
-			if (process.stdout.readLine() != "ready") {
-				process.kill();
-				process.close();
-				return null;
-			}
-			return new JobServer(fifo, tokens, process);
-		} catch (_:Dynamic) {
-			try
+				started = new Process("sh", ["-c", script, fifo, StringTools.lpad("", "+", tokens)]);
+			process = started;
+			if (started.stdout.readLine() == "ready")
+				return new JobServer(fifo, tokens, started);
+		} catch (_:Dynamic) {}
+		// The helper did not start or never reported its pool: nothing else will remove the FIFO.
+		if (process != null)
+			finish(process);
+		removeFifo(fifo);
+		return null;
+	}
+
+	/** Stops `process` and waits for it, so it leaves no zombie, before releasing its handles. */
+	static function finish(process:Process):Void {
+		try
+			process.kill()
+		catch (_:Dynamic) {}
+		try
+			process.exitCode()
+		catch (_:Dynamic) {}
+		try
+			process.close()
+		catch (_:Dynamic) {}
+	}
+
+	static function removeFifo(fifo:String):Void {
+		try
+			if (FileSystem.exists(fifo))
 				FileSystem.deleteFile(fifo)
-			catch (_:Dynamic) {}
-			return null;
-		}
+		catch (_:Dynamic) {}
 	}
 
 	/** Blocks until a token is available. The caller must `release` it. */
@@ -69,12 +88,9 @@ class JobServer {
 	public function stop():Void {
 		var current = holder;
 		if (current != null) {
-			current.kill();
-			current.close();
 			holder = null;
+			finish(current);
 		}
-		try
-			FileSystem.deleteFile(path)
-		catch (_:Dynamic) {}
+		removeFifo(path);
 	}
 }

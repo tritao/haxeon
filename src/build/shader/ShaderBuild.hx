@@ -1,5 +1,6 @@
 package build.shader;
 
+import build.execution.AtomicFile;
 import build.execution.Directories;
 import build.execution.ProcessRunner;
 import compiler.core.DiagnosticCode;
@@ -226,25 +227,12 @@ class ShaderBuild {
 		return Sha256.make(File.getBytes(path)).toHex();
 
 	static function unique(path:String):String
-		return path + "." + Std.string(Sys.time()).split(".").join("") + "." + Std.random(0x3fffffff);
+		return AtomicFile.uniqueTemp(path, "work");
 
 	static function publish(path:String, text:String):Void {
 		if (FileSystem.exists(path) && File.getContent(path) == text)
 			return;
-		Directories.ensure(Path.directory(path));
-		var temporary = unique(path);
-		try {
-			File.saveContent(temporary, text);
-			if (Sys.systemName() == "Windows" && FileSystem.exists(path))
-				try FileSystem.deleteFile(path) catch (_:Dynamic) {}
-			FileSystem.rename(temporary, path);
-		} catch (error:Dynamic) {
-			try
-				if (FileSystem.exists(temporary))
-					FileSystem.deleteFile(temporary)
-			catch (_:Dynamic) {}
-			throw error;
-		}
+		AtomicFile.writeText(path, text);
 	}
 
 	static function lines(values:Array<String>):String {

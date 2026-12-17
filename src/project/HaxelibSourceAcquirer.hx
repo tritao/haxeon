@@ -21,8 +21,8 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	public function acquire(source:PackageSource, ownerRoot:String, packageId:PackageId):AcquiredSource
 		return switch source {
 			case PackageSource.Haxelib(name, version):
-				validatePathSegment(name, "Haxelib package name");
-				validatePathSegment(version, "Haxelib version");
+				ManifestSchema.validatePathSegment(name, "Haxelib package name");
+				ManifestSchema.validatePathSegment(version, "Haxelib version");
 				var destination = Path.join([cacheRoot, name, version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(name, version, destination, packageId);
@@ -33,12 +33,6 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			case _:
 				throw new InternalError('Package "$packageId" source ${PackageSourceTools.describe(source)} is not supported by the Haxelib acquirer');
 		};
-
-	static function validatePathSegment(value:String, label:String):Void {
-		if (value == null || value.length == 0 || value == "." || value == ".."
-			|| value.indexOf("/") >= 0 || value.indexOf("\\") >= 0)
-			throw new InternalError('Invalid $label "$value"');
-	}
 
 	function publishArchive(name:String, version:String, destination:String, packageId:PackageId):Void {
 		var archive = Path.join([archiveRoot, '$name-$version.zip']);
@@ -78,7 +72,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse $haxelibPath: ${Std.string(error)}');
 		}
-		if (!Reflect.isObject(raw) || (raw is Array) || (raw is String))
+		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$haxelibPath must contain a JSON object');
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
 			if (hasNonEmptyValue(raw, field))
@@ -91,7 +85,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			dependencies:Dynamic = {},
 			rawDependencies:Dynamic = Reflect.field(raw, "dependencies");
 		if (rawDependencies != null) {
-			if (!Reflect.isObject(rawDependencies) || (rawDependencies is Array) || (rawDependencies is String))
+			if (!ManifestSchema.isObject(rawDependencies))
 				throw new InternalError('$haxelibPath "dependencies" must be an object');
 			for (dependencyName in Reflect.fields(rawDependencies)) {
 				var dependencyVersion:Dynamic = Reflect.field(rawDependencies, dependencyName);

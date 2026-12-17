@@ -216,9 +216,7 @@ class HaxeonProjectBuild {
 		// Run on every build (`alwaysRun`), so the executor neither checks nor records a fingerprint.
 		var unchecked = new ExecutionPlan([
 			for (action in plan.actions)
-				new ExecutionAction(action.id, action.dependencies, action.inputs, action.outputs, action.description,
-				action.action,
-				false, true)
+				action.with({fingerprintDependencies: false, alwaysRun: true})
 		]);
 		var result = ExecutionBackendFactory.create(environment, jobs, null, session, verbosity,
 			false).execute(unchecked);
@@ -259,9 +257,7 @@ class HaxeonProjectBuild {
 			switch action.action {
 				case Compiler(_, _, _, _, _):
 					var dependencies = action.dependencies.filter(ShaderProvider.owns);
-					actions.push(new ExecutionAction(action.id, dependencies, action.inputs, action.outputs,
-						action.description, action.action, false, action.alwaysRun, action.jobserverClient,
-						action.directoryOutputs, action.shareable, action.sharedLock, action.contentInputs));
+					actions.push(action.with({dependencies: dependencies, fingerprintDependencies: false}));
 				case Process(_, _, _, _) if (ShaderProvider.owns(action.id)):
 					actions.push(action);
 				case Process(_, _, _, _):

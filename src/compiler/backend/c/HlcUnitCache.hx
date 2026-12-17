@@ -36,14 +36,13 @@ typedef HlcCachedUnit = {
  */
 @:nullSafety(Strict)
 class HlcUnitCache {
-	public static inline final FORMAT = "hlc-unit-v3";
+	public static inline final FORMAT = "hlc-unit-v4";
 
 	final module:HlcModule;
 	var envFirst = 0;
 	var envSecond = 0;
 	var envThird = 0;
 	var envFourth = 0;
-	final digest = new WideDigest();
 
 	final structIndexByName:Map<String, Int> = [];
 	final typeIndexByName:Map<String, Int> = [];
@@ -69,6 +68,7 @@ class HlcUnitCache {
 				nativeSlotByName.set(name, slot);
 		}
 
+		var digest = new WideDigest();
 		digest.reset();
 		digestEnvironment(digest);
 		digest.finish();
@@ -78,12 +78,11 @@ class HlcUnitCache {
 		envFourth = digest.fourth;
 	}
 
-	/** Computes the 128-bit process-independent fingerprint for lowering `fn` (`body`) in `slot`. */
-	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int):BackendUnitFingerprint
-		return fingerprintWith(fn, body, slot, digest);
-
-	/** Parallel-safe variant of `fingerprint` using a caller-owned `WideDigest` and read-only module tables. */
-	public function fingerprintWith(fn:IrFunction, body:IrBody, slot:Int, d:WideDigest):BackendUnitFingerprint {
+	/**
+	 * The 128-bit process-independent fingerprint of lowering `fn` (`body`) in `slot`, computed in caller-owned `d`; it only
+	 * reads the module, so several threads may fingerprint at once, each with its own digest.
+	 */
+	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int, d:WideDigest):BackendUnitFingerprint {
 		d.reset();
 		d.digest(envFirst, envSecond, envThird, envFourth);
 		d.string(fn.name);
@@ -125,10 +124,10 @@ class HlcUnitCache {
 				}
 				switch body.opcode(row) {
 					case IrOpcode.ConstString:
-						digestGlobal(module.lookupStringConstant(body.string(row)), d);
+						digestGlobal(module.stringConstant(body.string(row)), d);
 					case IrOpcode.MakeEnum:
 						if (HlLoweringDecisions.isEnumConstant(body, row))
-							digestGlobal(module.lookupEnumConstant(body.symbol(row).name,
+							digestGlobal(module.enumConstant(body.symbol(row).name,
 								body.auxInt(row, 1)), d);
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
 						digestGlobal(module.symbols.requireGlobalIndex(body.symbol(row).name), d);
@@ -137,7 +136,7 @@ class HlcUnitCache {
 							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
 							.name)), d);
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						digestGlobal(module.lookupStringConstant(compiler.ir.passes.objects.IrStructureAccess
+						digestGlobal(module.stringConstant(compiler.ir.passes.objects.IrStructureAccess
 							.fieldName(body,
 							row)), d);
 						var helperId = compiler.core.Symbol.SymbolTable
@@ -151,7 +150,7 @@ class HlcUnitCache {
 					case IrOpcode.CallClosure:
 						switch body.valueType(body.operand(row, 0)) {
 							case Dyn:
-								digestGlobal(module.lookupStringConstant(HlLoweringDecisions.CALL_ERROR), d);
+								digestGlobal(module.stringConstant(HlLoweringDecisions.CALL_ERROR), d);
 							default:
 						}
 					case IrOpcode.MethodCall:
@@ -299,6 +298,12 @@ class HlcUnitCache {
 		for (slot in source.functions.keys())
 			target.functions.set(slot, true);
 	}
+
+	/** Whether a stored unit's fingerprint is `fingerprint`. */
+	public static function sameFingerprint(stored:BackendUnitFingerprint, fingerprint:BackendUnitFingerprint):Bool
+		return stored.first == fingerprint.first && stored.second == fingerprint.second
+			&& stored.third == fingerprint.third
+			&& stored.fourth == fingerprint.fourth;
 
 	/** Checks whether two `HlcUsage` sets contain the exact same indices. */
 	public static function sameUsage(left:HlcUsage, right:HlcUsage):Bool

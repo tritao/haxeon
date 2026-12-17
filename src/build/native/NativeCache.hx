@@ -137,8 +137,22 @@ class NativeCache {
 		"WindowsSDKVersion",
 		"VSCMD_ARG_TGT_ARCH",
 		"INCLUDE",
-		"LIB"
+		"LIB",
+		// CMake takes the first configure's compile and link flags, and the macOS SDK and deployment target, from these.
+		"CFLAGS",
+		"CXXFLAGS",
+		"CPPFLAGS",
+		"LDFLAGS",
+		"SDKROOT",
+		"MACOSX_DEPLOYMENT_TARGET"
 	];
+
+	/** The toolchain variables as `NAME=value`, which name the trees and probes they configure. */
+	static function toolchainEnvironment():Array<String>
+		return [
+			for (name in toolchainEnvVars)
+				name + "=" + Std.string(build.execution.ProcessRunner.environmentValue(name))
+		];
 
 	/**
 	 * Where the native toolchain is detected once for every shared tree of a build target (see `toolchainProbe` in
@@ -154,10 +168,7 @@ class NativeCache {
 				initialCache:String,
 				marker:String
 			} {
-		var identity = [environment.target.toString(), ninja].concat(entries).concat([
-			for (name in toolchainEnvVars)
-				name + "=" + Std.string(Sys.getEnv(name))
-		]).join("\n");
+		var identity = [environment.target.toString(), ninja].concat(entries).concat(toolchainEnvironment()).join("\n");
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
 		var key = TextDigest.sha256(identity).substr(0, 10),
@@ -237,9 +248,7 @@ class NativeCache {
 		// are part of it too.
 		var fullSource = canonical(source),
 			home = scriptHome == null ? "" : canonical(scriptHome),
-			compilers = [for (name in toolchainEnvVars) name + "=" + Std.string(Sys.getEnv(name))].concat([
-				"ccache=" + Std.string(ccache)
-			]).join(",");
+			compilers = toolchainEnvironment().concat(["ccache=" + Std.string(ccache)]).join(",");
 		var identity = [
 			fullSource,
 			target,
@@ -260,15 +269,15 @@ class NativeCache {
 
 	static function cmakeAtLeast():Bool {
 		if (cmakeUsable == null) {
-			var version = ToolchainCheck.cmakeVersion();
+			// One `cmake --version` for both: the parsed version, and the full text as CMake's CMAKE_VERSION has it (a release
+			// candidate's suffix included), which the probe's mark records.
+			var output = HostCommand.text("cmake", ["--version"]),
+				version = output == null ? null : ToolchainCheck.parseCMakeVersion(output),
+				full = ~/version ([0-9][^ \t\r\n]*)/;
 			cmakeUsable = version != null
 				&& (version[0] > minimumCMake[0] || (version[0] == minimumCMake[0] && version[1] >= minimumCMake[1]));
-			// The full text, as CMake's CMAKE_VERSION has it (a release candidate's suffix included), which the probe's mark records.
-			if (version != null) {
-				var output = HostCommand.text("cmake", ["--version"]), full = ~/version ([0-9][^ \t\r\n]*)/;
-				if (output != null && full.match(output))
-					cmakeVersion = full.matched(1);
-			}
+			if (version != null && output != null && full.match(output))
+				cmakeVersion = full.matched(1);
 		}
 		return cmakeUsable ?? false;
 	}

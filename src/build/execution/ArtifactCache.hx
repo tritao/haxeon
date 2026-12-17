@@ -54,27 +54,25 @@ class ArtifactCache {
 					|| FileSystem.isDirectory(source)
 					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
-				var temp = action.outputs[index]
-					+ '.haxeon-cache-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}-$index';
+				var temp = AtomicFile.uniqueTemp(action.outputs[index], 'haxeon-cache-$index');
 				Directories.ensure(Path.directory(temp));
 				File.copy(source, temp);
 				temporary.push(temp);
 			}
 			for (index in 0...action.outputs.length) {
 				var output = action.outputs[index];
-				if (FileSystem.exists(output))
-					if (FileSystem.isDirectory(output))
-						throw new InternalError("cannot replace directory output");
-					else
-						FileSystem.deleteFile(output);
-				FileSystem.rename(temporary[index], output);
+				if (FileSystem.exists(output) && FileSystem.isDirectory(output))
+					throw new InternalError("cannot replace directory output");
+				AtomicFile.replaceFile(temporary[index], output);
 				applyMode(output, manifest.outputs[index].mode);
 			}
 			return true;
 		} catch (_:Dynamic) {
 			for (temp in temporary)
-				if (FileSystem.exists(temp))
-					FileSystem.deleteFile(temp);
+				try
+					if (FileSystem.exists(temp))
+						FileSystem.deleteFile(temp)
+				catch (_:Dynamic) {}
 			return false;
 		}
 	}
@@ -86,10 +84,7 @@ class ArtifactCache {
 			manifestPath = Path.join([directory, "manifest.json"]);
 		if (FileSystem.exists(manifestPath))
 			return;
-		var temporary = Path.join([
-			cacheRoot,
-			'.artifact-${key}-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}'
-		]);
+		var temporary = AtomicFile.uniqueTemp(Path.join([cacheRoot, '.artifact-$key']), "tmp");
 		try {
 			Directories.ensure(temporary);
 			var outputs:Array<CachedOutput> = [];
@@ -104,7 +99,7 @@ class ArtifactCache {
 					mode: FileSystem.stat(output).mode & 0x1ff
 				});
 			}
-			File.saveContent(Path.join([temporary, "manifest.json"]),
+			AtomicFile.writeText(Path.join([temporary, "manifest.json"]),
 				Json.stringify({version: 2, outputs: outputs}) + "\n");
 			Directories.ensure(cacheRoot);
 			if (!FileSystem.exists(directory))

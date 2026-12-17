@@ -59,8 +59,8 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 					checksum = release.checksum;
 				if (checksum == null)
 					throw new InternalError('Registry release "$name@${release.version}" is missing a checksum');
-				validatePathSegment(name, "registry package name");
-				validatePathSegment(release.version, "registry version");
+				ManifestSchema.validatePathSegment(name, "registry package name");
+				ManifestSchema.validatePathSegment(release.version, "registry version");
 				var destination = Path.join([registryDirectory, name, release.version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(registryDirectory, name, release.version, checksum, destination, packageId);
@@ -123,12 +123,6 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		FileSystem.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
 			try FileSystem.deleteDirectory(temporary) catch (_:Dynamic) {}
-	}
-
-	static function validatePathSegment(value:String, label:String):Void {
-		if (value == null || value.length == 0 || value == "." || value == ".."
-			|| value.indexOf("/") >= 0 || value.indexOf("\\") >= 0)
-			throw new InternalError('Invalid $label "$value"');
 	}
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {

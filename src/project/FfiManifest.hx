@@ -78,12 +78,10 @@ class FfiImportManifest {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse FFI manifest $path: ${Std.string(error)}');
 		}
-		if (!isObject(raw))
+		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$path must contain a JSON object');
 		var rawVersion:Dynamic = Reflect.field(raw, "version"),
-			version = rawVersion == null ? 1 : Std.int(rawVersion);
-		if (version != 1)
-			throw new InternalError('Unsupported FFI manifest version "$rawVersion" in $path');
+			version = rawVersion == null ? 1 : ManifestSchema.requireVersion(rawVersion, 1, path);
 		var name = requiredString(raw, "name", path),
 			language = optionalString(raw, "language", "c", path),
 			profile = optionalString(raw, "profile", "default", path),
@@ -110,8 +108,7 @@ class FfiImportManifest {
 			throw new InternalError('$path has unsupported FFI language "$language"');
 		if (profile != "default" && profile != "direct" && profile != "virtual")
 			throw new InternalError('$path has unsupported C++ FFI profile "$profile"');
-		if (name.indexOf("/") >= 0 || name.indexOf("\\") >= 0 || name == "." || name == "..")
-			throw new InternalError('$path "name" must be a single path-safe artifact name');
+		ManifestSchema.validatePathSegment(name, '$path FFI artifact name');
 		if (language != "c++"
 			&& (profile != "default" || cxxSelections.length != 0 || trivialValues || lifetimes || virtualDispatch
 			|| cxxThunks
@@ -169,9 +166,6 @@ class FfiImportManifest {
 		return result;
 	}
 
-	static function isObject(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !(value is Array);
-
 	static function requiredString(raw:Dynamic, field:String, path:String):String {
 		var value = nullableString(raw, field, path);
 		if (value == null || value.length == 0)
@@ -213,7 +207,7 @@ class FfiImportManifest {
 		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
 			return result;
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!isObject(value))
+		if (!ManifestSchema.isObject(value))
 			throw new InternalError('$path "$field" must be an object mapping C++ declarations to release functions');
 		for (key in Reflect.fields(value)) {
 			var release:Dynamic = Reflect.field(value, key);

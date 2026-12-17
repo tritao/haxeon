@@ -7,6 +7,22 @@ enum ActionKind {
 	Compiler(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>, invoke:Void->Int);
 }
 
+/** The fields `ExecutionAction.with` replaces; each one left out keeps the action's own. */
+typedef ActionChanges = {
+	final ?dependencies:Array<ActionId>;
+	final ?inputs:Array<String>;
+	final ?outputs:Array<String>;
+	final ?description:String;
+	final ?action:ActionKind;
+	final ?fingerprintDependencies:Bool;
+	final ?alwaysRun:Bool;
+	final ?jobserverClient:Bool;
+	final ?directoryOutputs:Array<String>;
+	final ?shareable:Bool;
+	final ?sharedLock:Bool;
+	final ?contentInputs:Array<String>;
+}
+
 /** A concrete, executable node in the lowered build graph. */
 @:nullSafety(Strict)
 class ExecutionAction {
@@ -93,6 +109,14 @@ class ExecutionAction {
 			flags.fingerprintDependencies,
 			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.shareable, flags.sharedLock,
 			flags.contentInputs);
+
+	/** A copy of this action with the fields `changes` names replaced and every other field kept. */
+	public function with(changes:ActionChanges):ExecutionAction
+		return new ExecutionAction(id, changes.dependencies ?? dependencies, changes.inputs ?? inputs,
+			changes.outputs ?? outputs, changes.description ?? description, changes.action ?? action,
+			changes.fingerprintDependencies ?? fingerprintDependencies, changes.alwaysRun ?? alwaysRun,
+			changes.jobserverClient ?? jobserverClient, changes.directoryOutputs ?? directoryOutputs,
+			changes.shareable ?? shareable, changes.sharedLock ?? sharedLock, changes.contentInputs ?? contentInputs);
 
 	public function outputExists(output:String):Bool
 		return sys.FileSystem.exists(output)

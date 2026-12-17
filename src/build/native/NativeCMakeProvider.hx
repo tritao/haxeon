@@ -514,11 +514,7 @@ class NativeCMakeProvider {
 		for (index in 0...actions.length) {
 			var action = actions[index];
 			if (writesUnpublished(action))
-				actions[index] = new ExecutionAction(action.id, action.dependencies.concat([id]), action.inputs,
-					action.outputs,
-					action.description, action.action, action.fingerprintDependencies, action.alwaysRun,
-					action.jobserverClient, action.directoryOutputs, action.shareable, action.sharedLock,
-					action.contentInputs);
+				actions[index] = action.with({dependencies: action.dependencies.concat([id])});
 		}
 		return ExecutionAction.create(id, [], [], [], 'Remove ${removes.join("; and ")}', Process("cmake", [
 			"-DPRUNE=" + stale.join(";"),

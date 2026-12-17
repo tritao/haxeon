@@ -50,6 +50,7 @@ class HlpcCapture {
 				put64(payload, 0, frames);
 				put64(payload, 8, bytes);
 				writeRecord(TYPE_COMPLETE, payload);
+				output.flush();
 			}
 		} catch (error:Dynamic) {
 			try output.close() catch (_:Dynamic) {}
@@ -64,6 +65,10 @@ class HlpcCapture {
 		writeRecord(type, payload);
 		frames = Int64.add(frames, Int64.ofInt(1));
 		bytes = Int64.add(bytes, Int64.ofInt(payload.length));
+		// Data frames stay buffered; a metadata or end frame is flushed so a reader of the unfinished file can
+		// symbolize what came before it.
+		if (type == HldiFrames.PUSH_METADATA || type == HldiFrames.PUSH_END)
+			output.flush();
 	}
 
 	function writeRecord(type:Int, payload:Bytes):Void {
@@ -73,7 +78,6 @@ class HlpcCapture {
 		put64(header, 8, Int64.fromFloat((Timer.stamp() - started) * 1000000000.0));
 		output.write(header);
 		output.write(payload);
-		output.flush();
 	}
 
 	static function put16(bytes:Bytes, at:Int, value:Int):Void {

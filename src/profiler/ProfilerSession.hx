@@ -51,6 +51,9 @@ class ProfileStack {
 	public var samples = 0;
 	public final threadSamples = new Map<Int, Int>();
 
+	/** The timeline sequence of the stack's latest sample, so readers can find the stacks a span of samples changed. */
+	public var lastSequence = 0;
+
 	public function new(key:String, frameDetails:Array<ProfileStackFrame>) {
 		this.key = key;
 		this.frameDetails = frameDetails;
@@ -239,8 +242,8 @@ class ProfilerSnapshot {
 		functions = session.functionAggregates();
 		lines = session.lineAggregates();
 		stacks = session.stackAggregates();
-		events = session.events.copy();
-		leaves = session.leaves.copy();
+		events = session.events.toArray();
+		leaves = session.leaves.toArray();
 		metadataChanges = session.metadataChanges.copy();
 		metadataSchema = session.metadata == null ? 0 : session.metadata.schema;
 		metadataRevisions = session.metadata == null ? new Map() : session.metadata.revisions.copy();
@@ -256,11 +259,28 @@ class ProfilerSnapshot {
 		malformedSegments = session.malformedSegments;
 		gcSamples = session.gcSamples;
 		threads = session.threads.copy();
-		gcStats = session.gcStats.copy();
-		timelineSamples = session.timelineSamples.copy();
-		allocationSamples = session.allocationSamples.copy();
+		gcStats = session.gcStats.toArray();
+		timelineSamples = session.timelineSamples.toArray();
+		allocationSamples = session.allocationSamples.toArray();
 		nativeSymbolCount = session.nativeSymbolCount();
 		lastError = session.lastError;
+	}
+}
+
+@:nullSafety(Strict)
+private class NativeSymbol {
+	public final name:String;
+	public final module:String;
+	public final base:Int64;
+
+	/** The frame key, built once. */
+	public final key:String;
+
+	public function new(name:String, module:String, base:Int64) {
+		this.name = name;
+		this.module = module;
+		this.base = base;
+		key = 'native:$module:$name';
 	}
 }
 
@@ -290,25 +310,30 @@ class ProfilerSession {
 	public var sources(default, null) = 0;
 	public var gcSamples(default, null) = 0;
 	public final threads = new Map<Int, String>();
-	public final gcStats:Array<ProfileGcStats> = [];
-	public final timelineSamples:Array<ProfileTimelineSample> = [];
-	public final allocationSamples:Array<ProfileAllocationSample> = [];
-	public var timelineCapacity:Int = 50000;
-	public var allocationCapacity:Int = 10000;
+	public final gcStats = new RingBuffer<ProfileGcStats>(256);
+	public final timelineSamples = new RingBuffer<ProfileTimelineSample>(50000);
+	public final allocationSamples = new RingBuffer<ProfileAllocationSample>(10000);
+	public var timelineCapacity(get, set):Int;
+	public var allocationCapacity(get, set):Int;
+
+	/** The sequence of the latest timeline sample, counted even when the timeline keeps none. */
+	public var timelineSequence(default, null) = 0;
+
+	/** The sequence of the latest allocation sample. */
+	public var allocationSequence(default, null) = 0;
 
 	static inline final CHUNK_BYTES = 256 * 1024;
+	static inline final UNKNOWN_NATIVE = "[native/unknown]";
 
-	var timelineSequence = 0;
-	var allocationSequence = 0;
-	final nativeSymbols = new Map<String, {name:String, module:String, base:Int64}>();
+	final nativeSymbols = new Map<String, NativeSymbol>();
 
 	public var metadata(default, null):Null<HldiMetadata>;
 	public var lastError(default, null):Null<String>;
-	public final events:Array<ProfileEvent> = [];
-	public final leaves:Array<ProfileLeaf> = [];
+	public final events = new RingBuffer<ProfileEvent>(256);
+	public final leaves = new RingBuffer<ProfileLeaf>(256);
 	public final metadataChanges:Array<ProfileMetadataChange> = [];
-	public var leafCapacity:Int = 256;
-	public var eventCapacity:Int = 256;
+	public var leafCapacity(get, set):Int;
+	public var eventCapacity(get, set):Int;
 
 	final client:HldiClient;
 	var capture:Null<HlpcCapture>;
@@ -317,6 +342,10 @@ class ProfilerSession {
 	final functions = new Map<String, ProfileAggregate>();
 	final lines = new Map<String, ProfileAggregate>();
 	final stacks = new Map<String, ProfileStack>();
+	// Aggregates by the metadata objects that resolved them, so a sample builds no key strings; cleared when the
+	// metadata or the aggregates change.
+	final functionsBySymbol = new Map<HldiSymbol, ProfileAggregate>();
+	final linesBySource = new Map<HldiSourceLine, ProfileAggregate>();
 	var sampleRate = 1000;
 	var metadataReceived = false;
 	var endSeen = false;
@@ -328,6 +357,38 @@ class ProfilerSession {
 
 	public function new(client:HldiClient)
 		this.client = client;
+
+	function get_timelineCapacity():Int
+		return timelineSamples.capacity;
+
+	function set_timelineCapacity(value:Int):Int {
+		timelineSamples.resize(value);
+		return value;
+	}
+
+	function get_allocationCapacity():Int
+		return allocationSamples.capacity;
+
+	function set_allocationCapacity(value:Int):Int {
+		allocationSamples.resize(value);
+		return value;
+	}
+
+	function get_leafCapacity():Int
+		return leaves.capacity;
+
+	function set_leafCapacity(value:Int):Int {
+		leaves.resize(value);
+		return value;
+	}
+
+	function get_eventCapacity():Int
+		return events.capacity;
+
+	function set_eventCapacity(value:Int):Int {
+		events.resize(value);
+		return value;
+	}
 
 	/**
 		Starts a session and waits for the metadata it pushes first. `sources` defaults to sampling, plus allocation
@@ -435,12 +496,14 @@ class ProfilerSession {
 		functions.clear();
 		lines.clear();
 		stacks.clear();
-		events.truncate(0);
-		leaves.truncate(0);
+		functionsBySymbol.clear();
+		linesBySource.clear();
+		events.clear();
+		leaves.clear();
 		metadataChanges.truncate(0);
-		gcStats.truncate(0);
-		timelineSamples.truncate(0);
-		allocationSamples.truncate(0);
+		gcStats.clear();
+		timelineSamples.clear();
+		allocationSamples.clear();
 		timelineSequence = 0;
 		allocationSequence = 0;
 		nativeSymbols.clear();
@@ -587,6 +650,8 @@ class ProfilerSession {
 					metadataChanges.push(new ProfileMetadataChange(latestTime, moduleId, oldRevision, revision));
 			}
 		metadata = next;
+		functionsBySymbol.clear();
+		linesBySource.clear();
 		metadataReceived = true;
 	}
 
@@ -595,6 +660,13 @@ class ProfilerSession {
 
 	public function lineAggregates():Array<ProfileAggregate>
 		return sorted(lines);
+
+	public function stack(key:String):Null<ProfileStack>
+		return stacks.get(key);
+
+	/** The stacks sampled after timeline sequence `sequence`, unsorted. */
+	public function stacksSince(sequence:Int):Array<ProfileStack>
+		return [for (value in stacks) if (value.lastSequence > sequence) value];
 
 	public function stackAggregates():Array<ProfileStack> {
 		var result = [for (value in stacks) value];
@@ -613,54 +685,7 @@ class ProfilerSession {
 			return;
 		}
 		if (record.kind == HldiFrames.KIND_EVENT) {
-			events.push(new ProfileEvent(record.timestamp, record.threadId, record.value, record.payload));
-			if (eventCapacity <= 0)
-				events.truncate(0);
-			else if (events.length > eventCapacity)
-				events.splice(0, events.length - eventCapacity);
-			// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION needs no refresh.
-			if (record.value == EVENT_THREAD_NAME)
-				threads.set(record.threadId, record.payload.toString());
-			if (record.value == EVENT_GC_STATS && record.payload.length == 40) {
-				var input = new HldiReader(record.payload);
-				gcStats.push(new ProfileGcStats(record.timestamp, input.u64(), input.u64(), input.u64(), input.u64(),
-					input.u64()));
-				if (gcStats.length > 256)
-					gcStats.shift();
-			}
-			if (record.value == EVENT_NATIVE_SYMBOL && record.payload.length >= 24) {
-				var input = new HldiReader(record.payload),
-					pc = Int64.toStr(input.u64()),
-					base = input.u64();
-				var moduleLength = input.u32(), symbolLength = input.u32();
-				// Lengths are unsigned on the wire: one past 2^31 reads negative here.
-				if (moduleLength >= 0
-					&& symbolLength >= 0
-					&& moduleLength <= input.remaining()
-					&& symbolLength == input.remaining() - moduleLength) {
-					var module = input.take(moduleLength).toString(),
-						name = input.take(symbolLength).toString();
-					nativeSymbols.set(pc, {name: name, module: module, base: base});
-				}
-			}
-			if (record.value == EVENT_ALLOCATION_SAMPLE && record.payload.length >= 32
-				&& (record.payload.length - 32) % 8 == 0) {
-				var input = new HldiReader(record.payload),
-					requested = input.u64(),
-					allocated = input.u64(),
-					interval = input.u32(),
-					typeKind = input.u32(),
-					count = input.u32();
-				input.u32();
-				if (count == Std.int(input.remaining() / 8)) {
-					var frames = [for (_ in 0...count) input.u64()];
-					allocationSamples.push(new ProfileAllocationSample(++allocationSequence, record.timestamp,
-						record.threadId, requested, allocated,
-						interval, typeKind, resolveFrames(frames)));
-					if (allocationSamples.length > allocationCapacity)
-						allocationSamples.splice(0, allocationSamples.length - allocationCapacity);
-				}
-			}
+			consumeEvent(record);
 			return;
 		}
 		samples++;
@@ -669,88 +694,147 @@ class ProfilerSession {
 			gcSamples++;
 		if (!threads.exists(record.threadId))
 			threads.set(record.threadId, 'Thread ${record.threadId}');
-		if (record.frames.length != 0)
-			captureLeaf(record);
-		var resolved:Array<{symbol:HldiSymbol, line:Null<HldiSourceLine>}> = [];
-		for (address in record.frames) {
-			var symbol = resolve(address);
-			if (symbol == null) {
-				if (!nativeSymbols.exists(Int64.toStr(address)))
-					unresolvedFrames++;
-				continue;
-			}
-			resolved.push({symbol: symbol, line: symbol.sourceAt(address)});
+		var frames = record.frames;
+		if (frames.length == 0)
+			return;
+		// Each frame is resolved once; the leaf, the aggregates and the stack all read these.
+		var symbols:Array<Null<HldiSymbol>> = [],
+			locations:Array<Null<HldiSourceLine>> = [],
+			natives:Array<Null<NativeSymbol>> = [];
+		for (address in frames) {
+			var symbol = resolve(address),
+				native = symbol == null ? nativeSymbols.get(Int64.toStr(address)) : null;
+			if (symbol == null && native == null)
+				unresolvedFrames++;
+			symbols.push(symbol);
+			locations.push(symbol == null ? null : symbol.sourceAt(address));
+			natives.push(native);
 		}
-		for (index in 0...resolved.length) {
-			var frame = resolved[index],
-				aggregate = functionAggregate(frame.symbol);
+		captureLeaf(record, symbols[0], locations[0]);
+		// Self samples go to the innermost resolved frame.
+		var innermost = true;
+		for (index in 0...frames.length) {
+			var symbol = symbols[index];
+			if (symbol == null)
+				continue;
+			var aggregate = functionAggregate(symbol);
 			aggregate.totalSamples++;
-			if (index == 0)
+			if (innermost)
 				aggregate.selfSamples++;
-			if (frame.line != null) {
-				var line = lineAggregate(frame.symbol, frame.line);
+			var location = locations[index];
+			if (location != null) {
+				var line = lineAggregate(symbol, location);
 				line.totalSamples++;
-				if (index == 0)
+				if (innermost)
 					line.selfSamples++;
 			}
+			innermost = false;
 		}
-		if (record.frames.length != 0) {
-			var frameDetails = resolveFrames(record.frames);
-			var key = [for (frame in frameDetails) frame.key].join(";"),
-				stack = stacks.get(key);
-			if (stack == null) {
-				stack = new ProfileStack(key, frameDetails);
-				stacks.set(key, stack);
+		// Stacks run root first.
+		var keyBuffer = new StringBuf();
+		for (index in 0...frames.length) {
+			var position = frames.length - index - 1,
+				symbol = symbols[position],
+				native = natives[position];
+			if (index != 0)
+				keyBuffer.add(";");
+			keyBuffer.add(symbol != null ? functionAggregate(symbol).key : native != null
+				? native.key : UNKNOWN_NATIVE);
+		}
+		var key = keyBuffer.toString(),
+			stack = stacks.get(key);
+		if (stack == null) {
+			stack = new ProfileStack(key, [for (index in 0...frames.length) {
+				var position = frames.length - index - 1;
+				frameDetail(frames[position], symbols[position], locations[position], natives[position]);
+			}]);
+			stacks.set(key, stack);
+		}
+		stack.samples++;
+		var threadSamples = stack.threadSamples.get(record.threadId);
+		stack.threadSamples.set(record.threadId, (threadSamples == null ? 0 : threadSamples) + 1);
+		stack.lastSequence = ++timelineSequence;
+		timelineSamples.push(new ProfileTimelineSample(timelineSequence, record.timestamp, record.threadId, key));
+	}
+
+	function consumeEvent(record:HldiRecord):Void {
+		events.push(new ProfileEvent(record.timestamp, record.threadId, record.value, record.payload));
+		// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION needs no refresh.
+		if (record.value == EVENT_THREAD_NAME)
+			threads.set(record.threadId, record.payload.toString());
+		if (record.value == EVENT_GC_STATS && record.payload.length == 40) {
+			var input = new HldiReader(record.payload);
+			gcStats.push(new ProfileGcStats(record.timestamp, input.u64(), input.u64(), input.u64(), input.u64(),
+				input.u64()));
+		}
+		if (record.value == EVENT_NATIVE_SYMBOL && record.payload.length >= 24) {
+			var input = new HldiReader(record.payload),
+				pc = Int64.toStr(input.u64()),
+				base = input.u64();
+			var moduleLength = input.u32(), symbolLength = input.u32();
+			// Lengths are unsigned on the wire: one past 2^31 reads negative here.
+			if (moduleLength >= 0
+				&& symbolLength >= 0
+				&& moduleLength <= input.remaining()
+				&& symbolLength == input.remaining() - moduleLength) {
+				var module = input.take(moduleLength).toString(),
+					name = input.take(symbolLength).toString();
+				nativeSymbols.set(pc, new NativeSymbol(name, module, base));
 			}
-			stack.samples++;
-			var threadSamples = stack.threadSamples.get(record.threadId);
-			stack.threadSamples.set(record.threadId, (threadSamples == null ? 0 : threadSamples) + 1);
-			timelineSamples.push(new ProfileTimelineSample(++timelineSequence, record.timestamp, record.threadId, key));
-			if (timelineCapacity <= 0)
-				timelineSamples.truncate(0);
-			else if (timelineSamples.length > timelineCapacity)
-				timelineSamples.splice(0, timelineSamples.length - timelineCapacity);
+		}
+		if (record.value == EVENT_ALLOCATION_SAMPLE && record.payload.length >= 32
+			&& (record.payload.length - 32) % 8 == 0) {
+			var input = new HldiReader(record.payload),
+				requested = input.u64(),
+				allocated = input.u64(),
+				interval = input.u32(),
+				typeKind = input.u32(),
+				count = input.u32();
+			input.u32();
+			if (count == Std.int(input.remaining() / 8)) {
+				var frames = [for (_ in 0...count) input.u64()];
+				allocationSamples.push(new ProfileAllocationSample(++allocationSequence, record.timestamp,
+					record.threadId, requested, allocated,
+					interval, typeKind, resolveFrames(frames)));
+			}
 		}
 	}
 
+	/** The frames root first, each resolved once. */
 	function resolveFrames(frames:Array<Int64>):Array<ProfileStackFrame> {
-		var frameDetails = [];
-		for (index in 0...frames.length) {
+		return [for (index in 0...frames.length) {
 			var address = frames[frames.length - index - 1],
 				symbol = resolve(address);
-			var location = symbol == null ? null : symbol.sourceAt(address),
-				native = nativeSymbols.get(Int64.toStr(address));
-			frameDetails.push(symbol == null
-				? new ProfileStackFrame(native == null ? "[native/unknown]" : 'native:${native.module}:${native.name}',
-				native == null ? "[native/unknown]" : 'native:${native.module}:${native.name}',
-				native == null ? "[native/unknown]" : native.name, 0, null,
-				null, native == null ? null : native.module,
-				native == null ? null : Int64.toStr(Int64.sub(address,
-				native.base))) : new ProfileStackFrame('${symbol.moduleId}:${symbol.revision}:${symbol.functionId}',
-				'${symbol.moduleId}:${symbol.functionId}', symbol.name, symbol.revision,
-				location == null ? null : location.file,
-				location == null ? null : location.line));
-		}
-		return frameDetails;
+			symbol == null ? frameDetail(address, null, null,
+				nativeSymbols.get(Int64.toStr(address))) : frameDetail(address,
+				symbol, symbol.sourceAt(address), null);
+		}];
 	}
 
-	function captureLeaf(record:HldiRecord):Void {
-		var address = record.frames[0], symbol = resolve(address);
-		if (symbol == null)
-			leaves.push(new ProfileLeaf(record.timestamp, record.threadId, address));
-		else {
-			var relative = Int64.sub(address, symbol.start),
-				offset:Null<Int> = relative.high == 0 ? relative.low : null,
-				location = symbol.sourceAt(address);
-			leaves.push(location == null ? new ProfileLeaf(record.timestamp, record.threadId, address, offset,
-				symbol.name) : new ProfileLeaf(record.timestamp, record.threadId, address, offset, symbol.name,
-				location.opcodeIndex, location.opcode,
-				location.file, location.line));
+	function frameDetail(address:Int64, symbol:Null<HldiSymbol>, location:Null<HldiSourceLine>,
+			native:Null<NativeSymbol>):ProfileStackFrame {
+		if (symbol != null) {
+			var aggregate = functionAggregate(symbol);
+			return new ProfileStackFrame(aggregate.key, aggregate.stableKey, symbol.name, symbol.revision,
+				location == null ? null : location.file, location == null ? null : location.line);
 		}
-		if (leafCapacity <= 0)
-			leaves.truncate(0);
-		else if (leaves.length > leafCapacity)
-			leaves.splice(0, leaves.length - leafCapacity);
+		if (native == null)
+			return new ProfileStackFrame(UNKNOWN_NATIVE, UNKNOWN_NATIVE, UNKNOWN_NATIVE, 0);
+		return new ProfileStackFrame(native.key, native.key, native.name, 0, null, null, native.module,
+			Int64.toStr(Int64.sub(address, native.base)));
+	}
+
+	function captureLeaf(record:HldiRecord, symbol:Null<HldiSymbol>, location:Null<HldiSourceLine>):Void {
+		var address = record.frames[0];
+		if (symbol == null) {
+			leaves.push(new ProfileLeaf(record.timestamp, record.threadId, address));
+			return;
+		}
+		var relative = Int64.sub(address, symbol.start),
+			offset:Null<Int> = relative.high == 0 ? relative.low : null;
+		leaves.push(location == null ? new ProfileLeaf(record.timestamp, record.threadId, address, offset,
+			symbol.name) : new ProfileLeaf(record.timestamp, record.threadId, address, offset, symbol.name,
+			location.opcodeIndex, location.opcode, location.file, location.line));
 	}
 
 	function resolve(address:Int64):Null<HldiSymbol> {
@@ -768,16 +852,23 @@ class ProfilerSession {
 	}
 
 	function functionAggregate(symbol:HldiSymbol):ProfileAggregate {
+		var cached = functionsBySymbol.get(symbol);
+		if (cached != null)
+			return cached;
 		var key = '${symbol.moduleId}:${symbol.revision}:${symbol.functionId}',
 			value = functions.get(key);
 		if (value == null) {
 			value = new ProfileAggregate(key, '${symbol.moduleId}:${symbol.functionId}', symbol.name);
 			functions.set(key, value);
 		}
+		functionsBySymbol.set(symbol, value);
 		return value;
 	}
 
 	function lineAggregate(symbol:HldiSymbol, source:HldiSourceLine):ProfileAggregate {
+		var cached = linesBySource.get(source);
+		if (cached != null)
+			return cached;
 		var key = '${symbol.moduleId}:${symbol.revision}:${symbol.functionId}:${source.file}:${source.line}',
 			value = lines.get(key);
 		if (value == null) {
@@ -785,6 +876,7 @@ class ProfilerSession {
 				symbol.name, source.file, source.line);
 			lines.set(key, value);
 		}
+		linesBySource.set(source, value);
 		return value;
 	}
 

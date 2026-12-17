@@ -468,17 +468,29 @@ class ActionFingerprint {
 		}
 	}
 
+	/**
+	 * Whether a directory walk skips `name` at `path`: version control, installed tools, CMake trees, the build root,
+	 * and a project's `build` and `out` directories, beside its manifest. A `build` or `out` directory anywhere else is
+	 * ordinary input, as this compiler's own `src/build` is.
+	 */
 	static function ignoredDirectoryEntry(name:String, path:String, buildRoot:String):Bool {
 		if (!FileSystem.isDirectory(path))
 			return name == ".git";
-		if (name == ".git" || name == ".tools" || name == "build" || name == "out"
-			|| StringTools.startsWith(name, "cmake-build-"))
+		if (name == ".git" || name == ".tools" || StringTools.startsWith(name, "cmake-build-"))
+			return true;
+		if ((name == "build" || name == "out") && besideManifest(path))
 			return true;
 		if (buildRoot == null || buildRoot.length == 0)
 			return false;
 		if (!FileSystem.exists(buildRoot))
 			return false;
 		return Path.normalize(FileSystem.fullPath(path)) == Path.normalize(FileSystem.fullPath(buildRoot));
+	}
+
+	static function besideManifest(path:String):Bool {
+		var parent = Path.directory(path);
+		return FileSystem.exists(Path.join([parent, project.PackageManifest.TOML_NAME]))
+			|| FileSystem.exists(Path.join([parent, project.PackageManifest.JSON_NAME]));
 	}
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {

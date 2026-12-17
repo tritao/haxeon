@@ -1,8 +1,6 @@
 package build.execution;
 
 import build.execution.ContentDigestCache.DigestEntry;
-import haxe.io.Path;
-import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
 import sys.thread.Mutex;
@@ -201,18 +199,9 @@ class DigestStore {
 			throw error;
 		}
 		unlock();
-		var temporary = path + ".tmp." + Std.random(1000000000);
-		try {
-			Directories.ensure(Path.directory(path));
-			File.saveContent(temporary, text.toString());
-			if (Sys.systemName() == "Windows" && FileSystem.exists(path))
-				try FileSystem.deleteFile(path) catch (_:Dynamic) {}
-			FileSystem.rename(temporary, path);
-		} catch (_:Dynamic) {
-			try
-				FileSystem.deleteFile(temporary)
-			catch (_:Dynamic) {}
-		}
+		try
+			AtomicFile.writeText(path, text.toString())
+		catch (_:Dynamic) {}
 	}
 
 	/** The entries, read from the file on first use; a missing or unreadable file is an empty store. */

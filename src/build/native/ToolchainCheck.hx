@@ -133,8 +133,14 @@ class ToolchainCheck {
 
 	/** CMake's version as major, minor and patch, or null when there is no CMake. */
 	public static function cmakeVersion():Null<Array<Int>> {
-		var output = HostCommand.text("cmake", ["--version"]), pattern = ~/version ([0-9]+)\.([0-9]+)(\.([0-9]+))?/;
-		if (output == null || !pattern.match(output))
+		var output = HostCommand.text("cmake", ["--version"]);
+		return output == null ? null : parseCMakeVersion(output);
+	}
+
+	/** The `[major, minor, patch]` a `cmake --version` output reports, or null when it reports none. */
+	public static function parseCMakeVersion(output:String):Null<Array<Int>> {
+		var pattern = ~/version ([0-9]+)\.([0-9]+)(\.([0-9]+))?/;
+		if (!pattern.match(output))
 			return null;
 		var patch = pattern.matched(4);
 		// The pattern matched digits, so every part parses.

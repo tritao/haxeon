@@ -44,7 +44,7 @@ class PackageCompatibility {
 	public static function parse(raw:Dynamic, path:String):PackageCompatibility {
 		if (raw == null)
 			return new PackageCompatibility();
-		if (!Reflect.isObject(raw) || (raw is Array))
+		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$path "compatibility" must be an object');
 		var haxeon = optionalString(raw, "haxeon", path),
 			targets = stringArray(raw, "targets", path),

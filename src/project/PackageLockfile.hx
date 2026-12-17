@@ -111,17 +111,15 @@ class PackageLockfile {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
-		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
+		if (!ManifestSchema.isObject(raw))
 			throw new InternalError('$path must contain a JSON object');
-		var version:Dynamic = Reflect.field(raw, "version");
-		if (version == null || Std.int(version) != VERSION)
-			throw new InternalError('$path has unsupported lockfile version "$version"');
+		ManifestSchema.requireVersion(Reflect.field(raw, "version"), VERSION, path);
 		var packages:Dynamic = Reflect.field(raw, "packages");
 		if (!(packages is Array))
 			throw new InternalError('$path "packages" must be an array');
 		var entries:Array<PackageLockEntry> = [];
 		for (rawPackage in (cast packages:Array<Dynamic>)) {
-			if (rawPackage == null || !Reflect.isObject(rawPackage) || (rawPackage is Array))
+			if (!ManifestSchema.isObject(rawPackage))
 				throw new InternalError('$path contains an invalid package entry');
 			var name = requiredString(rawPackage, "name", path),
 				source = PackageSourceCodec.parse(Reflect.field(rawPackage, "source"), name, '$path package "$name"'),

@@ -47,12 +47,12 @@ class ActionMerge {
 			problems.push("scheduling flags differ");
 		if (problems.length > 0)
 			throw new InternalError('Action ${existing.id} differs between $earlier and $later: ${problems.join("; ")}');
-		return new ExecutionAction(existing.id, union(existing.dependencies, incoming.dependencies, id -> id.key()),
-			union(existing.inputs, incoming.inputs, path -> path), existing.outputs, existing.description,
-			existing.action, existing.fingerprintDependencies,
-			existing.alwaysRun, existing.jobserverClient, existing.directoryOutputs,
-			existing.shareable && incoming.shareable, existing.sharedLock,
-			union(existing.contentInputs, incoming.contentInputs, item -> item));
+		return existing.with({
+			dependencies: union(existing.dependencies, incoming.dependencies, id -> id.key()),
+			inputs: union(existing.inputs, incoming.inputs, path -> path),
+			shareable: existing.shareable && incoming.shareable,
+			contentInputs: union(existing.contentInputs, incoming.contentInputs, item -> item)
+		});
 	}
 
 	static function union<T>(left:Array<T>, right:Array<T>, key:T->String):Array<T> {

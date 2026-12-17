@@ -8,7 +8,9 @@ import build.BuildPlan;
 import build.BuildPlanner;
 import build.BuildSession;
 import build.HaxeonProjectBuild;
+import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
+import build.PlanLowerer;
 import build.Target;
 import build.TargetLayout;
 import build.WorkspaceBuild;
@@ -31,12 +33,14 @@ import build.execution.Executor;
 import build.execution.JobServer;
 import build.execution.OutputCapture;
 import build.execution.ProcessRunner;
-import build.LoweringContext;
-import build.PlanLowerer;
 import build.native.NativeCMakeProvider;
 import build.native.NativeCache;
 import build.native.NativeDependencyScanner;
 import build.native.NativeToolchain;
+import cli.LiveHostBuild;
+import cli.WatchEventLines;
+import cli.WatchEvents;
+import cli.WatchRun;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
@@ -60,10 +64,6 @@ import project.RegistrySourceAcquirer;
 import project.SourceAcquirer;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LiveHostBuild;
-import cli.WatchEventLines;
-import cli.WatchEvents;
-import cli.WatchRun;
 #if (target.threaded && !eval)
 import sys.thread.Lock;
 import sys.thread.Mutex;
@@ -667,7 +667,7 @@ class BuildSystemMain {
 		FileSystem.createDirectory(includeDirectory);
 		File.saveContent(source, "int value(void) { return 42; }\n");
 		File.saveContent(header, "#define VALUE 42\n");
-		var generatedDirectory = Path.join([includeDirectory, "build"]),
+		var generatedDirectory = Path.join([includeDirectory, "cmake-build-generated"]),
 			toolsDirectory = Path.join([includeDirectory, ".tools"]);
 		FileSystem.createDirectory(generatedDirectory);
 		FileSystem.createDirectory(toolsDirectory);

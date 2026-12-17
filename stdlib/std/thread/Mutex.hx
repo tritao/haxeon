@@ -16,6 +16,10 @@ class Mutex {
 
 	/** Gives back the lock once. */
 	public function release():Void {}
+
+	/** Runs `action` holding the lock: at once, on one thread. Its result. */
+	public function with<T>(action:Void->T):T
+		return action();
 }
 #else
 
@@ -39,6 +43,13 @@ class Mutex {
 	/** Gives back the lock once. */
 	public function release():Void
 		nativeMutexRelease(handle);
+
+	/** Runs `action` holding the lock and gives the lock back however `action` ends: its result. */
+	public function with<T>(action:Void->T):T {
+		acquire();
+		defer release();
+		return action();
+	}
 }
 
 @:hlNative("std", "mutex_alloc")

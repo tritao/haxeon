@@ -41,7 +41,7 @@ function main():Int {
 	var squares = Outputs.squares(5);
 	if (squares.status != 42 || squares.values.length != 5 || squares.values[4] != 16 || Outputs.calls() != 2) return 1;
 	var none = Outputs.squares(0);
-	if (none.status != 42 || none.values.length != 0 || Outputs.calls() != 2) return 2;
+	if (none.status != 42 || none.values.length != 0 || Outputs.calls() != 1) return 2;
 	// With an initial capacity, one call when it fits and a second only when it does not.
 	var fits = Outputs.squaresHinted(4);
 	if (fits.status != 42 || fits.values.length != 4 || fits.values[3] != 9 || Outputs.calls() != 1) return 3;

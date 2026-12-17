@@ -42,9 +42,6 @@ class HlcTypes {
 	/** Each object type's struct name (`HlcModule`), settled before any C is written; null while the functions are collected. */
 	public var structNames:Null<Array<String>>;
 
-	/** Where the structs named are recorded: the text being written. */
-	public var usage:Null<HlcUsage>;
-
 	public function new(code:HlCode)
 		this.code = code;
 
@@ -69,16 +66,12 @@ class HlcTypes {
 			default: throw new InternalError('HashLink type $index has no parameter');
 		};
 
-	/** The C type a value of type `index` is held in. */
-	public function cType(index:Int):String
-		return cTypeInto(index, usage);
-
-	/** The C type a value of type `index` is held in, recording struct usage in `target` without mutating `this`. */
-	public function cTypeInto(index:Int, target:Null<HlcUsage>):String
+	/** The C type a value of type `index` is held in, recording the structs it names in `target`. */
+	public function cType(index:Int, target:Null<HlcUsage>):String
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): structNameInto(index, target) + "*";
-			case Parameterized(Ref, parameter): cTypeInto(parameter, target) + "*";
-			case Parameterized(Packed, parameter): "struct " + structNameInto(parameter, target);
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): structName(index, target) + "*";
+			case Parameterized(Ref, parameter): cType(parameter, target) + "*";
+			case Parameterized(Packed, parameter): "struct " + structName(parameter, target);
 			// A signed byte or short reads as its value: a caller widening a result, or a field read, sign-extends it.
 			case Flavored(HlType.Ui8, HlValueKind.Signed): "signed char";
 			case Flavored(HlType.Ui16, HlValueKind.Signed): "short";
@@ -128,16 +121,11 @@ class HlcTypes {
 			default: 8;
 		};
 
-	/** The struct of object type `index`, recorded as one the text being written names. */
-	public function structName(index:Int):String
-		return structNameInto(index, usage);
-
-	/** The struct of object type `index`, recording usage in `target` without mutating `this`. */
-	public function structNameInto(index:Int, target:Null<HlcUsage>):String {
+	/** The struct of object type `index`, recorded in `target` as one the text being written names. */
+	public function structName(index:Int, target:Null<HlcUsage>):String {
 		var names = structNames;
-		// Collecting writes nothing (`HlcFunctionLower.collect`), so it is handed no name.
 		if (names == null)
-			return "";
+			throw new InternalError('C backend: struct of HashLink type $index named before the names were settled');
 		if (index >= names.length)
 			throw new InternalError('C backend: struct of HashLink type $index interned after the names were settled');
 		if (target != null)
@@ -159,26 +147,28 @@ class HlcTypes {
 			default: Std.string(kind(index));
 		};
 
-	/** Pre-populates `fieldCache` for every object and structure type so parallel lowering only reads it. */
+	/**
+	 * Flattens the fields of every object and structure type once the type table is final (`HlcModule.settleNames`), so
+	 * `fields` only reads the cache and lowering may run on several threads.
+	 */
 	public function populateFieldCache():Void {
 		for (index in 0...code.types.length)
 			switch code.types[index] {
 				case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _):
-					fields(index);
+					flatten(index);
 				default:
 			}
 	}
 
-	/** Read-only lookup of a pre-populated object/structure's fields (safe from parallel worker threads). */
-	public function knownFields(index:Int):Array<HlcField> {
+	/** Every field of object type `index`, its bases' first (`populateFieldCache`). */
+	public function fields(index:Int):Array<HlcField> {
 		var cached = fieldCache.get(index);
 		if (cached == null)
 			throw new InternalError('C backend: fields of HashLink type $index were not populated before lowering');
 		return cached;
 	}
 
-	/** Every field of object type `index`, its bases' first. */
-	public function fields(index:Int):Array<HlcField> {
+	function flatten(index:Int):Array<HlcField> {
 		var cached = fieldCache.get(index);
 		if (cached != null)
 			return cached;
@@ -186,7 +176,7 @@ class HlcTypes {
 		switch code.types[index] {
 			case Object(_, base, _, own, _, _, _, _):
 				if (base >= 0)
-					result = fields(base).copy();
+					result = flatten(base).copy();
 				for (field in own)
 					result.push({index: result.length, name: code.strings[field.name], type: field.type});
 			case Structure(_, _, own, _, _):
@@ -220,29 +210,24 @@ class HlcTypes {
 	 * The struct definitions of object types `indices` (each a struct type), an inline (packed) field's struct before the struct
 	 * that holds it, which is then defined too. Fields are flattened from the base down: `hl_get_obj_rt` starts a subclass's
 	 * fields right after its base's last one, with none of the tail padding a nested base struct would add. The structs the
-	 * fields point to need only their typedefs.
+	 * fields point to need only their typedefs. The structs they name are recorded in `target`.
 	 */
-	public function structDefinitions(indices:Array<Int>, buffer:StringBuf):Void
-		structDefinitionsInto(indices, buffer, usage, false);
-
-	/** Parallel-safe variant of `structDefinitions` using pre-populated fields and recording usage in `target`. */
-	public function structDefinitionsInto(indices:Array<Int>, buffer:StringBuf, target:Null<HlcUsage>,
-			readOnlyFields:Bool = true):Void {
+	public function structDefinitions(indices:Array<Int>, buffer:StringBuf, target:Null<HlcUsage>):Void {
 		var written:Map<Int, Bool> = [];
 		function write(index:Int):Void {
 			if (written.exists(index))
 				return;
 			written.set(index, true);
-			var objectFields = readOnlyFields ? knownFields(index) : fields(index);
+			var objectFields = fields(index);
 			for (field in objectFields)
 				if (kind(field.type) == Packed)
 					write(parameter(field.type));
-			buffer.add('struct ${structNameInto(index, target)} { /* ${typeName(index)} */\n');
+			buffer.add('struct ${structName(index, target)} { /* ${typeName(index)} */\n');
 			if (kind(index) == Obj)
 				buffer.add("\thl_type *t;\n");
 			for (field in objectFields)
 				if (!isVoid(field.type))
-					buffer.add('\t${cTypeInto(field.type, target)} f${field.index}; /* ${field.name} */\n');
+					buffer.add('\t${cType(field.type, target)} f${field.index}; /* ${field.name} */\n');
 			buffer.add("};\n");
 		}
 		for (index in indices)

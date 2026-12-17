@@ -8,7 +8,6 @@ import profiler.ProfilerSession.ProfileAggregate;
 import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfilerSessionState;
-import profiler.ProfilerSession.ProfilerSnapshot;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
@@ -33,6 +32,8 @@ class ProfilerService {
 	var emittedAllocationSequence = 0;
 	final emittedTimelineStacks = new Map<String, Bool>();
 	final viewModel = new ProfilerViewModel();
+	// The timeline sequence through which the view model has merged the session's stacks.
+	var viewSequence = 0;
 
 	public function new() {}
 
@@ -94,9 +95,7 @@ class ProfilerService {
 			throw new InternalError("Profiler maxEntries must be positive");
 		var created = new ProfilerSession(new HldiClient(host, port, timeout, token));
 		session = created;
-		viewModel.reset();
-		emittedMetadataChanges = 0;
-		resetTimelineStream();
+		resetStreams();
 		if (Reflect.hasField(options, "leafCapacity"))
 			created.leafCapacity = requiredInt(options, "leafCapacity");
 		if (Reflect.hasField(options, "eventCapacity"))
@@ -122,28 +121,28 @@ class ProfilerService {
 		// Sources default to sampling, plus allocation sampling when an interval is set.
 		current.start(rate, allocationInterval, sources == 0 ? null : sources);
 		wake.release();
-		return snapshot(current.snapshot());
+		return snapshot(current);
 	}
 
 	function pause():Dynamic {
 		var current = requireSession();
 		current.pause();
-		return snapshot(current.snapshot());
+		// The worker pushes what the pause drained.
+		wake.release();
+		return snapshot(current);
 	}
 
 	function poll():Dynamic {
 		var current = requireSession();
 		current.poll();
-		return snapshot(current.snapshot());
+		return snapshot(current);
 	}
 
 	function reset():Dynamic {
 		var current = requireSession();
 		current.reset();
-		viewModel.reset();
-		emittedMetadataChanges = 0;
-		resetTimelineStream();
-		return snapshot(current.snapshot());
+		resetStreams();
+		return snapshot(current);
 	}
 
 	function disconnect():Dynamic {
@@ -159,19 +158,19 @@ class ProfilerService {
 		if (path.length == 0)
 			throw new InternalError("Profiler capture path must not be empty");
 		current.startCapture(path);
-		return snapshot(current.snapshot());
+		return snapshot(current);
 	}
 
 	function captureStop():Dynamic {
 		var current = requireSession();
 		current.stopCapture();
-		return snapshot(current.snapshot());
+		return snapshot(current);
 	}
 
 	function currentSnapshot():Dynamic
 		return session == null ? {
 			state: "disconnected"
-		} : snapshot(session.snapshot());
+		} : snapshot(session);
 
 	function run():Void {
 		try {
@@ -190,10 +189,12 @@ class ProfilerService {
 				var output = emitter;
 				// The session this pass polls, held under the lock, so a disconnect does not change it halfway.
 				var current = session;
-				if (current != null && current.state == Running)
+				// A stopped session still pushes once more if a pause drained samples it has not pushed.
+				if (current != null && (current.state == Running || pendingPush(current)))
 					try {
-						current.poll();
-						message = snapshot(current.snapshot(), true);
+						if (current.state == Running)
+							current.poll();
+						message = snapshot(current, true);
 						while (emittedMetadataChanges < current.metadataChanges.length) {
 							var change = current.metadataChanges[emittedMetadataChanges++];
 							changes.push({
@@ -204,7 +205,7 @@ class ProfilerService {
 							});
 						}
 					} catch (error:Dynamic) {
-						message = snapshot(current.snapshot(), true);
+						message = snapshot(current, true);
 						Reflect.setField(message, "error", Std.string(error));
 					}
 				mutex.release();
@@ -234,132 +235,185 @@ class ProfilerService {
 		return session;
 	}
 
-	function snapshot(value:ProfilerSnapshot, incremental:Bool = false):Dynamic {
-		var oldestSequence = value.timelineSamples.length == 0
-			? emittedTimelineSequence + 1 : value.timelineSamples[0].sequence;
-		var timelineReset = emittedTimelineSequence == 0,
-			timelineGap = !timelineReset && oldestSequence > emittedTimelineSequence + 1;
-		if (timelineGap) {
-			emittedTimelineStacks.clear();
-			timelineEpoch++;
-		}
-		var newSamples = [
-			for (sample in value.timelineSamples)
-				if (timelineReset || timelineGap || sample.sequence > emittedTimelineSequence) sample
-		];
-		var requiredStacks = new Map<String, Bool>();
-		for (sample in newSamples)
-			if (!emittedTimelineStacks.exists(sample.stackKey))
-				requiredStacks.set(sample.stackKey, true);
-		var newStacks = [for (stack in value.stacks) if (requiredStacks.exists(stack.key)) stack];
-		for (stack in newStacks)
-			emittedTimelineStacks.set(stack.key, true);
-		if (newSamples.length > 0)
-			emittedTimelineSequence = newSamples[newSamples.length - 1].sequence;
-		var newGcStats = [
-			for (stats in value.gcStats)
-				if (timelineReset || timelineGap || stats.timestamp > emittedGcTimestamp) stats
-		];
-		if (newGcStats.length > 0)
-			emittedGcTimestamp = newGcStats[newGcStats.length - 1].timestamp;
-		var newAllocations = [
-			for (sample in value.allocationSamples)
-				if (timelineReset || timelineGap || sample.sequence > emittedAllocationSequence) sample
-		];
-		if (newAllocations.length > 0)
-			emittedAllocationSequence = newAllocations[newAllocations.length - 1].sequence;
+	/**
+		Serializes the session. Incremental snapshots are the pushed stream: they carry the timeline, counters and
+		allocations since the last push, advance its cursors and take the view delta, and leave out the full
+		aggregates and view. The full snapshots that answer requests leave every cursor alone, so the next push still
+		carries everything since the last one; their timeline is empty and their view delta only shows what is pending.
+	**/
+	function snapshot(current:ProfilerSession, incremental:Bool = false):Dynamic {
+		var lastGc = current.gcStats.last(),
+			metadata = current.metadata;
 		var result:Dynamic = {
 			sequence: ++notificationSequence,
-			state: Std.string(value.state),
-			samples: value.samples,
-			instrumentedCalls: value.instrumentedCalls,
-			unresolvedFrames: value.unresolvedFrames,
-			bufferCapacity: Int64.toStr(value.bufferCapacity),
-			bufferUsed: Int64.toStr(value.bufferUsed),
-			bufferUtilization: value.bufferUtilization,
-			requestedSampleRate: value.requestedSampleRate,
-			metadataRefreshMs: value.metadataRefreshMs,
-			sampleRecords: Int64.toStr(value.sampleRecords),
-			generatedBytes: Int64.toStr(value.generatedBytes),
-			sentBytes: Int64.toStr(value.sentBytes),
-			stalls: Int64.toStr(value.stalls),
-			malformedSegments: value.malformedSegments,
-			gcSamples: value.gcSamples,
-			threads: [for (threadId => name in value.threads)
+			state: Std.string(current.state),
+			samples: current.samples,
+			instrumentedCalls: current.instrumentedCalls,
+			unresolvedFrames: current.unresolvedFrames,
+			bufferCapacity: Int64.toStr(current.bufferCapacity),
+			bufferUsed: Int64.toStr(current.bufferUsed),
+			bufferUtilization: current.bufferUtilization,
+			requestedSampleRate: current.requestedSampleRate,
+			metadataRefreshMs: current.metadataRefreshMs,
+			sampleRecords: Int64.toStr(current.sampleRecords),
+			generatedBytes: Int64.toStr(current.generatedBytes),
+			sentBytes: Int64.toStr(current.sentBytes),
+			stalls: Int64.toStr(current.stalls),
+			malformedSegments: current.malformedSegments,
+			gcSamples: current.gcSamples,
+			threads: [for (threadId => name in current.threads)
 				{
 					id: threadId,
 					name: name
 				}],
-			nativeSymbolCount: value.nativeSymbolCount,
-			gcStats: value.gcStats.length == 0 ? [] : [gcStatsValue(value.gcStats[value.gcStats.length - 1])],
-			timeline: {
-				epoch: timelineEpoch,
-				reset: timelineReset || timelineGap,
-				gap: timelineGap,
-				fromSequence: newSamples.length == 0 ? emittedTimelineSequence : newSamples[0].sequence,
-				toSequence: emittedTimelineSequence,
-				samples: [for (sample in newSamples)
+			nativeSymbolCount: current.nativeSymbolCount(),
+			gcStats: lastGc == null ? [] : [gcStatsValue(lastGc)],
+			timeline: incremental ? timelineDelta(current) : timelineHeader(),
+			metadataSchema: metadata == null ? 0 : metadata.schema,
+			metadataRevisions: metadata == null ? [] : [
+				for (moduleId => revision in metadata.revisions)
 					{
-						sequence: sample.sequence,
-						timestamp: sample.timestamp,
-						threadId: sample.threadId,
-						stackKey: sample.stackKey
-					}],
-				stacks: [for (stack in newStacks) stackValue(stack)],
-				counters: downsampleGc(newGcStats, 128),
-				allocations: [for (sample in newAllocations)
-					{
-						sequence: sample.sequence,
-						timestamp: sample.timestamp,
-						threadId: sample.threadId,
-						requested: sample.requested,
-						allocated: sample.allocated,
-						interval: sample.interval,
-						typeKind: sample.typeKind,
-						frameDetails: [for (frame in sample.frameDetails) frameValue(frame)]
-					}]
-			},
-			metadataSchema: value.metadataSchema,
-			metadataRevisions: [for (moduleId => revision in value.metadataRevisions)
-				{
-					moduleId: moduleId, revision: revision
-				}],
-			metadataChanges: [for (change in value.metadataChanges)
+						moduleId: moduleId, revision: revision
+					}
+			],
+			lastError: current.lastError
+		};
+		var markers:Array<Dynamic> = [
+			for (change in current.metadataChanges)
 				{
 					timestamp: change.timestamp,
 					moduleId: change.moduleId,
 					oldRevision: change.oldRevision,
 					newRevision: change.newRevision
-				}],
-			functions: [
-				for (aggregate in value.functions.slice(0, maxEntries))
+				}
+		];
+		if (!incremental) {
+			Reflect.setField(result, "metadataChanges", markers);
+			Reflect.setField(result, "functions", [
+				for (aggregate in current.functionAggregates().slice(0, maxEntries))
 					aggregateValue(aggregate)
-			],
-			lines: [for (aggregate in value.lines.slice(0, maxEntries)) aggregateValue(aggregate)],
-			stacks: [for (stack in value.stacks.slice(0, maxEntries)) stackValue(stack)],
-			leaves: [for (leaf in value.leaves) leafValue(leaf)],
-			events: [for (event in value.events)
-				{
-					timestamp: event.timestamp,
-					threadId: event.threadId,
-					eventId: event.eventId,
-					payloadHex: event.payload.toHex()
-				}],
-			lastError: value.lastError
-		};
-		Reflect.setField(result, "captureActive", session != null && session.captureActive());
-		var view = viewModel.update(result);
-		Reflect.setField(result, "view", view.state);
-		Reflect.setField(result, "viewDelta", view.delta);
-		if (incremental) {
-			for (field in ["functions", "lines", "stacks", "leaves", "events", "metadataChanges"])
-				Reflect.deleteField(result, field);
-			Reflect.deleteField(result, "view");
+			]);
+			Reflect.setField(result, "lines", [
+				for (aggregate in current.lineAggregates().slice(0, maxEntries))
+					aggregateValue(aggregate)
+			]);
+			Reflect.setField(result, "stacks", [
+				for (stack in current.stackAggregates().slice(0, maxEntries))
+					stackValue(stack)
+			]);
+			Reflect.setField(result, "leaves", [for (leaf in current.leaves) leafValue(leaf)]);
+			Reflect.setField(result, "events", [
+				for (event in current.events)
+					{
+						timestamp: event.timestamp,
+						threadId: event.threadId,
+						eventId: event.eventId,
+						payloadHex: event.payload.toHex()
+					}
+			]);
 		}
+		Reflect.setField(result, "captureActive", current.captureActive());
+		// Every stack reaches the view model, however many the serialized list keeps.
+		viewModel.mergeStacks(current.samples, current.stacksSince(viewSequence));
+		viewSequence = current.timelineSequence;
+		if (!incremental)
+			Reflect.setField(result, "view", viewModel.state(result, markers));
+		Reflect.setField(result, "viewDelta", viewModel.delta(result, markers, incremental));
 		return result;
 	}
 
-	function resetTimelineStream():Void {
+	/** The stream since the last push; advances the cursors. */
+	function timelineDelta(current:ProfilerSession):Dynamic {
+		var timeline = current.timelineSamples,
+			oldest = timeline.first();
+		var timelineReset = emittedTimelineSequence == 0,
+			timelineGap = !timelineReset && oldest != null && oldest.sequence > emittedTimelineSequence + 1;
+		if (timelineGap) {
+			emittedTimelineStacks.clear();
+			timelineEpoch++;
+		}
+		var restart = timelineReset || timelineGap;
+		// Sequences are consecutive, so the first unsent sample's index follows from the oldest kept.
+		var newSamples = oldest == null || restart ? timeline.toArray() : timeline.sliceFrom(emittedTimelineSequence + 1
+			- oldest.sequence);
+		var newStacks:Array<ProfileStack> = [];
+		for (sample in newSamples)
+			if (!emittedTimelineStacks.exists(sample.stackKey)) {
+				emittedTimelineStacks.set(sample.stackKey, true);
+				var stack = current.stack(sample.stackKey);
+				if (stack != null)
+					newStacks.push(stack);
+			}
+		// A sample the timeline did not keep is not sent later either.
+		if (current.timelineSequence > emittedTimelineSequence)
+			emittedTimelineSequence = current.timelineSequence;
+		var gcCursor = emittedGcTimestamp,
+			newGcStats = restart
+				? current.gcStats.toArray() : current.gcStats.since(stats -> stats.timestamp > gcCursor);
+		if (newGcStats.length > 0)
+			emittedGcTimestamp = newGcStats[newGcStats.length - 1].timestamp;
+		var allocations = current.allocationSamples,
+			oldestAllocation = allocations.first();
+		var newAllocations = oldestAllocation == null
+			|| restart ? allocations.toArray() : allocations.sliceFrom(emittedAllocationSequence + 1
+			- oldestAllocation.sequence);
+		if (current.allocationSequence > emittedAllocationSequence)
+			emittedAllocationSequence = current.allocationSequence;
+		return {
+			epoch: timelineEpoch,
+			reset: restart,
+			gap: timelineGap,
+			fromSequence: newSamples.length == 0 ? emittedTimelineSequence : newSamples[0].sequence,
+			toSequence: emittedTimelineSequence,
+			samples: [for (sample in newSamples)
+				{
+					sequence: sample.sequence,
+					timestamp: sample.timestamp,
+					threadId: sample.threadId,
+					stackKey: sample.stackKey
+				}],
+			stacks: [for (stack in newStacks) stackValue(stack)],
+			counters: downsampleGc(newGcStats, 128),
+			allocations: [for (sample in newAllocations)
+				{
+					sequence: sample.sequence,
+					timestamp: sample.timestamp,
+					threadId: sample.threadId,
+					requested: sample.requested,
+					allocated: sample.allocated,
+					interval: sample.interval,
+					typeKind: sample.typeKind,
+					frameDetails: [for (frame in sample.frameDetails) frameValue(frame)]
+				}]
+		};
+	}
+
+	/** The stream's position without its data, for snapshots that must not move it. */
+	function timelineHeader():Dynamic
+		return {
+			epoch: timelineEpoch,
+			reset: emittedTimelineSequence == 0,
+			gap: false,
+			fromSequence: emittedTimelineSequence,
+			toSequence: emittedTimelineSequence,
+			samples: [],
+			stacks: [],
+			counters: [],
+			allocations: []
+		};
+
+	/** Whether the session holds anything the last push did not carry. */
+	function pendingPush(current:ProfilerSession):Bool {
+		var lastGc = current.gcStats.last();
+		return current.timelineSequence > emittedTimelineSequence
+			|| current.allocationSequence > emittedAllocationSequence
+			|| lastGc != null && lastGc.timestamp > emittedGcTimestamp;
+	}
+
+	function resetStreams():Void {
+		viewModel.reset();
+		viewSequence = 0;
+		emittedMetadataChanges = 0;
 		timelineEpoch++;
 		emittedTimelineSequence = 0;
 		emittedGcTimestamp = -1.0;

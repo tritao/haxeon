@@ -65,6 +65,12 @@ class CompilerClient {
 	static inline final BINARY_SAMPLE_BYTES = 65536;
 
 	/**
+	 * How long publishing a worker program retries its rename: on Windows Defender holds a file just written, and a build fell
+	 * back to one-shot compilation for a rename that would have worked a moment later.
+	 */
+	static inline final PUBLISH_RETRY_SECONDS = 5.0;
+
+	/**
 	 * The compiler build that names a worker program. A watch memoizes its choice to keep the same compiler across edits.
 	 * Replacing a prebuilt program or changing the sources it was built from selects a new worker. `profilePort` is the
 	 * profiled worker's diagnostics port as written in its identity, or null.
@@ -577,7 +583,7 @@ class CompilerClient {
 			var temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff));
 			try {
 				File.copy(artifact, temporary);
-				publishFile(temporary, artifact);
+				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
 			} catch (_:Dynamic) {
 				removeTree(temporary);
 			}
@@ -628,33 +634,11 @@ class CompilerClient {
 			}
 			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
-			publishFile(built, artifact);
+			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
 			removeTree(temporary);
 		} catch (error:Dynamic) {
 			removeTree(temporary);
 			throw error;
-		}
-	}
-
-	/**
-	 * Moves `built` to `artifact`, retrying for up to `seconds`. On Windows a rename fails while another program holds the
-	 * file open without sharing its deletion, as Defender does a file just written; a build then fell back to one-shot
-	 * compilation for a rename that would have worked a moment later.
-	 */
-	static function publishFile(built:String, artifact:String, seconds:Float = 5):Void {
-		var deadline = Sys.time() + seconds, pause = 0.02;
-		while (true) {
-			try {
-				if (Sys.systemName() == "Windows" && FileSystem.exists(artifact))
-					try FileSystem.deleteFile(artifact) catch (_:Dynamic) {}
-				FileSystem.rename(built, artifact);
-				return;
-			} catch (error:Dynamic) {
-				if (Sys.time() >= deadline)
-					throw error;
-			}
-			Sys.sleep(pause);
-			pause = Math.min(pause * 2, 0.25);
 		}
 	}
 
@@ -730,10 +714,7 @@ class CompilerClient {
 		var path = checkSessionPath(buildRoot),
 			text = Json.stringify({state: statePath, arguments: arguments});
 		try {
-			Directories.ensure(Path.directory(path));
-			var temporary = path + ".tmp." + Std.string(Std.random(0x3fffffff));
-			File.saveContent(temporary, text);
-			publishFile(temporary, path);
+			AtomicFile.writeText(path, text);
 		} catch (_:Dynamic) {}
 	}
 

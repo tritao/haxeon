@@ -128,9 +128,10 @@ class HlcImage {
 	/**
 	 * The module image: this module with every function body a stub, which the runtime decodes into its types, globals,
 	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
-	 * and the layouts the C code assumes, which the runtime checks against its own before running anything.
+	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
+	 * names is recorded in `usage`.
 	 */
-	public function write():String {
+	public function write(usage:HlcTypes.HlcUsage):String {
 		var stubbed = new HlCode();
 		stubbed.ints = code.ints;
 		stubbed.floats = code.floats;
@@ -180,7 +181,7 @@ class HlcImage {
 		for (slot in 0...module.slotTypes.length)
 			buffer.add((slot % 4 == 0 ? "\n\t" : " ")
 				+ (module.slotTypes[slot] >= 0
-				&& !module.native[slot] ? '(void*)${module.functionPointer(slot)},' : "NULL,"));
+				&& !module.native[slot] ? '(void*)${module.functionPointer(slot, usage)},' : "NULL,"));
 		buffer.add("\n\tNULL};\n\n");
 		// By C name, for the stack capture: a function the C compiler inlined is a frame when it is a generated one.
 		var named =
@@ -232,7 +233,7 @@ class HlcImage {
 				var fields = [for (field in types.fields(index)) if (!types.isVoid(field.type)) field];
 				buffer.add('\t$index,${fields.length},');
 				for (field in fields)
-					buffer.add('${field.index},(int)offsetof(${types.structName(index)},f${field.index}),');
+					buffer.add('${field.index},(int)offsetof(${types.structName(index, usage)},f${field.index}),');
 				buffer.add("\n");
 			}
 		buffer.add("\t-1};\n");
