@@ -27,8 +27,9 @@ once, when `toString` is called. Haxe's `StringBuf` is the same buffer under Hax
 
 ## Positions in text
 
-A position in a text is a `std.text.TextIndex`, never an `Int`: it is always
-between two code points, its number is not offered, and it means something only in the text it came from.
+Strings store UTF-8 on every target. The Haxe-compatible `length`, `charCodeAt`, `indexOf` and `substring`
+count UTF-16 code units. The methods below use `std.text.TextIndex` for positions instead: a boundary
+between code points that only makes sense in the original string.
 
 | Call | Answers |
 | --- | --- |
@@ -40,6 +41,7 @@ between two code points, its number is not offered, and it means something only 
 | `text.contains(needle)` | whether `needle` occurs in `text`; every text contains the empty one |
 | `text.slice(from, to)` | the text between two indices, `to` the end by default; `to` before `from` throws |
 | `text.byteLength()`, `text.codePointCount()` | the size as UTF-8 bytes, and in code points |
+| `text.utf8Bytes()`, `text.utf16Units()` | a read-only view of the UTF-8 bytes, and an iterator over UTF-16 units |
 | `text.codePoints()`, `text.indices()` | an iterator of the code points, and of the index where each starts |
 | `text.graphemes()` | an iterator of the user-perceived characters (Unicode's extended grapheme clusters), each as text: `"e\u{301}"` is one |
 
@@ -169,6 +171,6 @@ A `String` pads itself to a width, and `Format` lays text out and writes numbers
 | `Format.grouped(value, separator = ",")` | an `Int` with its digits in groups of three: `1,234,567` |
 | `Format.hex(value, digits = 1)` | an `Int`'s 32 bits in lowercase hexadecimal, zeros before to `digits`: `-1` is `ffffffff` |
 
-Text already as wide is returned as it is, never cut. Widths count code units, as `String.length` does: one for each
-character of most text, two for a character beyond the Basic Multilingual Plane, on every target.
+Text already as wide is returned as it is, never cut. Widths count code points, not UTF-16 units or grapheme
+clusters: `"😀".padStart(2, ".")` gives `".😀"` even though `"😀".length` is already 2.
 

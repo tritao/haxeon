@@ -4,9 +4,9 @@ This guide turns an app into something you can give to someone else: a desktop e
 Android package, and a WebAssembly module. The desktop (Linux, macOS, Windows) is the complete path today; the others are
 described as far as they go, with what is not ready yet said plainly.
 
-The example is the app [Your first app](01-first-app.md) ends with, in
-[examples/05-shipping/my_app](examples/05-shipping/my_app/), without its runners (`linux/`, `macos/`, `windows/`), which
-`haxeon create .` adds. The commands below are Linux's; each desktop section says what differs on macOS and Windows.
+The [desktop example](examples/05-shipping/my_app/) uses the SDK's runners. The commands below are Linux's;
+each desktop section says what differs on macOS and Windows. For the Android and web sections, use the
+[first app](01-first-app.md) with its default platform list and platform-specific entry points.
 
 ## What each platform has today
 
@@ -32,11 +32,11 @@ platforms = ["linux", "macos", "windows"]
 ```
 
 `id` is a reverse-domain name (`--org` of `haxeon create` gives its prefix); it is also the macOS bundle's identifier.
-`platforms` lists the platforms the app has a runner for. [MANIFEST.md](../reference/MANIFEST.md) lists the section's fields.
+`platforms` enables builds for the listed platforms. [MANIFEST.md](../reference/MANIFEST.md) lists the section's fields.
 
 ## Desktop: a development build and a release build
 
-A plain `haxeon build` makes a development build: the app's runner (`linux/` on Linux, a CMake project) links the HashLink VM
+A plain `haxeon build` makes a development build: the desktop runner (a CMake project) links the HashLink VM
 into an executable, and the compiled program sits beside it as `my_app.hl`, which the VM compiles to machine code as it
 loads it. That is what `haxeon run --watch` patches while the app runs.
 
@@ -131,16 +131,20 @@ runs it with the arguments. As for an app, the C library on the build machine se
 
 ## The runner is yours
 
-`linux/CMakeLists.txt` (and `macos/`, `windows/` beside it) is an ordinary CMake project that `haxeon create` wrote and
-that you commit. `haxeon build`
-generates a fragment (`build/generated/linux/haxeon.cmake`) that names the program and the native packages, then builds
-the runner. Once a build has written the fragment, CMake alone builds the same app, which is what an IDE or a packaging
-script can use:
+By default the SDK manages the runner under `build/generated/PLATFORM/runner/`. To customize packaging, eject
+the runner for that platform and commit the resulting directory, including its hidden runner metadata. On Linux:
 
 ```sh
+haxeon create . --eject linux
+haxeon build --build-mode=release
 cmake -S linux -B build/linux-cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build/linux-cmake
 ```
+
+`haxeon build` now uses `linux/CMakeLists.txt`. It writes `build/generated/linux/haxeon.cmake` with the program
+and native packages and builds the runner. An IDE or packaging script can then use the last two commands to rebuild
+the runner alone. After an SDK upgrade, `haxeon create . --update-runner --platforms linux` updates unmodified
+template files and reports local changes for review.
 
 The runner is where packaging that is particular to your app belongs, such as install rules or a desktop entry. The
 macOS runner has the bundle's `Info.plist.in`, and the Windows runner the version resource (`app.rc.in`, where an icon
@@ -162,24 +166,31 @@ The APK is `build/android/app-debug.apk`. Use `haxeon devices` to list devices a
 Android packaging needs the Android SDK and an installed Haxeon SDK containing `platforms/android/haxeon-host.aar`.
 Use the NDK for apps with native packages. `haxeon doctor` reports the toolchain and host paths.
 
-Edit the Gradle project, manifest and resources in your app's `android/` directory. Set the package ID,
-launcher label and version in `[app]`. For signing or an App Bundle, prepare the inputs with
+Set the package ID, launcher label and version in `[app]`. To edit the Gradle project, manifest and resources,
+run `haxeon create . --eject android` and work in `android/`. For signing or an App Bundle, prepare the inputs with
 `haxeon build --target android --gradle-inputs build/generated/android/inputs.properties` and configure those tasks in your Gradle project.
 See [Android](../reference/ANDROID.md) for installation and live editing.
 
 ## The web
 
+For the template counter, eject the web runner once so the compiler reads the page's
+[`web/exports.txt`](../reference/WASM_BACKEND.md#executable-targets). Then build and serve the bundle:
+
 ```sh
+haxeon create . --eject web
 haxeon build --target wasm32
 python3 -m http.server --directory build/web/wasm32 8000
 ```
 
 Open `http://localhost:8000/` to test the bundle. Ship that directory to a static web host that serves
 `.wasm` files as `application/wasm`. You can also build with `--target wasm-gc` and ship
-`build/web/wasm-gc/` for browsers with Wasm GC. The bundle contains your `web/` page and files, the
-compiled Wasm module, and the SDK's loader. An app that uses NativeKit's supported UI or audio
-packages needs an SDK with the WebGL2 host. The build adds that host to the bundle. Other native
-packages are rejected by the web runner.
+`build/web/wasm-gc/` for browsers with Wasm GC. The bundle includes the runner's page, `main.wasm`,
+`haxeon-host.js` and `haxeon-build.js`. To customize the page, edit `web/index.html` and rebuild.
+
+Apps with native packages also ship a `host/` directory. The SDK can supply a prebuilt host for the
+NativeKit, UI and audio targets. If that host is missing or lacks a required native package, the runner
+builds a host from source. Install Emscripten and put `emcmake` on `PATH` or set `EMSDK`. The native code
+must build for WebAssembly; packages declaring FFI header imports require a native target.
 
 ## Checklist
 

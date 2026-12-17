@@ -92,8 +92,8 @@ haxeon: reloaded live module to revision 4
 ```
 
 The process keeps running, but the app's code is loaded afresh, and objects made by the old code are gone. Before the
-reload, Haxeon calls `saveState` on the old code, then `start` and `restoreState` on the new code. The template's `Main`
-saves the count:
+reload, Haxeon calls `saveState` and `close` on the old code, then `start` and `restoreState` on the new code. The guide's
+example saves the count like this:
 
 ```haxe
 public static function saveState():String
@@ -103,16 +103,16 @@ public static function restoreState(state:String):Void
 	count.value = Std.parseInt(state) ?? 0;
 ```
 
-So after the reload the count is the same, but `Best` is back to 0: it lived in the `App` object, which the reload made
+The current template uses string interpolation and `Int.parse(state).unwrapOr(0)` for the same round trip.
+After the reload the count is the same, but `Best` is back to 0: it lived in the `App` object, which the reload made
 anew, and `saveState` does not save it. Whatever you want to keep across a reload goes in the string `saveState`
 returns.
 
 ## What patches and what reloads
 
-These edits patch, and the app keeps all of its state:
+These edits can patch, keeping the app's existing state:
 
-- Any change to the code inside functions: logic, the UI that `view` builds, event handlers, calls to C and C++
-  libraries through their bindings.
+- Changes to function bodies, such as the UI that `view` builds, event handlers or calls through existing native bindings.
 - New functions, methods, classes and interfaces.
 - Fields added to or removed from a class. Objects that already exist get an added field's initial value.
 - A changed parameter list of a static function or a constructor. Haxeon compiles every call to it again.
@@ -122,7 +122,7 @@ These edits reload, and the app keeps what `saveState` returns:
 - A new static variable.
 - A changed enum, a changed interface, or a removed class.
 - A field whose type changed, or a change to a class's base class or the interfaces it implements.
-- A changed parameter list of a method that is called on an object, and a method added that overrides another or is
+- A changed parameter list of a method used in object dispatch, and a method added that overrides another or is
   overridden.
 - More than a few fields added to one class: each class has room for a few new fields, and a reload makes room again.
 - A call to a native function that no code of the app called before.
@@ -163,9 +163,9 @@ callback to that function. A refused patch leaves the app exactly as it was, and
 carrying the state across through `saveState` and `restoreState`. To be told instead, run with `--strict-live`: an
 edit that cannot patch is then refused with the reason, and the app keeps running the code it had.
 
-The template's `liveRelease` and `liveRebuild` functions in `Main` help here. Haxeon calls `liveRelease` before a patch
-that deletes functions, so the UI lets go of its handlers, and `liveRebuild` after every patch, so the window is built
-again from the new code. Keep them when you change `Main`.
+Keep the template's `liveRelease` and `liveRebuild` functions in `Main`. Haxeon calls `liveRelease` before every
+runtime patch attempt, so the UI lets go of its handlers and cached drawing state. Afterward `liveRebuild` requests
+a fresh frame, even if the runtime refused the patch and the frame will use the old code.
 
 ## How an app takes part
 
@@ -189,7 +189,9 @@ public static function close():Int {
 }
 ```
 
-Patches are applied between two calls to `tick`, so no code is half-way through when it changes.
+Patches apply between calls to `tick`. A call already running on another thread can finish with the old code.
+Keep these functions outside conditional compilation: the watch checks their names before setting any defines.
+If you need launch arguments, `start` receives them as a JSON array encoded in a string.
 
 A program whose `Main` lacks any of them is rebuilt and restarted on each save instead, and the watch says so when it
 starts. To restart an app that has them all, run `haxeon run --watch --restart`.

@@ -31,10 +31,15 @@ Haxeon and the C and C++ toolchain:
 
 1. [Your first app](guides/01-first-app.md): create, run and change an app, then build it for shipping.
 2. [Live editing](guides/02-live-editing.md): what an edit to a running app can change, and how its state carries across.
+3. [UI basics](guides/03-ui-basics.md): build a task list with forms and navigation.
+4. [Calling a C or C++ library](guides/04-calling-c-and-cpp.md): import headers and link a native library.
+5. [Shipping](guides/05-shipping.md): package desktop, Android and web apps.
+6. [GPU basics](guides/06-gpu-basics.md): draw, run a compute shader and integrate with the UI.
 
 ## Reference
 
 See the [Reference index](reference/README.md) for language features, tools, libraries, targets and interop.
+For Haxe 4 developers and coding agents, the [Haxeon skill](../skills/haxeon/SKILL.md) collects the idioms and traps that differ from Haxe.
 
 ## Internals
 

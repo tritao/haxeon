@@ -40,7 +40,7 @@ The rules for every entry:
 | Lazy parameters | Conditional proposal: `Lazy<T>` parameters receive the caller's expression unevaluated; stage 3 did not require it. | [UI_LANGUAGE_FEATURES.md](UI_LANGUAGE_FEATURES.md) |
 | `internal` | An access level for what a package's modules share but its users may not use, enforced per manifest package, with named friends (`package.friends`) for its own test projects and no public declaration exposing an internal type. Implemented. | [LANGUAGE_SUPPORT.md](../reference/LANGUAGE_SUPPORT.md) |
 | Enum members and per-case constants | `enum` is the one construct for closed value sets: any methods and static members, and immutable per-case constants (`final` fields each case sets, checked complete at the declaration). Raw codes are raw-value enums. Implemented. | [ENUM_MEMBERS.md](ENUM_MEMBERS.md) |
-| Errors as values | `Result<T, E>` in the prelude for expected failures, must-use values (`MustUse`, `_ = expr;`), prefix `try` propagation with the same error type, and `Void` as the unit type. Exceptions stay for bugs. | [ERROR_MODEL.md](ERROR_MODEL.md) |
+| Errors as values | `Result<T, E>` in the prelude for expected failures, must-use values (`MustUse`, `_ = expr;`), prefix `try` propagation with the same error type, and `Void` as the unit type. Exceptions stay for bugs. Implemented. | [ERROR_MODEL.md](ERROR_MODEL.md) |
 | Borrowed struct parameters | Not needed: passing a struct down calls allocates nothing on HashLink (measured; `struct-argument-passing.hx` keeps it so), so a struct `LayoutStyle` is not blocked on borrows. | [STRUCTS.md](STRUCTS.md#passing-structs-borrowed-parameters-not-needed) |
 | Equality through an interface | Values of an interface that extends `Equatable` are equal when they have one dynamic type and its `==` holds, so UI descriptions compare without a hand-written check. Implemented: `==` on such an interface, and a struct field or array element of one in synthesized equality, compares through the boxed values' dynamic equality; none hashes. | [ARCHITECTURE_NOTES.md](../../packages/ui/docs/ARCHITECTURE_NOTES.md#beyond-the-end-state-descriptions-as-values) |
 | Named arguments and memberwise initializers | Calls may name arguments in declaration order, skipping optional ones, and structs get a synthesized memberwise initializer and `with`. An extension: every Haxe call keeps its meaning. Implemented. | [NAMED_ARGUMENTS.md](NAMED_ARGUMENTS.md) |
@@ -90,8 +90,9 @@ payload inline, as `Null<S>` stores its presence flag; `Null<S>` is the one-case
 scalar flow, and belongs with flat structs ([STRUCTS.md](STRUCTS.md) stages 2–3). UI conversions cover sizing modes
 and effects; `Paint` remains a native resource with identity and lifetime. Enums have no identity, including when boxed; payload enums require declared `Equatable` or `Hashable` for
 `==`/`!=`, while nullary enums have tag equality. The full rule, including `Type.enumEq`, is in
-[STRUCTS.md](STRUCTS.md#enum-value-semantics-and-inline-layout). Declared equality is implemented. Source inline storage starts with the closed non-generic subset documented there;
-the remaining escape, native-layout and generic transport blockers are listed explicitly. Spare-bit (niche) encoding
+[STRUCTS.md](STRUCTS.md#enum-value-semantics-and-inline-layout). Declared equality is implemented. Inline storage
+now includes eligible generic enums such as `Result<Int, Failure>` (`source-inline-generic-enum.hx`);
+it is not a guarantee for every payload or escape. Spare-bit (niche) encoding
 may later store a presence flag or tag within a payload, shrinking forms such as `Null<Bool>` and small enums in structs;
 consider it with a2's inline `Null<T>`.
 
@@ -151,31 +152,35 @@ flat node store (ADR 0002 decision 4) would be one. Decide with that prototype.
 
 ### Typed storage for the standard collections
 
-The specialized generic `Map` and inline struct arrays store values in their concrete representation, but the standard
-reference maps (`IntMap`, `StringMap`, `ObjectMap`) still keep native values in `Dynamic` boxes, and arrays of nullable
-elements go through the dynamic array ABI. Each needs a checked conversion where the boxed view meets typed code (for
-example when iterating the values of a nested map, or after `copy`/`slice` of a nullable-element array). Give these
-collections the same specialized, typed storage so the values are never boxed, then delete those boundary conversions in
-the same change. Belongs with the flat structs and generic specialization work.
+**Partly implemented.** `IntMap` and `StringMap` now use specialized `HashMap` storage. `ObjectMap` specializes
+its own storage and compares keys by identity. Scalars and structs need not be boxed just to store them.
+Generic specialization also covers scalar arguments. Direct calls can return a nullable scalar as a presence
+flag and payload ([ADR 0023](../adr/0023-nullable-scalars-unboxed.md)); `Int64` is a primitive
+([ADR 0019](../adr/0019-int64-primitive.md)).
 
-The same change covers scalars. Generic code specializes for scalar type arguments (`Int`, `Float`, `Bool`, `Int64`)
-as it does for structs and raw pointers, so `Array<Int64>` or `Signal<Int64>` does not box each value. `Null<T>` of a
-scalar uses the inline presence-flag layout of `Null<S>` rather than a boxed primitive. `Int64` arithmetic lowers to
-native 64-bit instructions on HashLink rather than runtime calls.
+The broader goal is to remove boxing across collection boundaries. Do not assume every nullable element
+is unboxed: a `Map` backed by `HashMap` still stores nullable scalar values boxed.
 
 ### Borrowed native views of struct arrays
+
+**Proposal.** For storage already in native memory, `NativeSpan.borrow` lends a span to a callback with
+an `@:scoped` parameter. The following proposal concerns borrowing an array's storage directly.
 
 An `Array<S>` of Flat structs already stores its elements in C layout. A scoped borrow (`scoped var span =
 rects.borrowSpan();`) lends that storage to native code as a `NativeSpan<S>` for the scope: without a copy on HashLink
 and Wasm32, and through one copy into linear memory (and back, for a writable borrow) on Wasm GC, whose arrays native
 code cannot address. Operations that can reallocate or reorder the array are rejected while it is borrowed. Only Flat
 element types qualify. Data that native code or the GPU reads every frame, or large data, is allocated in native memory
-from the start instead; that is the default for frame data. The borrow is implemented with the node-store prototype
+from the start instead; that is the default for frame data. Add the array borrow to the node-store prototype
 (ADR 0002 stage 2) only when a concrete caller needs it.
 
 ### Byte views with explicit byte order
 
-`haxe.io.Bytes` stays exactly as Haxe has it (compatibility), but it is a weak design: signedness and width are not in
+**Partly implemented.** `haxe.io.Bytes` now aliases `std.bytes.Bytes`. `Bytes.view` shares storage,
+out-of-range accesses throw, and `getStruct<T>` and `setStruct<T>` operate on flat records at an offset.
+The explicit byte-order accessors below are a proposal, not the current [Bytes API](../reference/BYTES.md).
+
+In stock Haxe, signedness and width are not in
 the names (`get` is unsigned, `getUInt16` has no signed twin, `getInt32` no unsigned one), every multi-byte accessor is
 little-endian with no big-endian form, `sub` copies, and what an out-of-range access does differs by method and target.
 Newer platforms converged on one shape:
@@ -275,7 +280,7 @@ it:
   fails for immutable structs and enums), and compiler special cases for `Codable` (violates the general-mechanisms
   rule). Implement when `Codable` is picked up, on all three backends with the usual tests.
 
-Default interface methods stay on demand; associated types and blanket implementations are not planned unless the
+Default interface methods are implemented; associated types and blanket implementations are not planned unless the
 iterator work requires them.
 
 ### Width subtyping for anonymous structures (Haxe compatibility)
@@ -295,49 +300,29 @@ implemented.
 
 ### Class and enum values: `Class<T>` and `Enum<T>` (Haxe compatibility)
 
-Haxe lets a class or enum be a value: `trace(Button)` prints it, `var type:Class<Dynamic> = Button` holds it, and the
-reflective `Type` API takes one held that way (`Type.getClass`, `getSuperClass`, `resolveClass`, `typeof`), as does
-`haxe.EnumTools` on an enum itself (`Color.getName()`, `Color.createAll()`) and a static extension whose first argument
-is `Class<T>`. Haxeon supports these only on a class or enum named where they are called (`Type.getClassName(Button)`,
-`Type.createInstance(Button, [])`), resolved while typing. A class used as a value anywhere else is `E1016` ("A class
-used as a value (Class<Button>) is not supported yet"), reported by the typer where the value is converted
-(`ConversionResolver.convert`). Until then the typer gives a class reference the instance's type, which is what lets it
-reach a conversion at all.
+**Implemented.** The original gap was holding a type rather than naming it at a call site. A class or enum now
+has a runtime descriptor. `var type:Class<Dynamic> = Button` and `var e:Enum<Color> = Color` work, as do lookup,
+inspection and construction through `Type` on held types and `using haxe.EnumTools` on enums. A class named
+with an array literal in `Type.createInstance(Button, [])` still gets a statically checked construction.
 
-Supporting it needs a runtime value per class and enum, and a type for it in the typer:
-
-- **Typing:** a class reference gets its own type, `Class<T>` (and `Enum<T>`), instead of the instance's, so a value
-  use is typed rather than detected; the static-member receivers keep using the reference itself.
-- **HashLink:** classes already have runtime type objects (`$Button` is what Haxe's HashLink target prints), so a class
-  value can be the type's global, and the reflective calls read it.
-- **Wasm32 and Wasm GC:** no class objects exist; each class and enum named as a value needs a descriptor (its name,
-  its base, its constructor and its fields, as the reflection tables already hold for `Type.getInstanceFields`), emitted
-  only for the classes a program uses as values.
-- **Reachability:** a class used as a value keeps its constructor and the members reflection can reach, as
-  `Type.createInstance` already does for a named class.
-
-Needs a design document before it is implemented. Until it lands, code that holds classes as values uses an explicit
-factory (`() -> new Button()`) or a name (`Type.getClassName`).
+See [TYPE_VALUES.md](TYPE_VALUES.md) for the design and [language support](../reference/LANGUAGE_SUPPORT.md)
+for the available operations and the null-safety restriction on empty instances.
 
 ### Other Haxe compatibility gaps
 
-[LANGUAGE_SUPPORT.md](../reference/LANGUAGE_SUPPORT.md#not-yet-supported) lists ordinary Haxe that Haxeon rejects. By reach:
-`using` static extensions first (parsed, then resolved as a static call during typing, so no backend changes), then
-indexing `Dynamic` values (JSON), structure and extractor patterns, rest parameters, and the missing standard library
-types and functions. Each is plain Haxe semantics, so it needs a test per backend, not a design document.
+The initial list's language features have landed: `using` static extensions, indexing `Dynamic` arrays,
+structure and extractor patterns, and rest parameters. `haxe.ds.ObjectMap` and `Map` with object keys use
+identity, alongside value-keyed maps. Code after a `try` that always returns warns (`W1007`), and `W1001`
+(a nullable scalar read as its default) can be silenced per package or declaration (`warnings`, `@:noWarning`).
 
-Haxeon stays stricter than Haxe only where Haxe's code would fail when it runs (null-safe references), and follows
-Haxe where it has defined behaviour. Three follow-ups apply that rule. Two are done: code after a `try` that always returns is the warning `W1007`, and
-`W1001` (a nullable scalar read as its default) is silenced per project or declaration (`warnings`, `@:noWarning`). An
-identity-keyed map stands in for Haxe's `ObjectMap`, beside the `Hashable` maps, still to come; it needs a short design
-note for its key rules and runtime storage.
+See [language support](../reference/LANGUAGE_SUPPORT.md#not-yet-supported) for the remaining gaps and
+deliberate differences, including the stricter rules for array reads and writes.
 
 ### Smaller conveniences
 
 Check each against what Haxeon already supports before designing it.
 
 - **`if let` / `guard let`:** unwrap an optional, including `Null<S>`, and narrow in one step.
-- **Default interface methods:** static extensions would cover most uses once `using` is supported; add on demand.
 - **`Codable`** (= `Encodable` + `Decodable`): format-independent field encoding for value types, synthesized when every
   field conforms; `Encodable`/`Decodable` alone for one-way data. Not object-graph serialization (objects have identity;
   graphs stay explicit), and distinct from Haxe's `haxe.Serializer` format. Replaces the MessagePack attributes and the
@@ -376,15 +361,15 @@ Check each against what Haxeon already supports before designing it.
    equality/hash and the `Diff.bit` port.
 7. Inline `Null<T>` through the callable ABI (queue **a2**): carry presence and payload through closures and generic
    calls, including escaped key paths, and make their recorded nullable-struct census zero.
-8. Typed storage for the standard reference maps and nullable-element arrays, deleting their boxed boundary
-   conversions; generic specialization and inline `Null<T>` for scalars, and native `Int64` operations.
+8. Typed storage for the standard maps, scalar specialization and native `Int64` operations are implemented.
+   Nullable scalar storage is specialized in some contexts, not across every collection boundary.
 9. Scoped cleanup (`defer`, `Disposable` scoped bindings) is implemented.
 10. `inout` with the node store prototype; move-only types for native memory only if scoped cleanup and owner scopes
    leave real bugs.
-11. Errors as values, in the stages of [ERROR_MODEL.md](ERROR_MODEL.md#stages): generic enum methods, `Result`,
-   must-use, `Void` as the unit type, `try`, then the boundary packages' migration.
-12. Descriptions as values for the UI: equality through an interface (done), then `LayoutStyle` as a struct (borrowed
-    parameters turned out not to be needed)
+11. Errors as values: generic enum methods, `Result`, must-use, `Void` as the unit type and `try` are implemented.
+    See [ERROR_MODEL.md](ERROR_MODEL.md#stages) for the boundary packages' migration.
+12. Descriptions as values for the UI: equality through an interface and `LayoutStyle` as a struct are implemented
+    (borrowed parameters turned out not to be needed)
     ([ARCHITECTURE_NOTES.md](../../packages/ui/docs/ARCHITECTURE_NOTES.md#beyond-the-end-state-descriptions-as-values)).
-13. Smaller conveniences when a concrete use appears, such as abstract classes (Haxe 4.2's `abstract class`), which
-    no hierarchy needs yet.
+13. Smaller conveniences when a concrete use appears. Abstract classes (Haxe 4.2's `abstract class`) and
+    default interface methods are implemented.

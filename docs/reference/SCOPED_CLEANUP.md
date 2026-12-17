@@ -5,16 +5,17 @@ Scoped cleanup runs cleanup code when a scope exits.
 ## Syntax and registration
 
 ```haxe
-{
-    scoped var file = File.open(path);
-    defer lock.release();
-    defer { profiler.end(); }
-    // use file
+import std.fs.FileHandle;
+
+function read(path:String):Result<String, String> {
+    scoped var file = try FileHandle.open(path, Read).mapErr(error -> error.describe());
+    defer println('Finished reading $path');
+    return file.readText().mapErr(error -> error.describe());
 }
 ```
 
 `defer` is a statement followed by a statement or block. `scoped var` is a local binding with a required initializer,
-optionally with an explicit type (`scoped var file:Null<File> = open()`). It uses `scoped`, not `using`, which already
+optionally with an explicit type (`scoped var file:Null<FileHandle> = open()`). It uses `scoped`, not `using`, which already
 means static extensions in Haxe. A scoped declaration introduces one binding; it is not a field, parameter, or loop
 header. Its scope and visibility are those of an ordinary local. A defer belongs to its immediately enclosing lexical
 block; require braces where no block exists. It is registered only when execution reaches it. A scoped binding registers
@@ -89,8 +90,8 @@ nested exits, conditional registration, null, loops and compile-time escape erro
 ## Functions, iterators and scope
 
 A function call has its own lexical scopes. Capturing an ordinary local in a deferred body does not extend its lifetime
-past the containing block, because the body executes before that block exits. A closure cannot capture a scoped binding,
-even when it appears locally invoked, until a checked non-escaping closure contract exists. Iterator objects are ordinary
+past the containing block, because the body executes before that block exits. A closure cannot capture a `scoped var`
+binding, even when invoked locally or passed to a borrowed callback parameter. Iterator objects are ordinary
 objects and do not by themselves keep a block active; normal cleanup occurs when the block exits. If suspension or
 generators are introduced, their suspended frame and cancellation cleanup need a separate design; this feature does not
 promise cleanup on an abandoned suspended frame.

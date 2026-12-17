@@ -24,6 +24,9 @@ function header(length:Int):Bytes {
 | `Bytes.ofHex(text)` | the bytes two hexadecimal digits each spell, in either case; any other text throws |
 | `Bytes.view(bytes, offset, length)` | a view sharing a range of `bytes`, which copies nothing |
 
+For read-only access to a string's UTF-8 storage, use `text.utf8Bytes()` and read `get(offset)` up to
+`text.byteLength()` (exclusive). Use `Bytes.ofString(text)` when you need a writable copy.
+
 ## Reading and writing
 
 Numbers are little-endian: `get`/`set` a byte, `getUInt16`, `getInt32`, `getInt64`, `getFloat`, `getDouble` and their
@@ -32,6 +35,9 @@ orders two by their bytes, `getString(pos, length, encoding)` decodes a range, a
 hexadecimal.
 
 A read, a write, `sub` or `getString` outside the bytes is a misuse, and throws.
+
+`getStruct<T>(pos)` reads a copy and `setStruct<T>(pos, value)` writes fields without changing the padding.
+Use `Bytes.sizeOf<T>()` for the stride, including padding (see [Flat structs](ARENAS.md#flat-structs)).
 
 ## Buffers
 

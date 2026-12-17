@@ -75,7 +75,7 @@ scripts/test-driver.sh 1 --list
 It is `haxeon dev test-driver` after a native build. The driver compiles program cases in compile servers built to HashLink
 (`HAXEON_COMPILER_SERVER_HL`, which `haxeon dev test-driver` resolves from the tool cache).
 
-Programs compile in compile servers (`tools.CompilerServer`), one after another in each, every compile in a fresh session.
+Programs compile in compile servers (`cli.CompilerServer`), one after another in each, every compile in a fresh session.
 Two options check that a server's history cannot change a build. `--check-reuse` rebuilds each program warm after edits and
 compares it with a fresh build of the same text. `--check-isolation` also compiles each program's live build in a server started
 for it alone, which must write the same bytes as the shared server, whatever that compiled before; a difference is state a
@@ -239,12 +239,13 @@ Say in the commit message what moved and why. A tolerance is changed by editing 
 ### The compiler guards in CI
 
 `.github/workflows/compiler-guards.yml` runs the perf guard and the edit replay on a push to main or a pull request that changes
-what the compiler is built from or measured with: `src/compiler`, `src/build`, `src/project`, `src/tools`, `lib`,
-`stdlib`, the `vendor/hashlink` pin, `tests/perf`, and the two scripts. ci.yml's platform jobs skip both suites
-(`SKIP_COMPILER_GUARDS=1`): they need history a shallow clone lacks and perf allowed to count, and those jobs are long already.
+what the compiler is built from or measured with: `src/compiler`, `src/build`, `src/project`, `src/cli`, `lib`,
+`stdlib`, the `vendor/hashlink` pin, `tests/perf`, the generic-edit benchmark, guard scripts and workflow.
+ci.yml's platform jobs skip these guards (`SKIP_COMPILER_GUARDS=1`): they need history a shallow clone lacks and perf
+allowed to count, and those jobs are long already.
 Each guard is a job of its own on `ubuntu-24.04`; the two run side by side, about ten minutes each with the runner's setup.
 
-- **perf guard** runs `scripts/perf-guard.py --machine-independent`, every part. A runner is not the machine the baselines were
+- **perf guard** checks generic edit counts, then runs `scripts/perf-guard.py --machine-independent`, every part. A runner is not the machine the baselines were
   measured on, so the run fails only on the metrics any machine measures alike: allocated bytes, collections, live bytes, peak
   RSS, and the functions retyped, invalidated and regenerated and those a patch carries. Instructions and times (the live edits'
   walls, the body edit's collection milliseconds) are compared and printed, and a regression among them is listed but never
@@ -254,7 +255,8 @@ Each guard is a job of its own on `ubuntu-24.04`; the two run side by side, abou
   shows the verdict lines, the machine-dependent metrics that went past their tolerance, and which instructions were skipped
   and why; the logs under `out/perf-guard` are uploaded when it fails.
 - **edit replay** runs `tests/integration/test-edit-replay.py 16`: four times the local `edit-replay` suite's slice of history,
-  checked out with `fetch-depth: 300` (the script deepens the clone when that falls short).
+  checked out with `fetch-depth: 300` (the script deepens the clone when that falls short). It also runs
+  `tests/integration/test-store-restart.sh` and replays eight edits with `--restart`.
 
 A failure reproduces on a Linux x86-64 checkout at the same commit:
 
@@ -262,6 +264,8 @@ A failure reproduces on a Linux x86-64 checkout at the same commit:
 python3 scripts/perf-guard.py --machine-independent     # what CI ran; without the option the instructions and times fail too
 python3 scripts/perf-guard.py --only=incremental        # one part, when the failing metric is there
 python3 tests/integration/test-edit-replay.py 16        # the same edits; its logs are in out/edit-replay
+bash tests/integration/test-store-restart.sh
+python3 tests/integration/test-edit-replay.py --restart 8
 ```
 
 The metrics that fail the job came out the same on Intel and AMD runners. A local checkout measures them a little differently
@@ -350,32 +354,29 @@ example or page compiles cannot break unseen.
 
 ## Bootstrapping and self-hosting
 
-The compiler builds itself. Three scripts cover that:
+The compiler builds itself. Use these checks and refresh commands from the checkout root:
 
-- `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. Its seed is the compiler stock Haxe
-  built from the sources (`haxeon dev tool-path`); it builds stages 1, 2 and 3, each with the one before, and requires stages 2 and
-  3 to be identical (stage 1 need not be: stock Haxe compiled the compiler that built it). It does not use the checked-in compiler.
-- `scripts/bootstrap-compiler.sh` refreshes the checked-in compiler, `bootstrap/compiler.hl`. It builds the VM alone (the
-  `haxeon-vm` target: the CLI is built by the checked-in compiler, which may be the one too old for the sources), then
-  has the checked-in compiler build the sources and each stage build the next until two consecutive stages are byte-identical (at
-  most eight), and copies the result over `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions`; no stock Haxe takes part,
-  and it takes about a minute. When the checked-in compiler can no longer do that (it does not load on the runtime, or the standard
-  library needs a newer compiler), it starts again from a seed: the pinned Haxe compiles the compiler to HashLink bytecode
-  (`out/bootstrap/compiler-stock.hl`), which the VM runs to build `out/bootstrap/compiler-seed.hl`, about two minutes in all. Haxe's
-  interpreter (`--run`) took 20 to 40 minutes for the same compile.
+- `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. The seed comes from
+  `haxeon dev tool-path compiler.driver.HaxeonCompiler`: the checked-in compiler builds it from the sources.
+  Each stage builds the next. Stages 2 and 3 must have identical bytecode and `.functions` files. The check also
+  builds tool entry points and exercises the program suite with the self-hosted compile server.
+- `scripts/bootstrap-compiler.sh` runs `build.HaxeonBuild` with the pinned Haxe. It builds the VM alone
+  (`haxeon-vm`), then uses `bootstrap/compiler.hl` to start the self-build. It compares successive builds
+  (up to eight stages) and updates `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions` once both files
+  agree byte for byte. If that fails, the pinned Haxe compiles `compiler.driver.HaxeonCompiler` to
+  `out/bootstrap/compiler-stock-seed.hl`. The VM runs that to build `out/bootstrap/compiler-seed.hl`, and
+  the convergence check starts again from this seed.
 - `tests/integration/test-bootstrap-loads.sh` (suite `bootstrap-loads`, in CI, and in the pre-push hook for a push that changes
   `src/`, `lib/portable/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
   program that runs, and builds the compiler from the sources into one that does too. The change that breaks it refreshes it.
-- `scripts/bootstrap-compiler.sh --self` rebuilds the sources with `bootstrap/compiler.hl`, without the reference Haxe compiler,
-  and requires the output to be byte-identical to it. It passes only when the checked-in compiler was refreshed from the current
-  sources, so it fails after any compiler change until the refresh is committed. CI does not run it.
+- `scripts/bootstrap-compiler.sh --self` runs the same driver but builds just once with `bootstrap/compiler.hl`.
+  It compares both output files to the checked-in pair, without refreshing them or trying the fallback seed.
 
 Both bootstrap modes compile the same sorted manifest of every `.hx` file under `src/`, `lib/` and `stdlib/`.
 
-A plain build writes HLB 9, one section per module, which the fork's loader links when it loads the file
-(`vendor/hashlink/src/link.c`, [MODULE_SECTIONS.md](design/MODULE_SECTIONS.md)); stock HashLink does not read it. A live build
-writes the dense HLB 8 (`HlCode.VERSION`) until live patches are made of sections. `bootstrap/compiler.hl` is a plain build, so
-it needs the fork's VM.
+Both plain and live HashLink builds write HLB 9, one section per module. The fork's loader links the sections
+(`vendor/hashlink/src/link.c`, [MODULE_SECTIONS.md](design/MODULE_SECTIONS.md)); stock HashLink does not read them.
+Use the checkout's VM for `bootstrap/compiler.hl` and the tools below.
 
 ## Prebuilt tools: `haxeon dev tool-path`
 
@@ -493,15 +494,16 @@ the same way; its manifest's `source` names the checkout, whose tools and source
 (`Sdk.requireSource`). A release's manifest has no `source`: that is what makes the directory a release. A
 release's archive directory is laid out as a checkout's `out/sdk`.
 
-The CLI runs the compiler as `build.AotCompiler.program` says: the executable (docs/design/AOT_BACKEND.md) when its stamp
-matches, else the bytecode on the VM when its stamp matches, else (in a checkout) bytecode it builds from the sources with
-the pinned Haxe. A checkout matches the stamps against the digest of its `src/`, `lib/portable/` and `stdlib/`. A release
+The CLI prefers a current executable, then current shipped bytecode on the VM (`build.AotCompiler.program`).
+In a checkout, `build.execution.CompilerClient` can also reuse a prebuilt worker or build missing bytecode
+from source with `bootstrap/compiler.hl`, falling back to the pinned Haxe if the bootstrap is absent.
+A checkout matches the stamps against the digest of its `src/`, `lib/portable/` and `stdlib/`. A release
 ships no compiler sources, as its compiler cannot change: it matches them against the digest its manifest records
 (`compiler-sources`), so the pinned Haxe is never needed, and `haxeon doctor` does not ask for it.
 
 Every program a checkout builds from the compiler's sources when a command needs it is prebuilt in a release, beside the
 VM with its stamp (`AotCompiler.shipped`): the compiler and the tools that carry it (`haxeon lsp`, the typed rules of
-`haxeon lint`, `haxeon ffi`), and the live development hosts (`tools.LiveHost`). A release keeps the shared trees of
+`haxeon lint`, `haxeon ffi`), and the live development hosts (`cli.LiveHost`). A release keeps the shared trees of
 native packages' CMake builds, which a checkout keeps in `out/native-cache`, under the user's cache
 (`~/.haxeon/cache/native`). Android builds need the checkout's `android/` host and its SDK under `.tools` until their
 runner lands in the SDK (`platforms/android`, docs/design/SDK_LAYOUT.md).
@@ -516,14 +518,14 @@ scripts/haxeon dev package [--version=V] [--output=DIR] [--no-archive] [--no-std
 scripts/haxeon scripts/smoke-test-release.hx out/release/haxeon-V-PLATFORM.tar.gz --aot   # --no-aot without it
 ```
 
-`haxeon dev package` (`tools.dev.ReleasePackage`) stages the directory in `out/release` in three steps. It installs the
+`haxeon dev package` (`cli.dev.ReleasePackage`) stages the directory in `out/release` in three steps. It installs the
 checkout's `out/sdk` as the native build staged it (the `haxeon-sdk` target and the VM's directory in CMakeLists.txt, the one
 definition of the layout), without its manifest and live registry; it materializes the roots that manifest names (the standard
 library, the templates, and the registry with each package published, its path dependencies on the others as version
 ranges, its submodules' files in it and its `publish.exclude` left out); and it adds what only a release has: the programs
-built from the compiler's sources (the compiler's bytecode with the pinned Haxe, `tools.CompilerExecutable` through the
-tool cache, and both live hosts with Haxeon, `tools.LiveHostBuild`), each stamped with the sources' digest, a pre-warmed
-read-only stdlib base build cache (`build-cache/`, via `tools.dev.StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE,
+built from the compiler's sources (`cli.CompilerExecutable` through the self-hosted tool cache and both live
+hosts via `cli.LiveHostBuild`), each stamped with the sources' digest, a pre-warmed
+read-only stdlib base build cache (`build-cache/`, via `cli.dev.StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE,
 NOTICE and README.md, and the manifest recording that digest. It checks that the sources still have that digest, and
 archives the directory with `cmake -E tar`. The compiler's sources are not shipped. It changes nothing in the checkout's
 VM directory. A stale `haxeon-aot` is an error, since the release would never run it: rebuild it or remove it. The
@@ -572,16 +574,17 @@ Markdown and `@param`, `@return`/`@returns`, `@deprecated`, `@see`, `@throws`,
 `@exception`, and `@since` tags are shared by editor hover, completion, and
 signature help.
 
-The compiler writes a program's public API, with those comments, as the JSON of the API model
-([API_MODEL.md](design/API_MODEL.md)), from the typed program:
+The compiler can describe the public API as JSON ([API_MODEL.md](design/API_MODEL.md)).
+Use `--api-json` with `--no-output`: this types the sources without building a module or requiring an entry.
+From a checkout, for example:
 
 ```sh
-compiler.hl --api-json=out/api.json --output=out/app.hl \
-  --entry=my.app.Main --root=src src/my/app/Main.hx
+scripts/haxeon dev run compiler.driver.HaxeonCompiler --no-output --api-json=out/api.json \
+  --root=tests/fixtures/api-model tests/fixtures/api-model/sample/Main.hx \
+  tests/fixtures/api-model/sample/internal/Detail.hx
 ```
 
-Writing it changes neither the compiled module nor runtime fingerprints. `tests/integration/test-api-model.sh` checks a
-fixture of every declaration kind against expected JSON.
+`tests/integration/test-api-model.sh` checks this fixture against expected JSON.
 
 ## Performance rules for compiler code
 

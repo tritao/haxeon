@@ -16,18 +16,28 @@ function main():Int {
 }
 ```
 
+## Array capacity and length
+
+Writing `values[values.length]` throws `RuntimeError` with kind `IndexOutOfBounds`. Append with `push`.
+`reserve(n)` hints at total capacity without changing the length (Wasm ignores the hint). Use `truncate(n)` to
+shorten an array and `resize(n, fill)` to grow it: new slots copy a struct but share a class reference.
+Even for shrinking, `resize(n)` requires an element type with a natural default (see [E1035](ERRORS.md#e1035-array-grown-without-a-value)).
+
 ## Keyed by value
 
-`HashMap<K, V>` and `Set<T>` compare their keys by value, through `Hashable`: two equal keys are one key, so a struct
-works as a key as a `String` or an `Int` does (see [STRUCTURAL_EQUALITY.md](STRUCTURAL_EQUALITY.md)). A class or an
-anonymous structure does not conform; its values are compared by identity, which `Map` keys by.
+`HashMap<K, V>` and `Set<T>` require `Hashable` keys. A struct that implements `Hashable` works as a key by value
+in these collections and in `Map<K, V>`. A class or anonymous structure cannot conform; `Map` accepts those keys
+and compares them by identity (see [STRUCTURAL_EQUALITY.md](STRUCTURAL_EQUALITY.md)). For `Float` keys,
+all NaNs identify one entry even though `NaN != NaN`.
 
 | `HashMap<K, V>` | `Set<T>` |
 | --- | --- |
 | `set(key, value)`, `get(key)` (null when absent), `exists(key)`, `remove(key)` | `add(value)` (whether it was new), `has(value)`, `remove(value)` |
 | `size()`, `clear()`, `keys()`, `values()`, `copy()` | `size()`, `isEmpty()`, `clear()`, `values()`, `copy()`, `Set.of(values)` |
 
-Both iterate in the order entries were added, except that removing one moves the last added into its place.
+Removal preserves the insertion order of the remaining entries. Removing and adding a key again puts it last.
+`HashMap.keys()`, `HashMap.values()` and `Set.values()` return new arrays. A loop over a set takes a snapshot,
+unlike a [loop over a built-in map](ITERATION.md#map-iteration).
 
 ## Both ends
 

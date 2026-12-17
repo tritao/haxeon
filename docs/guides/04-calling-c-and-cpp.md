@@ -302,9 +302,9 @@ Change `geometry.c` and run again: the build recompiles the library, and a chang
 
 To share bindings between projects, put the same `[native.cmake]` and `[ffi]` sections in a package (a project without
 an `entry`) and depend on it with `{ path = "../geometry" }` or from a registry. The first-party packages, `ui` among
-them, are packaged this way. An app's runner builds every package's CMake project into the app's build, and its libraries
-land beside the executable ([Shipping](05-shipping.md)). An app's runner builds only `[native.cmake]` packages, not
-`[native]` with `sources`.
+them, are packaged this way. The desktop runner adds each `[native.cmake]` project to its build. For a package
+that lists `sources` in `[native]` instead, it builds a shared library named after the package with the `.hdll`
+suffix. Ship the native libraries with the executable ([Shipping](05-shipping.md)).
 
 ## Reference
 

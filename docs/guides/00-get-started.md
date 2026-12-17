@@ -7,9 +7,9 @@ Haxeon is pre-1.0: the language, the CLI and the packages may change between rel
 
 ## Install a C and C++ toolchain and CMake
 
-An app uses Haxeon's UI package, which is partly written in C and C++. Haxeon builds that code on your machine, once,
-with your C and C++ compiler and CMake 3.24 or later, and keeps the result in a cache every project shares. A
-command-line program needs none of this, but the toolchain is quick to install, so install it first.
+The app template uses Haxeon's UI package, which is partly written in C and C++. A desktop build needs a C and C++
+compiler, CMake 3.24 or later and Ninja. A pure Haxe console program can run in development mode without these tools;
+its ahead-of-time release build needs a native toolchain.
 
 On Debian, Ubuntu and their derivatives, which also installs the development files of GTK, OpenGL and Fontconfig that an
 app's window needs:

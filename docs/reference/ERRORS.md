@@ -308,7 +308,8 @@ class Main {
 
 ## E1034: Closure parameter escapes
 
-A function-typed parameter does not outlive the call unless it is marked `@:escaping`. The function may call it,
+In the standard library and packages with `closureParameters = "borrowed"`, a required, non-nullable
+function parameter is borrowed for the call unless marked `@:escaping`. The function may call it,
 compare it with null, pass it to another parameter that does not keep it, or capture it in a lambda that is itself so
 passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
 may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the error's fix), or stop

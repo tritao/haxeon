@@ -6,7 +6,8 @@ oracle only; it is not part of a normal build.
 
 This file tracks the compiler, runtime and editor gates toward converting the Pragtical editor. Language features are
 planned in [docs/design/LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md). What the language supports, and the ordinary Haxe it
-does not yet compile, is in [docs/reference/LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md). Status as of 2026-11-18.
+does not yet compile, is in [docs/reference/LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md).
+The original planning snapshot is from 2026-11-18; dated measurements describe that snapshot.
 
 ## Architecture
 
@@ -35,15 +36,13 @@ with payloads, enum abstracts, abstracts with operators, properties, typedefs (g
 typed catch filters, dynamic objects and reflection, structs with `Equatable`/`Hashable`, key paths, and scoped cleanup.
 See [WebAssembly](docs/reference/WASM_BACKEND.md) for supported features and target limits.
 
-- [ ] The Haxe compatibility gaps in [LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported): `using` static
-  extensions, indexing `Dynamic` values, structure and extractor patterns, rest parameters, and pattern captures that
-  share a name with a function or variable.
-- [ ] Strictness only where Haxe would fail at run time
-  ([Stricter than Haxe](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported)): `E1012` after a returning `try` becomes a warning,
-  `W1001` can be silenced per project or per expression, and an identity-keyed map covers Haxe's `ObjectMap`.
-- [ ] Runtime library: file handles (`sys.io.File.read`/`write`), `haxe.ds.List`, `haxe.ds.Vector`, the rest of `Lambda`,
-  `Type.getClass`/`getClassName`.
-- [~] Typed storage for the standard reference maps and nullable-element arrays, and inline `Null<T>` through the callable
+- [x] `using` static extensions, indexing arrays through `Dynamic`, structure and extractor patterns, rest parameters,
+  and pattern captures that shadow functions or variables.
+- [x] Code after a `try` whose branches all return warns (`W1007`); `W1001` can be silenced per package or declaration.
+  `haxe.ds.ObjectMap` supports identity keys.
+- [x] File handles (`sys.io.File.read`/`write`) and `Type.getClass`/`getClassName`.
+- [ ] `haxe.ds.List`, `haxe.ds.Vector` and `Lambda.list`. See [remaining gaps](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported).
+- [~] Standard maps have typed storage. Finish nullable storage across collections and inline `Null<T>` through the callable
   ABI ([LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md#order), items 7 and 8).
 - [ ] Width subtyping for anonymous structures. Designed in [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md)
   (architecture plan step 2.6); an object literal's structure stays open while its unit is typed (`5598a3dfc`), but a
@@ -57,19 +56,19 @@ identities for every nominal type.
 
 - [~] Unsaved edits validate transactionally against a forked snapshot without touching the live source, with cooperative
   cancellation at phase boundaries; shared snapshots and one-pass commit/rollback remain.
-- [ ] Parallel parse and type work with deterministic assembly.
-- [ ] Memory and latency budgets measured on a realistic Pragtical project. This decides whether the parallel work is
-  needed yet.
+- [~] The compiler can process batches of modules and type class bodies in parallel. Verify deterministic assembly
+  across worker counts for the Pragtical workload.
+- [ ] Memory and latency budgets measured on a realistic Pragtical project.
 
 ### C. Runtime and hot reload
 
 Done: HLP framing and validation, atomic compatible function patching (including functions with traps and handlers),
 revision checks and stale-patch rejection, JIT allocation reclamation, in-memory module loading and patching, the
 non-moving type arena, typed lifecycle calls through `PluginSlot`, and a multi-module plugin that patches bodies in
-place and reloads on structural edits (`tests/tooling/PluginMain.hx`).
+place and can reload on incompatible edits (`tests/tooling/PluginMain.hx`).
 
-- [~] Structural class layout and base changes are classified as full-reload generations and rebuild HashLink type
-  metadata; compatible appended metadata keeps stable addresses.
+- [~] Compatible field edits can patch existing instances within the layout reserve. Base-class changes, fixed
+  layouts and exhausted reserve can require [reload](docs/reference/LIVE_PATCHING.md#object-layout-changes).
 - [~] Native call and patch failures return typed status codes and keep the last good domain; crash-safe diagnostics
   and automatic recovery for every native fault remain.
 
@@ -126,8 +125,8 @@ The evidence and the order are in [docs/reports/2026-11-architecture-review.md](
 
 ## Next
 
-1. Close the Haxe compatibility gaps in section A, `using` first, so ordinary Haxe and Pragtical code compiles.
-2. Measure memory and latency on a realistic Pragtical project, then decide on parallel typing.
+1. Close the remaining library and structural typing gaps in section A needed by Pragtical.
+2. Measure memory and latency on a realistic Pragtical project across worker counts.
 3. Turn the Pragtical fixture (`tests/fixtures/pragtical`) into a real Pragtical utility plugin running in a reload
    domain.
 4. Structural reload domains with state migration, then larger editor subsystems, then the editor core.
@@ -135,7 +134,7 @@ The evidence and the order are in [docs/reports/2026-11-architecture-review.md](
 ## Definition of Pragtical-ready
 
 A representative plugin can be edited and saved while the editor keeps running; compatible function edits patch in
-place; class-layout edits reload only that plugin's domain; diagnostics and completion come from the same compiler
+place; incompatible layout edits reload only that plugin's domain; diagnostics and completion come from the same compiler
 snapshot; a clean build works from the checked-in bootstrap compiler; and the differential suite covers every language
 feature the migrated code uses.
 

@@ -15,6 +15,10 @@ records, enums, arrays, and maps. JSON uses the same key mode, defaults and
 required-field rules as [MessagePack](MESSAGEPACK.md). Unknown record members
 are skipped as complete values, including nested values.
 
+On HashLink, a required scalar abstract can trigger `NullAccess` even when its
+field is present. Use the underlying scalar in the wire record and wrap it after
+decoding, as in the [MessagePack workaround](MESSAGEPACK.md).
+
 The envelope has `version: 1` and then a `value` member, in that order, so the decoder
 knows the version before it reads the value: it streams the text without building a tree.
 Arrays are JSON arrays.

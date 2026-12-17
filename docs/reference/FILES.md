@@ -58,17 +58,15 @@ race with other processes and cost a second call.
 
 ## Confined to a directory
 
-`Root.open(path)` opens a directory that nothing reached through it can leave. A root has the same operations as
-`Files` but `canonical`, as methods, with paths relative to it (`.` is the root itself):
+`Root.open(path)` opens a directory that nothing reached through it can leave. A root provides the operations in
+the table above except `canonical`, as methods with paths relative to it (`.` is the root itself):
 
 ```haxe
 import std.fs.Root;
 
 function serve(workspace:String, request:String):Result<String, std.fs.FileError> {
-	var root = try Root.open(workspace);
-	var text = root.readText(request);
-	root.close();
-	return text;
+	scoped var root = try Root.open(workspace);
+	return root.readText(request);
 }
 ```
 
@@ -100,7 +98,7 @@ confined as the root's other operations are.
 ```haxe
 import std.fs.FileHandle;
 
-/** The first 16 bytes of the file at `path`, or why it could not be opened or read. */
+/** One read of up to 16 bytes, or why the file could not be opened or read. */
 function header(path:String):Result<std.bytes.Bytes, String> {
 	scoped var file = switch FileHandle.open(path, Read) {
 		case Ok(opened): opened;
@@ -136,7 +134,7 @@ import std.fs.Watcher;
 
 function follow(directory:String):Result<Void, std.fs.FileError> {
 	scoped var watcher = try Watcher.open();
-	_ = try watcher.add(directory, true);
+	try watcher.add(directory, true);
 	for (event in watcher.wait(5))
 		switch event {
 			case Changed(path, kind): trace('$path: $kind');

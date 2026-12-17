@@ -5,8 +5,8 @@
 Develop on a live VM that patches your running program as you edit, ship one codebase as native executables or
 WebAssembly, and call C and C++ directly. Haxeon is built on Haxe and compiles a growing subset of it.
 
-Haxeon is pre-1.0: the language, the CLI and the packages may change between releases. No binary release has been
-published yet, so build it from source as the [Quick start](#-quick-start) below shows, then follow
+Haxeon is pre-1.0: the language, the CLI and the packages may change between releases.
+To build it from source, use the [Quick start](#-quick-start) below, then follow
 [Get started](docs/guides/00-get-started.md).
 
 ## 🧱 What you get
@@ -14,9 +14,9 @@ published yet, so build it from source as the [Quick start](#-quick-start) below
 | | |
 |---|---|
 | **One language** | Haxe-compatible syntax with static typing, served by a self-hosted, incremental compiler |
-| **Many targets** | Desktop and Android on HashLink, plus WebAssembly (`wasm32`, `wasm-gc`), all lowered from one IR |
+| **Many targets** | Desktop JIT and native AOT, Android on HashLink, plus WebAssembly (`wasm32`, `wasm-gc`), all lowered from one IR |
 | **Native code, typed** | HXI bindings generated from C and C++ headers, fixed-layout records, raw pointers, and arenas |
-| **Always on** | Transactional hot patching: edits land in the running program, and a bad patch leaves it untouched |
+| **Always on** | Compatible edits patch the running program; a rejected patch does not publish new code |
 | **One CLI** | `haxeon` creates, builds, runs, formats, and packages projects, including their native dependencies |
 
 ## 🔥 Always on
@@ -30,9 +30,10 @@ application. Haxeon is built around a continuous loop:
 4. Atomically install it into the running program.
 5. Keep existing state, objects, and closures alive.
 
-If a patch is malformed, stale, or incompatible, the running program remains
-untouched. Changes that alter a module's structure use an explicit reload
-boundary that carries your state across.
+An incompatible edit can reload the module through an explicit state-transfer
+boundary. A compatible patch can even add instance fields within the reserved
+space. Give new fields nonthrowing initializers: they run on existing objects
+after publication, when the new code can no longer be rolled back.
 
 ## 🚀 Quick start
 
@@ -53,8 +54,8 @@ haxeon --help                    # every command; haxeon help build for one
 ```
 
 `run --watch` keeps one process alive and applies patches between application
-ticks when the entry class has static `start`, `tick`, `saveState`, `close`, and
-`restoreState` (the app template's does), and relaunches the program otherwise
+ticks when the entry module defines `start`, `tick`, `saveState`, `close`, and
+`restoreState` as module functions or static methods of the entry class. It relaunches the program otherwise
 or with `--restart`; see [Project CLI](docs/reference/cli/build-run.md#watch-mode).
 
 | Platform | Status |
@@ -65,15 +66,18 @@ or with `--restart`; see [Project CLI](docs/reference/cli/build-run.md#watch-mod
 
 ## 🧬 What Haxeon adds over Haxe
 
-Haxeon keeps Haxe's syntax and static typing, then adds the pieces that are
-awkward to get from the reference compiler:
+In a source checkout, start with [Coming from Haxe](docs/coming-from/haxe.md) for migration or the
+[Haxeon skill](skills/haxeon/SKILL.md) for a standalone guide. To use the skill outside the checkout,
+copy or link `skills/haxeon/` into your agent's skills directory.
+Haxeon implements a subset of Haxe and adds its own syntax:
 
 | | **Haxe** | **Haxeon** |
 |---|---|---|
+| Data and errors | Classes, structures and enums | Value structs, named arguments, enum methods, checked `Result` propagation, `scoped` and `defer` |
 | Live code changes | Compilation server speeds up rebuilds; the app restarts | Transactional patches applied to the running program |
 | Calling C and C++ | A different mechanism per target: hand-written HashLink C glue, hxcpp externs, JS externs | One typed interface format (**HXI**), generated from headers, shared by every target |
 | WebAssembly | No official target | Self-hosted `wasm32` and `wasm-gc` backends |
-| Native data layout | Managed objects only | Fixed-layout `@:value @:repr("C")` records, `RawPtr<T>`, and arenas, with `sizeof`/`offsetof` folded to constants |
+| Native data layout | Target-specific bindings | Flat structs, address-only `@:value @:repr("C")` records, `RawPtr<T>` and arenas, with `sizeof`/`offsetof` folded to constants |
 | Native build | Left to the user | Packages declare C/C++ sources or a CMake project; the CLI plans, caches, and builds them |
 | Mobile | Via other targets | Android host with the same runtime and live patching |
 
@@ -105,10 +109,11 @@ the recipe or headers change:
 ```
 
 ```json
-{ "version": 1, "name": "mylib", "language": "c", "header": "include/mylib.h",
-  "includes": ["include"], "library": "mylib", "interface": "MyLib" }
+{ "version": 1, "name": "mylib", "language": "c", "header": "../include/mylib.h",
+  "includes": ["../include"], "library": "mylib", "interface": "MyLib" }
 ```
 
+The header and include paths are relative to the recipe (`ffi/mylib.ffi.json`), not the package root.
 Unsupported constructs produce explicit diagnostics instead of a guessed
 binding. See [`docs/reference/C_HEADER_FFI.md`](docs/reference/C_HEADER_FFI.md) for the supported
 subset, C++ profiles, ownership rules, and exception thunks.
@@ -131,9 +136,10 @@ source of truth across desktop, Android, and the web:
 
 Wasm support is experimental and narrower than the desktop target:
 
-- Haxeon does not yet build a package's C/C++ sources for `wasm32`. A package
-  with no provider for a target stops at planning with a clear error, so
-  compile the library with Emscripten yourself.
+- A web app uses an SDK host when it covers the native packages, otherwise
+  the web runner builds a host with Emscripten. Use compatible HXI interfaces
+  rather than header-import recipes on Wasm. A standalone module needs its
+  own host for native imports.
 - `wasm-gc` supports a smaller subset of the FFI than `wasm32`, and HXI
   interfaces with 64-bit pointers are rejected for Wasm.
 - `wasm64` is rejected as a target until it is implemented. Threads and
@@ -155,9 +161,9 @@ Haxeon's approach differs.
 | Runtime | HashLink (JIT) | CLR (`dotnet watch`, Visual Studio) | Dart VM (JIT, debug mode) |
 | How edits apply | Compiler emits a patch of changed function bodies; the runtime validates and JIT-compiles it, then publishes it atomically | Compiler emits metadata/IL deltas applied to the running process | Updated source is compiled and injected into the running VM |
 | Granularity | Function bodies, with stable function IDs | Method bodies and some member additions | Classes and functions |
-| Failed or incompatible edit | Patch is rejected; the live program is untouched | Unsupported ("rude") edits require a restart | Reload fails or needs a hot restart |
+| Failed or incompatible edit | Failed build keeps the previous revision; incompatible edits can reload or be refused in strict mode | Unsupported ("rude") edits require a restart | Reload fails or needs a hot restart |
 | Structural changes | Explicit reload boundary; state moves through `saveState`/`restoreState` | Restart | Hot restart (state is lost) |
-| Output when not live | Standard `.hl` bytecode, also Wasm and Android | Normal .NET assemblies | AOT binaries for release |
+| Output when not live | Host development `.hl`, desktop release executables, Wasm and Android builds | Normal .NET assemblies | AOT binaries for release |
 | Primary use | General applications, tools, and editors | General applications, web, desktop | UI development, mostly Flutter |
 
 .NET Hot Reload and Flutter's hot reload are mature, polished workflows with

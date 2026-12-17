@@ -2,16 +2,16 @@
 
 ## build
 
-An app builds through its runner project, the CMake project for each platform that `haxeon create` writes beside the
-sources (`linux/`, `macos/`, `windows/`), which is the app's to change (the executable's name, the bundle's Info.plist, the
-version resources, packaging): `haxeon build` compiles the module,
-writes `build/generated/PLATFORM/haxeon.cmake` and builds this machine's runner with CMake into `build/PLATFORM/app/`,
-where the executable (named after the package), its module and its native packages' libraries sit together, or on macOS
-make the bundle `NAME.app`; on Windows it builds with MSVC, as a Windows program (no console window from Explorer).
-`cmake -S linux -B DIR &&
-cmake --build DIR` (or `macos`, `windows`) builds the same app once a build has written the fragment. Building for a
-platform the app does not list, or without its
-runner, is a usage error that names `haxeon create .`.
+An app builds for the platforms in `[app].platforms`. By default the SDK supplies each runner under
+`build/generated/PLATFORM/runner/`. An [ejected runner](project.md#create) takes precedence when its entry
+file exists in the project's platform directory: `CMakeLists.txt` on desktop, `settings.gradle` on Android,
+or `index.html` on the web.
+
+On desktop, `haxeon build` compiles the program, writes `build/generated/PLATFORM/haxeon.cmake` and builds the
+runner with CMake into `build/PLATFORM/app/`. The package's executable, its development module (omitted in
+release builds) and its native libraries sit together, or on macOS form the bundle `NAME.app`. Windows uses
+MSVC and builds a Windows program (no console window from Explorer). After ejecting the desktop runner and
+generating the fragment, you can [rebuild the runner with CMake alone](../../guides/05-shipping.md#the-runner-is-yours).
 
 Paths in the project file are relative to that file. Console host builds write
 `build/host/main.hl`, which the VM runs. A console project's release build (`--build-mode release`) compiles it ahead of
@@ -23,10 +23,11 @@ the module in `build/wasm32/` or `build/wasm-gc/`.
 Android builds package `build/android/app-debug.apk` through the app's Gradle
 runner. Use `--gradle-inputs FILE` to prepare a standalone Gradle build.
 
-Android app runners build native CMake packages with Gradle's NDK toolchain once per ABI.
+Android app runners build native packages (CMake projects or source lists) with Gradle's NDK toolchain once per ABI.
 The APK contains the resulting libraries, the generated Haxe assets and the SDK host.
 
-Serve web bundles over HTTP to run them in a browser. Host development modules run through HashLink on the current machine.
+Serve web bundles over HTTP to run them in a browser. For the template counter, [eject the web runner](../WASM_BACKEND.md#executable-targets)
+before building so the compiler sees `web/exports.txt`. Host development modules run through HashLink on the current machine.
 
 ```sh
 haxeon build
@@ -155,6 +156,9 @@ imports the compile reads, never the native libraries), for the project's target
 session, so a check after a build, or a build after a check, reuses what the other typed. It exits with 1 when the program
 has an error.
 
+Normally a program check visits the modules reached from the entry. Exercise a newly added module through a consumer or
+test before relying on a green check.
+
 A package whose manifest sets `package.documentation = "required"` also has every public declaration of its own modules
 checked for a doc comment ([E1032](../ERRORS.md#e1032-public-declaration-without-a-doc-comment)). The check then types every
 module of the package, as `haxeon doc` does, not only what the entry reaches. A package that depends on it is not checked
@@ -208,7 +212,8 @@ running program after `--`:
 haxeon run -- --verbose
 ```
 
-`--gc-concurrent-mark` forwards `--gc-concurrent-mark` to the launched host `hl` VM so startup SATB concurrent marking
+`--gc-concurrent-mark` is for host development programs without an app runner. It forwards the flag to the launched
+`hl` VM so startup SATB concurrent marking
 is enabled only for the launched program (including `--launch-plan`, `--profile`, and `--watch`) and not for the CLI,
 compiler worker, live-host build, or profiler.
 
@@ -244,7 +249,8 @@ build of the project.
 
 ### Profiling
 
-`run --profile[=SOURCES]` launches the program under `hl --diagnostics`, records it with `hlprof-live` into an HLPC
+`run --profile[=SOURCES]` supports host development programs, not app runners or release builds.
+It launches the program under `hl --diagnostics`, records it with `hlprof-live` into an HLPC
 capture directory (`profile.hlpc`, `profile.pftrace`, `capture.json`, the bytecode) and prints a report when it ends.
 `SOURCES` is a comma list of `instrument`, `sampling` and `alloc`; without a list the default is `instrument`, which
 runs the instrumented build. `--profile-output PATH` names the `.hlpc` file (with `--watch`, the directory that holds one
@@ -262,16 +268,16 @@ On Linux, macOS and Windows, `run --watch` rebuilds after edits to resolved pack
 sources. Haxe source edits use the compiler-only build path; FFI, manifest, and
 native source edits use the full project build. A failed build leaves the
 running app open. Runtime output is forwarded from `<output>.watch.log`. What a
-successful build does depends on the project's entry class, which the watch reads
-from its source before the first build and names in one line as it starts:
+successful build does depends on the entry file, which the watch parses without
+defines before the first build:
 
-- **Patch.** When the entry class declares the static functions the live host
-  calls, `start(arguments:String):Void`, `tick():Int` (nonzero while running),
+- **Patch.** Declare all five functions at module level or as static methods on the entry class:
+  `start(arguments:String):Void`, `tick():Int` (nonzero while running),
   `close():Int`, `saveState():String` and `restoreState(state:String):Void`
-  (`tools.LiveEntryPoints`), the app runs in a stable host process that applies
+  ([host entry points](../LIVE_PATCHING.md#host-entry-points)). The app runs in a stable host process that applies
   compatible HLP patches between application pump steps. The host calls `start`
-  once, then `tick` repeatedly; it never calls `main`, which the entry class
-  still has. A structural change reloads the module through the state methods.
+  once, then `tick` repeatedly; it skips the normal `main` entry point.
+  An incompatible edit reloads the module through the state methods.
   Non-Haxe changes restart the process. The app templates' `Main` has them all.
 - **Restart.** Otherwise, or with `--restart`, the watch relaunches the app
   after each successful build.
@@ -407,9 +413,10 @@ See 'Haxe command lines' in docs/reference/CLI.md.
 
 `--macro nullSafety("app.ui", Strict)` is the one macro Haxeon takes, as Haxe states it: the classes and abstracts at the dot
 path (a package, a module or a type; `""` is everything) are checked as if marked `@:nullSafety(MODE)`. The path is a string in
-double or single quotes; the mode is `Off`, `Loose` (the default), `Strict` or `StrictThreaded`, bare or as `NullSafetyMode.Strict`;
-the optional third argument, `false`, keeps a package's rule out of its subpackages. A command line without the macro is not
-checked. The checker's rules are in [LANGUAGE_SUPPORT.md](../LANGUAGE_SUPPORT.md#null-safety), "Null safety".
+double or single quotes; the mode is `Off`, `Strict` (the default) or `StrictThreaded`, bare or as `NullSafetyMode.Strict`.
+The legacy spelling `Loose` also selects Strict. The optional third argument, `false`, keeps a package's rule out of its
+subpackages. A Haxe-style invocation without the macro adds no rule; project manifests default to strict checks.
+See [Null safety](../LANGUAGE_SUPPORT.md#null-safety).
 
 Each compilation is a project the CLI makes in memory, as it does for a script, and builds like any host project. Its
 build state lives in the CLI's cache, `~/.haxeon/cache/hxml/<digest>` (`HAXEON_HXML_CACHE` names another directory), one
@@ -431,7 +438,7 @@ other settings starts it over anyway. `--session=fresh` starts it over before co
 request alone, never on what the server compiled before.
 
 `--null-safety=MODE[:PATH[:shallow]]` gives the classes and abstracts at the dot path `PATH` (every one when it is left out) the
-null-safety mode `MODE` (`off`, `loose`, `strict`, `strict-threaded` or `warn`), as Haxe's `nullSafety(PATH, MODE)` does;
+null-safety mode `MODE` (`off`, `strict`, `strict-threaded` or `warn`);
 `:shallow` keeps a package's rule out of its subpackages. The flag may repeat. A build passes one per package path from each
 package's `nullSafety` setting ([MANIFEST.md](../MANIFEST.md#null-safety)) and one per `--macro nullSafety(...)` of a Haxe command
 line.

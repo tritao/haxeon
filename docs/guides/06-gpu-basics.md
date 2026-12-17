@@ -4,16 +4,16 @@ In this guide you draw with the `gpu` package: first a triangle, then a fountain
 and last that fountain inside a UI layout beside the controls that steer it. Along the way you meet windows and surfaces,
 shaders written once in GLSL, pipelines, buffers, command buffers and batches.
 
-The finished projects are in [examples/06-gpu-basics](examples/06-gpu-basics/): `triangle`, `particles` and `viewport`,
-without their runners (`linux/`, `macos/`, `windows/`), which `haxeon create .` adds. They build and run on Linux, macOS
-and Windows. The particles and the viewport need compute shaders: OpenGL 4.3, Direct3D 11 or Metal.
+The finished projects in [examples/06-gpu-basics](examples/06-gpu-basics/), `triangle`, `particles` and `viewport`,
+use the SDK's runners on Linux, macOS and Windows. The particles and the viewport need compute shaders:
+OpenGL 4.3, Direct3D 11 or Metal.
 
 ## Start a project
 
 Create an app and change its dependency from the UI package to the GPU package:
 
 ```sh
-haxeon create triangle --org org.example
+haxeon create triangle --org org.example --platforms linux,macos,windows
 cd triangle
 ```
 
@@ -151,12 +151,10 @@ to the surface, which presents them. `scoped` and `defer` release the batch and 
 ## Run it
 
 ```sh
-haxeon create .
 haxeon run
 ```
 
-`haxeon create .` adds the runners, keeping your code. The window shows a triangle shaded from pink at the top to green
-and blue at its lower corners.
+The window shows a triangle shaded from pink at the top to green and blue at its lower corners.
 
 The surface draws continuously. An app that changes only on input can call
 `surface.setFrameMode(SurfaceFrameMode.OnDemand)` and then `surface.requestFrame()` whenever it needs to draw again.

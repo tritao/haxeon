@@ -14,7 +14,12 @@ stored field supports the requested conformance; diagnostics identify the field 
 `hash():Int`, because a synthesized field hash might distinguish values that its equality considers equal. A custom
 hash may also accompany synthesized equality.
 
-Structs that do not conform to `Equatable` cannot be compared with `==` or `!=`. Classes cannot conform to `Equatable` or `Hashable`; use a struct for value equality. Class references
+Structs and enums with payloads need `Equatable` for `==` and `!=`. An enum with no payloads compares by case.
+Even in a mixed enum, `shape == Dot` tests a case without arguments and needs no conformance. For a payload case,
+`enum Shape implements Equatable { Dot; Circle(r:Int); }` makes `Circle(1) == Circle(1)` true. `Type.enumEq` is a
+separate comparison: it compares the case and its arguments recursively, even when the enum declares its own `equals`.
+
+Classes cannot conform to `Equatable` or `Hashable`; use a struct for value equality. Class references
 always compare by identity, and so do interface references, unless the interface extends `Equatable`. Only structs and
 enums implement such an interface, and two of its values are equal when they are of one dynamic type and that type's
 `==` holds; a struct field or array element of the interface type compares the same way in synthesized equality.
@@ -44,8 +49,8 @@ native escapes keep their required boxing and runtime handling.
 
 Field numbering is an explicit contract for each type. [Key paths](KEY_PATHS.md) supply the typed field references used
 by `Diff.bit`; the former string field-name form is removed. Use `Diff.mask(a, b) == 0` for content equality of
-`Diffable` class snapshots. Synthesis still requires value conformance on each field; class references in a value
-therefore need explicit equality that compares those references with `==`.
+`Diffable` class snapshots. For synthesized equality, each field must support value equality. If a struct holds
+a class reference, write `equals` yourself and compare that reference with `==`.
 
 ## Order
 

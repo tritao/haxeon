@@ -20,20 +20,16 @@ cd my_app
 ```
 
 The app template starts with a counter that runs in a desktop window and in a browser. `haxeon create` prints what it
-created and what to run next. It creates runners for Android, Linux, macOS, web and Windows. Use `--platforms` to choose
-a subset.
+created and what to run next. It enables Android, Linux, macOS, web and Windows in the manifest. Use
+`--platforms linux,windows`, for example, to choose a subset at creation.
 
 ## What is in the project
 
 ```text
 my_app/
-  haxeon.toml      the project's manifest
-  src/Main.hx      the app's code
-  android/         the Gradle project, manifest and resources
-  linux/           the Linux runner: the project that builds the app's executable
-  macos/           the macOS runner, which builds the app as my_app.app
-  web/             the page and guest exports for the WebAssembly app
-  windows/         the Windows runner, which builds my_app.exe
+  haxeon.toml        the project's manifest
+  src/Main.hx        the app's code
+  shaders/Quad.glsl  an example shader
 ```
 
 `haxeon.toml` says what the project is and what it uses:
@@ -69,10 +65,9 @@ haxeon = "^0.3"
 
 [The manifest reference](../reference/MANIFEST.md) describes every field.
 
-`linux/`, `macos/` and `windows/` are the app's **runners**: each a small CMake project that builds the executable on its
-platform. They are yours to change, for example to rename the executable or package it. `haxeon build` compiles your
-code, writes a file the runner includes (under `build/generated/linux/` on Linux), then builds the runner of the
-platform you are on with CMake. You do not need to touch the runners to write the app.
+The SDK supplies the **runner** that packages your app on each platform. On Linux, for example, the build puts a
+CMake project in `build/generated/linux/runner/`. You only need a `linux/` directory beside your code if you
+[customize the runner](05-shipping.md#the-runner-is-yours).
 
 ## Run it
 
@@ -124,19 +119,22 @@ haxeon run --build-mode=release
 A release build compiles your code to C and builds it with your C compiler into one executable, in `build/linux/app/`
 on Linux with the libraries it uses beside it: ship that directory. On macOS the app is the bundle
 `build/macos/app/my_app.app`, and on Windows `build/windows/app/` holds `my_app.exe` and its DLLs. A release build cannot
-be edited while it runs; for that, go back to `haxeon run`. [Shipping](05-shipping.md) says what to give people on each
+be edited while it runs; for that, go back to `haxeon run --watch`. [Shipping](05-shipping.md) says what to give people on each
 platform.
 
 ## Other platforms
 
 - **Linux, macOS and Windows** build and run apps, each through its runner, as above. Console programs
   (`haxeon create my_tool --template console`) build and run there too.
-- **Android** uses the app's Gradle runner and starts with a greeting until the UI toolkit supports it. Use `haxeon build --target android` to make a debug APK, or
+- **Android** uses a Gradle runner. The template's Android entry point prints a greeting instead of opening the counter.
+  Use `haxeon build --target android` to make a debug APK, or
   `haxeon run --target android --watch` to edit live on a connected device. See [Android](../reference/ANDROID.md).
-- **The web** uses the page in `web/`. Use `haxeon build --target wasm32` or `--target wasm-gc` to make a bundle.
+- **The web:** for this counter, run `haxeon create . --eject web` once so the compiler sees
+  [the page's export list](../reference/WASM_BACKEND.md#executable-targets). Then run
+  `haxeon build --target wasm32` or `haxeon build --target wasm-gc` to make a bundle.
   Serve `build/web/wasm32/` (or `build/web/wasm-gc/`) over HTTP and open its `index.html` in a browser with WebGL2.
   The page runs the same counter in `src/Main.hx` using the WebGL2 host and fonts from the SDK.
-  Edit `web/` to change the runner. Live editing is available through the desktop runners.
+  Edit `web/index.html` to customize the page and rebuild to see changes.
   See [WebAssembly](../reference/WASM_BACKEND.md) for the two targets.
 - **iOS** is planned.
 

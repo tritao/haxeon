@@ -8,9 +8,12 @@ child that stopped reading its input is `Closed`.
 ```haxe
 import std.process.Command;
 
-function branch(repository:String):Result<String, std.process.ProcessError> {
-	var output = try new Command("git").args(["branch", "--show-current"]).directory(repository).output();
-	return Ok(StringTools.trim(output.stdoutText()));
+function branch(repository:String):Result<String, String> {
+	var output = try new Command("git").args(["branch", "--show-current"]).directory(repository)
+		.output().mapErr(error -> error.describe());
+	if (!output.succeeded())
+		return Err(output.status.describe() + ": " + output.stderrText());
+	return Ok(output.stdoutText().trim());
 }
 ```
 
@@ -41,6 +44,7 @@ Three ways to run it:
 | `status(timeout)` | to its end, answering the `ExitStatus` | inherited |
 
 An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`.
+A nonzero exit still returns `Ok`: the command started and the wait succeeded. Check the status separately.
 
 ## Children
 

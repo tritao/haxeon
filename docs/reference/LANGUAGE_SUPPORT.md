@@ -6,7 +6,7 @@
 |---|---|
 | Syntax and types | Classes, interfaces, enums, abstracts, generics and pattern matching are in the subset below. See [Not yet supported](#not-yet-supported) for differences in typing, structure conversion and array access. |
 | Standard library and `sys` | See the supported operations below and the [standard library gaps](#not-yet-supported). Compile the modules you use for the intended output. |
-| Metadata and macros | Supported metadata includes `@:nullSafety`, `@:allow` and `@:hlNative`. See [Haxe command lines](cli/build-run.md#filehxml) for the supported `nullSafety` option and macro restrictions. |
+| Metadata and macros | Supported metadata includes `@:nullSafety`, `@:allow` and `@:hlNative`. The CLI translates `--macro nullSafety(...)` into checker settings. There is no macro execution environment; generate ordinary `.hx` files before the build. See [Haxe command lines](cli/build-run.md#filehxml). |
 | Conditional compilation | Use `#if` with a define passed as `-D` or through the project's [`defines` setting](MANIFEST.md#settings). Check the branch for each target. A declaration that exists on some targets only is marked `@:only(hl, wasm32)`: on other targets it is left out, and a use of it says where it is available. |
 | Platform APIs and externs | Check target-specific imports against the output you build. See [HashLink bindings](#source-declared-hashlink-bindings), [C header import](#c-header-import) and [WebAssembly](WASM_BACKEND.md). |
 
@@ -85,8 +85,9 @@ The current subset includes:
 - The prelude declares `Result<T, E>` (`Ok(value)`, `Err(error)`) for failures a caller is meant to handle, with
   `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `unwrapOr` and `unwrap`, which throws for an `Err`. A failure that is a
   bug throws instead.
-- The prelude is what every module sees without an import: `Result`, `MustUse`, `Equatable`, `Hashable`, `Comparable`,
-  `Reference`, `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception`, `ValueException` and `SourceLocation`, declared in `std`
+- The prelude is what every module sees without an import: `Result`, `Class`, `Enum`, `TypeValue`, `EnumValue`, `MustUse`,
+  `Equatable`, `Hashable`, `Comparable`, `Reference`, `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception`,
+  `ValueException`, `RuntimeError`, `RuntimeErrorKind` and `SourceLocation`, declared in `std`
   (`std.Result`). A module's own declarations, its imports, its package's types and the root package's shadow a prelude
   name, so a program may declare its own `Result`.
 - Without an import, a module sees its own declarations and, as in Haxe, each module's own type in its package or a
@@ -167,7 +168,7 @@ The current subset includes:
   the same source builds there with a `return` placeholder after the call (which Haxeon accepts).
 - `try`/`catch` binding `Dynamic`, `Int`, `Float`, `Bool`, `String`, a class, an interface or an enum
   (`catch (e:haxe.io.Error)`); a clause catches the values of its type and lets the others reach the next clause.
-- A nullable `Int`, `Float`, `Bool` or `Int64` reads as the plain type wherever one is needed, null giving its default (0,
+- In unchecked code a nullable `Int`, `Float`, `Bool` or `Int64` reads as the plain type wherever one is needed, null giving its default (0,
   0.0, false), as in Haxe: an assignment, argument or return (`var count:Int = map.get(key)` is 0 for a missing key), an
   arithmetic, bitwise or ordering operand, `++` and `--`, a condition, an array index, a range bound or the receiver of a
   method call (`map.get(key).abs()`). `==` and `!=` still
@@ -193,7 +194,7 @@ The current subset includes:
   `KeyValueIterator<K, V>` and `KeyValueIterable<K, V>` types, which a class with a `keyValueIterator()` converts to;
   `keyValueIterator()` on a map (`std.builtin.MapMethods`: its keys taken when the iterator is made, each value read when
   `next()` reaches it), an array or a `ReadOnlyArray` (`std.builtin.ArrayMethods`), and a String with `using StringTools`.
-  Not yet: a map or an array passed where a `KeyValueIterable` is expected.
+  Arrays and maps also pass directly to `KeyValueIterable<K, V>` parameters.
 - Arrays and compiler-owned primitive, string, and reference array operations
 - `Map` keyed by `String`, `Int`, an enum, or a struct that conforms to `Hashable`, holding primitive, reference or
   value-class values. A class, interface or anonymous structure key is compared by identity, as in Haxe: the map is an
@@ -216,6 +217,9 @@ The current subset includes:
   functions and imported functions. Bare uppercase names resolve as references, such as enum constructors, enum abstract
   values and static inline constants. An unknown uppercase name reports an error at the identifier.
 - Array iteration and comprehensions
+- An abstract can overload arithmetic and comparisons with static methods marked `@:op`, for example
+  `@:op(A + B)`, `@:op(-A)` and `@:op(A < B)`. A comparison must return `Bool`. If both operands' abstracts
+  supply matching overloads, the call is ambiguous.
 - Static initialization runs in Haxe's order: every class's `static function __init__()` first, then the static
   initializers, class by class, each class's in declaration order. Classes go module by module in path order, each
   module's in declaration order, after the classes their static initialization reaches (a base class, and the classes
@@ -227,16 +231,17 @@ The current subset includes:
   frames differ.
 - Simple `typedef` aliases and generics, including typedefs of anonymous structures that refer to themselves
   (`typedef Tree = {children:Array<Tree>}`), directly, through `Null<>`, in pairs, or per generic instantiation.
+  A cycle that does not pass through a structure (`A = B, B = A`, `A = Array<A>`) is still an error.
 - A typedef without type parameters that names a type, in a module declaring nothing else, is another name for it in
   every use: `class Failure extends haxe.Exception`, `new haxe.Exception(...)` and `import haxe.Exception` name the
   prelude's `Exception`. A typedef in a module that also declares functions or variables stays a typedef, so the module's
   own members win (`haxe.io.Bytes.ofString`).
 - A generic class or interface with a concrete type argument is accepted where the same type with `Dynamic` is expected
-  (`Box<Int>` as `Box<Dynamic>`), as in Haxe, including through a base class or an implemented interface. Every instantiation
-  of a generic class shares one erased layout, except a `@:generic` class's, which is made for its type arguments as in Haxe,
-  once per layout: `Int`, `Float`, `Bool`, `Int64`, `Dynamic` and each struct get a class of their own, and every reference
-  argument (a class or interface instance, a `String`, an array) of an unconstrained parameter shares one, so
-  `HashMap<String, A>` and `HashMap<String, B>` are one class. The shared class holds its values as references only
+  (`Box<Int>` as `Box<Dynamic>`), as in Haxe, including through a base class or an implemented interface. Ordinary
+  generic classes can share code by runtime shape or specialize where a constraint or a value's layout requires it.
+  A `@:generic` class specializes per layout: `Int`, `Float`, `Bool`, `Int64`, `Dynamic` and each struct get a class
+  of their own. Plain reference arguments of an unconstrained parameter can share a specialization.
+  The shared class holds its values as references only
   (`runtime.SharedReference`): on HashLink every operation on its arrays of them (a read, a write, `push`, a resize) is a
   reference array's, never one dispatching on the storage's element type, and a caller reads a value it
   returns unchecked, as the typer proved its type. A constrained parameter, or one the class's base, interfaces,
@@ -250,18 +255,14 @@ The current subset includes:
 - A call may name its callee's own type arguments, which Haxe has no syntax for: `make<String>()`,
   `MessagePack.decode<User>(bytes)`, `items.map<String>(describe)`. It
   gives all of them, and the arguments convert to them rather than refine them. A static extension or an array or map
-  method takes those its receiver does not fix (`[1, 2].fold<String>(f, "")`). `<` opens type arguments only after a
+  method takes those its receiver does not fix (`[1, 2].fold<String>("", (s, n) -> s + n)`). `<` opens type arguments only after a
   name, when its matching `>` holds only types and `(` follows. Haxe's `f(a < b, c > (d))`, two comparisons, is then a
   call of `a`, which fails to type with a note to parenthesize the comparisons.
-- `==` on enums follows Haxe. A constructor without fields denotes one value, so `Dot == Dot` is true however the two values
-  came about; values of constructors with fields compare by identity, so `Circle(1) == Circle(1)` is false for two separately
-  built values and `Circle(1) == Circle(2)` is false. `Array<Enum>.indexOf` and `remove` use the same rule. For declared value equality, a type must conform to `Equatable`; `==` and `haxeon.Equality.equals` then use the same
-  implementation. An enum with no constructor that has fields compares by
-  constructor, and so does an abstract over an enum. A value compared with a constructor without fields
-  (`error == Overflow`) is compared by constructor too, needing no conformance even when other constructors have fields;
-  so is a local initialized with one and never reassigned.
-  A null operand equals only another null.
-  A cycle that does not pass through a structure (`A = B, B = A`, `A = Array<A>`) is still an error.
+- An enum without payloads compares by case. Comparing to a case without arguments (`error == Overflow`)
+  tests the case even when the enum has other cases with payloads. Otherwise, comparing two values of a
+  payload enum with `==` or `!=` requires [declared value equality](STRUCTURAL_EQUALITY.md) (`Equatable`).
+  With synthesized equality, `Circle(1) == Circle(1)` is true even for separately built values. Array searches
+  (`indexOf`, `contains`, `remove`) use declared equality too. A null operand equals only another null.
 - Imports as in Haxe, with three stricter rules. A type that an import of a whole module or package brings in only as a side
   effect cannot silently replace a type the current package declares: using that name is `E1029`, reported at the use, and
   naming the import (`import pack.Module.Type;`) or the module's own declaration settles it. When imports give one bare
@@ -384,6 +385,9 @@ The current subset includes:
   construction; a field without one is a required parameter (`new S()` no longer leaves such fields zero). Its fields
   need type annotations; annotation and native-layout structs keep the zero-initializing constructor. It also has `with`: `size.with(h: 3)` is a copy with the named fields
   replaced, the receiver evaluated once; `with(label: null)` sets the field to null.
+- Object initializers assign writable fields after construction: `new Button("Save") { disabled = true, tooltip = "Save file" }`
+  or `new Config { port = 8080 }`. Unlike named arguments, these use `=` and can specify fields in any order.
+  Assignments run left to right and call property setters.
 - Rest parameters, as in Haxe: the last argument of a function, method, constructor, local function or static extension
   may be `...values:T`, a `haxe.Rest<T>` (`values[i]`, `values.length`, `for (value in values)`, `toArray()`, `append`,
   `prepend`, `haxe.Rest.of(array)`). A call passes the arguments from its position on one by one (`sum(1, 2, 3)`, `sum()`),
@@ -412,34 +416,30 @@ The current subset includes:
   applies it only to values written with the typedef). An extension read as a value is the extension bound to the value,
   evaluated once there (`var trim = text.trim;`, `var add = n.add;`), as in Haxe; a generic one whose other type parameters
   the value does not fix (`[1, 2].map`) is `E1003` (`using-extension-value-open`). Last come Haxe's global extensions of an
-  enum value, `haxe.EnumTools.EnumValueTools` (below), which apply without a `using`. Not yet: a class named as a value
-  (`Main.twice()` with a `Dynamic` first argument, which Haxe passes `Class<Main>`) and Haxe's `haxe.EnumTools` on an enum
-  itself (`Color.getName()`, `Color.createAll()`): both need class and enum values (`Class<T>`,
-  `Enum<T>`), which Haxeon does not have yet. A class used as a value anywhere (`trace(Button)`, `var type:Dynamic =
-  Button`) is `E1016`.
-- The enum part of Haxe's `Type` API, on a value of a known enum type: `Type.enumIndex`, `Type.enumEq`,
-  `Type.enumConstructor` (the constructor's name) and `Type.enumParameters` (a new `Array<Dynamic>` of its arguments in
-  declaration order, `null` for an optional one left out; writing to it does not change the value, as on HashLink). Haxe's
-  `EnumValueTools` give the same as extensions of every enum value: `getName()`, `getParameters()`, `getIndex()` and
+  enum value, `haxe.EnumTools.EnumValueTools` (below), which apply without a `using`.
+- Haxe's `EnumValueTools` provide extensions of every enum value: `getName()`, `getParameters()`, `getIndex()` and
   `equals(other)`, tried after the value's own `@:using` and its module's `using`, as in Haxe (a `using haxe.EnumTools`
-  puts them at its place in the module's list), and callable as `EnumValueTools.getName(value)`. A `Null<E>` value is
-  checked, as a call of a method on it is: null throws "Null access", as Haxe's does. `Type.enumEq` also compares
-  `Dynamic` values; the others need the enum's type where they are typed. `Dynamic` and Haxe's `EnumValue` type wait for
-  enums as runtime values.
-- On a class or enum named where they are called: `Type.getClassName(C)` (an interface and `String` too),
-  `Type.getEnumName(E)`, `Type.getEnumConstructs(E)`, `Type.getInstanceFields(C)` (the class's methods, then its variables,
-  each in declaration order, then its base's, an override listed with the base that declares it, as HashLink lists them,
-  without HashLink's empty slot for an implemented interface), `Type.getClassFields(C)` (its statics in declaration order),
-  `Type.createInstance(C, [arguments])` (with the arguments written as an array literal) and `Type.createEmptyInstance(C)`
-  (an object whose constructor and field initializers have not run, its variables at their type's default, null for a
-  reference: a non-generic class only). `Type.getClass`, `getSuperClass`, `getEnum`, `resolveClass`, `resolveEnum` and
-  `typeof`, and any of these on a class or enum held as a value, are `E1009`: they need classes and enums as runtime
-  values.
-- On an enum named where they are called: `Type.createEnumIndex(E, index, ?params)`, `Type.createEnum(E, name, ?params)`
-  and `Type.allEnums(E)` (its constructors without arguments, in order). They throw what HashLink's `Type` throws for
-  an index out of range, an unknown name, a constructor with arguments given none, or a wrong count of arguments. A
-  generic enum's arguments come from the expected type, else they are `Dynamic`. An enum held as a value (`Enum<T>`)
-  waits for enums as runtime values.
+  puts them at its place in the module's list). They are also callable as `EnumValueTools.getName(value)`.
+- A class or enum name can be a value: `var c:Class<Child> = Child;`, `var e:Enum<Color> = Color;`.
+  Both convert to `TypeValue<T>`, which also represents types such as `Int`. A held type has a `name` and
+  tests values with `isInstance(value)`. A `TypeValue<T>` or `Class<T>` also has `downcast(value):Null<T>`;
+  `c.isExactInstance(value)` excludes subclasses.
+- `Type.getClass`, `Type.getEnum` and `Type.typeof` inspect a value at run time. `Type.resolveClass` and
+  `Type.resolveEnum` look up a path among the program's declarations and standard library declarations
+  retained for lookup, returning null if absent. `Type.getClassName`, `getSuperClass`, `getInstanceFields`,
+  `getClassFields`, `getEnumName` and `getEnumConstructs` accept held types too.
+- `Type.enumIndex`, `Type.enumConstructor` and `Type.enumParameters` read an enum's case index, name and
+  arguments (a new `Array<Dynamic>`). They also work on `EnumValue` and `Dynamic`, throwing if the value
+  is not an enum value. `Type.enumEq` compares cases and arguments recursively. Every enum value converts
+  to `EnumValue`, also usable as a bound (`T:EnumValue`).
+- `Type.createInstance(c, args)` calls the constructor. With a named class and an array literal the compiler
+  checks the construction as for `new`. With a held class it converts arguments from `Dynamic` at run time.
+  `Type.createEmptyInstance` skips the constructor and initializers; strict checking rejects a named class
+  with stored fields that have no natural default, including inherited fields.
+- `Type.createEnumIndex(e, index, params)` and `Type.createEnum(e, name, params)` construct a case by index or
+  name; omit `params` for a case without arguments. `Type.allEnums(e)` returns the cases without arguments
+  in declaration order. With `using haxe.EnumTools;` these are also `e.createByIndex`, `e.createByName` and
+  `e.createAll`. Constructing a held generic class or enum uses `Dynamic` type arguments.
 
 Inherited methods share a virtual slot by name. A subclass cannot reuse that name with incompatible
 parameters or a result type that breaks the inherited contract, or explicitly make a public method private.
@@ -487,9 +487,11 @@ always the same object, never a copy:
 On HashLink, an in-capacity typed array push and in-range `Bytes.get`/`set` use inline instructions. Growth and
 out-of-range byte access use the existing runtime functions. Reference pushes retain the managed write barrier.
 
-`haxe.io.Bytes` outside its range behaves as Haxe's HashLink `Bytes` on every target: `get`, `getInt32`, `getFloat`,
-`getDouble`, `getUInt16` and `getInt64` read 0, and `set`, the other setters, `blit`, `fill`, `sub` and `getString` throw
-`haxe.io.Error.OutsideBounds` without writing anything.
+`haxe.io.Bytes` is the same type as [`std.bytes.Bytes`](BYTES.md). Out-of-range reads and writes, including
+`sub` and `getString`, throw an `Exception`. A failed write leaves the bytes unchanged.
+
+`sys.io.File` supports `read`, `write`, `append` and `update` as well as whole-file operations. Streams use
+binary mode even when `binary` is false. On Wasm these files are in the session's in-memory filesystem.
 
 HashLink strings use HashLink's standard `String` object layout: zero
 terminated UTF-16 data plus its length in code units, so `.length` and
@@ -499,28 +501,24 @@ string constants. Use `Bytes` for binary data.
 
 Hosts may register typed HashLink natives with `Compiler.registerNative()`
 before the first build. Registrations then freeze so the native-table layout
-cannot silently change beneath a live module. `compiler.RuntimeAbi.register()`
-installs the stable host surface used by the command-line compiler; Haxeon-owned
-realtime operations remain in a separately versioned ABI.
+cannot silently change beneath a live module.
 
 Unsupported ABI combinations produce explicit typed diagnostics instead of
 silently falling back to dynamic behavior.
 
 ## Null safety
 
-Haxeon has Haxe's null-safety checker (`@:nullSafety`, Haxe 4.3.7's `nullSafety.ml`), with Haxe's four modes. It only checks: the
-code it lets through is the code a build without it makes (a later step is to let code generation trust what it proves).
-
-- **Turning it on.** It is off unless something turns it on. `@:nullSafety(Mode)` on a class or abstract checks its members, on a
-  field or method that member; `@:nullSafety` alone is `Loose`. A Haxe command line takes Haxe's own
-  `--macro nullSafety("pack", Strict)` (`haxe.macro.Compiler.nullSafety(path, mode, recursive)`, recursive by default), and a
-  project its `nullSafety` setting ([MANIFEST.md](MANIFEST.md)), which applies to the package's own sources: `haxeon create` writes
-  `"strict"`, a project without the key is off, and `warn` checks as `Strict` but reports warnings (`W1003`), to migrate code.
-  These combine as Haxe's metadata does: `Off` anywhere wins, `Strict` and `StrictThreaded` win over `Loose`, so a class cannot
-  lower its package's mode. `@:nullSafety(Off)` on an expression or statement leaves it unchecked. The standard library is not
-  checked. An argument Haxe does not take (`@:nullSafety(Yes)`) is an error.
-- **What it reports** (`E1005`, with Haxe's message after "Null safety:", at Haxe's position): a `Null<T>` or `null` the flow
-  facts do not prove present where a type that does not take null is expected (an assignment or declaration, an argument that is
+- **Package defaults.** A Haxeon [manifest](MANIFEST.md#null-safety) checks the package's own sources in
+  `"strict"` mode unless `nullSafety` says otherwise. `"strict-threaded"` also prevents narrowing of mutable
+  fields. `"warn"` reports strict findings as warnings (`W1003`) for migration; `"off"` leaves checking to
+  source metadata. A Haxe-style command line has no package rule by default. It accepts
+  `--macro nullSafety("pack", Strict)`, recursive by default. An omitted mode or `Loose` means `Strict`.
+- **Source settings.** Use `@:nullSafety(Strict)` or `@:nullSafety(StrictThreaded)` on a class, abstract,
+  field, method or module-level function. Bare `@:nullSafety` and legacy `@:nullSafety(Loose)` both mean
+  `Strict`. `@:nullSafety(Off)` disables checking in its scope, including on an expression or statement.
+  The standard library is checked only by rules naming it or its own metadata.
+- **What it reports** (`E1005`): a `Null<T>` or `null` the flow facts do not prove present where a type
+  that does not take null is expected (an assignment or declaration, an argument that is
   not optional, a return, an array item, a field's initial value, a typed `cast` or `(value : Type)`); a `Null<T>` inside a type
   where the expected one has none (`Array<Null<String>>` as `Array<String>`, a function that takes `String` as one that takes
   `Null<String>`); a field read, write or method call through a nullable; a call of a nullable function; an array access on a
@@ -529,37 +527,31 @@ code it lets through is the code a build without it makes (a later step is to le
   needs an initial value and an instance field one or an assignment in the constructor, which may not use `this`, call a
   method or read an unassigned field before every one is assigned (Haxe's simple flow: statements in order, both branches
   of an `if` with an `else`).
-- **Narrowing** is the typer's own (`x != null`, an early return or throw, `while`, `&&` and `||`), per mode: `Loose` trusts a
-  field's narrowing across calls, as Haxe does; `Strict` forgets it at a call, and trusts no narrowing of a local inside a
-  closure that captures it, unless the closure is written as a call's argument (it runs during the call); `StrictThreaded`
-  narrows no field but a `final` one. In a checked body, a field read through a nullable is the checker's finding, not the
-  plain build's `E1005` ("requires an object"), so `Loose` accepts what Haxe accepts there.
-
-`Dynamic` (and so a `Reflect` result) converts to anything, as in Haxe. In `Strict` code a conversion of one to a type that
-does not take null and has no natural default rejects a null at run time and warns (`W1009`, `dynamic-non-null`)
-unless written as a `cast`; to a bare type parameter it is an error, since the body shared by the types the parameter stands
-for cannot check it.
-
-Known gaps, where Haxe's checker has holes and Haxeon matches it for now (the step that lets code generation trust the checker
-treats these values as unproven): an untyped `cast`; a type parameter, which a call fills with whatever it is given; a value from unchecked code typed `String` is trusted, and a callback
-unchecked code calls may be passed null; `a[i]` is an element, never null; overrides and interface implementations are not
-checked for nullability (Haxeon's own rule requires their signatures to match anyway, `E1020`).
+- **Narrowing.** A null check, an early return or throw, `while`, `&&` and `||` can prove a value present.
+  In `Strict` a call that could change a field invalidates its narrowing. In `StrictThreaded` only `final`
+  fields narrow. Read a mutable field into a local before checking it if you need the same value across calls.
+- **Runtime checks.** In enforced strict code, converting `Dynamic` to a concrete type without a natural
+  default rejects null at run time. An implicit conversion also warns (`W1009`, `dynamic-non-null`). An
+  implicit conversion to a bare type parameter is an error: use `Null<T>` and check the value first.
+  Unchecked code passing a non-nullable reference argument into a strict function or writing a non-nullable
+  reference field of a strict class can also trigger a runtime null check.
+- **Safe navigation.** `a?.b`, `a?.f(args)` and `a?.b?.c` evaluate each receiver once. A null receiver
+  skips the access, including evaluation of call arguments, and gives null. Use `a?.b ?? fallback` to
+  supply a default.
 
 Where Haxeon differs from Haxe's checker:
 
 - Haxeon narrows more, so it accepts code Haxe rejects: `map.exists(k)` makes `map.get(k)` and `map[k]` present, a type test
   narrows, a pure call keeps a field's narrowing in `Strict`, and Haxe's checker misses a null test that is not the first
   operand of a chain of `||` (`a || b == null || b.f`), which Haxeon reads.
-- A lambda written as an argument to a parameter not marked `@:escaping` is taken to run during the call; one passed to an
-  `@:escaping` parameter is checked as an escaping closure (`Strict` does not trust outer narrowing of captured mutable
+- A lambda passed to a borrowed parameter is taken to run during the call; one passed to an escaping parameter
+  is checked as an escaping closure (`Strict` does not trust outer narrowing of captured mutable
   locals). A local a closure assigns keeps losing its narrowing at calls that may run the closure, where Haxe's `Strict`
   never narrows it again.
 - `Std.downcast` is `Null<T>` in Haxeon, where Haxe types it `T`, so its result needs a check.
 - A null field of an object literal and a null branch of a `switch` or `? :` are reported at that value, where Haxe points at
   the declaration that takes them.
 - `@:nullSafety(Off)` on a local's declaration leaves that declaration unchecked, but not the local's later assignments.
-- Safe navigation (`a?.b`, `a?.f(args)`, chained `a?.b?.c`, and `a?.b ?? fallback`) evaluates the receiver once and yields
-  `null` when it is null, narrowing under `@:nullSafety(Strict)`.
 
 ## Not yet supported
 
@@ -587,28 +579,21 @@ Where Haxeon differs from Haxe's checker:
 
 Stricter than Haxe:
 
-Haxeon is stricter than Haxe only where Haxe's code would fail when it runs. Where Haxe has defined behaviour, Haxeon
-follows it, as with the scalar defaults of `Null<Int>` above (which follow Haxe's static targets; on JavaScript the
-value stays null), and a warning can point out a surprising case.
-
 - References are null-safe: a field of a `Null<T>` is read only where a null check proves it present (`E1005`), and a
   `Null<F>` function is not called. Haxe reads through and throws "Null access" when the program runs. In a body the null-safety
   checker checks (above), these are its findings instead.
 - A statement after a `try` whose every branch returns is accepted, as in Haxe, with the warning `W1007`; other unreachable
   statements are `E1012`.
-- A duplicate switch case is `E1020` ("Duplicate switch case"); Haxe warns that the case is unused and compiles. This
-  one does not meet the rule either.
+- A duplicate switch case is `E1020` ("Duplicate switch case"); Haxe warns that the case is unused and compiles.
 - Two parameters of one function or lambda with the same name are `E1001` ("Duplicate parameter"); Haxe lets the last
-  one win. Nor does this meet the rule, but it is almost always a mistake, and Rust rejects it too. Declaring a local
-  again in the same block is allowed, as in Haxe: the later declaration shadows the earlier for the code after it
+  one win. Declaring a local again in the same block is allowed, as in Haxe: the later declaration shadows
+  the earlier for the code after it
   (`local-redeclared-same-block`).
-- Reading an `Array` element at a negative index or at or past its length (`var a:Array<Int> = []; a[3]`) throws "Array
-  index out of bounds" on every backend. The Haxe manual promises that array access does not throw and returns a
-  target-dependent value (null, or the type's default for a basic type on static targets). A write needs the same range:
-  writing at a negative index, at the length or past it throws and leaves the array as it was, where Haxe grows the array
-  and fills the gap with the default; `push` appends and `resize` grows (`array-write-out-of-range`). Nor does this meet
-  the rule: it is kept so that a bug surfaces at the access that goes wrong rather than later. To port
-  code that relies on Haxe's read, write `i < a.length ? a[i] : null` or a small helper (`array-read-out-of-range`).
+- Reading or writing a typed `Array` at a negative index or at or past its length throws a `RuntimeError`
+  of kind `IndexOutOfBounds` on every backend. To return null for a missing element, write
+  `i >= 0 && i < a.length ? a[i] : null`. Append with `push`, grow with `resize(length, fill)` and
+  shrink with `truncate(length)`. Even when shrinking, `resize(length)` without a fill requires an element
+  type with a natural default (such as zero for numbers or null for `Null<T>`).
 
 Different from Haxe on purpose:
 

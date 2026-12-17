@@ -1,8 +1,10 @@
 # Threads
 
 `std.thread` runs functions on threads of their own and shares state between them: `Thread`, `Mutex`, `Condition`,
-`Semaphore` and `ThreadLocal`. It is not available on the Wasm targets, which run on one thread: importing it there is a
-compile error.
+`Semaphore` and `ThreadLocal`. Wasm runs on one thread: importing `std.thread.Thread` or
+`std.thread.ThreadLocal` there is a compile error. On Wasm a mutex always acquires immediately.
+A condition wait or a semaphore acquisition that cannot proceed throws instead of blocking indefinitely;
+`Condition.wait` with a nonnegative timeout and `Semaphore.tryAcquire` return false immediately in that case.
 
 ```haxe
 import std.thread.Thread;
@@ -45,6 +47,9 @@ take. `tryAcquire()` takes it only if no other thread holds it. Give it back wit
 guard.acquire();
 defer guard.release();
 ```
+
+`Guarded<T>` pairs a value with a recursive lock. `guarded.with(fn)` returns `fn`'s result and releases the lock
+even on a throw. Use `withVoid(fn)` for a callback with no result. Keep access to the value inside the callback.
 
 A `Condition` has a lock of its own. A thread holding it waits with `wait()` until another, holding it in turn, calls
 `signal()` (one waiter) or `broadcast()` (all of them). `wait(timeoutSeconds)` gives up after the timeout, answering
@@ -104,7 +109,7 @@ function main():Int {
 }
 ```
 
-`new Channel()` holds any number of values; `new Channel(capacity)` holds up to `capacity`, so `send` waits while it is
+`new Channel()` and `new Channel(0)` hold any number of values; a positive capacity bounds the channel, so `send` waits while it is
 full. `receive(timeoutSeconds)` waits for the next value, without limit by default. `trySend` and `tryReceive` never
 wait, and `close()` ends the channel: what was sent before is still received, then `receive` answers `Closed`. Each
 answers a `Result`, whose `ChannelError` is `Closed`, `Full`, `Empty` or `TimedOut`. `length()` is how many values wait.
