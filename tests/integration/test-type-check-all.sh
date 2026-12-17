@@ -3,7 +3,7 @@
 # does every test main of tests/compiler, with the class paths the test driver builds them with (tests/driver/TestRunner.hx,
 # testClassPath). A switch over an IR enum in a module only tests compile (IrInterpreter) once broke the wave, and a main that
 # imports a type a change deleted or renamed fails here in seconds rather than in the test driver. The pre-push hook runs it when a
-# push deletes or renames a file under src/ (scripts/hooks/pre-push).
+# push changes a file under src/ (scripts/hooks/pre-push), since code only Haxeon accepts fails here too.
 #
 # The includes name their class path: under -cp tests, tests/compiler is the package `compiler` too.
 set -euo pipefail

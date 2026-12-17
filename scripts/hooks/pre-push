@@ -3,10 +3,11 @@
 # CI's format check would fail, or that change the compiler's sources (src/, lib/portable/, stdlib/) so that the compiler no
 # longer compiles them (tests/integration/test-self-build.sh, about a minute with the tool compiler rebuilt); such a push also
 # type-checks the performance guard's frozen inputs with that compiler (scripts/perf-guard.py --check-inputs, about half a
-# minute), since a new language rule their code breaks leaves the guard measuring nothing. A push that deletes
-# or renames a file under src/ also type-checks every module and every tests/compiler main with stock Haxe
-# (tests/integration/test-type-check-all.sh, about twenty seconds): a main that imports what was removed fails there, and
-# otherwise only in the test driver. A push that changes a Haxe file of a package or of the standard library type-checks every
+# minute), since a new language rule their code breaks leaves the guard measuring nothing. A push that changes a file
+# under src/ also type-checks every module and every tests/compiler main with stock Haxe
+# (tests/integration/test-type-check-all.sh, about twenty seconds): code only Haxeon accepts (a narrowing stock Haxe does not
+# keep, a path to a module's subtype it does not resolve) or a main that imports what was removed fails there, rather than
+# in the test driver or the next session's stock-Haxe build. A push that changes a Haxe file of a package or of the standard library type-checks every
 # module of each, and each example with a web page for wasm32 (tests/integration/test-package-modules.sh, about two minutes): a
 # module nothing else compiles, or desktop-only code in a web example, fails there, and otherwise only in the site's build. A push
 # that changes the compiler, the standard library or the runtime (native/, vendor/hashlink) checks that the checked-in
@@ -46,7 +47,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	else
 		base=$remote_sha
 	fi
-	[ -n "$(git diff --name-only -M --diff-filter=DR "$base..$local_sha" -- src)" ] && type_check=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src)" ] && type_check=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- vendor/nativekit 'packages/*/bindings' 'packages/*/tools/update-haxeon-*' \
 		'packages/*/native/tools/update-haxeon-*' 'packages/*/tools/audit-haxeon-abi.sh')" ] && bindings=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable stdlib native vendor/hashlink bootstrap)" ] && bootstrap=1
