@@ -123,7 +123,7 @@ class BuildContext implements Disposable {
 	public var viewportHeight(default, null):Float;
 
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.collections
-		.VirtualList) var styleParent:Null<ComputedStyle>;
+		.VirtualList) @:allow(haxeon.ui.widgets.collections.VirtualWindow) var styleParent:Null<ComputedStyle>;
 
 	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
 	var scopedSheets:Null<StyleScope> = null;
@@ -155,7 +155,8 @@ class BuildContext implements Disposable {
 
 	var rootScope:KeyScope;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
-		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) var scope:KeyScope;
+		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets.collections
+		.VirtualWindow) var scope:KeyScope;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -981,8 +982,8 @@ class BuildContext implements Disposable {
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
 		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui.core
-		.RenderNode) @:allow(haxeon.ui.widgets.collections
-		.VirtualList) function touch(node:RenderNode):Void {
+		.RenderNode) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets.collections
+		.VirtualWindow) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
 		frameTouched.push(node);

@@ -9,13 +9,13 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
@@ -24,7 +24,9 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.VirtualViewport;
-import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.collections.VirtualWindow;
+import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
+import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -166,6 +168,12 @@ class TreeView implements Component {
 	var cachedUniform:Bool;
 	var extentIndex:Null<VirtualExtentIndex>;
 	var itemIds:Map<String, WidgetId>;
+	/** Counts the tree's builds: a window over an earlier one describes its rows again. */
+	var generation = 0;
+	/** What the rows of the current build use; set by the build, read when the window describes a row. */
+	var buildContext:Null<BuildContext> = null;
+	var clicks:Null<State<PointerClickSequence>> = null;
+	var guideOpacity = 1.0;
 	/** Row to focus when it is next built; a rebuild of the whole tree (its owner was re-keyed) would drop focus otherwise. */
 	var pendingFocusKey:Null<String>;
 	var pendingFocusUntil = 0.0;
@@ -499,9 +507,9 @@ class TreeView implements Component {
 			|| guideVisibility.hasFocus(context));
 		guideVisibility.configure(!guidesOnInteraction || activeGuides,
 			!guidesOnInteraction || context.environment.reducedMotion);
-		var guideOpacity = guideVisibility.opacity() * (guidesOnInteraction ? 0.65 : 1.0);
-		var clicks:State<PointerClickSequence> = context.lazyState(context.id("click-sequence"),
-			() -> new PointerClickSequence());
+		guideOpacity = guideVisibility.opacity() * (guidesOnInteraction ? 0.65 : 1.0);
+		clicks = context.lazyState(context.id("click-sequence"), () -> new PointerClickSequence());
+		buildContext = context;
 		var expansion:State<Map<String, Bool>> = context.state(context.id("expanded-state"), expandedKeys);
 		expandedState = expansion;
 		if (expansion.value != expandedKeys) {
@@ -537,79 +545,10 @@ class TreeView implements Component {
 		itemIds = new Map();
 		drag.rows.clear();
 
-		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
-			: (viewportStyle.height.sizing == LayoutSizing.Fixed
-			? viewportStyle.height.value : fallbackViewportHeight);
-		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
-		controller.revealBeforeBuild();
-		var window = requiredExtentIndex();
-		measureWindowPreservingAnchor(window, viewportHeight);
-		materializedFirst = window.first;
-		materializedLast = window.last;
-		var rowViews:Array<KeyedView> = [];
-		if (window.count > 0) {
-			rowViews.push(new KeyedView("before",
-				new Spacer("before-spacer", LayoutAxis.grow(),
-				LayoutAxis.fixed(window.startOffset(window.first)))));
-			for (index in window.first...window.last) {
-				var entry = entryAt(index);
-				ensureEntryDetails(entry);
-				var nodeKey = entry.key;
-				var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
-				if (item == null) throw new Exception('TreeView model returned null for key $nodeKey');
-				var row = new TreeViewRow("row", nodeKey, item,
-					entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
-					() -> {
-						select(nodeKey);
-					}, event -> {
-					if (requestActivate(nodeKey, event)) return;
-					if (entry.hasChildren) toggleExpanded(nodeKey);
-					else activateItem(nodeKey);
-				}, () -> {
-					toggleExpanded(nodeKey);
-				}, event -> {
-					// Modified clicks only change the selection; they neither open nor expand.
-					if (selectWithModifiers(nodeKey, event.modifiers)) return;
-					select(nodeKey);
-					var count = clicks.value.register(nodeKey, event);
-					if (onItemClicked != null) onItemClicked(nodeKey, count);
-					if (count == 2 && requestActivate(nodeKey, event)) return;
-					if (entry.hasChildren) {
-						// Single-click expansion applies to every click, including the
-						// second click recognized as part of a double-click sequence.
-						if (expandOnSingleClick || count == 2) toggleExpanded(nodeKey);
-					} else if (count == 2) activateItem(nodeKey);
-				}, event -> {
-					handleNodeKey(context, entry, event);
-				}, node -> {
-					itemIds.set(nodeKey, node.id);
-					drag.rows.set(nodeKey, node);
-					// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
-					if (pendingFocusKey == nodeKey) {
-						if (PlatformClock.now() > pendingFocusUntil
-							|| context.interactionStates.get(node.id).contains(StyleState.Focused))
-							pendingFocusKey = null;
-						else context.requestFocusAfterLayout(node.id, nodeKey);
-					}
-				}, event -> {
-					// A menu on a selected row applies to the whole selection.
-					if (!isSelected(nodeKey)) select(nodeKey);
-					var handler = onItemContextMenu;
-					if (handler != null) handler(nodeKey, event);
-				});
-				rowViews.push(new KeyedView('item:$nodeKey', row));
-			}
-			rowViews.push(new KeyedView("after",
-				new Spacer("after-spacer",
-				LayoutAxis.grow(),
-				LayoutAxis.fixed(window.totalExtent - window.startOffset(window.last)))));
-		}
-
-		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
-		var content = new Column("tree-content", rowViews, contentStyle);
-		// The rows built depend on the offset.
-		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
-			contentFollowsOffset: true);
+		generation++;
+		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
+		var scroll = new ScrollView("viewport", new VirtualWindow(new TreeRows(this), generation), viewportStyle,
+			ScrollAxis.Vertical, controller);
 		var root = context.createNode(treeId, LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
@@ -988,9 +927,92 @@ class TreeView implements Component {
 		return changed;
 	}
 
-	function measureWindowPreservingAnchor(window:VirtualExtentIndex, viewportHeight:Float):Void {
+	/** The rows the offset and viewport need, with spacers for the rest of the tree. */
+	function measureRows(context:BuildContext, range:VirtualRange):Void {
+		// Virtual content is built for where the offset is: a scroll runs it again.
+		controller.follow();
+		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
+			: (viewportStyle.height.sizing == LayoutSizing.Fixed
+			? viewportStyle.height.value : fallbackViewportHeight);
+		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
+		controller.revealBeforeBuild();
+		var window = requiredExtentIndex();
+		var measured = false;
 		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
-			virtualization.trailingOverscan, cachedUniform, measureWindow);
+			virtualization.trailingOverscan, cachedUniform, (first, last) -> {
+				var changed = measureWindow(first, last);
+				if (changed) measured = true;
+				return changed;
+			});
+		materializedFirst = window.first;
+		materializedLast = window.last;
+		// Rows that left the window are no longer focus or drop targets; kept rows keep their entries.
+		var shown = new Map<String, Bool>();
+		for (index in window.first...window.last) shown.set(entryAt(index).key, true);
+		for (rowKey in [for (rowKey in itemIds.keys()) rowKey]) if (!shown.exists(rowKey)) {
+			itemIds.remove(rowKey);
+			drag.rows.remove(rowKey);
+		}
+		range.first = window.first;
+		range.last = window.last;
+		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
+		range.after = window.count > 0 ? window.totalExtent - window.startOffset(window.last) : 0.0;
+		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
+		// A measured extent changes the rows that have it.
+		range.rowsChanged = measured;
+	}
+
+	function rowView(index:Int):View {
+		var builtIn = buildContext, sequence = clicks;
+		if (builtIn == null || sequence == null) throw new Exception("TreeView rows are built only inside its build");
+		// Final, so the row's handlers capture them as they are now.
+		final context:BuildContext = builtIn;
+		final clicks:State<PointerClickSequence> = sequence;
+		var entry = entryAt(index);
+		ensureEntryDetails(entry);
+		var nodeKey = entry.key;
+		var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
+		if (item == null) throw 'TreeView model returned null for key $nodeKey';
+		return new TreeViewRow("row", nodeKey, item,
+			entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
+			() -> {
+				select(nodeKey);
+			}, event -> {
+			if (requestActivate(nodeKey, event)) return;
+			if (entry.hasChildren) toggleExpanded(nodeKey);
+			else activateItem(nodeKey);
+		}, () -> {
+			toggleExpanded(nodeKey);
+		}, event -> {
+			// Modified clicks only change the selection; they neither open nor expand.
+			if (selectWithModifiers(nodeKey, event.modifiers)) return;
+			select(nodeKey);
+			var count = clicks.value.register(nodeKey, event);
+			if (onItemClicked != null) onItemClicked(nodeKey, count);
+			if (count == 2 && requestActivate(nodeKey, event)) return;
+			if (entry.hasChildren) {
+				// Single-click expansion applies to every click, including the
+				// second click recognized as part of a double-click sequence.
+				if (expandOnSingleClick || count == 2) toggleExpanded(nodeKey);
+			} else if (count == 2) activateItem(nodeKey);
+		}, event -> {
+			handleNodeKey(context, entry, event);
+		}, node -> {
+			itemIds.set(nodeKey, node.id);
+			drag.rows.set(nodeKey, node);
+			// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
+			if (pendingFocusKey == nodeKey) {
+				if (PlatformClock.now() > pendingFocusUntil
+					|| context.interactionStates.get(node.id).contains(StyleState.Focused))
+					pendingFocusKey = null;
+				else context.requestFocusAfterLayout(node.id, nodeKey);
+			}
+		}, event -> {
+			// A menu on a selected row applies to the whole selection.
+			if (!isSelected(nodeKey)) select(nodeKey);
+			var handler = onItemContextMenu;
+			if (handler != null) handler(nodeKey, event);
+		});
 	}
 
 	function expansionFor(nodeKey:String):Bool {
@@ -1138,7 +1160,7 @@ private class TreeGuideVisibility implements Disposable {
 	}
 }
 
-private class TreeViewRow implements View {
+private class TreeViewRow implements Component {
 	final key:String;
 	final itemKey:String;
 	final child:View;
@@ -1190,8 +1212,11 @@ private class TreeViewRow implements View {
 		this.onContextMenu = onContextMenu;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+	/** A row is a component, so what its item reads runs it again alone; a new description always builds it again. */
+	public function scopeKey():String return key;
+
+	public function body(context:BuildContext):ViewRoot {
+		{
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
 			var style = new LayoutStyle {
@@ -1309,7 +1334,7 @@ private class TreeViewRow implements View {
 			node.add(new KeyedView('item:$itemKey', child).build(context));
 			onBuilt(node);
 			return node;
-		});
+		}
 	}
 }
 
@@ -1421,4 +1446,18 @@ internal class PointerClickSequence {
 		previousY = event.y;
 		return doubleClick ? 2 : 1;
 	}
+}
+
+/** A tree's rows, as its window asks for them. */
+private class TreeRows implements VirtualRows {
+	final tree:TreeView;
+
+	public function new(tree:TreeView) this.tree = tree;
+
+	public function measureRows(context:BuildContext, range:VirtualRange):Void
+		@:privateAccess tree.measureRows(context, range);
+
+	public function rowKey(index:Int):String return @:privateAccess tree.entryAt(index).key;
+
+	public function rowView(index:Int):View return @:privateAccess tree.rowView(index);
 }

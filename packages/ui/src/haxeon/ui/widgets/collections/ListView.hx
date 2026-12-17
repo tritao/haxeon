@@ -5,20 +5,21 @@ import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.VirtualViewport;
-import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.layout.Spacer;
+import haxeon.ui.widgets.collections.VirtualWindow;
+import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
+import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
@@ -188,7 +189,8 @@ class ListView implements Component {
 		context.retainDependencies(modelDependencies);
 		generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var scroll = new ScrollView("viewport", new ListWindow(this, generation), viewportStyle, ScrollAxis.Vertical,
+		var scroll = new ScrollView("viewport", new VirtualWindow(new ListRows(this), generation), viewportStyle,
+			ScrollAxis.Vertical,
 			controller, onScroll:);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -207,48 +209,39 @@ class ListView implements Component {
 	}
 
 	/** The rows the offset and viewport need, with spacers for the rest of the content. */
-	function windowContent(context:BuildContext):ViewRoot {
+	function measureRows(context:BuildContext, range:VirtualRange):Void {
 		// Virtual content is built for where the offset is: a scroll runs it again.
 		controller.follow();
 		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var window = requiredExtentIndex();
+		var measured = false;
 		window.measurePreservingAnchor(viewportHeight, controller, virtualization.leadingOverscan,
-			virtualization.trailingOverscan, cachedUniform,
-			(first, last) -> measureWindow(context, first, last));
+			virtualization.trailingOverscan, cachedUniform, (first, last) -> {
+				var changed = measureWindow(context, first, last);
+				if (changed) measured = true;
+				return changed;
+			});
 		materializedFirst = window.first;
 		materializedLast = window.last;
 		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
 		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
 			itemIds.remove(index);
-
-		var rowViews:Array<KeyedView> = [];
-		if (window.count > 0) {
-			var seenItemKeys:Map<String, Bool> = new Map();
-			rowViews.push(new KeyedView("before",
-				new Spacer("before-spacer", LayoutAxis.grow(),
-				LayoutAxis.fixed(window.startOffset(window.first)))));
-			for (index in window.first...window.last) {
-				var itemIndex = index;
-				var itemKey = itemKeyAt(itemIndex);
-				if (seenItemKeys.exists(itemKey)) throw new Exception('ListView contains duplicate item key $itemKey');
-				seenItemKeys.set(itemKey, true);
-				var row = new ListViewRow(this, itemKey, cachedCount, itemIndex, window.extentAt(itemIndex),
-					selectedIndex == itemIndex, itemMetadata == null ? null : itemMetadata.labelAt(itemIndex),
-					itemEnabled(itemIndex));
-				rowViews.push(new KeyedView('item:$itemKey', row));
-			}
-			rowViews.push(new KeyedView("after",
-				new Spacer("after-spacer",
-				LayoutAxis.grow(),
-				LayoutAxis.fixed((window.totalExtent - window.startOffset(window.last)).max(0.0)))));
-		}
-
-		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
-		return new Column("list-content", rowViews, contentStyle).build(context);
+		range.first = window.first;
+		range.last = window.last;
+		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
+		range.after = window.count > 0 ? (window.totalExtent - window.startOffset(window.last)).max(0.0) : 0.0;
+		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
+		// A measured extent changes the rows that have it.
+		range.rowsChanged = measured;
 	}
 
+	function rowView(index:Int):View {
+		var window = requiredExtentIndex();
+		return new ListViewRow(this, itemKeyAt(index), cachedCount, index, window.extentAt(index),
+			selectedIndex == index, itemMetadata == null ? null : itemMetadata.labelAt(index), itemEnabled(index));
+	}
 	var pendingFocusIndex:Int = -1;
 
 	internal function rowBuilt(context:BuildContext, index:Int, id:WidgetId):Void {
@@ -400,25 +393,18 @@ class ListView implements Component {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-/** A list's window: the rows its offset and viewport need, run again for a scroll and for each run of the list. */
-private class ListWindow implements Component {
+/** A list's rows, as its window asks for them. */
+private class ListRows implements VirtualRows {
 	final list:ListView;
-	final generation:Int;
 
-	public function new(list:ListView, generation:Int) {
-		this.list = list;
-		this.generation = generation;
-	}
+	public function new(list:ListView) this.list = list;
 
-	public function scopeKey():String return "window";
+	public function measureRows(context:BuildContext, range:VirtualRange):Void
+		@:privateAccess list.measureRows(context, range);
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ListWindow)) return false;
-		var other:ListWindow = cast previous;
-		return other.list == list && other.generation == generation;
-	}
+	public function rowKey(index:Int):String return @:privateAccess list.itemKeyAt(index);
 
-	public function body(context:BuildContext):ViewRoot return @:privateAccess list.windowContent(context);
+	public function rowView(index:Int):View return @:privateAccess list.rowView(index);
 }
 
 /**
