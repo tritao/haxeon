@@ -171,9 +171,10 @@ class SplitView implements View {
 						var scale = (horizontal ? transform.a : transform.d) * density;
 						if (scale == 0) return;
 						var center = horizontal ? geometry.width / 2 : geometry.height / 2;
-						var device = (horizontal ? transform.transformedX(geometry.x + center,
-							geometry.y) : transform.transformedY(geometry.x,
-							geometry.y + center)) * density;
+						// Snapped to device pixels where it is, which it maps to the viewport for, so it paints again as it moves.
+						var placed = geometry.localToViewport(horizontal ? new Point(center, 0.0) : new Point(0.0,
+							center));
+						var device = (horizontal ? placed.x : placed.y) * density;
 						var start = center + (device.round().toInt() - device) / scale;
 						var thickness = 1.0 / scale.abs();
 						// The border primitive uses a solid device mesh, avoiding path-fill

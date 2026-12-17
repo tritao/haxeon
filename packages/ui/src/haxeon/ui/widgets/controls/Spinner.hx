@@ -305,20 +305,20 @@ internal class SpinnerPainter implements Disposable {
 }
 
 /** The ring follows display frames. The other indicators let the host sleep between fixed steps. */
-internal class SpinnerClock implements DelayedAnimation {
+internal class SpinnerClock implements DelayedAnimation implements Observable {
 	/** Visible steps per second; smooth enough for an indeterminate indicator. */
 	public static inline var StepsPerSecond:Float = 15.0;
 	/** A wake this close to a step boundary takes the step, so timer jitter does not cost an extra wake. */
 	static inline var Tolerance:Float = 0.002;
 
 	public var phase(default, null):Float = 0.0;
-	public var speed:Float;
+	@:unobservable public var speed:Float;
 	/** Steps taken; each one is a visible change. */
 	public var steps(default, null):Int = 0;
 	/** Seconds since the last step; slightly negative when a step was taken a little early. */
-	var pending:Float = 0.0;
+	@:unobservable var pending:Float = 0.0;
 
-	var continuous:Bool = false;
+	@:unobservable var continuous:Bool = false;
 
 	public function setKind(kind:SpinnerKind):Void {
 		continuous = kind == SpinnerKind.Ring;

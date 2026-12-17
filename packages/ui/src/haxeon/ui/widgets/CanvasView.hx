@@ -35,8 +35,6 @@ class CanvasView implements View {
 	public final hitTestSelf:Bool;
 	/** Native raster reuse policy for this retained paint plane. */
 	public final cachePolicy:CachePolicy;
-	/** Optional fingerprint for retaining the encoded display list across builds. */
-	public final cacheKey:Null<String>;
 	final painter:Canvas->ResolvedLayoutItem->Void;
 	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
 
@@ -49,16 +47,13 @@ class CanvasView implements View {
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
-			cachePolicy:CachePolicy = CachePolicy.None,
-			?cacheKey:String) {
+			cachePolicy:CachePolicy = CachePolicy.None) {
 		if (key == null || key.isEmpty()
 			|| painter == null) throw new Exception("Canvas views require a stable key and painter");
-		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Canvas view cache keys cannot be empty");
 		this.key = key;
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
 		this.cachePolicy = cachePolicy;
-		this.cacheKey = cacheKey;
 		this.painter = painter;
 		this.style = defaultStyle().overriddenBy(style);
 	}
@@ -69,11 +64,9 @@ class CanvasView implements View {
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
-			cachePolicy:CachePolicy = CachePolicy.None,
-			?cacheKey:String):CanvasView {
+			cachePolicy:CachePolicy = CachePolicy.None):CanvasView {
 		if (painter == null) throw new Exception("Simple canvas views require a painter");
-		return new CanvasView(key, (canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy,
-			cacheKey);
+		return new CanvasView(key, (canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy);
 	}
 
 	/**
@@ -81,7 +74,8 @@ class CanvasView implements View {
 	 * handler.
 	 */
 	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):CanvasView {
-		if (kind == null || handler == null) throw new Exception("Canvas view handlers require an event kind and callback");
+		if (kind == null
+			|| handler == null) throw new Exception("Canvas view handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
@@ -94,7 +88,7 @@ class CanvasView implements View {
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);
-			node.onPaint(painter, cacheKey);
+			node.onPaint(painter);
 			for (entry in handlers) node.on(entry.kind, entry.handler);
 			return node;
 		});

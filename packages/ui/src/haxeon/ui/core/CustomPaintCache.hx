@@ -8,8 +8,15 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.RenderNode;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveRuntime;
 
-/** The retained display lists of custom painters, by node id, and their bindings in the layout session. */
+/**
+ * The retained display lists of custom painters, by node id, and their bindings in the layout session. A painter's list
+ * is kept while its node's callbacks and decorations, its style's decorations and layer, its size and paint revision
+ * are the same, and no reactive value it read as it painted changed; a painter that culls to its visible bounds
+ * (`ResolvedLayoutItem.visibleLocalBounds`) is also kept only while they are the same.
+ */
 internal class CustomPaintCache {
 	/** Registered on demand by `onPaint`, `addDecoration`, or `DecorationChain.of` so pure-style apps tree-shake custom paint. */
 	@:allow(haxeon.ui.core.UiContext) static var factory:Null<() -> CustomPaintCache> = null;
@@ -19,7 +26,17 @@ internal class CustomPaintCache {
 		if (factory == null) factory = () -> new CustomPaintCache();
 	}
 
+	/** Paints a node's own content: the entries call it, as only the cache may. */
+	static final paintContent:(RenderNode, Canvas) -> Void = (node, canvas) -> {
+		node.paintContent(canvas);
+	};
+
 	final entries:IntNodeMap<PaintEntry> = new IntNodeMap(64);
+	/** Nodes whose painter read a value that changed since it painted. */
+	final staleIds:Array<Int> = [];
+
+	/** Called when a painter's read changes, to ask for a frame. */
+	public var onStale:Null<Void->Void> = null;
 	// The keys of `entries`, which a frame walks without the key array a map's iteration makes.
 	final entryIds:Array<Int> = [];
 	final stale:Array<Int> = [];
@@ -68,12 +85,13 @@ internal class CustomPaintCache {
 			}
 			var entry = entries.get(nodeId);
 			if (entry == null) {
-				entry = new PaintEntry();
+				entry = new PaintEntry(this, nodeId);
 				entries.set(nodeId, entry);
 				entryIds.push(nodeId);
 			}
 			var existingList = entry.list;
-			var contentReused = existingList != null && canReuse(entry, node, resolved.width, resolved.height);
+			var contentReused = existingList != null
+				&& canReuse(entry, node, resolved.width, resolved.height, currentNodes);
 			if (contentReused && existingList != null) {
 				if (entry.hasCommands) {
 					if (!entry.bound) {
@@ -93,14 +111,18 @@ internal class CustomPaintCache {
 				canvas.reset();
 				var geometry:ResolvedLayoutItem = cast resolved;
 				var inspectionStarted = onPaint == null || node == uninspected ? 0.0 : PlatformClock.now();
-				canvas.withState(target -> {
-					target.resetTransform();
-					// Custom painters own only node-local pixels. Native layout and
-					// compositing apply the resolved position, transform, and ancestor
-					// clips when the retained list is embedded.
-					target.clip(new Rect(0.0, 0.0, geometry.width, geometry.height));
-					node.paintContent(target);
-				});
+				entry.placements.truncate(0);
+				ResolvedLayoutItem.placementReads = entry.placements;
+				ResolvedLayoutItem.visibleBoundsRead = false;
+				try {
+					entry.paint(canvas, node, geometry, paintContent);
+				} catch (error:Exception) {
+					ResolvedLayoutItem.placementReads = null;
+					throw error;
+				}
+				ResolvedLayoutItem.placementReads = null;
+				entry.keepsVisibleBounds = ResolvedLayoutItem.visibleBoundsRead;
+				entry.visibleBounds = entry.keepsVisibleBounds ? geometry.visibleLocalBounds() : null;
 				var list = entry.list;
 				if (list == null) {
 					list = DisplayList.create();
@@ -120,7 +142,8 @@ internal class CustomPaintCache {
 					node.cachePolicy);
 				entry.width = geometry.width;
 				entry.height = geometry.height;
-				entry.key = node.retainedPaintKey();
+				entry.inputs = node.paintInputs();
+				entry.decorationsKey = node.styleDecorationsKey();
 				entry.revision = node.paintRevision;
 				painted++;
 			}
@@ -182,18 +205,37 @@ internal class CustomPaintCache {
 		}
 	}
 
-	/** Paints `nodeId` again next frame: a paint-only change its key does not capture. */
-	public function invalidate(nodeId:Int):Void {
-		var entry = entries.get(nodeId);
-		if (entry != null) entry.key = null;
-	}
-
-	/** Paints every node again instead of reusing its list by key: the painters may be new code. */
-	public function forgetKeys():Void {
+	/** Paints every node again: the painters may be new code. */
+	public function forgetLists():Void {
 		entries.forEachValue(entry -> {
-			entry.key = null;
+			entry.inputs = -1;
 			entry.compositeKey = null;
 		});
+	}
+
+	/** Whether a painter read a value that changed since it painted. */
+	public inline function hasStale():Bool return staleIds.length > 0;
+
+	/** Gives `each` the id of every node whose painter read a value that changed, once. */
+	public function takeStale(each:Int->Void):Void {
+		if (staleIds.length == 0) return;
+		for (nodeId in staleIds) {
+			var entry = entries.get(nodeId);
+			if (entry == null) continue;
+			// A source that may have changed is checked: one that holds its value keeps the list. The check may find it
+			// changed, which must not report the entry again.
+			var changed = entry.dirty;
+			entry.staleReported = false;
+			if (changed) each(nodeId);
+		}
+		staleIds.truncate(0);
+	}
+
+	internal function markStale(nodeId:Int):Void {
+		var first = staleIds.length == 0;
+		staleIds.push(nodeId);
+		var request = onStale;
+		if (first && request != null) request();
 	}
 
 	/** Unbinds and releases every list. */
@@ -202,6 +244,7 @@ internal class CustomPaintCache {
 		entries.forEachValue(entry -> entry.release());
 		entries.clear();
 		entryIds.truncate(0);
+		staleIds.truncate(0);
 	}
 
 	/** Matches the render traversal's eligibility checks. */
@@ -212,11 +255,23 @@ internal class CustomPaintCache {
 			&& geometry.height > 0.0 && geometry.clipBounds.width > 0.0 && geometry.clipBounds.height > 0.0;
 	}
 
-	static function canReuse(entry:PaintEntry, node:RenderNode, width:Float, height:Float):Bool {
-		var key = node.retainedPaintKey();
-		if (key == null || entry.key == null || entry.key != key) return false;
-		if (entry.revision != node.paintRevision) return false;
-		return entry.width == width && entry.height == height;
+	static function canReuse(entry:PaintEntry, node:RenderNode, width:Float, height:Float,
+			currentNodes:IntNodeMap<RenderNode>):Bool {
+		if (entry.dirty || entry.inputs != node.paintInputs() || entry.revision != node.paintRevision
+			|| entry.width != width || entry.height != height || entry.decorationsKey != node.styleDecorationsKey())
+			return false;
+		for (placed in entry.placements) {
+			var placedNode = currentNodes.get(placed.id);
+			var item = placedNode == null ? null : placedNode.resolved;
+			if (item == null || item.x != placed.x || item.y != placed.y || item.width != placed.width
+				|| item.height != placed.height || !haxeon.Equality.equals(item.transform, placed.transform)
+				|| !haxeon.Equality.equals(item.clipBounds, placed.clipBounds))
+				return false;
+		}
+		if (!entry.keepsVisibleBounds) return true;
+		var item = node.resolved;
+		var kept = entry.visibleBounds;
+		return item != null && kept != null && haxeon.Equality.equals(item.visibleLocalBounds(), kept);
 	}
 
 	static function canReuseComposite(entry:PaintEntry, node:RenderNode, width:Float, height:Float):Bool {
@@ -238,13 +293,24 @@ internal class CustomPaintCache {
 	}
 }
 
-/** One painter's retained content list and its optional composite list. */
-private class PaintEntry {
+/** One painter's retained content list and its optional composite list; what it read as it painted are its dependencies. */
+@:allow(haxeon.ui.core.CustomPaintCache) private class PaintEntry extends ReactiveDependencySet {
+	final cache:CustomPaintCache;
+	final nodeId:Int;
+	var staleReported = false;
+	/** While it paints: a value it writes then is one it reads at its new version, not a change. */
+	var painting = false;
 	public var canvas:Null<Canvas>;
 	public var list:Null<DisplayList>;
 	public var width = -1.0;
 	public var height = -1.0;
-	public var key:Null<String>;
+	/** The node's `paintInputs` it painted, or -1 to paint again. */
+	public var inputs = -1;
+	public var decorationsKey:Null<String>;
+	/** The layout items it mapped to or from the viewport as it painted, its own or other nodes'. */
+	public final placements:Array<ResolvedLayoutItem> = [];
+	public var keepsVisibleBounds = false;
+	public var visibleBounds:Null<Rect>;
 	public var revision = 0;
 	public var hasCommands = false;
 	public var bound = false;
@@ -255,9 +321,51 @@ private class PaintEntry {
 	public var compositeHeight = -1.0;
 	public var compositeBound = false;
 
-	public function new() {}
+	public function new(cache:CustomPaintCache, nodeId:Int) {
+		super();
+		this.cache = cache;
+		this.nodeId = nodeId;
+	}
+
+	/** Paints `node` into `canvas`, with what it reads tracked. */
+	public function paint(canvas:Canvas, node:RenderNode, geometry:ResolvedLayoutItem,
+			content:(RenderNode, Canvas) -> Void):Void {
+		beginDependencies();
+		staleReported = false;
+		painting = true;
+		var frame = ReactiveRuntime.enterTracking(this);
+		try {
+			canvas.withState(target -> {
+				target.resetTransform();
+				// Custom painters own only node-local pixels. Native layout and compositing apply the resolved position,
+				// transform, and ancestor clips when the retained list is embedded.
+				target.clip(new Rect(0.0, 0.0, geometry.width, geometry.height));
+				content(node, target);
+			});
+		} catch (error:Exception) {
+			ReactiveRuntime.leaveTracking(frame);
+			painting = false;
+			failDependencies();
+			throw error;
+		}
+		ReactiveRuntime.leaveTracking(frame);
+		painting = false;
+		finishDependencies();
+	}
+
+	override public function onMaybeStale():Void report();
+
+	override public function onInvalidated():Void report();
+
+	function report():Void {
+		if (staleReported || painting) return;
+		staleReported = true;
+		cache.markStale(nodeId);
+	}
 
 	public function release():Void {
+		clearDependencies();
+		placements.truncate(0);
 		var canvas = this.canvas;
 		if (canvas != null) {
 			canvas.reset();

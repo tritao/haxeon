@@ -19,6 +19,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
+import std.reactive.ReactiveRuntime;
 
 /**
  * Shared editor viewport node for GPU-produced content.
@@ -71,7 +72,6 @@ class GpuViewport implements View {
 
 	/** Paints over the content, in viewport coordinates; set with `setOverlay`. */
 	public var overlay(default, null):Null<Canvas->ResolvedLayoutItem->Void>;
-	var overlayRevision:Int;
 	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
 	var draggingPointer:Null<Int>;
 	var lastPointerX:Float;
@@ -102,7 +102,6 @@ class GpuViewport implements View {
 		this.gridEnabled = true;
 		this.label = label == null ? "GPU viewport" : label;
 		this.overlay = null;
-		overlayRevision = 1;
 		draggingPointer = null;
 		lastPointerX = 0.0;
 		lastPointerY = 0.0;
@@ -125,7 +124,8 @@ class GpuViewport implements View {
 
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
 	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):GpuViewport {
-		if (kind == null || handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
+		if (kind == null
+			|| handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
@@ -169,7 +169,6 @@ class GpuViewport implements View {
 	/** Sets what is painted over the content, or removes it with null. */
 	public function setOverlay(overlay:Null<Canvas->ResolvedLayoutItem->Void>):Void {
 		this.overlay = overlay;
-		overlayRevision++;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -183,10 +182,7 @@ class GpuViewport implements View {
 			node.hitTestSelf = enabled;
 			node.cachePolicy = CachePolicy.Raster;
 			node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
-			var cacheKey = "viewport:" + content.revision()
-				+ ":camera:" + camera.revision + ":fit:" + (fitMargin == null ? "off" : '$fitMargin')
-				+ ":appearance:" + appearanceKey() + ":overlay:" + overlayRevision;
-			node.onPaint((canvas, geometry) -> paint(canvas, geometry), cacheKey);
+			node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 			node.on(UiEventKind.PointerDown, event -> {
 				if (!enabled || event.button != panButton) return;
 				draggingPointer = event.pointerId;
@@ -237,10 +233,15 @@ class GpuViewport implements View {
 		paintedWidth = geometry.width;
 		paintedHeight = geometry.height;
 		var fitMargin = fitMargin;
+		// The fitted view follows the size it paints at: written untracked, as painting tracks what it reads.
 		if (fitMargin != null && geometry.width > 0.0 && geometry.height > 0.0 && content.width() > 0.0
-			&& content.height() > 0.0)
-			fitted.fit(content.width(), content.height(), geometry.width, geometry.height, fitMargin);
+			&& content.height() > 0.0) {
+			var margin:Float = fitMargin;
+			ReactiveRuntime.withoutTracking(() -> fitted.fit(content.width(), content.height(), geometry.width,
+				geometry.height, margin));
+		}
 		var shown = view();
+		content.revision();
 		canvas.fillLinearGradientRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 			0.0,
 			0.0,
@@ -298,14 +299,12 @@ class GpuViewport implements View {
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
-	function appearanceKey():String return background.red + ":" + background.green + ":" + background.blue
-		+ ":" + background.alpha + ":" + backgroundTop.red + ":" + backgroundTop.green + ":" + backgroundTop.blue + ":"
-		+ backgroundBottom.red + ":" + backgroundBottom.green + ":" + backgroundBottom.blue + ":" + gridColor.red + ":"
-		+ gridColor.green + ":" + gridColor.blue + ":" + gridColor.alpha + ":" + gridSize + ":"
-		+ (gridEnabled ? "1" : "0");
 }
 
-/** Renderable content contract consumed by the shared GPU viewport node. */
+/**
+ * Renderable content contract consumed by the shared GPU viewport node. The viewport keeps what it painted until a reactive
+ * value its painting read changes, `revision` among them: content that changes is `Observable`.
+ */
 interface ViewportContent {
 	/** The content width, in logical pixels. */
 	function width():Float;
@@ -313,7 +312,7 @@ interface ViewportContent {
 	/** The content height, in logical pixels. */
 	function height():Float;
 
-	/** Changes whenever the content does, so a viewport repaints only then. */
+	/** Changes whenever the content does; the viewport reads it as it paints. */
 	function revision():Int;
 
 	/** Draws the content scaled into `destination` on `canvas`. */
@@ -437,7 +436,7 @@ class ViewportCamera implements Observable {
 }
 
 /** Adapts a retained NativeKit GPU image/surface to a viewport content plane. */
-class GraphicsSurfaceViewportContent implements ViewportContent {
+class GraphicsSurfaceViewportContent implements ViewportContent implements Observable {
 	/** The GPU surface shown. */
 	public final surface:GraphicsSurface;
 

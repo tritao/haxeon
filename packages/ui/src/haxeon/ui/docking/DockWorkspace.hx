@@ -250,8 +250,6 @@ class DockWorkspace implements View {
 				LayoutVisualKind.Custom,
 				indicatorStyle);
 			indicator.hitTestSelf = false;
-			var tabPreviewKey = tabPreview.sourcePanelId + ":" + tabPreview.targetPanelId + ":"
-				+ tabPreview.zone;
 			indicator.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
 				if (preview == null || preview.targetPanelId != panelId
@@ -260,7 +258,7 @@ class DockWorkspace implements View {
 				var x = preview.zone == DockDropZone.TabBefore ? 0.0 : (geometry.width - indicatorWidth).max(0.0);
 				canvas.fillRectIfPositive(new Rect(x, 0.0, indicatorWidth, geometry.height),
 					Color.rgba(0.18, 0.52, 0.95, 0.9));
-			}, "tab-drop-indicator:" + panelId + ":" + tabPreviewKey);
+			});
 			node.add(indicator);
 		};
 		// The panel follows its split pane even when the active content has a larger intrinsic width.
@@ -638,14 +636,12 @@ private class DockDropTargetView implements View {
 				previewStyle);
 			previewNode.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, targetPanelId));
 			previewNode.hitTestSelf = false;
-			var previewKey = activePreview.sourcePanelId
-				+ ":" + activePreview.targetPanelId + ":" + activePreview.zone;
 			previewNode.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
 				if (preview == null || preview.targetPanelId != targetPanelId) return;
 				canvas.fillRectIfPositive(previewRect(preview.zone, geometry.width, geometry.height),
 					Color.rgba(0.18, 0.52, 0.95, 0.22));
-			}, "dock-drop-preview:" + previewKey);
+			});
 			modifier.add(previewNode);
 		}
 		var node = context.build(child, modifier);

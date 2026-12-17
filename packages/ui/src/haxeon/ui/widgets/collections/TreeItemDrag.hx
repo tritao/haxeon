@@ -142,7 +142,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			var color = context.theme.tokens.accent;
 			row.onPaint((canvas, geometry) -> {
 				canvas.drawRectBorder(new Rect(0, 0, geometry.width, geometry.height), 2, color);
-			}, "tree-drop-target:" + color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha);
+			});
 		}
 	}
 }

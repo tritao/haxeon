@@ -66,8 +66,10 @@ through `BuildContext.latestOf`. Every widget is a component or a plain view bui
 **Nothing changes a submitted node in place.** What changes every frame lives where it is read: a scroll offset settles
 in layout (`LayoutScroll`), a scrollbar's fade and hover rerun the scrollbar's own small scope, and custom paint reads
 animated values as it paints. An animation changes the view only through what it writes (ADR 0002, stage 7); the
-scheduler rebuilds nothing by itself. Custom paint that reads a node's states as it paints is repainted when they
-change, without a build (`UiContext`: `patchFramePaintNodes`). The framework itself records a node's prior when it
+scheduler rebuilds nothing by itself. A painter's display list is kept until its node is built again, restyled, resized
+or `invalidatePaint`ed, or a reactive value it read as it painted changes (an animation's value, an interaction state
+read with `InteractionStateStore.read`, a caret's blink); one that mapped a node to the viewport or asked for its
+visible bounds is also painted again when they move (`CustomPaintCache`). The framework itself records a node's prior when it
 changes one outside a build (a kept component's root taking a new modifier; `BuildContext.recordPrior`, internal).
 
 A frame where only components ran keeps the submitted tree and does not build the view.
@@ -76,7 +78,7 @@ A frame where only components ran keeps the submitted tree and does not build th
 bypassed and compares the trees. `verifyRetentionEvery` or `HAXEON_UI_VERIFY_RETENTION=N` runs it every N frames that did work
 and throws on a difference; `app/tools/check-ui-retention.py` runs the editor scenarios that way. While it is on, every node
 is also fingerprinted at the end of a frame, and a node still in the next tree whose fingerprint changed outside a build
-is reported, as is a geometry callback that changed a node layout had placed. A stale cache key, quiet update or edit
+is reported, as is a geometry callback that changed a node layout had placed. An untracked read, quiet update or edit
 outside a build shows up as a failure instead of old UI. The full build stays live, so at every frame retained
 state is never more than a frame old; a cadence above one lets it age between checks, and CI soaks both ways. It builds every view again, so a test that counts builds, as
 the framework smoke's laziness checks do, would fail under it by design: the UI tests turn it on through

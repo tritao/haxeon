@@ -23,6 +23,7 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
+import std.reactive.ReactiveRuntime;
 
 /**
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
@@ -181,8 +182,11 @@ internal class ProgressPainter implements Disposable {
 		reducedMotion = false;
 	}
 
-	public function configure(nextMode:ProgressMode, fraction:Float, duration:Float,
-			reduceMotion:Bool):Void {
+	/** Sets what the bar shows from a build, which does not depend on the animation it starts. */
+	public function configure(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void
+		ReactiveRuntime.withoutTracking(() -> apply(nextMode, fraction, duration, reduceMotion));
+
+	function apply(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void {
 		var previousMode = mode;
 		mode = nextMode;
 		reducedMotion = reduceMotion;

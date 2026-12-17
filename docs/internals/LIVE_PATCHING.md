@@ -127,7 +127,7 @@ patch never does that silently:
 
 The host calls two optional entry functions around every runtime patch attempt (`LoadedModule.applyRebuilding`).
 `liveRelease()` drops what the app can rebuild, so closure guards see only what the app still holds. Even without
-guards, the release invalidates retained paint keys and caches that would otherwise hide a change to a painter's
+guards, the release drops retained paint lists and caches that would otherwise hide a change to a painter's
 body. `liveRebuild()` runs afterward, whether the patch applied or not. A refused patch changed no code, and
 the app rebuilds from the code it had. (Applying first and scanning after would need a rollback, which is unsound once a
 patch has migrated objects or run initializers; see "Existing instances get the declaration initializer".)

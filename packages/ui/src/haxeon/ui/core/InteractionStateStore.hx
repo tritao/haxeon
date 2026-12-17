@@ -78,7 +78,7 @@ class InteractionStateStore implements Disposable {
 		entry.after = value;
 		revision++;
 		for (field in 0...InteractionEntry.FieldCount)
-			if ((changed & InteractionEntry.fieldStates(field).rawValue) != 0) entry.invalidateField(field);
+			if ((changed & InteractionEntry.fieldStates(field).rawValue) != 0) entry.wakeFieldReaders(field);
 	}
 
 	function add(id:Int):InteractionEntry {
@@ -153,6 +153,15 @@ class InteractionStateStore implements Disposable {
 	public function new(id:Int) {
 		super(FieldCount);
 		this.id = id;
+	}
+
+	/**
+	 * A field's version is its states, so a reader wakes only when those differ from what it saw: a pointer that crosses a
+	 * widget between two frames leaves it as it was.
+	 */
+	override public function versionAt(fieldBit:Int):Int {
+		checkRange(fieldBit);
+		return (after & fieldStates(fieldBit)).rawValue;
 	}
 
 	/** Whether only the hover flag changed. */

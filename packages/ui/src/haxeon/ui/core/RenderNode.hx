@@ -37,8 +37,6 @@ class RenderNode {
 	static inline final FLAG_FOCUSABLE:Int = 1 << 4;
 	static inline final FLAG_FOCUS_TRAP:Int = 1 << 5;
 	static inline final FLAG_ENABLED:Int = 1 << 6;
-	static inline final FLAG_RECORDS_INTERACTION:Int = 1 << 7;
-	static inline final FLAG_PAINT_KEY_RESOLVED:Int = 1 << 8;
 
 	var nodeFlags:Int = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED;
 
@@ -443,35 +441,13 @@ class RenderNode {
 	public var enabled(get, set):Bool;
 	inline function get_enabled():Bool return flag(FLAG_ENABLED);
 	inline function set_enabled(value:Bool):Bool return setFlag(FLAG_ENABLED, value);
-	/** Generic pseudo-state flags maintained by the routed interaction system. */
-	/** Interaction state (hover, press, focus) the widget saw when it built this node. */
-	public var states(default, set):StyleState = StyleState.empty();
-	/**
-	 * Whether a widget recorded interaction state on this node: only then does its paint key take its hover, which custom
-	 * paint reads as it paints.
-	 */
-	public var recordsInteraction(get, never):Bool;
-	inline function get_recordsInteraction():Bool return flag(FLAG_RECORDS_INTERACTION);
-	inline function setRecordsInteraction(value:Bool):Void setFlag(FLAG_RECORDS_INTERACTION, value);
+	/** Interaction state (hover, press, focus) of the widget, which routing keeps current. */
+	public var states:StyleState = StyleState.empty();
 
 	/** Invalidate a retained custom display list without changing geometry or text. */
 	public function invalidatePaint():Void {
-		paintKeyResolved = false;
 		paintRevision++;
 		invalidationFlags = UiDirtyFlag.NeedsPaint;
-	}
-
-	inline function set_states(value:StyleState):StyleState {
-		if (states != value || !recordsInteraction) paintKeyResolved = false;
-		setRecordsInteraction(true);
-		return states = value;
-	}
-
-	/** Keeps the routed state on the node without claiming that a widget built from it: that is what `recordsInteraction` says. */
-	@:allow(haxeon.ui.core.EventDispatcher) function routeStates(value:StyleState):Void {
-		var recorded = recordsInteraction;
-		states = value;
-		setRecordsInteraction(recorded);
 	}
 
 	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
@@ -526,10 +502,6 @@ class RenderNode {
 	var outsidePointerDownHandlers:Null<Array<UiEvent->Void>>;
 	var resolvedHandlers:Null<Array<ResolvedLayoutItem->Void>>;
 	var paintData:Null<RenderNodePaintData> = null;
-	var paintKeyResolved(get, set):Bool;
-	inline function get_paintKeyResolved():Bool return flag(FLAG_PAINT_KEY_RESOLVED);
-	inline function set_paintKeyResolved(value:Bool):Bool return setFlag(FLAG_PAINT_KEY_RESOLVED, value);
-
 	inline function ensurePaintData():RenderNodePaintData {
 		var existing = paintData;
 		if (existing != null) return existing;
@@ -1061,58 +1033,41 @@ class RenderNode {
 	}
 
 	/**
-	 * Adds a custom paint callback. The callback draws in node-local coordinates
-	 * with (0, 0) at the node's top-left corner; native layout owns placement,
-	 * transforms, and ancestor clipping. A cache key opts the callback into
-	 * retained display-list reuse and must change whenever its local output can
-	 * change for reasons other than size or computed style.
+	 * Adds a custom paint callback. The callback draws in node-local coordinates with (0, 0) at the node's top-left
+	 * corner; native layout owns placement, transforms, and ancestor clipping. Its display list is kept until the node is
+	 * built again, restyled, resized or `invalidatePaint`ed, or a reactive value it read as it painted changes: what else it
+	 * reads must not change while the node is shown.
 	 */
-	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
+	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
 			throw new Exception("Custom paint handlers require a Custom render node");
 		if (handler == null) throw new Exception("Render paint handlers cannot be null");
-		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Render paint cache keys cannot be empty");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var handlersList = data.handlers;
-		var keysList = data.handlerCacheKeys;
-		if (handlersList == null || keysList == null) {
-			handlersList = [];
-			keysList = [];
-			data.handlers = handlersList;
-			data.handlerCacheKeys = keysList;
-		}
+		if (handlersList == null) data.handlers = handlersList = [];
 		handlersList.push(handler);
-		keysList.push(cacheKey);
-		paintKeyResolved = false;
+		data.changed();
 		return this;
 	}
 
-	/**
-	 * Adds a decoration. Supplying a cache key opts it into retained display
-	 * list reuse; the key must include any external inputs read by the
-	 * decoration that are not represented by computed style or geometry.
-	 */
-	public function addDecoration(decoration:Decoration, ?cacheKey:String):RenderNode {
+	/** Adds a decoration, kept as `onPaint`'s callbacks are. */
+	public function addDecoration(decoration:Decoration):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
 			throw new Exception("Render decorations require a Custom render node");
 		if (decoration == null) throw new Exception("Render decorations cannot be null");
-		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Render decoration cache keys cannot be empty");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var decoList = data.decorations;
-		var keysList = data.decorationCacheKeys;
-		if (decoList == null || keysList == null) {
-			decoList = [];
-			keysList = [];
-			data.decorations = decoList;
-			data.decorationCacheKeys = keysList;
-		}
+		if (decoList == null) data.decorations = decoList = [];
 		decoList.push(decoration);
-		keysList.push(cacheKey);
-		paintKeyResolved = false;
+		data.changed();
 		return this;
 	}
+
+	/** What this node's own callbacks and decorations are: another value when they change, or on another node. */
+	@:allow(haxeon.ui.core.CustomPaintCache) inline function paintInputs():Int
+		return paintData == null ? 0 : paintData.serial;
 
 	@:allow(haxeon.ui.core.UiContext) @:allow(haxeon.ui.core
 		.CustomPaintCache) function hasPaintHandler():Bool {
@@ -1288,35 +1243,10 @@ class RenderNode {
 		}
 	}
 
-	/** Returns the complete opt-in fingerprint for safe retained paint reuse. */
-	@:allow(haxeon.ui.core.CustomPaintCache) function retainedPaintKey():Null<String> {
-		if (paintKeyResolved) return paintData == null ? null : paintData.paintKey;
-		paintKeyResolved = true;
-		if (paintData != null) paintData.paintKey = null;
-		if (!hasPaintHandler()) return null;
-		var base = buildBasePaintKey();
-		if (base == null) return null;
+	/** The value of the decorations this node's style paints, or null when it paints none. */
+	@:allow(haxeon.ui.core.CustomPaintCache) function styleDecorationsKey():Null<String> {
 		var style = computedStyle == null ? null : computedStyle.getDecorationsReadOnly();
-		var result = style != null && style.decorations.length > 0 ? base + "|style-decorations:" + style.key() : base;
-		// Existing content revisions and routed states invalidate the complete local fingerprint.
-		var resolvedKey = recordsInteraction
-			? result + "|hover:" + (states & haxeon.ui.style.StyleState.Hovered).rawValue : result;
-		ensurePaintData().paintKey = resolvedKey;
-		return resolvedKey;
-	}
-
-	function buildBasePaintKey():Null<String> {
-		var result = "paint";
-		var data = paintData;
-		if (data != null && data.handlerCacheKeys != null) for (key in data.handlerCacheKeys) {
-			if (key == null) return null;
-			result += "|handler:" + key;
-		}
-		if (data != null && data.decorationCacheKeys != null) for (key in data.decorationCacheKeys) {
-			if (key == null) return null;
-			result += "|decoration:" + key;
-		}
-		return result;
+		return style != null && style.decorations.length > 0 ? style.key() : null;
 	}
 
 	/** Fingerprint for local compositor metadata; transforms are native placement. */
@@ -1532,7 +1462,6 @@ class RenderNode {
 			previous.semantics) || enabled != previous.enabled || focusable != previous.focusable || focusTrap
 			!= previous.focusTrap || tabIndex != previous.tabIndex) invalidationFlags |= UiDirtyFlag.NeedsSemantics;
 		if (contentChanged) {
-			paintKeyResolved = false;
 			contentRevision++;
 			paintRevision++;
 		}
@@ -1763,13 +1692,16 @@ enum abstract UiDirtyFlag(Int) implements Flags {
 
 /** Lazily allocated custom-paint and decoration storage, kept off ordinary box/text nodes. */
 private class RenderNodePaintData {
+	static var nextSerial:Int = 0;
+
 	public var handlers:Null<Array<Canvas->ResolvedLayoutItem->Void>> = null;
-	public var handlerCacheKeys:Null<Array<Null<String>>> = null;
-	public var paintKey:Null<String> = null;
 	public var decorations:Null<Array<Decoration>> = null;
-	public var decorationCacheKeys:Null<Array<Null<String>>> = null;
+	/** Another value on every change, unique across nodes: a painter's list is kept only while it holds. */
+	public var serial(default, null):Int = 0;
 
 	public function new() {}
+
+	public function changed():Void serial = ++nextSerial;
 }
 
 /** Rendering/layout representation, independent from semantic role. */

@@ -100,8 +100,7 @@ class PlotView implements View {
 				() -> new PlotPaintWatch(model),
 				value -> value.dispose()).value;
 			watch.update(model, node);
-			var cacheKey = "plot:appearance:" + appearanceKey();
-			node.onPaint((canvas, geometry) -> paint(canvas, geometry), cacheKey);
+			node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 			return node;
 		});
 	}
@@ -159,11 +158,6 @@ class PlotView implements View {
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
-	function appearanceKey():String return background.red
-		+ ":" + background.green + ":" + background.blue + ":" + background.alpha
-		+ ":" + gridColor.red + ":" + gridColor.green + ":" + gridColor.blue + ":" + gridColor.alpha + ":"
-		+ axisColor.red
-		+ ":" + axisColor.green + ":" + axisColor.blue + ":" + axisColor.alpha + ":" + gridDivisions + ":" + padding;
 }
 
 private class PlotPaintWatch implements Disposable {

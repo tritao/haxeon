@@ -170,7 +170,7 @@ class Slider implements Component {
 			canvas.fillRect(new Rect(start, y - 2.0, end - start, 4.0), muted);
 			canvas.fillRect(new Rect(start, y - 2.0, (knob - start).max(1.0), 4.0), accent);
 			canvas.fillRect(new Rect(knob - 6.0, y - 8.0, 12.0, 16.0), foreground);
-		}, "value:" + value + ":" + minimum + ":" + maximum);
+		});
 		node.on(UiEventKind.PointerDown, event -> {
 			if (enabled && event.button == 0) {
 				event.capturePointer();

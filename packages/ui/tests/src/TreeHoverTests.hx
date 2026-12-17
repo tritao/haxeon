@@ -49,6 +49,13 @@ class TreeHoverTests {
 		return count;
 	}
 	static function check(value:Bool, message:String):Void if (!value) throw message;
+
+	/** Submits and paints, as a host's frame does: painters record the hover they read. */
+	static function present(ui:UiContext, build:Void->View, frame:LayoutFrame):RenderNode {
+		var root = ui.submit(new KeyedRoot("files", build), frame);
+		@:privateAccess ui.paintCustomNodes();
+		return root;
+	}
 	public static function checkTreeHover():Void {
 		scoped var runtime = Runtime.start();
 		var fonts = FontCollection.create();
@@ -63,7 +70,7 @@ class TreeHoverTests {
 			builds++;
 			return tree;
 		};
-		var root = ui.submit(new KeyedRoot("files", build), frame);
+		var root = present(ui, build, frame);
 		var rows:Array<RenderNode> = [];
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem && node.resolved != null
@@ -75,7 +82,7 @@ class TreeHoverTests {
 		ui.pointerMove(120, first.y + 8);
 		for (_ in 0...12) {
 			frame.deltaSeconds = 0.1;
-			root = ui.submit(new KeyedRoot("files", build), frame);
+			root = present(ui, build, frame);
 		}
 		var beforeBuilds = builds;
 		var samples:Array<Float> = [];
@@ -83,7 +90,7 @@ class TreeHoverTests {
 			var bounds = rows[i % 8].globalBounds();
 			var start = Instant.now();
 			ui.pointerMove(120, bounds.y + 8);
-			root = ui.submit(new KeyedRoot("files", build), frame);
+			root = present(ui, build, frame);
 			samples.push((start.elapsed()) * 1000);
 		}
 		samples.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
@@ -97,15 +104,15 @@ class TreeHoverTests {
 		var geometry = rows[7].resolved;
 		var count = builds;
 		for (i in 0...200) ui.pointerMove(120, rows[i % 8].globalBounds().y + 8);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		check(builds == count && rows[7].resolved == geometry, "Batched hover changed geometry or rebuilt");
 		check(hoverUpdates(ui) <= 2, "Obsolete pointer positions were repainted");
 		ui.pointerMove(120, rows[2].globalBounds().y + 8);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		check(hoverUpdates(ui) == 2 && commands(rows[2]) > 0 && commands(rows[7]) == 0,
 			"Cross-row hover did not invalidate just the previous and next rows");
 		ui.pointerMove(-20, -20);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		var rebuiltRows:Array<RenderNode> = [];
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem) rebuiltRows.push(node);
@@ -116,23 +123,23 @@ class TreeHoverTests {
 			.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Text.WidgetType)
 			.state(haxeon.ui.style.StyleState.Hovered),
 			[haxeon.ui.style.StyleValue.number(haxeon.ui.style.StyleProperty.FontSize, 22.0)]);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		ui.pointerMove(35, 8);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		ui.pointerMove(35, 32);
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		// The tree is a scope of its own, so the rows build again there, not through the root's factory.
 		var hoverMetrics = ui.frameMetrics;
 		check(hoverMetrics != null && !hoverMetrics.reusedSubmission && hoverMetrics.nativeLayoutSubmitted,
 			"Hover stylesheet bypassed the ordinary build path");
 		// Focus, selection, model changes and viewport changes must not use hover-only reuse.
 		check(tree.select("file-3"), "Selection did not change");
-		root = ui.submit(new KeyedRoot("files", build), frame);
+		root = present(ui, build, frame);
 		var selectionMetrics = ui.frameMetrics;
 		check(selectionMetrics != null && !selectionMetrics.reusedSubmission, "Selection bypassed rebuilding");
 		count = builds;
 		frame.width = 300;
-		ui.submit(new KeyedRoot("files", build), frame);
+		present(ui, build, frame);
 		check(builds > count, "Resize bypassed rebuilding");
 		var clicks = 0;
 		var button = new haxeon.ui.widgets.controls.Button("Action", null, () -> clicks++, "action");

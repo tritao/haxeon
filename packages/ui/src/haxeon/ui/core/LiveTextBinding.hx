@@ -108,7 +108,6 @@ internal class LiveTextNode extends RenderNode {
 			if (contentRevision == beforeContent) contentRevision++;
 			if (paintRevision == beforePaint) paintRevision++;
 			if (geometryRevision == beforeGeometry) geometryRevision++;
-			paintKeyResolved = false;
 			invalidationFlags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint
 				| UiDirtyFlag.NeedsSemantics;
 		}

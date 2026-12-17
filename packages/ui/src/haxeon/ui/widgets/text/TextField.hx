@@ -607,6 +607,8 @@ class TextField implements Component {
 			paintNode.hitTestSelf = false;
 			paintNode.onPaint((canvas, _) -> {
 				if (!editor.isDisposed()) {
+					// Read so the caret paints again as it blinks.
+					context.textInput.caretBlink.value;
 					var now = PlatformClock.now();
 					var active = context.textInput.isOwner(id);
 					if (active && (editor.selectionStart == editor.selectionEnd

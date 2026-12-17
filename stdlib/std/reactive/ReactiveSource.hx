@@ -71,7 +71,15 @@ class ReactiveSource {
 	}
 
 	/** Pushes invalidation only to readers of one field on a multi-field source. */
-	public function invalidateFieldReaders(fieldBit:Int):Void {
+	public function invalidateFieldReaders(fieldBit:Int):Void markFieldReaders(fieldBit, true);
+
+	/**
+	 * Marks the readers of one field maybe stale, for a source whose `versionAt` tells whether that field changed: a
+	 * reader that saw the version it has now stays clean.
+	 */
+	public function wakeFieldReaders(fieldBit:Int):Void markFieldReaders(fieldBit, false);
+
+	function markFieldReaders(fieldBit:Int, forget:Bool):Void {
 		var edge = observerHead;
 		var observer = ReactiveRuntime.writeObserver;
 		while (edge != null) {
@@ -83,7 +91,7 @@ class ReactiveSource {
 				}
 				// Observable field versions are represented by each subscribed edge. Marking
 				// the edge stale needs no per-object version array or allocation on first write.
-				edge.seenVersion = -1;
+				if (forget) edge.seenVersion = -1;
 				edge.reader.markMaybeStale();
 			}
 			edge = next;

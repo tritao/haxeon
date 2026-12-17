@@ -31,7 +31,7 @@ import haxeon.ui.style.StyleState;
 	if (values.get(current.id) != input || current.states != (StyleState.Checked | input)
 		|| old.states != (authored | input)) throw new Exception("Replacement hover exit lost canonical input");
 	values.set(current.id, StyleState.empty());
-	current.routeStates(StyleState.Checked | StyleState.Hovered);
+	current.states = StyleState.Checked | StyleState.Hovered;
 	dispatcher.setState(current, StyleState.Hovered, true);
 	if (values.get(current.id) != StyleState.Hovered)
 		throw new Exception("A matching node flag suppressed the input store update");

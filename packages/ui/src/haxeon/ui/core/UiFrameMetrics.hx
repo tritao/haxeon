@@ -107,7 +107,7 @@ class UiFrameMetrics {
 
 	/** Whether the previous tree and native layout were reused as they were. */
 	public var reusedSubmission(default, null):Bool;
-	/** Custom painters invalidated by a retained hover-only submission. */
+	/** Custom painters a retained hover-only submission paints again, as they read the hover that changed. */
 	@:allow(haxeon.ui.core.UiContext)
 	public var hoverPaintUpdatedNodes(default, null):Int = 0;
 

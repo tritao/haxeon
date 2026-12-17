@@ -58,8 +58,6 @@ class Shape implements View {
 	/** Whether its drawing is kept as a raster between frames. */
 	public final cachePolicy:CachePolicy;
 
-	/** Identifies the drawing, so it is reused across builds while the key is the same. */
-	public final cacheKey:Null<String>;
 
 	/** A shape drawing `path` with `paint`; prefer `fill` and `stroke`. */
 	public function new(key:String,
@@ -73,8 +71,7 @@ class Shape implements View {
 			strokeCap:LineCap = LineCap.Butt,
 			strokeJoin:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0,
-			cachePolicy:CachePolicy = CachePolicy.None,
-			?cacheKey:String) {
+			cachePolicy:CachePolicy = CachePolicy.None) {
 		if (key == null || key.isEmpty() || path == null || paint == null
 			|| path.isDisposed()
 			|| paint.isDisposed()) throw new Exception("Shapes require a stable key and live path and paint resources");
@@ -83,7 +80,6 @@ class Shape implements View {
 			throw new Exception("Shape stroke width must be positive and finite");
 		if (!miterLimit.isFinite()
 			|| miterLimit <= 0.0) throw new Exception("Shape miter limit must be positive and finite");
-		if (cacheKey != null && cacheKey.isEmpty()) throw new Exception("Shape cache keys cannot be empty");
 		this.key = key;
 		this.path = path;
 		this.paint = paint;
@@ -96,7 +92,6 @@ class Shape implements View {
 		this.strokeJoin = strokeJoin;
 		this.miterLimit = miterLimit;
 		this.cachePolicy = cachePolicy;
-		this.cacheKey = cacheKey;
 	}
 
 	/** Creates a filled path shape. */
@@ -106,8 +101,7 @@ class Shape implements View {
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
-			cachePolicy:CachePolicy = CachePolicy.None,
-			?cacheKey:String):Shape {
+			cachePolicy:CachePolicy = CachePolicy.None):Shape {
 		return new Shape(key,
 			path,
 			paint,
@@ -119,8 +113,7 @@ class Shape implements View {
 			LineCap.Butt,
 			LineJoin.Miter,
 			4.0,
-			cachePolicy,
-			cacheKey);
+			cachePolicy);
 	}
 
 	/** Creates a stroked path shape. */
@@ -134,8 +127,7 @@ class Shape implements View {
 			cap:LineCap = LineCap.Butt,
 			join:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0,
-			cachePolicy:CachePolicy = CachePolicy.None,
-			?cacheKey:String):Shape {
+			cachePolicy:CachePolicy = CachePolicy.None):Shape {
 		return new Shape(key,
 			path,
 			paint,
@@ -147,8 +139,7 @@ class Shape implements View {
 			cap,
 			join,
 			miterLimit,
-			cachePolicy,
-			cacheKey);
+			cachePolicy);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -163,7 +154,7 @@ class Shape implements View {
 				if (path.isDisposed() || paint.isDisposed()) return;
 				if (filled) canvas.fill(path, paint);
 				else canvas.stroke(path, paint, strokeWidth, strokeCap, strokeJoin, miterLimit);
-			}, cacheKey);
+			});
 			return node;
 		});
 	}

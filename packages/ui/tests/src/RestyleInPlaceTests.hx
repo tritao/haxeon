@@ -796,9 +796,9 @@ private class PopupHost implements View {
 		var out = new StringBuf();
 		root.walk(node -> {
 			var style = node.style, color = style.background, text = node.textColor;
-			// State routed onto a node that no widget built from is invisible; a rebuilt node starts without it.
-			out.add(node.id.value + "|" + node.styleType + "|" + (node.recordsInteraction ? node.states.rawValue
-				: -1) + "|" + color.red + "," + color.green + "," + color.blue + "," + color.alpha + "|" + (text
+			// Interaction state shows through the style recorded here; routing keeps it on nodes no widget built from.
+			out.add(node.id.value + "|" + node.styleType + "|" + color.red + "," + color.green + "," + color.blue + ","
+				+ color.alpha + "|" + (text
 				== null ? "-" : text.red + "," + text.green + "," + text.blue + "," + text.alpha)
 				+ "|" + style.visible + "|" + style.zIndex + "|" + node.text + "|" + node.children.length + "|");
 			var bounds = node.resolved == null ? null : node.globalBounds();

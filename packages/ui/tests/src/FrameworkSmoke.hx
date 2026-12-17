@@ -819,8 +819,8 @@ class FrameworkSmoke {
 
 		if (!hostFrameLifecycleValid()) return 270;
 		if (!retainedRectanglesFollowThePaint()) return 278;
-		if (!retainedPaintFingerprintFollowsInputs())
-			throw new Exception("Retained paint fingerprint missed a content or interaction change");
+		if (!retainedPaintFollowsReads())
+			throw new Exception("A retained painter repainted with nothing it read changed, or kept a stale list");
 		if (!gpuViewportFitsToView())
 			throw new Exception("GPU viewport fitting missed a resize or lost the fitted view on navigation");
 		if (!coordinateMathValid()) return 240;
@@ -1821,7 +1821,7 @@ class FrameworkSmoke {
 		var canvasEvents = 0;
 		var canvasView = new CanvasView("canvas-smoke", (canvas, geometry) -> {
 			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(0.3, 0.4, 0.5, 1.0));
-		}, null, "Drawing region", true, CachePolicy.Raster, "canvas-static");
+		}, null, "Drawing region", true, CachePolicy.Raster);
 		canvasView.on(UiEventKind.PointerDown, _ -> {
 			canvasEvents++;
 		});
@@ -1834,7 +1834,7 @@ class FrameworkSmoke {
 			|| canvasRoot.cachePolicy != CachePolicy.Raster) return 66;
 		var simpleCanvas = CanvasView.simple("simple-canvas", canvas -> {
 			canvas.fillRect(new Rect(0.0, 0.0, 12.0, 12.0), Color.rgba(0.8, 0.2, 0.2, 1.0));
-		}, null, "Simple drawing", true, CachePolicy.Raster, "simple-static");
+		}, null, "Simple drawing", true, CachePolicy.Raster);
 		var simpleCanvasRoot = context.submit(simpleCanvas, new LayoutFrame(64.0, 64.0));
 		if (simpleCanvasRoot.cachePolicy != CachePolicy.Raster) return 241;
 		var shapePath = new PathBuilder().roundRect(0.0, 0.0, 32.0, 20.0, 4.0).build();
@@ -1845,8 +1845,7 @@ class FrameworkSmoke {
 			null,
 			"Filled shape",
 			true,
-			CachePolicy.Raster,
-			"shape-static");
+			CachePolicy.Raster);
 		var shapeRoot = context.submit(shape, new LayoutFrame(64.0, 64.0));
 		var shapeSemantics:Semantics = cast shapeRoot.semantics;
 		if (shapeSemantics == null || shapeSemantics.role != AccessibilityRole.Group
@@ -4913,30 +4912,27 @@ class FrameworkSmoke {
 		return once.view() == once.camera && once.camera.zoom == 0.5;
 	}
 
-	@:access(haxeon.ui.core.RenderNode) static function retainedPaintFingerprintFollowsInputs():Bool {
-		var node = new RenderNode(new WidgetId(913), LayoutVisualKind.Custom);
-		node.onPaint((_, _) -> {}, "first");
-		var first = node.retainedPaintKey();
-		if (first == null || node.retainedPaintKey() != first) return false;
-		node.states = StyleState.Hovered;
-		var hovered = node.retainedPaintKey();
-		if (hovered == first) return false;
-		node.states = StyleState.empty();
-		var normal = node.retainedPaintKey();
-		if (normal == hovered) return false;
-		var before = ComputedStyle.empty();
-		var decoratedBuilder = new StyleBuilder();
-		decoratedBuilder.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]),
-			null);
-		var decorated = decoratedBuilder.build();
-		node.computedStyle = decorated;
-		node.syncRevisions(node, haxeon.ui.style.ComputedStyle.StyleDiff.compare(before, decorated), false);
-		var styled = node.retainedPaintKey();
-		if (styled == normal) return false;
-		node.onPaint((_, _) -> {}, "second");
-		if (node.retainedPaintKey() == styled) return false;
-		node.invalidatePaint();
-		return node.retainedPaintKey() != null;
+	/** A painter's list is kept across frames until a value it read as it painted changes. */
+	@:access(haxeon.ui.core.UiContext) static function retainedPaintFollowsReads():Bool {
+		var ui = new UiContext(LayoutSession.create());
+		var tint = new Signal<Float>(0.2);
+		var paints = 0;
+		var frame = new LayoutFrame(64.0, 64.0);
+		var view = new CanvasView("follows", (canvas, geometry) -> {
+			paints++;
+			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(tint.value, 0.2, 0.2, 1.0));
+		});
+		// A root kept across frames, as an app's is: a body that runs again registers its painters anew.
+		var paintsAfter = () -> {
+			ui.submit(new KeyedRoot("follows", () -> view), frame);
+			ui.paintCustomNodes();
+			return paints;
+		};
+		var result = paintsAfter() == 1 && paintsAfter() == 1;
+		tint.value = 0.6;
+		result = result && ui.isDirty() && paintsAfter() == 2 && paintsAfter() == 2;
+		ui.dispose();
+		return result;
 	}
 
 	static function hostFlagsRefineDiagnostics():Bool {

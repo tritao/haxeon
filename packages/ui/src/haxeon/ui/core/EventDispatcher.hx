@@ -811,11 +811,11 @@ class EventDispatcher {
 			// Old paths can refer to a replaced body. Its authored flags stay local;
 			// input flags belong to the logical identity shared by both physical instances.
 			var oldFlags = node.states.remove(InteractionStateStore.Routed) | input;
-			if (oldFlags != node.states) node.routeStates(oldFlags);
+			if (oldFlags != node.states) node.states = oldFlags;
 			node = current;
 		}
 		var next = node.states.remove(InteractionStateStore.Routed) | input;
-		if (next != node.states) node.routeStates(next);
+		if (next != node.states) node.states = next;
 		// A cached body may already carry this flag even though the input store does not.
 		interactionStates.set(node.id, input);
 	}

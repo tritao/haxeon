@@ -198,7 +198,7 @@ class BinaryControl implements Component {
 					target.rotate(-0.7853981634);
 					target.fillRect(new Rect(-5.5, -1.1, 11.0, 2.2), mark);
 				});
-			}, "checked:" + checked + ":mixed:" + indeterminate);
+			});
 		}
 		node.add(indicator);
 		var labelNode = context.createNode(context.rootId("label"), LayoutVisualKind.Text);

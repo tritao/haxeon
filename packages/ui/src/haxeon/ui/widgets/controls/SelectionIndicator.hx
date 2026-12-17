@@ -39,7 +39,7 @@ private class SelectionIndicatorView implements View {
 			var path = new PathBuilder().moveTo(10.0,
 				centerY).lineTo(13.0, centerY + 3.0).lineTo(18.0, centerY - 3.0).build();
 			canvas.strokeTransient(path, color, 1.75, LineCap.Round, LineJoin.Round);
-		}, "selection-check");
+		});
 	}
 
 	static function overlay(context:BuildContext, key:String):RenderNode {

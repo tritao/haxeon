@@ -678,7 +678,10 @@ class UiContext implements Disposable {
 		diagnosticStage = 2;
 		if (reconcileNewFocus && buildFeedbackPass == 0) gestures.advance(frame.deltaSeconds);
 		diagnosticStage = 3;
-		if (reconcileNewFocus && buildFeedbackPass == 0) animations.advance(frame.deltaSeconds);
+		if (reconcileNewFocus && buildFeedbackPass == 0) {
+			animations.advance(frame.deltaSeconds);
+			textInput.advanceCaretBlink(PlatformClock.now());
+		}
 		buildContext.setViewport(frame.width, frame.height);
 		buildContext.setEnvironmentViewport(frame.width, frame.height);
 		var hoverPaintNodes = -1;
@@ -696,6 +699,7 @@ class UiContext implements Disposable {
 			&& (!rootUnchanged || !sameSubmittedInputs(frame) || buildContext.styleRevision != submitted.styleRevision
 			|| interactionStates.revision != submitted.interactionRevision || !buildContext.updateInPlace || verifying);
 		if (reuse) {
+			if (hoverPaintNodes < 0) invalidateStalePaint();
 			if (accessibilityDeferred) {
 				var projection = submitted.accessibility;
 				if (projection != null && !projection.canDefer(root, focus.focusedId, focus.trap))
@@ -718,7 +722,6 @@ class UiContext implements Disposable {
 		// The frame runs the pending components, the root's among them when it must run (`rebuildRoot`); the tree is
 		// the root component's body.
 		buildContext.resetObserved();
-		queueInteractionPaint();
 		// Announced edits precede component runs: a rerun must not replace their original priors with edited children.
 		buildContext.takeRetainedEdits(submitted.nodesById);
 		diagnosticStage = 4;
@@ -754,10 +757,9 @@ class UiContext implements Disposable {
 		if (touchedOnly && verifyRetentionEvery > 0)
 			reportKeptDifferences(comparisonFrame.differencesFromTree(next, submitted.nodesById));
 		buildContext.endPatchFrame();
-		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
-		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
-		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
-		submitted.interactionPaintNodes.truncate(0);
+		// The comparison above resets paint revisions, so painters whose reads changed are invalidated after it. A node the
+		// frame replaced paints anyway.
+		invalidateStalePaint();
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
 		var projection = submitted.accessibility;
@@ -1032,8 +1034,8 @@ class UiContext implements Disposable {
 		gestures.setRoot(null);
 		animations.cancelAll();
 		buildContext.releaseRetained();
-		// The painters may be new code: paint every node again instead of reusing its list by key.
-		if (customPaint != null) customPaint.forgetKeys();
+		// The painters may be new code: paint every node again.
+		if (customPaint != null) customPaint.forgetLists();
 	}
 
 	/** How far the last frame submission got before it stopped, for a crash report: 0 when it completed. */
@@ -1101,6 +1103,21 @@ class UiContext implements Disposable {
 		return step;
 	}
 
+	/** Paints the submitted tree's custom painters whose lists are not kept, and returns their cache. */
+	function paintCustomNodes():Null<CustomPaintCache> {
+		var cache = customPaint;
+		if (cache == null && submitted.paintNodes.length > 0 && CustomPaintCache.factory != null) {
+			cache = CustomPaintCache.factory();
+			cache.onStale = () -> {
+				if (!disposed && onAnimationFrameRequested != null) onAnimationFrameRequested();
+			};
+			customPaint = cache;
+		}
+		if (cache != null) cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
+			submitted.inspectionNode);
+		return cache;
+	}
+
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
 			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
 		RenderCost.begin();
@@ -1112,14 +1129,8 @@ class UiContext implements Disposable {
 		diagnosticStage = 21;
 		diagnosticStage = 22;
 		var paintedNodes = 0, paintSkippedNodes = 0, emptyPaintNodes = 0;
-		var cache = customPaint;
-		if (cache == null && submitted.paintNodes.length > 0 && CustomPaintCache.factory != null) {
-			cache = CustomPaintCache.factory();
-			customPaint = cache;
-		}
+		var cache = paintCustomNodes();
 		if (cache != null) {
-			cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
-				submitted.inspectionNode);
 			paintedNodes = cache.painted;
 			paintSkippedNodes = cache.skipped;
 			emptyPaintNodes = cache.empty;
@@ -1407,7 +1418,7 @@ class UiContext implements Disposable {
 
 	/** Validate every changed widget before mutating retained paint; unknown behavior rebuilds. */
 	function reuseHoverPaint(frame:LayoutFrame):Int {
-		// A build that read a changed state depends on it, so it is dirty; what is left is custom paint reading hover.
+		// A build or painter that read a changed state depends on it; a hover change nothing built from is kept as it is.
 		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits || buildContext.hasPendingRenderScopes()
 			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision
 			|| buildContext.bindingRequestRevision != submitted.bindingRequestRevision) return -1;
@@ -1416,28 +1427,14 @@ class UiContext implements Disposable {
 			if (!change.hoverOnly()) return -1;
 			if (submitted.nodesById.get(change.id) == null) return -1;
 		}
-		var painted = 0;
-		for (change in changes) {
-			var node:RenderNode = cast submitted.nodesById.get(change.id);
-			if (node.hasPaintHandler()) {
-				node.invalidatePaint();
-				painted++;
-			}
-		}
 		submitted.interactionRevision = interactionStates.revision;
 		interactionStates.acknowledge();
-		return painted;
+		// A painter that reads hover read it tracked, so it is among the stale ones.
+		return invalidateStalePaint();
 	}
 
 	/** Whether routing changed a state after the build that a build read: a component or the root then runs again. */
-	function routedInteractionNeedsBuild():Bool {
-		for (change in interactionStates.changes()) {
-			var node = submitted.nodesById.get(change.id);
-			// Layout is already submitted; only the custom paint list depends on a state its painter reads.
-			if (node != null && node.hasPaintHandler() && customPaint != null) customPaint.invalidate(node.id.value);
-		}
-		return buildContext.hasPendingRenderScopes();
-	}
+	function routedInteractionNeedsBuild():Bool return buildContext.hasPendingRenderScopes();
 
 	/** Runs the pending components, the root's among them; the scopes the others detach are settled after the comparison. */
 	function settleStructure(next:RenderNode):RenderNode {
@@ -1450,13 +1447,22 @@ class UiContext implements Disposable {
 		return buildContext.frameTree();
 	}
 
-	/** Builds depend on the states they read; custom paint reads them as it paints, so a changed node with a painter repaints. */
-	function queueInteractionPaint():Void {
-		submitted.interactionPaintNodes.truncate(0);
-		for (change in interactionStates.changes()) {
-			var node = submitted.nodesById.get(change.id);
-			if (node != null && node.hasPaintHandler()) submitted.interactionPaintNodes.push(node);
-		}
+	/**
+	 * Moves the paint revision of each submitted node whose painter read a value that changed, so its list is painted again
+	 * and the layout session hears of it. Returns how many there were.
+	 */
+	function invalidateStalePaint():Int {
+		var cache = customPaint;
+		if (cache == null || !cache.hasStale()) return 0;
+		var count = 0;
+		cache.takeStale(nodeId -> {
+			var node = submitted.nodesById.get(nodeId);
+			if (node != null && node.hasPaintHandler()) {
+				node.invalidatePaint();
+				count++;
+			}
+		});
+		return count;
 	}
 
 	function canReuseSubmittedFrame(frame:LayoutFrame):Bool {
@@ -1498,6 +1504,8 @@ class UiContext implements Disposable {
 			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
 			| UiDirtyFlag.NeedsHitGeometry;
 		if (animations.needsFrame) result |= UiDirtyFlag.NeedsComposite;
+		var cache = customPaint;
+		if (cache != null && cache.hasStale()) result |= UiDirtyFlag.NeedsPaint;
 		if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) result |= UiDirtyFlag.NeedsLayout
 			| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
 		if (buildContext.retainedEditRevision != submitted.retainedEditRevision) result |= UiDirtyFlag.NeedsStyle
@@ -1510,7 +1518,12 @@ class UiContext implements Disposable {
 	}
 
 	function set_inspectionHighlight(value:Int):Int {
-		if (value != inspectionHighlight) submitted.forRoot = false;
+		if (value != inspectionHighlight) {
+			submitted.forRoot = false;
+			// The overlay reads the highlighted id as it paints, untracked.
+			var overlay = submitted.inspectionNode;
+			if (overlay != null) overlay.invalidatePaint();
+		}
 		if (value > 0) inspectionOverlayHook = appendInspectionOverlay;
 		return inspectionHighlight = value;
 	}

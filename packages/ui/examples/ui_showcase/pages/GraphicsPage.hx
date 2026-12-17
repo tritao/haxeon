@@ -277,7 +277,7 @@ class GraphicsPage {
 					32.0, 22.0), color);
 			}
 		}, style, "Cached subtree whose placement can change independently", true,
-			CachePolicy.Raster, "retained-layer-content-v1");
+			CachePolicy.Raster);
 	}
 
 	static function controlsStyle(explorer:UiExplorer):LayoutStyle {

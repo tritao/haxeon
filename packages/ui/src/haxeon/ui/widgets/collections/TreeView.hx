@@ -173,7 +173,7 @@ class TreeView implements Component {
 	/** What the rows of the current build use; set by the build, read when the window describes a row. */
 	var buildContext:Null<BuildContext> = null;
 	var clicks:Null<State<PointerClickSequence>> = null;
-	var guideOpacity = 1.0;
+	var guides:Null<TreeGuideVisibility> = null;
 	/** Whether this run measured a new extent for a row the last window showed. */
 	var shownRowMeasured = false;
 	/** Row to focus when it is next built; a rebuild of the whole tree (its owner was re-keyed) would drop focus otherwise. */
@@ -508,8 +508,8 @@ class TreeView implements Component {
 			&& ((context.interactionStates.get(treeId)).contains(StyleState.Hovered)
 			|| guideVisibility.hasFocus(context));
 		guideVisibility.configure(!guidesOnInteraction || activeGuides,
-			!guidesOnInteraction || context.environment.reducedMotion);
-		guideOpacity = guideVisibility.opacity() * (guidesOnInteraction ? 0.65 : 1.0);
+			!guidesOnInteraction || context.environment.reducedMotion, guidesOnInteraction ? 0.65 : 1.0);
+		guides = guideVisibility;
 		clicks = context.lazyState(context.id("click-sequence"), () -> new PointerClickSequence());
 		buildContext = context;
 		var expansion:State<Map<String, Bool>> = context.state(context.id("expanded-state"), expandedKeys);
@@ -976,7 +976,7 @@ class TreeView implements Component {
 		var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
 		if (item == null) throw 'TreeView model returned null for key $nodeKey';
 		return new TreeViewRow("row", nodeKey, item,
-			entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
+			entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), cast guides,
 			() -> {
 				select(nodeKey);
 			}, event -> {
@@ -1128,6 +1128,8 @@ private class TreeGuideVisibility implements Disposable {
 	public var root:Null<RenderNode>;
 	final animation:haxeon.ui.animation.AnimationController;
 	var target:Float = 0.0;
+	/** The opacity of guides fully shown. */
+	var scale:Float = 1.0;
 
 	public function new(context:BuildContext) {
 		animation =
@@ -1144,7 +1146,13 @@ private class TreeGuideVisibility implements Disposable {
 		return false;
 	}
 
-	public function configure(visible:Bool, reducedMotion:Bool):Void {
+	/** Fades the guides in or out from a build, which does not depend on the fade. */
+	public function configure(visible:Bool, reducedMotion:Bool, scale:Float):Void {
+		this.scale = scale;
+		std.reactive.ReactiveRuntime.withoutTracking(() -> fade(visible, reducedMotion));
+	}
+
+	function fade(visible:Bool, reducedMotion:Bool):Void {
 		var next = visible ? 1.0 : 0.0;
 		if (reducedMotion) {
 			target = next;
@@ -1155,7 +1163,8 @@ private class TreeGuideVisibility implements Disposable {
 		}
 	}
 
-	public function opacity():Float return animation.value;
+	/** The guides' opacity now; a painter that reads it paints again as it fades. */
+	public function opacity():Float return animation.value * scale;
 	public function dispose():Void {
 		animation.stop();
 		root = null;
@@ -1171,7 +1180,7 @@ private class TreeViewRow implements Component {
 	final verticalGuidesOnly:Bool;
 	final compactLeafIndent:Bool;
 	final selected:Bool;
-	final guideOpacity:Float;
+	final guideFade:TreeGuideVisibility;
 	final onSelect:Void->Void;
 	final onActivate:UiEvent->Void;
 	final onToggle:Void->Void;
@@ -1188,7 +1197,7 @@ private class TreeViewRow implements Component {
 			verticalGuidesOnly:Bool,
 			compactLeafIndent:Bool,
 			selected:Bool,
-			guideOpacity:Float,
+			guideFade:TreeGuideVisibility,
 			@:escaping onSelect:Void->Void,
 			@:escaping onActivate:UiEvent->Void,
 			@:escaping onToggle:Void->Void,
@@ -1204,7 +1213,7 @@ private class TreeViewRow implements Component {
 		this.verticalGuidesOnly = verticalGuidesOnly;
 		this.compactLeafIndent = compactLeafIndent;
 		this.selected = selected;
-		this.guideOpacity = guideOpacity;
+		this.guideFade = guideFade;
 		this.onSelect = onSelect;
 		this.onActivate = onActivate;
 		this.onToggle = onToggle;
@@ -1237,15 +1246,11 @@ private class TreeViewRow implements Component {
 			var normalHover = context.theme.tokens.surfaceHover;
 			var selectedColor = context.theme.tokens.selection;
 			node.onPaint((canvas, geometry) -> {
-				var hovered = (context.interactionStates.peek(id)).contains(StyleState.Hovered);
+				var hovered = context.interactionStates.read(id, StyleState.Hovered).contains(StyleState.Hovered);
 				if (selected
 					|| hovered) canvas.fillRectIfPositive(new haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
 					selected ? selectedColor : normalHover);
-			}, "tree-row-background:"
-				+ selected + ":" + normalHover.red + ":" + normalHover.green + ":" + normalHover.blue + ":"
-				+ normalHover.alpha
-				+ ":" + selectedColor.red + ":" + selectedColor.green + ":" + selectedColor.blue + ":"
-				+ selectedColor.alpha);
+			});
 			node.focusable = true;
 			var semantics = new Semantics(AccessibilityRole.TreeItem) {
 				label = itemKey,
@@ -1292,11 +1297,10 @@ private class TreeViewRow implements Component {
 				var continuation = entry.guideContinuation;
 				var hasNext = entry.hasNextSibling;
 				var border = context.theme.tokens.border;
-				var guideColor = Color.rgba(border.red, border.green, border.blue, border.alpha * guideOpacity);
-				var guideKey = "tree-guide:nested:" + depth + ":" + (hasNext
-					? "1" : "0") + ":" + (entry.hasChildren ? "branch" : "leaf") + ":";
-				for (level in 2...depth) guideKey += continuation[level] ? "1" : "0";
 				guideNode.onPaint((canvas, geometry) -> {
+					// Read as it paints, so a fade repaints the guides without building the rows.
+					var guideColor = Color.rgba(border.red, border.green, border.blue,
+						border.alpha * guideFade.opacity());
 					var path = new PathBuilder();
 					var hasSegments = false;
 					var centerY = geometry.height * 0.5;
@@ -1320,9 +1324,7 @@ private class TreeViewRow implements Component {
 						1.0,
 						LineCap.Butt,
 						LineJoin.Miter);
-				}, guideKey + ":" + indentWidth + ":" + (verticalGuidesOnly ? "vertical"
-					: "branch") + ":" + guideColor.red + ":" + guideColor.green + ":" + guideColor.blue + ":"
-					+ guideColor.alpha);
+				});
 				node.add(guideNode);
 			}
 

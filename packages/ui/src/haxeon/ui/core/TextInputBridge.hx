@@ -9,6 +9,7 @@ import haxeon.ui.TextLayout.TextRangeRect;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.TextInputFlags;
 import nativekit.ffi.NativeKitTypes.TextInputType;
+import std.reactive.Signal;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
 class TextInputBridge implements Disposable {
@@ -21,6 +22,11 @@ class TextInputBridge implements Disposable {
 	var requestedActive:Bool;
 	var activeOwner:Null<WidgetId>;
 	var nextCaretFrameAt:Float = -1.0;
+	/** The earliest time a caret painted asked to change, which `advanceCaretBlink` then reports. */
+	var caretBlinkAt:Float = -1.0;
+
+	/** Moves each time a focused caret's visibility changes: a caret painter reads it, so it paints again then. */
+	public final caretBlink:Signal<Int> = new Signal(0);
 
 	/** Whether the platform text editor (the on-screen keyboard, the input method) is active for a text control now. */
 	public var platformActive(default, null):Bool;
@@ -93,6 +99,7 @@ class TextInputBridge implements Disposable {
 		requestedActive = false;
 		activeOwner = null;
 		nextCaretFrameAt = -1.0;
+		caretBlinkAt = -1.0;
 		deactivatePlatform();
 	}
 
@@ -106,9 +113,16 @@ class TextInputBridge implements Disposable {
 
 	/** Request one host frame when a focused caret next changes visibility. */
 	public function requestCaretFrameAt(timeSeconds:Float):Void {
-		if (requestedActive && timeSeconds.isFinite() && timeSeconds >= 0.0
-			&& (nextCaretFrameAt < 0.0 || timeSeconds < nextCaretFrameAt))
-			nextCaretFrameAt = timeSeconds;
+		if (!requestedActive || !timeSeconds.isFinite() || timeSeconds < 0.0) return;
+		if (nextCaretFrameAt < 0.0 || timeSeconds < nextCaretFrameAt) nextCaretFrameAt = timeSeconds;
+		if (caretBlinkAt < 0.0 || timeSeconds < caretBlinkAt) caretBlinkAt = timeSeconds;
+	}
+
+	/** At the start of a frame at `timeSeconds`: moves `caretBlink` once a caret's requested change is due. */
+	public function advanceCaretBlink(timeSeconds:Float):Void {
+		if (caretBlinkAt < 0.0 || timeSeconds < caretBlinkAt) return;
+		caretBlinkAt = -1.0;
+		caretBlink.value = caretBlink.value + 1;
 	}
 
 	/** Consume the deadline produced by the latest paint pass. */
@@ -221,6 +235,7 @@ class TextInputBridge implements Disposable {
 		requestedActive = false;
 		activeOwner = null;
 		nextCaretFrameAt = -1.0;
+		caretBlinkAt = -1.0;
 		deactivatePlatform();
 		surface = null;
 		disposed = true;
