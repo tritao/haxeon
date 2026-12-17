@@ -1,5 +1,5 @@
+import cli.CliHelp;
 import haxe.Json;
-import tools.CliHelp;
 
 class PrintCliHelp {
 	static function main() {

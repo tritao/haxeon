@@ -61,6 +61,12 @@ the toolchain on this system (`apt-get` on Debian and Ubuntu, `dnf` on Fedora, `
 macOS, `winget` on Windows). It exits with 1 only when Haxeon's own installation is incomplete: a program builds without
 the toolchain.
 
+## setup
+
+`haxeon setup android` installs the Android toolchain that Android builds use: the pinned command-line tools (downloaded
+when absent), then the pinned platform-tools, Android platform, build-tools, NDK and CMake. They go into `ANDROID_HOME`
+(or `ANDROID_SDK_ROOT`), else into an Android SDK directory inside the Haxeon installation.
+
 ## platforms
 
 `haxeon platforms` lists the targets with the backend each builds. See [Targets and backends](build-run.md#targets-and-backends).
