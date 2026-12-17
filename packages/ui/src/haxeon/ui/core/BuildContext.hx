@@ -447,17 +447,13 @@ class BuildContext implements Disposable {
 
 	/**
 	 * Records `identity`, `computed` and its states on `node`, a node the widget made itself: routing keeps the routed
-	 * states (hovered, pressed, focused) current on it afterwards, and the `authored` ones are the widget's. The states are
-	 * the node's own, or those of `statesOf` for a part of a control, which must be added to the control's node or to
-	 * another of its parts.
+	 * states (hovered, pressed, focused) current on it afterwards, and the `authored` ones are the widget's. A part of the
+	 * control `statesOf` takes that control's states instead, as its rules select them (`statesFor`).
 	 */
 	public function applyStyled(node:RenderNode, identity:StyleIdentity, computed:ComputedStyle, ?authored:StyleState,
 			?statesOf:WidgetId):Void {
 		node.setStyleIdentity(identity);
-		// A part of a control (a check box's indicator) takes the states of the control it belongs to, now and as routing
-		// changes them.
-		var states = interactionStates.peek(statesOf == null ? node.id : statesOf);
-		if (statesOf != null) node.markControlPart();
+		var states = statesFor(node, identity, statesOf);
 		node.states = authored == null ? states : states | authored;
 		node.computedStyle = computed;
 	}
@@ -466,11 +462,17 @@ class BuildContext implements Disposable {
 	internal function applyStyledFlags(node:RenderNode, identity:StyleIdentity, computed:ComputedStyle,
 			authored:StyleState = StyleState.empty(), ?statesOf:WidgetId):Void {
 		node.setStyleIdentity(identity);
-		var states = interactionStates.peek(statesOf == null ? node.id : statesOf);
-		if (statesOf != null) node.markControlPart();
-		node.states = states | authored;
+		node.states = statesFor(node, identity, statesOf) | authored;
 		node.computedStyle = computed;
 	}
+
+	/**
+	 * The interaction states `node` records. Its own are routed to it as they change, so they are read untracked. A
+	 * part of a control (a check box's indicator) has none routed: it takes those of the control it belongs to that its
+	 * rules select on, read tracked, so the part is built again when they change and never records one stale.
+	 */
+	function statesFor(node:RenderNode, identity:StyleIdentity, statesOf:Null<WidgetId>):StyleState
+		return statesOf == null ? interactionStates.peek(node.id) : selectedStates(statesOf, identity, false);
 
 	final stateRules = new StateRuleIndex();
 

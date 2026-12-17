@@ -1,3 +1,4 @@
+import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
@@ -10,7 +11,11 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleSelector;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Slider;
 import std.test.Expect;
@@ -96,12 +101,15 @@ class ControlScopesMain {
 	}
 
 	/**
-	 * A control's parts take its routed states as routing changes them, without a build: a retained check box shows its
-	 * focus on its indicator, as a fresh build does.
+	 * A control's part records the control's states that its rules select on, and is built again when they change: a
+	 * kept check box's indicator follows focus as a fresh build does (verified every frame), and only while a rule asks.
 	 */
 	public static function partsFollowRoutedStates():Void {
 		var ui = new UiContext(LayoutSession.create());
 		ui.verifyRetentionEvery = 1;
+		var ring = Color.rgba(1.0, 0.0, 0.0, 1.0);
+		ui.buildContext.styleSheet.rule(StyleSelector.widget(BinaryControl.CheckboxIndicatorType)
+			.state(StyleState.Focused), [StyleValue.color(StyleProperty.Background, ring)]);
 		var frame = new LayoutFrame(300, 200);
 		var panel = new PlainPanel();
 		function build():View return panel;
@@ -110,9 +118,14 @@ class ControlScopesMain {
 		if (checkbox == null || !ui.focusWidget(checkbox.id)) return Expect.fail("the check box takes no focus");
 		ui.submit(new KeyedRoot("parts", build), frame);
 		var indicator = find(ui.root, "checkbox-indicator");
-		if (indicator == null || !indicator.isControlPart) return Expect.fail("the indicator is not a part");
-		if (!indicator.states.contains(StyleState.Focused))
+		if (indicator == null) return Expect.fail("the check box has no indicator");
+		if (!indicator.states.contains(StyleState.Focused) || !haxeon.Equality.equals(indicator.style.background, ring))
 			return Expect.fail('the focused check box\'s indicator has states ${indicator.states.rawValue}');
+		ui.clearFocus();
+		ui.submit(new KeyedRoot("parts", build), frame);
+		indicator = find(ui.root, "checkbox-indicator");
+		if (indicator == null || indicator.states.contains(StyleState.Focused))
+			return Expect.fail("the indicator kept the focus its check box lost");
 		ui.dispose();
 	}
 }

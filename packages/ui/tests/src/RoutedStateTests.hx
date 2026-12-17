@@ -57,3 +57,28 @@ import std.test.Expect;
 	ui.dispose();
 }
 #end
+
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
+/**
+ * A part takes its control's states as its rules select them: focusing a check box, which no rule of its indicator
+ * selects on, builds nothing again, and the kept indicator equals a full build's.
+ */
+@:test function partKeepsOnlyTheStatesItsRulesSelect():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	ui.verifyRetentionEvery = 1;
+	var mismatches:Array<String> = [];
+	ui.onRetentionMismatch = difference -> mismatches.push(difference);
+	var view = new KeyedRoot("parts", () -> new haxeon.ui.widgets.controls.Checkbox("check", "Check", true));
+	var frame = new LayoutFrame(400.0, 300.0);
+	var root = ui.submit(view, frame);
+	var box:Null<RenderNode> = null;
+	root.walk(node -> if (node.styleType == "checkbox") box = node);
+	Expect.that(box != null && ui.focusWidget(box.id), "the check box takes focus");
+	ui.submit(view, frame);
+	Expect.equal(mismatches.join("\n"), "");
+	ui.dispose();
+}
+#end
