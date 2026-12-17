@@ -200,7 +200,7 @@ Estimate: 3–5 days.
 #### Results (2026-12-02)
 
 Measured with the fork's `HL_GC_MEASURE` (`src/gc_measure.c`, one line per major collection; level 2 also counts
-stores) and summarised by `scripts/gc-measure-report.py`. The machine carried other work during the runs, so the
+stores) and summarised by `scripts/analysis/gc-measure-report.py`. The machine carried other work during the runs, so the
 times are indicative and the ratios are the result. Store counting slows the program; the times of the UI's first
 row are from a run without it.
 

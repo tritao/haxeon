@@ -433,7 +433,7 @@ class ProjectWorkspace {
 		var directory = bundledPackages;
 		if (directory == null || !FileSystem.isDirectory(directory))
 			return null;
-		var dependencies:Map<String, project.PackageSource> = [],
+		var dependencies:Map<String, project.sources.PackageSource> = [],
 			names = FileSystem.readDirectory(directory);
 		names.sort(Reflect.compare);
 		for (name in names) {
@@ -445,7 +445,7 @@ class ProjectWorkspace {
 				continue;
 			try {
 				var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath));
-				dependencies.set(manifest.packageName, project.PackageSource.Path(packageDir));
+				dependencies.set(manifest.packageName, project.sources.PackageSource.Path(packageDir));
 			} catch (_:Dynamic) {}
 		}
 		if (!dependencies.keys().hasNext())

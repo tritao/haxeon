@@ -49,14 +49,14 @@ import project.PackageLockfile;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;
 import project.PackageResolver;
-import project.PackageSourceCodec;
-import project.PackageSourceTools;
 import project.ProjectDiscovery;
-import project.RegistryIndex;
-import project.RegistryPublisher;
 import project.ResolvedPackage;
 import project.ResolvedProject;
-import project.SourceCache;
+import project.sources.PackageSourceCodec;
+import project.sources.PackageSourceTools;
+import project.sources.RegistryIndex;
+import project.sources.RegistryPublisher;
+import project.sources.SourceCache;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -1747,9 +1747,9 @@ class Cli {
 			}
 			sources.push(file);
 		}
-		var dependencies:Map<String, project.PackageSource> = [];
+		var dependencies:Map<String, project.sources.PackageSource> = [];
 		for (library in compilation.libraries)
-			dependencies.set(library.name, project.PackageSource.Haxelib(library.name, library.version));
+			dependencies.set(library.name, project.sources.PackageSource.Haxelib(library.name, library.version));
 		var output = compilation.noOutput ? null : compilation.hl,
 			key = compilation.directory + "\n" + main + "\n" + (output == null ? "" : output),
 			program = new ProgramProject(

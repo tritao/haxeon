@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXECUTABLE = os.path.join(ROOT, "out", "aot", "haxeon-aot")
 DATA = os.path.join(ROOT, "out", "aot", "profile.data")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]

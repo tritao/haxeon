@@ -120,7 +120,7 @@ Collect a separate diagnostic run. The measurement walk affects timing.
 
 ```sh
 HL_GC_MEASURE=1 out/sdk/bin/hl path/to/work.hl requests 2>requests.log
-python3 scripts/gc-measure-report.py --json --drop-last requests.log
+python3 scripts/analysis/gc-measure-report.py --json --drop-last requests.log
 ```
 
 Use `--drop-last` only when the last major collection is known to run at shutdown.
@@ -152,8 +152,8 @@ export LIFETIME_WORK="$PWD/out/lifetime/work.hl"
 out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=Workloads --build-mode=release \
   --output="$LIFETIME_WORK" --root=benchmarks/gc --root=stdlib benchmarks/gc/Workloads.hx
 HL_GC_LIFETIME_FILE=out/lifetime/frames.tsv "$LIFETIME_VM" "$LIFETIME_WORK" frames
-python3 scripts/gc-lifetime-report.py --drop-last out/lifetime/frames.tsv
-python3 scripts/gc-lifetime-report.py --drop-last --json out/lifetime/frames.tsv > out/lifetime/frames.json
+python3 scripts/analysis/gc-lifetime-report.py --drop-last out/lifetime/frames.tsv
+python3 scripts/analysis/gc-lifetime-report.py --drop-last --json out/lifetime/frames.tsv > out/lifetime/frames.json
 python3 -B -m unittest discover -s benchmarks/gc
 ```
 

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/gc-measure-report.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/analysis/gc-measure-report.py"
 report = runpy.run_path(str(SCRIPT))
 
 

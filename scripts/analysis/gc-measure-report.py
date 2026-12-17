@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Summarises the `GC-MEASURE` lines a program writes under HL_GC_MEASURE (see vendor/hashlink/src/gc_measure.c).
 
-    scripts/gc-measure-report.py FILE...          one summary per file
-    scripts/gc-measure-report.py --json FILE...   the same as JSON
-    scripts/gc-measure-report.py --drop-last FILE...   omit a known shutdown collection
+    scripts/analysis/gc-measure-report.py FILE...          one summary per file
+    scripts/analysis/gc-measure-report.py --json FILE...   the same as JSON
+    scripts/analysis/gc-measure-report.py --drop-last FILE...   omit a known shutdown collection
 
 A file holds one process's major collections. The first collection is left out of the young/old figures, since
 every block is young at it, and so is a collection that allocated nothing since the one before (a forced one).

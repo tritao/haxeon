@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/hlprof-report.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/analysis/hlprof-report.py"
 
 
 def sample(stack, tid=1):

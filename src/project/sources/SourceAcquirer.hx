@@ -1,4 +1,6 @@
-package project;
+package project.sources;
+
+import project.PackageId;
 
 /** Acquires an immutable package root for a declared source. */
 interface SourceAcquirer {

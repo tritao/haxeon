@@ -7,6 +7,9 @@ import haxe.io.Path;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
 import project.PackageLockfile.PackageLockEntry;
+import project.sources.AcquiredSource;
+import project.sources.PackageSourceCodec;
+import project.sources.SourceAcquirer;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -66,8 +69,8 @@ class PackageResolver {
 			});
 		}
 
-		function resolvePackage(acquired:AcquiredSource, requestedSource:PackageSource, ?manifestOverride:String,
-				?manifestValue:PackageManifest, ?prior:PackageLockEntry):ResolvedPackage {
+		function resolvePackage(acquired:AcquiredSource, requestedSource:project.sources.PackageSource,
+				?manifestOverride:String, ?manifestValue:PackageManifest, ?prior:PackageLockEntry):ResolvedPackage {
 			if (manifestValue == null)
 				manifestValue = acquired.manifest;
 			var resolvedRoot = Path.normalize(FileSystem.fullPath(acquired.root)),
@@ -156,11 +159,11 @@ class PackageResolver {
 					workspaceMember = workspaceMembers.get(dependency.id.name);
 				if (locked && lockEntry == null)
 					throw new InternalError('haxeon.lock has no entry for dependency "${dependency.id.name}"');
-				var resolvedSource:PackageSource,
+				var resolvedSource:project.sources.PackageSource,
 					acquiredDependency:AcquiredSource,
-					requestedSource:PackageSource;
+					requestedSource:project.sources.PackageSource;
 				if (workspaceMember != null) {
-					resolvedSource = PackageSource.Workspace(workspaceMember.path);
+					resolvedSource = project.sources.PackageSource.Workspace(workspaceMember.path);
 					requestedSource = resolvedSource;
 					if (locked && lockEntry != null && !PackageSourceCodec.equal(lockEntry.source, resolvedSource))
 						throw new InternalError('haxeon.lock workspace source for "${dependency.id.name}" does not match the workspace');
@@ -168,21 +171,21 @@ class PackageResolver {
 				} else {
 					// The root project's [patch.REGISTRY] resolves a registry package from a directory instead, relative to the project.
 					var patch = switch dependency.source {
-						case PackageSource.Registry(registry, name, _):
+						case project.sources.PackageSource.Registry(registry, name, _):
 							var patches = rootManifest.patches.get(registry);
 							patches == null ? null : patches.get(name);
 						case _: null;
 					},
-						declared = patch != null ? PackageSource.Path(patch) : dependency.source,
+						declared = patch != null ? project.sources.PackageSource.Path(patch) : dependency.source,
 						owner = patch != null ? projectRoot : resolvedRoot;
 					if (locked && lockEntry != null && !PackageSourceCodec.equal(lockEntry.source, declared))
 						throw new InternalError('haxeon.lock source for "${dependency.id.name}" disagrees with the manifest');
 					var range = switch declared {
-						case PackageSource.Registry(_, _, range): range;
+						case project.sources.PackageSource.Registry(_, _, range): range;
 						case _: null;
 					},
 						lockedVersion = range == null || lockEntry == null ? null : switch lockEntry.resolvedSource() {
-						case PackageSource.Registry(_, _, version): version;
+						case project.sources.PackageSource.Registry(_, _, version): version;
 						case _: null;
 					};
 					// A live package keeps only a lockfile entry in range.
@@ -200,7 +203,7 @@ class PackageResolver {
 					resolvedSource = lockEntry == null ? declared : lockEntry.resolvedSource();
 					requestedSource = declared;
 					acquiredDependency = try sourceAcquirer.acquire(resolvedSource, owner,
-						dependency.id) catch (missing:project.RegistryIndex.MissingRelease) {
+						dependency.id) catch (missing:project.sources.RegistryIndex.MissingRelease) {
 							if (strict || lockEntry == null)
 								throw missing;
 							repicked.set(dependency.id.name, true);
@@ -231,15 +234,15 @@ class PackageResolver {
 			return resolvedPackage;
 		}
 
-		var rootPackage = resolvePackage(new AcquiredSource(projectRoot, PackageSource.Path(".")),
-			PackageSource.Path("."), absoluteManifest, program);
+		var rootPackage = resolvePackage(new AcquiredSource(projectRoot, project.sources.PackageSource.Path(".")),
+			project.sources.PackageSource.Path("."), absoluteManifest, program);
 		var workspaceNames = [for (name in workspaceMembers.keys()) name];
 		workspaceNames.sort(Reflect.compare);
 		for (workspaceName in workspaceNames) {
 			var member = workspaceMembers.get(workspaceName);
 			if (member != null && visited.get(member.root) == null)
-				resolvePackage(new AcquiredSource(member.root, PackageSource.Workspace(member.path)),
-					PackageSource.Workspace(member.path));
+				resolvePackage(new AcquiredSource(member.root, project.sources.PackageSource.Workspace(member.path)),
+					project.sources.PackageSource.Workspace(member.path));
 		}
 		var resolvedLockfile = new PackageLockfile(lockEntries);
 		if (locked && lockfile != null)

@@ -95,15 +95,15 @@ names the dependency that is invalidating too much.
 
 A one-shot compile collects at its phase boundaries and within a phase after every 384 MB allocated (`ProcessMemory`), so
 just before a collection the heap holds what the last collection kept plus what was allocated since. The peak is that, at the
-collection where it is largest, plus pages the phases after it could not reuse. `scripts/peak-timeline.py` shows which collection it is and what the heap holds there:
+collection where it is largest, plus pages the phases after it could not reuse. `scripts/analysis/peak-timeline.py` shows which collection it is and what the heap holds there:
 
 ```sh
 H=out/sdk/bin/hl
 ARGS="compiler.hl --entry=compiler.tools.CompilerMain --root=src --root=lib/portable --root=stdlib --sources-file=srcs.txt --output=/tmp/out.hl"
-scripts/peak-timeline.py -- $H $ARGS                          # resident memory at each phase mark and collection, and the peak
-scripts/peak-timeline.py HL_GC_CENSUS_AT=0 -- $H $ARGS        # census inside every collection: what each one keeps
-scripts/peak-timeline.py HAXEON_PEAK_CENSUS=ir-done -- $H $ARGS   # census at a phase mark (collects first)
-scripts/peak-timeline.py HAXEON_PEAK_CENSUS=all HL_GC_CENSUS_NOGC=1 -- $H $ARGS   # pages per size class at every mark
+scripts/analysis/peak-timeline.py -- $H $ARGS                          # resident memory at each phase mark and collection, and the peak
+scripts/analysis/peak-timeline.py HL_GC_CENSUS_AT=0 -- $H $ARGS        # census inside every collection: what each one keeps
+scripts/analysis/peak-timeline.py HAXEON_PEAK_CENSUS=ir-done -- $H $ARGS   # census at a phase mark (collects first)
+scripts/analysis/peak-timeline.py HAXEON_PEAK_CENSUS=all HL_GC_CENSUS_NOGC=1 -- $H $ARGS   # pages per size class at every mark
 ```
 
 The phase marks (`compiler.core.PeakProbe`) and the census (`hl_gc_census` in the fork's `gc_census.c`) cost nothing unless

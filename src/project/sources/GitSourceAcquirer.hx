@@ -1,9 +1,10 @@
-package project;
+package project.sources;
 
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.io.Path;
+import project.PackageId;
 import sys.FileSystem;
 
 /**

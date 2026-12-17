@@ -3,6 +3,9 @@ package project;
 import build.Sdk;
 import build.Target;
 import haxe.io.Path;
+import project.sources.PathSourceAcquirer;
+import project.sources.ProjectSourceAcquirer;
+import project.sources.SourceCache;
 import sys.FileSystem;
 import sys.io.File;
 

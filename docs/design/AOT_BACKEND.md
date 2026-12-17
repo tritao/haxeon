@@ -245,7 +245,7 @@ drops the symbol table and `.debug_aranges` (`objcopy --strip-all`, keeping the 
 from the module image and read only the line tables and inline records, and gdb and addr2line find functions from the
 DWARF. A development build keeps all of it, uncompressed.
 
-**Profiling the compiler.** `scripts/profile-aot.py` profiles `out/aot/haxeon-aot` with perf: as a release build it has no
+**Profiling the compiler.** `scripts/analysis/profile-aot.py` profiles `out/aot/haxeon-aot` with perf: as a release build it has no
 frame pointers and no symbol table, so it records DWARF call graphs and names the frames with `addr2line` from the DWARF.
 
 The mode is the C build's (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C); the C text is the same. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise

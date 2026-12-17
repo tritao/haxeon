@@ -1,4 +1,4 @@
-package project;
+package project.sources;
 
 /** Declarative origin of package source. Resolution is intentionally separate. */
 enum PackageSource {

@@ -1,4 +1,7 @@
-package project;
+package project.sources;
+
+import project.PackageCompatibility;
+import project.PackageManifest;
 
 /** Result of acquisition, including the immutable identity used by a lockfile. */
 @:nullSafety(Strict)

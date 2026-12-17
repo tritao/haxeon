@@ -9,10 +9,10 @@ import compiler.core.InternalError;
 import haxe.io.Path;
 import project.PackageManifest;
 import project.PackageResolver;
-import project.RegistryIndex;
-import project.RegistryPublisher;
-import project.RegistrySourceAcquirer;
-import project.SourceCache;
+import project.sources.RegistryIndex;
+import project.sources.RegistryPublisher;
+import project.sources.RegistrySourceAcquirer;
+import project.sources.SourceCache;
 import sys.FileSystem;
 import sys.io.File;
 

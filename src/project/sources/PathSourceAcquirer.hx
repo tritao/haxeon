@@ -1,7 +1,9 @@
-package project;
+package project.sources;
 
 import compiler.core.InternalError;
 import haxe.io.Path;
+import project.MissingPath;
+import project.PackageId;
 import sys.FileSystem;
 
 /** Resolves package sources already present in the local filesystem. */

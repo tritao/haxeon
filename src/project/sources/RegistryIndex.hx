@@ -1,10 +1,11 @@
-package project;
+package project.sources;
 
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
 import project.ManifestSchema.ManifestObject;
+import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
 import sys.FileSystem;
 import sys.io.File;

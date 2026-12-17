@@ -1,4 +1,4 @@
-package project;
+package project.sources;
 
 @:nullSafety(Strict)
 class PackageSourceTools {

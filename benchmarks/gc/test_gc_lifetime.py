@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-report = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/gc-lifetime-report.py"))
+report = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/analysis/gc-lifetime-report.py"))
 HEADER = 'HL-LIFETIME\t1\nS\t1\t0\t24\t"make"\t"run"\n'
 
 

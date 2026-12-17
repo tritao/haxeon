@@ -3,6 +3,8 @@ package project;
 import compiler.core.InternalError;
 import haxe.Json;
 import project.ManifestSchema.ManifestObject;
+import project.sources.PackageSource;
+import project.sources.PackageSourceCodec;
 import sys.FileSystem;
 import sys.io.File;
 

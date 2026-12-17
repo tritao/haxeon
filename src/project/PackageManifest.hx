@@ -10,6 +10,7 @@ import haxe.io.Path;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
+import project.sources.PackageSourceCodec;
 import sys.FileSystem;
 
 @:nullSafety(Strict)
@@ -689,7 +690,7 @@ class PackageManifest {
 	 */
 	public static function program(name:String, entry:Null<String>, sources:Array<String>, sourceRoots:Array<String>,
 			scopeSourceRoots:Bool, defines:Array<String>, inlineEnabled:Null<Bool>,
-			dependencies:Map<String, PackageSource>, ?nullSafetyRules:Array<NullSafetyRule>,
+			dependencies:Map<String, project.sources.PackageSource>, ?nullSafetyRules:Array<NullSafetyRule>,
 			documentationRequired:Bool = false):PackageManifest {
 		var declared:Map<String, PackageDependency> = [];
 		for (dependency => source in dependencies)

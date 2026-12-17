@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[2]
-report = root / 'scripts/report-binary-size.py'
+report = root / 'scripts/analysis/report-binary-size.py'
 with tempfile.TemporaryDirectory() as directory:
     directory = pathlib.Path(directory)
     module = directory / 'small.wasm'

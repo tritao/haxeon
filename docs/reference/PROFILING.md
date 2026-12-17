@@ -432,7 +432,7 @@ instead of crashing it, and it caps a record at 256 MiB.
   libstdc++ wait hooks yet, and a GCC build probes inlined functions (see
   Instrumentation). Mixed-mode samples also work on Linux x86-64 (see "What a
   trace contains"). macOS has neither yet.
-- **`hlprof-spans.py`** stops with a "mismatched span" error on these captures
+- **`scripts/analysis/hlprof-spans.py`** stops with a "mismatched span" error on these captures
   (see [Spans and counters](#spans-and-counters)).
 
 ## Captures and heap dumps

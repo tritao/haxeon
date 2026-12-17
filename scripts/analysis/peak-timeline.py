@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where a compile's peak memory is set: resident memory by phase, collections and heap censuses.
 
-    scripts/peak-timeline.py [--log FILE] [NAME=VALUE...] -- COMMAND...
+    scripts/analysis/peak-timeline.py [--log FILE] [NAME=VALUE...] -- COMMAND...
 
 Runs COMMAND (a compiler run on HashLink, e.g. `out/sdk/bin/hl compiler.hl --entry=...`) with
 HAXEON_PEAK_MARKS and HL_GC_TIMELINE set, samples its resident memory every 10 ms, and prints each compiler phase mark

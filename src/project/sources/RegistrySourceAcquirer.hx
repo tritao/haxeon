@@ -1,11 +1,15 @@
-package project;
+package project.sources;
 
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
-import project.RegistryIndex.MissingRelease;
+import project.ManifestSchema;
+import project.PackageCompatibility;
+import project.PackageId;
+import project.PackageManifest;
+import project.sources.RegistryIndex.MissingRelease;
 import sys.FileSystem;
 import sys.io.File;
 

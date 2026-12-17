@@ -1,5 +1,8 @@
 package project;
 
+import project.sources.PackageSource;
+import project.sources.PackageSourceTools;
+
 /** A manifest edge: identity is named by the consumer, source selects acquisition. */
 @:nullSafety(Strict)
 class PackageDependency {

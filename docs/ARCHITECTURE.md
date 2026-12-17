@@ -151,7 +151,7 @@ The rest of the repository:
 | `vendor/` | Pinned dependencies: the HashLink fork with the patchable runtime and JIT, the HashLink debugger, libffi, NativeKit, utest, and the vendored `format` library. |
 | `bootstrap/` | The checked-in compiler, `compiler.hl`. |
 | `packages/` | Optional native integration libraries (UI, GPU, audio, platform and others); see [`packages/README.md`](../packages/README.md). |
-| `android/`, `extensions/vscode/` | The Android host (Gradle) and the VS Code extension. |
+| `native/android/`, `extensions/vscode/` | The Android host (Gradle) and the VS Code extension. |
 | `tests/`, `benchmarks/` | Test suites, listed in `tests/suites.txt`, and benchmarks. |
 | `scripts/`, `cmake/` | Launchers and wrappers; the native build and the pinned tool bootstrap. |
 

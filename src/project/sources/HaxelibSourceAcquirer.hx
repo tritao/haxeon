@@ -1,10 +1,12 @@
-package project;
+package project.sources;
 
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
 import project.ManifestSchema.ManifestObject;
+import project.PackageId;
+import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
 

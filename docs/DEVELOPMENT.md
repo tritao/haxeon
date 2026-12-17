@@ -318,9 +318,11 @@ none of those can be, and no alias for any of them:
   `out/sdk/bin/hl` and `out/sdk/bin/hlprof-live`;
 - the test entry points: `test.sh`, `test-driver.sh`, `check-self-hosting.hx`, `perf-guard.py`, `smoke-test-release.hx` (a Haxeon script),
   `hooks/pre-push`, and `lib/`, which test scripts source;
-- tools that read what a run wrote: `peak-timeline.py`, `check-pftrace.py`,
-  `hlprof-report.py`, `hlprof-spans.py`, `report-binary-size.py`; and `compiler-class-paths.sh` for tools outside the tree,
-  `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C).
+- `analysis/`, the tools that profile a run or read what it wrote: `profile-aot.py`, `peak-timeline.py`,
+  `gc-measure-report.py`, `gc-lifetime-report.py`, `check-pftrace.py`, `hlprof-report.py`, `hlprof-spans.py`,
+  `report-binary-size.py`;
+- `compiler-class-paths.sh` for tools outside the tree, and `generate-float-text-tables.py` for the checked-in
+  power-of-ten tables it generates (Haxe and C).
 
 New scripts for this tree are Haxe, run by `haxeon` ([CLI scripts](reference/cli/build-run.md#scripthx)): `scripts/check-self-hosting.hx`
 and `tests/integration/test-script.hx` are examples. They run the same on every platform, which the Bash scripts

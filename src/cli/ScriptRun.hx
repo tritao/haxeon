@@ -41,11 +41,11 @@ class ScriptRun {
 		var packagePath = ModulePath.declaredPackage(File.getContent(path)),
 			root = ModulePath.packageRoot(directory, packagePath) ?? directory,
 			entry = root == directory ? module : packagePath + "." + module,
-			dependencies:Map<String, project.PackageSource> = [],
+			dependencies:Map<String, project.sources.PackageSource> = [],
 			neighbour = PackageManifest.find(directory);
 		if (neighbour != null)
 			dependencies.set(PackageManifest.parse(neighbour, File.getContent(neighbour)).packageName,
-				project.PackageSource.Path(directory));
+				project.sources.PackageSource.Path(directory));
 		return new ProgramProject(ProgramProject.directory("scripts", "HAXEON_SCRIPT_CACHE",
 			ContentDigest.makeHex(Bytes.ofString(path)).substr(0, 16)),
 			PackageManifest.program("script-" + module.toLowerCase().split("_").join("-"), entry, [path], [root],

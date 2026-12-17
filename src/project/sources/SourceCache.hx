@@ -1,4 +1,4 @@
-package project;
+package project.sources;
 
 import haxe.io.Path;
 

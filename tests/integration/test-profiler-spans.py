@@ -67,7 +67,7 @@ def main():
         trace = root / "trace.json"
         run(PROFILER, "export", "--format", "perfetto", "--output", trace, capture)
         report = root / "report.json"
-        run(sys.executable, ROOT / "scripts/hlprof-spans.py", "--min-ms", "0",
+        run(sys.executable, ROOT / "scripts/analysis/hlprof-spans.py", "--min-ms", "0",
             "--output", report, trace)
         result = json.loads(report.read_text(encoding="utf-8"))
         assert result["spanCount"] == 1, result

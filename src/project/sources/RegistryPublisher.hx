@@ -1,4 +1,4 @@
-package project;
+package project.sources;
 
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
@@ -7,7 +7,7 @@ import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import project.PackageManifest.PublishManifest;
-import project.RegistryIndex.RegistryPackage;
+import project.sources.RegistryIndex.RegistryPackage;
 import sys.FileSystem;
 import sys.io.File;
 

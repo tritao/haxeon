@@ -47,21 +47,21 @@ import haxe.io.Path;
 import portable.io.FileTree;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
-import project.HaxelibSourceAcquirer;
 import project.PackageLockfile;
 import project.PackageLockfile.PackageLockEntry;
 import project.PackageManifest;
 import project.PackageManifest.InstrumentManifest;
 import project.PackageResolver;
-import project.PackageSourceCodec;
-import project.PackageSourceTools;
-import project.PathSourceAcquirer;
 import project.ProjectDiscovery;
-import project.ProjectSourceAcquirer;
-import project.RegistryIndex;
-import project.RegistryPublisher;
-import project.RegistrySourceAcquirer;
-import project.SourceAcquirer;
+import project.sources.HaxelibSourceAcquirer;
+import project.sources.PackageSourceCodec;
+import project.sources.PackageSourceTools;
+import project.sources.PathSourceAcquirer;
+import project.sources.ProjectSourceAcquirer;
+import project.sources.RegistryIndex;
+import project.sources.RegistryPublisher;
+import project.sources.RegistrySourceAcquirer;
+import project.sources.SourceAcquirer;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -2417,7 +2417,7 @@ class BuildSystemMain {
 			&& PackageSourceTools.describe(git.source) == "git:https://example.invalid/foo.git@main",
 			"git dependency metadata should remain a source declaration");
 		expect(switch Needed.present(path, "path").source {
-			case project.PackageSource.Path(value): value == "../path-dependency";
+			case project.sources.PackageSource.Path(value): value == "../path-dependency";
 			case _: false;
 		}, "path dependency metadata should remain a path source declaration");
 	}
@@ -2528,12 +2528,12 @@ class BuildSystemMain {
 		ensureDirectory(Path.join([toml, "src"]));
 		File.saveContent(Path.join([toml, "haxeon.toml"]), '[package]\nname = "app"\n\n[dependencies]\nfoo = "^1.0"\n');
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(cache));
+		var registrySource = project.sources.PackageSource.Registry("haxeon", "foo", "^1.0");
 		for (manifest in [Path.join([json, "haxeon.json"]), Path.join([toml, "haxeon.toml"])]) {
 			var entry = resolver.resolve(manifest).lockfile.get("foo");
 			expect(entry != null && entry.resolvedRevision == "1.1.0" && entry.checksum == checksum,
 				'a bare version range in $manifest should resolve from the haxeon registry');
-			expect(entry != null
-				&& PackageSourceCodec.equal(entry.source, project.PackageSource.Registry("haxeon", "foo", "^1.0")),
+			expect(entry != null && PackageSourceCodec.equal(entry.source, registrySource),
 				'a bare version range in $manifest should lock as a haxeon registry source');
 		}
 		FileTree.remove(root);
@@ -2699,10 +2699,10 @@ class BuildSystemMain {
 
 	static function testLockfileRoundTrip():Void {
 		var lock = new PackageLockfile([
-			new PackageLockEntry(new project.PackageId("app"), project.PackageSource.Path("."), null, null,
+			new PackageLockEntry(new project.PackageId("app"), project.sources.PackageSource.Path("."), null, null,
 				[new project.PackageId("foo")]),
 			new PackageLockEntry(new project.PackageId("foo"),
-				project.PackageSource.Git("https://example.invalid/foo.git", "main"),
+				project.sources.PackageSource.Git("https://example.invalid/foo.git", "main"),
 				"0123456789012345678901234567890123456789")
 		]),
 			parsed = PackageLockfile.parse("haxeon.lock", lock.toJson());
@@ -2710,7 +2710,7 @@ class BuildSystemMain {
 		expect(Needed.present(parsed.get("foo"), "parsed.get(\"foo\")").resolvedRevision
 			== "0123456789012345678901234567890123456789"
 			&& switch parsed.get("foo").resolvedSource() {
-				case project.PackageSource.Git(_, revision): revision == Needed.present(parsed.get("foo"),
+				case project.sources.PackageSource.Git(_, revision): revision == Needed.present(parsed.get("foo"),
 					"parsed.get(\"foo\")").resolvedRevision;
 				case _: false;
 			}, "lockfiles should round-trip immutable Git revisions and dependency edges");
@@ -2789,8 +2789,8 @@ class RecordingSourceAcquirer implements SourceAcquirer {
 		delegate = new PathSourceAcquirer();
 	}
 
-	public function acquire(source:project.PackageSource, ownerRoot:String,
-			packageId:project.PackageId):project.AcquiredSource {
+	public function acquire(source:project.sources.PackageSource, ownerRoot:String,
+			packageId:project.PackageId):project.sources.AcquiredSource {
 		calls++;
 		return delegate.acquire(source, ownerRoot, packageId);
 	}
