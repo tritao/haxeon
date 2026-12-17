@@ -57,6 +57,21 @@ class CountedRows implements View {
 	}
 }
 
+/** As many rows as `count` holds, in a column without semantics: a scroll projects it as a group of its own. */
+class PlainRows implements View {
+	final count:Signal<Int>;
+
+	public function new(count:Signal<Int>) {
+		this.count = count;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var column = AccessibilityUpdateTests.node(context, "plain", 180, 0, null, null);
+		for (index in 0...count.value) column.add(AccessibilityUpdateTests.item(context, "plain " + index));
+		return column;
+	}
+}
+
 /** A scene each of whose parts one signal changes. */
 class Scene implements View {
 	public final first = new Signal<Array<String>>(["a", "b", "c", "d"]);
@@ -68,6 +83,7 @@ class Scene implements View {
 	public final modal = new Signal<Bool>(false);
 	public final scroller = new ScrollController();
 	public final counted = new Signal<Int>(12);
+	public final plain = new Signal<Int>(3);
 
 	public function new() {}
 
@@ -98,6 +114,8 @@ class Scene implements View {
 			false).build(context));
 		// Its scrollbar's placer hides the bar when there is nothing left to scroll.
 		root.add(new ScrollView("bars", new CountedRows(counted), AccessibilityUpdateTests.columnStyle(200, 60),
+			ScrollAxis.Vertical).build(context));
+		root.add(new ScrollView("plain-scroll", new PlainRows(plain), AccessibilityUpdateTests.columnStyle(200, 60),
 			ScrollAxis.Vertical).build(context));
 		if (modal.value) {
 			var dialog = AccessibilityUpdateTests.node(context, "dialog", 200, 0, AccessibilityRole.Dialog, "Dialog");
@@ -252,6 +270,9 @@ class AccessibilityUpdateTests {
 		step("no transform", () -> scene.scaled.value = false);
 		step("a scrollbar hidden by its placer", () -> scene.counted.value = 1);
 		step("that scrollbar shown again", () -> scene.counted.value = 12);
+		// A search that matches nothing empties a scroll's content, a column without semantics.
+		step("a scroll's plain content emptied", () -> scene.plain.value = 0);
+		step("that content filled again", () -> scene.plain.value = 3);
 		step("a dialog trapping focus", () -> scene.modal.value = true);
 		step("the dialog closed", () -> scene.modal.value = false);
 		step("settled", () -> {});
@@ -365,7 +386,8 @@ class AccessibilityUpdateTests {
 	 */
 	public static function checkSplitCollapseReparentDelta():Void {
 		scoped var runtime = Runtime.start();
-		var windowOptions = new WindowOptions(640, 480) {title = "Accessibility Delta Test", flags = WindowFlags.Hidden};
+		var windowOptions = new WindowOptions(640, 480) {title = "Accessibility Delta Test",
+			flags = WindowFlags.Hidden};
 		var window = runtime.createWindow(windowOptions);
 		var surface = window.createSurface(GpuSurfaceOptions.forGpu(640, 480, SurfaceFlags.Hidden));
 		var fonts = FontCollection.create();
@@ -556,7 +578,8 @@ class SplitCollapseScene implements View {
 			// Unchanged intermediate child relative to `panel`.
 			var content = AccessibilityUpdateTests.node(context, "content", 280, 160, AccessibilityRole.List, "Lines");
 			// Grandchild whose label changes on the same frame the split collapses.
-			var row = AccessibilityUpdateTests.node(context, "row", 260, 24, AccessibilityRole.ListItem, rowLabel.value);
+			var row = AccessibilityUpdateTests.node(context, "row", 260, 24, AccessibilityRole.ListItem,
+				rowLabel.value);
 			content.add(row);
 			panel.add(content);
 			return panel;
@@ -589,7 +612,8 @@ class SplitCollapseScene implements View {
 		outer.semantics = new Semantics(AccessibilityRole.Group, "Outer");
 		var inner = AccessibilityUpdateTests.node(context, "nested-inner", 180, 60, AccessibilityRole.List, "Inner");
 		if (showLeaf.value)
-			inner.add(AccessibilityUpdateTests.node(context, "nested-leaf", 160, 20, AccessibilityRole.ListItem, "Leaf"));
+			inner.add(AccessibilityUpdateTests.node(context, "nested-leaf", 160, 20, AccessibilityRole.ListItem,
+				"Leaf"));
 		outer.add(inner);
 		root.add(outer);
 

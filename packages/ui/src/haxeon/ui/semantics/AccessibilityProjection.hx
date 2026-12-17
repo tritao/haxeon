@@ -896,6 +896,9 @@ internal class AccessibilityProjection {
 		}
 		var semantics = semanticsOf(node);
 		if (semantics == null) return;
+		// A scroll or clip projected for its content goes with it: one whose content went this update is dropped, and
+		// a placement of it (an emptied column shrinks) must not keep it.
+		if (node.semantics == null && !childrenOf.exists(id)) return;
 		var record = makeRecord(node, parentId, kept.childIndex, node.viewportBounds(), originX, originY, enabled,
 			surfaceLocal, semantics, kept);
 		refreshedAt.set(id, stamp);
