@@ -138,12 +138,6 @@ class ReleasePackage {
 		cmake(home, [
 			"-E",
 			"copy",
-			Path.join([home, "licenses", "sokol-shdc.txt"]),
-			Path.join([root, "LICENSE-sokol-shdc.txt"])
-		]);
-		cmake(home, [
-			"-E",
-			"copy",
 			shaderCompiler,
 			Path.join([bin, Path.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))])
 		]);

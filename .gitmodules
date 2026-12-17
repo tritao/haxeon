@@ -6,9 +6,6 @@
 	path = vendor/hashlink-debugger
 	url = https://github.com/tritao/hashlink-debugger.git
 	branch = haxeon/debugger
-[submodule "vendor/utest"]
-	path = vendor/utest
-	url = https://github.com/haxe-utest/utest.git
 [submodule "vendor/libffi"]
 	path = vendor/libffi
 	url = https://github.com/tritao/libffi.git

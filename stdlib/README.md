@@ -58,6 +58,3 @@ captures, anchors, and other advanced operators remain future work.
 Core `List<T>` values use the Array runtime representation. The compatibility
 surface includes construction with inferred or explicit element types, `add`,
 `iterator`, direct iteration, and `length`.
-
-Compiling the upstream `utest` library (`vendor/utest`), as ported code would, is tracked in
-[Upstream utest compatibility](../docs/internals/UTEST_UPSTREAM_COMPATIBILITY.md).

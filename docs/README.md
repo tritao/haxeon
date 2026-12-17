@@ -59,7 +59,6 @@ HashLink formats and runtime contracts:
 Other runtimes and compatibility:
 
 - [WASM_BACKEND.md](internals/WASM_BACKEND.md): Wasm lowering, memory, runtime profiles and backend tests.
-- [UTEST_UPSTREAM_COMPATIBILITY.md](internals/UTEST_UPSTREAM_COMPATIBILITY.md): the upstream utest baseline.
 
 ## Design
 

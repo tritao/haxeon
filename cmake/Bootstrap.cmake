@@ -105,7 +105,7 @@ endif()
 # from its submodule. The Windows preset compiles libffi in its own tree (cmake/libffi-msvc.cmake).
 function(bootstrap_sources)
   run_checked("Submodule initialization"
-    "${GIT_EXECUTABLE}" submodule update --init vendor/hashlink vendor/hashlink-debugger vendor/utest vendor/libffi)
+    "${GIT_EXECUTABLE}" submodule update --init vendor/hashlink vendor/hashlink-debugger vendor/libffi)
   if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     include(libffi)

@@ -10,9 +10,6 @@
 # Helpers: run only by a test listed below.
 tests/runtime/NativeKitCxxMain.hx                    generator that test-nativekit-cxx-profile.sh runs
 
-# Manual tools.
-tests/tooling/UtestUpstreamProbeMain.hx              prints the upstream utest blocker table: haxeon dev run --cp tests/tooling UtestUpstreamProbeMain
-
 # Not run: needs a NativeKit checkout or build (NATIVEKIT_ROOT, NATIVEKIT_BUILD, or a prepared UI Web CMake build directory).
 tests/integration/test-nativekit-cxx-profile.sh      not run: needs NATIVEKIT_ROOT (skips without it)
 
