@@ -13,9 +13,12 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.widgets.collections.TableView;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
+import haxeon.ui.widgets.text.Text;
 import std.test.Expect;
 
 /** A counter's state: kept per mount, disposed when the mount ends. */
@@ -324,6 +327,73 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** The selected cell of the table in `ui`, as row * 10 + column, or -1 for none. */
+	static function selectedCell(ui:UiContext):Int {
+		var root = ui.root, selected = -1;
+		if (root == null) throw new Exception("no table");
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.Cell
+				&& semantics.states.contains(AccessibilityState.Selected))
+				selected = semantics.rowIndex * 10 + semantics.columnIndex;
+		});
+		return selected;
+	}
+
+	/** The header the table in `ui` shows its sort on, with its arrow, or "" for none. */
+	static function sortShown(ui:UiContext):String {
+		var root = ui.root, shown = "";
+		if (root == null) throw new Exception("no table");
+		root.walk(node -> {
+			var text = node.text;
+			if (text != null && (text.endsWith(" ↑") || text.endsWith(" ↓"))) shown = text;
+		});
+		return shown;
+	}
+
+	static function click(ui:UiContext, x:Float, y:Float):Void {
+		ui.pointerDown(x, y, 0);
+		ui.pointerUp(x, y, 0);
+	}
+
+	public static function tableAdoptsOnlyANewSortAndSelection():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var frame = new LayoutFrame(120, 120);
+		var row = -1, column = 0, sortColumn = -1, ascending = true, shown = true;
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(120)};
+		function build():View
+			return shown ? new TableView("table", 20, [new TableColumn("a", "A", 60), new TableColumn("b", "B", 60)],
+				20,
+				(index, column) -> new Text('$index${column.key}'), viewport, headerHeight: 20, selectedRow: row,
+				selectedColumn: column, sortColumn:, sortAscending: ascending) : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		// The user sorts by A and selects the cell at row 2, column 1.
+		click(ui, 10, 10);
+		click(ui, 70, 70);
+		ui.submit(new KeyedRoot("2", build), frame);
+		if (sortShown(ui) != "A ↑" || selectedCell(ui) != 21)
+			return Expect.fail('a new description keeps what the user chose: ${sortShown(ui)}, ${selectedCell(ui)}');
+		row = 5;
+		sortColumn = 1;
+		ascending = false;
+		ui.submit(new KeyedRoot("3", build), frame);
+		if (sortShown(ui) != "B ↓" || selectedCell(ui) != 50)
+			return Expect.fail('a new sort and selection replace the user\'s: ${sortShown(ui)}, ${selectedCell(ui)}');
+		click(ui, 70, 10);
+		ui.submit(new KeyedRoot("4", build), frame);
+		if (sortShown(ui) != "B ↑") return Expect.fail('the user sorts again: ${sortShown(ui)}');
+		shown = false;
+		ui.submit(new KeyedRoot("5", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("6", build), frame);
+		if (sortShown(ui) != "B ↓" || selectedCell(ui) != 50)
+			return Expect.fail('a new mount starts from what the caller gives: ${sortShown(ui)}, ${selectedCell(ui)}');
+		ui.dispose();
+	}
+
 	public static function updateWritesOnlyItsState():Void {
 		CounterLog.reset();
 		var ui = new UiContext(LayoutSession.create());
@@ -359,6 +429,9 @@ class StatefulMain {
 
 @:test function listScrollLivesWithItsMount():Void
 	StatefulMain.listScrollLivesWithItsMount();
+
+@:test function tableAdoptsOnlyANewSortAndSelection():Void
+	StatefulMain.tableAdoptsOnlyANewSortAndSelection();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();

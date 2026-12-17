@@ -8,7 +8,7 @@ import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -22,7 +22,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
-class TableView implements View {
+class TableView implements Stateful<TableState> {
 	static inline var minimumColumnWidth:Float = 24.0;
 
 	/**
@@ -34,7 +34,7 @@ class TableView implements View {
 	/** How many rows the table has. */
 	public final rowCount:Int;
 
-	/** The columns, in display order. */
+	/** The columns, in display order: a resize changes the caller's column. */
 	public final columns:Array<TableColumn>;
 
 	/** The height of every row, in logical pixels. */
@@ -49,20 +49,26 @@ class TableView implements View {
 	/** How many rows past the visible ones are built, and whether row nodes are reused. */
 	public final virtualization:VirtualizationPolicy;
 
-	/** The scroll position, which a caller can share to read or move it. */
-	public var controller(default, null):ScrollController;
+	/**
+	 * The caller's scroll position, to read or move it. Without one the table keeps its own, which lives as long as its
+	 * mount.
+	 */
+	public final controller:Null<ScrollController>;
 
-	/** The selected row, or -1 for none. */
-	public var selectedRow(default, null):Int;
+	/**
+	 * The row the caller selects, or -1 for none. The table takes it when the caller gives a different one; the user's
+	 * selection lasts until then, as long as the table's mount.
+	 */
+	public final selectedRow:Int;
 
-	/** The selected cell's column, or -1 for none. */
-	public var selectedColumn(default, null):Int;
+	/** The selected cell's column, or -1 for none, taken as `selectedRow` is. */
+	public final selectedColumn:Int;
 
-	/** The column the table is sorted by, or -1 for none. */
-	public var sortColumn(default, null):Int;
+	/** The column the caller sorts by, or -1 for none, taken as `selectedRow` is. */
+	public final sortColumn:Int;
 
-	/** Whether the sort is ascending. */
-	public var sortAscending(default, null):Bool;
+	/** Whether the caller's sort is ascending, taken as `selectedRow` is. */
+	public final sortAscending:Bool;
 
 	/** Called with the newly selected row. */
 	public final onRowSelected:Null<Int->Void>;
@@ -79,9 +85,6 @@ class TableView implements View {
 	final rowKeyForIndex:Null<Int->String>;
 	final fallbackViewportWidth:Float;
 	final fallbackViewportHeight:Float;
-	var columnRevision:Int;
-	var columnRevisionState:Null<State<Int>>;
-	var cellIds:Map<String, WidgetId>;
 
 	/**
 	 * A table of `rowCount` rows of `rowHeight` over `columns`, `cellBuilder` building each visible cell. Throws when
@@ -102,6 +105,8 @@ class TableView implements View {
 			?onRowSelected:Int->Void,
 			selectedColumn:Int = 0,
 			?onCellSelected:Int->Int->Void,
+			sortColumn:Int = -1,
+			sortAscending:Bool = true,
 			?onSort:Int->Bool->Void,
 			?onColumnResized:Int->Float->Void,
 			?virtualization:VirtualizationPolicy) {
@@ -111,7 +116,7 @@ class TableView implements View {
 			<= 0.0 || !finite(viewportWidth) || !finite(viewportHeight) || selectedRow < -1 || selectedRow >= rowCount
 			|| selectedColumn < -1 || (columns.length == 0 && selectedColumn >= 0)
 			|| (columns.length > 0 && selectedColumn
-			>= columns.length))
+			>= columns.length) || sortColumn < -1 || sortColumn >= columns.length)
 			throw new Exception("TableView requires stable keys, valid dimensions, and a cell builder");
 		var columnKeys:Map<String, Bool> = new Map();
 		for (column in columns) {
@@ -128,161 +133,166 @@ class TableView implements View {
 			viewportHeight) : viewportStyle;
 		this.cellBuilder = cellBuilder;
 		this.rowKeyForIndex = rowKeyForIndex;
-		this.controller = controller == null ? new ScrollController() : controller;
+		this.controller = controller;
 		this.fallbackViewportWidth = viewportWidth;
 		this.fallbackViewportHeight = viewportHeight;
 		this.selectedRow = selectedRow;
 		this.selectedColumn = selectedColumn;
-		this.sortColumn = -1;
-		this.sortAscending = true;
+		this.sortColumn = sortColumn;
+		this.sortAscending = sortAscending;
 		this.onRowSelected = onRowSelected;
 		this.onCellSelected = onCellSelected;
 		this.onSort = onSort;
 		this.onColumnResized = onColumnResized;
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
-		columnRevision = 0;
-		columnRevisionState = null;
-		cellIds = new Map();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			columnRevisionState = context.state(context.id("column-revision"), columnRevision);
-			columnRevision = columnRevisionState.value;
-			var sortColumnState:State<Int> = context.state(context.id("sort-column"), sortColumn);
-			var sortAscendingState:State<Bool> = context.state(context.id("sort-ascending"), sortAscending);
-			sortColumn = sortColumnState.value;
-			sortAscending = sortAscendingState.value;
-			var selectionRow:State<Int> = context.state(context.id("selected-row"), selectedRow);
-			var selectionColumn:State<Int> = context.state(context.id("selected-column"), selectedColumn);
-			selectedRow = selectionRow.value;
-			selectedColumn = selectionColumn.value;
-			var selectCell = (row:Int, column:Int) -> {
-				if (row < 0 || row >= rowCount || column < 0 || column >= columns.length) return;
-				var rowChanged = row != selectedRow;
-				var columnChanged = column != selectedColumn;
-				if (!rowChanged && !columnChanged) return;
-				selectedRow = row;
-				selectedColumn = column;
-				selectionRow.update(row);
-				selectionColumn.update(column);
-				if (rowChanged && onRowSelected != null) onRowSelected(row);
-				if (onCellSelected != null) onCellSelected(row, column);
-			};
-			cellIds = new Map();
-			var pendingFocus = context.lazyState(context.id("pending-focus-cell"), () -> new TablePendingFocus()).value;
-			var handleCellKeyDown = (row:Int, column:Int, id:WidgetId, event:UiEvent) -> {
-				var nextRow = row;
-				var nextColumn = column;
-				switch (event.key) {
-					case UiKey.Left:
-						nextColumn--;
-					case UiKey.Right:
-						nextColumn++;
-					case UiKey.Up:
-						nextRow--;
-					case UiKey.Down:
-						nextRow++;
-					case UiKey.Home:
-						nextColumn = 0;
-					case UiKey.End:
-						nextColumn = columns.length - 1;
-					case UiKey.PageUp:
-						nextRow -= visibleRowCount();
-					case UiKey.PageDown:
-						nextRow += visibleRowCount();
-					default:
-						return;
-				}
-				nextRow = (rowCount - 1).min(nextRow).max(0);
-				nextColumn = (columns.length - 1).min(nextColumn).max(0);
-				if (nextRow == row && nextColumn == column) return;
-				event.preventDefault();
-				selectCell(nextRow, nextColumn);
-				var nextKey = cellKey(nextRow, nextColumn);
-				var target = cellIds.get(nextKey);
-				if (target != null) {
-					pendingFocus.cellKey = null;
-					context.requestFocus(target);
-				} else {
-					pendingFocus.cellKey = nextKey;
-					controller.jumpTo(columnOffset(nextColumn), nextRow * rowHeight);
-				}
-			};
-			var totalWidth = columnWidthTotal();
-			var tableHeight = viewportStyle.height.sizing
-				== LayoutSizing.Fixed ? viewportStyle.height.value : fallbackViewportHeight;
-			var bodyFallbackHeight = (tableHeight - headerHeight).max(1.0);
-			var bodyStyle = viewportStyle;
-			if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height =
-				LayoutAxis.fixed(bodyFallbackHeight);
-			else bodyStyle.height = LayoutAxis.grow();
-			var body = new VirtualGrid('${key}-body', rowCount, columns.length, rowHeight, columnWidthAt(0),
-				(row:Int,
-				column:Int) -> {
-					var columnData = columns[column];
-					var child = cellBuilder(row, columnData);
-					if (child == null)
-						throw new Exception('TableView cell builder returned null for $row,${columnData.key}');
-					return new TableSelectionCell("selection", child,
-						selectionRow.value == row && selectionColumn.value == column);
-				}, bodyStyle, (row:Int, column:Int) -> {
-				var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
-				if (rowKey == null || rowKey.isEmpty()) throw new Exception('TableView row $row has an empty key');
-				return '$rowKey:${columns[column].key}';
-			}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
-				return selectionRow.value == row && selectionColumn.value == column;
-			}, handleCellKeyDown, (row:Int, column:Int, id:WidgetId) -> {
-				var key = cellKey(row, column);
-				cellIds.set(key, id);
-				if (pendingFocus.cellKey == key) {
-					pendingFocus.cellKey = null;
-					context.requestFocusAfterLayout(id);
-				}
-			}, columnWidths(), virtualization);
-			var header = new TableHeader("header", columns, headerHeight, totalWidth, controller, (index:Int,
-				delta:Float) -> {
-					resizeColumn(index, columns[index].width + delta);
-				}, (index:Int) -> {
-				toggleSort(index, sortColumnState, sortAscendingState);
-			}, sortColumn, sortAscending);
-			var children:Array<KeyedView> = [new KeyedView("header", header), new KeyedView("body", body)];
-			// The table root owns the grid semantics; the nested body remains a scroll region.
-			var semantics = new Semantics(AccessibilityRole.Grid) {
-				rowCount = rowCount,
-				columnCount = columns.length,
-				setSize = rowCount * columns.length
-			};
-			var grid = new haxeon.ui.core.RootModifier();
-			grid.semantics = semantics;
-			return context.build(new Column("table-content", children, viewportStyle), grid);
-		});
+	public function scopeKey():String return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is TableView)) return false;
+		var other:TableView = cast previous;
+		if (columns.length != other.columns.length) return false;
+		for (index in 0...columns.length) if (columns[index] != other.columns[index]) return false;
+		return key == other.key && rowCount == other.rowCount && rowHeight == other.rowHeight
+			&& headerHeight == other.headerHeight && cellBuilder == other.cellBuilder
+			&& rowKeyForIndex == other.rowKeyForIndex && controller == other.controller
+			&& selectedRow == other.selectedRow && selectedColumn == other.selectedColumn
+			&& sortColumn == other.sortColumn && sortAscending == other.sortAscending
+			&& onRowSelected == other.onRowSelected && onCellSelected == other.onCellSelected && onSort == other.onSort
+			&& onColumnResized == other.onColumnResized && virtualization == other.virtualization
+			&& fallbackViewportWidth == other.fallbackViewportWidth
+			&& fallbackViewportHeight == other.fallbackViewportHeight
+			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+	}
+
+	public function createState(context:BuildContext):TableState
+		return new TableState(selectedRow, selectedColumn, sortColumn, sortAscending);
+
+	public function updateState(state:TableState):Void
+		state.adopt(selectedRow, selectedColumn, sortColumn, sortAscending);
+
+	public function body(context:BuildContext, state:TableState):ViewRoot {
+		var controller = this.controller ?? state.scroll;
+		// A resize changes the caller's columns in place: their revision is what runs the body again.
+		var _ = state.columnRevision;
+		var selectCell = (row:Int, column:Int) -> {
+			if (row < 0 || row >= rowCount || column < 0 || column >= columns.length) return;
+			var rowChanged = row != state.selectedRow;
+			var columnChanged = column != state.selectedColumn;
+			if (!rowChanged && !columnChanged) return;
+			state.selectedRow = row;
+			state.selectedColumn = column;
+			if (rowChanged && onRowSelected != null) onRowSelected(row);
+			if (onCellSelected != null) onCellSelected(row, column);
+		};
+		var cellIds:Map<String, WidgetId> = new Map();
+		var handleCellKeyDown = (row:Int, column:Int, id:WidgetId, event:UiEvent) -> {
+			var nextRow = row;
+			var nextColumn = column;
+			switch (event.key) {
+				case UiKey.Left:
+					nextColumn--;
+				case UiKey.Right:
+					nextColumn++;
+				case UiKey.Up:
+					nextRow--;
+				case UiKey.Down:
+					nextRow++;
+				case UiKey.Home:
+					nextColumn = 0;
+				case UiKey.End:
+					nextColumn = columns.length - 1;
+				case UiKey.PageUp:
+					nextRow -= visibleRowCount(controller);
+				case UiKey.PageDown:
+					nextRow += visibleRowCount(controller);
+				default:
+					return;
+			}
+			nextRow = (rowCount - 1).min(nextRow).max(0);
+			nextColumn = (columns.length - 1).min(nextColumn).max(0);
+			if (nextRow == row && nextColumn == column) return;
+			event.preventDefault();
+			selectCell(nextRow, nextColumn);
+			var nextKey = cellKey(nextRow, nextColumn);
+			var target = cellIds.get(nextKey);
+			if (target != null) {
+				state.pendingFocus = null;
+				context.requestFocus(target);
+			} else {
+				state.pendingFocus = nextKey;
+				controller.jumpTo(columnOffset(nextColumn), nextRow * rowHeight);
+			}
+		};
+		var totalWidth = columnWidthTotal();
+		var tableHeight = viewportStyle.height.sizing
+			== LayoutSizing.Fixed ? viewportStyle.height.value : fallbackViewportHeight;
+		var bodyFallbackHeight = (tableHeight - headerHeight).max(1.0);
+		var bodyStyle = viewportStyle;
+		if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height = LayoutAxis.fixed(bodyFallbackHeight);
+		else bodyStyle.height = LayoutAxis.grow();
+		var body = new VirtualGrid('${key}-body', rowCount, columns.length, rowHeight, columnWidthAt(0),
+			(row:Int,
+			column:Int) -> {
+				var columnData = columns[column];
+				var child = cellBuilder(row, columnData);
+				if (child == null)
+					throw new Exception('TableView cell builder returned null for $row,${columnData.key}');
+				return new TableSelectionCell("selection", child,
+					state.selectedRow == row && state.selectedColumn == column);
+			}, bodyStyle, (row:Int, column:Int) -> {
+			var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
+			if (rowKey == null || rowKey.isEmpty()) throw new Exception('TableView row $row has an empty key');
+			return '$rowKey:${columns[column].key}';
+		}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
+			return state.selectedRow == row && state.selectedColumn == column;
+		}, handleCellKeyDown, (row:Int, column:Int, id:WidgetId) -> {
+			var key = cellKey(row, column);
+			cellIds.set(key, id);
+			if (state.pendingFocus == key) {
+				state.pendingFocus = null;
+				context.requestFocusAfterLayout(id);
+			}
+		}, columnWidths(), virtualization);
+		var header = new TableHeader("header", columns, headerHeight, totalWidth, controller, (index:Int,
+			delta:Float) -> {
+				resizeColumn(state, index, columns[index].width + delta);
+			}, (index:Int) -> {
+			toggleSort(state, index);
+		}, state.sortColumn, state.sortAscending);
+		var children:Array<KeyedView> = [new KeyedView("header", header), new KeyedView("body", body)];
+		// The table root owns the grid semantics; the nested body remains a scroll region.
+		var semantics = new Semantics(AccessibilityRole.Grid) {
+			rowCount = rowCount,
+			columnCount = columns.length,
+			setSize = rowCount * columns.length
+		};
+		var grid = new haxeon.ui.core.RootModifier();
+		grid.semantics = semantics;
+		return context.build(new Column("table-content", children, viewportStyle), grid);
 	}
 
 	/** Resizes a column, clamping interactive changes to a usable minimum. */
-	public function resizeColumn(index:Int, width:Float):Bool {
+	function resizeColumn(state:TableState, index:Int, width:Float):Void {
 		if (index < 0 || index >= columns.length) throw new Exception("Table column index is out of range");
 		if (!finite(width)) throw new Exception("Table column width must be finite");
 		var next = minimumColumnWidth.max(width);
-		if (!columns[index].resize(next)) return false;
-		columnRevision++;
-		if (columnRevisionState != null) columnRevisionState.update(columnRevision);
+		if (!columns[index].resize(next)) return;
+		state.columnRevision++;
 		if (onColumnResized != null) onColumnResized(index, next);
-		return true;
 	}
 
-	function toggleSort(index:Int, sortColumnState:State<Int>, sortAscendingState:State<Bool>):Void {
-		if (sortColumn == index) sortAscending = !sortAscending;
+	function toggleSort(state:TableState, index:Int):Void {
+		if (state.sortColumn == index) state.sortAscending = !state.sortAscending;
 		else {
-			sortColumn = index;
-			sortAscending = true;
+			state.sortColumn = index;
+			state.sortAscending = true;
 		}
-		sortColumnState.update(sortColumn);
-		sortAscendingState.update(sortAscending);
-		if (onSort != null) onSort(sortColumn, sortAscending);
+		if (onSort != null) onSort(state.sortColumn, state.sortAscending);
 	}
 
-	function visibleRowCount():Int {
+	function visibleRowCount(controller:ScrollController):Int {
 		var viewportHeight = controller.hasMetrics && controller.viewportHeight > 0.0
 			? controller.viewportHeight : (fallbackViewportHeight - headerHeight);
 		return (viewportHeight / rowHeight).ceil().toInt().max(1);
@@ -316,6 +326,55 @@ class TableView implements View {
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
+}
+
+/**
+ * The state of one mounted `TableView` (ADR 0044): its own scroll position, used when the caller gives none, the
+ * selection and sort, which a different value from the caller replaces, and the revision of its columns' widths.
+ */
+class TableState implements Observable {
+	internal var selectedRow:Int;
+	internal var selectedColumn:Int;
+	internal var sortColumn:Int;
+	internal var sortAscending:Bool;
+	internal var columnRevision:Int = 0;
+
+	/** The caller's last selection and sort, which only a different value replaces. */
+	@:unobservable internal var givenRow:Int;
+	@:unobservable internal var givenColumn:Int;
+	@:unobservable internal var givenSortColumn:Int;
+	@:unobservable internal var givenSortAscending:Bool;
+
+	@:unobservable internal final scroll:ScrollController = new ScrollController();
+	/** The cell keyboard navigation moved to before it was built: it takes focus once it is. */
+	@:unobservable internal var pendingFocus:Null<String> = null;
+
+	internal function new(row:Int, column:Int, sortColumn:Int, sortAscending:Bool) {
+		selectedRow = row;
+		selectedColumn = column;
+		this.sortColumn = sortColumn;
+		this.sortAscending = sortAscending;
+		givenRow = row;
+		givenColumn = column;
+		givenSortColumn = sortColumn;
+		givenSortAscending = sortAscending;
+	}
+
+	/** Takes the caller's selection and sort where they differ from the last ones it gave. */
+	internal function adopt(row:Int, column:Int, sortColumn:Int, sortAscending:Bool):Void {
+		if (row != givenRow || column != givenColumn) {
+			givenRow = row;
+			givenColumn = column;
+			selectedRow = row;
+			selectedColumn = column;
+		}
+		if (sortColumn != givenSortColumn || sortAscending != givenSortAscending) {
+			givenSortColumn = sortColumn;
+			givenSortAscending = sortAscending;
+			this.sortColumn = sortColumn;
+			this.sortAscending = sortAscending;
+		}
+	}
 }
 
 private class TableHeader implements View {
@@ -465,12 +524,6 @@ private class TableHeaderCell implements View {
 			return node;
 		});
 	}
-}
-
-private class TablePendingFocus {
-	public var cellKey:Null<String> = null;
-
-	public function new() {}
 }
 
 private class TableColumnResizeState {

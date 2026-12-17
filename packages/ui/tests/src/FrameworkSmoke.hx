@@ -2508,14 +2508,15 @@ class FrameworkSmoke {
 		var tableSortAscending = false;
 		var tableResizeColumn = -1;
 		var tableResizeWidth = 0.0;
+		var tableController = new ScrollController();
 		var table = new TableView("table-smoke", 100000, tableColumns, 24.0, (row, column) -> {
 			tableBuiltCells.push('$row:${column.key}');
 			return new Text('$row ${column.label}');
-		}, tableStyle, null, null, 240.0, 184.0, 24.0, 2, (row:Int) -> {
+		}, tableStyle, null, tableController, 240.0, 184.0, 24.0, 2, (row:Int) -> {
 			tableSelection = row;
 		}, 0, (row:Int, column:Int) -> {
 			tableCellSelection = row * 10 + column;
-		}, (column:Int, ascending:Bool) -> {
+		}, -1, true, (column:Int, ascending:Bool) -> {
 			tableSortColumn = column;
 			tableSortAscending = ascending;
 		}, (column:Int, width:Float) -> {
@@ -2527,13 +2528,20 @@ class FrameworkSmoke {
 		var headerViewport = tableRoot.children[0];
 		var headerContent = headerViewport.children[0];
 		var firstHeaderSemantics:Null<Semantics> = headerContent.children[0].semantics;
+		var initiallySelected = -1;
+		tableRoot.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.Cell
+				&& semantics.states.contains(AccessibilityState.Selected))
+				initiallySelected = semantics.rowIndex * 10 + semantics.columnIndex;
+		});
 		if (tableSemantics.role != AccessibilityRole.Grid || tableSemantics.rowCount != 100000
 			|| tableSemantics.columnCount
-			!= 3 || table.selectedRow != 2 || tableBuiltCells.length == 0 || tableBuiltCells.length > 64
+			!= 3 || initiallySelected != 20 || tableBuiltCells.length == 0 || tableBuiltCells.length > 64
 			|| firstHeaderSemantics == null || firstHeaderSemantics.role != AccessibilityRole.ColumnHeader) return 251;
 		context.pointerDown(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
 		context.pointerUp(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
-		if (table.selectedRow != 3 || tableSelection != 3) return 252;
+		if (tableSelection != 3) return 252;
 		var selectedCell:Null<RenderNode> = null;
 		tableRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.Cell
@@ -2541,19 +2549,19 @@ class FrameworkSmoke {
 		});
 		if (selectedCell == null || !context.focusWidget(selectedCell.id)) return 254;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (table.selectedRow != 4 || table.selectedColumn != 0 || tableCellSelection != 40) return 255;
+		if (tableSelection != 4 || tableCellSelection != 40) return 255;
 		context.key(UiEventKind.KeyDown, UiKey.Right);
-		if (table.selectedRow != 4 || table.selectedColumn != 1 || tableCellSelection != 41) return 256;
+		if (tableSelection != 4 || tableCellSelection != 41) return 256;
 		context.pointerDown(12.0, 12.0, 0);
 		context.pointerUp(12.0, 12.0, 0);
-		if (table.sortColumn != 0 || !table.sortAscending || tableSortColumn != 0 || !tableSortAscending) return 257;
+		if (tableSortColumn != 0 || !tableSortAscending) return 257;
 		context.pointerDown(58.0, 12.0, 0);
 		context.pointerMove(78.0, 12.0);
 		context.pointerUp(78.0, 12.0, 0);
 		if (table.columns[0].width != 80.0 || tableResizeColumn != 0 || tableResizeWidth != 80.0) return 258;
 		tableRoot = context.submit(table, new LayoutFrame(240.0, 184.0));
 		var resizedHeader = tableRoot.children[0].children[0].children[0].resolved;
-		if (resizedHeader == null || resizedHeader.width != 80.0 || table.controller.maxScrollX != 20.0) return 259;
+		if (resizedHeader == null || resizedHeader.width != 80.0 || tableController.maxScrollX != 20.0) return 259;
 		var builtRows:Array<Int> = [];
 		var listController = new ScrollController();
 		var virtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(80.0)};
