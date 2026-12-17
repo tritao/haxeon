@@ -218,6 +218,7 @@ class WarmRebuildReuseMain {
 		discardedBuildsLeaveSessionValues(failures);
 		linesInsertedAbove(failures);
 		specializationOfAnEditedStructure(failures);
+		keyPathHelpersOfAnEditedUnit(failures);
 		helpersOfAnEditedDeclaration(failures);
 		functionMadeGeneric(failures);
 		creatorOfAGenericEnum(failures);
@@ -732,6 +733,44 @@ class WarmRebuildReuseMain {
 				failures.push('after an edit of a structure a generic class is specialized for${check ? ", checked" : ""}: '
 					+ Std.string(error));
 			}
+	}
+
+	/**
+	 * A key path literal is one helper with its accessors, however many units use the path. An edit that types one of them again
+	 * (the root's constructor, a function that uses the path) leaves the others unchanged, a static initializer of another module
+	 * among them: the warm build keeps the helpers for them, as a fresh one has them.
+	 */
+	static function keyPathHelpersOfAnEditedUnit(failures:Array<String>):Void {
+		var edits = [
+			{label: "the root's constructor", path: "Values.hx", from: "gap = 1.0", to: "gap = 1.5"},
+			{label: "a function that uses the path", path: "First.hx", from: "2.0", to: "2.0 + 0.0"}
+		];
+		for (check in [false, true])
+			for (edit in edits)
+				try {
+					var files = [
+						"Values.hx" => "struct Values { public var gap:Float; public function new() gap = 1.0; }",
+						"Rules.hx"
+							=> "class Rules { public static final gap:WritableKeyPath<Values, Float> = \\Values.gap; }",
+						"First.hx"
+							=> "class First { public static function set(v:Values):Void { var path:WritableKeyPath<Values, Float> = \\Values.gap; path.set(v, 2.0); } }",
+						"Main.hx"
+							=> "class Main { static function main():Int { var v = new Values(); First.set(v); Rules.gap.set(v, Rules.gap.get(v) + 40.0); return v.gap == 42.0 ? 42 : 1; } }"
+					];
+					var compiler = newCompiler(files);
+					compiler.options = new CompileOptions({checkReuse: check});
+					compiler.compile("Main");
+					var warm = rebuild(compiler, files,
+						files -> files.set(edit.path,
+						StringTools.replace(files.get(edit.path) ?? "", edit.from, edit.to))),
+						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+					if (warmBytes.compare(freshBytes) != 0)
+						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+				} catch (error:Dynamic) {
+					failures.push('after an edit of ${edit.label} with a key path${check ? ", checked" : ""}: ${Std.string(error)}');
+				}
 	}
 
 	/**
