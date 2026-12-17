@@ -80,8 +80,10 @@ class FrontendPrunePhase {
 			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), reached);
 			applyPrune(build, name, state, verdict, reached, settled ? count : -1);
 		}
-		if (fresh != null)
+		if (fresh != null) {
 			checkPrune(build, fresh);
+			checkOriginCalls(build);
+		}
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
@@ -411,6 +413,70 @@ class FrontendPrunePhase {
 		for (functionName in owners.keys())
 			if (!fresh.owners.exists(functionName))
 				throw new InternalError('--check-reuse: the prune gave "$functionName" an owner, where a fresh prune gives none');
+	}
+
+	/**
+	 * `--check-reuse`: a generated function that is not shared stays and goes with its origin (`pruneModule`), so only code made
+	 * with that origin calls it: the origin, what was made for it, and the lambdas written in either. A call from any other function
+	 * means the helper is used by name across units, and an edit that types its origin again drops it under unchanged callers: it
+	 * must be a shared helper, which stays while a unit that stays reads it (`ModuleFunctionEdges.shared`). The fresh prune
+	 * `checkPrune` compares with applies the same rules, so it cannot see this.
+	 */
+	static function checkOriginCalls(build:FrontendBuild):Void {
+		var modules = build.context.state.modules,
+			functions:Map<String, compiler.types.TypedAst.TypedFunction> = [];
+		for (name in build.names) {
+			var state = modules.get(name);
+			if (state != null)
+				for (unitName => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn != null)
+						functions.set(unitName, fn);
+				}
+		}
+		// Whether `caller` is `origin` or was made with it: its origin chain and its enclosing functions, followed both ways. A
+		// constructor is made with its class's field initializers, whose code its body takes in.
+		function madeWith(caller:String, origin:String):Bool {
+			var initialized = compiler.semantic.InitializerUnit.ownerClass(origin),
+				constructor = initialized == null ? null : initialized + ".new";
+			var pending = [caller], seen:Map<String, Bool> = [];
+			while (pending.length > 0) {
+				var current = pending.pop() ?? "";
+				if (current == origin || current == constructor)
+					return true;
+				if (seen.exists(current))
+					continue;
+				seen.set(current, true);
+				var fn = functions.get(current), enclosing = LambdaName.enclosing(current);
+				if (fn != null && fn.origin != null)
+					pending.push(fn.origin);
+				if (enclosing != null)
+					pending.push(enclosing);
+			}
+			return false;
+		}
+		for (name in build.names) {
+			var state = modules.get(name);
+			if (state != null)
+				for (caller => unit in state.units.all) {
+					var ir = unit.ir;
+					if (ir == null || unit.typed == null || unit.irPending)
+						continue;
+					for (callee in FrontendCompilation.callsIn(ir)) {
+						// A dispatch entry is made with its function and goes with it: what may call the function may call it.
+						var fn = functions.get(compiler.types.typing.calls.DefaultArguments.dispatchTarget(callee)
+							?? callee);
+						if (fn == null || ModuleFunctionEdges.shared(fn)
+							|| fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
+							continue;
+						final origin = fn.origin;
+						if (origin == null || madeWith(caller, origin))
+							continue;
+						throw new InternalError('--check-reuse: "$caller" calls "$callee", which is made for "$origin" and goes '
+							+ 'when it is typed again: a function used by name across units must be a shared helper');
+					}
+				}
+		}
 	}
 
 	/**

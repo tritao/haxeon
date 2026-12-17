@@ -58,6 +58,14 @@ the kept `TypedReaches`) and, for a created class, its members, constructor, ins
 
 A shared helper's `origin` is its subject (HELPER_OWNERSHIP.md): it decides which module holds the helper, not whether it stays.
 
+**Origin owns only what nothing else calls.** A generated function that is not shared stays and goes with its origin: a lambda,
+a per-use adapter, what was made while typing that one body. That is right only while code made with the origin is all that calls
+it. A function used by name across units must be a shared helper whose origin is its subject, kept by its users' `Unit` reads.
+Key path literals and their accessors broke the rule: they were made once per path and named after the first unit that used it, so
+an edit that typed that unit again dropped them under unchanged users. `--check-reuse` holds the rule after every prune
+(`FrontendPrunePhase.checkOriginCalls`): a kept function's call to a non-shared generated function from outside its origin chain
+fails the build.
+
 ### Cost
 
 `stillCalled` and `reachedSpecializations` run on every build today and walk every module's edges and every asker. The mark
@@ -96,7 +104,7 @@ state, replaced by each build that prunes, so a build that is not taken leaves t
 
 ## Checks
 
-- **Each step:** `--check-reuse` re-marks and compares on every build, and the warm-edit tests pass.
+- **Each step:** `--check-reuse` re-marks and compares on every build, holds the origin rule above, and the warm-edit tests pass.
 - **Steps 1 and 3:** the edit replay passes.
 - **Steps 2 and 4:** the perf guard passes, with no new baseline.
 - **Catalogue:** one new case per liveness edge, each failing when its edge is left out.
