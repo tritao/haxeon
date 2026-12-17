@@ -3,6 +3,7 @@ package compiler.compilation;
 import compiler.core.InternalError;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.EdgeGivers;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.typing.SpecializationMembers;
@@ -35,9 +36,16 @@ class ProgramUnitsMark {
 	 */
 	public final unitNotes:Map<String, Array<String>>;
 
+	/**
+	 * What gave each edge first in the marking afresh this mark comes from, while the builds since only followed units again
+	 * (`ProgramUnits.extended`); null when an extension added units, whose reasons it does not hold.
+	 */
+	public final givers:Null<EdgeGivers>;
+
 	public function new(facts:compiler.semantic.DeclarationFacts, words:Array<Int>, built:Array<String>,
 			builtSet:Map<String, Bool>, joined:Array<String>, specializedOwners:Array<String>,
-			specializedOwnerSet:Map<String, Bool>, setUp:Array<String>, unitNotes:Map<String, Array<String>>) {
+			specializedOwnerSet:Map<String, Bool>, setUp:Array<String>, unitNotes:Map<String, Array<String>>,
+			givers:Null<EdgeGivers>) {
 		this.facts = facts;
 		this.words = words;
 		this.built = built;
@@ -47,7 +55,14 @@ class ProgramUnitsMark {
 		this.specializedOwnerSet = specializedOwnerSet;
 		this.setUp = setUp;
 		this.unitNotes = unitNotes;
+		this.givers = givers;
 	}
+
+	/** This mark, holding `givers` as what gave each of its edges first. */
+	public function recordedBy(givers:Null<EdgeGivers>):ProgramUnitsMark
+		return givers == this.givers ? this : new ProgramUnitsMark(facts, words, built, builtSet, joined,
+			specializedOwners,
+			specializedOwnerSet, setUp, unitNotes, givers);
 
 	/** Whether `names` holds the exact same module list as `built` (valid when `joined.length == 0`). */
 	public function sameBuilt(names:Array<String>):Bool {
@@ -120,6 +135,15 @@ typedef ProgramUnitsBuild = {
 	final wholeReach:Null<Map<String, Bool>>;
 
 	/**
+	 * When `wholeReach` is null: what the program reaches as a whole walk finds it, when the session's record of the demand walk tells
+	 * it (`SemanticAssemblyResult.knownReach`), which a marking afresh reads as it does `wholeReach`.
+	 */
+	final knownReach:Null<Map<String, Bool>>;
+
+	/** Whether a changed body names less though the demand walk was kept (`SemanticAssemblyResult.namedLess`). */
+	final namedLess:Bool;
+
+	/**
 	 * With `--check-reuse`, when `wholeReach` is null: what a whole-program demand walk reaches
 	 * (`SemanticAssemblyResult.checkedReach`), against which marking afresh checks that no kept body stopped being reached.
 	 */
@@ -148,7 +172,10 @@ typedef ProgramUnitsBuild = {
  * stale and not the program's, nor is what a unit typed again made in an earlier typing and did not make again.
  *
  * Adding units and edges cannot take a unit out, so a build that can lose none extends the last build's mark from what it typed and
- * recorded; one that can (`lost`) marks afresh. `--check-reuse` marks afresh in every build and compares.
+ * recorded; one that can (`lost`) marks afresh. A marking afresh notes what gave each edge first (`EdgeGivers`, an edge being a unit
+ * or a created class), and while the mark holds that record, a unit followed again that still gives each edge it gave first takes
+ * nothing out, whatever else it stopped giving (docs/design/REACHABILITY_REUSE.md). `--check-reuse` marks afresh in every build and
+ * compares.
  */
 class ProgramUnits {
 	final build:ProgramUnitsBuild;
@@ -195,9 +222,35 @@ class ProgramUnits {
 	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 	final created:Map<String, Bool> = [];
 
+	/** What gave each edge first, which a marking afresh notes; null for one that does not, and for an extension. */
+	final recording:Null<EdgeGivers>;
+
+	/** The unit whose edges are being followed, `""` for a root or a created class's declaration. */
+	var giving = "";
+
+	/**
+	 * How many units of the mark this marking visited (`live`), so that it tells whether the roots of a build alone found more: a unit
+	 * without a fact (a lambda) is part of its function's.
+	 */
+	var visits = 0;
+
+	/** While an extension follows a unit that gave an edge first in `last.givers`, the units and classes it gives now. */
+	var givesUnits:Null<Map<String, Bool>> = null;
+
+	var givesClasses:Null<Map<String, Bool>> = null;
+
+	/** Whether each unit an extension followed again still gives the edges it gave first. */
+	var keptFirsts = true;
+
+	/** The contexts of the edges `EdgeGivers` records: a unit marked, and a class created. */
+	static inline final UNITS = "";
+
+	static inline final CLASSES = "class";
+
 	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>,
-			reach:Null<Map<String, Bool>>) {
+			reach:Null<Map<String, Bool>>, records:Bool) {
 		this.build = build;
+		recording = records ? new EdgeGivers(visited) : null;
 		modules = build.session.modules;
 		facts = build.session.declarationFacts;
 		baseBuiltSet = builtMap;
@@ -219,12 +272,17 @@ class ProgramUnits {
 		var kept = last == null ? null : lost(build, last, builtMap) ? null : extended(build, last, builtMap);
 		var mark = kept;
 		if (mark == null || build.checkReuse) {
-			var reach = build.wholeReach != null ? build.wholeReach : build.checkReuse ? build.checkedReach : null;
-			var fresh = afresh(build, builtMap, reach);
-			if (kept != null)
+			// What the program reaches, walked whole or known, makes the library bodies typed code no longer reaches leave; a marking
+			// with it notes what gave each edge first, for the next builds to extend, as a library body is then a root only while the
+			// program reaches it.
+			var reach = build.wholeReach ?? build.knownReach,
+				checking = reach == null && build.checkReuse ? build.checkedReach : null,
+				fresh = afresh(build, builtMap, reach ?? checking, scope != null && kept == null && reach != null);
+			if (kept != null) {
 				compare(build, kept, fresh, "extended from the last build's");
-			else if (build.checkReuse && build.wholeReach == null && build.checkedReach != null) {
-				var unchecked = afresh(build, builtMap, null);
+				fresh = fresh.recordedBy(kept.givers);
+			} else if (checking != null) {
+				var unchecked = afresh(build, builtMap, null, false);
 				compare(build, unchecked, fresh, "marked as a build that keeps unreached library bodies marks them");
 			}
 			mark = fresh;
@@ -240,10 +298,15 @@ class ProgramUnits {
 		return mark;
 	}
 
-	static function afresh(build:ProgramUnitsBuild, builtMap:Map<String, Bool>,
-			reach:Null<Map<String, Bool>>):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, null, builtMap, reach);
-		marker.markRoots();
+	/**
+	 * The program's units marked afresh, with `records` noting what gave each edge first. The roots every build of these sources has
+	 * are followed before the units this build typed, which are roots of this build alone: the record is kept only when they find
+	 * nothing more, so that each unit it holds has a reason the next builds have too.
+	 */
+	static function afresh(build:ProgramUnitsBuild, builtMap:Map<String, Bool>, reach:Null<Map<String, Bool>>,
+			records:Bool):ProgramUnitsMark {
+		var marker = new ProgramUnits(build, null, builtMap, reach, records);
+		marker.markLastingRoots();
 		for (typedClass in build.typedClasses)
 			for (field in typedClass.fields)
 				if (field.isStatic && field.initializer != null)
@@ -255,7 +318,10 @@ class ProgramUnits {
 				marker.markIfRoot(facts.name(id), modules.get(record.module));
 		}
 		marker.run();
-		return marker.made();
+		var visits = marker.visits;
+		marker.markTyped();
+		marker.run();
+		return marker.made(marker.visits == visits);
 	}
 
 	/**
@@ -263,9 +329,10 @@ class ProgramUnits {
 	 * what the build typed and recorded, and the specialized owners and set-up units the last build did not have.
 	 */
 	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark,
-			builtMap:Map<String, Bool>):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, last, builtMap, null);
-		marker.markRoots();
+			builtMap:Map<String, Bool>):Null<ProgramUnitsMark> {
+		var marker = new ProgramUnits(build, last, builtMap, null, false);
+		marker.markTyped();
+		marker.markLastingRoots();
 		var facts = marker.facts;
 		// A record written in this build that gained a `Unit` read (or an edited field initializer) is followed though
 		// the last mark has its unit.
@@ -276,7 +343,9 @@ class ProgramUnits {
 			var name = facts.name(id);
 			if (!last.hasId(id))
 				marker.markIfRoot(name, marker.modules.get(record.module));
-			else if (gainedUnitRead(facts, cast before, record)
+			// With what gave each edge first, a record that lost a read is followed again too, to check it gave none of them first.
+			else if (!sameReads(cast before, record)
+				&& (last.givers != null || gainedUnitRead(facts, cast before, record))
 				|| compiler.semantic.InitializerUnit.ownerClass(name) != null)
 				marker.live(name, marker.modules.get(record.module), true);
 		});
@@ -300,17 +369,18 @@ class ProgramUnits {
 					}
 			}
 		marker.run();
-		return marker.made();
+		return marker.keptFirsts ? marker.made(true) : null;
 	}
 
 	/**
-	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a module left the build, a specialized
+	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a changed body names less while the mark
+	 * holds no record of what gave each edge first (`ProgramUnitsMark.givers`), a module left the build, a specialized
 	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record,
 	 * a record lost a `Unit` read, or a unit typed again no longer made something of the mark it made before. A unit without a fact
 	 * counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
-		if (build.wholeReach != null)
+		if (build.wholeReach != null || build.namedLess && last.givers == null)
 			return true;
 		if (built != last.builtSet)
 			for (module in last.built)
@@ -375,6 +445,9 @@ class ProgramUnits {
 				lostRead = true;
 				return;
 			}
+			// What gave each edge first tells whether a read it lost took anything out (`extended`).
+			if (last.givers != null)
+				return;
 			var reads:Map<Int, Bool> = [for (fact in now.reads) fact => true];
 			for (fact in was.reads)
 				if (!reads.exists(fact) && facts.aspect(fact) == FactAspect.Unit) {
@@ -409,27 +482,30 @@ class ProgramUnits {
 		return record != null && record.revision >= facts.buildRevision ? record : null;
 	}
 
-	/** Whether record `now` reads a `Unit` fact record `was` did not; any, when there was none. */
+	/** Whether record `now` reads what record `was` read, in its order. */
+	static function sameReads(was:Null<compiler.semantic.DeclarationFacts.UnitReads>,
+			now:compiler.semantic.DeclarationFacts.UnitReads):Bool {
+		if (was == null)
+			return false;
+		var before = was.reads, after = now.reads;
+		if (before == after)
+			return true;
+		if (before.length != after.length)
+			return false;
+		for (index in 0...after.length)
+			if (before[index] != after[index])
+				return false;
+		return true;
+	}
+
+	/** Whether record `now`, which reads otherwise than record `was`, reads a `Unit` fact `was` did not; any, when there was none. */
 	static function gainedUnitRead(facts:compiler.semantic.DeclarationFacts,
 			was:Null<compiler.semantic.DeclarationFacts.UnitReads>,
 			now:compiler.semantic.DeclarationFacts.UnitReads):Bool {
 		if (was == null)
 			return true;
-		var before = was.reads, after = now.reads;
-		if (before == after)
-			return false;
-		if (before.length == after.length) {
-			var same = true;
-			for (index in 0...after.length)
-				if (before[index] != after[index]) {
-					same = false;
-					break;
-				}
-			if (same)
-				return false;
-		}
-		var known:Map<Int, Bool> = [for (fact in before) fact => true];
-		for (fact in after)
+		var known:Map<Int, Bool> = [for (fact in was.reads) fact => true];
+		for (fact in now.reads)
 			if (!known.exists(fact) && facts.aspect(fact) == FactAspect.Unit)
 				return true;
 		return false;
@@ -484,13 +560,20 @@ class ProgramUnits {
 		return true;
 	}
 
-	function made():ProgramUnitsMark {
+	/**
+	 * The mark this marking found, with what gave each edge first when `recorded` holds: the record this marking made, or the last
+	 * mark's when this one extends it with no unit it did not have.
+	 */
+	function made(recorded:Bool):ProgramUnitsMark {
 		var prev = last;
 		if (prev != null && added.length == 0 && !unitNotesChanged && joined.length == prev.joined.length
 			&& baseBuiltSet == prev.builtSet
 			&& sameOwnerSet(prev.specializedOwnerSet, build.currentSpecializedOwners)
 			&& sameSetUp(prev.setUp, build.setUp))
 			return prev;
+		var record = recording;
+		var givers = !recorded ? null : record != null ? record.done() : prev != null
+			&& added.length == 0 ? prev.givers : null;
 		joined.sort(Reflect.compare);
 		var setUp = build.setUp;
 		var nextBuilt = joined.length == 0
@@ -499,7 +582,7 @@ class ProgramUnits {
 		var ownerList = [for (owner in build.currentSpecializedOwners.keys()) owner];
 		var ownerSet = [for (owner in ownerList) owner => true];
 		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added), nextBuilt, nextBuiltSet, joined,
-			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name], unitNotes);
+			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name], unitNotes, givers);
 	}
 	function classOf(name:String):Null<compiler.syntax.Ast.AstClass> {
 		var map = classesByName;
@@ -520,11 +603,10 @@ class ProgramUnits {
 	}
 
 	/**
-	 * The roots every build has: what it typed (filtered by `reach` when checking/dropping reachability), what the set-up asks
-	 * for, and the specialized owners the program has. A unit typed again whose record changed is a write of the build, which
-	 * `extended` follows again.
+	 * The roots of what the build typed (filtered by `reach` when checking/dropping reachability). A unit typed again whose record
+	 * changed is a write of the build, which `extended` follows again.
 	 */
-	function markRoots():Void {
+	function markTyped():Void {
 		if (reach == null) {
 			for (name in build.typedByName.keys())
 				live(name, null, last != null);
@@ -532,6 +614,12 @@ class ProgramUnits {
 			for (name in build.typedByName.keys())
 				markIfRoot(name, holderOf(name, null));
 		}
+	}
+
+	/**
+	 * The roots every build has while `lost` finds none gone: what the set-up asks for, and the specialized owners the program has.
+	 */
+	function markLastingRoots():Void {
 		var setUp = build.setUp;
 		if (setUp != null)
 			for (name in setUp.keys())
@@ -646,9 +734,25 @@ class ProgramUnits {
 	}
 
 	/**
-	 * Marks a created class and its base chain: its constructor, all declared methods, and its instance field initializers.
+	 * Marks a created class and its base chain: its constructor, all declared methods, and its instance field initializers. What it
+	 * marks is the declaration's, which only a marking afresh decides again, not the edges of the unit that creates the class.
 	 */
 	function create(name:String):Void {
+		var record = recording, units = givesUnits, classes = givesClasses, giver = giving;
+		if (record != null)
+			record.take(CLASSES, name, giver);
+		if (classes != null)
+			classes.set(name, true);
+		giving = "";
+		givesUnits = null;
+		givesClasses = null;
+		createChain(name);
+		giving = giver;
+		givesUnits = units;
+		givesClasses = classes;
+	}
+
+	function createChain(name:String):Void {
 		var current:Null<String> = name, seen = 0;
 		while (current != null && !created.exists(current) && seen++ < 64) {
 			created.set(current, true);
@@ -676,6 +780,11 @@ class ProgramUnits {
 	 * mark has is followed only `again`, when its record or body may have changed.
 	 */
 	function live(name:String, holder:Null<ModuleState>, again = false):Void {
+		var givers = recording, units = givesUnits;
+		if (givers != null)
+			givers.take(UNITS, name, giving);
+		if (units != null)
+			units.set(name, true);
 		if (visited.exists(name))
 			return;
 		var id = facts.existing(FactAspect.Unit, name);
@@ -685,6 +794,8 @@ class ProgramUnits {
 		if (!again && id >= 0 && last != null && last.hasId(id))
 			return;
 		visited.set(name, true);
+		if (id >= 0)
+			visits++;
 		if (id >= 0 && (record != null || build.typedByName.exists(name)
 			|| build.currentSpecializedOwners.exists(name)
 			|| build.setUp != null && build.setUp.exists(name)) && (last == null || !last.hasId(id)))
@@ -694,73 +805,99 @@ class ProgramUnits {
 		queue.push(name);
 	}
 
-	function run():Void
+	function run():Void {
 		while (queue.length > 0) {
 			var name = queue.pop() ?? "";
-			var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
-			if (record != null)
-				for (fact in record.reads)
-					if (facts.aspect(fact) == FactAspect.Unit)
-						live(facts.name(fact), null);
-			var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
-			if (initOwner != null) {
-				var typedClass = typedClassOf(initOwner);
-				if (typedClass != null)
-					for (field in typedClass.fields) {
-						var initializer = field.initializer;
-						if (initializer != null
-							&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
-							beginNotes(null);
-							initializer.reaches(noteReach, create);
-							endNotes(name);
-							break;
-						}
-					}
-				if (record != null) {
-					var initHolder = modules.get(record.module);
-					if (initHolder != null) {
-						var made = madeFor(initHolder).get(name);
-						if (made != null)
-							for (child in made)
-								live(child, initHolder);
+			follow(name);
+			var held = last == null ? null : last.givers, units = givesUnits, classes = givesClasses;
+			giving = "";
+			givesUnits = null;
+			givesClasses = null;
+			if (held != null && units != null && classes != null
+				&& !held.keeps(name,
+				(context, subject) -> context == CLASSES ? classes.exists(subject) : units.exists(subject)))
+				keptFirsts = false;
+		}
+	}
+
+	/**
+	 * Follows the edges of unit `name`, noting what it gives first when the marking records that, and what it gives when an extension
+	 * follows again a unit the last mark's record followed. A unit of the last mark that record did not follow has no reason it knows.
+	 */
+	function follow(name:String):Void {
+		var id = facts.existing(FactAspect.Unit, name), held = last == null ? null : last.givers;
+		giving = name;
+		if (held != null) {
+			if (held.gaveFirst(name)) {
+				givesUnits = [];
+				givesClasses = [];
+			} else if (!held.followed(name) && id >= 0 && last != null && last.hasId(id))
+				keptFirsts = false;
+		}
+		var record = facts.unitRecord(id);
+		if (record != null)
+			for (fact in record.reads)
+				if (facts.aspect(fact) == FactAspect.Unit)
+					live(facts.name(fact), null);
+		var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
+		if (initOwner != null) {
+			var typedClass = typedClassOf(initOwner);
+			if (typedClass != null)
+				for (field in typedClass.fields) {
+					var initializer = field.initializer;
+					if (initializer != null
+						&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
+						beginNotes(null);
+						initializer.reaches(noteReach, create);
+						endNotes(name);
+						break;
 					}
 				}
-				continue;
+			if (record != null) {
+				var initHolder = modules.get(record.module);
+				if (initHolder != null) {
+					var made = madeFor(initHolder).get(name);
+					if (made != null)
+						for (child in made)
+							live(child, initHolder);
+				}
 			}
-			var holder = holderOf(name, record);
-			if (holder == null)
-				continue;
-			var fn = holder.units.typed(name);
-			if (fn == null)
-				continue;
-			if (!hasModule(holder.name) && ModuleFunctionEdges.shared(fn)) {
-				inBuildExtra.set(holder.name, true);
-				joined.push(holder.name);
-			}
-			var made = madeFor(holder).get(name), typedAgain = build.typedByName.exists(name);
-			if (made != null)
-				for (child in made)
-					if (!typedAgain || build.typedByName.exists(child))
-						live(child, holder);
-			var physicalOwner = fn.physicalOwner;
-			if (physicalOwner != null)
-				live(physicalOwner, null);
-			if (StringTools.endsWith(name, ".new")) {
-				var ownerClass = name.substr(0, name.length - 4);
-				var typedClass = typedClassOf(ownerClass);
-				if (typedClass != null)
-					for (field in typedClass.fields)
-						if (!field.isStatic && field.initializer != null)
-							live(compiler.semantic.InitializerUnit.of(ownerClass, field.name), null);
-			}
-			var released = fn.releasedReaches;
-			beginNotes(fn);
-			if (released != null)
-				released.follow(noteReach, create);
-			else
-				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, noteReach, create);
-			endNotes(name, fn);
+			return;
 		}
+		var holder = holderOf(name, record);
+		if (holder == null)
+			return;
+		var fn = holder.units.typed(name);
+		if (fn == null)
+			return;
+		if (!hasModule(holder.name) && ModuleFunctionEdges.shared(fn)) {
+			inBuildExtra.set(holder.name, true);
+			joined.push(holder.name);
+		}
+		var made = madeFor(holder).get(name), typedAgain = build.typedByName.exists(name);
+		if (made != null)
+			for (child in made)
+				if (!typedAgain || build.typedByName.exists(child))
+					live(child, holder);
+		var physicalOwner = fn.physicalOwner;
+		if (physicalOwner != null)
+			live(physicalOwner, null);
+		if (StringTools.endsWith(name, ".new")) {
+			var ownerClass = name.substr(0, name.length - 4);
+			var typedClass = typedClassOf(ownerClass);
+			if (typedClass != null)
+				for (field in typedClass.fields)
+					if (!field.isStatic && field.initializer != null)
+						live(compiler.semantic.InitializerUnit.of(ownerClass, field.name), null);
+		}
+		var released = fn.releasedReaches;
+		beginNotes(fn);
+		if (released != null)
+			released.follow(noteReach, create);
+		else
+			compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, noteReach, create);
+		endNotes(name, fn);
+	}
 
 	/**
 	 * The module holding function `name`: its record's, its owner's, or the one it was reached in. A shared helper has one holder

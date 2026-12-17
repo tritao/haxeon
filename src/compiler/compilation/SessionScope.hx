@@ -188,6 +188,12 @@ class SessionScope {
 	public var programUnits(get, set):Null<ProgramUnits.ProgramUnitsMark>;
 
 	/**
+	 * What gave each edge first in the last demand walk that reached everything the program does (`DemandedBodies`), while later builds
+	 * only extended what it reaches; null when none holds. A written value (`demandGivers`).
+	 */
+	public var demandWalkGivers(get, set):Null<compiler.semantic.EdgeGivers>;
+
+	/**
 	 * Where the last check of the units against what they read stood (`DeclarationFacts.UnitCheck`), which the next build's check
 	 * starts from; null before one, and in a compile without a session, whose check takes every unit. A written value (`unitChecks`),
 	 * so it is undone with the units' records it vouches for.
@@ -210,6 +216,7 @@ class SessionScope {
 	final linkedIndices:WrittenQueryKind<HlLinkedIndices>;
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
 	final units:WrittenQueryKind<ProgramUnits.ProgramUnitsMark>;
+	final demandGivers:WrittenQueryKind<compiler.semantic.EdgeGivers>;
 	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
@@ -254,6 +261,7 @@ class SessionScope {
 		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices"));
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"));
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
+		demandGivers = queries.register(new WrittenQueryKind<compiler.semantic.EdgeGivers>("session-demand-givers"));
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"));
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"));
 		stageMemos.registerWarmCaches();
@@ -327,6 +335,14 @@ class SessionScope {
 
 	inline function set_programUnits(value:Null<ProgramUnits.ProgramUnitsMark>):Null<ProgramUnits.ProgramUnitsMark> {
 		units.write(0, value);
+		return value;
+	}
+
+	inline function get_demandWalkGivers():Null<compiler.semantic.EdgeGivers>
+		return demandGivers.value(0);
+
+	inline function set_demandWalkGivers(value:Null<compiler.semantic.EdgeGivers>):Null<compiler.semantic.EdgeGivers> {
+		demandGivers.write(0, value);
 		return value;
 	}
 

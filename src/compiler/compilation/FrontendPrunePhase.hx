@@ -106,6 +106,8 @@ class FrontendPrunePhase {
 			currentSpecializedOwners: build.currentSpecializedOwners,
 			setUp: reads == null ? null : reads.programUnits,
 			wholeReach: build.semanticAssembly.wholeReach,
+			knownReach: build.semanticAssembly.knownReach,
+			namedLess: build.semanticAssembly.namedLess,
 			checkedReach: build.semanticAssembly.checkedReach,
 			classes: build.semanticAssembly.canonicalProgram.classes,
 			typedClasses: build.typed().classes,

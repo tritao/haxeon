@@ -150,6 +150,18 @@ typedef SemanticAssemblyResult = {
 	final wholeReach:Null<Map<String, Bool>>;
 
 	/**
+	 * When `wholeReach` is null: everything the program reaches as a whole walk finds it, when the session's record of the demand walk
+	 * tells it (`DemandedBodies.holdsAfter`); else null.
+	 */
+	final knownReach:Null<Map<String, Bool>>;
+
+	/**
+	 * Whether a changed body names less than its last scan found though the demand walk was kept (`DemandedBodies.keepsFirsts`): typed
+	 * code can have stopped reaching a unit all the same, which the prune finds from what its units give (`ProgramUnits`).
+	 */
+	final namedLess:Bool;
+
+	/**
 	 * With `--check-reuse`, when `wholeReach` is null: everything the program reaches all the same, from which the prune checks that
 	 * no body it keeps has stopped being reached (`FrontendCompilation.sweepUnreachedBodies`).
 	 */
@@ -247,6 +259,8 @@ class SemanticAssembly {
 			invalidated: [],
 			selected: [],
 			wholeReach: null,
+			knownReach: null,
+			namedLess: false,
 			checkedReach: null,
 			invalidations: keepInvalidations ? result.invalidations : [],
 			entryPoint: result.entryPoint,
@@ -1481,35 +1495,66 @@ class SemanticAssembly {
 							&& hasUnitRecord(facts, fnName, moduleName))
 							changedKept.push(fnName);
 			}
+		// What gave each edge first in the last walk that reached what a whole walk does (`DemandedBodies.keepsFirsts`); without one,
+		// this walk notes it, which it keeps when it reaches that too, as the first of a session does.
+		var demandScope = context.session,
+			givers = demandScope == null ? null : demandScope.demandWalkGivers;
 		var walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 			session.canonicalOf, programNames,
 			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 			invalidModules,
-			false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
+			false, null, retainScanned, settledWarm, keptClasses, derivedByModule,
+			demandScope != null && givers == null, givers);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.lastBuild.demandRoots) {
 			reachMayDrop = reachMayDrop || session.lastBuild.demandRoots != "";
 			session.lastBuild.demandRoots = roots;
 		}
-		// A changed body that names less than its last scan found can have been the last to reach a library body.
+		// A changed body that names less than its last scan found can have been the last to reach a library body, unless the last walk
+		// that reached everything found something else name first all it no longer names.
+		var namedLess = false;
 		if (!reachMayDrop)
 			for (name => references in walk.scanned) {
 				var owner = owners.get(name),
 					state = owner == null ? null : modules.get(owner),
-					before = state == null ? null : state.bodyReferencesOf(name);
-				if (before != null && before.anyLeftOutOf(references)) {
+					before = state == null ? null : state.bodyReferencesOf(name),
+					known = givers;
+				if (before != null && before.anyLeftOutOf(references))
+					namedLess = true;
+				if (known != null ? !DemandedBodies.keepsFirsts(known, name, references) : namedLess) {
 					reachMayDrop = true;
 					break;
 				}
 			}
+		// The record still holds when the walk reached nothing it did not: the program then reaches what the record's walk reached.
+		// One that reached more knows what it added only from this walk, which does not reach all the program does, so a build whose
+		// bodies also name less walks whole.
+		var heldGivers = givers != null && !reachMayDrop
+			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? givers : null;
+		if (namedLess && heldGivers == null)
+			reachMayDrop = true;
+		var made = walk.givers,
+			knownReach = reachMayDrop ? null : heldGivers != null ? heldGivers.reached : made != null
+				? made.reached : null;
 		var wholeReach:Null<Map<String, Bool>> = null, checkedReach:Null<Map<String, Bool>> = null;
-		if (!reachMayDrop && context.options.checkReuse)
+		if (!reachMayDrop && context.options.checkReuse) {
 			checkedReach = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners,
 				modules, session.canonicalOf,
 				programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept,
 				invalid,
 				invalidModules, true,
 				walk.scanned.copy()).reached;
+			// Walked whole again, the program reaches what the record says it does.
+			if (knownReach != null) {
+				var held = knownReach;
+				for (name in held.keys())
+					if (!checkedReach.exists(name))
+						throw new InternalError('--check-reuse: the demand walk was kept, yet walking it whole no longer reaches $name');
+				for (name in checkedReach.keys())
+					if (!held.exists(name))
+						throw new InternalError('--check-reuse: the demand walk was kept, yet walking it whole reaches $name too');
+			}
+		}
 		function rebuildEagerProgram():AstProgram {
 			materializeAllEager();
 			stayLazy = false;
@@ -1591,9 +1636,12 @@ class SemanticAssembly {
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 				invalidModules,
 				true,
-				walk.scanned);
+				walk.scanned, true, false, null, null, demandScope != null);
 			wholeReach = walk.reached;
-		}
+			if (demandScope != null)
+				demandScope.demandWalkGivers = walk.givers;
+		} else if (demandScope != null && heldGivers == null && (givers != null || walk.givers != null))
+			demandScope.demandWalkGivers = walk.givers;
 		// The next walk follows what this one scanned; a compile that keeps no session has no next walk.
 		var scope = context.session;
 		if (scope != null)
@@ -1911,6 +1959,8 @@ class SemanticAssembly {
 			materializeProgram: materializeProgramFn,
 			selected: selected,
 			wholeReach: wholeReach,
+			knownReach: knownReach,
+			namedLess: namedLess && wholeReach == null,
 			checkedReach: checkedReach,
 			invalidations: invalidationReasons == null ? [] : orderedInvalidations(invalidationReasons),
 			entryPoint: entryPoint,

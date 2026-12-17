@@ -53,6 +53,18 @@ the same edges.
 Adding a call of a function already reached went from 588 to 375 ms, and undoing it from 787 to 556 ms. Two walks over the program's
 types, one after inlining and one in the backend had taken about 228 ms of it.
 
+**2b. The walks before lowering hold while their reasons stand (done).** Step 1 still started afresh when a changed body named less
+than before. Both walks now keep what gave each edge first (`EdgeGivers`), made by their last walk afresh and kept in the session.
+`DemandedBodies` takes an edge as a name read in its scope, a type created or a method called in a module, and a body that names less
+keeps the walk when it still names each thing it named first and the walk reached nothing the record did not. The program then reaches
+what the record's walk reached, which also tells `ProgramUnits` which library bodies stay roots. `ProgramUnits` takes an edge as a unit
+or a created class; a unit followed again that still gives each edge it gave first keeps the mark extended instead of marking afresh.
+What else each walk reads is unchanged: a declaration change, a module leaving, changed static extensions or demand roots still walk
+afresh, and a unit that only typed code roots (a specialization asked for in this build) is a root of that build alone, so a record is
+kept only when such roots find nothing the lasting roots did not.
+
+Undoing the added call of step 2 went from 563 to 376 ms; the call edit of the guard from 1.020 to 0.973 G instructions.
+
 **3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
 (`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes
 that joined, and the functions read that give new edges. The walk follows those and gives a new result; the callers see a kept one, so

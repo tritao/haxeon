@@ -32,6 +32,11 @@ import compiler.syntax.Ast.AstType;
  * the program does, settled or not, as a fresh build's walk would, following a settled body's references as its last scan
  * found them (`ModuleSessionRecord.bodyReferences`) and scanning one that has none. Every scan's references are given back
  * (`DemandedWalk.scanned`) for the modules to keep.
+ *
+ * A walk that reaches everything the program does, whole or the first of a session, notes what gave each edge first (`EdgeGivers`),
+ * an edge being a name, a type or a method a body names, read where it names it. The session keeps that record while later builds
+ * only extend what the program reaches (`holdsAfter`), and a build whose changed bodies still name everything they named first has
+ * dropped nothing (`keepsFirsts`): it keeps the result instead of walking whole (docs/design/REACHABILITY_REUSE.md).
  */
 class DemandedBodies {
 	final program:AstProgram;
@@ -89,12 +94,29 @@ class DemandedBodies {
 	final lowers:Bool;
 	final anyPendingIr:Bool;
 
+	/** What gave each edge first, when the walk records it (`EdgeGivers`). */
+	final givers:Null<EdgeGivers>;
+
+	/** The session's record, which the walk tells whether it reached beyond (`beyond`). */
+	final within:Null<EdgeGivers>;
+
+	/** Whether the walk reached a body `within` did not, settled or not. */
+	var beyond = false;
+
+	/**
+	 * Whether the walk passed something by as settled, started from changed bodies, or left out what lowering calls: it found other
+	 * than a whole walk would.
+	 */
+	var partial = false;
+
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
 			modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>, names:ProgramNames,
 			invalid:Map<String, Bool>, invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool,
-			scanned:Map<String, StoredReferences>, retainScanned:Bool) {
+			scanned:Map<String, StoredReferences>, retainScanned:Bool, records:Bool, within:Null<EdgeGivers>) {
 		this.whole = whole;
+		this.within = within;
+		givers = records ? new EdgeGivers(reached) : null;
 		this.lowers = lowers;
 		var pendingIr = false;
 		if (lowers)
@@ -131,7 +153,10 @@ class DemandedBodies {
 		if (whole || anyPendingIr)
 			return false;
 		var state = modules.get(name);
-		return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
+		if (state == null || state.lastGoodRevision != state.revision || invalidModules.exists(name))
+			return false;
+		partial = true;
+		return true;
 	}
 
 	/** The references `name`'s last scan found: this walk's, else its module's; null when no scan was kept. */
@@ -189,7 +214,8 @@ class DemandedBodies {
 	 * the build exports (`exported`: a Wasm module's exports) and, unless the walk is whole, each of `changed`, a kept body that
 	 * changed. A build that `lowers` also roots what lowering calls; one that does not leaves that to the next build that does,
 	 * which finds it not yet typed, unless the walk is whole. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
-	 * changed, which are not settled.
+	 * changed, which are not settled. When it `records`, the walk notes what gave each edge first, and gives that back when it reached
+	 * everything a whole walk does; given the session's record `within`, it tells whether it reached a body that one did not.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>,
@@ -198,12 +224,53 @@ class DemandedBodies {
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
-			?derivedNamesByModule:Map<String, Array<String>>):DemandedWalk {
+			?derivedNamesByModule:Map<String, Array<String>>, records = false, ?within:EdgeGivers):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, canonicalOf, names, invalid,
-			invalidModules, whole, lowers, scanned ?? [], retainScanned);
+			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule);
-		return {reached: walk.reached, scanned: walk.scanned};
+		var givers = walk.givers;
+		return {
+			reached: walk.reached,
+			scanned: walk.scanned,
+			givers: givers == null || walk.partial ? null : givers.done(),
+			beyond: walk.beyond
+		};
+	}
+
+	/**
+	 * Whether `references`, what body `name` names now, still name everything it named first in the walk that made `record`: if so,
+	 * an edit of it that names less takes nothing out of what that walk reached.
+	 */
+	public static function keepsFirsts(record:EdgeGivers, name:String, references:StoredReferences):Bool {
+		if (!record.gaveFirst(name))
+			return true;
+		var named:Map<String, Bool> = [], types:Map<String, Bool> = [], methods:Map<String, Bool> = [];
+		for (index in 0...references.namesCount())
+			named.set(references.name(index), true);
+		for (index in 0...references.typesCount())
+			types.set(references.type(index), true);
+		for (index in 0...references.methodsCount())
+			methods.set(references.method(index), true);
+		// The contexts are the body's own (`follow`), so the kind alone tells where to look.
+		return record.keeps(name, (context, subject) -> StringTools.startsWith(context, TYPES)
+			? types.exists(subject) : StringTools.startsWith(context, METHODS)
+			? methods.exists(subject) : named.exists(subject));
+	}
+
+	/**
+	 * Whether `record` still holds after a build whose walk is `walk` and whose changed bodies are `invalid`, once the build took
+	 * nothing out (`keepsFirsts`): the walk, given the record, reached nothing it did not (`beyond`), so the program reaches what the record's walk
+	 * reached (`EdgeGivers.reached`), and each changed body the record follows was scanned again, so that the next build compares what
+	 * it names. Else what an edit added was reached through edges the record has no giver of.
+	 */
+	public static function holdsAfter(record:EdgeGivers, walk:DemandedWalk, invalid:Map<String, Bool>):Bool {
+		if (walk.beyond)
+			return false;
+		for (name in invalid.keys())
+			if (record.followed(name) && !walk.scanned.exists(name))
+				return false;
+		return true;
 	}
 
 	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
@@ -212,9 +279,12 @@ class DemandedBodies {
 		// A whole walk reaches what a fresh build's would, which keeps no body: a kept library body the edit changed is the
 		// program's only if something still reaches it, as the edit may have removed its last caller (a static's initializer).
 		if (!whole)
-			for (name in changed)
+			for (name in changed) {
+				partial = true;
 				reach(name);
+			}
 		if (settledWarm && !whole) {
+			partial = true;
 			for (module in invalidModules.keys()) {
 				var state = modules.get(module);
 				if (state == null)
@@ -264,6 +334,8 @@ class DemandedBodies {
 		if (lowers || whole)
 			for (name in StdlibNames.ALL)
 				reach(name);
+		else
+			partial = true;
 		if (settledWarm && !whole && keptClasses != null) {
 			for (className in keptClasses)
 				create(className);
@@ -299,7 +371,7 @@ class DemandedBodies {
 					continue;
 				var references = storedReferences(name);
 				if (references != null)
-					follow(references, owners.get(name), ownerOf(name));
+					follow(references, owners.get(name), ownerOf(name), name);
 				continue;
 			}
 			if (threads > 1 && pending.length >= 64) {
@@ -324,7 +396,7 @@ class DemandedBodies {
 						continue;
 					if (retainScanned)
 						scanned.set(fn.name, stored);
-					follow(stored, owners.get(fn.name), ownerOf(fn.name));
+					follow(stored, owners.get(fn.name), ownerOf(fn.name), fn.name);
 				}
 				continue;
 			}
@@ -348,9 +420,17 @@ class DemandedBodies {
 	function reach(name:String):Void {
 		if (reached.exists(name) || !owners.exists(name))
 			return;
-		var isSettled = settled(name);
-		if (isSettled && !whole || functionNamed(name) == null)
+		var isSettled = settled(name), known = within;
+		if (isSettled && !whole) {
+			partial = true;
+			if (known != null && !known.followed(name))
+				beyond = true;
 			return;
+		}
+		if (functionNamed(name) == null)
+			return;
+		if (known != null && !known.followed(name))
+			beyond = true;
 		reached.set(name, true);
 		// A settled body a whole walk reaches is followed by its last scan; one only typed code reached was never scanned.
 		if (isSettled && storedReferences(name) != null)
@@ -428,12 +508,16 @@ class DemandedBodies {
 	}
 
 	function settledType(members:Array<String>):Bool {
+		if (whole || anyPendingIr || members.length == 0)
+			return false;
 		for (member in members) {
-			var module = owners.get(member);
-			if (module == null || !settled(member) || !settledModule(module))
+			var module = owners.get(member), state = module == null ? null : modules.get(module);
+			if (state == null || !settled(member) || state.lastGoodRevision != state.revision
+				|| invalidModules.exists(state.name))
 				return false;
 		}
-		return members.length > 0;
+		partial = true;
+		return true;
 	}
 
 	function mentionType(type:Null<AstType>, typeParameters:Array<String>):Void {
@@ -456,7 +540,7 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		followBodyReferences(references, owners.get(owner + ".new"), owner);
+		followBodyReferences(references, owners.get(owner + ".new"), owner, "");
 		release(dependencies);
 	}
 
@@ -514,9 +598,9 @@ class DemandedBodies {
 			var stored = StoredReferences.of(references);
 			release(dependencies);
 			scanned.set(fn.name, stored);
-			follow(stored, owners.get(fn.name), ownerOf(fn.name));
+			follow(stored, owners.get(fn.name), ownerOf(fn.name), fn.name);
 		} else {
-			followBodyReferences(references, owners.get(fn.name), ownerOf(fn.name));
+			followBodyReferences(references, owners.get(fn.name), ownerOf(fn.name), fn.name);
 			release(dependencies);
 		}
 	}
@@ -534,36 +618,74 @@ class DemandedBodies {
 		return references;
 	}
 
-	/** Reaches what `references` names, written in `module`. */
-	function follow(references:StoredReferences, module:Null<String>, scope:Null<String>):Void {
+	/**
+	 * The contexts of the edges `EdgeGivers` records, by kind: a qualified name means the same anywhere, an unqualified name what it
+	 * means in its body's module and type, a method what the static extensions of its body's module make it.
+	 */
+	static inline final NAMES = "";
+
+	static inline final UNQUALIFIED = "\u0001";
+	static inline final TYPES = "\u0002";
+	static inline final METHODS = "\u0003";
+
+	/**
+	 * Whether the walk follows the edge of `subject` in `context`, which `giver` gives (`""` for a declaration): once when the walk
+	 * notes what gave each edge first, as following it again finds nothing more, else every time.
+	 */
+	inline function takes(context:String, subject:String, giver:String):Bool {
+		var record = givers;
+		return record == null || record.take(context, subject, giver);
+	}
+
+	/** Reaches what `references` names, written in `module` by `giver` (`""` for a declaration). */
+	function follow(references:StoredReferences, module:Null<String>, scope:Null<String>, giver:String):Void {
 		var own = scope == null ? null : lookup(module),
-			ownClass = own == null || scope == null ? null : own.classes.get(scope);
-		for (index in 0...references.namesCount())
-			followName(references.name(index), own, ownClass, scope);
-		for (index in 0...references.typesCount())
-			create(references.type(index));
+			ownClass = own == null || scope == null ? null : own.classes.get(scope),
+			record = givers,
+			local = record == null ? NAMES : UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "");
+		for (index in 0...references.namesCount()) {
+			var name = references.name(index);
+			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
+				followName(name, own, ownClass, scope);
+		}
+		for (index in 0...references.typesCount()) {
+			var type = references.type(index);
+			if (takes(TYPES, type, giver))
+				create(type);
+		}
 		if (references.methodsCount() == 0)
 			return;
 		var state = module == null ? null : modules.get(module),
-			usings = state == null ? null : extensions.ofModule(state.source.path);
-		for (index in 0...references.methodsCount())
-			followMethod(references.method(index), usings);
+			usings = state == null ? null : extensions.ofModule(state.source.path),
+			methods = record == null ? METHODS : METHODS + (module ?? "");
+		for (index in 0...references.methodsCount()) {
+			var method = references.method(index);
+			if (takes(methods, method, giver))
+				followMethod(method, usings);
+		}
 	}
 
 	/** Reaches what a live scan's `references` name without materializing a `StoredReferences` copy. */
-	function followBodyReferences(references:BodyReferences, module:Null<String>, scope:Null<String>):Void {
+	function followBodyReferences(references:BodyReferences, module:Null<String>, scope:Null<String>,
+			giver:String):Void {
 		var own = scope == null ? null : lookup(module),
-			ownClass = own == null || scope == null ? null : own.classes.get(scope);
+			ownClass = own == null || scope == null ? null : own.classes.get(scope),
+			record = givers,
+			local = record == null ? NAMES : UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "");
 		for (name in references.names.keys())
-			followName(name, own, ownClass, scope);
+			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
+				followName(name, own, ownClass, scope);
 		for (type in references.types.keys())
-			create(type);
+			if (takes(TYPES, type, giver))
+				create(type);
 		if (compiler.core.Maps.isEmpty(references.methods))
 			return;
 		var state = module == null ? null : modules.get(module),
-			usings = state == null ? null : extensions.ofModule(state.source.path);
+			usings = state == null ? null : extensions.ofModule(state.source.path),
+			methods = record == null ? METHODS : METHODS + (module ?? "");
 		for (method in references.methods.keys())
-			followMethod(method, usings);
+			if (takes(methods, method, giver))
+				followMethod(method, usings);
 	}
 
 	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
@@ -705,8 +827,15 @@ private class ModuleLookup {
 	}
 }
 
-/** A demand walk's answer: the bodies it reached, and the references of each body it scanned. */
+/**
+ * A demand walk's answer: the bodies it reached, the references of each body it scanned, and what gave each edge first when it was
+ * asked to note that and reached everything the program does.
+ */
 typedef DemandedWalk = {
 	final reached:Map<String, Bool>;
 	final scanned:Map<String, StoredReferences>;
+	final givers:Null<EdgeGivers>;
+
+	/** Whether it reached a body the session's record did not (`DemandedBodies.of`, `within`). */
+	final beyond:Bool;
 }

@@ -112,7 +112,11 @@ class ReachabilityWarmEditMain {
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
 			PrepareExpected.Kept(1, 0), true);
 		for (check in [false, true]) {
-			callsMove(check);
+			callsMove(check, Project, "Used.two", " + Used.two()", "two() - 1");
+			callsMove(check, Library, "StringTools.rpad", ' + StringTools.rpad("a", " ", 2).length',
+				'StringTools.rpad("b", " ", 2).length - 1');
+			callsMove(check, Specialization, "$generic:Gen.twice[layout]<String>", ' + Gen.twice("a").length',
+				'Gen.twice("b").length - 1');
 			closureJoins(check);
 		}
 		if (failures.length > 0)
@@ -247,17 +251,29 @@ class ReachabilityWarmEditMain {
 	}
 
 	/**
-	 * Edits in a row, in one session, that move a call from one reached function to another: the walks run again only when the
-	 * function that gave the call first drops it, whoever still makes it, and every module is a fresh build's.
+	 * Edits in a row, in one session, that move the calls of `callee` from one reached function to another, `Main.main` calling it as
+	 * `call` and `Used.one` as `second`: the walks run again only when the function that gave the call first drops it, whoever still
+	 * makes it, and every module is a fresh build's. So do the walks before lowering, which keep what gave each edge first
+	 * (`EdgeGivers`): the demand walk walks whole again (`DemandedBodies`) and the program's units are marked afresh (`ProgramUnits`)
+	 * only then, the demand walk only when the name of the call goes too (`kind`).
 	 */
-	static function callsMove(check:Bool):Void {
-		var files = initialSources(), session = newCompiler(files, check);
+	static function callsMove(check:Bool, kind:CalleeKind, callee:String, call:String, second:String):Void {
+		// Main asks for a specialization of its own, which no edit changes.
+		var files = initialSources(),
+			main = StringTools.replace(mainSource, "Used.two();",
+				"Used.two() + Gen.twice(1).length" + (mainSource.indexOf(call) >= 0 ? "" : call) + ";");
+		files.set("Main.hx", main);
+		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
+		var session = newCompiler(files, check);
 		session.compile("Main");
-		var memos = session.sessionScope.stageMemos;
+		var memos = session.sessionScope.stageMemos, scope = session.sessionScope;
 		function edited(label:String, path:String, text:String, walks:Int, reached:LivenessExpected):Void {
 			var before = [
 				for (walk in [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK]) walk.of(memos).walkCount
 			];
+			var demand = scope.demandWalkGivers, units = scope.programUnits?.givers;
+			if (demand == null || units == null)
+				throw '$label: the session keeps no record of what gave each edge first';
 			files.set(path, text);
 			session.update(path, text);
 			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
@@ -270,12 +286,19 @@ class ReachabilityWarmEditMain {
 			for (index in 0...after.length)
 				if (after[index] - before[index] != walks)
 					throw '$label: walk $index ran ${after[index] - before[index]} times, not $walks';
-			var live = memos.liveness(IrEntryPrune.PRUNE_LIVENESS).stateOf("Used.two") == Reached;
+			// A record made again is a walk afresh.
+			var whole = walks > 0 && kind != Specialization;
+			if ((scope.demandWalkGivers != demand) != whole)
+				throw '$label: the demand walk was ${whole ? "kept" : "walked whole"}';
+			if ((scope.programUnits?.givers != units) != (walks > 0))
+				throw '$label: the program\'s units were ${walks > 0 ? "extended" : "marked afresh"}';
+			var live = kind == Project ? memos.liveness(IrEntryPrune.PRUNE_LIVENESS).stateOf(callee) == Reached
+				: scope.programUnits?.has(callee) == true;
 			if (live != (reached == Live))
-				throw '$label: Used.two is ${live ? "" : "not "}reached';
+				throw '$label: $callee is ${live ? "" : "not "}reached';
 		}
-		var calling = StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;"),
-			without = StringTools.replace(mainSource, " + Used.two()", "");
+		var calling = StringTools.replace(usedSource, "one():Int return 1;", 'one():Int return $second;'),
+			without = StringTools.replace(main, call, "");
 		edited("a second caller", "Used.hx", calling, 0, Live);
 		edited("the second caller gone", "Used.hx", usedSource, 0, Live);
 		edited("a second caller again", "Used.hx", calling, 0, Live);
@@ -346,4 +369,19 @@ enum WalkExpected {
 enum LivenessExpected {
 	Live;
 	Dead;
+}
+
+/** What `callsMove` moves the calls of. */
+enum CalleeKind {
+	/** A function of the project, the program's whatever calls it: its liveness tells what the walks over the IR found. */
+	Project;
+
+	/** A library function, the program's while something reaches it: the program's units tell what the walks before lowering found. */
+	Library;
+
+	/**
+	 * A specialization of a generic function, which `Main.main` calls in another specialization too: the name of the call stays, so
+	 * the demand walk is kept, and the program's units tell whether a unit still asks for it.
+	 */
+	Specialization;
 }
