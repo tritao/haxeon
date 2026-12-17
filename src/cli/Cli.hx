@@ -1366,8 +1366,12 @@ class Cli {
 		}
 		if (targetInfo.isWasm()) {
 			var targetName = targetInfo.toString();
-			if (app != null && !options.compilerOnly)
-				AppRunner.runnerDirectory(project, app, home, "web");
+			// The runner's exports.txt names the functions its page calls. A compile alone writes no managed runner.
+			var webRunner:Null<String> = null;
+			if (app != null && options.compilerOnly)
+				webRunner = AppRunner.ejectedRunner(project, "web");
+			else if (app != null)
+				webRunner = AppRunner.runnerDirectory(project, app, home, "web");
 			var output = options.output == null ? Path.join([
 				ProjectBuild.outputDirectory(project, false),
 				targetName,
@@ -1395,6 +1399,7 @@ class Cli {
 				target: targetInfo,
 				style: options.style,
 				webHost: webHost,
+				webRunner: webRunner,
 				nativesFromHost: command == Test,
 				wasmMemoryStats: options.wasmMemoryStats,
 				wasmGcAllocationCount: options.wasmGcAllocationCount
@@ -1616,6 +1621,8 @@ class Cli {
 			target: target,
 			style: options.style,
 			webHost: webHost,
+			// An app's exports are checked as its build compiles them; a check writes no managed runner.
+			webRunner: project.manifest.app != null ? AppRunner.ejectedRunner(project, "web") : null,
 			api: api,
 			lint: lint
 		});

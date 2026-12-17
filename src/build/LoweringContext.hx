@@ -39,6 +39,7 @@ typedef LoweringOptions = {
 	final ?checkOnly:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
+	final ?webRunner:String;
 	final ?nativesFromHost:Bool;
 	final ?api:ApiDescription;
 	final ?lint:build.execution.CompilerClient.ServedLint;
@@ -120,6 +121,9 @@ class LoweringContext {
 	/** The typed lint a check's compile server runs in place of the check (`haxeon lint`, `CompilerClient.lint`); null for none. */
 	public final lint:Null<build.execution.CompilerClient.ServedLint>;
 
+	/** The app's web runner directory, whose `exports.txt` names the functions its page calls; null for none. */
+	public final webRunner:Null<String>;
+
 	/** A wasm32 module exports its allocator's statistics (`haxeon build --wasm-memory-stats`). */
 	public final wasmMemoryStats:Bool;
 
@@ -153,6 +157,7 @@ class LoweringContext {
 		this.checkOnly = given.checkOnly == true;
 		this.scriptModule = given.scriptModule;
 		this.webHost = given.webHost;
+		this.webRunner = given.webRunner;
 		this.nativesFromHost = given.webHost != null || given.nativesFromHost == true;
 		this.api = given.api;
 		this.lint = given.lint;

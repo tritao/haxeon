@@ -82,6 +82,9 @@ typedef ProjectBuildOptions = {
 	/** With `scope` `Check`: the typed lint the check's compile server runs in its place (`LoweringContext.lint`). */
 	final ?lint:build.execution.CompilerClient.ServedLint;
 
+	/** The app's web runner directory, whose `exports.txt` names the functions its page calls; null for none. */
+	final ?webRunner:String;
+
 	/** A wasm32 module exports its allocator's statistics (`--wasm-memory-stats`). */
 	final ?wasmMemoryStats:Bool;
 
@@ -168,6 +171,7 @@ class ProjectBuild {
 				checkOnly: scope == Check,
 				scriptModule: options.scriptModule,
 				webHost: webHost,
+				webRunner: options.webRunner,
 				nativesFromHost: nativesFromHost,
 				api: options.api,
 				lint: options.lint,

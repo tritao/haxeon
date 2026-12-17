@@ -85,8 +85,9 @@ class CompilerProvider {
 			arguments.push("--wasm-memory-stats");
 		if (context.wasmGcAllocationCount)
 			arguments.push("--wasm-gc-allocation-count");
-		if (context.environment.target.isWasm() && project.manifest.app != null) {
-			var exports = haxe.io.Path.join([project.root, "web", "exports.txt"]);
+		var webRunner = context.webRunner;
+		if (context.environment.target.isWasm() && webRunner != null) {
+			var exports = haxe.io.Path.join([webRunner, "exports.txt"]);
 			if (sys.FileSystem.exists(exports)) {
 				for (line in File.getContent(exports).split("\n")) {
 					var name = StringTools.trim(line);
