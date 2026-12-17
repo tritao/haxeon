@@ -1,31 +1,64 @@
 ---
 name: haxeon
-description: Haxeon — use when writing, reviewing, optimizing, debugging, or migrating Haxeon .hx code; configuring, building, or testing haxeon.json or haxeon.toml projects; or changing HXI bindings, wire/RPC contracts, or live reload.
+description: Work on Haxeon .hx code, haxeon.toml/haxeon.json projects, Immix GC or performance tuning, GPU/Canvas/UI, Wasm/AOT/Android builds, HXI native bindings, wire/RPC contracts, or live reload.
 ---
 
 # Haxeon for Haxe 4 developers
 
-**Start at the consuming manifest.** Find its entry, source roots, dependencies, defines, target and package policies. A library, its tests and the app can all have different policies. Use the project's Haxeon SDK and bundled VM, not stock `haxe` or a system `hl`. For shared sources isolate extensions behind `#if haxeon` and exercise both compilers. If versions disagree, check `haxeon --version` and verify against the matching source and regression tests, not a roadmap.
+## Fast loop: orient → implement → verify
 
-## Write the API the compiler can see
+1. **Orient at the consumer.** Check `haxeon --version`, entry, roots, dependencies, target, defines, `nullSafety` and `closureParameters`. Libraries and tests have their own policies. Use the matching SDK and VM; settle discrepancies against that revision's source and tests.
+2. **Implement against a warm worker.** Run `haxeon check -W error -v quiet --diagnostic-format=short --color=never` for `File.hx:L:C: CODE: message`, not `--json`. Use `-v detailed` for time and functions retyped. For stateful apps keep `haxeon run --watch` open.
+3. **Verify through a consumer that reaches the change.** Match production `--target` and `--define`. Run `haxeon fmt --check FILE`, `haxeon lint FILE`, then build and exercise the changed path. `check` can miss unreachable modules; `haxeon probe.hx` doesn't reproduce project policy.
 
-- Prefer module functions for stateless operations, including `function main():Void`. Omit the package line at the root. Use `internal` for types and members shared within a **manifest package**, not a dotted namespace. Grant test packages access via `package.friends`; keep internal types out of public signatures.
-- Resolve ambiguous secondary types (E1029) with `import native.Types.Kind;` or `import native.Types as Native;` and `Native.Kind`. The alias is a namespace. Qualify a case as `Kind.Ready` when its name also resolves to a module.
-- Give reusable behavior a body on the interface itself; implement competing defaults explicitly. Use `<T:Reference>` for identity semantics. Type parameters need bounds for the operations you use. Fix inference at the declaration (empty arrays/maps, null-only returns, mutually dependent fields) or supply the **callee's own** type arguments: `make<String>()`, `result.map<String>(f)`.
-- After a positional prefix, name arguments **in declaration order**, skipping optional/defaulted ones: `area(2, scale: 10)`, or `area(2, scale:)` for local `scale`. Works on declared calls, not arbitrary function values. Parameter names are source API.
-- For writable properties after construction use `new Button("Save") { disabled = true, tooltip = "Save file" }`: setters run in written order. A subclass can inherit its base constructor; a root class still needs one.
-- Replace macro-generated code with ordinary source, a prebuild generator or the typed operations below. No general macro execution. `Embed.text("query.sql")` takes a literal UTF-8 file path relative to the **calling source** and tracks changes. Add `?location:SourceLocation` to capture the caller automatically. Wrap a compiler intrinsic in a lambda when passing it as a function.
+- **Tests:** `haxeon test` uses the separate `tests/` project. Without a test entry, use module-level `@:test function decimal():Void Expect.equal(Int.parse("09").unwrap(), 9);` with `import std.test.Expect;` (actual first).
+  - Host loop: `haxeon test --watch -- --filter decimal`. For a workspace use `haxeon workspace test` (cached). To isolate optimizer regressions compare `haxeon test --no-inline`.
+  - Desktop `UiHost`: `haxeon run -- --frames=10 --capture=DIR`; add `--capture-allocations` or `--input-script=PATH` after `--`. Inspect `DIR/frame-metrics.json`. Headless Linux: prefix `xvfb-run -a`; screenshots need X11 and ImageMagick `import`.
+- **Reuse:** typed lint and the language server can reuse the check session. Build workers are separate, keyed by project, build root, output and target; run/test reuse builds. Idle timeout: `HAXEON_COMPILER_IDLE_SECONDS` (90 by default); watch pings its workers.
+  - Keep non-live disk caches between edits: `--build-cache=DIR`, read-only seed `--base-cache=DIR`, compilation units `HAXEON_UNIT_CACHE` (`--unit-cache` is compiler-internal). Live history uses `<output>.live.state`. Use `haxeon build --timings` before clearing caches.
 
-## Choose identity or value semantics
+## Projects and targets
 
-Use a class for shared identity, a typedef record for an exact data shape, a **struct** for copied state, coordinates, options or composite keys. Project a wider record explicitly; a class or a wider structure need not satisfy a narrower structure. Two identical-looking anonymous records are distinct map keys.
+- `haxeon create demo -t console` writes TOML. Keep one manifest; equivalent minimal JSON: `{"entry":"Main"}` with `src/Main.hx`. Libraries omit `entry`. Preview `haxeon migrate --dry-run`; migration removes the JSON.
+- `sourceRoots` defaults to `["src"]`. Scoped dependency roots prefix the package name. For a multi-package tree set `scopeSourceRoots = false` or list exceptions in `unscopedSourceRoots`.
+- In `[dependencies]`, registry keys use the short name (`gpu = "^0.3"`, `ui = "^0.3"`); local paths are manifest-relative and keys match `package.name` (`haxeon-gpu = { path = "../gpu" }`).
+- Also supported: `git` + `rev`, or cached pure-Haxe `haxelib` + exact `version`. `haxeon install` writes `haxeon.lock`; `haxeon install --locked` verifies; `haxeon update` re-resolves. An `app` gets managed runners; `haxeon create . --eject windows` to customize one.
+
+| Project target / build | `#if` and `@:only(...)` names | Verify on the actual backend |
+|---|---|---|
+| `host` development | `hl` | Desktop JIT. Use the bundled VM, not a system `hl`. |
+| `host` release | `hl`, `hlc` | `haxeon build --build-mode release` compiles C ahead of time. Exercise that executable; `--target hl` and `--target hlc` are invalid. |
+| `android` | `hl` | `haxeon run --target android --watch` uses the Android debug host; `--restart` and `--strict-live` are desktop options. |
+| `wasm32` | `wasm`, `wasm32` | `--wasm-memory-stats`; `std.memory.Collector` has only `collect`, `collectFully`, `collections`. |
+| `wasm-gc` | `wasm`, `wasmgc` | `--wasm-gc-allocation-count`; engine GC, no `Collector`; `Sys.args()` is empty. |
+
+- **Web:** set app and dependency `platforms` to include `"web"`, not `"wasm32"` or `"wasm"`. Gate unsupported providers here, before typing. Use pre-generated HXI; check with `--profile=portable-abi32`.
+- `haxeon build --target wasm-gc` or `--target wasm32`, not `run`. Serve `build/web/<target>/` over HTTP for apps. Export with `@:expose` or list names in an ejected runner's `web/exports.txt`.
+- `haxeon test --target wasm32 -- --filter NAME` runs under Node; both Wasm targets accept only `--filter`/`-f` after `--`. Development web apps/tests get compiler flag `--wasm-host-stacks` automatically.
+- **Wasm limits:** files are in memory, `Watcher.open()` reports unsupported, array `reserve` is ignored. Guard imports and calls to `Thread`, `ThreadLocal`, processes, `FileLock`, sockets, `SecureRandom` and dynamic libraries with `#if !wasm`. Locks, `Guarded` and `Channel` compile single-threaded.
+- Share with stock Haxe via `#if haxeon`; run both compilers. For platform-specific declarations use `@:only(hl)` or another backend name.
+
+## APIs and construction
+
+- Prefer module functions, including `function main():Void`. `import pack.Mod;` enables `Mod.fn()`. Resolve ambiguous secondary types (E1029) with `import native.Types.Kind;` or `import native.Types as Native;` and `Native.Kind`.
+- `internal` scopes types and members to a **manifest package**, not a namespace. Grant tests access via `package.friends`; keep internal types out of public signatures.
+- Interface bodies supply defaults for classes and structs; resolve competing defaults explicitly. **Enums implement every method**, even those with defaults. `T:Reference` gives identity; use `Reference` as a bound or interface parent, not a variable type.
+- Fix inference at empty collections, null-only returns and mutually dependent fields, or supply the callee's own arguments: `make<String>()`, `result.map<String>(f)`.
+- **Calls:** after a positional prefix name arguments in declaration order, skipping defaults: `area(2, scale: 10)` or `area(2, scale:)` for local `scale`. Works on declared calls including enum cases, not arbitrary function values.
+- **Initializers:** `new Config { b = 2, a = 1 }` assigns writable fields or properties in written order after construction. Any order; omit `()` for zero args. Subclasses can inherit constructors.
+- Replace macros with generated source or typed operations. `Embed.text("query.sql")` tracks a UTF-8 file relative to the calling source. `?location:SourceLocation` captures the caller. Pass intrinsics through lambdas.
+
+## Identity, copies and metadata
+
+| Need | Choose | Trap |
+|---|---|---|
+| Shared identity | class | Ordinary classes cannot implement `Equatable`, `Hashable` or `Comparable`. |
+| Structural shape | anonymous record / typedef | Wider records, classes, interfaces and Dynamic view as narrower structures without copying, but opening a hot typedef adds guarded field accesses; keys use identity. |
+| Copied data or composite key | `struct` | Nested values copy; referenced objects stay shared. `rows[i].x++` writes back; `var p = rows[i]; p.x++;` edits a copy (watch W1004). |
+| Low-level representation | legacy `@:value class` (no interfaces) or `@:value @:repr("C") class` | The C record is address-only. Prefer a flat struct for both copying and pointer access. |
 
 ```haxe
-struct Cell implements Hashable {
-	public final row:Int;
-	public final col:Int = 0;
-}
-
+struct Cell implements Hashable { public final row:Int; public final col:Int = 0; }
 function example():String {
 	final a = new Cell(3, col: 1);
 	final b = a.with(col: 2);
@@ -34,57 +67,67 @@ function example():String {
 }
 ```
 
-- For memberwise construction and named-only `.with(...)`, type every stored field and omit `new`. Initializers supply defaults. An explicit constructor, annotation struct or native layout (including nested narrow fields) changes that rule. `.with` can replace finals on the **copy**.
-- Assignment, arguments and array reads copy structs, including nested values, but share referenced objects. `rows[i].x++` writes the slot; `var p = rows[i]; p.x++;` edits a copy. Return and assign back transformed values. Treat W1004 as a lost update.
-- For `==` on structs or comparing arbitrary payload enum values, declare `implements Equatable`; for value keys use `implements Hashable`, which includes equality. Synthesis needs conforming components. For class payloads match explicitly or write `equals(other:T):Bool` and, if hashable, a consistent `hash():Int`. `Type.enumEq` bypasses custom equality. `implements Comparable` derives declaration order (fields, or cases then payloads); `std.Comparison.sort(items)` sorts in place.
-- Replace string reflection with `final p = (\Rect.origin).then(\Point.x);` or `\Rect.origin.x`. `KeyPath<R,V>` reads via `p.get(root)`; `WritableKeyPath<R,V>` adds `p.set(root, v)` with struct writeback. Accessible stored fields only; nullable only at the leaf. For up to 32 stored fields, `implements Diffable` enables `haxeon.Diff.mask(before, after)`, `Diff.bit(\Style.width)` and `Diff.apply(target, before, after)` on mutable data. Bits follow declaration order, not stable wire IDs.
-- For runtime type tokens use `final t:TypeValue<Int> = Int;`, `t.isInstance(d)`, `t.downcast(d)` (nullable). An Int is a Float in a type test; a whole Float isn't an Int. A typed view of dynamic JSON doesn't validate its fields; conversion may fail on read.
+- **Memberwise:** type stored fields, omit `new`; initializers give defaults. `.with(...)` replaces even finals on the copy, named only **in declaration order**. Don't assume synthesis for annotations or native layouts, including nested narrow fields.
+- **Equality:** structs and payload enums opt into `Equatable` for `==`, `Hashable` for value keys (includes equality), `Comparable` for declaration order (fields, or cases then payloads). Nullary enums get all three automatically and cannot override `equals`/`hash`.
+  - Components must conform for synthesis. With handwritten `equals(other:T):Bool` also write `hash():Int` for hashing and `compare(other:T):Int` for ordering. `Type.enumEq` bypasses custom equality.
+  - `interface K extends Equatable {}` enables equality through the interface. `std.Comparison.sort(items)` sorts in place.
+- **Paths:** `(\Rect.origin).then(\Point.x)` or `\Rect.origin.x`. `KeyPath<R,V>` reads via `p.get(root)`; `WritableKeyPath<R,V>` adds `p.set(root, v)` with struct writeback. Stored accessible fields only; nullable only at the leaf.
+- **Deltas:** `implements Diffable` for up to 32 stored fields: `haxeon.Diff.mask(before, after)`, `Diff.bit(\Style.width)`, `Diff.apply(target, before, after)` on mutable data. Bits follow declaration order, not wire IDs.
+- **Types:** `final t:TypeValue<Int> = Int;` then `t.isInstance(d)` or nullable `t.downcast(d)`. An Int passes a Float test; a whole Float doesn't pass an Int test.
+- **Metadata:** declare `@:annotation struct Range { public var min:Float; public var max:Float; }`, apply `@:Range(0.25, 1.0)` to a struct or field; read native descriptors via `typeInfo<T>()`.
 
-## Put behavior on the enum
+## Enums and switches
 
-- Enums can implement interfaces, hold statics and define methods using `this`. Replace parallel tables with per-case constants: `enum Shape { public final sides:Int; Circle(r:Float) {sides: 0}; Square {sides: 4}; }`. Supply each constant on every case or give it a default.
-- For closed codes: `enum Format:Int { Rgb = 3; Rgba; }`. Omitted Int codes increment; `:String` uses the case name. No payloads. Read `format.rawValue`, validate with `Format.fromRaw(n)` (null if unknown).
-- For combinable bits: `enum abstract Access(Int) implements Flags { var Read = 1; var Write = 2; }` (also Int64). `(Access.Read | Access.Write).contains(Access.Read)`; `insert`/`remove` return new values. Here `fromRaw` **throws** for unknown bits. Include a default for combinations.
-- Cover Bool and enum cases even in statement switches. Prefer exhaustive nested patterns like `case Err(BadNumber(Empty)):` so additions break the right callers. Handle nullable subjects explicitly. For typed names and abstract formatting, use `println(value)` or `'$value'`; `Std.string` erases to Dynamic and can print the underlying code.
+- Replace parallel tables with `enum Shape { public final sides:Int; Circle(r:Float) {sides: 0}; Square {sides: 4}; }`. Supply constants per case or give defaults. Methods can use `this`; constructors are functions: `final mk:Float -> Shape = Shape.Circle;`.
+- **Closed codes:** `enum Format:Int { Rgb = 3; Rgba; }`. Omitted Int codes increment; `:String` defaults to the case name. No payloads. Read `format.rawValue`; `Format.fromRaw(n)` returns null for unknown codes.
+- **Bit sets:** `enum abstract Access(Int) implements Flags { var Read = 1; var Write = 2; }` (also Int64). `(Access.Read | Access.Write).contains(Access.Read)`. `insert`/`remove` return new values; `fromRaw` throws a **String** for unknown bits.
+- Prefer `shape.match(Circle(_))` for predicates, `switch [a, b]` for tuples, `case {x: n}:` for structure patterns, `case parse(_) => Ok(v):` for extractors. Use `println(value)` or `'$value'` for typed formatting; `Std.string` can expose the underlying code.
+- **Exhaust statement switches too:** Bool, enums, raw enums and closed enum abstracts. Include a fallback for flag combinations.
+  - Explicitly cover `case null:` at the root. Omitting it can compile: on HL a null enum/raw enum can throw `"Null access"` and a null Bool can match `false`.
+  - Nested nullable payloads or tuple positions tested below another pattern require null coverage (E1021); an unconstrained arm can cover it.
 
-## Absence, expected failure, bugs
+## Absence, failure and cleanup
 
-**Absence → `Null<T>`.** Each manifest defaults to `nullSafety = "strict"`. Use `"warn"` to migrate, `"off"` for legacy code, `"strict-threaded"` to distrust mutable fields even after a check. Snapshot a mutable field or captured local **before** checking it across calls or callbacks. `?.` evaluates once and skips arguments on null; use `??` for a deliberate fallback. `map.exists(k)` narrows a stable lookup. Read uncertain Dynamic inputs as nullable first (W1009); in strict code a null converted to a non-null reference throws. In unchecked code nullable scalars can silently become zero/false (W1001).
-
-**Expected failure → prelude `Result<T,E>`.** Return an error enum, not a String exception. Prefix `try` without a catch extracts Ok or returns Err from the enclosing function **or lambda**. Align the error type first:
+- **Absence:** `Null<T>`. Each manifest defaults to `nullSafety = "strict"`. Use `"warn"` to migrate, `"off"` for legacy code, `"strict-threaded"` to distrust mutable fields even after a check.
+- Snapshot mutable fields or captured locals before checking across calls. `if (x is Child)` narrows; `@:pure` calls preserve field refinements. `map.exists(k)` narrows a stable lookup. `?.` evaluates once and skips arguments on null.
+- **Dynamic:** in strict code, implicit conversion to a type without a natural default warns (W1009) and rejects null at runtime, including structs, enums and enum abstracts. Bare `T` is an error (E1005); read `Null<T>` first. A typed JSON view doesn't validate fields.
+- In `"warn"` and `"off"`, nullable scalars can become zero/false (W1001). Prefer `??`; `@:noWarning("null-default")` suppresses only that warning, not null-safety diagnostics. Limit `@:nullSafety(Off)` to the smallest expression possible.
+- **Expected failure:** prelude `Result<T,E>`. Prefix `try` extracts Ok or returns Err from the enclosing function **or lambda**. Align errors first; parenthesize nesting: `try (try expr)`.
 
 ```haxe
 import std.text.ParseError;
-
-enum PortError {
-	BadNumber(cause:ParseError);
-	OutOfRange;
-}
-
+enum PortError { BadNumber(cause:ParseError); OutOfRange; }
 function port(text:String):Result<Int, PortError> {
 	final n = try Int.parse(text).mapErr(PortError.BadNumber);
 	return n < 1 || n > 65535 ? Err(OutOfRange) : Ok(n);
 }
 ```
 
-- `Result<Void,E>` uses `Ok()` and `case Ok():`. Chain with `.map` or `.andThen`; handle, propagate or explicitly discard (`_ = save();`). `MustUse` catches dropped results even in Void callbacks (E1033). Reserve `.unwrap()` for invariants.
-- **Bug → `Exception`.** Mark always-throwing helpers `@:noReturn` so `x ?? fail("missing")` narrows. For runtime checks catch `RuntimeError` and inspect `e.kind` (`IndexOutOfBounds`, `NullAccess`, `InvalidCast`, `InvalidLength`, `InvalidState`), not message text.
+- `Result<Void,E>` uses `Ok()` and `case Ok():`. Chain `.map` or `.andThen`; handle, propagate or explicitly discard (`_ = save();`). `MustUse` catches dropped results even in Void callbacks (E1033).
+- **Bugs:** throw `Exception`. Mark never-returning helpers `@:noReturn` so `x ?? fail("missing")` narrows. Inspect `RuntimeError.kind`: `IndexOutOfBounds`, `NullAccess`, `InvalidCast`, `InvalidLength`, `InvalidState`.
+- **Scope:** `scoped var` (not `scoped final`) requires `Disposable`. No reassignment, aliasing, storage, return or capture. For `Effect`, `Derived` and `NativeArena` use `defer x.dispose();` instead. For `FileLock` defer `lock.release();`.
+  - Both unwind in reverse order on loop exits, propagated Err and exceptions. `defer { ... }` reads locals at exit; snapshot changing bindings. The original exception wins over cleanup failures.
+- **Callbacks:** `closureParameters` defaults to `"escaping"`. In `"borrowed"` packages (including the SDK's) and the stdlib, required non-null callbacks are borrowed. Optional and nullable callbacks can escape.
+  - To store, return or capture for later, mark the whole forwarding chain: `function keep(@:escaping cb:() -> Void)` (E1034). Overrides cannot weaken borrowing.
 
-## Make lifetime explicit
+## Collections, numbers and text
 
-- Bind a `Disposable` with `scoped var`; it disposes on block exit. Keep the binding local: no reassignment, aliasing, storing, returning or capturing. For other releases use `defer handle.close();` or `defer { ... }`. Both unwind together in reverse order, including loop exits, propagated Err and exceptions. Deferred code reads locals **at exit**; save a final first if the binding can change. An original exception wins over cleanup failures.
-- `closureParameters` defaults to `"escaping"` in manifests. In `"borrowed"` packages and the standard library, required non-null callback parameters are borrowed unless marked: `function keep(@:escaping cb:() -> Void)`. Mark the whole forwarding chain if storing, returning or capturing for later (E1034). Optional and nullable callbacks can escape. An override cannot weaken a borrowed contract.
+- **Typed arrays:** out-of-range reads and writes throw, even `a[a.length] = v`. `Array<Dynamic>` casts retain storage checks. Through `Dynamic`, reads past the end return null; writes still require a valid slot.
+  - `reserve(n)` hints capacity only. Grow with `push` or `resize(n, fill)`; class fill aliases one object. Without a natural default even `resize(0)` fails (E1035); shorten with `truncate(n)`.
+- **Receivers beat extensions:** `xs.fold(0, (acc, x) -> acc + x)` reverses both orders from `Lambda.fold`. Use `.any`, `.all`, `.find`, `.count`. Array map/filter are eager; `xs.iterator().filter(f).map(g).toArray()` defers until collection. Forward callbacks as `@:escaping`.
+- **Built-in `Map`** already supports `Hashable` keys. `for (k => v in map)` walks insertion order, skips removed entries and ignores new keys. Snapshot with `keyArray()`/`valueArray()`.
+- **`std.collections`:** choose `HashMap<K:Hashable,V>` for `reserve(expected)`. Its `keys()`/`values()` return arrays directly; no `iterator()`/`keyValueIterator()` or `keyArray()`/`valueArray()`. Use `SortedMap` for key order.
+  - Maps and `Set` use `size()`. Arrays, `Deque` (`pushBack`/`popFront`), `PriorityQueue` (minimum first) and `SmallArray` use `length`.
+- **Numbers:** primitive `Int64` accepts `5000000000`. Managed storage supports `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `UInt64`, `Float32`. `Int32`/`Float64` alias `Int`/`Float`. Widen first: `UInt8.MAX + 1` wraps.
+  - `Int.parse(s, radix)` and `Int64.parse(s, radix)` default to decimal. Like `Float.parse(s)` they return whole-input Results. Check `.isFinite()`. `Float.toInt()` truncates and saturates; `Int64.toInt()` wraps.
+  - Use `.clamp`, `.abs`, `.min`, `.max` on all three; `.sqrt()` on Float. `x.floor()` returns Float.
+- **String:** `s.trim().lines()`, `.startsWith`, `.replace` need no helpers. Length and legacy indices count UTF-16 units; `.byteLength()` counts UTF-8 bytes. Iterate `.codePoints()` or `.graphemes()`.
+  - Null-check `s.find(needle)` and use that TextIndex with `s.slice(s.startIndex(), at)` on the same string. `new std.text.TextCursor(s).advance()` reads a code point. Build with `StringBuilder.append`, `Numbers.fixed(x, 2)`, `Format.hex(n)` in `std.text`.
+  - `std.regex.Regex.compile(pattern)` returns a Result; `.matchesWhole(s)` validates. Neither it nor EReg supports lookaround or backreferences.
 
-## Prefer the typed standard library
+## Files, processes and services
 
-Use receiver methods without `using`; built-ins win over extensions. Import domain modules (`import std.fs.Files;` then `Files.readText(path)`). Keep compatibility APIs where shared code requires them.
-
-- **Typed arrays:** both reads and writes outside `0...length` throw, even `a[a.length] = v`. `reserve(n)` hints capacity only; grow with `push` or `resize(n, fill)`. Class fill aliases one object; use a comprehension for distinct ones. Without a natural default even shrinking via one-argument resize can fail (E1035). Use `truncate(n)` or `truncate(0)`. Casting to `Array<Dynamic>` keeps backing-store type checks. Indexing through `Dynamic` instead returns null past the end; writes still require a valid slot.
-- **Loops:** `xs.fold(0, (acc, x) -> acc + x)` reverses **both** orders from `Lambda.fold`. Use `.any`, `.all`, `.find`, `.count` directly. Array map/filter are eager; `xs.iterator().filter(f).map(g)` is lazy. For tight loops prefer direct iteration over intermediate collections.
-- **Maps:** on built-in `Map`, `for (k => v in map)` walks in insertion order, skips removed entries and ignores new keys. Use `map.keyArray()`/`valueArray()` for snapshots, `map.size()` for count. In `std.collections`, use `Set<T>` and `HashMap<K,V>` for hashable keys, `Deque<T>` with `pushBack`/`popFront` for queues.
-- **Numbers:** primitive `Int64` handles `5000000000` directly. `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `UInt64`, `Float32` work in managed storage. `Int32` and `Float64` alias `Int` and `Float`. Widen **before** arithmetic: `UInt8.MAX + 1` wraps. Use `Int.parse(s, radix)`, `Int64.parse(s)`, `Float.parse(s)` for whole-input Results rather than prefix parsing; check `.isFinite()` if NaN/infinity are invalid. `x.floor()` returns Float; `.toInt()` truncates and saturates.
-- **Text:** `s.trim().lines()`, `.startsWith`, `.replace` need no helpers. Length and legacy indices count UTF-16 units, not UTF-8 bytes (`.byteLength()`). Iterate `.codePoints()` or `.graphemes()`; null-check `s.find(needle)` and use that TextIndex with `s.slice(s.startIndex(), at)` on the same string. `std.regex.Regex.compile(pattern)` returns a Result; `.matchesWhole(s)` validates. The engine, including EReg, rejects lookaround and backreferences.
-- **I/O:** use `std.fs.Path.of(dir).join(name)`, `Files.readText(path)`, `Files.writeAtomic(path, bytes)`. For confined relative access open a scoped directory root:
+- In `std.fs` use `Path.of(dir).join(name)`, `Files.readText(path)`, `Files.writeAtomic(path, bytes)`. Confine relative access with a scoped root:
 
 ```haxe
 import std.fs.FileError;
@@ -97,63 +140,101 @@ function readUnder(dir:Path, name:Path):Result<String, FileError> {
 }
 ```
 
-Outside Wasm, `new std.process.Command(program).args(argv).output(seconds)` bypasses a shell. Even on Ok check `output.succeeded()`.
+- `FileHandle.open(path, Read)`, `Watcher.open()` and `std.net.TcpStream.connectTo(host, port, seconds)` return Results of Disposables. `FileLock.tryAcquire(path)` returns `Ok(null)` when busy.
+- `std.io`: call `Stdio.setBinary()` before binary stdio. `Reader.read(b)` returns a Result with count (0 = EOF); `Writer.write(b)` writes all on success.
+- `std.process`: `new ArgumentParser("demo", "summary").flag("debug", "Debug").parse(Environment.arguments())`. `new Command(program).args(argv).output(seconds)` bypasses a shell (timeout defaults to -1); even on Ok check `output.succeeded()`.
+- `std.random`: `new Random(seed).int(limit)` for repeatability, `SecureRandom.bytes(32)` for secrets. `std.crypto.Sha256.digest(bytes)` returns Bytes. Encode URL components via `std.encoding.Url.encodeComponent(s)`. Log via `new std.log.Logger("demo").info("ok")`.
 
-## Events, workers and frames
+## Time, tasks and state
 
-- **Time:** in `std.time`, use `Instant.now()` with `.after(seconds)` or `.elapsed()` for deadlines and durations; persist `Clock.unixTime()` instead. Inject a `TimeSource`: `MonotonicTime.shared` in production, `new ManualTime()` with `.advance(seconds)` in tests.
-- **One completion:** `std.async.Promise<T>` exposes `.future`; call `.complete(value)` on its owner's tick. No scheduler moves work for you. `.onComplete` can run inline if already settled. `future.cancel()` only requests cancellation via `promise.setControls(...)`; `promise.cancel()` settles as Cancelled. `future.stopObserving()` settles as Stopped without cancelling work.
-- **Workers** (non-Wasm): `std.thread.Thread.spawn("index.scan", () -> scan())`; `.join()` returns or rethrows. Send results to the owner via `std.thread.Channel<T>` (capacity 0 is unbounded); `send`/`receive` can block, use `trySend`/`tryReceive` in a tick and handle Results. Protect shared state with `std.thread.Guarded<T>.with(fn)`. Mark a parallel API's callback parameter `@:parallel` to check captured mutations and transitive static access; read shared inputs and write disjoint `out[i]` slots. `@:threadSafe` asserts safety, not synchronization. `Thread.spawn` alone doesn't enforce that check.
-- **Repeated events:** expose a private `std.events.EventEmitter<T>`'s `.event`; `.emit(v)` runs listeners synchronously. Dispose the connection returned by `.connect(handler)`.
-- **Derived state:** use `std.reactive.Signal<T>.value`, lazy `Derived`, or a class that `implements Observable` for tracked fields (`@:unobservable` for caches). Replace a tracked struct as a whole. Write on the owner outside tracking, then `ReactiveRuntime.flushEffects()` in a custom loop. `new Effect(fn)` runs immediately, then on invalidation at flush; dispose it when its owner ends.
-- **Optional packages:** `haxeon.platform.Runtime.launch(create)` owns the loop; the factory registers one `runtime.drive(surface, null, poll)` and returns an App. Poll returns maximum wait **seconds**. For the UI package use `haxeon.ui.host.UiHost.run(create, options)` or `UiHost.open` for host-driven ticks. Keep stable widget keys across rebuilds.
+- `std.time`: `Instant.now().after(seconds)` for deadlines; persist `Clock.unixTime()`. UTC `DateTime.of(y, m, d)` (months 1–12) and `DateTime.parseIso(s)` return Results; emit `.toIso()`.
+- Inject `TimeSource` (`MonotonicTime.shared` or `new ManualTime()` with `.advance(seconds)`). Use `time.now().secondsSince(start)` and `!time.now().isBefore(deadline)`. `Instant.elapsed()` always reads the OS clock.
+- `std.async.Promise<T>` exposes `.future`. Complete on the owner's tick; `Promise<Void>` takes `complete()`. No scheduler moves work; `onComplete` can run inline.
+  - `future.cancel()` only requests via `promise.setControls(...)`. `promise.cancel()` settles as Cancelled. `future.stopObserving()` settles as Stopped without cancelling work.
+- `std.thread.Thread.spawn("index.scan", () -> scan())`; `.join()` returns or rethrows. `Channel<T>` capacity 0 is unbounded. On the owner tick prefer `trySend`/`tryReceive` and handle Results.
+  - `Guarded<T>`: `with(fn)` for values, `withVoid(fn)` for mutations, `tryWith(fn)` to avoid blocking, `replace(next)` to swap.
+  - Mark callback parameters `@:parallel` to check captures and transitive static access. Snapshot captured maps **before** entering (`keyArray()`/`valueArray()`); walking them inside fails. Write disjoint `out[i]` slots. `@:threadSafe` asserts safety without synchronizing; `spawn` alone doesn't check.
+- `std.events.EventEmitter<T>`: expose `.event`, emit synchronously with `.emit(v)`, dispose the connection from `.connect(handler)`.
+- `std.reactive`: use `Signal<T>.value`, lazy `Derived` or a class implementing prelude `Observable` (`@:unobservable` for caches). Replace tracked structs whole. Use `ReactiveRuntime.withoutTracking(fn)` for incidental reads.
+  - `new Effect(fn)` runs immediately, then at flush after invalidation. Write on the owner outside tracking; call `ReactiveRuntime.flushEffects()` in a custom loop.
 
-## Pick a wire contract before encoding
+## JSON, wire and RPC
 
-- **External JSON:** `std.json.Json.parse(text)` returns `Result<JsonValue,JsonError>`; `Json.print(value)` writes plain JSON.
-- **Typed peers:** import `std.wire.MessagePack` (Bytes) or `std.wire.JsonWire` (versioned JSON envelope). `MessagePack.encode(item)` and `MessagePack.decode<Item>(bytes)` generate codecs from concrete types; decoding returns `Result<Item,WireError>`. Use acyclic stored data, not Dynamic or computed properties. Decoding can bypass constructors even for finals; validate invariants afterwards. On HL, decode required scalar-abstract fields as their underlying scalar (e.g. Float), then wrap: both codecs can throw `NullAccess` even with the field present.
-- Names suffice for transient data. For durable schemas run `haxeon lint --fix --pin-wire Item src/Item.hx` per declaration, nested types included. Use unique positive IDs on **all or none** of each type's fields/cases. Preserve IDs; migrate old name-keyed payloads before renaming. Add nullable or defaulted fields for older senders. Unknown fields can be skipped; unknown enum cases fail.
+- **External JSON:** `std.json.Json.parse(text)` returns `Result<JsonValue,JsonError>` and rejects duplicate keys. `value.field("x")?.asInteger()` yields `Null<Int64>`; also `asNumber()`, `asText()`. `Json.print(value)` writes plain JSON.
+- **Typed peers:** in `std.wire`, use `MessagePack` (Bytes) or `JsonWire` (versioned JSON). `MessagePack.encode(item)` and `MessagePack.decode<Item>(bytes)` generate codecs; decode returns `Result<Item,WireError>`. `MessagePackFrame.pack(payload)` frames bytes; `unpack(frame)` returns `Result<Bytes,WireError>`.
+  - Use concrete acyclic stored data, not Dynamic or computed properties. Validate after decoding: constructors can be bypassed even for finals. On HL both readers can throw `NullAccess` on a present required scalar abstract; decode its underlying scalar, then wrap.
+  - For durable schemas run `haxeon lint --fix --pin-wire Item src/Item.hx` per declaration, including nested types. Pin all fields/cases or none; use unique positive IDs. Migrate name keys before renaming. Add nullable/defaulted fields; unknown fields can be skipped, unknown cases fail.
 
 ```haxe
-@:wire typedef Item = {
-	@:id(1) var title:String;
-}
-
-interface Titles {
-	@:id(1) function title(request:Item):String;
-}
+@:wire typedef Item = { @:id(1) var title:String; }
+interface Titles { @:id(1) function title(request:Item):String; }
 ```
 
-- **RPC is bundled** (`haxeon.rpc`). Prefer a service interface: one required wire request per method, non-Void response or `Future<Response>`, method IDs all or none. `server.serve<Titles>(impl);` installs routes. `client.of<Titles>(1000).title(item)` returns `Future<Result<String,RpcError>>` (positive timeout in **milliseconds**). A domain Result nests inside the call Result. For existing numeric routes use `RpcMethod.wire<Req,Res>(id)` with `register`/`call`.
-- Pump **both** connections without reentering `poll()`. Test with `MemoryTransport.pair()`, `new RpcConnection(pair.client, time)` and its server counterpart. Register `.onComplete` before `server.poll(); client.poll();`. Handle `Success(Ok(v))`, `Success(Err(e))`, `Cancelled`, `Stopped`. Check `e.mayHaveRun()` before retrying side effects. Use application-specific remote codes for text; reserved codes like `busy` decode to textless cases.
+- **Bundled `haxeon.rpc`:** one required request per method; non-Void response or `Future<Response>`; method IDs all or none. `server.serve<Titles>(impl);` installs routes. Numeric routes: `RpcMethod.wire<Req,Res>(id)` with `register`/`call`.
+- `client.of<Titles>().title(item)` returns `Future<Result<String,RpcError>>` (default 1000 ms; override with `of<Titles>(2500)`). Domain Results nest. Handle `Success(Ok(v))`, `Success(Err(e))`, `Cancelled` and `Stopped`; check `e.mayHaveRun()` before retrying.
+- Test with `MemoryTransport.pair()` and `new RpcConnection(pair.client, time)` plus its server counterpart. Register `onComplete`, then `server.poll(); client.poll();`. Pump both without reentry.
+- `RpcClient.poll()` drives handshake and reconnect; `current()` is nullable, requests aren't replayed. For manual `RpcHandshake.client`/`server`, poll until `isFinished()`. Use application codes for error text; reserved `busy` decodes without it.
 
-## Native boundary and scratch storage
+## Native boundaries
 
-- **Bytes, not strings**, for binary data: HL text conversion can reject embedded NUL. Use `std.bytes.Bytes.view(b, off, len)` to alias, `b.sub(off, len)` to copy, `std.encoding.Base64.encode(b)` for text. For portable flat layouts, `b.setStruct(off, v)` and `b.getStruct<T>(off)` copy little-endian fields. `Bytes.sizeOf<T>()` includes padding; writes leave padding untouched.
-- **Scratch:** reuse one `std.memory.Arena` per thread. Within a block: `final mark = arena.save(); defer arena.restore(mark); final tmp = arena.alloc<Particle>(n);` for `T:Portable`. Initialize reused storage. Stale views can alias later allocations after restore/reset.
-- **C/C++:** prefer HXI over hand-coded ABI strings. In the manifest choose `native.sources` with `native.includeDirs` (`native.std` applies to C++ in direct builds) **or** `native.cmake` with `source`, `target`, and `library` for a shared library.
-- **Bindings:** list `.hxi` files in `ffi.interfaces` and naming maps in `ffi.projections`, or generate via `ffi.imports` on native targets. A minimal recipe: `{"name":"geo","header":"../include/geo.h","library":"geo","interface":"Geo"}`. Header and `includes` paths are relative to the **recipe**. For C++ use `"language":"c++"` and `select` supported declarations; isolate unsupported APIs behind a C shim.
-- **Audit bindings:** run `haxeon ffi project geo.hxi` (add `--calls` for dispatch); supply dependent interfaces too. `haxeon ffi check geo.hxi` reports direct-call violations even with status 0. Declare pointer ownership in HXI (`@borrowed` or `@owned("release_symbol")`); for projected owned handles `defer handle.close();` and pass `handle.borrow()`. Use `@:hlNative("lib", "symbol")` on a static extern for an actual HL native. For runtime-loaded C symbols outside Wasm use `std.ffi.Library.open(path)`, `.resolve(symbol, args, result)` and `.close()`.
-- **Raw memory** (`runtime.memory`): `final arena = new NativeArena(); defer arena.dispose(); final p:RawPtr<Int32> = arena.alloc(4);`. `p.offset(i)` counts elements; `.byteOffset(n)` counts bytes. For Flat structs use `p.ref.field` in place, `.load()`/`.store(v)` for copies. `@:flat` checks absence of managed references; `@:portable` also excludes pointers and ABI-dependent widths.
-- **ABI:** for address-only `@:value @:repr("C") class` records, use `sizeof<T>()`, `alignof<T>()`, `offsetof<T>("field")` and typed `.castTo()` for field pointers. For two Float32 fields x and y, add `@:assertLayout(8, "y", 4)`. If strict initialization requires defaults (E1005) that native fields forbid (E1022), put `@:nullSafety(Off)` on this record alone and initialize the memory before reading.
-- **Schema metadata:** declare `@:annotation struct Range { public var min:Float; public var max:Float; }`, apply `@:Range(0.25, 1.0)` to a struct or field and inspect native descriptors via `typeInfo<T>()`.
-- Lend a checked range as `@:scoped s:Span<Int32>` and read `s.get(i)`; `NativeSpan.borrow(fn)` keeps its owner open for the callback. Copy with `.toArray()` to retain elements. Raw pointers escape these checks; reset/dispose invalidates **all** native arena pointers.
+- **Binary:** HL strings can reject NUL. `std.bytes.Bytes.view(b, off, len)` aliases; `b.sub(off, len)` copies. For text use `std.encoding.Base64.encode(b)`. `b.setStruct(off, v)`/`b.getStruct<T>(off)` copy portable fields little-endian; `Bytes.sizeOf<T>()` includes padding that writes leave untouched.
+- **Scratch:** one `std.memory.Arena` per thread. `final mark = arena.save(); defer arena.restore(mark); final tmp = arena.alloc<Particle>(n);` for `T:Portable`. Stale views can alias later allocations.
+- **Pointers** (`runtime.memory`): `final arena = new NativeArena(); defer arena.dispose(); final p:RawPtr<Int32> = arena.alloc(4);`. Alignment ≤16 bytes; no marks. Reset/dispose invalidates all pointers. `offset` counts elements, `byteOffset` bytes.
+  - `T:Flat` excludes managed references; `T:Portable` also excludes pointers and ABI-dependent widths. Require layouts with `@:flat`/`@:portable`. Edit flat structs via `p.ref.field`; `load()`/`store(v)` copy.
+  - Lend `@:scoped s:Span<Int32>` and read `s.get(i)`. `NativeSpan.borrow(fn)` keeps the owner open; retain via `.toArray()`. On HL use `final out:RawPtr<Int32> = RawPtr.frameBytes(4);` for a C out-parameter: positive literal, no escape or managed pointers.
+- **ABI:** on a C-layout class use `sizeof<T>()`, `alignof<T>()`, `offsetof<T>("field")` and typed `.castTo()`. Check two Float32 fields x,y with `@:assertLayout(8, "y", 4)`. If strict initialization (E1005) conflicts with forbidden initializers (E1022), put `@:nullSafety(Off)` on that record alone.
+- **Build:** choose `native.sources` with `native.includeDirs` (`native.std` applies to C++ in direct builds) **or** `native.cmake` with `source` and `target`. Omit `library` for `<pkg>.hdll`; name one shared target with `library` or aggregate outputs with `libraries`.
+- **Bindings:** list `.hxi` in `ffi.interfaces` and naming maps in `ffi.projections`, or generate with `ffi.imports`. Recipe: `{"name":"geo","header":"../include/geo.h","library":"geo","interface":"Geo"}`. Header and `includes` paths are recipe-relative. C `typedef const char *hxi_utf8;` maps to String.
+  - C++: `"language":"c++"` with `select`. `"profile":"direct"` excludes `cxxThunks` and `cxxVirtual`. Opt into `cxxLifetimes` for lifetimes; generated thunks and `projection` require `library`.
+  - `haxeon ffi project geo.hxi --calls` shows dispatch. Read `haxeon ffi check geo.hxi` output even on exit 0. Supply dependencies. Both default to `portable-abi64`; use `@target("portable")` in HXI for both widths.
+  - Opaque pointer: `@borrowed` or `@owned("release_symbol")` → `Owned<T>`; `defer handle.close();` and pass `handle.borrow()`. Value handle: `handle foo : u32 @destroy("fn");` then bare `@owned`.
+- Use `@:hlNative("lib", "symbol")` on static externs for HL natives. For runtime C symbols: `std.ffi.Library.open(path)`, `.resolve(symbol, args, result)` and `.close()`.
 
-## Project, targets and verification
+## GPU, Canvas and UI
 
-- Keep **one** manifest. `haxeon create demo -t console` writes TOML; `haxeon.json` uses the same keys. Preserve existing format. `haxeon migrate --dry-run` previews; actual migration removes JSON. Minimal program: `{"entry":"Main"}` with `src/Main.hx`; libraries omit `entry`. `sourceRoots` defaults to `["src"]`. Scoped dependency roots prefix the package name; for a conventional multi-package tree use `"scopeSourceRoots": false` or list exceptions in `unscopedSourceRoots`.
-- `dependencies` paths are manifest-relative and names must match the package. Use `{"path":"../core"}`, `git` + `rev`, a registry range, or cached pure-Haxe `haxelib` + exact `version`. `haxeon install` writes `haxeon.lock`; `install --locked` verifies; `update` deliberately re-resolves. An `app` section selects SDK-managed runners; use `haxeon create . --eject windows` only to customize one.
-- **Host** development uses the HL JIT. Full `haxeon build --build-mode release` on desktop compiles C ahead of time; test that artifact separately. `#if hl` includes `hlc`. Android uses HL. For browsers build `--target wasm32` or `--target wasm-gc`, not JS. Both define `wasm`; the latter defines `wasmgc`. Wasm files are in memory; guard unavailable imports and calls with `#if`, restrict declarations with `@:only(hl)`. Filter dependencies with `platforms` too: unsupported native providers can fail **before** typing.
-- **Verify every changed module through a consumer.** Run from its project or pass `--project DIR`. `haxeon check -W error` catches warnings but can miss modules the entry doesn't reach. Match production `--target` and `--define`; then build/run the affected path. `haxeon probe.hx` accepts top-level statements but doesn't reproduce all manifest policies. Use `haxeon fmt --check FILE` and `haxeon lint FILE` on edited sources.
-- `haxeon test` runs the separate `tests/` project. Without its own entry, it discovers module-level `@:test function decimal():Void Expect.equal(Int.parse("09").unwrap(), 9);` after `import std.test.Expect;` (actual first). Filter with `haxeon test -- --filter decimal`. Wasm tests use Node without native libraries.
-- **Investigate cost:** `haxeon build --timings` measures builds. `haxeon run --profile=sampling,alloc` profiles a host development console, not app runners. Measure deltas of `std.memory.Collector.allocatedBytes()` on quiet HL runs, not heap size. Compare `haxeon test --no-inline` for optimizer-sensitive failures.
+- Implement `haxeon.platform.App`. `Runtime.launch(create)` owns the loop; `Runtime.openApp(create)` for desktop host ticks. Read `runtime.arguments` without `--frames`/`--render-thread`. Register one `runtime.drive(surface, null, poll)`; poll returns maximum wait **seconds**.
+- `window.createSurface(haxeon.gpu.SurfaceOptions.forGpu(w, h))`. Create GPU resources in `ready()` while idle; changing them mid-render throws `BindingError`.
+- `<sourceRoot>/shaders/Triangle.glsl` → `import shaders.Triangle;`. Generated before typing under `build/<target>/generated/shaders/`; `shaderVariants` generates variant enums.
+  - Use sokol-shdc GLSL without `#version`: `@vs`/`@fs` or `@cs`, `@end`, `@program`; share `@block` sections. Separate `texture2D` + `sampler`: `texture(sampler2D(tex, smp), uv)`.
+- In `frame` use framebuffer pixels and nonempty `CommandBuffer` instances from this renderer. Gate compute on `renderer.features().compute`:
 
-## Live edits: patch, reload or restart?
+```haxe
+scoped var batch = renderer.batch().computePass().commands(simulate)
+    .windowPass(tick.width, tick.height).commands(render).seal();
+var step = batch.frameStep();
+defer step.dispose();
+frame.submit([step]);
+```
 
-Host `haxeon run --watch` relaunches unless it finds **all five** functions in the entry file (module functions or static methods on the entry class, visible without defines). The live host calls these instead of main:
+- **Standalone 2D:** record with `Canvas`, retain via `list.update(canvas)` on `DisplayList.create()`, then `haxeon.canvas.Renderer` → `render(list, surface)` or `frameStep`. Inside UI use `CanvasView`.
+- **`haxeon.ui.host`:** `UiHost.run` (on demand), `UiHost.open` (host ticks), `EmbeddedUiHost.attach` (foreign surface).
+  - Use `struct` + `haxeon.ui.core.ValueView` to skip equal subtrees; `new KeyedView(id, child)` for moving siblings. Configure the style struct with `new LayoutStyle { width = LayoutAxis.grow() }`.
+- **UI over GPU:** `UiOverlay.attach(window, surface, runtime.events)`; `overlay.invalidate()` on external changes. Bind `uiStep = overlay.frameStep(view, frame, tick)`; submit `[gpuStep, uiStep]` and defer both disposals.
+- **GPU in UI:** offscreen `picture = image.graphicsImage()` → `new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), w, h)` → `new GpuViewport("scene", content)`. Invalidate content and overlay on redraw. Dispose overlay → content.surface → picture → renderer.
 
-- `start(arguments:String):Void` receives a JSON array as text. `tick():Int` returns 0 to end. `close():Int` releases resources and gives exit status. Keep each tick bounded; edits apply between ticks.
-- **Patch:** compatible bodies keep objects and state. An added field can fit layout reserve; give it a nonthrowing declaration initializer. Old constructors don't rerun. A throwing initializer can leave an already published revision with zero/null fields. Optional `liveRelease():Void` drops retained callbacks/UI that could block a patch; `liveRebuild():Void` rebuilds and requests a frame even after refusal.
-- **Reload:** plan for changed field types, inheritance, dispatch, enums or global layout. Order: `saveState():String` → close → start → `restoreState(state:String):Void`. Carry versioned data, not handles, closures or object identity. Use `--strict-live` with watch to expose refusals instead of falling back.
-- **Restart:** Non-Haxe changes can restart the process. `--watch --restart` forces a fresh process. Restart the watch session itself after compiler changes. Distinguish publication from application in `<output>.watch-events.jsonl`: look for `patch-applied` or `reload`, not just `patch-published`, and exercise preserved state.
-- **Custom hosts:** use `haxeon build --compiler-only --patchable` to retain patch history across builds. Replace the removed `--live` with this or `run --watch`, depending on who owns the process.
+## Performance and HL collection
+
+- **Measure churn:** warm up, then subtract `std.memory.Collector.allocatedBytes()` and `.allocations()` readings around the same workload on a quiet process.
+  - For sites: `Collector.startCensus(65536)` (bytes per stack sample), `stopCensus()`, `writeCensus(path)`. For survivors: `printLiveCensus(label)` collects and prints.
+- **Attribute:** `haxeon run --profile=sampling,alloc` captures a host development console for Perfetto (`.pftrace`). Mark work via `haxeon.ProfileSpan.begin(name)`/`.end(name)`, `ProfileCounter.set(name, n)` and `ProfileFrame.mark()`. Inspect `haxeon hl-stat MODULE --ops --top 20 --dump NAME`.
+- **Keep records closed:** build hot typedef records from checked fields. One conversion from Dynamic can open a shape program-wide, adding guarded field accesses.
+  - Nullable scalars and eligible `Result<T,E>` can stay unboxed in locals, fields and direct calls. Expect boxing at erased boundaries and in `Array<Null<Int>>`. A Dynamic escape can disqualify an entire enum specialization.
+  - Group same-width nullable scalar fields: presence bytes can share padding. On Linux x64/arm64 JIT and release AOT, eligible classes up to five words (40 bytes including header and padding) can use inline bump allocation.
+- **Expose fields to optimization:** inline small struct accessors before scalar replacement. Generic struct `T` fields use references, box numbers and may require copy/edit/writeback (E1027). `@:generic class` specializes scalar/struct layouts and shares reference layouts; move statics elsewhere (E1007).
+  - Put `try`/`catch` in the **caller** of a hot kernel. A handler anywhere in the function can block JIT loop-register optimization and release allocation sinking. Prefix `try` on Result needs no handler.
+  - Walk `for (k in map.keys())` directly rather than saving the iterator. `std.collections.SmallArray<T>` holds four items before allocating a backing array. Try local `inline function` or a borrowed lambda into a small helper; measure rather than assuming zero allocation.
+- **Collector presets:** `Collector.setMode(Interactive)` requests concurrent marking for latency (32 MiB trigger floor); `Throughput` favors batches (64 MiB), `LowMemory` collects earlier (16 MiB). Check `concurrentMark()` and `lastPauseSeconds()`.
+  - Optional Immix VM build `-DHL_GC_LINES=ON` (default OFF): 128-byte lines, opportunistic parallel evacuation. Neither line pages nor opt-in `HL_GC_YOUNG=1` support concurrent marking.
+  - Separate long-lived class/enum pages from scratch with `@:lifetime(graph)` (eight named groups per program). Between phases `Collector.collectFully()` clears 64 KiB of stale stack and forces full collection; follow with `Collector.trim()` to release free memory.
+
+## Live edits: confirm the running revision
+
+- Host `haxeon run --watch` relaunches unless the entry file exposes all five functions without defines (module functions or static methods on the entry class). The live host skips `main`.
+- `start(arguments:String):Void` gets a JSON array as text. Keep `tick():Int` bounded: edits apply between ticks; zero ends the loop. `close():Int` releases resources and returns exit status.
+- **Patch:** compatible bodies preserve objects. Field additions can fit the default four reserved slots per class. Give new fields nonthrowing declaration initializers; constructors don't rerun.
+  - Optional `liveRelease():Void` → `ui.releaseRetained()`; `liveRebuild():Void` → `host.requestFrame()` even after refusal.
+- **Reload:** incompatible field, base, dispatch, enum or global changes can require `saveState():String` → close → start → `restoreState(state:String):Void`. Carry versioned data, not handles or closures.
+- **Observe:** tail `<output>.watch-events.jsonl` (`HAXEON_WATCH_EVENTS`); runtime output is in `<output>.watch.log`. Set `HAXEON_WATCH_TIMINGS=1` for timing events.
+  - Follow `rebuild-started` → `build-failed` or `build-ok` → `patch-published`. Match the revision to `patch-applied`, `patch-rejected` or the completion `reload` message `reloaded the module at revision N`, not the initial reload notice.
+  - `--strict-live` refuses incompatible edits instead of reloading; the compiler can retract up to three recent publications. If `patch-applied` says `lack field values`, the revision **is running** with zero/null fields on old objects. Restart.
+- **Restart:** non-Haxe edits can restart the process; `--watch --restart` forces it. Restart the watch itself after compiler changes. Custom host: `haxeon build --compiler-only --patchable` retains patch history; `--live` was removed.
