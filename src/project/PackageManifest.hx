@@ -9,6 +9,7 @@ import haxe.Json;
 import haxe.io.Path;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 
 @:nullSafety(Strict)
@@ -436,23 +437,23 @@ class PackageManifest {
 	}
 
 	public static function parse(path:String, content:String):PackageManifest {
-		var raw = decode(path, content),
-			rawVersion:Dynamic = Reflect.field(raw, "version");
-		var version = rawVersion == null ? 1 : ManifestSchema.requireVersion(rawVersion, 1, path);
-		var packageData:Dynamic = Reflect.field(raw, "package"),
-			packageName = packageData == null
-				? Path.withoutDirectory(Path.directory(path)) : requiredString(packageData, "name", path),
-			entry = optionalNullableString(raw, "entry", path),
-			legacySources = stringArray(raw, "sources", path, []),
-			sourceRoots = stringArray(raw, "sourceRoots", path, ["src"]),
-			unscopedSourceRoots = stringArray(raw, "unscopedSourceRoots", path, []),
-			scopeSourceRoots = optionalBool(raw, "scopeSourceRoots", true, path),
-			workspace = stringArray(raw, "workspace", path, []),
-			target = optionalString(raw, "target", "host", path),
-			defines = stringArray(raw, "defines", path, []),
-			inlineEnabled:Null<Bool> = Reflect.hasField(raw, "inline") ? optionalBool(raw, "inline", true, path) : null,
-			outputDir = optionalString(raw, "outputDir", "build", path),
-			compatibility = PackageCompatibility.parse(Reflect.field(raw, "compatibility"), path),
+		var raw = ManifestObject.of(decode(path, content), path),
+			version = raw.requireVersion(1, 1);
+		var packageTable = parsePackageTable(raw, path),
+			packageData = packageTable == null ? null : packageTable.within('$path package'),
+			packageName = packageTable == null
+				? Path.withoutDirectory(Path.directory(path)) : packageTable.requiredString("name"),
+			entry = raw.optionalNullableString("entry"),
+			legacySources = raw.stringArray("sources", []),
+			sourceRoots = raw.stringArray("sourceRoots", ["src"]),
+			unscopedSourceRoots = raw.stringArray("unscopedSourceRoots", []),
+			scopeSourceRoots = raw.optionalBool("scopeSourceRoots", true),
+			workspace = raw.stringArray("workspace", []),
+			target = raw.optionalString("target", "host"),
+			defines = raw.stringArray("defines", []),
+			inlineEnabled:Null<Bool> = raw.has("inline") ? raw.optionalBool("inline", true) : null,
+			outputDir = raw.optionalString("outputDir", "build"),
+			compatibility = PackageCompatibility.parse(raw.rawField("compatibility"), path),
 			dependencies:Map<String, PackageDependency> = new Map();
 		ManifestSchema.validatePathSegment(packageName, '$path package name');
 		if (sourceRoots.length == 0)
@@ -465,41 +466,37 @@ class PackageManifest {
 		} catch (error:Dynamic) {
 			throw new InternalError('$path has an invalid target "$target": ${Std.string(error)}');
 		}
-		var rawDependencies:Dynamic = Reflect.field(raw, "dependencies");
+		var rawDependencies = raw.optionalObject("dependencies");
 		if (rawDependencies != null) {
-			if (!ManifestSchema.isObject(rawDependencies))
-				throw new InternalError('$path "dependencies" must be an object');
-			var dependencyNames = Reflect.fields(rawDependencies);
+			var dependencyNames = rawDependencies.keys();
 			dependencyNames.sort(Reflect.compare);
 			for (name in dependencyNames) {
-				var dependency:Dynamic = Reflect.field(rawDependencies, name),
+				var dependency:Dynamic = rawDependencies.rawField(name),
 					dependencyPath = '$path dependency "$name"',
 					source = PackageSourceCodec.parse(dependency, name, dependencyPath),
-					platforms = (dependency is String) ? [] : stringArray(dependency, "platforms",
-						dependencyPath, []);
+					// The source parsed, so a dependency that is not a version range is a table.
+					platforms = (dependency is String) ? [] : ManifestObject.of(dependency, dependencyPath)
+						.stringArray("platforms", []);
 				for (platform in platforms)
 					if (!AppManifest.PLATFORMS.contains(platform))
 						throw new UsageError('$dependencyPath has an unknown platform "$platform"');
 				dependencies.set(name, new PackageDependency(new PackageId(name), source, platforms));
 			}
 		}
-		var nativeData:Dynamic = Reflect.field(raw, "native"),
+		var nativeData = raw.optionalObject("native"),
 			native:Null<NativeManifest> = null;
 		if (nativeData != null) {
-			if (!ManifestSchema.isObject(nativeData))
-				throw new InternalError('$path "native" must be an object');
-			var nativeSources = stringArray(nativeData, "sources", path, []),
-				includeDirs = stringArray(nativeData, "includeDirs", path, []),
-				standard = optionalNullableString(nativeData, "std", path),
-				supportedTargets = stringArray(nativeData, "targets", path, ["host", "android"]),
-				cmakeData:Dynamic = Reflect.field(nativeData, "cmake"),
+			var nativeSources = nativeData.stringArray("sources", []),
+				includeDirs = nativeData.stringArray("includeDirs", []),
+				standard = nativeData.optionalNullableString("std"),
+				supportedTargets = nativeData.stringArray("targets", ["host", "android"]),
+				cmakeTable = nativeData.optionalObject("cmake", "native.cmake"),
 				cmake:Null<NativeCMakeManifest> = null;
-			if (cmakeData != null) {
-				if (!ManifestSchema.isObject(cmakeData))
-					throw new InternalError('$path "native.cmake" must be an object');
-				var library = optionalNullableString(cmakeData, "library", '$path native.cmake'),
-					libraries = stringArray(cmakeData, "libraries", '$path native.cmake', []);
-				if (Reflect.hasField(cmakeData, "libraries")) {
+			if (cmakeTable != null) {
+				var cmakeData = cmakeTable.within('$path native.cmake'),
+					library = cmakeData.optionalNullableString("library"),
+					libraries = cmakeData.stringArray("libraries", []);
+				if (cmakeData.has("libraries")) {
 					if (library != null)
 						throw new InternalError('$path native.cmake cannot combine "library" and "libraries"');
 					if (libraries.length == 0)
@@ -513,9 +510,8 @@ class PackageManifest {
 						throw new InternalError('$path native.cmake contains duplicate library "$name"');
 					seen.set(name, true);
 				}
-				cmake = new NativeCMakeManifest(requiredString(cmakeData, "source", '$path native.cmake'),
-					requiredString(cmakeData, "target", '$path native.cmake'),
-					stringArray(cmakeData, "inputs", '$path native.cmake', []), library, libraries);
+				cmake = new NativeCMakeManifest(cmakeData.requiredString("source"), cmakeData.requiredString("target"),
+					cmakeData.stringArray("inputs", []), library, libraries);
 			}
 			if (nativeSources.length == 0 && cmake == null)
 				throw new InternalError('$path "native" requires "sources" or "cmake"');
@@ -529,14 +525,12 @@ class PackageManifest {
 				}
 			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets);
 		}
-		var ffiData:Dynamic = Reflect.field(raw, "ffi"),
+		var ffiData = raw.optionalObject("ffi"),
 			ffi:Null<FfiManifest> = null;
 		if (ffiData != null) {
-			if (!ManifestSchema.isObject(ffiData))
-				throw new InternalError('$path "ffi" must be an object');
-			var imports = stringArray(ffiData, "imports", path, []),
+			var imports = ffiData.stringArray("imports", []),
 				interfaces = ffiInterfaces(ffiData, path),
-				projections = stringArray(ffiData, "projections", path, []);
+				projections = ffiData.stringArray("projections", []);
 			if (imports.length == 0 && interfaces.length == 0 && projections.length == 0)
 				throw new InternalError('$path "ffi" requires "imports", "interfaces", or "projections"');
 			ffi = new FfiManifest(imports, interfaces, projections);
@@ -545,16 +539,27 @@ class PackageManifest {
 			scopeSourceRoots, workspace, target, defines,
 			outputDir, dependencies, native, ffi, compatibility, inlineEnabled,
 			parseNullSafety(raw, path), [], parseInstrument(raw, path), parseApp(raw, packageName, path),
-			packageData == null ? null : optionalNullableString(packageData, "version", '$path package'),
+			packageData == null ? null : packageData.optionalNullableString("version"),
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
-			packageData == null ? [] : stringArray(packageData, "friends", '$path package', []),
+			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
 			parseClosureParameters(raw, path));
 	}
 
+	/** The `[package]` table, named by the manifest's path in errors, or null when it is left out. */
+	static function parsePackageTable(raw:ManifestObject, path:String):Null<ManifestObject> {
+		var declared:Dynamic = raw.rawField("package");
+		if (declared == null)
+			return null;
+		var table = ManifestObject.tryOf(declared, path);
+		if (table == null)
+			throw new InternalError('$path must contain an object with a "name" string');
+		return table;
+	}
+
 	/** `package.documentation`: "required", or left out. */
-	static function parseDocumentation(packageData:Dynamic, path:String):Bool {
-		var value = optionalNullableString(packageData, "documentation", '$path package');
+	static function parseDocumentation(packageData:ManifestObject, path:String):Bool {
+		var value = packageData.optionalNullableString("documentation");
 		if (value == null)
 			return false;
 		if (value != "required")
@@ -563,18 +568,19 @@ class PackageManifest {
 	}
 
 	/** `warnings`: a table from a warning's name, or `all`, to its level (`[warnings] unused-local = "off"`). */
-	static function parseWarnings(raw:Dynamic, path:String):Array<compiler.WarningRule> {
-		var value:Dynamic = Reflect.field(raw, "warnings");
-		if (value == null)
+	static function parseWarnings(raw:ManifestObject, path:String):Array<compiler.WarningRule> {
+		var declared:Dynamic = raw.rawField("warnings");
+		if (declared == null)
 			return [];
-		if (!ManifestSchema.isObject(value))
+		var value = ManifestObject.tryOf(declared, path);
+		if (value == null)
 			throw new UsageError('$path "warnings" must be a table from a warning\'s name to its level');
-		var rules:Array<compiler.WarningRule> = [], names = Reflect.fields(value);
+		var rules:Array<compiler.WarningRule> = [], names = value.keys();
 		// `all` first, so a named warning's own level refines it.
 		names.sort((left, right) -> left == right ? 0 : left == compiler.WarningRule.ALL ? -1 : right
 			== compiler.WarningRule.ALL ? 1 : Reflect.compare(left, right));
 		for (name in names) {
-			var levelText:Dynamic = Reflect.field(value, name),
+			var levelText:Dynamic = value.rawField(name),
 				level = (levelText is String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
 			if (compiler.WarningRule.NAMES.indexOf(name) < 0)
 				throw new UsageError('$path "warnings" names no warning "$name"; the names are '
@@ -588,45 +594,51 @@ class PackageManifest {
 	}
 
 	/** `publish`: false, or a table with `exclude` and `vendor` (PublishManifest). */
-	static function parsePublish(raw:Dynamic, path:String):PublishManifest {
-		var value:Dynamic = Reflect.field(raw, "publish");
-		if (value == null)
+	static function parsePublish(raw:ManifestObject, path:String):PublishManifest {
+		var declared:Dynamic = raw.rawField("publish");
+		if (declared == null)
 			return new PublishManifest(true);
-		if (value is Bool) {
-			if (value)
+		if (declared is Bool) {
+			if (declared)
 				throw new UsageError('$path "publish" is false or a table; leave it out to publish the package');
 			return new PublishManifest(false);
 		}
-		if (!ManifestSchema.isObject(value))
+		var value = ManifestObject.tryOf(declared, '$path publish');
+		if (value == null)
 			throw new UsageError('$path "publish" must be false or a table');
-		var vendor:Map<String, String> = [], rawVendor:Dynamic = Reflect.field(value, "vendor");
+		var vendor:Map<String, String> = [], rawVendor:Dynamic = value.rawField("vendor");
 		if (rawVendor != null) {
-			if (!ManifestSchema.isObject(rawVendor))
+			var vendorTable = ManifestObject.tryOf(rawVendor, path);
+			if (vendorTable == null)
 				throw new UsageError('$path "publish.vendor" must be a table of directories');
-			for (name in Reflect.fields(rawVendor))
-				vendor.set(name, requiredValueString(Reflect.field(rawVendor, name), 'publish.vendor.$name', path));
+			for (name in vendorTable.keys()) {
+				var directory:Dynamic = vendorTable.rawField(name);
+				if (!(directory is String) || (cast directory:String).length == 0)
+					throw new InternalError('$path requires a non-empty "publish.vendor.$name" string');
+				vendor.set(name, cast directory);
+			}
 		}
-		return new PublishManifest(true, stringArray(value, "exclude", '$path publish', []), vendor);
+		return new PublishManifest(true, value.stringArray("exclude", []), vendor);
 	}
 
 	/** `[patch.REGISTRY]`, each entry a `{ path = ... }` table. */
-	static function parsePatches(raw:Dynamic, path:String):Map<String, Map<String, String>> {
-		var patches:Map<String, Map<String, String>> = [], value:Dynamic = Reflect.field(raw, "patch");
-		if (value == null)
+	static function parsePatches(raw:ManifestObject, path:String):Map<String, Map<String, String>> {
+		var patches:Map<String, Map<String, String>> = [], declared:Dynamic = raw.rawField("patch");
+		if (declared == null)
 			return patches;
-		if (!ManifestSchema.isObject(value))
+		var value = ManifestObject.tryOf(declared, path);
+		if (value == null)
 			throw new UsageError('$path "patch" must be a table of registries, as [patch.haxeon]');
-		for (registry in Reflect.fields(value)) {
-			var entries:Dynamic = Reflect.field(value, registry);
-			if (!ManifestSchema.isObject(entries))
+		for (registry in value.keys()) {
+			var entries = ManifestObject.tryOf(value.rawField(registry), path);
+			if (entries == null)
 				throw new UsageError('$path "patch.$registry" must be a table of packages');
 			var patched:Map<String, String> = [];
-			for (name in Reflect.fields(entries)) {
-				var entry:Dynamic = Reflect.field(entries, name),
-					patchPath:Dynamic = ManifestSchema.isObject(entry) ? Reflect.field(entry, "path") : null;
-				if (!(patchPath is String) || Reflect.fields(entry).length != 1)
+			for (name in entries.keys()) {
+				var entry = ManifestObject.tryOf(entries.rawField(name), path);
+				if (entry == null || !(entry.rawField("path") is String) || entry.keys().length != 1)
 					throw new UsageError('$path "patch.$registry.$name" must be { path = "DIRECTORY" }');
-				patched.set(name, patchPath);
+				patched.set(name, entry.rawField("path"));
 			}
 			patches.set(registry, patched);
 		}
@@ -634,36 +646,37 @@ class PackageManifest {
 	}
 
 	/** The `[app]` section: a name (the package's by default), a reverse-domain `id`, a `version`, an `icon` and the `platforms`. */
-	static function parseApp(raw:Dynamic, packageName:String, path:String):Null<AppManifest> {
-		var app:Dynamic = Reflect.field(raw, "app");
-		if (app == null)
+	static function parseApp(raw:ManifestObject, packageName:String, path:String):Null<AppManifest> {
+		var declared:Dynamic = raw.rawField("app");
+		if (declared == null)
 			return null;
-		if (!ManifestSchema.isObject(app))
+		var app = ManifestObject.tryOf(declared, path);
+		if (app == null)
 			throw new UsageError('$path "app" must be a table');
-		var id = optionalString(app, "id", "", path);
+		var id = app.optionalString("id", "");
 		if (!isAndroidApplicationId(id))
 			throw new UsageError('$path "app.id" must be a reverse-domain identifier, such as "com.example.hello"');
-		var platforms = stringArray(app, "platforms", path, []);
+		var platforms = app.stringArray("platforms", []);
 		if (platforms.length == 0)
 			throw new UsageError('$path "app.platforms" must name at least one of ${AppManifest.PLATFORMS.join(", ")}');
 		for (platform in platforms)
 			if (AppManifest.PLATFORMS.indexOf(platform) < 0)
 				throw new UsageError('$path "app.platforms" names "$platform"; the platforms are ${AppManifest.PLATFORMS.join(", ")}');
-		var icon:Dynamic = Reflect.field(app, "icon");
+		var icon:Dynamic = app.rawField("icon");
 		if (icon != null && !(icon is String))
 			throw new UsageError('$path "app.icon" must be a path');
 		var webText = "canvas", webTrimHost = false;
-		var web:Dynamic = Reflect.field(app, "web");
-		if (web != null) {
-			if (!ManifestSchema.isObject(web))
+		var declaredWeb:Dynamic = app.rawField("web");
+		if (declaredWeb != null) {
+			var web = ManifestObject.tryOf(declaredWeb, '$path app.web');
+			if (web == null)
 				throw new UsageError('$path "app.web" must be a table');
-			webText = optionalString(web, "text", "canvas", '$path app.web');
+			webText = web.optionalString("text", "canvas");
 			if (AppManifest.WEB_TEXT_BACKENDS.indexOf(webText) < 0)
 				throw new UsageError('$path "app.web.text" must be one of ${AppManifest.WEB_TEXT_BACKENDS.join(", ")}, not "$webText"');
-			webTrimHost = optionalBool(web, "trimHost", false, '$path app.web');
+			webTrimHost = web.optionalBool("trimHost", false);
 		}
-		return new AppManifest(optionalString(app, "name", packageName, path), id,
-			optionalString(app, "version", "1.0.0", path),
+		return new AppManifest(app.optionalString("name", packageName), id, app.optionalString("version", "1.0.0"),
 			icon, platforms, webText, webTrimHost);
 	}
 
@@ -714,8 +727,8 @@ class PackageManifest {
 	/** The modes a manifest's `nullSafety` names. */
 	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off", "warn"];
 
-	static function parseNullSafety(raw:Dynamic, path:String):NullSafetyMode {
-		var value:Dynamic = Reflect.field(raw, "nullSafety");
+	static function parseNullSafety(raw:ManifestObject, path:String):NullSafetyMode {
+		var value:Dynamic = raw.rawField("nullSafety");
 		if (value == null)
 			return NullSafetyMode.Strict;
 		var mode = (value is String)
@@ -727,8 +740,8 @@ class PackageManifest {
 	}
 
 	/** `closureParameters`: "escaping", the default, or "borrowed". */
-	static function parseClosureParameters(raw:Dynamic, path:String):ClosureParameters {
-		var value:Dynamic = Reflect.field(raw, "closureParameters");
+	static function parseClosureParameters(raw:ManifestObject, path:String):ClosureParameters {
+		var value:Dynamic = raw.rawField("closureParameters");
 		if (value == null)
 			return ClosureParameters.Escaping;
 		var parsed = (value is String) ? ClosureParameters.parse(value) : null;
@@ -737,87 +750,52 @@ class PackageManifest {
 		return parsed;
 	}
 
-	static function parseInstrument(raw:Dynamic, path:String):Null<InstrumentManifest> {
-		var data:Dynamic = Reflect.field(raw, "instrument");
+	static function parseInstrument(raw:ManifestObject, path:String):Null<InstrumentManifest> {
+		var data = raw.optionalObject("instrument");
 		if (data == null)
 			return null;
-		if (!ManifestSchema.isObject(data))
-			throw new InternalError('$path "instrument" must be an object');
-		function section(name:String):Dynamic {
-			var value:Dynamic = Reflect.field(data, name);
-			if (value != null && !ManifestSchema.isObject(value))
-				throw new InternalError('$path "instrument.$name" must be an object');
-			return value == null ? {} : value;
-		}
-		var haxe = section("haxe"),
-			native = section("native"),
-			boundary = section("boundary"),
-			context = '$path instrument',
-			imports = optionalString(boundary, "imports", "blocking", context);
+		var context = '$path instrument',
+			haxe = instrumentSection(data, "haxe", context),
+			native = instrumentSection(data, "native", context),
+			boundary = instrumentSection(data, "boundary", context),
+			imports = boundary.optionalString("imports", "blocking");
 		if (imports != "blocking" && imports != "none")
 			throw new InternalError('$path "instrument.boundary.imports" must be "blocking" or "none"');
-		var minCall:Dynamic = Reflect.field(data, "minCallMicros");
+		var minCall:Dynamic = data.rawField("minCallMicros");
 		if (minCall != null && (!(minCall is Float) || (minCall:Float) < 0 || (minCall:Float) > 4000000))
 			throw new InternalError('$path "instrument.minCallMicros" must be a number from 0 to 4000000');
-		return new InstrumentManifest(stringArray(haxe, "include", context, ["*"]),
-			stringArray(haxe, "exclude", context, []),
-			stringArray(native, "include", context, ["**"]), stringArray(native, "exclude", context, []), imports,
-			stringArray(boundary, "extra", context, []), optionalBool(boundary, "dxgi", true, context),
-			optionalBool(boundary, "d3d11", true, context),
-			optionalBool(boundary, "vulkan", true, context),
+		return new InstrumentManifest(haxe.stringArray("include", ["*"]), haxe.stringArray("exclude", []),
+			native.stringArray("include", ["**"]), native.stringArray("exclude", []), imports,
+			boundary.stringArray("extra", []), boundary.optionalBool("dxgi", true),
+			boundary.optionalBool("d3d11", true),
+			boundary.optionalBool("vulkan", true),
 			minCall == null ? InstrumentManifest.DEFAULT_MIN_CALL_MICROS : (minCall:Float));
 	}
 
-	static function requiredValueString(value:Dynamic, field:String, path:String):String {
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('$path requires a non-empty "$field" string');
-		return cast value;
+	/** `instrument.NAME`, an empty table when it is left out, named `context` in errors. */
+	static function instrumentSection(data:ManifestObject, name:String, context:String):ManifestObject {
+		var value = data.optionalObject(name, 'instrument.$name');
+		return (value == null ? ManifestObject.of({}, context) : value).within(context);
 	}
 
-	static function requiredString(raw:Dynamic, field:String, path:String):String {
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$path must contain an object with a "$field" string');
-		return requiredValueString(Reflect.field(raw, field), field, path);
-	}
-
-	static function optionalNullableString(raw:Dynamic, field:String, path:String):Null<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return null;
-		return requiredValueString(value, field, path);
-	}
-
-	static function optionalString(raw:Dynamic, field:String, fallback:String, path:String):String {
-		var value:Dynamic = Reflect.field(raw, field);
-		return value == null ? fallback : requiredValueString(value, field, path);
-	}
-
-	static function optionalBool(raw:Dynamic, field:String, fallback:Bool, path:String):Bool {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return fallback;
-		if (!(value is Bool))
-			throw new InternalError('$path "$field" must be a boolean');
-		return cast value;
-	}
-
-	static function parseShaderVariants(raw:Dynamic, path:String):Map<String, Map<String, Array<String>>> {
+	static function parseShaderVariants(raw:ManifestObject, path:String):Map<String, Map<String, Array<String>>> {
 		var result:Map<String, Map<String, Array<String>>> = [];
-		var data:Dynamic = Reflect.field(raw, "shaderVariants");
-		if (data == null)
+		var declared:Dynamic = raw.rawField("shaderVariants");
+		if (declared == null)
 			return result;
-		if (!ManifestSchema.isObject(data))
+		var data = ManifestObject.tryOf(declared, path);
+		if (data == null)
 			throw new UsageError('$path "shaderVariants" must be a table keyed by shader module');
-		for (module in Reflect.fields(data)) {
-			var value:Dynamic = Reflect.field(data, module);
-			if (!~/^shaders(\.[A-Za-z_][A-Za-z0-9_]*)+$/.match(module) || !ManifestSchema.isObject(value))
+		for (module in data.keys()) {
+			var context = '$path shaderVariants.$module',
+				value = ManifestObject.tryOf(data.rawField(module), context);
+			if (!~/^shaders(\.[A-Za-z_][A-Za-z0-9_]*)+$/.match(module) || value == null)
 				throw new UsageError('$path invalid shaderVariants module "$module"');
 			var variants:Map<String, Array<String>> = [];
-			for (name in Reflect.fields(value)) {
-				var context = '$path shaderVariants.$module';
-				if (!~/^[A-Za-z][A-Za-z0-9_]*$/.match(name) || Reflect.field(value, name) == null)
+			for (name in value.keys()) {
+				if (!~/^[A-Za-z][A-Za-z0-9_]*$/.match(name) || value.rawField(name) == null)
 					throw new UsageError('$context invalid variant "$name"');
-				var defines = try stringArray(value, name, context, []) catch (error:InternalError) {
+				var defines = try value.stringArray(name, []) catch (error:InternalError) {
 					throw new UsageError(error.message);
 				};
 				for (define in defines)
@@ -833,8 +811,8 @@ class PackageManifest {
 	}
 
 	/** `ffi.interfaces`: each a path, loaded on every platform, or `{ path, platforms }`. */
-	static function ffiInterfaces(ffiData:Dynamic, path:String):Array<FfiInterfaceEntry> {
-		var value:Dynamic = Reflect.field(ffiData, "interfaces");
+	static function ffiInterfaces(ffiData:ManifestObject, path:String):Array<FfiInterfaceEntry> {
+		var value:Dynamic = ffiData.rawField("interfaces");
 		if (value == null)
 			return [];
 		if (!(value is Array))
@@ -845,30 +823,19 @@ class PackageManifest {
 				result.push({path: item, platforms: []});
 				continue;
 			}
-			if (!ManifestSchema.isObject(item))
-				throw new InternalError('$path "ffi.interfaces" entries must be paths or objects with "path" and "platforms"');
 			var entryPath = '$path "ffi.interfaces" entry',
-				platforms = stringArray(item, "platforms", entryPath, []);
+				entry = ManifestObject.tryOf(item, entryPath);
+			if (entry == null)
+				throw new InternalError('$path "ffi.interfaces" entries must be paths or objects with "path" and "platforms"');
+			var platforms = entry.stringArray("platforms", []);
 			for (platform in platforms)
 				if (!AppManifest.PLATFORMS.contains(platform))
 					throw new UsageError('$entryPath has an unknown platform "$platform"');
 			result.push({
-				path: requiredValueString(Reflect.field(item, "path"), "path", entryPath),
+				path: entry.requiredString("path"),
 				platforms: platforms
 			});
 		}
-		return result;
-	}
-
-	static function stringArray(raw:Dynamic, field:String, path:String, fallback:Array<String>):Array<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return fallback.copy();
-		if (!(value is Array))
-			throw new InternalError('$path "$field" must be an array of strings');
-		var result:Array<String> = [];
-		for (item in (cast value:Array<Dynamic>))
-			result.push(requiredValueString(item, field, '$path "$field"'));
 		return result;
 	}
 }

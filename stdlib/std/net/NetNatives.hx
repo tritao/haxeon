@@ -5,6 +5,7 @@ package std.net;
 #end
 import std.bytes.Bytes;
 import std.io.IoError;
+import std.time.Duration;
 
 // The runtime's sockets (native/runtime/net.c). An address crosses as ADDRESS bytes: the family (4 or 6) and the port as
 // 32-bit integers, then the 16 address bytes. A failure is recorded on its thread and read back as a NetError or an IoError.
@@ -129,11 +130,8 @@ internal function lastStreamError():IoError
 	}
 
 /** Seconds as the natives take them: negative waits without limit. */
-internal function milliseconds(seconds:Float):Int {
-	if (seconds.isNaN())
-		throw new Exception("a timeout cannot be NaN");
-	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
-}
+internal function milliseconds(seconds:Float):Int
+	return Duration.fromTimeoutSeconds(seconds).toNativeMillis();
 
 /** Validates `offset`/`length` (with `-1` meaning to the end of `buffer`) and returns the byte count. */
 internal function checkRangeCount(buffer:Bytes, offset:Int, length:Int):Int {

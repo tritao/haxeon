@@ -3,6 +3,7 @@ package editor.lsp;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
 
 /** One open LSP document with monotonically versioned text and position conversion. */
 @:nullSafety(Strict)
@@ -31,15 +32,20 @@ class LspDocument {
 		return true;
 	}
 
-	public function offset(line:Int, character:Int):Int {
-		return snapshot.byteOffsetAt(line, character);
-	}
+	/** The offset of zero-based LSP position `line`:`character` (UTF-16 units). */
+	public function offset(line:Int, character:Int):ByteOffset
+		return ByteOffset.of(snapshot.byteOffsetAt(line, character));
 
-	public function position(requested:Int):Dynamic
-		return snapshot.lspPosition(requested);
+	/** The LSP position (zero-based line, UTF-16 character) of `offset`. */
+	public function position(offset:ByteOffset):Dynamic
+		return snapshot.lspPosition(offset.toInt());
 
-	public function range(start:Int, end:Int):Dynamic
+	public function range(start:ByteOffset, end:ByteOffset):Dynamic
 		return {start: position(start), end: position(end)};
+
+	/** The LSP range of `span`, a span of this document's text. */
+	public function spanRange(span:SourceSpan):Dynamic
+		return range(ByteOffset.of(span.start), ByteOffset.of(span.end));
 
 	/**
 		Applies `changes` in order. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`

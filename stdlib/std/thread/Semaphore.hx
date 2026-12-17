@@ -1,5 +1,7 @@
 package std.thread;
 
+import std.time.Duration;
+
 #if wasm
 /**
  * Permits on a Wasm module, which runs on one thread: `release` adds one and `acquire` takes one, which must already be
@@ -24,7 +26,11 @@ class Semaphore {
 	}
 
 	/** Takes a permit if one is there: whether it took one. A timeout changes nothing, on one thread. */
-	public function tryAcquire(timeoutSeconds:Float = 0):Bool {
+	public function tryAcquire(timeoutSeconds:Float = 0):Bool
+		return tryAcquireWithin(Duration.fromTimeoutSeconds(timeoutSeconds));
+
+	/** Takes a permit if one is there: whether it took one. A timeout changes nothing, on one thread. */
+	public function tryAcquireWithin(timeout:Duration):Bool {
 		if (permits == 0)
 			return false;
 		permits--;
@@ -62,14 +68,29 @@ class Semaphore {
 		permits--;
 	}
 
-	/** Takes a permit if one comes within `timeoutSeconds` (0: only one there already): whether it took one. */
+	/**
+	 * Takes a permit if one comes within `timeoutSeconds` (0 or negative: only one there already): whether it took one.
+	 * Throws when `timeoutSeconds` is NaN.
+	 */
 	public function tryAcquire(timeoutSeconds:Float = 0):Bool {
-		if (timeoutSeconds.isNaN())
-			throw new Exception("a semaphore timeout cannot be NaN");
+		var timeout = Duration.fromTimeoutSeconds(timeoutSeconds);
+		// A negative count has always meant no wait here, not a wait without limit.
+		return tryAcquireWithin(timeout.isForever() ? Duration.zero() : timeout);
+	}
+
+	/**
+	 * Takes a permit if one comes within `timeout` (`Duration.zero()`: only one there already; `Duration.forever()`: as
+	 * long as it takes, as `acquire`): whether it took one.
+	 */
+	public function tryAcquireWithin(timeout:Duration):Bool {
+		if (timeout.isForever()) {
+			acquire();
+			return true;
+		}
 		condition.acquire();
 		defer condition.release();
 		// The clock a wait is measured on must not move with the system's time.
-		var deadline = monotonicTime() + timeoutSeconds;
+		var deadline = monotonicTime() + timeout.inSeconds();
 		while (permits == 0) {
 			var remaining = deadline - monotonicTime();
 			if (!(remaining > 0))

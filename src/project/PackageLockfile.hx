@@ -2,6 +2,7 @@ package project;
 
 import compiler.core.InternalError;
 import haxe.Json;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -105,63 +106,26 @@ class PackageLockfile {
 	}
 
 	public static function parse(path:String, content:String):PackageLockfile {
-		var raw:Dynamic;
-		try {
-			raw = Json.parse(content);
-		} catch (error:Dynamic) {
-			throw new InternalError('Could not parse $path: ${Std.string(error)}');
-		}
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$path must contain a JSON object');
-		ManifestSchema.requireVersion(Reflect.field(raw, "version"), VERSION, path);
-		var packages:Dynamic = Reflect.field(raw, "packages");
+		var raw = ManifestObject.parseJson(content, path);
+		raw.requireVersion(VERSION);
+		var packages:Dynamic = raw.rawField("packages");
 		if (!(packages is Array))
 			throw new InternalError('$path "packages" must be an array');
 		var entries:Array<PackageLockEntry> = [];
 		for (rawPackage in (cast packages:Array<Dynamic>)) {
-			if (!ManifestSchema.isObject(rawPackage))
+			var entry = ManifestObject.tryOf(rawPackage, path);
+			if (entry == null)
 				throw new InternalError('$path contains an invalid package entry');
-			var name = requiredString(rawPackage, "name", path),
-				source = PackageSourceCodec.parse(Reflect.field(rawPackage, "source"), name, '$path package "$name"'),
-				resolvedRevision = optionalString(rawPackage, "resolvedRevision"),
-				checksum = optionalString(rawPackage, "checksum"),
-				dependencies = stringArray(rawPackage, "dependencies", path);
+			var name = entry.requiredString("name"),
+				source = PackageSourceCodec.parse(entry.rawField("source"), name, '$path package "$name"'),
+				resolvedRevision = entry.optionalNullableString("resolvedRevision"),
+				checksum = entry.optionalNullableString("checksum"),
+				dependencies = entry.stringArray("dependencies", []);
+			dependencies.sort(Reflect.compare);
 			entries.push(new PackageLockEntry(new PackageId(name), source, resolvedRevision, checksum,
 				[for (dependency in dependencies) new PackageId(dependency)]));
 		}
 		return new PackageLockfile(entries);
-	}
-
-	static function requiredString(raw:Dynamic, field:String, path:String):String {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('$path requires a non-empty "$field" string');
-		return cast value;
-	}
-
-	static function optionalString(raw:Dynamic, field:String):Null<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return null;
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('Lockfile field "$field" must be a non-empty string');
-		return cast value;
-	}
-
-	static function stringArray(raw:Dynamic, field:String, path:String):Array<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return [];
-		if (!(value is Array))
-			throw new InternalError('$path "$field" must be an array of strings');
-		var result:Array<String> = [];
-		for (item in (cast value:Array<Dynamic>)) {
-			if (!(item is String) || (cast item:String).length == 0)
-				throw new InternalError('$path "$field" must contain only non-empty strings');
-			result.push(cast item);
-		}
-		result.sort(Reflect.compare);
-		return result;
 	}
 
 	static function sameDependencies(left:Array<PackageId>, right:Array<PackageId>):Bool {

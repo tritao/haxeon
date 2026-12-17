@@ -1,6 +1,7 @@
 package std.thread;
 
 import std.collections.Deque;
+import std.time.Duration;
 import std.time.Instant;
 
 /**
@@ -56,17 +57,23 @@ class Channel<T> {
 
 	/**
 	 * The next value, waiting for one to be sent: up to `timeoutSeconds` (`TimedOut` past it), or without limit when it is
-	 * negative. `Closed` when the channel is closed and every value sent has been received.
+	 * negative. `Closed` when the channel is closed and every value sent has been received. Throws when `timeoutSeconds`
+	 * is NaN.
 	 */
-	public function receive(timeoutSeconds:Float = -1):Result<T, ChannelError> {
-		if (timeoutSeconds.isNaN())
-			throw new Exception("a channel timeout cannot be NaN");
-		if (timeoutSeconds == 0)
+	public function receive(timeoutSeconds:Float = -1):Result<T, ChannelError>
+		return receiveWithin(Duration.fromTimeoutSeconds(timeoutSeconds));
+
+	/**
+	 * The next value, waiting for one to be sent: up to `timeout` (`TimedOut` past it), or without limit when it is
+	 * `Duration.forever()`. `Closed` when the channel is closed and every value sent has been received.
+	 */
+	public function receiveWithin(timeout:Duration):Result<T, ChannelError> {
+		if (timeout.isZero())
 			return switch tryReceive() {
 				case Err(Empty): Err(TimedOut);
 				case other: other;
 			};
-		var deadline = timeoutSeconds < 0 ? null : Instant.now().after(timeoutSeconds);
+		var deadline = timeout.isForever() ? null : Instant.now().afterDuration(timeout);
 		condition.acquire();
 		defer condition.release();
 		while (queue.isEmpty() && !closed) {

@@ -1,8 +1,8 @@
 package project;
 
 import compiler.core.InternalError;
-import haxe.Json;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -72,38 +72,30 @@ class FfiImportManifest {
 	}
 
 	public static function parse(path:String, content:String):FfiImportManifest {
-		var raw:Dynamic;
-		try {
-			raw = Json.parse(content);
-		} catch (error:Dynamic) {
-			throw new InternalError('Could not parse FFI manifest $path: ${Std.string(error)}');
-		}
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$path must contain a JSON object');
-		var rawVersion:Dynamic = Reflect.field(raw, "version"),
-			version = rawVersion == null ? 1 : ManifestSchema.requireVersion(rawVersion, 1, path);
-		var name = requiredString(raw, "name", path),
-			language = optionalString(raw, "language", "c", path),
-			profile = optionalString(raw, "profile", "default", path),
-			header = requiredString(raw, "header", path),
-			target = nullableString(raw, "target", path),
-			standard = optionalString(raw, "std", language == "c++" ? "c++20" : "c11", path),
-			clang = optionalString(raw, "clang", language == "c++" ? "clang++" : "clang", path),
-			includes = stringArray(raw, "includes", path),
-			defines = stringArray(raw, "defines", path),
-			compileCommands = nullableString(raw, "compileCommands", path),
-			library = nullableString(raw, "library", path),
-			interfaceName = nullableString(raw, "interface", path),
-			dependencies = stringArray(raw, "depends", path),
-			excludedHeaders = stringArray(raw, "excludeHeaders", path),
-			sourceLabel = nullableString(raw, "sourceLabel", path),
-			cxxSelections = stringArray(raw, "select", path),
-			trivialValues = optionalBool(raw, "cxxTrivialValues", false, path),
-			lifetimes = optionalBool(raw, "cxxLifetimes", false, path),
-			virtualDispatch = optionalBool(raw, "cxxVirtual", false, path),
-			cxxThunks = optionalBool(raw, "cxxThunks", false, path),
-			cxxOwnership = stringMap(raw, "cxxOwnership", path),
-			projection = optionalBool(raw, "projection", false, path);
+		var raw = ManifestObject.parseJson(content, path, "FFI manifest");
+		var version = raw.requireVersion(1, 1);
+		var name = raw.requiredString("name"),
+			language = raw.nullableString("language") ?? "c",
+			profile = raw.nullableString("profile") ?? "default",
+			header = raw.requiredString("header"),
+			target = raw.nullableString("target"),
+			standard = raw.nullableString("std") ?? (language == "c++" ? "c++20" : "c11"),
+			clang = raw.nullableString("clang") ?? (language == "c++" ? "clang++" : "clang"),
+			includes = raw.stringArray("includes", []),
+			defines = raw.stringArray("defines", []),
+			compileCommands = raw.nullableString("compileCommands"),
+			library = raw.nullableString("library"),
+			interfaceName = raw.nullableString("interface"),
+			dependencies = raw.stringArray("depends", []),
+			excludedHeaders = raw.stringArray("excludeHeaders", []),
+			sourceLabel = raw.nullableString("sourceLabel"),
+			cxxSelections = raw.stringArray("select", []),
+			trivialValues = raw.optionalBool("cxxTrivialValues", false),
+			lifetimes = raw.optionalBool("cxxLifetimes", false),
+			virtualDispatch = raw.optionalBool("cxxVirtual", false),
+			cxxThunks = raw.optionalBool("cxxThunks", false),
+			cxxOwnership = stringMap(raw, "cxxOwnership"),
+			projection = raw.optionalBool("projection", false);
 		if (language != "c" && language != "c++")
 			throw new InternalError('$path has unsupported FFI language "$language"');
 		if (profile != "default" && profile != "direct" && profile != "virtual")
@@ -166,65 +158,20 @@ class FfiImportManifest {
 		return result;
 	}
 
-	static function requiredString(raw:Dynamic, field:String, path:String):String {
-		var value = nullableString(raw, field, path);
-		if (value == null || value.length == 0)
-			throw new InternalError('$path requires a non-empty "$field" string');
-		return value;
-	}
-
-	static function nullableString(raw:Dynamic, field:String, path:String):Null<String> {
-		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
-			return null;
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is String))
-			throw new InternalError('$path "$field" must be a string');
-		return cast value;
-	}
-
-	static function optionalString(raw:Dynamic, field:String, fallback:String, path:String):String {
-		var value = nullableString(raw, field, path);
-		return value == null ? fallback : value;
-	}
-
-	static function stringArray(raw:Dynamic, field:String, path:String):Array<String> {
-		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
-			return [];
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is Array))
-			throw new InternalError('$path "$field" must be an array of strings');
-		var result:Array<String> = [];
-		for (item in (cast value:Array<Dynamic>)) {
-			if (!(item is String) || (cast item:String).length == 0)
-				throw new InternalError('$path "$field" must contain non-empty strings');
-			result.push(cast item);
-		}
-		return result;
-	}
-
-	static function stringMap(raw:Dynamic, field:String, path:String):Map<String, String> {
-		var result:Map<String, String> = [];
-		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
+	static function stringMap(raw:ManifestObject, field:String):Map<String, String> {
+		var result:Map<String, String> = [], declared:Dynamic = raw.rawField(field);
+		if (declared == null)
 			return result;
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!ManifestSchema.isObject(value))
-			throw new InternalError('$path "$field" must be an object mapping C++ declarations to release functions');
-		for (key in Reflect.fields(value)) {
-			var release:Dynamic = Reflect.field(value, key);
+		var value = ManifestObject.tryOf(declared, raw.context);
+		if (value == null)
+			throw new InternalError('${raw.context} "$field" must be an object mapping C++ declarations to release functions');
+		for (key in value.keys()) {
+			var release:Dynamic = value.rawField(key);
 			if (key.length == 0 || !(release is String) || (cast release:String).length == 0)
-				throw new InternalError('$path "$field" must map non-empty declaration names to non-empty release function names');
+				throw new InternalError('${raw.context} "$field" must map non-empty declaration names to non-empty release function names');
 			result.set(key, cast release);
 		}
 		return result;
-	}
-
-	static function optionalBool(raw:Dynamic, field:String, fallback:Bool, path:String):Bool {
-		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
-			return fallback;
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is Bool))
-			throw new InternalError('$path "$field" must be a boolean');
-		return cast value;
 	}
 }
 

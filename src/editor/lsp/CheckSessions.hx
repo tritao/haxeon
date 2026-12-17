@@ -98,15 +98,13 @@ class CheckSessions {
 	 * for an open document, and the file's on disk otherwise. A span past the text's end is clamped to it.
 	 */
 	public static function diagnostics(source:SourceFile, served:Array<ServedDiagnostic>):Array<Diagnostic> {
-		var length = source.byteLength;
+		var length = ByteOffset.endOf(source);
 		return [for (diagnostic in served) {
-			var start = clamp(diagnostic.start, length), end = clamp(diagnostic.end, length);
+			var start = ByteOffset.of(diagnostic.start).clamp(length),
+				end = ByteOffset.max(start, ByteOffset.of(diagnostic.end).clamp(length));
 			var code:DiagnosticCode = cast diagnostic.code;
-			new Diagnostic(code, diagnostic.message, source.span(start, end < start ? start : end),
+			new Diagnostic(code, diagnostic.message, source.span(start.toInt(), end.toInt()),
 				diagnostic.severity == "Warning" ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error);
 		}];
 	}
-
-	static inline function clamp(offset:Int, length:Int):Int
-		return offset < 0 ? 0 : offset > length ? length : offset;
 }

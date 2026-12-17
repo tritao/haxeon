@@ -4,6 +4,7 @@ package std.process;
 #error "std.process is not available on Wasm: a Wasm module cannot start processes or read its own environment"
 #end
 import std.bytes.Bytes;
+import std.time.Duration;
 
 /** The runtime's child process (native/runtime/child_processes.c). */
 internal typedef ChildHandle = hl.Abstract<"realtime_child_process">;
@@ -83,11 +84,8 @@ internal function lastStreamError():std.io.IoError
 	}
 
 /** Seconds as the natives take them: negative waits without limit. */
-internal function milliseconds(seconds:Float):Int {
-	if (seconds.isNaN())
-		throw new Exception("a timeout cannot be NaN");
-	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
-}
+internal function milliseconds(seconds:Float):Int
+	return Duration.fromTimeoutSeconds(seconds).toNativeMillis();
 
 @:hlNative("haxeon_runtime", "__sys_monotonic_time")
 internal extern function monotonicTime():Float;

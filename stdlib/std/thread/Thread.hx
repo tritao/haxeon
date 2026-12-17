@@ -4,6 +4,7 @@ package std.thread;
 #error "std.thread is not available on Wasm: a Wasm module runs on one thread"
 #end
 import std.thread.Semaphore.monotonicTime;
+import std.time.Duration;
 
 /**
  * A thread running a function, started by `spawn` under a name that debuggers, crash dumps and profiler captures show
@@ -90,20 +91,25 @@ class Thread<T> {
 
 	/**
 	 * Waits up to `timeoutSeconds` (negative: without limit) for the thread's function to finish: whether it has. The thread may
-	 * still be leaving the runtime; `join` waits for that too.
+	 * still be leaving the runtime; `join` waits for that too. Throws when `timeoutSeconds` is NaN.
 	 */
-	public function wait(timeoutSeconds:Float):Bool {
-		if (timeoutSeconds.isNaN())
-			throw new Exception("a thread wait timeout cannot be NaN");
+	public function wait(timeoutSeconds:Float):Bool
+		return waitFor(Duration.fromTimeoutSeconds(timeoutSeconds));
+
+	/**
+	 * Waits up to `timeout` (`Duration.forever()`: without limit) for the thread's function to finish: whether it has. The
+	 * thread may still be leaving the runtime; `join` waits for that too.
+	 */
+	public function waitFor(timeout:Duration):Bool {
 		finished.acquire();
 		defer finished.release();
-		if (timeoutSeconds < 0) {
+		if (timeout.isForever()) {
 			while (!done)
 				finished.wait();
 			return true;
 		}
 		// The clock a wait is measured on must not move with the system's time.
-		var deadline = monotonicTime() + timeoutSeconds;
+		var deadline = monotonicTime() + timeout.inSeconds();
 		while (!done) {
 			var remaining = deadline - monotonicTime();
 			if (!(remaining > 0))

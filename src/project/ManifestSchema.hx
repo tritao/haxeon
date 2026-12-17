@@ -27,3 +27,141 @@ class ManifestSchema {
 			throw new InternalError('Invalid $label "$value"');
 	}
 }
+
+/**
+ * A JSON or TOML table checked to be one (`ManifestSchema.isObject`), read by typed field accessors. `context` names the
+ * table in errors: an error reads `$context requires a non-empty "name" string`.
+ *
+ * A field counts as left out when it is missing or null, except for `has`, which says whether the table names it at all.
+ */
+@:nullSafety(Strict)
+class ManifestObject {
+	final raw:Dynamic;
+
+	/** What errors call this table: the file's path, or the path and the table's place in it. */
+	public final context:String;
+
+	function new(raw:Dynamic, context:String) {
+		this.raw = raw;
+		this.context = context;
+	}
+
+	/** The JSON object `content` holds; `kind` names the file in a parse error (`registry index`). */
+	public static function parseJson(content:String, path:String, ?kind:String):ManifestObject {
+		var parsed:Dynamic;
+		try {
+			parsed = haxe.Json.parse(content);
+		} catch (error:Dynamic) {
+			throw new InternalError('Could not parse ${kind == null ? "" : kind + " "}$path: ${Std.string(error)}');
+		}
+		return of(parsed, path);
+	}
+
+	/** `raw` as a table named `path` in errors; `label` names the field it came from when it is not one. */
+	public static function of(raw:Dynamic, path:String, ?label:String):ManifestObject {
+		if (!ManifestSchema.isObject(raw))
+			throw new InternalError(label == null
+				? '$path must contain a JSON object' : '$path "$label" must be an object');
+		return new ManifestObject(raw, path);
+	}
+
+	/** `raw` as a table named `context` in errors, or null when it is not a table (for a caller that reports that itself). */
+	public static function tryOf(raw:Dynamic, context:String):Null<ManifestObject>
+		return ManifestSchema.isObject(raw) ? new ManifestObject(raw, context) : null;
+
+	/** The same table, named `context` in errors. */
+	public function within(context:String):ManifestObject
+		return new ManifestObject(raw, context);
+
+	/** Whether the table names `field`, even as null. */
+	public function has(field:String):Bool
+		return Reflect.hasField(raw, field);
+
+	public function keys():Array<String>
+		return Reflect.fields(raw);
+
+	/** `field`'s value unchecked, for a value of more than one shape; null when it is left out. */
+	public function rawField(field:String):Dynamic
+		return Reflect.field(raw, field);
+
+	public function requiredString(field:String):String
+		return nonEmptyString(rawField(field), field);
+
+	/** `field`, a non-empty string, or `fallback` when it is left out. */
+	public function optionalString(field:String, fallback:String):String {
+		var value:Dynamic = rawField(field);
+		return value == null ? fallback : nonEmptyString(value, field);
+	}
+
+	/** `field`, a non-empty string, or null when it is left out. */
+	public function optionalNullableString(field:String):Null<String> {
+		var value:Dynamic = rawField(field);
+		return value == null ? null : nonEmptyString(value, field);
+	}
+
+	/** `field`, any string (an empty one too), or null when it is left out. */
+	public function nullableString(field:String):Null<String> {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return null;
+		if (!(value is String))
+			throw new InternalError('$context "$field" must be a string');
+		return cast value;
+	}
+
+	public function optionalBool(field:String, fallback:Bool):Bool {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return fallback;
+		if (!(value is Bool))
+			throw new InternalError('$context "$field" must be a boolean');
+		return cast value;
+	}
+
+	/** `field`, an array of non-empty strings, or a copy of `fallback` when it is left out. */
+	public function stringArray(field:String, fallback:Array<String>):Array<String> {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return fallback.copy();
+		if (!(value is Array))
+			throw new InternalError('$context "$field" must be an array of strings');
+		var result:Array<String> = [];
+		for (item in (cast value:Array<Dynamic>)) {
+			if (!(item is String) || (cast item:String).length == 0)
+				throw new InternalError('$context "$field" must contain only non-empty strings');
+			result.push(cast item);
+		}
+		return result;
+	}
+
+	/** The table at `field`, named like this one in errors, or null when it is left out; `label` names it when it is not a table. */
+	public function optionalObject(field:String, ?label:String):Null<ManifestObject> {
+		var value:Dynamic = rawField(field);
+		if (value == null)
+			return null;
+		if (!ManifestSchema.isObject(value))
+			throw new InternalError('$context "${label == null ? field : label}" must be an object');
+		return new ManifestObject(value, context);
+	}
+
+	public function requiredObject(field:String, ?label:String):ManifestObject {
+		var value = optionalObject(field, label);
+		if (value == null)
+			throw new InternalError('$context "${label == null ? field : label}" must be an object');
+		return value;
+	}
+
+	/** The table's `version`, which must be `expected`; one left out is `optionalDefault`, or an error without one. */
+	public function requireVersion(expected:Int, ?optionalDefault:Int):Int {
+		var value:Dynamic = rawField("version");
+		if (value == null && optionalDefault != null)
+			return optionalDefault;
+		return ManifestSchema.requireVersion(value, expected, context);
+	}
+
+	function nonEmptyString(value:Dynamic, field:String):String {
+		if (!(value is String) || (cast value:String).length == 0)
+			throw new InternalError('$context requires a non-empty "$field" string');
+		return cast value;
+	}
+}

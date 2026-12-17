@@ -32,6 +32,13 @@ abstract Instant(Float) {
 	public inline function after(seconds:Float):Instant
 		return new Instant(this + seconds);
 
+	/** The instant `duration` after this one: a deadline, from `Instant.now()`. Throws for `Duration.forever()`. */
+	public inline function afterDuration(duration:Duration):Instant {
+		if (duration.isForever())
+			throw new Exception("a wait without limit has no deadline");
+		return new Instant(this + duration.inSeconds());
+	}
+
 	/** Whether this instant comes before `other`. */
 	public inline function isBefore(other:Instant):Bool
 		return this < other.seconds();

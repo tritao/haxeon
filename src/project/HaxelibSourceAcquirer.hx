@@ -4,6 +4,7 @@ import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -66,29 +67,20 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		var haxelibPath = Path.join([root, "haxelib.json"]);
 		if (!FileSystem.exists(haxelibPath))
 			throw new InternalError('Haxelib cache entry for "$packageId" has neither a Haxeon manifest nor haxelib.json: $root');
-		var raw:Dynamic;
-		try {
-			raw = Json.parse(File.getContent(haxelibPath));
-		} catch (error:Dynamic) {
-			throw new InternalError('Could not parse $haxelibPath: ${Std.string(error)}');
-		}
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$haxelibPath must contain a JSON object');
+		var raw = ManifestObject.parseJson(File.getContent(haxelibPath), haxelibPath);
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
-			if (hasNonEmptyValue(raw, field))
+			if (hasNonEmptyValue(raw.rawField(field)))
 				throw new InternalError('Haxelib package "$packageId" uses unsupported compiler setting "$field"; translate it into Haxeon manifest metadata explicitly');
-		var declaredName = requiredString(raw, "name", haxelibPath),
-			declaredVersion = requiredString(raw, "version", haxelibPath);
+		var declaredName = raw.requiredString("name"),
+			declaredVersion = raw.requiredString("version");
 		if (declaredName != name || declaredVersion != version)
 			throw new InternalError('Haxelib cache entry "$packageId" metadata names $declaredName@$declaredVersion');
-		var classPath = optionalString(raw, "classPath", "src", haxelibPath),
+		var classPath = raw.optionalString("classPath", "src"),
 			dependencies:Dynamic = {},
-			rawDependencies:Dynamic = Reflect.field(raw, "dependencies");
-		if (rawDependencies != null) {
-			if (!ManifestSchema.isObject(rawDependencies))
-				throw new InternalError('$haxelibPath "dependencies" must be an object');
-			for (dependencyName in Reflect.fields(rawDependencies)) {
-				var dependencyVersion:Dynamic = Reflect.field(rawDependencies, dependencyName);
+			rawDependencies = raw.optionalObject("dependencies");
+		if (rawDependencies != null)
+			for (dependencyName in rawDependencies.keys()) {
+				var dependencyVersion:Dynamic = rawDependencies.rawField(dependencyName);
 				if (!(dependencyVersion is String) || (cast dependencyVersion:String).length == 0)
 					throw new InternalError('$haxelibPath dependency "$dependencyName" must have an exact version for reproducible import');
 				Reflect.setField(dependencies, dependencyName, {
@@ -96,7 +88,6 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 					version: cast dependencyVersion
 				});
 			}
-		}
 		var generated:Dynamic = {
 			version: 1,
 			sourceRoots: [classPath],
@@ -117,8 +108,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		return null;
 	}
 
-	static function hasNonEmptyValue(raw:Dynamic, field:String):Bool {
-		var value:Dynamic = Reflect.field(raw, field);
+	static function hasNonEmptyValue(value:Dynamic):Bool {
 		if (value == null)
 			return false;
 		if (value is String)
@@ -126,20 +116,6 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (value is Array)
 			return (cast value:Array<Dynamic>).length > 0;
 		return true;
-	}
-
-	static function requiredString(raw:Dynamic, field:String, path:String):String {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('$path requires a non-empty "$field" string');
-		return cast value;
-	}
-
-	static function optionalString(raw:Dynamic, field:String, fallback:String, path:String):String {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return fallback;
-		return requiredString(raw, field, path);
 	}
 
 	static function ensureDirectory(path:String):Void {

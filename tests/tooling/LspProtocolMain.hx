@@ -2,6 +2,7 @@ import compiler.core.CancellationToken;
 import compiler.core.Paths;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.CompletionItem;
+import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.FileUri;
@@ -102,8 +103,8 @@ class LspProtocolMain {
 		hoverOnToleratedUnresolvedTypes();
 		closedFileSourcePositions();
 		var positions = new LspDocument("file:///workspace/Lines.hx", "/workspace/Lines.hx", 1, "one\nthree");
-		var converted:Dynamic = positions.position(6);
-		if (positions.offset(1, 2) != 6 || converted.line != 1 || converted.character != 2)
+		var converted:Dynamic = positions.position(ByteOffset.of(6));
+		if (positions.offset(1, 2).toInt() != 6 || converted.line != 1 || converted.character != 2)
 			throw "LSP document position conversion is inconsistent";
 		var decoded = new DocumentStore().open("file:///workspace/My%20File.hx", 1, "");
 		if (decoded.path != "/workspace/My File.hx")
@@ -272,9 +273,9 @@ class LspProtocolMain {
 				method: "textDocument/documentLink",
 				params: {textDocument: {uri: fixtureMainUri}}
 			})),
-			importStart = fixtureDocument.position(fixtureSource.indexOf("pragtical.api.Document")),
-			importEnd = fixtureDocument.position(fixtureSource.indexOf("pragtical.api.Document")
-				+ "pragtical.api.Document".length);
+			importStart = fixtureDocument.position(ByteOffset.of(fixtureSource.indexOf("pragtical.api.Document"))),
+			importEnd = fixtureDocument.position(ByteOffset.of(fixtureSource.indexOf("pragtical.api.Document")
+				+ "pragtical.api.Document".length));
 		if (documentLinks.result.length != 1
 			|| !StringTools.endsWith(documentLinks.result[0].target, "/pragtical/api/Document.hx")
 			|| documentLinks.result[0].range.start.line != importStart.line
@@ -288,7 +289,7 @@ class LspProtocolMain {
 				method: "textDocument/definition",
 				params: {
 					textDocument: {uri: fixtureMainUri},
-					position: fixtureDocument.position(importedTypeOffset + 2)
+					position: fixtureDocument.position(ByteOffset.of(importedTypeOffset + 2))
 				}
 			}));
 		if (importedDefinition.result == null
@@ -299,7 +300,10 @@ class LspProtocolMain {
 				jsonrpc: "2.0",
 				id: 411,
 				method: "textDocument/typeDefinition",
-				params: {textDocument: {uri: fixtureMainUri}, position: fixtureDocument.position(parameterTypeUse + 2)}
+				params: {
+					textDocument: {uri: fixtureMainUri},
+					position: fixtureDocument.position(ByteOffset.of(parameterTypeUse + 2))
+				}
 			}));
 		if (parameterTypeDefinition.result == null
 			|| !StringTools.endsWith(parameterTypeDefinition.result.uri, "/pragtical/api/Document.hx"))
@@ -309,7 +313,10 @@ class LspProtocolMain {
 				jsonrpc: "2.0",
 				id: 42,
 				method: "textDocument/completion",
-				params: {textDocument: {uri: fixtureMainUri}, position: fixtureDocument.position(memberOffset)}
+				params: {
+					textDocument: {uri: fixtureMainUri},
+					position: fixtureDocument.position(ByteOffset.of(memberOffset))
+				}
 			})),
 			hasUnopenedMember = false;
 		for (item in cast(projectCompletion.result.items, Array<Dynamic>))
@@ -722,8 +729,8 @@ class LspProtocolMain {
 				hasDocumentationFold = true;
 		if (!hasDocumentationFold)
 			throw "LSP folding ranges omitted a multiline documentation comment";
-		var valuePosition = callDocument.position(callSource.indexOf("20")),
-			declarationPosition = callDocument.position(callSource.indexOf("add") + 1),
+		var valuePosition = callDocument.position(ByteOffset.of(callSource.indexOf("20"))),
+			declarationPosition = callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1)),
 			selections = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 60,
@@ -740,7 +747,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 6,
 			method: "textDocument/signatureHelp",
-			params: {textDocument: {uri: callUri}, position: callDocument.position(callSource.indexOf("22") + 1)}
+			params: {
+				textDocument: {uri: callUri},
+				position: callDocument.position(ByteOffset.of(callSource.indexOf("22") + 1))
+			}
 		}));
 		if (
 			signature.result == null
@@ -756,7 +766,7 @@ class LspProtocolMain {
 			method: "textDocument/inlayHint",
 			params: {
 				textDocument: {uri: callUri},
-				range: {start: {line: 0, character: 0}, end: callDocument.position(callSource.length)}
+				range: {start: {line: 0, character: 0}, end: callDocument.position(ByteOffset.of(callSource.length))}
 			}
 		})),
 			hasLeftHint = false,
@@ -764,11 +774,11 @@ class LspProtocolMain {
 		for (hint in cast(callHints.result, Array<Dynamic>)) {
 			if (hint.kind == 2
 				&& hint.label == "left:"
-				&& hint.position.character == callDocument.position(callSource.indexOf("20")).character)
+				&& hint.position.character == callDocument.position(ByteOffset.of(callSource.indexOf("20"))).character)
 				hasLeftHint = true;
 			if (hint.kind == 2
 				&& hint.label == "right:"
-				&& hint.position.character == callDocument.position(callSource.indexOf("22")).character)
+				&& hint.position.character == callDocument.position(ByteOffset.of(callSource.indexOf("22"))).character)
 				hasRightHint = true;
 		}
 		if (!hasLeftHint || !hasRightHint)
@@ -777,13 +787,19 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 62,
 			method: "textDocument/prepareCallHierarchy",
-			params: {textDocument: {uri: callUri}, position: callDocument.position(callSource.indexOf("add") + 1)}
+			params: {
+				textDocument: {uri: callUri},
+				position: callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1))
+			}
 		})),
 			preparedMain = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 63,
 				method: "textDocument/prepareCallHierarchy",
-				params: {textDocument: {uri: callUri}, position: callDocument.position(callSource.indexOf("main") + 1)}
+				params: {
+					textDocument: {uri: callUri},
+					position: callDocument.position(ByteOffset.of(callSource.indexOf("main") + 1))
+				}
 			}));
 		if (preparedAdd.result == null || preparedMain.result == null)
 			throw "LSP did not prepare callable hierarchy items";
@@ -810,7 +826,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 7,
 			method: "textDocument/completion",
-			params: {textDocument: {uri: callUri}, position: callDocument.position(callSource.lastIndexOf("add") + 2)}
+			params: {
+				textDocument: {uri: callUri},
+				position: callDocument.position(ByteOffset.of(callSource.lastIndexOf("add") + 2))
+			}
 		})),
 			foundRankedCall = false,
 			addCompletionItem:Dynamic = null;
@@ -819,9 +838,10 @@ class LspProtocolMain {
 				&& item.sortText != null
 				&& item.insertTextFormat == 2
 				&& item.textEdit.newText == "add(${1})"
-				&& item.textEdit.range.start.character == callDocument.position(callSource.lastIndexOf("add")).character
+				&& item.textEdit.range.start.character
+				== callDocument.position(ByteOffset.of(callSource.lastIndexOf("add"))).character
 				&& item.textEdit.range.end.character
-				== callDocument.position(callSource.lastIndexOf("add") + 2).character) {
+				== callDocument.position(ByteOffset.of(callSource.lastIndexOf("add") + 2)).character) {
 				foundRankedCall = true;
 				addCompletionItem = item;
 			}
@@ -845,7 +865,7 @@ class LspProtocolMain {
 		if (resolvedAdd.result.documentation.kind != "markdown"
 			|| (resolvedAdd.result.documentation.value:String).indexOf("**Deprecated.** Use sum.") < 0)
 			throw "completion resolve did not reuse compiler-owned documentation";
-		var addHoverPosition = callDocument.position(callSource.indexOf("add") + 1),
+		var addHoverPosition = callDocument.position(ByteOffset.of(callSource.indexOf("add") + 1)),
 			documentedHover = request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 77,
@@ -861,7 +881,7 @@ class LspProtocolMain {
 			method: "textDocument/semanticTokens/full",
 			params: {textDocument: {uri: callUri}}
 		})),
-			addDeclaration = callDocument.position(callSource.indexOf("add"));
+			addDeclaration = callDocument.position(ByteOffset.of(callSource.indexOf("add")));
 		if (!hasSemanticToken(callSemantic.result.data, addDeclaration.line, addDeclaration.character, 12, 17))
 			throw "deprecated documentation did not annotate the semantic declaration token";
 		var importService = new LanguageService("stdlib", null, true),
@@ -1689,7 +1709,7 @@ class LspProtocolMain {
 			method: "textDocument/implementation",
 			params: {
 				textDocument: {uri: implementationUri},
-				position: implementationDocument.position(implementationSource.indexOf("Worker") + 2)
+				position: implementationDocument.position(ByteOffset.of(implementationSource.indexOf("Worker") + 2))
 			}
 		}));
 		if (implementationLocations.result.length != 2 || implementationLocations.result[0].uri != implementationUri)
@@ -1719,7 +1739,7 @@ class LspProtocolMain {
 			method: "textDocument/prepareTypeHierarchy",
 			params: {
 				textDocument: {uri: typeHierarchyUri},
-				position: typeHierarchyDocument.position(typeHierarchySource.indexOf("Branch") + 2)
+				position: typeHierarchyDocument.position(ByteOffset.of(typeHierarchySource.indexOf("Branch") + 2))
 			}
 		})),
 			preparedRootType = request(typeHierarchyProtocol, Json.stringify({
@@ -1728,7 +1748,7 @@ class LspProtocolMain {
 				method: "textDocument/prepareTypeHierarchy",
 				params: {
 					textDocument: {uri: typeHierarchyUri},
-					position: typeHierarchyDocument.position(typeHierarchySource.indexOf("Root") + 1)
+					position: typeHierarchyDocument.position(ByteOffset.of(typeHierarchySource.indexOf("Root") + 1))
 				}
 			}));
 		if (preparedBranchType.result == null || preparedRootType.result == null)
@@ -2024,7 +2044,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 9110,
 			method: "textDocument/definition",
-			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf("as H") + 3)}
+			params: {
+				textDocument: {uri: mainUri},
+				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf("as H") + 3))
+			}
 		}));
 		if (aliasDef.result == null || aliasDef.result.uri != helperUri || aliasDef.result.range.start.line != 1)
 			throw "AST-backed import alias definition failed: " + Json.stringify(aliasDef);
@@ -2032,7 +2055,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 9111,
 			method: "textDocument/definition",
-			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf(".answer") + 2)}
+			params: {
+				textDocument: {uri: mainUri},
+				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf(".answer") + 2))
+			}
 		}));
 		if (memberDef.result == null || memberDef.result.uri != helperUri || memberDef.result.range.start.line != 2)
 			throw "AST-backed static import member definition failed: " + Json.stringify(memberDef);
@@ -2040,7 +2066,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: 9112,
 			method: "textDocument/hover",
-			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf(".answer") + 2)}
+			params: {
+				textDocument: {uri: mainUri},
+				position: brokenDoc.position(ByteOffset.of(brokenSource.indexOf(".answer") + 2))
+			}
 		}));
 		if (memberHover.result == null
 			|| (memberHover.result.contents.value:String).indexOf("answer") < 0)
@@ -2253,14 +2282,14 @@ class LspProtocolMain {
 		function sliceDoc(doc:LspDocument, range:Dynamic):String {
 			var start = doc.offset(range.start.line, range.start.character),
 				end = doc.offset(range.end.line, range.end.character);
-			return doc.snapshot.slice(start, end);
+			return doc.snapshot.slice(start.toInt(), end.toInt());
 		}
 		function sliceClosed(range:Dynamic):String
 			return sliceDoc(closedDoc, range);
-		if (closedDoc.snapshot.slice(closedDoc.offset(1, 38), closedDoc.offset(1, 44)) != "target"
-			|| closedDoc.snapshot.slice(closedDoc.offset(2, 68), closedDoc.offset(2, 73)) != "entry"
-			|| closedDoc.snapshot.slice(closedDoc.offset(2, 88), closedDoc.offset(2, 93)) != "entry"
-			|| openDoc.snapshot.slice(openDoc.offset(1, 56), openDoc.offset(1, 62)) != "target")
+		if (closedDoc.snapshot.slice(closedDoc.offset(1, 38).toInt(), closedDoc.offset(1, 44).toInt()) != "target"
+			|| closedDoc.snapshot.slice(closedDoc.offset(2, 68).toInt(), closedDoc.offset(2, 73).toInt()) != "entry"
+			|| closedDoc.snapshot.slice(closedDoc.offset(2, 88).toInt(), closedDoc.offset(2, 93).toInt()) != "entry"
+			|| openDoc.snapshot.slice(openDoc.offset(1, 56).toInt(), openDoc.offset(1, 62).toInt()) != "target")
 			throw "closed-file UTF-16/CRLF reference oracle columns are inconsistent";
 		var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true));
 		request(protocol, Json.stringify({
@@ -2324,7 +2353,7 @@ class LspProtocolMain {
 			method: "textDocument/definition",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(openSource.indexOf("target") + 2)
+				position: openDoc.position(ByteOffset.of(openSource.indexOf("target") + 2))
 			}
 		}));
 		var definitionRange = definition.result.range,
@@ -2343,7 +2372,7 @@ class LspProtocolMain {
 			method: "textDocument/prepareCallHierarchy",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(openSource.indexOf("entry") + 2)
+				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2))
 			}
 		}));
 		if (prepared.result == null || prepared.result.length != 1)
@@ -2444,7 +2473,7 @@ class LspProtocolMain {
 			method: "textDocument/references",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(openSource.indexOf("entry") + 2),
+				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2)),
 				context: {includeDeclaration: true}
 			}
 		}));
@@ -2471,7 +2500,7 @@ class LspProtocolMain {
 			method: "textDocument/rename",
 			params: {
 				textDocument: {uri: openUri},
-				position: openDoc.position(openSource.indexOf("entry") + 2),
+				position: openDoc.position(ByteOffset.of(openSource.indexOf("entry") + 2)),
 				newName: "renamedEntry"
 			}
 		}));
@@ -3174,7 +3203,7 @@ class LspProtocolMain {
 			method: "textDocument/prepareCallHierarchy",
 			params: {
 				textDocument: {uri: stdlibCallerUri},
-				position: stdlibCallerDoc.position(stdlibCallerSource.indexOf("callStack") + 2)
+				position: stdlibCallerDoc.position(ByteOffset.of(stdlibCallerSource.indexOf("callStack") + 2))
 			}
 		}));
 		if (preparedStdlib.result == null || preparedStdlib.result.length != 1)
@@ -3235,7 +3264,10 @@ class LspProtocolMain {
 			jsonrpc: "2.0",
 			id: id,
 			method: "textDocument/definition",
-			params: {textDocument: {uri: uri}, position: document.position(document.source.indexOf(symbol) + 2)}
+			params: {
+				textDocument: {uri: uri},
+				position: document.position(ByteOffset.of(document.source.indexOf(symbol) + 2))
+			}
 		}));
 		if (responses.length != 1)
 			return false;
@@ -3272,7 +3304,8 @@ class LspProtocolMain {
 	static function applyLspEdit(document:LspDocument, edit:Dynamic):String {
 		var start = document.offset(edit.range.start.line, edit.range.start.character),
 			end = document.offset(edit.range.end.line, edit.range.end.character);
-		return document.source.substring(0, start) + edit.newText + document.source.substring(end);
+		return document.snapshot.slice(0, start.toInt()) + edit.newText + document.snapshot.slice(end.toInt(),
+			document.snapshot.byteLength);
 	}
 
 	static function selectionDepth(value:Dynamic):Int {

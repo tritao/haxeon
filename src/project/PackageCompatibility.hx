@@ -2,6 +2,7 @@ package project;
 
 import build.Target;
 import compiler.core.InternalError;
+import project.ManifestSchema.ManifestObject;
 
 /** Resolution-time compatibility requirements carried by a package manifest. */
 @:nullSafety(Strict)
@@ -44,13 +45,12 @@ class PackageCompatibility {
 	public static function parse(raw:Dynamic, path:String):PackageCompatibility {
 		if (raw == null)
 			return new PackageCompatibility();
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$path "compatibility" must be an object');
-		var haxeon = optionalString(raw, "haxeon", path),
-			targets = stringArray(raw, "targets", path),
-			runtimeAbi = optionalString(raw, "runtimeAbi", path),
-			nativeRequirements = stringArray(raw, "nativeRequirements", path),
-			features = stringArray(raw, "features", path);
+		var table = ManifestObject.of(raw, path, "compatibility");
+		var haxeon = table.optionalNullableString("haxeon"),
+			targets = table.stringArray("targets", []),
+			runtimeAbi = table.optionalNullableString("runtimeAbi"),
+			nativeRequirements = table.stringArray("nativeRequirements", []),
+			features = table.stringArray("features", []);
 		for (target in targets)
 			try {
 				Target.parse(target);
@@ -124,29 +124,5 @@ class PackageCompatibility {
 			if (left[index] != right[index])
 				return left[index] < right[index] ? -1 : 1;
 		return 0;
-	}
-
-	static function optionalString(raw:Dynamic, field:String, path:String):Null<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return null;
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('$path "$field" must be a non-empty string');
-		return cast value;
-	}
-
-	static function stringArray(raw:Dynamic, field:String, path:String):Array<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value == null)
-			return [];
-		if (!(value is Array))
-			throw new InternalError('$path "$field" must be an array of strings');
-		var result:Array<String> = [];
-		for (item in (cast value:Array<Dynamic>)) {
-			if (!(item is String) || (cast item:String).length == 0)
-				throw new InternalError('$path "$field" must contain only non-empty strings');
-			result.push(cast item);
-		}
-		return result;
 	}
 }

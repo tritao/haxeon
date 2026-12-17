@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
 import project.PackageManifest.NativeManifest;
 import sys.FileSystem;
 import sys.io.File;
@@ -110,39 +111,31 @@ class RegistryIndex {
 	}
 
 	public static function parse(path:String, content:String):RegistryIndex {
-		var raw:Dynamic;
-		try {
-			raw = Json.parse(content);
-		} catch (error:Dynamic) {
-			throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
-		}
-		if (!ManifestSchema.isObject(raw))
-			throw new InternalError('$path must contain a JSON object');
-		var rawPackages:Dynamic = Reflect.field(raw, "packages");
-		if (!ManifestSchema.isObject(rawPackages))
-			throw new InternalError('$path "packages" must be an object');
+		var rawPackages = ManifestObject.parseJson(content, path, "registry index").requiredObject("packages");
 		var packages:Map<String, Array<RegistryVersion>> = new Map();
-		for (name in Reflect.fields(rawPackages)) {
-			var packageData:Dynamic = Reflect.field(rawPackages, name),
-				rawVersions:Dynamic = Reflect.field(packageData, "versions");
-			if (!ManifestSchema.isObject(packageData) || !(rawVersions is Array))
+		for (name in rawPackages.keys()) {
+			var packageData = ManifestObject.tryOf(rawPackages.rawField(name), path),
+				rawVersions:Dynamic = packageData == null ? null : packageData.rawField("versions");
+			if (packageData == null || !(rawVersions is Array))
 				throw new InternalError('$path package "$name" requires a versions array');
 			var versions:Array<RegistryVersion> = [];
 			for (rawVersion in (cast rawVersions:Array<Dynamic>)) {
-				if (!ManifestSchema.isObject(rawVersion))
+				var release = ManifestObject.tryOf(rawVersion, path);
+				if (release == null)
 					throw new InternalError('$path package "$name" contains an invalid release');
-				var version = requiredString(rawVersion, "version", path),
-					livePath = optionalString(rawVersion, "path", '$path package "$name" release "$version"'),
-					checksum = livePath == null ? requiredString(rawVersion, "checksum", path) : null,
-					yankedValue:Dynamic = Reflect.field(rawVersion, "yanked"),
+				var version = release.requiredString("version"),
+					releasePath = '$path package "$name" release "$version"',
+					livePath = release.within(releasePath).nullableString("path"),
+					checksum = livePath == null ? release.requiredString("checksum") : null,
+					yankedValue:Dynamic = release.rawField("yanked"),
 					yanked = yankedValue == null ? false : castBool(yankedValue),
 					compatibilityRaw:Dynamic = {
-						haxeon: Reflect.field(rawVersion, "haxeon"),
-						targets: Reflect.field(rawVersion, "targets"),
-						runtimeAbi: Reflect.field(rawVersion, "runtimeAbi")
+						haxeon: release.rawField("haxeon"),
+						targets: release.rawField("targets"),
+						runtimeAbi: release.rawField("runtimeAbi")
 					};
 				versions.push(new RegistryVersion(version, checksum, yanked,
-					PackageCompatibility.parse(compatibilityRaw, '$path package "$name" release "$version"'),
+					PackageCompatibility.parse(compatibilityRaw, releasePath),
 					livePath == null ? null : Path.normalize(Path.isAbsolute(livePath) ? livePath : Path.join([
 						Path.directory(path),
 						livePath
@@ -245,21 +238,6 @@ class RegistryIndex {
 			result[index] = parsed;
 		}
 		return result;
-	}
-
-	static function requiredString(raw:Dynamic, field:String, path:String):String {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (!(value is String) || (cast value:String).length == 0)
-			throw new InternalError('$path requires a non-empty "$field" string');
-		return cast value;
-	}
-
-	/** `raw`'s `field`, a string when it is present; `owner` names `raw` in the error for another value. */
-	static function optionalString(raw:Dynamic, field:String, owner:String):Null<String> {
-		var value:Dynamic = Reflect.field(raw, field);
-		if (value != null && !(value is String))
-			throw new InternalError('$owner has a "$field" that is not a string');
-		return value;
 	}
 
 	static function castBool(value:Dynamic):Bool {
