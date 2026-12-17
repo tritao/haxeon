@@ -71,6 +71,15 @@ class Collector {
 		#end
 	}
 
+	/** Sets the size of the heap a collection starts at, 0 for none (`std.memory.Collector.setHeapTargetBytes`). */
+	public static function setHeapTargetBytes(bytes:Float):Void {
+		#if (haxeon && hl)
+		std.memory.Collector.setHeapTargetBytes(haxe.Int64.fromFloat(bytes));
+		#elseif hl
+		Natives.setHeapTarget(bytes);
+		#end
+	}
+
 	/** Sets the fraction of the heap that may be allocated between collections (`std.memory.Collector.setTriggerFraction`). */
 	public static function setTriggerFraction(fraction:Float):Void {
 		#if (haxeon && hl)
@@ -301,6 +310,7 @@ class Collector {
 	@:hlNative("std", "gc_compact") static function compact(limit:Float):Bool;
 	@:hlNative("std", "gc_set_min_trigger") static function setMinTrigger(bytes:Float):Void;
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void;
+	@:hlNative("std", "gc_set_heap_target") static function setHeapTarget(bytes:Float):Void;
 	@:hlNative("std", "gc_set_mark_threshold") static function setMarkThreshold(fraction:Float):Void;
 	@:hlNative("std", "gc_set_evacuation") static function setEvacuation(enabled:Bool):Void;
 	@:hlNative("std", "gc_set_evacuation_budget") static function setEvacuationBudget(fraction:Float):Void;

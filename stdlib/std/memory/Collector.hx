@@ -110,6 +110,21 @@ class Collector {
 	@:only(hl) @:hlNative("std",
 		"gc_set_live_ratio") public static extern function setLiveTriggerRatio(ratio:Float):Void;
 
+	/**
+	 * The size of the heap a collection starts at: once what the last collection found alive and what was allocated since
+	 * come to this many bytes. 0, unless set, leaves the trigger to the settings above. Past it, when more than the target is
+	 * alive, `liveTriggerRatio` and `minimumTriggerBytes` decide.
+	 */
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_heap_target_bytes") public static extern function heapTargetBytes():Int64;
+
+	/**
+	 * Sets `heapTargetBytes`. For a process whose live set grows and shrinks as it runs, such as a compile: its collections
+	 * come where the heap is large instead of at even distances, which lowers the peak for the same number of them.
+	 */
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_set_heap_target_bytes") public static extern function setHeapTargetBytes(bytes:Int64):Void;
+
 	/** Whether sparse line pages are evacuated during full collections. */
 	@:only(hl) @:hlNative("std", "gc_get_evacuation") public static extern function evacuation():Bool;
 

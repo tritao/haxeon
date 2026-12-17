@@ -92,6 +92,16 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_of_string)( vstring *value ) {
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_of_string,_STRING);
 
+/* The text's own UTF-8, in place: for reading alone, as a write would change the text. */
+HL_PRIM realtime_bytes *HL_NAME(__bytes_over_string)( vstring *value ) {
+	realtime_bytes *bytes = realtime_bytes_alloc();
+	bytes->length = realtime_string_units(value);
+	bytes->data = bytes->length == 0 ? NULL : (vbyte *)realtime_string_data(value);
+	bytes->owner = value;
+	return bytes;
+}
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_over_string,_STRING);
+
 HL_PRIM realtime_bytes *HL_NAME(structUtf8Copy)( vstring *value ) {
 	if( value == NULL ) hl_error("Cannot pack a NULL HXI UTF-8 array element");
 	int length = realtime_string_units(value);

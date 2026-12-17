@@ -12,6 +12,7 @@ class SourceFile {
 	public var text(default, null):String;
 	/** True only when the configured source loader resolved this file from its standard-library root. */
 	public final isStandardLibrarySource:Bool;
+	/** The text's UTF-8, which it shares with `text`: never written. */
 	public var bytes(default, null):haxe.io.Bytes;
 
 	/** The length of the text in UTF-8 bytes, which stays when the text is let go of (`releaseText`): lines are found up to it. */
@@ -80,7 +81,7 @@ class SourceFile {
 			hash = viewOf.hash;
 			secondHash = viewOf.secondHash;
 		} else {
-			bytes = haxe.io.Bytes.ofString(text);
+			bytes = portable.io.Utf8.bytesOf(text);
 			byteLength = bytes.length;
 			lineStarts = [0];
 			var contentHash:Int = cast 0x811C9DC5;
@@ -109,7 +110,7 @@ class SourceFile {
 		return new SourceSpan(this, start, end);
 
 	/**
-	 * Releases UTF-16 `text` (and optionally UTF-8 `bytes`) once parsing and typing no longer read source text, or once a session
+	 * Releases `text` (and optionally `bytes`, which keeps the text's storage) once parsing and typing no longer read source text, or once a session
 	 * holds another version of the file (`Compiler.retireSources`). Spans in this file still find their path, lines and
 	 * declarations, which stay.
 	 */

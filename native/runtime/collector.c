@@ -6,6 +6,8 @@
 extern double hl_gc_allocated_since_collection( void );
 extern double hl_gc_get_min_trigger( void );
 extern void hl_gc_set_min_trigger( double bytes );
+extern double hl_gc_get_heap_target( void );
+extern void hl_gc_set_heap_target( double bytes );
 extern double hl_gc_mark_micros( void );
 extern double hl_gc_last_pause_micros( void );
 extern double hl_gc_max_pause_micros( void );
@@ -127,6 +129,16 @@ HL_PRIM void HL_NAME(__collector_set_minimum_trigger_bytes)( int64 bytes ) {
 	hl_gc_set_min_trigger((double)bytes);
 }
 DEFINE_PRIM(_VOID,__collector_set_minimum_trigger_bytes,_I64);
+
+HL_PRIM int64 HL_NAME(__collector_heap_target_bytes)( void ) {
+	return (int64)hl_gc_get_heap_target();
+}
+DEFINE_PRIM(_I64,__collector_heap_target_bytes,_NO_ARG);
+
+HL_PRIM void HL_NAME(__collector_set_heap_target_bytes)( int64 bytes ) {
+	hl_gc_set_heap_target((double)bytes);
+}
+DEFINE_PRIM(_VOID,__collector_set_heap_target_bytes,_I64);
 
 HL_PRIM double HL_NAME(__collector_marking_seconds)( void ) {
 	return micros_to_seconds(hl_gc_mark_micros());

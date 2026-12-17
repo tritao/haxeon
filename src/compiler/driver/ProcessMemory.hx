@@ -8,8 +8,9 @@ import portable.CollectorMode;
  * The garbage collector's policy for a compiler process, chosen by what the process is.
  *
  * A one-shot compile is short and keeps a large live heap until it exits, so the runtime's default trigger re-marks that heap
- * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase only after a fixed trigger: the
- * peak follows that trigger, while below it the collections within the long phases multiply.
+ * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase only once the heap reaches a target
+ * size, so its few collections come where the heap is large and the peak is the same in every phase; a program too large for
+ * the target collects in proportion to what is alive.
  *
  * A compile server keeps its session live across requests, so its memory is that session plus what a request allocates. It
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
@@ -24,13 +25,15 @@ import portable.CollectorMode;
  * wins in every profile.
  *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
- * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
+ * `HAXEON_GC_HEAP_TARGET_MB`, `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
  * `HAXEON_GC_EVAC_SPARSITY` and `HAXEON_GC_CONCURRENT_MARK` override the default policy at startup.
  */
 @:nullSafety(Strict)
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
+	static inline final ONE_SHOT_HEAP_TARGET_BYTES = 440.0 * MEGABYTE;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 192.0 * MEGABYTE;
+	static inline final ONE_SHOT_LIVE_RATIO = 0.5;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
@@ -64,11 +67,11 @@ class ProcessMemory {
 			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
-				// One-shot compiles collect at phase boundaries (`PhaseCollections`), so keep a high fixed floor
-				// within each phase rather than scaling mid-phase marks with the growing compiler heap.
+				// One-shot compiles collect at phase boundaries (`PhaseCollections`); this is for within a phase.
 				Collector.setMode(Throughput);
+				Collector.setHeapTargetBytes(ONE_SHOT_HEAP_TARGET_BYTES);
 				Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
-				Collector.setLiveTriggerRatio(0.0);
+				Collector.setLiveTriggerRatio(ONE_SHOT_LIVE_RATIO);
 			case "low-memory", "compact":
 				Collector.setMode(LowMemory);
 			case _:
@@ -84,6 +87,9 @@ class ProcessMemory {
 		var minTriggerMb = parseFloatEnv("HAXEON_GC_MIN_TRIGGER_MB");
 		if (minTriggerMb != null && minTriggerMb > 0.0)
 			Collector.setMinimumTriggerBytes(minTriggerMb * MEGABYTE);
+		var heapTargetMb = parseFloatEnv("HAXEON_GC_HEAP_TARGET_MB");
+		if (heapTargetMb != null && heapTargetMb >= 0.0)
+			Collector.setHeapTargetBytes(heapTargetMb * MEGABYTE);
 		var liveRatio = parseFloatEnv("HAXEON_GC_LIVE_RATIO");
 		if (liveRatio != null && liveRatio >= 0.0)
 			Collector.setLiveTriggerRatio(liveRatio);
