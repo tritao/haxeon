@@ -27,10 +27,12 @@ class Callbacks {
 	static final tableIndices:Array<Int> = [0];
 	static final errors:Array<Null<String>> = [null];
 	static final freeIds:Array<Int> = [];
+	/** The id behind each live function-table index, so a null closure is still found and released. */
+	static final idsByIndex:Map<Int, Int> = new Map();
 
 	/** Registers a closure and returns the handle native code calls it through. */
 	public static function create(entry:String, signature:String, closure:Dynamic):hl.Abstract<"native_callback"> {
-		var id = freeIds.length > 0 ? freeIds.pop() : closures.length;
+		var id = freeIds.pop() ?? closures.length;
 		if (id == closures.length) {
 			closures.push(null);
 			tableIndices.push(0);
@@ -38,8 +40,13 @@ class Callbacks {
 		}
 		closures[id] = closure;
 		errors[id] = null;
-		var index = HaxeonHost.callback_create(entry, signature, id);
+		var index = try HaxeonHost.callback_create(entry, signature, id) catch (error:Dynamic) {
+			closures[id] = null;
+			freeIds.push(id);
+			throw error;
+		}
 		tableIndices[id] = index;
+		idsByIndex.set(index, id);
 		return handleOf(index);
 	}
 
@@ -60,6 +67,7 @@ class Callbacks {
 		if (id == 0)
 			return false;
 		HaxeonHost.callback_close(index);
+		idsByIndex.remove(index);
 		closures[id] = null;
 		tableIndices[id] = 0;
 		errors[id] = null;
@@ -84,10 +92,7 @@ class Callbacks {
 	}
 
 	static function idOf(index:Int):Int {
-		if (index != 0)
-			for (id in 1...tableIndices.length)
-				if (tableIndices[id] == index && closures[id] != null)
-					return id;
-		return 0;
+		var id = idsByIndex.get(index);
+		return id == null ? 0 : id;
 	}
 }

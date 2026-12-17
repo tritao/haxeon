@@ -10,27 +10,63 @@ const vm = require("vm");
 
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, "haxeon-host.js"), "utf8"), {filename: "haxeon-host.js"});
 
-// The host writes a HostError's message into the module's memory, where the module copies it at once. With no native
-// allocator here, each message gets a page added past the module's memory, which is the module's once released.
-let guest = null, scratch = 0;
+// The host writes HostError messages and the program's arguments into the module's memory. With no native allocator
+// here, blocks come from pages added past the module's memory; released blocks return to a free list, merged with their
+// neighbours, so later blocks reuse them.
+const PAGE = 65536;
+let guest = null;
+const free = [], sizes = new Map();
 const allocate = size => {
-  const page = 65536;
-  if (size > page) return 0;
-  if (!scratch) scratch = guest.memory.grow(1) * page;
-  return scratch;
+  if (!guest || !guest.memory || size <= 0) return 0;
+  size = Math.ceil(size / 8) * 8;
+  let index = free.findIndex(block => block.size >= size);
+  if (index < 0) {
+    const pages = Math.ceil(size / PAGE);
+    let base;
+    try {
+      base = guest.memory.grow(pages) * PAGE;
+    } catch (error) {
+      if (error instanceof RangeError) return 0;
+      throw error;
+    }
+    index = free.push({address: base, size: pages * PAGE}) - 1;
+  }
+  const block = free[index], address = block.address;
+  if (block.size > size) {
+    block.address += size;
+    block.size -= size;
+  } else
+    free.splice(index, 1);
+  sizes.set(address, size);
+  return address;
+};
+const release = address => {
+  const size = sizes.get(address);
+  if (size === undefined) return;
+  sizes.delete(address);
+  free.push({address, size});
+  free.sort((left, right) => left.address - right.address);
+  for (let index = free.length - 1; index > 0; index--)
+    if (free[index - 1].address + free[index - 1].size === free[index].address) {
+      free[index - 1].size += free[index].size;
+      free.splice(index, 1);
+    }
 };
 
 (async () => {
   const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
-  ({exports: guest} = await HaxeonWasmHost.instantiate(module, {
+  const host = await HaxeonWasmHost.instantiate(module, {
     print: line => process.stdout.write(line + "\n"),
     printError: line => process.stderr.write(line + "\n"),
     allocate,
-    release: () => { scratch = 0; }
-  }));
+    release
+  });
+  guest = host.exports;
   try {
     process.exitCode = guest.main();
+    host.flush();
   } catch (error) {
+    host.flush();
     if (error instanceof HaxeonWasmHost.HaxeonExit)
       process.exitCode = error.code;
     else if (error instanceof WebAssembly.Exception) {

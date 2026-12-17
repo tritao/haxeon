@@ -30,4 +30,11 @@ class HostError {
 	/** Builds the error from `length` bytes of UTF-8 the host wrote at `pointer`; the host then throws it. */
 	@:expose public static function fromLinear(pointer:Int, length:Int):Dynamic
 		return new HostError(bytesFromLinear(pointer, length).toString());
+
+	/**
+	 * The message of a thrown `value` that is a HostError, null for any other value. The host reads it when an uncaught
+	 * exception has no text from haxeon.wasm.Uncaught, which does not know this class (haxeon-host.js `uncaughtText`).
+	 */
+	@:expose public static function text(value:Dynamic):Null<String>
+		return value is HostError ? (value:HostError).message : null;
 }

@@ -34,7 +34,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
           void vscode.window.showErrorMessage("The bundled HashLink debugger requires x64 Linux, macOS, or Windows.");
           return undefined;
         }
-        configuration.cli = vscode.workspace.getConfiguration("haxeon")
+        configuration.cli = vscode.workspace.getConfiguration("haxeon", folder?.uri)
           .get<string>("server.path", "haxeon");
         return configuration;
       }

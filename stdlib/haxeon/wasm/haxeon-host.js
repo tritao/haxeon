@@ -47,9 +47,13 @@ var HaxeonWasmHost = (() => {
   function uncaughtText(exports, error) {
     const tag = exports && exports.__haxeon_exception, text = exports && exports["haxeon.wasm.Uncaught.text"];
     if (!(error instanceof WebAssembly.Exception) || !tag || !error.is(tag) || typeof text !== "function") return null;
-    const value = text(error.getArg(tag, 0));
+    const thrown = error.getArg(tag, 0);
     // A null string is 0 from a wasm32 guest and null from a wasm-gc one.
-    if (value === null || value === 0) return "Uncaught exception";
+    const isNull = value => value === null || value === 0;
+    let value = text(thrown);
+    // Uncaught does not know HostError, which is not an Exception; the guest exports its text when it includes it.
+    if (isNull(value)) value = exports["haxeon.wasm.HostError.text"]?.(thrown) ?? null;
+    if (isNull(value)) return "Uncaught exception";
     const read = text => {
       const length = exports["haxeon.wasm.Uncaught.byteLength"](text), bytes = new Uint8Array(length);
       for (let index = 0; index < length; index++) bytes[index] = exports["haxeon.wasm.Uncaught.byteAt"](text, index);
@@ -57,7 +61,7 @@ var HaxeonWasmHost = (() => {
     };
     // A guest with host stacks (--wasm-host-stacks) also gives the stack's lines, "\n  at <frame>" each.
     const stack = exports["haxeon.wasm.UncaughtStack.text"];
-    return "Uncaught exception: " + read(value) + (typeof stack === "function" ? read(stack(error.getArg(tag, 0))) : "");
+    return "Uncaught exception: " + read(value) + (typeof stack === "function" ? read(stack(thrown)) : "");
   }
 
   /** `error` as a JavaScript Error naming what the guest threw, when it is the guest's exception; else `error` itself. */
@@ -106,8 +110,8 @@ var HaxeonWasmHost = (() => {
    *   wrap        optional (module, name, fn) => fn applied to each forwarded C function, e.g. to time calls
    *   allocate    optional size => address of shared memory for native arenas and host errors, with release(address);
    *   release     both default to the Emscripten module's malloc and free when it exports them
-   * Returns {instance, exports, unavailable}, where unavailable lists the import modules the host could not
-   * provide. Calling one of their functions throws haxeon.wasm.HostError into the guest, which Haxe code catches
+   * Returns {instance, exports, unavailable, flush}, where unavailable lists the import modules the host could not
+   * provide and flush() emits both streams' partial lines. Calling one of their functions throws haxeon.wasm.HostError into the guest, which Haxe code catches
    * like its own exceptions; a guest without exceptions gets a JavaScript Error, which stops it.
    */
   async function instantiate(source, {emscripten, memory, contract, print = line => console.log(line), printError = line => console.error(line), wrap = null,
@@ -123,21 +127,19 @@ var HaxeonWasmHost = (() => {
     const pending = ["", ""], sinks = [print, printError];
     const decoder = new TextDecoder();
     const cString = pointer => {
-      const bytes = new Uint8Array(memory.buffer);
-      let end = pointer;
-      while (bytes[end] !== 0) end++;
+      const bytes = new Uint8Array(memory.buffer), start = pointer >>> 0;
+      if (start >= bytes.length) return "";
+      // An unterminated string ends with the memory.
+      const end = bytes.indexOf(0, start);
       // TextDecoder rejects SharedArrayBuffer-backed views. Copy the C string
       // to a stable snapshot; worker-owned native memory may be shared.
-      return decoder.decode(bytes.slice(pointer, end));
+      return decoder.decode(bytes.slice(start, end < 0 ? bytes.length : end));
     };
     const writeOutput = (pointer, error) => {
       const stream = error ? 1 : 0;
-      pending[stream] += cString(pointer);
-      let newline;
-      while ((newline = pending[stream].indexOf("\n")) >= 0) {
-        sinks[stream](pending[stream].slice(0, newline));
-        pending[stream] = pending[stream].slice(newline + 1);
-      }
+      const lines = (pending[stream] + cString(pointer)).split("\n");
+      pending[stream] = lines.pop();
+      for (const line of lines) sinks[stream](line);
     };
     const flushOutput = error => {
       const stream = error ? 1 : 0;
@@ -145,6 +147,10 @@ var HaxeonWasmHost = (() => {
         sinks[stream](pending[stream]);
         pending[stream] = "";
       }
+    };
+    const flush = () => {
+      flushOutput(0);
+      flushOutput(1);
     };
     const imports = {
       env: {memory},
@@ -162,12 +168,15 @@ var HaxeonWasmHost = (() => {
         },
         // Native code calls the table entry as a C function; it forwards to the guest's exported entry.
         callback_create: (entry, signature, id) => {
+          if (typeof emscripten?.addFunction !== "function") return fail("The host does not provide native callbacks");
           const target = exports[cString(entry)];
-          if (typeof target !== "function")
-            throw new Error(`the guest does not export callback entry ${cString(entry)}`);
+          if (typeof target !== "function") return fail(`The guest does not export callback entry ${cString(entry)}`);
           return emscripten.addFunction((...args) => target(id, ...args), cString(signature));
         },
-        callback_close: index => emscripten.removeFunction(index),
+        callback_close: index => {
+          if (typeof emscripten?.removeFunction !== "function") return fail("The host does not provide native callbacks");
+          emscripten.removeFunction(index);
+        },
         // The guest's stack, named, for a guest compiled with --wasm-host-stacks: the guest reads it a byte at a time.
         stack_capture: () => {
           stackBytes = encoder.encode(wasmFrames().join("\n"));
@@ -179,11 +188,15 @@ var HaxeonWasmHost = (() => {
         sys_time: () => Date.now() / 1000,
         sys_cpu_time: () => performance.now() / 1000,
         sys_thread_cpu_time: () => performance.now() / 1000,
-        sys_process_memory: () => memory.buffer.byteLength,
+        // A wasm-gc guest may have no linear memory.
+        sys_process_memory: () => memory ? memory.buffer.byteLength : 0,
         sys_getpid: () => 1,
         sys_sleep: () => {},
         sys_get_char: () => -1,
-        sys_exit: code => { throw new HaxeonExit(code); }
+        sys_exit: code => {
+          flush();
+          throw new HaxeonExit(code);
+        }
       },
       haxeon_runtime: Object.assign(scalarRuntime(), {
         native_alloc: size => {
@@ -207,7 +220,7 @@ var HaxeonWasmHost = (() => {
     const argumentAddress = index => {
       if (argumentAddresses[index] === undefined) {
         if (typeof allocate !== "function") return fail("The host does not provide memory for the program's arguments");
-        const bytes = encoder.encode(String(args[index]) + "\0"), address = allocate(bytes.length);
+        const bytes = encoder.encode(String(args[index]) + "\0"), address = allocate(bytes.length) >>> 0;
         if (!address) return fail("Allocating the program's arguments failed");
         new Uint8Array(memory.buffer, address, bytes.length).set(bytes);
         argumentAddresses[index] = address;
@@ -222,7 +235,7 @@ var HaxeonWasmHost = (() => {
         if (address) {
           let error;
           try {
-            new Uint8Array(memory.buffer, address, bytes.length).set(bytes);
+            new Uint8Array(memory.buffer, address >>> 0, bytes.length).set(bytes);
             error = create(address, bytes.length);
           } finally {
             release(address);
@@ -234,8 +247,9 @@ var HaxeonWasmHost = (() => {
     };
     const unavailable = new Set();
     for (const entry of WebAssembly.Module.imports(module)) {
-      if (entry.kind !== "function" || imports[entry.module]?.[entry.name]) continue;
-      const table = imports[entry.module] ??= {};
+      if (entry.kind !== "function" || imports[entry.module] && Object.hasOwn(imports[entry.module], entry.name)) continue;
+      // A null-prototype table, so an import named like an Object.prototype member is not taken as provided.
+      const table = imports[entry.module] ??= Object.create(null);
       const hosted = emscripten?.["_" + entry.name];
       if (typeof hosted === "function" && !["haxeon_host", "std", "haxeon_runtime"].includes(entry.module)) {
         table[entry.name] = wrap ? wrap(entry.module, entry.name, hosted) : hosted;
@@ -247,7 +261,7 @@ var HaxeonWasmHost = (() => {
     const instance = await WebAssembly.instantiate(module, imports);
     exports = instance.exports;
     memory ??= exports.memory;
-    return {instance, exports, unavailable: [...unavailable].sort()};
+    return {instance, exports, unavailable: [...unavailable].sort(), flush};
   }
 
   /**
@@ -256,14 +270,15 @@ var HaxeonWasmHost = (() => {
    * `hostMemory`, and the host's allocator inside its part.
    */
   function emscriptenContract(Module, hostMemory) {
+    // The exports return i32, which reads as negative at and past 2 GiB.
     const contract = {
-      version: Module["_haxeon_memory_contract_version"](),
-      pageSize: Module["_haxeon_memory_contract_page_size"](),
-      hostBase: Module["_haxeon_memory_contract_host_base"](),
-      hostLimit: Module["_haxeon_memory_contract_host_limit"](),
-      guestBase: Module["_haxeon_memory_contract_guest_base"](),
-      guestLimit: Module["_haxeon_memory_contract_guest_limit"](),
-      memorySize: Module["_haxeon_memory_contract_memory_size"]()
+      version: Module["_haxeon_memory_contract_version"]() >>> 0,
+      pageSize: Module["_haxeon_memory_contract_page_size"]() >>> 0,
+      hostBase: Module["_haxeon_memory_contract_host_base"]() >>> 0,
+      hostLimit: Module["_haxeon_memory_contract_host_limit"]() >>> 0,
+      guestBase: Module["_haxeon_memory_contract_guest_base"]() >>> 0,
+      guestLimit: Module["_haxeon_memory_contract_guest_limit"]() >>> 0,
+      memorySize: Module["_haxeon_memory_contract_memory_size"]() >>> 0
     };
     const status = Module["_haxeon_memory_contract_status"]();
     if (contract.version !== 1)
@@ -371,6 +386,12 @@ var HaxeonWasmHost = (() => {
         else if (Number.isFinite(delay)) timer = setTimeout(advance, Math.min(delay * 1000, 2147483647));
       } catch (error) {
         stop();
+        // Sys.exit(0) is the app stopping itself.
+        if (error instanceof HaxeonExit && error.code === 0) {
+          announce("stopped");
+          onStopped?.();
+          return;
+        }
         announce("failed");
         if (onError) onError(reported(exports, error));
         else throw reported(exports, error);
@@ -431,7 +452,10 @@ var HaxeonWasmHost = (() => {
     try {
       guest.exports.main();
     } catch (error) {
-      throw reported(guest.exports, error);
+      if (!(error instanceof HaxeonExit && error.code === 0)) throw reported(guest.exports, error);
+      announce("stopped");
+      callbacks?.onStopped?.();
+      return guest.exports;
     }
     runApp(guest.exports, callbacks, emscripten);
     return guest.exports;

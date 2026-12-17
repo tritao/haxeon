@@ -46,7 +46,7 @@ class ProjectAdapter extends HLAdapter {
   }): Promise<void> {
     try {
       const port = args.noDebug ? undefined : await availablePort();
-      if (this.disconnected) return;
+      if (this.disconnected) return this.cancelLaunch(response);
       this.temporary = mkdtempSync(join(tmpdir(), "debug-launch-"));
       const planFile = join(this.temporary, "launch.json");
       const command = ["run", "--color=never", "--launch-plan", planFile];
@@ -57,7 +57,10 @@ class ProjectAdapter extends HLAdapter {
         const child = this.building = spawn(cli, command, {cwd: args.cwd, stdio: ["ignore", "pipe", "pipe"]});
         child.stdout.setEncoding("utf8").on("data", output => this.sendEvent(new OutputEvent(output, "stdout")));
         child.stderr.setEncoding("utf8").on("data", output => this.sendEvent(new OutputEvent(output, "stderr")));
-        child.once("error", reject);
+        child.once("error", error => {
+          this.building = undefined;
+          reject(error);
+        });
         child.once("close", (code, signal) => {
           this.building = undefined;
           if (code === 0) resolve();
@@ -65,7 +68,7 @@ class ProjectAdapter extends HLAdapter {
         });
       });
       const plan: LaunchPlan = JSON.parse(await readFile(planFile, "utf8"));
-      if (this.disconnected) return;
+      if (this.disconnected) return this.cancelLaunch(response);
       super.launchRequest(response, {
         noDebug: args.noDebug,
         cwd: plan.cwd,
@@ -77,7 +80,8 @@ class ProjectAdapter extends HLAdapter {
         port
       } as DebugProtocol.LaunchRequestArguments);
     } catch (error) {
-      if (!this.disconnected) {
+      if (this.disconnected) this.cancelLaunch(response);
+      else {
         this.sendErrorResponse(response, 3000, (error as Error).message);
         this.sendEvent(new TerminatedEvent());
       }
@@ -85,6 +89,12 @@ class ProjectAdapter extends HLAdapter {
       if (this.temporary) rmSync(this.temporary, {recursive: true, force: true});
       this.temporary = undefined;
     }
+  }
+
+  private cancelLaunch(response: DebugProtocol.LaunchResponse): void {
+    response.success = false;
+    response.message = "cancelled";
+    this.sendResponse(response);
   }
 
   protected override attachRequest(response: DebugProtocol.AttachResponse, args: DebugProtocol.AttachRequestArguments & {

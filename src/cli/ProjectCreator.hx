@@ -499,9 +499,14 @@ class ProjectCreator {
 		}
 	}
 
-	/** `text` with each `{{NAME}}` replaced by its value; a placeholder with no value is an error in the template. */
+	/**
+	 * `text` with each `{{NAME}}` replaced by its value; a placeholder with no value is an error in the template. In an
+	 * HTML `file` the values are escaped, so a name with `<` or `&` stays text.
+	 */
 	static function fill(text:String, values:Map<String, String>, file:String):String {
-		var result = new StringBuf(), position = 0;
+		var result = new StringBuf(),
+			position = 0,
+			html = StringTools.endsWith(file, ".html") || StringTools.endsWith(file, ".html.template");
 		while (true) {
 			var start = text.indexOf("{{", position);
 			if (start < 0)
@@ -513,7 +518,7 @@ class ProjectCreator {
 			if (value == null)
 				throw new UsageError('Template file $file has an unknown placeholder {{$key}}');
 			result.add(text.substring(position, start));
-			result.add(value);
+			result.add(html ? StringTools.htmlEscape(value, true) : value);
 			position = end + 2;
 		}
 		result.add(text.substr(position));

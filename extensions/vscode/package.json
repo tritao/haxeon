@@ -4,6 +4,13 @@
   "version": "0.1.0",
   "publisher": "haxeon",
   "engines": {"vscode": "^1.90.0"},
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The language server, its arguments, and the capture tool path are only read from user settings in untrusted workspaces.",
+      "restrictedConfigurations": ["haxeon.server.path", "haxeon.server.args", "haxeon.profiler.hlprofPath"]
+    }
+  },
   "categories": ["Programming Languages", "Visualization", "Debuggers"],
   "activationEvents": ["onLanguage:haxe", "onCommand:haxeon.profiler.open",
     "onDebugInitialConfigurations", "onDebugResolve:haxeon", "onDebugDynamicConfigurations:haxeon"],
@@ -80,6 +87,7 @@
       }
     ],
     "commands": [
+      {"command": "haxeon.restartServer", "title": "Haxeon: Restart Language Server"},
       {"command": "haxeon.profiler.open", "title": "Haxeon: Open Realtime Profiler"},
       {"command": "haxeon.profiler.setToken", "title": "Haxeon: Set Diagnostics Token"},
       {"command": "haxeon.profiler.clearToken", "title": "Haxeon: Clear Diagnostics Token"}
@@ -87,12 +95,12 @@
     "configuration": {
       "title": "Haxeon",
       "properties": {
-        "haxeon.server.path": {"type": "string", "default": "haxeon", "description": "The haxeon command, which runs the language server."},
-        "haxeon.server.args": {"type": "array", "items": {"type": "string"}, "default": ["lsp"], "description": "Arguments that start the language server."},
+        "haxeon.server.path": {"type": "string", "default": "haxeon", "restricted": true, "description": "The haxeon command, which runs the language server."},
+        "haxeon.server.args": {"type": "array", "items": {"type": "string"}, "default": ["lsp"], "restricted": true, "description": "Arguments that start the language server."},
         "haxeon.profiler.host": {"type": "string", "default": "127.0.0.1"},
         "haxeon.profiler.port": {"type": "number", "default": 6113, "minimum": 1, "maximum": 65535},
-        "haxeon.profiler.sampleRate": {"type": "number", "default": 250, "minimum": 1, "maximum": 100000}
-        ,"haxeon.profiler.hlprofPath": {"type": "string", "default": "hlprof-live", "description": "Path to the native capture/report tool."}
+        "haxeon.profiler.sampleRate": {"type": "number", "default": 250, "minimum": 1, "maximum": 100000},
+        "haxeon.profiler.hlprofPath": {"type": "string", "default": "hlprof-live", "restricted": true, "description": "Path to the native capture/report tool."}
       }
     }
   }
