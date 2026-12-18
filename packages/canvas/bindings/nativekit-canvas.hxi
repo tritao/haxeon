@@ -249,8 +249,8 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		 */
 		NKCANVAS_OK = 0;
 		/**
-		 * An argument was null, out of range, or otherwise invalid: the caller's mistake. A buffer that is merely too
-		 * small is NKCANVAS_ERROR_BUFFER_TOO_SMALL instead.
+		 * An argument was null, out of range, or otherwise invalid: the caller's mistake. A buffer
+		 * that is merely too small is NKCANVAS_ERROR_BUFFER_TOO_SMALL instead.
 		 */
 		NKCANVAS_ERROR_INVALID_ARGUMENT = -1;
 		/**
@@ -535,9 +535,10 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 	 */
 	extern fn nkcanvas_renderer_destroy(renderer: nkcanvas_renderer) -> nkcanvas_result;
 	/**
-	 * Writes the GPU time of the newest measured frame and the number of frames measured by the current backend
-	 * renderer, both 0 before the first result. A result arrives a few frames after its frame. A recreated backend
-	 * renderer counts from 0 again, so a change in the count, not only a rise, means a new result.
+	 * Writes the GPU time of the newest measured frame and the number of frames measured by the
+	 * current backend renderer, both 0 before the first result. A result arrives a few frames after its
+	 * frame. A recreated backend renderer counts from 0 again, so a change in the count, not only a
+	 * rise, means a new result.
 	 */
 	extern fn nkcanvas_renderer_get_gpu_frame_time(
 		renderer: nkcanvas_renderer,
@@ -606,7 +607,8 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		frame_info: ptr<const<nkcanvas_frame_info>>
 	) -> nkcanvas_result;
 	/**
-	 * Measures the GPU time of the renderer's frames while enabled (nkgpu_set_frame_timing). Off by default.
+	 * Measures the GPU time of the renderer's frames while enabled (nkgpu_set_frame_timing). Off by
+	 * default.
 	 */
 	extern fn nkcanvas_renderer_set_gpu_frame_timing(renderer: nkcanvas_renderer, enabled: u8) -> nkcanvas_result;
 	/**
@@ -894,7 +896,8 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		 */
 		opcode: nkcanvas_command_opcode;
 		/**
-		 * Must match the opcode: NKCANVAS_COMMAND_VERSION, or NKCANVAS_LAYER_COMMAND_VERSION for BeginLayer.
+		 * Must match the opcode: NKCANVAS_COMMAND_VERSION, or NKCANVAS_LAYER_COMMAND_VERSION for
+		 * BeginLayer.
 		 */
 		version: u16;
 		/**
