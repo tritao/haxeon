@@ -975,6 +975,41 @@ class IrInterpreter {
 			case "pop":
 				var popped = interpArray(arguments[0]);
 				popped.values.length == 0 ? null : popped.values.pop();
+			case "shift":
+				var shifted = interpArray(arguments[0]);
+				shifted.values.length == 0 ? null : shifted.values.shift();
+			case "unshift":
+				var unshifted = interpArray(arguments[0]);
+				unshifted.values.unshift(stored(element, arguments[1]));
+				unshifted.capacity = unshifted.values.length + 8;
+				unshifted.values.length;
+			case "insert":
+				var inserted = interpArray(arguments[0]);
+				inserted.values.insert(Std.int(arguments[1]), stored(element, arguments[2]));
+				inserted.capacity = inserted.values.length + 8;
+				null;
+			case "splice":
+				var source = interpArray(arguments[0]),
+					removed = source.values.splice(Std.int(arguments[1]), Std.int(arguments[2]));
+				new InterpArray(removed, removed.length + 8, source.elementType);
+			case "remove":
+				interpArray(arguments[0]).values.remove(arguments[1]);
+			case "reverse":
+				interpArray(arguments[0]).values.reverse();
+				null;
+			// As the runtime's: a longer array gains the element type's zero, a shorter one drops its tail.
+			case "resize":
+				var resized = interpArray(arguments[0]),
+					length = Std.int(arguments[1]);
+				if (length < 0)
+					throw "IR interpreter: Array.resize length must be non-negative";
+				if (length < resized.values.length)
+					resized.values.splice(length, resized.values.length - length);
+				while (resized.values.length < length)
+					resized.values.push(defaultValue(element));
+				if (resized.capacity < length)
+					resized.capacity = length;
+				null;
 			default: throw 'IR interpreter cannot execute array operation "$operation"';
 		};
 
