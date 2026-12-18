@@ -29,11 +29,14 @@ import std.reactive.ReactiveRuntime;
  * keeps simulation/CAD renderers independent from the UI tree.
  */
 class GpuViewport implements View {
+	static final Slot = new haxeon.ui.core.Key("gpu-viewport");
+
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
 	public static final Kind = new StyleType("gpu-viewport");
 
-	/** Identifies the viewport among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** What the viewport shows: its size, revision and painting. */
 	public final content:ViewportContent;
@@ -82,14 +85,13 @@ class GpuViewport implements View {
 	var paintedWidth = 0.0;
 	var paintedHeight = 0.0;
 
-	/** A viewport showing `content` through `camera`. Throws when `key` is empty or there is no content. */
-	public function new(key:String, content:ViewportContent, ?camera:ViewportCamera, ?style:LayoutStyle,
+	/** A viewport showing `content` through `camera`. Throws when there is no content. */
+	public function new(content:ViewportContent, ?camera:ViewportCamera, ?style:LayoutStyle,
 			?label:String,
 			panButton:Int = 0,
-			enabled:Bool = true) {
-		if (key == null || key.isEmpty()
-			|| content == null) throw new Exception("GPU viewports require a stable key and content");
-		this.key = key;
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (content == null) throw new Exception("GPU viewports require content");
 		this.content = content;
 		this.camera = camera == null ? new ViewportCamera() : camera;
 		fitted = new ViewportCamera(1.0, 0.0, 0.0, this.camera.minZoom, this.camera.maxZoom);
@@ -116,8 +118,8 @@ class GpuViewport implements View {
 			height:Float,
 			?camera:ViewportCamera,
 			?style:LayoutStyle,
-			?label:String):GpuViewport return new GpuViewport(key,
-		new GraphicsSurfaceViewportContent(surface, width, height),
+			?label:String):GpuViewport return new GpuViewport(new GraphicsSurfaceViewportContent(surface, width,
+		height),
 		camera,
 		style,
 		label);
@@ -172,9 +174,9 @@ class GpuViewport implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var nodeId = context.rootId("viewport");
-			var identity = new StyleIdentity(Kind, key);
+			var identity = new StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);

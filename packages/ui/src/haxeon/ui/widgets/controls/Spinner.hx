@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -18,14 +20,15 @@ import haxeon.ui.semantics.Semantics;
 
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
 class Spinner implements Stateful<SpinnerPainter> {
-	/** Identifies the spinner among its siblings, so its animation carries on across rebuilds: required, and never empty. */
-	public final key:String;
+	/** The kind of component it is, "spinner". */
+	public static final Kind = new StyleType("spinner");
+
 
 	/** What is loading, which assistive technology announces; "Loading" by default. */
 	public final label:String;
 
 	/** The animation drawn. */
-	public final kind:SpinnerKind;
+	public final variant:SpinnerKind;
 
 	/** The color drawn in; the theme's accent when null. */
 	public final color:Null<Color>;
@@ -38,39 +41,36 @@ class Spinner implements Stateful<SpinnerPainter> {
 	/** When false, the spinner holds its current frame and is not scheduled. */
 	public final running:Bool;
 
-	/** A running spinner. Throws when `key` is empty or `speed` is not finite and positive. */
-	public function new(key:String,
-			?label:String,
+	/** A running spinner. Throws when `speed` is not finite and positive. */
+	public function new(?label:String,
 			?style:LayoutStyle,
-			kind:SpinnerKind = SpinnerKind.Ring,
+			variant:SpinnerKind = SpinnerKind.Ring,
 			?color:Color,
 			speed:Float = 1.0,
 			running:Bool = true) {
-		if (key == null || key.isEmpty()) throw new Exception("Spinners require a stable key");
 		if (!finite(speed) || speed <= 0.0) throw new Exception("Spinner speed must be finite and positive");
-		this.key = key;
 		this.label = label == null || label.isEmpty() ? "Loading" : label;
-		this.kind = kind;
+		this.variant = variant;
 		this.color = color;
 		this.speed = speed;
 		this.style = style;
 		this.running = running;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Spinner)) return false;
 		var other:Spinner = cast previous;
-		return key == other.key && label == other.label && kind == other.kind && color == other.color
+		return label == other.label && variant == other.variant && color == other.color
 			&& speed == other.speed && running == other.running
 			&& (style == null
 			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
 	}
 
 	public function createState(context:BuildContext):SpinnerPainter
-		return new SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, kind);
+		return new SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
 
 	public function body(context:BuildContext, painter:SpinnerPainter):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
@@ -80,7 +80,7 @@ class Spinner implements Stateful<SpinnerPainter> {
 		node.semantics = semantics;
 
 		var resolvedColor = color == null ? context.theme.tokens.accent : color;
-		painter.configure(kind, resolvedColor, speed);
+		painter.configure(variant, resolvedColor, speed);
 		painter.setRunning(running);
 		node.onPaint((canvas, geometry) -> painter.paintFrame(canvas, geometry));
 		return node;

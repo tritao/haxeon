@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.commands;
+
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -24,7 +26,9 @@ import haxeon.ui.widgets.text.TextField;
 
 /** Search input and virtualized results with input-owned keyboard focus. Retain across builds. */
 class SearchPicker implements Stateful<SearchPickerState> {
-	final key:String;
+	/** The kind of component it is, "search-picker". */
+	public static final Kind = new StyleType("search-picker");
+
 
 	/** The results, query and selection. */
 	public final model:SearchPickerModel;
@@ -86,11 +90,10 @@ class SearchPicker implements Stateful<SearchPickerState> {
 	public final layerZIndex:Int;
 
 	/**
-	 * A picker over `model`'s results, `buildRow` building each. Throws when `key` is empty or there is no model or
+	 * A picker over `model`'s results, `buildRow` building each. Throws when there is no model or
 	 * row builder.
 	 */
-	public function new(key:String,
-			model:SearchPickerModel,
+	public function new(model:SearchPickerModel,
 			@:escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
 			@:escaping onDismiss:Void->Void,
 			@:escaping onChanged:Void->Void,
@@ -109,10 +112,8 @@ class SearchPicker implements Stateful<SearchPickerState> {
 			dimBackdrop:Bool = false,
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
-		if (key == null || key.isEmpty()
-			|| model == null
-			|| buildRow == null) throw new Exception("SearchPicker requires a stable key, a model and a row builder");
-		this.key = key;
+		if (model == null
+			|| buildRow == null) throw new Exception("SearchPicker requires a model and a row builder");
 		this.model = model;
 		this.buildRow = buildRow;
 		this.onDismiss = onDismiss;
@@ -134,8 +135,8 @@ class SearchPicker implements Stateful<SearchPickerState> {
 		this.layerZIndex = layerZIndex;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	/** Never: the model may have changed in place, so each description builds the picker again. */
 	public function inputsEqual(previous:View):Bool
@@ -174,7 +175,7 @@ class SearchPicker implements Stateful<SearchPickerState> {
 		// became "uilds").
 		var release = () -> state.selectQuery = false;
 		var end = query.codePointCount();
-		var input = new TextField("cv-input", query, value -> {
+		var input = new TextField(query, value -> {
 			release();
 			model.setQuery(value);
 		}, inputStyle, placeholder, new TextStyle(15), tokens.textPrimary, placeholder:,
@@ -199,7 +200,7 @@ class SearchPicker implements Stateful<SearchPickerState> {
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6
 		};
-		var rows = [new KeyedView("input", new Row("cv-input-row", inputChildren, inputRowStyle))];
+		var rows = [new KeyedView("input", new Row(inputChildren, inputRowStyle))];
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
 		if (model.count() == 0) {
 			listStyle.padding = new Insets(10, 6, 10, 6);
@@ -207,7 +208,7 @@ class SearchPicker implements Stateful<SearchPickerState> {
 				new Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
 		} else {
 			rows.push(new KeyedView("list",
-				new VirtualList("cv-state.scroll", model.count(), rowHeight, index -> {
+				new VirtualList(model.count(), rowHeight, index -> {
 					var isSelected = model.enabledAt(index) && index == model.selectedIndex();
 					return new SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
 						state.tooltipDismissRevision), model.labelAt(index), isSelected, model.enabledAt(index),
@@ -222,8 +223,7 @@ class SearchPicker implements Stateful<SearchPickerState> {
 		}
 		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed((actualWidth - 12).max(1)), childGap = 6};
 		var panelStyle = new LayoutStyle {width = LayoutAxis.fixed(actualWidth), padding = new Insets(6, 6, 6, 6)};
-		var popup = new Popup(key,
-			new Column("cv-content", rows, contentStyle),
+		var popup = new Popup(new Column(rows, contentStyle),
 			centered ? ((context.viewportWidth - actualWidth) / 2).max(0) : x,
 			y,
 			panelStyle,

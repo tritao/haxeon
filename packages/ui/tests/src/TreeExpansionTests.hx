@@ -60,7 +60,7 @@ class TreeExpansionTests {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(320), height = LayoutAxis.fixed(240)};
 		var model = new ExpansionItems();
 		var expansion = new TreeController();
-		var tree = new TreeView("tree", model, style, treeController: expansion);
+		var tree = new TreeView(model, style, treeController: expansion);
 		var pane = new TrackedScope("pane", () -> tree);
 		var frame = new LayoutFrame(320, 240);
 		var submit = () -> ui.submit(new KeyedRoot("tree", () -> pane), frame);
@@ -106,7 +106,7 @@ class TreeExpansionTests {
 		ui.pointerLeave();
 		ui.clearFocus();
 		model.defaultOpen = false;
-		tree = new TreeView("tree", model, style, treeController: expansion);
+		tree = new TreeView(model, style, treeController: expansion);
 		root = ui.submit(new KeyedRoot("fresh-tree", () -> pane), frame);
 		check(hasText(root, "a"), "fresh tree view lost its saved expansion state");
 		ui.dispose();

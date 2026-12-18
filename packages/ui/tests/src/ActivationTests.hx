@@ -103,23 +103,22 @@ class ActivationTests {
 		exercise(fonts, eventButton, "Event button", () -> calls);
 		calls = 0;
 		exercise(fonts,
-			new IconButton("icon", IconName.Settings, "Icon", () -> calls++, style()),
+			new IconButton(IconName.Settings, "Icon", () -> calls++, style()),
 			"Icon",
 			() -> calls);
 		calls = 0;
 		exercise(fonts,
-			new Checkbox("check", "Checkbox", false, _ -> calls++, style()),
+			new Checkbox("Checkbox", false, _ -> calls++, style()),
 			"Checkbox",
 			() -> calls);
 		calls = 0;
 		exercise(fonts,
-			new Radio("radio", "Radio", "value", false, _ -> calls++, style()),
+			new Radio("Radio", "value", false, _ -> calls++, style()),
 			"Radio",
 			() -> calls);
 		calls = 0;
 		exercise(fonts,
-			new VirtualGrid("grid",
-			1,
+			new VirtualGrid(1,
 			1,
 			40,
 			140,

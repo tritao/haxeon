@@ -108,7 +108,7 @@ class PropertyTests {
 		var ui = new UiContext(null, fonts);
 		defer ui.dispose();
 		ui.buildContext.setCommandContext(new CommandContext(document));
-		var root = ui.submit(new PropertyEditor("editor", [descriptor]), new LayoutFrame(320.0, 120.0));
+		var root = ui.submit(new PropertyEditor([descriptor]), new LayoutFrame(320.0, 120.0));
 		var editor:Null<PropertyEditorState> = ui.mountState(root.id, PropertyEditorState);
 		if (editor == null) throw new Exception("A property editor keeps its rows in its mount");
 		var context = ui.buildContext;
@@ -141,7 +141,7 @@ class PropertyTests {
 		var context = new BuildContext(new StateStore());
 		function action(label:String, enabled:Bool = true):Void {
 			context.beginFrame();
-			var root = editor.build("settings", descriptor, Custom(RecordPropertyEditor.TYPE, current), context,
+			var root = editor.build(descriptor, Custom(RecordPropertyEditor.TYPE, current), context,
 				enabled, next -> {
 					submissions++;
 					if (!reject) switch next {
@@ -193,7 +193,7 @@ class PropertyTests {
 		var context = new BuildContext(new StateStore());
 		function action(label:String, enabled:Bool = true, ?expectedEnabled:Bool):Void {
 			context.beginFrame();
-			var view = list.build("items", descriptor, Custom(ListPropertyEditor.TYPE, current), context, enabled,
+			var view = list.build(descriptor, Custom(ListPropertyEditor.TYPE, current), context, enabled,
 				next -> {
 					switch next {
 						case Custom(_, value): current = value;

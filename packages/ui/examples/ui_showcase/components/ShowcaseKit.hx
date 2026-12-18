@@ -28,7 +28,7 @@ import haxeon.ui.widgets.text.TextField;
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new TextField("demo-name", explorer.state.controls.nameValue, value -> {
+		return new TextField(explorer.state.controls.nameValue, value -> {
 			explorer.state.controls.nameValue = value;
 		}, style, "Display name");
 	}
@@ -42,14 +42,14 @@ import haxeon.ui.widgets.text.TextField;
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new TextField("demo-notes", explorer.state.controls.notesValue, value -> {
+		return new TextField(explorer.state.controls.notesValue, value -> {
 			explorer.state.controls.notesValue = value;
 		}, style, "Multilingual notes", multiline: true);
 	}
 
 	static function slider(explorer:UiExplorer):Slider {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(36.0)};
-		return new Slider("volume-slider", "Volume", explorer.state.controls.volume, 0.0, 1.0, 0.01, value -> {
+		return new Slider("Volume", explorer.state.controls.volume, 0.0, 1.0, 0.01, value -> {
 			explorer.state.controls.volume = value;
 		}, style);
 	}
@@ -64,7 +64,6 @@ import haxeon.ui.widgets.text.TextField;
 			?style:LayoutStyle):Button return new Button(label,
 		buttonStyle().overriddenBy(style),
 		action,
-		key,
 		enabled:,
 		selected:,
 		leadingIcon:);
@@ -81,8 +80,7 @@ import haxeon.ui.widgets.text.TextField;
 		return result;
 	}
 
-	static function panel(explorer:UiExplorer, key:String, children:Array<KeyedView>):Column return new Column(key,
-		children,
+	static function panel(explorer:UiExplorer, key:String, children:Array<KeyedView>):Column return new Column(children,
 		panelStyle(explorer));
 
 	static function panelStyle(explorer:UiExplorer, ?fixedWidth:Float):LayoutStyle {
@@ -134,8 +132,7 @@ import haxeon.ui.widgets.text.TextField;
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new Padding("tile-padding",
-			new Text(label, null, color(1.0, 1.0, 1.0)),
+		return new Padding(new Text(label, null, color(1.0, 1.0, 1.0)),
 			new Insets(10.0, 10.0, 10.0, 10.0),
 			style);
 	}
@@ -159,7 +156,7 @@ import haxeon.ui.widgets.text.TextField;
 				LayoutAxis.fixed(220.0),
 				LayoutAxis.fixed(68.0))
 		];
-		return new Stack("positioned-stack", layers, rootStyle);
+		return new Stack(layers, rootStyle);
 	}
 
 	static function keyed(key:String, view:View):KeyedView return new KeyedView(key, view);

@@ -141,18 +141,18 @@ class VirtualScrollTests {
 			return style;
 		}
 		var treeController = new ScrollController();
-		exercise(fonts, "tree", height -> new TreeView("tree", new ScrollItems(), viewport(height), treeController),
+		exercise(fonts, "tree", height -> new TreeView(new ScrollItems(), viewport(height), treeController),
 			treeController, (_, root) -> builtRow(root, AccessibilityRole.TreeItem, false),
 			(_, root) -> builtRow(root, AccessibilityRole.TreeItem, true));
 		var listController = new ScrollController();
 		exercise(fonts, "list",
-			height -> new VirtualList("list", 10000, 24, i -> new Text("item-" + i), viewport(height), null,
+			height -> new VirtualList(10000, 24, i -> new Text("item-" + i), viewport(height), null,
 			listController),
 			listController, (_, root) -> builtRow(root, AccessibilityRole.CollectionItem, false),
 			(_, root) -> builtRow(root, AccessibilityRole.CollectionItem, true));
 		var gridController = new ScrollController();
 		exercise(fonts, "grid",
-			height -> new VirtualGrid("grid", 10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), viewport(height),
+			height -> new VirtualGrid(10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), viewport(height),
 			null,
 			gridController),
 			gridController, (_, root) -> builtRow(root, AccessibilityRole.Row, false),
@@ -162,7 +162,7 @@ class VirtualScrollTests {
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
 		var plainController = new ScrollController();
-		var plain = new ScrollView("plain", new Spacer("document", LayoutAxis.fixed(200), LayoutAxis.fixed(10000)),
+		var plain = new ScrollView(new Spacer(LayoutAxis.fixed(200), LayoutAxis.fixed(10000)),
 			style, controller: plainController);
 		var builds = 0;
 		var retained = new TrackedScope("plain-pane", () -> {
@@ -181,7 +181,7 @@ class VirtualScrollTests {
 		shrinkingUi.buildContext.environment.reducedMotion = true;
 		var count = new Signal(10000);
 		var controller = new ScrollController();
-		var shrinking = new TrackedScope("shrinking-pane", () -> new VirtualList("shrinking", count.value, 24,
+		var shrinking = new TrackedScope("shrinking-pane", () -> new VirtualList(count.value, 24,
 			i -> new Text("item-" + i), style, null, controller));
 		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		controller.jumpTo(0, 2400);

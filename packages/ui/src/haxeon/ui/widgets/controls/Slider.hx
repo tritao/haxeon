@@ -33,6 +33,9 @@ class Slider implements Stateful<SliderState> {
 	/** The style type of Slider's nodes, "slider". */
 	public static final Kind = new StyleType("slider");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The theme's rules for sliders, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind), [
@@ -47,8 +50,6 @@ class Slider implements Stateful<SliderState> {
 		])
 	];
 
-	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The name assistive technology announces; not drawn. */
 	public final accessibleName:String;
@@ -77,20 +78,18 @@ class Slider implements Stateful<SliderState> {
 	 * A slider from `minimum` to `maximum` showing `value`, clamped into that range. Throws when a number is not finite,
 	 * the range is empty, or `step` is not positive.
 	 */
-	public function new(key:String,
-			accessibleName:String,
+	public function new(accessibleName:String,
 			value:Float,
 			minimum:Float = 0.0,
 			maximum:Float = 1.0,
 			step:Float = 0.01,
 			?onChange:Float->Void,
 			?style:LayoutStyle,
-			enabled:Bool = true) {
-		if (key == null || key.isEmpty()
-			|| !finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (!finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
 			<= 0.0)
-			throw new Exception('Slider "$key" values and range are invalid: value $value, range $minimum to $maximum, step $step');
-		this.key = key;
+			throw new Exception('Slider values and range are invalid: value $value, range $minimum to $maximum, step $step');
 		this.accessibleName = accessibleName == null ? "" : accessibleName;
 		this.minimum = minimum;
 		this.maximum = maximum;
@@ -101,12 +100,13 @@ class Slider implements Stateful<SliderState> {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Slider)) return false;
 		var other:Slider = cast previous;
-		return key == other.key && accessibleName == other.accessibleName && value == other.value
+		return styleId == other.styleId && accessibleName == other.accessibleName && value == other.value
 			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && style == other.style;
 	}
@@ -124,7 +124,7 @@ class Slider implements Stateful<SliderState> {
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, key);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

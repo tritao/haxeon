@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleScope;
 import haxeon.platform.Surface;
 import haxeon.ui.FontCollection;
@@ -548,6 +549,8 @@ class BuildContext implements Disposable {
 	internal function beginFrame():Void {
 		claimed.clear();
 		scope = rootScope;
+		// What a frame builds outside any component body is one run of its own.
+		bodyRun = ++bodyRuns;
 		stateStore.beginFrame();
 	}
 
@@ -592,7 +595,7 @@ class BuildContext implements Disposable {
 				// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
 				if (rootScope.cachedEntries() >= 8192) {
 					rootScope = KeyScope.root();
-					owner.keep(root, rootScope.child(new Key(root.scopeKey())), null, null);
+					owner.keep(root, rootScope.child(new Key(root.kind().name)), null, null);
 				}
 				owner.forceRun();
 			}
@@ -1160,12 +1163,15 @@ class BuildContext implements Disposable {
 		return buildKeyed(key, view);
 	}
 
-	/** Build a keyed child without allocating a closure to enter its scope. */
-	internal function buildKeyed(key:Key, view:View):ViewRoot {
+	/**
+	 * Builds `view` in the slot `key` of the slot building now, with `modifier` added to its root as `build` adds it:
+	 * how a body places two components of one kind, or two nodes of one local key, side by side.
+	 */
+	public function buildKeyed(key:Key, view:View, ?modifier:RootModifier):ViewRoot {
 		var previous = scope;
 		scope = previous.child(key);
 		defer scope = previous;
-		return view.build(this);
+		return build(view, modifier);
 	}
 
 	/** The scope widgets built now are keyed under; withScopeUnder keys a deeper subtree by it. */
@@ -1217,9 +1223,17 @@ class BuildContext implements Disposable {
 		}
 	}
 
+	/** Mounts `component` in the slot `key` of the slot building now: a component whose key is its slot, as TrackedScope. */
+	internal function mountComponentAt(key:Key, component:ScopedView):RenderNode {
+		var previous = scope;
+		scope = previous.child(key);
+		defer scope = previous;
+		return mountComponent(component);
+	}
+
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
 	public function mountComponent(component:ScopedView):RenderNode {
-		var key = component.scopeKey();
+		var key = component.kind().name;
 		var modifier = pendingModifier;
 		pendingModifier = null;
 		var previousScope = scope;
@@ -1231,7 +1245,10 @@ class BuildContext implements Disposable {
 		var rootId = pendingScopeRootId == null ? identity : pendingScopeRootId;
 		pendingScopeRootId = null;
 		var previous = mountedScopes.get(identity.value);
+		if (previous != null && previous.placedRun == bodyRun)
+			throw new Exception('Two components of kind $key placed at ${stateStore.describe(identity)} in one build: give each a slot of its own');
 		if (previous != null && canReuseScope(previous, component, rootId)) {
+			previous.placedRun = bodyRun;
 			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
 			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
@@ -1257,6 +1274,7 @@ class BuildContext implements Disposable {
 		var resourceId = stateStore.beginScope();
 		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, scopedSheets);
 		owner.parentScope = activeRenderScope;
+		owner.placedRun = bodyRun;
 		if (mountingFrameRoot) {
 			mountingFrameRoot = false;
 			frameRoot = owner;
@@ -1302,6 +1320,11 @@ class BuildContext implements Disposable {
 
 	/** `scopeBodiesRebuilt` by scope key, which names a component's kind: which ones to convert to value descriptions next. */
 	public final rebuiltByComponent:Map<String, Int> = [];
+
+	/** The body run building now, and how many have started: a mount records the run that placed it. */
+	var bodyRun = 0;
+
+	var bodyRuns = 0;
 
 	/** Since this context was made: mounted component bodies run again on their own, because something they read changed. */
 	public var scopeBodiesRerun(default, null):Int = 0;
@@ -1433,9 +1456,11 @@ class BuildContext implements Disposable {
 		} else if (owner.root != null) {
 			buildingRenderScope = true;
 			scopeBodiesRerun++;
-			var key = owner.component.scopeKey();
+			var key = owner.component.kind().name;
 			rerunByComponent.set(key, (rerunByComponent.get(key) ?? 0) + 1);
 		}
+		var previousRun = bodyRun;
+		bodyRun = ++bodyRuns;
 		var marker = stateStore.beginUsage();
 		var previous = activeRenderScope;
 		var previousObserved = activeObserved;
@@ -1472,10 +1497,11 @@ class BuildContext implements Disposable {
 			activeBuildRootId = previousBuildId;
 			buildingRoot = previousBuildingRoot;
 			buildingRenderScope = previousBuilding;
+			bodyRun = previousRun;
 		}
 		var nodesBefore = nodesCreated;
 		var result = readComponentBody(owner, capture);
-		var key = owner.component.scopeKey();
+		var key = owner.component.kind().name;
 		nodesByComponent.set(key, (nodesByComponent.get(key) ?? 0) + nodesCreated - nodesBefore);
 		owner.builtStyleRevision = styleRevision;
 		owner.builtWidth = viewportWidth;
@@ -1517,7 +1543,7 @@ class BuildContext implements Disposable {
 		var id = resolveId(MountStateKey);
 		if (!stateStore.contains(id)) {
 			var created:Dynamic = ReactiveRuntime.withoutTracking(() -> component.createState(this));
-			if (created == null) throw new Exception('${component.scopeKey()} created no state');
+			if (created == null) throw new Exception('${component.kind().name} created no state');
 			stateStore.initialize(id, created);
 			if (created is Disposable) {
 				var disposable:Disposable = cast created;
@@ -1896,15 +1922,15 @@ class BuildContext implements Disposable {
 	public function resetObserved():Void observed.clear();
 
 	/**
-	 * Keeps the component whose scope key is `key`, built here in an earlier frame but not in this one, as a resource of
+	 * Keeps the component of kind `kind`, built in this slot in an earlier frame but not in this one, as a resource of
 	 * the body building now: its state, and its body for when it is built here again with equal inputs. A view that shows
 	 * one of several components keeps the others this way, and the body keeping one becomes its parent. After a live-edit
 	 * release, which drops every scope, it keeps the state the component held. Returns the kept body's root, or null when
 	 * there is none.
 	 */
-	public function keepAlive(key:String):Null<RenderNode> {
+	public function keepAlive(kind:StyleType):Null<RenderNode> {
 		var previousScope = scope;
-		scope = scope.child(new Key(key));
+		scope = scope.child(new Key(kind.name));
 		defer scope = previousScope;
 		var identity = resolveId("scope").value;
 		var owner = mountedScopes.get(identity);
@@ -1918,6 +1944,14 @@ class BuildContext implements Disposable {
 		var keeper = activeRenderScope;
 		if (keeper != null && keeper != owner) owner.parentScope = keeper;
 		return owner.root;
+	}
+
+	/** `keepAlive(kind)` in the slot `slot` of the slot building now. */
+	internal function keepAliveAt(slot:Key, kind:StyleType):Null<RenderNode> {
+		var previous = scope;
+		scope = previous.child(slot);
+		defer scope = previous;
+		return keepAlive(kind);
 	}
 
 	/**
@@ -1948,7 +1982,7 @@ class BuildContext implements Disposable {
 	 */
 	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
 		if (node == null || write == null) throw new Exception("A style binding needs a node and a function");
-		var binding:StyleBinding = nodeBinding(id("style-binding:" + node.id.value),
+		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
 			() -> (new StyleBinding(this):Dynamic),
 			binding -> (cast binding:StyleBinding).dispose());
 		binding.bind(node, write);
@@ -1957,7 +1991,7 @@ class BuildContext implements Disposable {
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
 	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
 		if (node == null || read == null) throw new Exception("A semantics label binding needs a node and a getter");
-		var binding:SemanticsLabelBinding = nodeBinding(id("label-binding:" + node.id.value),
+		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),
 			() -> (new SemanticsLabelBinding(this):Dynamic),
 			binding -> (cast binding:SemanticsLabelBinding).dispose());
 		binding.bind(node, read);
@@ -1968,7 +2002,7 @@ class BuildContext implements Disposable {
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
 	internal function liveTextBinding(key:String, @:escaping read:Void->String):LiveTextBinding {
-		return nodeBinding(id("bound-text:" + key),
+		return cast nodeBinding(id("bound-text:" + key),
 			() -> (new LiveTextBinding(read, this):Dynamic),
 			binding -> (cast binding:LiveTextBinding).dispose());
 	}

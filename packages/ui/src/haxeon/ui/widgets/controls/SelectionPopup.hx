@@ -100,7 +100,8 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 		this.onActive = onActive;
 	}
 
-	public function scopeKey():String return "options";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is SelectionPopup)) return false;
@@ -179,8 +180,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 				childGap = 2.0
 			};
 			optionParent = context.createNode(context.rootId("option-content"), LayoutVisualKind.Box, contentStyle);
-			var scroll = new ScrollView("option-viewport",
-				new SelectionPopupContent(optionParent),
+			var scroll = new ScrollView(new SelectionPopupContent(optionParent),
 				viewportStyle,
 				ScrollAxis.Vertical,
 				controller,
@@ -215,10 +215,10 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 			var optionButton = new Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);
-			}, option.key, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
+			}, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
 				classes: OptionClasses,
-				trailingView: optionSelected ? SelectionIndicator.check("option-check-" + originalIndex,
-				context.theme.tokens.textPrimary) : null, ellipsizeLabel: true, semantics: optionSemantics);
+				trailingView: optionSelected ? SelectionIndicator.check(context.theme.tokens.textPrimary) : null,
+				ellipsizeLabel: true, semantics: optionSemantics);
 			var optionPosition = position;
 			var optionModifier = new RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {

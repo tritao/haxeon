@@ -13,8 +13,13 @@ CNC and typing scenarios, October 2026) described mechanisms since replaced, and
 A view is either plain or a component (ADR 0044):
 
 - A **plain view** (`View`) writes `build`, which runs in its parent's scope: it runs whenever its parent's body does.
-- A **component** writes `body` and a `scopeKey`, and mounts in a render scope of its own. `Component` is the stateless
-  form; `Stateful<S>` adds one state object per mount (below). Both extend `ScopedView`.
+- A **component** writes `body` and declares its `kind`, and mounts in a render scope of its own. `Component` is the
+  stateless form; `Stateful<S>` adds one state object per mount (below). Both extend `ScopedView`.
+
+A component's mount is its slot and its kind: it mounts at the slot of its kind under the slot building it, so one of
+each kind needs no key. A caller placing two of one kind side by side gives each a slot of its own, with `KeyedView` or
+`BuildContext.buildKeyed`; two components placed at one slot in one build throw. Another description of the same kind
+at the same slot is the same mount, so it keeps the state; a caller that shows something else there keys it apart.
 
 A component's body is **kept** while its parent describes it again with equal inputs and nothing the body read has
 changed. Inputs compare by value when both descriptions are `Equatable` structs, and otherwise by the class's
@@ -54,7 +59,7 @@ and calls `updateState`, which brings it up to the new description. The state is
 
 A component that is not shown in a frame normally unmounts. A view that shows one of several children and wants the
 hidden ones to keep their state (and their bodies, for when they show again) keeps them with
-`BuildContext.keepAlive(key)`: the body that keeps a component becomes its parent, so it lives exactly as long as its
+`BuildContext.keepAlive(kind)`: the body that keeps a component becomes its parent, so it lives exactly as long as its
 keeper. The dock keeps its hidden panes and panels this way, `NavigationStack` the screens below the top, and `Tabs` the
 pages already visited when `keepPages` is set. A live-edit release drops every scope; the states the kept children held
 are recorded and given back to their keepers on the next frame.

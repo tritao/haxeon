@@ -55,7 +55,7 @@ class IdleApp implements UiApplication {
 				height = LayoutAxis.grow(),
 				background = theme.tokens.surface
 			};
-			new Column("root", [
+			new Column([
 				new KeyedView("label", new Text("Nothing changes here")),
 				new KeyedView("button", new Button("Press", null, () -> {})),
 				new KeyedView("shaded", new ShadedBox(shade))

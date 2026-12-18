@@ -24,6 +24,7 @@ import haxeon.ui.semantics.AccessibilityProjection;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.gestures.GestureArena;
@@ -1813,7 +1814,7 @@ private class RootView implements Component {
 
 	public function new(@:escaping submitting:Void->View) this.submitting = submitting;
 
-	public function scopeKey():String return "root";
+	public function kind():StyleType return ThemeRules.RootType;
 
 	public function inputsEqual(previous:View):Bool return previous == this;
 

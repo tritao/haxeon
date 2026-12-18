@@ -8,6 +8,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.controls.IconButton;
 import std.test.Expect;
@@ -21,7 +22,7 @@ import std.test.Expect;
 	var overlay = new RenderNode(context.id("caller-overlay"), LayoutVisualKind.Box);
 	modifier.add(overlay);
 	modifier.zIndex = 3;
-	var root = context.build(new IconButton("search", IconName.Search, "Search"), modifier).node();
+	var root = context.build(new IconButton(IconName.Search, "Search"), modifier).node();
 	store.endFrame();
 	if (root.children.length != 2 || root.children[1] != overlay
 		|| root.style.zIndex != 3) return Expect.fail("check 1");
@@ -43,7 +44,7 @@ import std.test.Expect;
 		|| root.children[1] != overlay || overlay.parent != root
 		|| root.style.zIndex != 3) return Expect.fail("check 4");
 	context.beginFrame();
-	var disabled = new IconButton("disabled", IconName.Close, "Close", null, null, false).build(context).node();
+	var disabled = new IconButton(IconName.Close, "Close", null, null, false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
 		|| disabled.semantics == null || !disabled.semantics.states.contains(AccessibilityState.Disabled)
@@ -82,13 +83,16 @@ import std.test.Expect;
 
 /** A component whose only input is the model its undo button calls. */
 @:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements Component {
+	public static final Kind = new StyleType("history");
+
 	public static var builds = 0;
 	public static var button:Null<IconButton>;
 	final owner:HistoryOwner;
 
 	public function new(owner:HistoryOwner) this.owner = owner;
 
-	public function scopeKey():String return "history";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		return (previous is HistoryRow) && (cast previous:HistoryRow).owner == owner;
@@ -98,7 +102,7 @@ import std.test.Expect;
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		var model = owner;
-		var undo = new IconButton("history", IconName.Undo, "Undo", () -> model.calls++);
+		var undo = new IconButton(IconName.Undo, "Undo", () -> model.calls++);
 		button = undo;
 		return undo.build(context).node();
 	}

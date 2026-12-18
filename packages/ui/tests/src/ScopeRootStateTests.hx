@@ -12,7 +12,7 @@ import std.reactive.Signal;
 		var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
 		var view = new TrackedScope("stateful", () -> {
 			var value = reads.value;
-			return new Checkbox("check", "Check", value > 0, _ -> {});
+			return new Checkbox("Check", value > 0, _ -> {});
 		});
 		for (i in 0...3) {
 			context.beginFrame();
@@ -29,7 +29,7 @@ import std.reactive.Signal;
 		var store = new RejectingScopeStore();
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(0);
-		var view = new TrackedScope("rejected", () -> new Checkbox("check", '${source.value}'));
+		var view = new TrackedScope("rejected", () -> new Checkbox('${source.value}'));
 		context.beginFrame();
 		var failed = false;
 		try view.build(context).node() catch (error:Exception) {

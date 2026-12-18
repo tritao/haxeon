@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -66,6 +67,9 @@ class TextField implements Stateful<TextFieldState> {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
 	public static final Kind = new StyleType("text-field");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The theme's rules for text fields, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind), [
@@ -91,7 +95,6 @@ class TextField implements Stateful<TextFieldState> {
 	 * Identifies the field among its siblings, so its selection and history survive rebuilds: required, and never
 	 * empty.
 	 */
-	public final key:String;
 
 	/** The text; kept in sync with the document when the field edits one. */
 	public final value:String;
@@ -226,10 +229,9 @@ class TextField implements Stateful<TextFieldState> {
 	/**
 	 * A field editing `value`, or `document` when given, which several editors may share; `onEdit` then receives each
 	 * transaction. Throws when `key` is empty, or with `onEdit` and no document. Every input is given here, the later ones
-	 * by name (`new TextField("name", placeholder: "Name", onSubmit: submit)`); none changes after.
+	 * by name (`new TextField(placeholder: "Name", onSubmit: submit)`); none changes after.
 	 */
-	public function new(key:String,
-			value:String = "",
+	public function new(value:String = "",
 			?onChange:String->Void,
 			?style:LayoutStyle,
 			?label:String,
@@ -273,11 +275,10 @@ class TextField implements Stateful<TextFieldState> {
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
 			?pageHeightProvider:Void->Float,
 			?leading:View,
-			?trailing:View) {
-		if (key == null || key.isEmpty()) throw new Exception("Text fields require a stable key");
+			?trailing:View, ?styleId:String) {
+		this.styleId = styleId;
 		if (onEdit != null
 			&& document == null) throw new Exception("Transaction callbacks require a shared EditorKit document");
-		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.style = style ?? defaultStyle(multiline);
@@ -326,12 +327,13 @@ class TextField implements Stateful<TextFieldState> {
 		this.pageHeightProvider = pageHeightProvider;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TextField)) return false;
 		var other:TextField = cast previous;
-		if (key != other.key || value != other.value || renderWhitespace != other.renderWhitespace
+		if (styleId != other.styleId || value != other.value || renderWhitespace != other.renderWhitespace
 			|| !haxeon.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
 			|| placeholder != other.placeholder || ellipsizeWhenUnfocused != other.ellipsizeWhenUnfocused
 			|| multiline != other.multiline || imeAction != other.imeAction || haxeon.Diff.mask(style, other.style) != 0
@@ -419,7 +421,7 @@ class TextField implements Stateful<TextFieldState> {
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, key, classes);
+		var identity = new StyleIdentity(Kind, styleId, classes);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();
@@ -437,7 +439,7 @@ class TextField implements Stateful<TextFieldState> {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(semanticRole, label == null ? key : label);
+		var semantics = new Semantics(semanticRole, label ?? "");
 		editor.writeSemanticsText(semantics);
 		semantics.actions = readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions;
 		semantics.states |= semanticStates;
@@ -576,8 +578,7 @@ class TextField implements Stateful<TextFieldState> {
 		var colorSource = computed.source(StyleProperty.TextColor);
 		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
 			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
-		if (showEllipsis) textNode = new MiddleEllipsisText("inactive-value",
-			editor.text,
+		if (showEllipsis) textNode = new MiddleEllipsisText(editor.text,
 			false,
 			new TextStyleOverride(textNodeTextStyle.font,
 			textNodeTextStyle.fontSize,
@@ -699,7 +700,7 @@ class TextField implements Stateful<TextFieldState> {
 			refresh();
 			if (!readOnly) context.textInput.activate(id);
 			if (textNode.resolved != null) latest().syncCursor(editor, context, id, cast textNode.resolved);
-			else latest().publishDiagnostics(editor, context, null);
+			else latest().publishDiagnostics(editor, context, id, null);
 		});
 		var blur = (event:UiEvent) -> {
 			if (!editor.focused && !editor.draggingSelection) return;
@@ -711,7 +712,7 @@ class TextField implements Stateful<TextFieldState> {
 			semantics.states = semantics.states.remove(AccessibilityState.Focused);
 			refresh();
 			context.textInput.deactivate(id);
-			latest().publishDiagnostics(editor, context, null);
+			latest().publishDiagnostics(editor, context, id, null);
 		};
 		node.on(UiEventKind.Blur, blur);
 		node.on(UiEventKind.FocusLost, blur);
@@ -1134,7 +1135,7 @@ class TextField implements Stateful<TextFieldState> {
 			caretHandler(visible ? caretRect : null);
 		}
 		// Passing an optional value to a listener is an escape boundary; avoid it when no listener exists.
-		if (onDiagnostics != null) publishDiagnostics(editor, context, caretRect);
+		if (onDiagnostics != null) publishDiagnostics(editor, context, id, caretRect);
 		if (!editor.focused
 			|| !context.textInput.isOwner(id) || context.platformSurface == null || context.platformSurface.isDisposed()
 			|| (context.textInput.platformChecked && !context.textInput.platformSupported)) return;
@@ -1208,7 +1209,7 @@ class TextField implements Stateful<TextFieldState> {
 		return true;
 	}
 
-	function publishDiagnostics(editor:TextEditorState, context:BuildContext, caretRect:Null<Rect>):Void {
+	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:WidgetId, caretRect:Null<Rect>):Void {
 		// The handler is read once: building the report calls into the editor, which may replace it.
 		var diagnostics = onDiagnostics;
 		if (diagnostics == null) return;
@@ -1216,8 +1217,8 @@ class TextField implements Stateful<TextFieldState> {
 			&& editor.compositionEnd >= editor.compositionStart
 			? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
 			editor.compositionEnd) : "";
-		diagnostics(new TextEditorDiagnostics(key,
-			label == null ? key : label,
+		diagnostics(new TextEditorDiagnostics(id,
+			label ?? "",
 			editor.focused,
 			editor.selectionStart,
 			editor.selectionEnd,

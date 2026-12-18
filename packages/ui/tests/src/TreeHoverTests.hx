@@ -27,9 +27,9 @@ private class Files implements TreeViewModel {
 	public function extentIsUniform():Bool return true;
 	public function extentAt(key:String):Float return 24.0;
 	public function revision():Int return 1;
-	public function buildItem(key:String):View return new Row("file", [
+	public function buildItem(key:String):View return new Row([
 		new KeyedView("label",
-			new SizedBox("label", new haxeon.ui.widgets.text.MiddleEllipsisText("filename", key + ".hx", false)))
+			new SizedBox(new haxeon.ui.widgets.text.MiddleEllipsisText(key + ".hx", false)))
 	]);
 }
 
@@ -64,7 +64,7 @@ class TreeHoverTests {
 		ui.buildContext.environment.reducedMotion = true;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(320.0), height = LayoutAxis.fixed(320.0)};
 		var selection = new TreeController();
-		var tree = new TreeView("files", new Files(), style, treeController: selection);
+		var tree = new TreeView(new Files(), style, treeController: selection);
 		var frame = new LayoutFrame(320.0, 320.0);
 		var builds = 0;
 		var build = function():View {
@@ -143,7 +143,7 @@ class TreeHoverTests {
 		present(ui, build, frame);
 		check(builds > count, "Resize bypassed rebuilding");
 		var clicks = 0;
-		var button = new haxeon.ui.widgets.controls.Button("Action", null, () -> clicks++, "action");
+		var button = new haxeon.ui.widgets.controls.Button("Action", null, () -> clicks++);
 		var buttonBuilds = 0;
 		var buildButton = function():View {
 			buttonBuilds++;

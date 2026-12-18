@@ -26,26 +26,23 @@ class TopBar {
 			padding = new Insets(22.0, 0.0, 22.0, 0.0),
 			background = explorer.paletteSidebar()
 		};
-		var brand = new Row("top-brand",
-			[
-				explorer.keyed("brand-mark", explorer.text("HX", explorer.context.buildContext.theme.tokens.accent)),
-				explorer.keyed("brand", explorer.heading("Haxeon UI Explorer"))
-			],
+		var brand = new Row([
+			explorer.keyed("brand-mark", explorer.text("HX", explorer.context.buildContext.theme.tokens.accent)),
+			explorer.keyed("brand", explorer.heading("Haxeon UI Explorer"))
+		],
 			clusterStyle(12.0));
 		var themeButton = ShowcaseKit.button(explorer,
 			explorer.state.lightTheme ? "Dark mode" : "Light mode", "theme-toggle", () -> {
 				explorer.toggleTheme();
 			}, false, true, explorer.state.lightTheme ? IconName.Moon : IconName.Sun);
 		var actions:Array<KeyedView> = [explorer.keyed("theme",
-			new WindowChrome("theme-client", WindowDecorationRegionKind.Client, themeButton))];
+			new WindowChrome(WindowDecorationRegionKind.Client, themeButton))];
 		if (explorer.width >= 880.0) actions.push(explorer.keyed("inspect",
-			new WindowChrome("inspect-client", WindowDecorationRegionKind.Client, inspectButton(explorer))));
-		return new WindowChrome("top-bar-drag",
-			WindowDecorationRegionKind.Drag,
-			new Row("top-bar",
-			[
+			new WindowChrome(WindowDecorationRegionKind.Client, inspectButton(explorer))));
+		return new WindowChrome(WindowDecorationRegionKind.Drag,
+			new Row([
 				explorer.keyed("brand-cluster", brand),
-				explorer.keyed("action-cluster", new Row("top-actions", actions, clusterStyle(8.0)))
+				explorer.keyed("action-cluster", new Row(actions, clusterStyle(8.0)))
 			],
 			style));
 	}

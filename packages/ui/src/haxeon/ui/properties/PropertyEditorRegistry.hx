@@ -142,6 +142,6 @@ interface PropertyEditorExtension {
 	 * multi-selection. Call `apply` with a PropertyValue.Custom of this
 	 * extension's type to commit an edit.
 	 */
-	function build(key:String, descriptor:PropertyDescriptor, value:PropertyValue,
+	function build(descriptor:PropertyDescriptor, value:PropertyValue,
 			context:BuildContext, enabled:Bool, @:escaping apply:PropertyValue->Void):View;
 }

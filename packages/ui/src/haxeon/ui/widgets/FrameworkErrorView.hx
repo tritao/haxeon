@@ -35,7 +35,7 @@ class FrameworkErrorView implements View {
 
 		var messageStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit()};
 
-		return new Column("framework-error", [
+		return new Column([
 			new KeyedView("title", new Text("HAXEON UI ERROR", null,
 				Color.rgba(1.0, 0.42, 0.42, 1.0), null, TextRole.Heading)),
 			new KeyedView("summary", new Text("The last frame failed while building or rendering.",

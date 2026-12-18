@@ -21,7 +21,7 @@ final class StyleScope {
 	/** Whether a sheet in the chain animates a property. */
 	public final hasTransitions:Bool;
 
-	/** Whether a sheet in the chain has rules that select by key or ID. */
+	/** Whether a sheet in the chain has rules that select by ID. */
 	public final hasIdentityRules:Bool;
 
 	final revision:Int;

@@ -43,7 +43,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		style.background = theme.tokens.surface;
 		style.padding = new Insets(24, 24, 24, 24);
 		style.childGap = 12;
-		return new Column("root", [
+		return new Column([
 			new KeyedView("count", new Text('You clicked ${Main.count.value} times')),
 			new KeyedView("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1))
 		], style);

@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
@@ -30,11 +32,13 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * window, so variable-height scroll positions can converge as rows are seen.
  */
 class ListView implements Stateful<ListViewState> {
+	/** The kind of component it is, "list-view". */
+	public static final Kind = new StyleType("list-view");
+
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
 	 */
-	public final key:String;
 
 	/** Where the items come from: their count, keys, heights and views. */
 	public final model:ListViewModel;
@@ -82,10 +86,9 @@ class ListView implements Stateful<ListViewState> {
 
 	/**
 	 * A list of `model`'s items, `viewportHeight` pixels tall unless `viewportStyle` says otherwise, with
-	 * `selectedIndex` selected. Throws when `key` is empty.
+	 * `selectedIndex` selected.
 	 */
-	public function new(key:String,
-			model:ListViewModel,
+	public function new(model:ListViewModel,
 			?viewportStyle:LayoutStyle,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
@@ -97,10 +100,9 @@ class ListView implements Stateful<ListViewState> {
 			activateOnClick:Bool = false,
 			?onScroll:UiEvent->Void,
 			?listController:ListController) {
-		if (key == null || key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
+		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| selectedIndex < -1)
-			throw new Exception("ListView requires a stable key, model, and valid viewport height");
-		this.key = key;
+			throw new Exception("ListView requires model, and valid viewport height");
 		this.model = model;
 		this.itemMetadata = itemMetadata;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -115,12 +117,13 @@ class ListView implements Stateful<ListViewState> {
 		this.onScroll = onScroll;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ListView)) return false;
 		var other:ListView = cast previous;
-		return key == other.key && model == other.model && controller == other.controller
+		return model == other.model && controller == other.controller
 			&& listController == other.listController && selectedIndex == other.selectedIndex
 			&& onSelectionChanged == other.onSelectionChanged && onItemActivated == other.onItemActivated
 			&& activateOnClick == other.activateOnClick && onScroll == other.onScroll
@@ -144,7 +147,7 @@ class ListView implements Stateful<ListViewState> {
 		context.retainDependencies(list.modelDependencies);
 		list.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var viewport = new ScrollView("viewport", new VirtualWindow(new ListRows(list, list.shownSelection()),
+		var viewport = new ScrollView(new VirtualWindow(new ListRows(list, list.shownSelection()),
 			list.generation), viewportStyle, ScrollAxis.Vertical, scroll, onScroll:);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -534,6 +537,9 @@ private class ListRows implements VirtualRows {
  * window with the same item, place and state is kept, and only rows that come into view build.
  */
 private class ListViewRow implements Component {
+	/** The kind of component it is, "list-view-row". */
+	public static final Kind = new StyleType("list-view-row");
+
 	final list:ListController;
 	final model:ListViewModel;
 	final itemKey:String;
@@ -557,7 +563,8 @@ private class ListViewRow implements Component {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return "row";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ListViewRow)) return false;

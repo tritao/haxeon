@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.text;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.*;
 import haxeon.ui.core.*;
@@ -8,6 +10,9 @@ import std.text.TextCursor;
 
 /** Search marking without splitting text runs or changing their wrapping. */
 class HighlightedText implements Stateful<HighlightedTextState> {
+	/** The kind of component it is, "highlighted-text". */
+	public static final Kind = new StyleType("highlighted-text");
+
 	final value:String;
 	final query:String;
 	final style:Null<LayoutStyle>;
@@ -71,8 +76,8 @@ class HighlightedText implements Stateful<HighlightedTextState> {
 	static inline function isWhitespace(code:Int):Bool
 		return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
 
-	public function scopeKey():String
-		return "highlighted-text";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is HighlightedText)) return false;

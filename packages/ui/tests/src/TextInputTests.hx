@@ -29,7 +29,7 @@ import std.test.Expect;
 	var submitted = "";
 	var frame = new LayoutFrame(320.0, 64.0);
 	function render() {
-		return ui.submit(new TextInput("search", current, next -> current = next, label: "Search",
+		return ui.submit(new TextInput(current, next -> current = next, label: "Search",
 			placeholder: "Type here", onSubmit: value -> submitted = value), frame);
 	}
 
@@ -101,7 +101,7 @@ function focusInput(ui:UiContext):Bool {
 	var frame = new LayoutFrame(320.0, 64.0);
 	var host = new InputHost();
 	function build():View return host;
-	host.input = new TextInput("note", "");
+	host.input = new TextInput("");
 	ui.submit(new KeyedRoot("a", build), frame);
 	Expect.that(focusInput(ui), "the input takes focus");
 	ui.submit(new KeyedRoot("a", build), frame);
@@ -109,11 +109,11 @@ function focusInput(ui:UiContext):Bool {
 	ui.submit(new KeyedRoot("a", build), frame);
 	Expect.equal(shownText(ui), "abc");
 	// The caller describes the input again with the value it gave before: the user's text stays.
-	host.input = new TextInput("note", "");
+	host.input = new TextInput("");
 	ui.submit(new KeyedRoot("b", build), frame);
 	Expect.equal(shownText(ui), "abc");
 	// A value it had not given replaces it.
-	host.input = new TextInput("note", "reset");
+	host.input = new TextInput("reset");
 	ui.submit(new KeyedRoot("c", build), frame);
 	Expect.equal(shownText(ui), "reset");
 }
@@ -130,7 +130,7 @@ function focusInput(ui:UiContext):Bool {
 	ui.submit(new KeyedRoot("empty", build), frame);
 	var baseline = ui.buildContext.stateStore.diagnosticCounts();
 	for (index in 0...8) {
-		host.input = new TextInput("input-" + index, "text " + index);
+		host.input = new TextInput("text " + index);
 		ui.submit(new KeyedRoot("shown-" + index, build), frame);
 		host.input = null;
 		ui.submit(new KeyedRoot("hidden-" + index, build), frame);
@@ -139,7 +139,7 @@ function focusInput(ui:UiContext):Bool {
 	Expect.that(after.values <= baseline.values && after.resources <= baseline.resources,
 		'inputs left state behind: values ${baseline.values} -> ${after.values}, resources ${baseline.resources} -> ${after.resources}');
 	// A remounted input starts from its caller's value, not from the text of an earlier mount.
-	host.input = new TextInput("input-0", "fresh");
+	host.input = new TextInput("fresh");
 	ui.submit(new KeyedRoot("again", build), frame);
 	Expect.equal(shownText(ui), "fresh");
 }

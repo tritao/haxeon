@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.ui.style.StyleType;
+
 /**
  * What the two forms of component share, `Component` and `Stateful`: a view with a scope of its own. Its body runs in that
  * scope and is kept while its parent describes it again with equal inputs and nothing the body read changed; it runs
@@ -7,8 +9,12 @@ package haxeon.ui.core;
  * class compares by `inputsEqual` (ADR 0044).
  */
 interface ScopedView extends View {
-	/** Identifies the component among its siblings: its state lives as long as each build gives it the same key. */
-	function scopeKey():String;
+	/**
+	 * The component's kind, its static `Kind`: the component is placed at its parent's slot plus the kind's name, and its
+	 * state lives as long as each build places it there. Two components of one kind side by side need slots of their own
+	 * (`Keyed`, `BuildContext.buildKeyed`).
+	 */
+	function kind():StyleType;
 
 	/**
 	 * For a class component: whether `previous`, the description this one replaces, has the same inputs, so its body would

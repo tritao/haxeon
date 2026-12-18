@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.text;
 
+import haxeon.ui.style.StyleType;
+
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Insets;
@@ -167,9 +169,13 @@ class TextInputState implements Disposable {
  * last one replaces the text.
  */
 class TextInput implements Stateful<TextInputState> {
+	/** The kind of component it is, "text-input". */
+	public static final Kind = new StyleType("text-input");
 
-	/** Stable widget key identifying this input among its siblings; required and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
+
 
 	/** The caller's text: the input takes it when it mounts and whenever it differs from the last description's. */
 	public final value:String;
@@ -202,8 +208,7 @@ class TextInput implements Stateful<TextInputState> {
 	public final enabled:Bool;
 
 	/** Creates a lightweight single-line text input with stable `key` and initial `value`. */
-	public function new(key:String,
-			value:String = "",
+	public function new(value:String = "",
 			?onChange:String->Void,
 			?style:LayoutStyle,
 			?label:String,
@@ -212,9 +217,8 @@ class TextInput implements Stateful<TextInputState> {
 			?placeholder:String,
 			?onSubmit:String->Void,
 			readOnly:Bool = false,
-			enabled:Bool = true) {
-		if (key == null || key.isEmpty()) throw new Exception("TextInput requires a non-empty key");
-		this.key = key;
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.onSubmit = onSubmit;
@@ -237,8 +241,8 @@ class TextInput implements Stateful<TextInputState> {
 		return result;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):TextInputState
 		return new TextInputState(value);
@@ -252,7 +256,7 @@ class TextInput implements Stateful<TextInputState> {
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var root = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(TextField.Kind, key), style, authored);
+			new StyleIdentity(TextField.Kind, styleId), style, authored);
 		root.focusable = enabled;
 		root.enabled = enabled;
 

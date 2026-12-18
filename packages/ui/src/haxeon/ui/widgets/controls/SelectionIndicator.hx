@@ -13,21 +13,19 @@ import haxeon.ui.core.View;
 /** The check a selection list marks its selected option with. */
 internal class SelectionIndicator {
 	/** The check marking a list's selected option. */
-	public static function check(key:String, color:Color):View
-		return new SelectionIndicatorView(key, color);
+	public static function check(color:Color):View
+		return new SelectionIndicatorView(color);
 }
 
 private class SelectionIndicatorView implements View {
-	final key:String;
 	final color:Color;
 
-	public function new(key:String, color:Color) {
-		this.key = key;
+	public function new(color:Color) {
 		this.color = color;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var indicator = overlay(context, key);
+		var indicator = overlay(context);
 		paintCheck(indicator);
 		return indicator;
 	}
@@ -42,14 +40,14 @@ private class SelectionIndicatorView implements View {
 		});
 	}
 
-	static function overlay(context:BuildContext, key:String):RenderNode {
+	static function overlay(context:BuildContext):RenderNode {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,
 			zIndex = 2
 		};
-		var result = context.createNode(context.rootId(key), LayoutVisualKind.Custom, style);
+		var result = context.createNode(context.rootId("selection-indicator"), LayoutVisualKind.Custom, style);
 		result.hitTestSelf = false;
 		return result;
 	}

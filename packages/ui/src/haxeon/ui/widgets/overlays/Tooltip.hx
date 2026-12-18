@@ -32,6 +32,9 @@ class Tooltip implements Stateful<TooltipState> {
 	/** The style type of the tip, "tooltip". */
 	public static final Kind = new StyleType("tooltip");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of the layer that holds the tip, "tooltip-layer". */
 	public static final LayerType = new StyleType("tooltip-layer");
 
@@ -60,6 +63,9 @@ class Tooltip implements Stateful<TooltipState> {
 
 	/** Whether its group shows it now; the group sets it. */
 	public final groupVisible:Bool;
+
+	/** The name its hover group shows it by. */
+	public final groupMember:String;
 
 	/** The area the tooltip must stay within; the viewport when null. */
 	public final boundsProvider:Null<Void->Rect>;
@@ -131,7 +137,6 @@ class Tooltip implements Stateful<TooltipState> {
 		return result;
 	}
 
-	final key:Key;
 	final anchor:View;
 	final content:View;
 
@@ -153,20 +158,24 @@ class Tooltip implements Stateful<TooltipState> {
 	 * A tooltip showing `content` over `anchor`, at (`x`, `y`) from it unless `placement` places it; the rest is given
 	 * by name (`placement: Below, delaySeconds: 0.4`).
 	 */
-	public function new(key:String, anchor:View, content:View, x:Float = 0.0, y:Float = -28.0,
+	public function new(anchor:View, content:View, x:Float = 0.0, y:Float = -28.0,
 			?placement:TooltipPlacement, delaySeconds:Float = 0.8, ?hoverGroup:TooltipHoverGroup,
-			groupVisible:Bool = false, ?boundsProvider:Void->Rect, startAtAnchorMiddle:Bool = false,
+			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:Void->Rect,
+			startAtAnchorMiddle:Bool = false,
 			fillAnchor:Bool = false, ?showWhen:Void->Bool, requirePointerMovement:Bool = false,
-			dismissRevision:Int = 0) {
+			dismissRevision:Int = 0, ?styleId:String) {
+		this.styleId = styleId;
 		if (anchor == null || content == null) throw new Exception("Tooltip requires an anchor and content view");
-		this.key = new Key(key);
 		this.anchor = anchor;
 		this.content = content;
 		this.x = x;
 		this.y = y;
 		this.placement = placement;
 		this.delaySeconds = delaySeconds;
+		if (hoverGroup != null && (groupMember == null || groupMember.isEmpty()))
+			throw new Exception("A tooltip in a hover group needs the name the group knows it by");
 		this.hoverGroup = hoverGroup;
+		this.groupMember = groupMember ?? "";
 		this.groupVisible = groupVisible;
 		this.boundsProvider = boundsProvider;
 		this.startAtAnchorMiddle = startAtAnchorMiddle;
@@ -176,14 +185,16 @@ class Tooltip implements Stateful<TooltipState> {
 		this.dismissRevision = dismissRevision;
 	}
 
-	public function scopeKey():String
-		return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Tooltip)) return false;
 		var other:Tooltip = cast previous;
-		return key == other.key && anchor == other.anchor && content == other.content && x == other.x && y == other.y
+		return styleId == other.styleId && anchor == other.anchor && content == other.content && x == other.x
+			&& y == other.y
 			&& placement == other.placement && delaySeconds == other.delaySeconds && hoverGroup == other.hoverGroup
+			&& groupMember == other.groupMember
 			&& groupVisible == other.groupVisible && boundsProvider == other.boundsProvider
 			&& startAtAnchorMiddle == other.startAtAnchorMiddle && fillAnchor == other.fillAnchor
 			&& showWhen == other.showWhen && requirePointerMovement == other.requirePointerMovement
@@ -243,7 +254,7 @@ class Tooltip implements Stateful<TooltipState> {
 		var root = context.withScope(new Key("layers"), () -> {
 			var rootId = context.rootId("stack");
 			var result = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(LayerType, key.rawValue), rootStyle);
+				new StyleIdentity(LayerType), rootStyle);
 			var rootComputed = result.computedStyle;
 			var anchorNode = context.withStyleParent(rootComputed,
 				() -> context.withScope(new Key("anchor"),
@@ -296,7 +307,7 @@ class Tooltip implements Stateful<TooltipState> {
 			pointer.suppressed = false;
 			if (!requirePointerMovement && (showWhen == null || showWhen())) {
 				var d = delay;
-				if (hoverGroup != null) hoverGroup.enter(key.rawValue);
+				if (hoverGroup != null) hoverGroup.enter(groupMember);
 				else if (d != null) d.start();
 				else tip.visible = true;
 			}
@@ -309,14 +320,14 @@ class Tooltip implements Stateful<TooltipState> {
 			if (moved && (!tip.visible || pointer.suppressed) && (showWhen == null || showWhen())) {
 				pointer.suppressed = false;
 				var d = delay;
-				if (hoverGroup != null) hoverGroup.enter(key.rawValue);
+				if (hoverGroup != null) hoverGroup.enter(groupMember);
 				else if (d != null) d.start();
 				else tip.visible = true;
 			}
 		});
 		headerModifier.on(UiEventKind.HoverLeave, _ -> {
 			var d = delay;
-			if (hoverGroup != null) hoverGroup.leave(key.rawValue);
+			if (hoverGroup != null) hoverGroup.leave(groupMember);
 			else if (d != null) d.cancel();
 			else tip.visible = false;
 		});
@@ -336,7 +347,7 @@ class Tooltip implements Stateful<TooltipState> {
 			padding = new Insets(PADDING, 7, PADDING, 7)
 		};
 		var tipId = context.id("tooltip");
-		var identity = new StyleIdentity(Kind, key.rawValue);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(tipId, identity, tipStyle);
 		var tipNode = context.createResolvedNode(tipId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(tipNode, identity, computed);
@@ -600,13 +611,16 @@ private class TooltipGroupWait implements DelayedAnimation {
 
 /** Lift tooltip surfaces out of clipped stacking contexts before layout. */
 class TooltipOverlayHost implements Stateful<LiftedTooltips> {
+	/** The kind of component it is, "tooltip-overlay-host". */
+	public static final Kind = new StyleType("tooltip-overlay-host");
+
 	final content:View;
 
 	/** Hosts `content`, lifting its tooltips above it so a clipped container does not cut them off. */
 	public function new(content:View) this.content = content;
 
-	public function scopeKey():String
-		return "tooltip-overlay";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool
 		return previous is TooltipOverlayHost && content == (cast previous:TooltipOverlayHost).content;

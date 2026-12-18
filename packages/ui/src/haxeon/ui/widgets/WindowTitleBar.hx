@@ -24,14 +24,12 @@ class WindowTitleBar implements View {
 
 	/** The width of the three window controls together. */
 	public static inline final CONTROLS_WIDTH:Float = CONTROL_WIDTH * 3;
-	final key:String;
 	final content:View;
 	final controls:WindowControls;
 	final height:Float;
 
 	/** A title bar `height` pixels tall that drags the window, showing `content` beside the window `controls`. */
-	public function new(key:String, content:View, controls:WindowControls, height:Float = 38) {
-		this.key = key;
+	public function new(content:View, controls:WindowControls, height:Float = 38) {
 		this.content = content;
 		this.controls = controls;
 		this.height = height;
@@ -47,19 +45,18 @@ class WindowTitleBar implements View {
 		// compete with the toolbar's intrinsic content width.
 		var clip = new LayoutStyle();
 		clip.clipHorizontal = true;
-		var viewport = new SizedBox("titlebar-content", content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
-		var bar = new Row(key,
-			[
-				new KeyedView("content", viewport),
-				new KeyedView("minimize",
-					client("minimize", control("Minimize", IconName.WindowMinimize, controls.minimize))),
-				new KeyedView("maximize",
-					client("maximize",
-					control(controls.maximized ? "Restore" : "Maximize",
-					controls.maximized ? IconName.WindowRestore : IconName.WindowMaximize,
-					controls.toggleMaximize))),
-				new KeyedView("close", client("close", control("Close", IconName.Close, controls.close)))
-			],
+		var viewport = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
+		var bar = new Row([
+			new KeyedView("content", viewport),
+			new KeyedView("minimize",
+				client("minimize", control("Minimize", IconName.WindowMinimize, controls.minimize))),
+			new KeyedView("maximize",
+				client("maximize",
+				control(controls.maximized ? "Restore" : "Maximize",
+				controls.maximized ? IconName.WindowRestore : IconName.WindowMaximize,
+				controls.toggleMaximize))),
+			new KeyedView("close", client("close", control("Close", IconName.Close, controls.close)))
+		],
 			style);
 		var modifier = new RootModifier();
 		modifier.windowDecoration = WindowDecorationRegionKind.Drag;
@@ -68,7 +65,7 @@ class WindowTitleBar implements View {
 
 	/** `view` as a client region, which takes the pointer instead of dragging the window. */
 	static function client(key:String, view:View):View
-		return new WindowChrome(key, WindowDecorationRegionKind.Client, view);
+		return new WindowChrome(WindowDecorationRegionKind.Client, view);
 	function control(label:String, icon:IconName, @:escaping action:Void->Void):Button {
 		var style = new LayoutStyle {
 			width = LayoutAxis.fixed(CONTROL_WIDTH),
@@ -79,7 +76,6 @@ class WindowTitleBar implements View {
 		var button = new Button("",
 			style,
 			action,
-			"window-" + label.toLowerCase(),
 			variant: ButtonVariant.Navigation,
 			leadingIcon: icon,
 			iconSize: 16,

@@ -12,21 +12,21 @@ import haxeon.ui.core.ViewRoot;
 
 /** A line separating content: across its parent's width (`vertical` false), or down its height. */
 class Divider implements View {
-	final key:Key;
+	static final Slot = new Key("divider");
+
 	final vertical:Bool;
 	final thickness:Float;
 	final color:Null<Color>;
 
 	/** A line `thickness` thick, in `color`, or the theme's border color when it is left out. */
-	public function new(key:String, vertical:Bool = false, thickness:Float = 1.0, ?color:Color) {
-		this.key = new Key(key);
+	public function new(vertical:Bool = false, thickness:Float = 1.0, ?color:Color) {
 		this.vertical = vertical;
 		this.thickness = thickness;
 		this.color = color;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var id = context.keyedRootId(key, "divider");
+		var id = context.keyedRootId(Slot, "divider");
 		var style = new LayoutStyle {
 			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),
 			height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness),

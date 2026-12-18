@@ -15,7 +15,7 @@ import std.reactive.Signal;
 	var session = LayoutSession.create(), ui = new UiContext(session, fonts);
 	ui.verifyRetentionEvery = 1;
 	var value = new Signal<Int>(0);
-	var view = new TrackedScope("outer", () -> new Button('${value.value}', null, null, "button"));
+	var view = new TrackedScope("outer", () -> new Button('${value.value}', null, null));
 	var build = () -> view;
 	var frame = new LayoutFrame(200, 80);
 	ui.submit(new KeyedRoot("stable", build), frame);

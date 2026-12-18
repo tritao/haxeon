@@ -53,7 +53,7 @@ class VirtualListBenchmark {
 		var fullSubmissions = 0;
 		function fullRoot():View
 			return new KeyedRoot('submit-full:${fullSubmissions++}',
-				() -> new VirtualList('submit-full-$itemCount', itemCount, itemHeight,
+				() -> new VirtualList(itemCount, itemHeight,
 				index -> {
 					fullRows.push(index);
 					return new Text('Row $index');
@@ -81,7 +81,7 @@ class VirtualListBenchmark {
 		};
 		var retainedRows:Array<Int> = [];
 		var retainedContext = new UiContext(LayoutSession.create(), fonts);
-		var retainedList = new VirtualList('submit-retained-$itemCount', itemCount, itemHeight,
+		var retainedList = new VirtualList(itemCount, itemHeight,
 			index -> {
 				retainedRows.push(index);
 				return new Text('Row $index');
@@ -119,7 +119,7 @@ class VirtualListBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)};
 		var builtRows:Array<Int> = [];
 		var context = new UiContext(LayoutSession.create(), fonts);
-		var list = new VirtualList('benchmark-$itemCount', itemCount, itemHeight,
+		var list = new VirtualList(itemCount, itemHeight,
 			index -> {
 				builtRows.push(index);
 				return new Text('Row $index');
@@ -185,7 +185,7 @@ class VirtualListBenchmark {
 		var model = new BenchmarkListModel(itemCount, builtRows);
 		var context = new UiContext(LayoutSession.create(), fonts);
 		var items = new ListController();
-		var list = new ListView('model-list-$itemCount', model, style, controller,
+		var list = new ListView(model, style, controller,
 			viewportHeight, listController: items);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var firstStart = PlatformClock.now();
@@ -254,7 +254,7 @@ class VirtualListBenchmark {
 		var builtKeys:Array<String> = [];
 		var model = new BenchmarkTreeModel(itemCount, builtKeys);
 		var context = new UiContext(LayoutSession.create(), fonts);
-		var tree = new TreeView('tree-$itemCount', model, style, controller, viewportHeight);
+		var tree = new TreeView(model, style, controller, viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var firstStart = Instant.now();
 		context.submit(tree, frame);

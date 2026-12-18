@@ -148,7 +148,7 @@ class SelectionDragChecks {
 		semanticDrag.dispose();
 		var edgeStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(64.0)};
 		var edgeText = [for (line in 0...80) "row " + line].join("\n");
-		var edgeArea = new TextField("selection-edge-scroll", edgeText, null, edgeStyle, multiline: true);
+		var edgeArea = new TextField(edgeText, null, edgeStyle, multiline: true);
 		var edgeFrame = new LayoutFrame(200.0, 64.0);
 		var edgeRoot = context.submit(edgeArea, edgeFrame);
 		var edgeState:TextFieldState = context.mountState(edgeRoot.id, TextFieldState);

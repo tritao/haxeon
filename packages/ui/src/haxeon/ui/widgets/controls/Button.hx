@@ -83,8 +83,6 @@ class Button implements Component {
 	static final LabelKey = new Key("label");
 	static final TrailingViewKey = new Key("trailing-view");
 
-	/** Identifies the button among its siblings, so its state survives rebuilds; defaults to the label. */
-	public final key:String;
 
 	/** The visible text, and the accessible name unless `accessibilityLabel` gives one. */
 	public final label:String;
@@ -126,17 +124,18 @@ class Button implements Component {
 	/** Event-aware activation, useful for positioning a menu by its trigger; when set, it runs instead of `onClick`. */
 	public final onClickEvent:Null<Handler<UiEvent->Void>>;
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/**
-	 * A button showing `label` that calls `onClick` when activated, keyed by `key` (the label when null). Every other
-	 * input is optional and given by name, so a call names only what it changes:
-	 * `new Button("Save", onClick: save, key: "save", enabled: dirty, variant: ButtonVariant.Primary)`. `variant` picks
+	 * A button showing `label` that calls `onClick` when activated. Every other input is optional and given by name, so a
+	 * call names only what it changes: `new Button("Save", onClick: save, enabled: dirty, variant: ButtonVariant.Primary)`. `variant` picks
 	 * the theme's treatment (Secondary by default), and `semantics` replaces the accessible description the button
 	 * derives from its label and state.
 	 */
 	public function new(label:String,
 			?style:LayoutStyle,
 			?onClick:Void->Void,
-			?key:String,
 			?enabled:Bool,
 			?variant:ButtonVariant,
 			?selected:Bool,
@@ -150,10 +149,11 @@ class Button implements Component {
 			?iconSize:Float,
 			?accessibilityLabel:String,
 			?onClickEvent:UiEvent->Void,
-			?semantics:Semantics) {
+			?semantics:Semantics,
+			?styleId:String) {
 		this.label = label == null ? "" : label;
 		this.accessibilityLabel = accessibilityLabel;
-		this.key = key == null || key.isEmpty() ? (this.label.isEmpty() ? "button" : this.label) : key;
+		this.styleId = styleId;
 		this.style = style == null ? new LayoutStyle() : style;
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
@@ -177,14 +177,15 @@ class Button implements Component {
 		if (this.selected) semanticDescription.states |= AccessibilityState.Selected;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Button)) return false;
 		var other:Button = cast previous;
-		if (classes.length != other.classes.length) return false;
+		if (styleId != other.styleId || classes.length != other.classes.length) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		return label == other.label && key == other.key && accessibilityLabel == other.accessibilityLabel
+		return label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& labelView == other.labelView && ellipsizeLabel == other.ellipsizeLabel && haxeon.Diff.mask(style,
 			other.style) == 0
 			&& variant == other.variant && enabled == other.enabled && selected == other.selected
@@ -254,7 +255,7 @@ class Button implements Component {
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingViewKey, computed, leading));
-		else if (leadingIcon != null) node.add(new Icon("leading-icon", leadingIcon, iconSize,
+		else if (leadingIcon != null) node.add(new Icon(leadingIcon, iconSize,
 			foreground).build(context));
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
@@ -263,8 +264,7 @@ class Button implements Component {
 		}
 		var trailing = trailingView;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingViewKey, computed, trailing));
-		else if (trailingIcon != null) node.add(new Icon("trailing-icon",
-			trailingIcon, iconSize, foreground).build(context));
+		else if (trailingIcon != null) node.add(new Icon(trailingIcon, iconSize, foreground).build(context));
 		return node;
 	}
 
@@ -274,7 +274,7 @@ class Button implements Component {
 		context.scope = previousScope.child(LabelKey);
 		defer context.scope = previousScope;
 		if (ellipsizeLabel)
-			return context.withStyleParent(computed, () -> new MiddleEllipsisText("fitted-label", label, false,
+			return context.withStyleParent(computed, () -> new MiddleEllipsisText(label, false,
 				TextStyleOverride.foreground(foreground)).build(context));
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
@@ -300,7 +300,7 @@ class Button implements Component {
 		} else {
 			resolvedClasses = classes;
 		}
-		return new StyleIdentity(Kind, key, resolvedClasses);
+		return new StyleIdentity(Kind, styleId, resolvedClasses);
 	}
 }
 

@@ -28,8 +28,13 @@ import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
+	static final Slot = new haxeon.ui.core.Key("popup");
+
 	/** The style type of the popup's root, "popup". */
 	public static final Kind = new StyleType("popup");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its backdrop, "popup-backdrop". */
 	public static final BackdropType = new StyleType("popup-backdrop");
@@ -52,7 +57,6 @@ class Popup implements View {
 	/* A menu surface's own panel values. */
 	static final MenuSurfaceSource = new StyleSource("local", "popup-content", -1, "local");
 
-	final key:Key;
 	final child:View;
 
 	/** Its left edge, in its parent's coordinates. */
@@ -109,8 +113,7 @@ class Popup implements View {
 	 * A popup showing `child` at (`x`, `y`) in its parent; the rest is given by name (`label: "Menu", modal: false`).
 	 * Throws without content or with a position that is not finite.
 	 */
-	public function new(key:String,
-			child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
+	public function new(child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
 			?anchor:Rect,
 			?label:String,
 			modal:Bool = true,
@@ -122,10 +125,10 @@ class Popup implements View {
 			menuSurface:Bool = false,
 			viewportMargin:Float = 0.0,
 			flipHorizontally:Bool = false,
-			?onOutsideClick:UiEvent->Bool) {
+			?onOutsideClick:UiEvent->Bool, ?styleId:String) {
+		this.styleId = styleId;
 		if (child == null || !finite(x)
 			|| !finite(y)) throw new Exception("Popup requires content and a finite parent-relative position");
-		this.key = new Key(key);
 		this.child = child;
 		this.x = x;
 		this.y = y;
@@ -148,7 +151,7 @@ class Popup implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
+		return context.withScope(Slot, () -> {
 			var rootStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -158,7 +161,7 @@ class Popup implements View {
 			};
 			var rootId = context.rootId("popup-layer");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(Kind, key.rawValue), rootStyle);
+				new StyleIdentity(Kind, styleId), rootStyle);
 			root.hitTestSelf = false;
 			root.focusTrap = modal;
 			if (label != null) root.semantics = new Semantics(AccessibilityRole.Group, label);
@@ -197,7 +200,7 @@ class Popup implements View {
 			panelStyle.positionY = anchor == null ? y : 0.0;
 			panelStyle.zIndex = layerZIndex + 1;
 			var panelId = context.id("popup-content");
-			var panelIdentity = new StyleIdentity(ContentType, key.rawValue);
+			var panelIdentity = new StyleIdentity(ContentType, styleId);
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
 				var source = MenuSurfaceSource;

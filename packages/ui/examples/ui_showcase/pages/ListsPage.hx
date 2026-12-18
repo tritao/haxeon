@@ -9,6 +9,7 @@ import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.layout.Column;
@@ -23,7 +24,7 @@ class ListsPage {
 			height = LayoutAxis.fixed(UiExplorer.LIST_HEIGHT),
 			clipVertical = true
 		};
-		return new ListView("ten-thousand-rows", new ShowcaseListModel(explorer),
+		return new ListView(new ShowcaseListModel(explorer),
 			listStyle, explorer.state.listScroll, UiExplorer.LIST_HEIGHT,
 			listController: explorer.state.listController);
 	}
@@ -52,9 +53,9 @@ class ListsPage {
 			var cells:Array<KeyedView> = [
 				for (cell in 0...5) new KeyedView('cell-$cell', new Text('Item ${row * 5 + cell}'))
 			];
-			lines.push(new KeyedView('row-$row', new Row('filler-row-$row', cells)));
+			lines.push(new KeyedView('row-$row', new Row(cells)));
 		}
-		return new Column("measure-filler", lines);
+		return new Column(lines);
 	}
 }
 
@@ -103,14 +104,16 @@ private class ShowcaseListModel implements ListViewModel {
 
 /** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
 private class ListRangeStatus implements Component {
+	public static final Kind = new StyleType("list-range-status");
+
 	final explorer:UiExplorer;
 
 	public function new(explorer:UiExplorer) {
 		this.explorer = explorer;
 	}
 
-	public function scopeKey():String
-		return "list-range-status";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool
 		return (previous is ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;

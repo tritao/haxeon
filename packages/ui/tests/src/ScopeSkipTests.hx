@@ -9,12 +9,15 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.IconButton;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component that counts how often its body runs. */
 private class Counted implements Component {
+	public static final Kind = new StyleType("counted");
+
 	public static var runs = 0;
 
 	final label:String;
@@ -25,7 +28,8 @@ private class Counted implements Component {
 		this.own = own;
 	}
 
-	public function scopeKey():String return "counted";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Counted)) return false;
@@ -72,7 +76,7 @@ private class ClickParent implements View {
 		var run = ++generation;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("click-parent"), LayoutVisualKind.Box, style);
-		root.add(new IconButton("go", IconName.Check, "Go", () -> clicked = run).build(context));
+		root.add(new IconButton(IconName.Check, "Go", () -> clicked = run).build(context));
 		return root;
 	}
 }

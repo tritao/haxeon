@@ -1,3 +1,4 @@
+import haxeon.ui.style.StyleType;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.Runtime;
 import haxeon.platform.WindowOptions;
@@ -110,13 +111,16 @@ class Scene implements View {
 		scaledBox.add(AccessibilityUpdateTests.item(context, "inside a transform"));
 		root.add(scaledBox);
 		var viewport = AccessibilityUpdateTests.columnStyle(200, 60);
-		root.add(new ScrollView("scroll", new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
-			false).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("scroll"),
+			new ScrollView(new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
+			false)));
 		// Its scrollbar's placer hides the bar when there is nothing left to scroll.
-		root.add(new ScrollView("bars", new CountedRows(counted), AccessibilityUpdateTests.columnStyle(200, 60),
-			ScrollAxis.Vertical).build(context));
-		root.add(new ScrollView("plain-scroll", new PlainRows(plain), AccessibilityUpdateTests.columnStyle(200, 60),
-			ScrollAxis.Vertical).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("bars"),
+			new ScrollView(new CountedRows(counted), AccessibilityUpdateTests.columnStyle(200, 60),
+			ScrollAxis.Vertical)));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("plain-scroll"),
+			new ScrollView(new PlainRows(plain), AccessibilityUpdateTests.columnStyle(200, 60),
+			ScrollAxis.Vertical)));
 		if (modal.value) {
 			var dialog = AccessibilityUpdateTests.node(context, "dialog", 200, 0, AccessibilityRole.Dialog, "Dialog");
 			dialog.focusTrap = true;
@@ -131,6 +135,8 @@ class Scene implements View {
 
 /** A live-region component that patches independently so `patchOnly` reaches `canDefer`. */
 class LiveRegion implements Component {
+	public static final Kind = new StyleType("live-region");
+
 	final key:String;
 	final role:AccessibilityRole;
 	final label:Signal<String>;
@@ -141,7 +147,8 @@ class LiveRegion implements Component {
 		this.label = label;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is LiveRegion)) return false;
@@ -159,13 +166,16 @@ class LiveRegion implements Component {
 
 /** A scene with a scroll view, a focusable control, and Status/Alert live regions for coalescing checks. */
 class CoalesceScene implements Component {
+	public static final Kind = new StyleType("coalesce-scene");
+
 	public final scroller = new ScrollController();
 	public final status = new Signal<String>("Ready");
 	public final alert = new Signal<String>("None");
 
 	public function new() {}
 
-	public function scopeKey():String return "coalesce-scene";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool return previous == this;
 
@@ -176,11 +186,14 @@ class CoalesceScene implements Component {
 			"Action");
 		button.focusable = true;
 		root.add(button);
-		root.add(new LiveRegion("status-region", AccessibilityRole.Status, status).build(context));
-		root.add(new LiveRegion("alert-region", AccessibilityRole.Alert, alert).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("status-region"),
+			new LiveRegion("status-region", AccessibilityRole.Status, status)));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("alert-region"),
+			new LiveRegion("alert-region", AccessibilityRole.Alert, alert)));
 		var viewport = AccessibilityUpdateTests.columnStyle(200, 60);
-		root.add(new ScrollView("coalesce-scroll", new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
-			false).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("coalesce-scroll"),
+			new ScrollView(new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
+			false)));
 		return root;
 	}
 }

@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.TextField;
 
 import haxeon.ui.Color;
@@ -30,6 +32,9 @@ import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
 /** Typed editable selection control with filtered, keyboard-navigable options. */
 class ComboBox<T> implements Stateful<ComboBoxState<T>> {
+	/** The kind of component it is, "combo-box". */
+	public static final Kind = new StyleType("combo-box");
+
 	/** The class of a combo box's text field. */
 	public static final TriggerClass = new StyleClass("combo-trigger");
 
@@ -65,7 +70,6 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 		ThemeRules.clearBackground(Button.Kind, AccessoryClass, StyleState.Disabled)
 	];
 
-	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
 
@@ -97,16 +101,13 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 	 * A field that filters `options` by what the user types and selects one, showing `value` to start with. Throws when
 	 * `key` is empty or two options share a key.
 	 */
-	public function new(key:String,
-			options:Array<SelectOption<T>>,
+	public function new(options:Array<SelectOption<T>>,
 			value:T,
 			?onChange:T->Void,
 			?style:LayoutStyle,
 			?placeholder:String,
 			?onQueryChange:String->Void,
 			enabled:Bool = true) {
-		if (key == null || key.isEmpty()) throw new Exception("ComboBox requires a stable non-empty key");
-		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		var keys:Map<String, Bool> = new Map();
 		for (option in this.options) {
@@ -125,15 +126,15 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String
-		return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ComboBox)) return false;
 		var other:ComboBox<T> = cast previous;
 		if (options.length != other.options.length) return false;
 		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
-		return key == other.key && sameValue(value, other.value) && enabled == other.enabled
+		return sameValue(value, other.value) && enabled == other.enabled
 			&& placeholder == other.placeholder && onChange == other.onChange && onQueryChange == other.onQueryChange
 			&& sameStyle(style, other.style);
 	}
@@ -256,10 +257,10 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 				var shown = inputNode;
 				if (shown != null) context.requestFocus(shown.id);
 			}
-		}, "toggle", enabled:, classes: [AccessoryClass],
+		}, enabled:, classes: [AccessoryClass],
 			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
 			accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
-		var input = new TextField("input", query, next -> {
+		var input = new TextField(query, next -> {
 			query = next == null ? "" : next;
 			state.query = query;
 			if (hasQueryChangeHandler) onQueryChange(query);
@@ -273,7 +274,7 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 			onSubmit: _ -> {
 			if (!state.open) open();
 			else submitActive();
-		}, leading: new Icon("input-search", IconName.Search, 14.0,
+		}, leading: new Icon(IconName.Search, 14.0,
 			enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
 			trailing: new FieldControl(toggle));
 		var inputModifier = new RootModifier();

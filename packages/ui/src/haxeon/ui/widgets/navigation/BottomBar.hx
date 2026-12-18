@@ -21,6 +21,9 @@ class BottomBar implements Component {
 	/** The style type of its root, "bottom-bar". */
 	public static final Kind = new StyleType("bottom-bar");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its item, "bottom-bar-item". */
 	public static final ItemType = new StyleType("bottom-bar-item");
 
@@ -42,8 +45,6 @@ class BottomBar implements Component {
 	 */
 	public static var defaultBottomInset:Float = 0.0;
 
-	/** Identifies the bar among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The destinations, in order. */
 	public final items:Array<BottomBarItem>;
@@ -60,12 +61,11 @@ class BottomBar implements Component {
 	/** Space kept below the items for the device's safe area, in logical pixels. */
 	public final bottomInset:Float;
 
-	/** A bottom bar over `items` with `selected` current. Throws when `key` is empty. */
-	public function new(key:String, items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
+	/** A bottom bar over `items` with `selected` current. */
+	public function new(items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
 			?style:LayoutStyle,
-			bottomInset:Float = defaultBottomInset) {
-		if (key == null || key.isEmpty()) throw new Exception("Bottom bars require a stable key");
-		this.key = key;
+			bottomInset:Float = defaultBottomInset, ?styleId:String) {
+		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;
 		this.onSelect = onSelect;
@@ -73,12 +73,13 @@ class BottomBar implements Component {
 		this.bottomInset = bottomInset;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is BottomBar)) return false;
 		var other:BottomBar = cast previous;
-		if (key != other.key || selected != other.selected || onSelect != other.onSelect
+		if (styleId != other.styleId || selected != other.selected || onSelect != other.onSelect
 			|| bottomInset != other.bottomInset || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...items.length) {
@@ -98,7 +99,7 @@ class BottomBar implements Component {
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
-		var root = NavUi.box(context, id, Kind, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		var tabs = new Semantics(AccessibilityRole.TabList, "Navigation");
 		tabs.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabs;
@@ -165,7 +166,7 @@ class BottomBar implements Component {
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
 		iconBox.add(context.withScope(new Key("icon"),
-			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
+			() -> new Icon(item.icon, 22.0, foreground).build(context)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
 			var badgeStyle = new LayoutStyle {

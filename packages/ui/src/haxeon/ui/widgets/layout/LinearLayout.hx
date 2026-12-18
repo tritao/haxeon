@@ -14,14 +14,14 @@ import haxeon.ui.widgets.KeyedView;
 internal class LinearLayout {
 	static final ContentKey = new Key("content");
 
-	public static function build(context:BuildContext, key:Key, type:StyleType, style:LayoutStyle,
-			children:Array<KeyedView>, ?reserved:WidgetId):RenderNode {
+	public static function build(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
+			style:LayoutStyle, children:Array<KeyedView>, ?reserved:WidgetId):RenderNode {
 		var previousScope = context.scope;
-		context.scope = previousScope.child(key);
+		context.scope = previousScope.child(slot);
 		defer context.scope = previousScope;
 		var id = reserved == null ? context.rootId(type.name) : reserved;
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, key.rawValue), style);
+			new StyleIdentity(type, styleId), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;
@@ -29,14 +29,14 @@ internal class LinearLayout {
 		return node;
 	}
 
-	public static function buildSingleChild(context:BuildContext, key:Key, type:StyleType, style:LayoutStyle,
-			child:View):RenderNode {
+	public static function buildSingleChild(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
+			style:LayoutStyle, child:View):RenderNode {
 		var previousScope = context.scope;
-		context.scope = previousScope.child(key);
+		context.scope = previousScope.child(slot);
 		defer context.scope = previousScope;
 		var id = context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, key.rawValue), style);
+			new StyleIdentity(type, styleId), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;

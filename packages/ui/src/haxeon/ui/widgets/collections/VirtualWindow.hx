@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
 
+import haxeon.ui.style.StyleType;
+
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -10,6 +12,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.LinearLayout;
 import haxeon.ui.widgets.layout.Spacer;
 
 /** The rows a virtual window shows for the offset now, and the space before and after them. Its owner fills it. */
@@ -59,6 +62,9 @@ internal interface VirtualRows {
  * that enter and lets go of those that leave.
  */
 internal class VirtualWindow implements Stateful<VirtualWindowState> {
+	/** The kind of component it is, "virtual-window". */
+	public static final Kind = new StyleType("virtual-window");
+
 	static final ContentKey = new Key("virtual-content");
 	static final BeforeKey = new Key("before");
 	static final AfterKey = new Key("after");
@@ -72,7 +78,8 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 		this.generation = generation;
 	}
 
-	public function scopeKey():String return "window";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualWindow)) return false;
@@ -115,13 +122,16 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 
 	function buildAll(context:BuildContext, state:VirtualWindowState):RenderNode {
 		var range = state.range;
-		var views:Array<KeyedView> = [new KeyedView("before", spacer("before-spacer", range.before))];
+		var views:Array<KeyedView> = [new KeyedView("before", spacer(range.before))];
 		for (offset in 0...state.nextKeys.length) {
 			var key = state.nextKeys[offset];
 			views.push(new KeyedView(key, rows.rowView(range.first + offset, key)));
 		}
-		views.push(new KeyedView("after", spacer("after-spacer", range.after)));
-		return @:privateAccess new Column("virtual-content", views, range.contentStyle).build(context).node();
+		views.push(new KeyedView("after", spacer(range.after)));
+		var style = range.contentStyle;
+		style.direction = LayoutDirection.TopToBottom;
+		// The column sits at the slot `patch` keeps it in, so a fresh build and a patched one name the same nodes.
+		return LinearLayout.build(context, ContentKey, Column.Kind, null, style, views);
 	}
 
 	/** Moves the rows the window keeps, builds those that enter and detaches those that left, in the column as it is. */
@@ -172,8 +182,8 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 		return column;
 	}
 
-	static function spacer(key:String, extent:Float):Spacer
-		return new Spacer(key, LayoutAxis.grow(), LayoutAxis.fixed(extent));
+	static function spacer(extent:Float):Spacer
+		return new Spacer(LayoutAxis.grow(), LayoutAxis.fixed(extent));
 
 	static function resize(context:BuildContext, spacer:RenderNode, extent:Float):Void {
 		var style = spacer.style;

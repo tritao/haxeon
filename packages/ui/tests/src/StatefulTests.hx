@@ -1,3 +1,4 @@
+import haxeon.ui.style.StyleType;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -68,13 +69,15 @@ class CounterLog {
 
 /** A stateful struct component: its state starts at `start`, and a new `start` resets it. */
 struct Counter implements Stateful<CounterState> implements Equatable {
+	public static final Kind = new StyleType("counter");
+
 	public final start:Int;
 
 	public function new(start:Int)
 		this.start = start;
 
-	public function scopeKey():String
-		return "counter";
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):CounterState {
 		CounterLog.created++;
@@ -100,13 +103,15 @@ struct Counter implements Stateful<CounterState> implements Equatable {
 
 /** Writes an object other than its state from `updateState`, which the write check rejects. */
 struct Meddler implements Stateful<CounterState> implements Equatable {
+	public static final Kind = new StyleType("meddler");
+
 	public final value:Int;
 
 	public function new(value:Int)
 		this.value = value;
 
-	public function scopeKey():String
-		return "meddler";
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):CounterState
 		return new CounterState(value);
@@ -172,6 +177,8 @@ private class Empty implements View {
 
 /** Shows the counter `shown` of two, a and b, keeping the other one alive when `keep`. */
 @:access(haxeon.ui.core.ViewRoot) struct Switcher implements Component implements Equatable {
+	public static final Kind = new StyleType("switcher");
+
 	public final shown:String;
 	public final keep:Bool;
 
@@ -180,15 +187,15 @@ private class Empty implements View {
 		this.keep = keep;
 	}
 
-	public function scopeKey():String
-		return "switcher";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("switcher"), LayoutVisualKind.Box);
 		var child:View = new Counter(shown == "a" ? 1 : 2);
 		root.add(context.withScope(new Key(shown), () -> child.build(context).node()));
 		var other = shown == "a" ? "b" : "a";
-		if (keep) context.withScope(new Key(other), () -> context.keepAlive("counter"));
+		if (keep) context.withScope(new Key(other), () -> context.keepAlive(Counter.Kind));
 		return root;
 	}
 }
@@ -281,7 +288,7 @@ class StatefulMain {
 		var frame = new LayoutFrame(300, 200);
 		var items = [new TabItem("a", "A", new Counter(1)), new TabItem("b", "B", new Counter(2))];
 		function tabs(selected:String):View
-			return new Tabs("tabs", items, selected, _ -> {}, selectionMode: TabsSelectionMode.Controlled,
+			return new Tabs(items, selected, _ -> {}, selectionMode: TabsSelectionMode.Controlled,
 				keepPages:);
 		var view = tabs("a");
 		function build():View return view;
@@ -327,7 +334,7 @@ class StatefulMain {
 		var frame = new LayoutFrame(400, 200);
 		var given = 120.0, shown = true;
 		function build():View
-			return shown ? new SplitView("split", new Empty(), new Empty(), extent: given,
+			return shown ? new SplitView(new Empty(), new Empty(), extent: given,
 				minimumExtent: 64.0) : new Empty();
 		ui.submit(new KeyedRoot("1", build), frame);
 		if (trailingWidth(ui) != 120.0) return Expect.fail('the split starts at its extent: ${trailingWidth(ui)}');
@@ -366,7 +373,7 @@ class StatefulMain {
 		var shown = true;
 		var viewport = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(100)};
 		function build():View
-			return shown ? new VirtualList("list", 1000, 20, _ -> new Empty(), viewport) : new Empty();
+			return shown ? new VirtualList(1000, 20, _ -> new Empty(), viewport) : new Empty();
 		ui.submit(new KeyedRoot("1", build), frame);
 		ui.scroll(50, 50, 0, 400);
 		// Each frame describes the list anew: its own scroll position is its mount's.
@@ -444,10 +451,10 @@ class StatefulMain {
 		return [new SelectOption("a", "Apple", "apple"), new SelectOption("b", "Banana", "banana")];
 
 	public static function selectMountsClosed():Void
-		mountsClosed(() -> new Select("fruit", fruits(), "apple"));
+		mountsClosed(() -> new Select(fruits(), "apple"));
 
 	public static function comboBoxMountsClosed():Void
-		mountsClosed(() -> new ComboBox("fruit", fruits(), "apple"));
+		mountsClosed(() -> new ComboBox(fruits(), "apple"));
 
 	/** The text the field focused in `ui` shows, or null when no field has focus. */
 	static function focusedFieldText(ui:UiContext):Null<String> {
@@ -466,7 +473,7 @@ class StatefulMain {
 		var frame = new LayoutFrame(640, 480), shown = true, frames = 0;
 		function submit():Void {
 			frames++;
-			ui.submit(new KeyedRoot('$frames', () -> shown ? new CommandPalette("palette", query: "go") : new Empty()),
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new CommandPalette(query: "go") : new Empty()),
 				frame);
 		}
 		submit();
@@ -504,7 +511,7 @@ class StatefulMain {
 		var frame = new LayoutFrame(640, 480), shown = true, frames = 0;
 		function submit():Void {
 			frames++;
-			ui.submit(new KeyedRoot('$frames', () -> shown ? new PropertyEditor("properties", [descriptor], null,
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new PropertyEditor([descriptor], null,
 				registry) : new Empty()), frame);
 		}
 		submit();
@@ -560,7 +567,7 @@ class StatefulMain {
 		var anchorStyle = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
 		function submit():Void {
 			frames++;
-			ui.submit(new KeyedRoot('$frames', () -> shown ? new Tooltip("tip", new Text("anchor", anchorStyle),
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new Tooltip(new Text("anchor", anchorStyle),
 				new Text("tip"), 0, 50) : new Empty()), frame);
 		}
 		submit();
@@ -590,7 +597,7 @@ class StatefulMain {
 		var row = -1, column = 0, sortColumn = -1, ascending = true, shown = true;
 		var viewport = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(120)};
 		function build():View
-			return shown ? new TableView("table", 20, [new TableColumn("a", "A", 60), new TableColumn("b", "B", 60)],
+			return shown ? new TableView(20, [new TableColumn("a", "A", 60), new TableColumn("b", "B", 60)],
 				20,
 				(index, column) -> new Text('$index${column.key}'), viewport, headerHeight: 20, selectedRow: row,
 				selectedColumn: column, sortColumn:, sortAscending: ascending) : new Empty();
@@ -642,7 +649,7 @@ class StatefulMain {
 		var controller = owned ? new ListController() : null;
 		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
 		function build():View
-			return shown ? new ListView("list", model, viewport, null, 200, given,
+			return shown ? new ListView(model, viewport, null, 200, given,
 				listController: controller) : new Empty();
 		ui.submit(new KeyedRoot("1", build), frame);
 		click(ui, 50, 70);
@@ -689,7 +696,7 @@ class StatefulMain {
 		var controller = owned ? new TreeController() : null;
 		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
 		function build():View
-			return shown ? new TreeView("tree", model, viewport, selectedKey: given,
+			return shown ? new TreeView(model, viewport, selectedKey: given,
 				treeController: controller) : new Empty();
 		ui.submit(new KeyedRoot("1", build), frame);
 		click(ui, 50, 70);

@@ -71,7 +71,7 @@ import std.test.Expect;
 	ui.verifyRetentionEvery = 1;
 	var mismatches:Array<String> = [];
 	ui.onRetentionMismatch = difference -> mismatches.push(difference);
-	var view = new KeyedRoot("parts", () -> new haxeon.ui.widgets.controls.Checkbox("check", "Check", true));
+	var view = new KeyedRoot("parts", () -> new haxeon.ui.widgets.controls.Checkbox("Check", true));
 	var frame = new LayoutFrame(400.0, 300.0);
 	var root = ui.submit(view, frame);
 	var box:Null<RenderNode> = null;

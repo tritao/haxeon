@@ -19,7 +19,7 @@ class DemoCard {
 	/** A card whose description is a view of its own, such as a caption that follows live readings. */
 	public static function withDescription(key:String, title:String, value:String, description:View,
 			style:LayoutStyle, eyebrowColor:Color):Column {
-		return new Column(key, [
+		return new Column([
 			new KeyedView("eyebrow", new Text(title, null, eyebrowColor, null, TextRole.Label)),
 			new KeyedView("value", new Text(value, null, null, null, TextRole.Heading)),
 			new KeyedView("description", description)

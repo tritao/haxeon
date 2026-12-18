@@ -14,7 +14,9 @@ class Padding implements View {
 	/** The style type of its node, "padding". */
 	public static final Kind = new StyleType("padding");
 
-	final key:Key;
+	static final Slot = new Key("padding");
+
+	final styleId:Null<String>;
 	final child:View;
 	final insets:Insets;
 
@@ -22,9 +24,9 @@ class Padding implements View {
 	public final style:LayoutStyle;
 
 	/** `child` with `insets` of space around it. */
-	public function new(key:String, child:View, ?insets:Insets, ?style:LayoutStyle) {
+	public function new(child:View, ?insets:Insets, ?style:LayoutStyle, ?styleId:String) {
 		if (child == null) throw new Exception("Padding requires a child view");
-		this.key = new Key(key);
+		this.styleId = styleId;
 		this.child = child;
 		this.insets = insets == null ? new Insets(0.0, 0.0, 0.0, 0.0) : insets;
 		this.style = style ?? new LayoutStyle();
@@ -33,5 +35,5 @@ class Padding implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, Kind, style, child);
+		return LinearLayout.buildSingleChild(context, Slot, Kind, styleId, style, child);
 }

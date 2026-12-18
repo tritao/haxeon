@@ -91,7 +91,7 @@ class StyleTarget {
 	internal function matchesIdentity(type:String, id:Null<String>, classes:Array<String>):Bool
 		return widgetType == type && this.id == id && sameValues(this.classes, classes);
 
-	/** Whether this target selects on the given type and classes (key, id and pseudo-state excluded). */
+	/** Whether this target selects on the given type and classes (id and pseudo-state excluded). */
 	internal function matchesUnkeyedIdentity(type:String, classes:Array<String>):Bool
 		return widgetType == type && sameValues(this.classes, classes);
 

@@ -42,7 +42,7 @@ class AccessibilityContract {
 		context.verifyRetentionEvery = 1;
 		var frame = new LayoutFrame(256.0, 192.0);
 		var changes = 0;
-		var tabs = new Tabs("accessibility-tabs", [
+		var tabs = new Tabs([
 			new TabItem("first", "First", new Text("First content")),
 			new TabItem("second", "Second", new Text("Second content"))
 		], "first", _ -> {
@@ -108,7 +108,7 @@ class AccessibilityContract {
 		if (changedUpdate.nativeUpdate.get_node_count() != 1 || changedUpdate.removedNodeCount != 0) return 49;
 
 		var dismissals = 0;
-		var dialog = new Dialog("accessibility-dialog", "Preferences", new Button("Apply"), () -> {
+		var dialog = new Dialog("Preferences", new Button("Apply"), () -> {
 			dismissals++;
 		});
 		var dialogRoot = context.submit(dialog, frame);
@@ -126,7 +126,7 @@ class AccessibilityContract {
 
 		var selectedMenu = "";
 		var menuDismissals = 0;
-		var menu = new Menu("accessibility-menu", [new MenuItem("save", "Save", () -> {
+		var menu = new Menu([new MenuItem("save", "Save", () -> {
 			selectedMenu = "save";
 		})], 8.0, 8.0, () -> {
 			menuDismissals++;
@@ -154,7 +154,7 @@ class AccessibilityContract {
 		// The caller controls the value: it starts on a disabled option and keeps what the select reports.
 		var selectedSelectValue = "", selectInput = "blocked";
 		function selectView():Select<String>
-			return new Select("accessibility-select", [
+			return new Select([
 				new SelectOption("one", "Öne", "one"),
 				new SelectOption("blocked", "Blocked", "blocked", false),
 				new SelectOption("two", "Two", "two")
@@ -224,7 +224,7 @@ class AccessibilityContract {
 		if (!checkComboBox(context)) return 32;
 
 		var toggles = 0;
-		var toggle = new Toggle("accessibility-switch", "Enabled", false, value -> {
+		var toggle = new Toggle("Enabled", false, value -> {
 			if (value) toggles++;
 		});
 		var toggleRoot = context.submit(toggle, frame);
@@ -238,7 +238,7 @@ class AccessibilityContract {
 			-1,
 			1) || toggles != 1) return 9;
 
-		var progressRoot = context.submit(new ProgressBar("accessibility-progress", 7.0, 2.0, 10.0, "Transfer"), frame);
+		var progressRoot = context.submit(new ProgressBar(7.0, 2.0, 10.0, "Transfer"), frame);
 		var progressSemantics:Semantics = cast progressRoot.semantics;
 		if (progressSemantics.role != AccessibilityRole.ProgressBar || progressSemantics.numericValue != 7.0
 			|| progressSemantics.numericMinimum != 2.0 || progressSemantics.numericMaximum != 10.0
@@ -246,8 +246,7 @@ class AccessibilityContract {
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(320.0)};
 		var controller = new haxeon.ui.widgets.scroll.ScrollController();
-		var logicalRows = new VirtualList("accessibility-large-list",
-			10000,
+		var logicalRows = new VirtualList(10000,
 			20.0,
 			index -> new Text('Row $index'),
 			listStyle,
@@ -364,17 +363,16 @@ class AccessibilityContract {
 
 	static function checkSelectOverlay(context:UiContext):Bool {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(96.0), height = LayoutAxis.fixed(36.0)};
-		var positioned = new Select("positioned-select",
-			[
-				new SelectOption("one", "One", "one"),
-				new SelectOption("two", "Two", "two"),
-				new SelectOption("three", "Three", "three")
-			],
+		var positioned = new Select([
+			new SelectOption("one", "One", "one"),
+			new SelectOption("two", "Two", "two"),
+			new SelectOption("three", "Three", "three")
+		],
 			"one",
 			null,
 			style);
-		var stack = new Stack("positioned-select-stack",
-			[new StackChild("select", positioned, 220.0, 150.0, 1, LayoutAxis.fixed(96.0), LayoutAxis.fixed(36.0),
+		var stack = new Stack([new StackChild("select", positioned, 220.0, 150.0, 1, LayoutAxis.fixed(96.0),
+			LayoutAxis.fixed(36.0),
 			false)]);
 		var frame = new LayoutFrame(256.0, 192.0);
 		var root = context.submit(stack, frame);
@@ -404,14 +402,14 @@ class AccessibilityContract {
 	static function checkSelectOverlap(context:UiContext):Bool {
 		var selected = "compact";
 		var underlyingClicks = 0;
-		var select = new Select("overlap-select", [
+		var select = new Select([
 			new SelectOption("comfortable", "Comfortable", "comfortable"),
 			new SelectOption("compact", "Compact", "compact")
 		], selected, value -> {
 			selected = value;
 		});
-		var column = new Column("overlap-column",
-			[new KeyedView("select", select), new KeyedView("underlying", new Button("Underlying", null, () -> {
+		var column = new Column([new KeyedView("select", select),
+			new KeyedView("underlying", new Button("Underlying", null, () -> {
 				underlyingClicks++;
 			}))]);
 		var frame = new LayoutFrame(256.0, 192.0);
@@ -432,8 +430,7 @@ class AccessibilityContract {
 
 	static function checkMovingHover(context:UiContext):Bool {
 		var frame = new LayoutFrame(256.0, 192.0);
-		var initial = new Stack("moving-hover-stack",
-			[new StackChild("target",
+		var initial = new Stack([new StackChild("target",
 			new Button("Moving target"),
 			8.0,
 			8.0,
@@ -444,8 +441,7 @@ class AccessibilityContract {
 		var targetId = root.children[0].id;
 		context.pointerMove(12.0, 12.0);
 		if (context.events.hoveredId() == null || !context.events.hoveredId().equals(targetId)) return false;
-		var moved = new Stack("moving-hover-stack",
-			[new StackChild("target",
+		var moved = new Stack([new StackChild("target",
 			new Button("Moving target"),
 			140.0,
 			8.0,
@@ -460,9 +456,9 @@ class AccessibilityContract {
 		var options:Array<SelectOption<String>> = [];
 		for (index in 0...12) options.push(new SelectOption("item-" + index, "Item " + index, "item-" + index));
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120.0), height = LayoutAxis.fixed(36.0)};
-		var select = new Select("scrolling-select", options, "item-0", null, style);
-		var stack = new Stack("scrolling-select-stack",
-			[new StackChild("select", select, 8.0, 8.0, 1, LayoutAxis.fixed(120.0), LayoutAxis.fixed(36.0), false)]);
+		var select = new Select(options, "item-0", null, style);
+		var stack = new Stack([new StackChild("select", select, 8.0, 8.0, 1, LayoutAxis.fixed(120.0),
+			LayoutAxis.fixed(36.0), false)]);
 		var frame = new LayoutFrame(256.0, 192.0);
 		var root = context.submit(stack, frame);
 		var selectRoot = root.children[0];
@@ -516,7 +512,7 @@ class AccessibilityContract {
 		var changes = 0;
 		var selected = "one";
 		function comboView():ComboBox<String>
-			return new ComboBox("accessibility-combo", [
+			return new ComboBox([
 				new SelectOption("one", "One", "one"),
 				new SelectOption("two", "Two", "two"),
 				new SelectOption("blocked", "Blocked", "blocked", false)

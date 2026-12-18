@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.overlays;
 
+import haxeon.ui.style.StyleType;
+
 import haxeon.ui.core.Stateful;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
@@ -35,6 +37,9 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
 class Menu implements Stateful<MenuState> {
+	/** The kind of component it is, "menu". */
+	public static final Kind = new StyleType("menu");
+
 	/** The class of each item's button. */
 	public static final ItemClass = new StyleClass("menu-item");
 
@@ -54,7 +59,6 @@ class Menu implements Stateful<MenuState> {
 
 	static final ItemClasses = [ItemClass, Button.NavigationClass];
 
-	final key:String;
 	final items:Array<MenuItem>;
 
 	/** Its left edge, in its parent's coordinates. */
@@ -72,9 +76,8 @@ class Menu implements Stateful<MenuState> {
 	public final selectFirstOnOpen:Bool;
 
 	/** A menu of `items` at (`x`, `y`). */
-	public function new(key:String, items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:Void->Void,
+	public function new(items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:Void->Void,
 			?onOutsideClick:haxeon.ui.core.UiEvent->Bool, selectFirstOnOpen:Bool = false) {
-		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.x = x;
 		this.y = y;
@@ -85,15 +88,15 @@ class Menu implements Stateful<MenuState> {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Menu)) return false;
 		var other:Menu = cast previous;
 		if (items.length != other.items.length) return false;
 		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
-		return key == other.key && x == other.x && y == other.y && onDismiss == other.onDismiss
+		return x == other.x && y == other.y && onDismiss == other.onDismiss
 			&& onOutsideClick == other.onOutsideClick && selectFirstOnOpen == other.selectFirstOnOpen;
 	}
 
@@ -123,12 +126,11 @@ class Menu implements Stateful<MenuState> {
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
 		for (item in items) {
 			if (item.separatorBefore && children.length > 0) {
-				var separator = new haxeon.ui.widgets.layout.Divider(item.key + "-separator");
+				var separator = new haxeon.ui.widgets.layout.Divider();
 				var separatorContainer = new LayoutStyle();
 				separatorContainer.width = LayoutAxis.grow();
 				children.push(new KeyedView(item.key + "-separator",
-					new haxeon.ui.widgets.layout.Padding(item.key + "-separator-spacing",
-					separator,
+					new haxeon.ui.widgets.layout.Padding(separator,
 					new Insets(8.0, 5.0, 8.0, 5.0),
 					separatorContainer)));
 			}
@@ -173,13 +175,13 @@ class Menu implements Stateful<MenuState> {
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}
-			var label = new MiddleEllipsisText("menu-label", item.label, false, labelStyle);
+			var label = new MiddleEllipsisText(item.label, false, labelStyle);
 			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label);
 			itemSemantics.actions = AccessibilityAction.Select;
 			var button = new Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
-			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
+			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary) : null, labelView: label,
@@ -201,7 +203,7 @@ class Menu implements Stateful<MenuState> {
 				});
 				anchor = itemModifier.modify(button);
 			}
-			var tooltip = new Tooltip("menu-label-tooltip", anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
+			var tooltip = new Tooltip(anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
 				showWhen: () -> label.truncated);
 			children.push(new KeyedView(item.key, tooltip));
 		}
@@ -216,7 +218,7 @@ class Menu implements Stateful<MenuState> {
 		var availableWidth = ((context.viewportWidth - 16.0).min(360.0) - 8.0).max(1.0);
 		menuStyle.width = LayoutAxis.fixed(widestItem.min(availableWidth));
 		menuStyle.childGap = 0.0;
-		var content = new Column("menu-items", children, menuStyle);
+		var content = new Column(children, menuStyle);
 		var popupStyle = new LayoutStyle {
 			background = Color.rgba(0.0, 0.0, 0.0, 0.0),
 			padding = new Insets(4.0, 4.0, 4.0, 4.0),
@@ -226,13 +228,13 @@ class Menu implements Stateful<MenuState> {
 			width = menuStyle.width,
 			height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0))
 		};
-		var scroll = new ScrollView("menu-scroll", content, scrollStyle, controller: state.scroll);
+		var scroll = new ScrollView(content, scrollStyle, controller: state.scroll);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;
 		var scrollModifier = new RootModifier();
 		scrollModifier.focusable = false;
 		scrollModifier.onResolved(geometry -> viewportGeometry = geometry);
-		var popup = new Popup(key, scrollModifier.modify(scroll), x, y, popupStyle,
+		var popup = new Popup(scrollModifier.modify(scroll), x, y, popupStyle,
 			hasDismissHandler ? onDismiss : null, anchor: new Rect(x, y, 0.0, 0.0),
 			label: "Menu", modal: true, dimBackdrop: false, menuSurface: true, viewportMargin: 8.0,
 			flipHorizontally: true, onOutsideClick:);
@@ -350,8 +352,6 @@ class MenuItem {
 		this.shortcut = shortcut;
 		this.separatorBefore = separatorBefore;
 		this.isHeading = isHeading;
-		if (key == null || key.isEmpty())
-			throw new Exception("Menu items require stable non-empty keys");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		hasSelectHandler = onSelect != null;

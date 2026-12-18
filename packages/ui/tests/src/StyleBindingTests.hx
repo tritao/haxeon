@@ -11,6 +11,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -19,6 +20,8 @@ import std.test.Expect;
  * binding reads is the binding's, so a change to it runs no body.
  */
 @:access(haxeon.ui.core.ViewRoot) class ShadedBox implements Component {
+	public static final Kind = new StyleType("shaded");
+
 	public static var bodies = 0;
 	public static var box:Null<RenderNode> = null;
 
@@ -32,7 +35,8 @@ import std.test.Expect;
 		this.label = label;
 	}
 
-	public function scopeKey():String return "shaded";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool return previous is ShadedBox;
 
@@ -141,13 +145,16 @@ function shadedScenario(verify:Bool):Void {
 
 /** A component that, once built, writes what its binding reads from `afterBuild`, as a widget syncing its state does. */
 @:access(haxeon.ui.core.ViewRoot) class SyncedBox implements Component {
+	public static final Kind = new StyleType("synced");
+
 	public static var box:Null<RenderNode> = null;
 
 	final shade:Signal<Float>;
 
 	public function new(shade:Signal<Float>) this.shade = shade;
 
-	public function scopeKey():String return "synced";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool return previous is SyncedBox;
 
@@ -176,13 +183,16 @@ function shadedScenario(verify:Bool):Void {
 
 /** A component whose binding styles its own root, which its caller sizes through a modifier. */
 @:access(haxeon.ui.core.ViewRoot) class BoundRoot implements Component {
+	public static final Kind = new StyleType("bound-root");
+
 	public static var root:Null<RenderNode> = null;
 
 	final shade:Signal<Float>;
 
 	public function new(shade:Signal<Float>) this.shade = shade;
 
-	public function scopeKey():String return "bound-root";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool return previous is BoundRoot;
 

@@ -21,7 +21,7 @@ import std.reactive.Signal;
 	store.endFrame();
 	// Keep the component and its resources without building it again.
 	context.beginFrame();
-	context.keepAlive("lifetime");
+	context.keepAliveAt(new haxeon.ui.core.Key("lifetime"), TrackedScope.Kind);
 	store.endFrame();
 	value.value = 1;
 	context.flushBindings(root);

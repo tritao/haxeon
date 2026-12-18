@@ -22,6 +22,7 @@ import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleTarget;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
@@ -42,13 +43,16 @@ import std.reactive.Signal;
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
 /** Text whose equality can lie: a dishonest probe calls every description equal, so its body keeps a stale label. */
 private class LabelProbe implements Component {
+	public static final Kind = new StyleType("labelled");
+
 	final label:String;
 	final honest:Bool;
 	public function new(label:String, honest:Bool) {
 		this.label = label;
 		this.honest = honest;
 	}
-	public function scopeKey():String return "labelled";
+	public function kind():StyleType
+		return Kind;
 	public function inputsEqual(previous:View):Bool {
 		return (previous is LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
 	}
@@ -219,10 +223,10 @@ private class MotionRig {
 		ui.buildContext.environment.reducedMotion = false;
 		decorated = [
 			new DecoratedControl("slider-host",
-				_ -> new Slider("live-slider", "Live slider", 0.0, 0.0, 1.0, 0.05),
+				_ -> new Slider("Live slider", 0.0, 0.0, 1.0, 0.05),
 				decorate),
 			new DecoratedControl("progress-host",
-				_ -> new ProgressBar("live-progress", progressValue.value, animationDuration: 0.3), decorate)
+				_ -> new ProgressBar(progressValue.value, animationDuration: 0.3), decorate)
 		];
 		view = panel();
 	}
@@ -231,11 +235,10 @@ private class MotionRig {
 	function panel():View {
 		return new TrackedScope("motion-panel", () -> {
 			panelBuilds++;
-			return new Column("motion-column",
-				[
-					new KeyedView("slider-host", decorated[0]),
-					new KeyedView("progress-host", decorated[1])
-				]);
+			return new Column([
+				new KeyedView("slider-host", decorated[0]),
+				new KeyedView("progress-host", decorated[1])
+			]);
 		});
 	}
 
@@ -281,45 +284,44 @@ private class Rig {
 		var rig = this;
 		decorated = controls ? [
 			new DecoratedControl("decorated-icon",
-				_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
+				_ -> new IconButton(IconName.Search, "Decorated icon", () -> rig.clicks++)),
 			new DecoratedControl("decorated-check",
-				_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
+				_ -> new Checkbox("Decorated check", false, _ -> rig.clicks++)),
 			new DecoratedControl("decorated-radio",
-				_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
-		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
+				_ -> new Radio("Decorated radio", "d", false, _ -> rig.clicks++))
+		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null))];
 		this.restyleInPlace = restyleInPlace;
 		panel = () -> new TrackedScope("panel", () -> {
 			rig.panelBuilds++;
 			var items:Array<KeyedView> = controls ? [
-				new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
+				new KeyedView("close", new IconButton(IconName.Close, "Close", () -> rig.clicks++)),
 				new KeyedView("check",
-					new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
+					new Checkbox("Check", rig.checked.value, value -> rig.checked.value = value)),
 				new KeyedView("toggle",
-					new Toggle("toggle", "Toggle", rig.toggled.value, value -> rig.toggled.value = value)),
-				new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
+					new Toggle("Toggle", rig.toggled.value, value -> rig.toggled.value = value)),
+				new KeyedView("radio", new Radio("Radio", "r", false, _ -> rig.clicks++)),
 				new KeyedView("group",
-					new RadioGroup("group",
-					[
+					new RadioGroup([
 						new RadioOption("alpha", "Alpha", "a"),
 						new RadioOption("beta", "Beta", "b")
 					],
 					"a",
 					value -> rig.chosen = value)),
 				new KeyedView("disabled",
-					new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
+					new Radio("Disabled", "x", false, _ -> rig.clicks++, null, false)),
 			] : [
-				new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
-				new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
+				new KeyedView("one", new Button("One", null, () -> rig.clicks++)),
+				new KeyedView("two", new Button("Two", null, () -> rig.clicks++)),
 			];
 			for (control in rig.decorated) items.push(new KeyedView(control.key, control));
 			if (!controls) {
-				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
-				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
+				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++)));
+				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++)));
 			}
-			var column = new Column("column", items);
+			var column = new Column(items);
 			if (!scrolling) return column;
 			var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(90.0)};
-			return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
+			return new ScrollView(column, style, ScrollAxis.Vertical);
 		});
 		view = panel();
 	}
@@ -334,11 +336,14 @@ private class Rig {
 
 /** A component whose label a caller edits in place between frames, announcing it, while its level makes it run again. */
 private class EditedGauge implements Component {
+	public static final Kind = new StyleType("edited-gauge");
+
 	final key:String;
 	public final level = new Signal(1);
 	public var offset = 0.0;
 	public function new(key:String) this.key = key;
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 	public function inputsEqual(previous:View):Bool return previous == this;
 	public function body(context:BuildContext):ViewRoot {
 		var shown = level.value;
@@ -406,7 +411,7 @@ private class TabsRig {
 		var disabled = new haxeon.ui.widgets.controls.Tabs.TabItem("disabled", "Disabled", new Text("Disabled page"),
 			false);
 		var style = new LayoutStyle {width = LayoutAxis.fixed(280), height = LayoutAxis.fixed(200)};
-		tabs = new haxeon.ui.widgets.controls.Tabs("local-tabs", [first, disabled, second], "first", _ -> changes++,
+		tabs = new haxeon.ui.widgets.controls.Tabs([first, disabled, second], "first", _ -> changes++,
 			style);
 		decorated = new DecoratedControl("tabs-host", _ -> tabs);
 		view = panel();
@@ -809,11 +814,12 @@ private class PopupHost implements View {
 		return out.toString();
 	}
 
-	/** The node of a control that restyles itself, by its key. */
+	/** The node of a control that restyles itself, by its key: its accessible name is the key, capitalised, in words. */
 	static function control(root:RenderNode, key:String):RenderNode {
-		var found:Null<RenderNode> = null;
+		var found:Null<RenderNode> = null, words = key.split("-").join(" ");
+		var name = words.substr(0, 1).toUpperCase() + words.substr(1);
 		root.walk(node -> {
-			if (node.styleId == key && (node.styleType == "button"
+			if (node.semantics != null && node.semantics.label == name && (node.styleType == "button"
 				|| node.styleType == "checkbox" || node.styleType == "toggle" || node.styleType == "radio")) found =
 				node;
 		});
@@ -1032,7 +1038,7 @@ private class PopupHost implements View {
 	/** Typing reruns only the text field: the panel around it stays, the caller's additions stay, and it matches a full rebuild. */
 	static function textField(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts);
-		var field = new TextField("name", "abc");
+		var field = new TextField("abc");
 		var presses = 0, panelBuilds = 0;
 		var decorated = new FieldDecoration(field, () -> presses++);
 		var view:View = new TrackedScope("field-panel", () -> {
@@ -1112,7 +1118,7 @@ private class PopupHost implements View {
 			style.width = LayoutAxis.grow();
 			var requested = inputs.height;
 			style.height = LayoutAxis.fixed(inputs.fractional ? requested / 3.14159 : requested);
-			return new haxeon.ui.widgets.collections.ListView("rows", new WindowItems(), style, controller, 300,
+			return new haxeon.ui.widgets.collections.ListView(new WindowItems(), style, controller, 300,
 				selected.value, index -> {
 					selected.value = index;
 					notifications++;
@@ -1363,11 +1369,10 @@ private class PopupHost implements View {
 			rightBuilds++;
 			return new haxeon.ui.widgets.text.Text(shared.title);
 		});
-		var pair:View = new haxeon.ui.widgets.layout.Row("observed-siblings",
-			[
-				new KeyedView("left", left),
-				new KeyedView("right", right)
-			]);
+		var pair:View = new haxeon.ui.widgets.layout.Row([
+			new KeyedView("left", left),
+			new KeyedView("right", right)
+		]);
 		siblings.submit(pair, frame);
 		shared.title = "b";
 		var pairRoot = siblings.submit(pair, frame), changedLabels = 0;
@@ -1386,8 +1391,7 @@ private class PopupHost implements View {
 		var frame = new LayoutFrame(240.0, 120.0);
 		// The edited text sits inside the scope's column: the scope's own root may only change through a modifier.
 		var view:View = new TrackedScope("edited",
-			() -> new Column("edited-column",
-			[new KeyedView("label", new haxeon.ui.widgets.text.Text("label"))]));
+			() -> new Column([new KeyedView("label", new haxeon.ui.widgets.text.Text("label"))]));
 		var build = () -> view;
 		var reported:Null<String> = null;
 		ui.onRetentionMismatch = text -> reported = text;
@@ -1538,11 +1542,10 @@ private class PopupHost implements View {
 			return new Text("kept child");
 		});
 		var frame = new LayoutFrame(240, 160);
-		var build = () -> new Column("membership-host",
-			[
-				new KeyedView("kept", retained),
-				new KeyedView("other", new Text("other child"))
-			]);
+		var build = () -> new Column([
+			new KeyedView("kept", retained),
+			new KeyedView("other", new Text("other child"))
+		]);
 		var first = ui.submit(build(), frame), child = first.children[0];
 		for (_ in 0...4) {
 			var next = ui.submit(build(), frame), metrics = ui.frameMetrics;
@@ -1551,11 +1554,10 @@ private class PopupHost implements View {
 			check(metrics != null && metrics.styleChangedNodes == 0 && metrics.nativeLayoutReused,
 				"Reparenting while rebuilding treated unchanged nodes as new inputs or changed topology");
 		}
-		var reordered = () -> new Column("membership-host",
-			[
-				new KeyedView("other", new Text("other child")),
-				new KeyedView("kept", retained)
-			]);
+		var reordered = () -> new Column([
+			new KeyedView("other", new Text("other child")),
+			new KeyedView("kept", retained)
+		]);
 		var moved = ui.submit(reordered(), frame), metrics = ui.frameMetrics;
 		check(moved.children[1] == child && metrics != null && metrics.nativeLayoutSubmitted
 			&& metrics.styleChangedNodes == 0,
@@ -1675,7 +1677,7 @@ private class PopupHost implements View {
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
 		callerClasses[0] = TestStyles.CallerChangeClass;
-		var column = new Column("identity-test", [new KeyedView("left", left), new KeyedView("right", right)]);
+		var column = new Column([new KeyedView("left", left), new KeyedView("right", right)]);
 		var frame = new LayoutFrame(300, 100), root = ui.submit(column, frame);
 		check(root.children[0].styleClasses[0] == "owned-class", "Button did not snapshot its constructor classes");
 		root.children[0].styleClasses[0] = "node-change";
@@ -1683,8 +1685,7 @@ private class PopupHost implements View {
 		var replacement = new Button("Left",
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
-		root = ui.submit(new Column("identity-test",
-			[new KeyedView("left", replacement), new KeyedView("right", right)]),
+		root = ui.submit(new Column([new KeyedView("left", replacement), new KeyedView("right", right)]),
 			frame);
 		check(root.children[0].styleClasses[0] == "caller-change",
 			"Replacement Button reused an obsolete selector snapshot");
@@ -1717,7 +1718,7 @@ private class PopupHost implements View {
 	static function editedComposite(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), gauge = new EditedGauge("gauge");
 		var view:View = new TrackedScope("edited-composite",
-			() -> new Column("edited-column", [new KeyedView("gauge", gauge)])),
+			() -> new Column([new KeyedView("gauge", gauge)])),
 			frame = new LayoutFrame(200, 100);
 		var build = () -> view;
 		var root = ui.submit(new KeyedRoot("edited-composite", build), frame);
@@ -1814,7 +1815,7 @@ private class PopupHost implements View {
 			true,
 			1,
 			[
-				{action: "move", key: "icon"},
+				{action: "move", key: "close"},
 				{action: "move", key: "check"},
 				{action: "move", key: "toggle"},
 				{action: "move", key: "radio"},
@@ -1839,10 +1840,10 @@ private class PopupHost implements View {
 				{action: "move", key: "beta"},
 				{action: "down", key: "beta"},
 				{action: "release", key: "beta"},
-				{action: "away", key: "icon"},
-				{action: "move", key: "icon"},
-				{action: "down", key: "icon"},
-				{action: "up", key: "icon"},
+				{action: "away", key: "close"},
+				{action: "move", key: "close"},
+				{action: "down", key: "close"},
+				{action: "up", key: "close"},
 				{action: "move", key: "radio"},
 				{action: "down", key: "radio"},
 				{action: "up", key: "radio"},

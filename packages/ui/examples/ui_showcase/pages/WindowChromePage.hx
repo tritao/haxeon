@@ -16,8 +16,8 @@ class WindowChromePage {
 			[explorer.keyed("heading", explorer.heading("Open a real second window")),
 			explorer.keyed("description",
 			explorer.caption("The demo window is created by NativeKit, rendered by the UI framework, and routed through the same event pump as this explorer.")),
-			explorer.keyed("actions", new Row("window-chrome-actions",
-			[explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
+			explorer.keyed("actions",
+			new Row([explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
 			() -> {
 				explorer.openWindowChromeDemo();
 			})),
@@ -30,7 +30,7 @@ class WindowChromePage {
 			direction = LayoutDirection.LeftToRight,
 			childGap = 14.0
 		};
-		items.push(explorer.keyed("window-chrome-regions", new Row("window-chrome-regions", [
+		items.push(explorer.keyed("window-chrome-regions", new Row([
 			explorer.keyed("drag", explorer.panel("drag-region", [
 				explorer.keyed("title", explorer.heading("Drag region")),
 				explorer.keyed("copy",

@@ -48,8 +48,8 @@ class ImageLayer {
 
 /** Accessible retained composition of multiple image layers. */
 class LayeredImageView implements View {
-	/** Identifies the view among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	static final Slot = new haxeon.ui.core.Key("layered-image-view");
+
 
 	/** The layers, bottom first. */
 	public final layers:Array<ImageLayer>;
@@ -61,19 +61,17 @@ class LayeredImageView implements View {
 	public final style:LayoutStyle;
 
 	/** A view drawing `layers` one over another. */
-	public function new(key:String, layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty()
-			|| layers == null
+	public function new(layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
+		if (layers == null
 			|| layers.length == 0)
-			throw new Exception("Layered image views require a stable key and at least one layer");
-		this.key = key;
+			throw new Exception("Layered image views require at least one layer");
 		this.layers = layers.copy();
 		this.label = label;
 		this.style = style ?? new LayoutStyle();
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var node = context.createNode(context.rootId("layered-image"), LayoutVisualKind.Custom, style);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {

@@ -3,11 +3,10 @@ import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 
-/** A view placed in a parent under a stable sibling key. */
-class KeyedView {
+/** A view placed in its own slot: under a stable key among its siblings, or anywhere a body places two of a kind. */
+class KeyedView implements View {
 	/** The view's key among its siblings. */
 	public final key:Key;
 
@@ -22,7 +21,7 @@ class KeyedView {
 		this.view = view;
 	}
 
-	/** Builds the view under its key. */
+	/** Builds the view in the slot of its key. */
 	public function build(context:BuildContext):ViewRoot
-		return context.withScope(key, () -> view.build(context));
+		return context.buildKeyed(key, view);
 }

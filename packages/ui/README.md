@@ -415,10 +415,9 @@ the NativeKit window to the context once, then wrap any view in
 ```haxe
 context.attachPlatformWindow(window.nativeHandle());
 
-var titleBar = new WindowChrome("title-bar", WindowDecorationRegionKind.Drag,
-    new Row("title-bar-content", [
-        new KeyedView("close", new WindowChrome("close-client",
-            WindowDecorationRegionKind.Client, closeButton))
+var titleBar = new WindowChrome(WindowDecorationRegionKind.Drag,
+    new Row([
+        new KeyedView("close", new WindowChrome(WindowDecorationRegionKind.Client, closeButton))
     ]));
 ```
 
@@ -430,7 +429,7 @@ and supplies the same defaults for regions that are outside the Haxe hit-test
 layer:
 
 ```haxe
-var customZone = new WindowChrome("custom-zone", WindowDecorationRegionKind.Client,
+var customZone = new WindowChrome(WindowDecorationRegionKind.Client,
     zoneContent, CursorShape.Hand);
 ```
 

@@ -22,7 +22,7 @@ class DockPresentationChecks {
 		for (id in ["nav", "main", "right"]) model.register(new DockPanelDescriptor(id, id));
 		// The workspace is described again for each set of panels it hides.
 		function view(hiddenPanels:Array<String>):DockWorkspace
-			return new DockWorkspace("presentation-test", model, [
+			return new DockWorkspace(model, [
 				new DockPanelContent("nav", _ -> new Text("NAV CONTENT")),
 				new DockPanelContent("main", _ -> new Text("MAIN CONTENT")),
 				new DockPanelContent("right", _ -> new Text("RIGHT CONTENT"))

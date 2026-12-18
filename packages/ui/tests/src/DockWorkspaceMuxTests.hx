@@ -80,7 +80,7 @@ import std.test.Expect;
 		new DockPanelContent("c", _ -> new Text("Content C")),
 		new DockPanelContent("d", _ -> new Text("Content D"))
 	];
-	var zoomed = new DockWorkspace("mux-dock", model, contents, zoomedPanel: "b");
+	var zoomed = new DockWorkspace(model, contents, zoomedPanel: "b");
 	var root = ui.submit(zoomed, new LayoutFrame(800.0, 600.0));
 	var sawB = false, sawA = false;
 	root.walk(node -> {
@@ -91,7 +91,7 @@ import std.test.Expect;
 	Expect.equal(model.root.panelIds().length, 4);
 
 	// Dragging a tab to the outer bottom edge docks it full-width at the bottom.
-	var unzoomed = new DockWorkspace("mux-dock", model, contents);
+	var unzoomed = new DockWorkspace(model, contents);
 	root = ui.submit(unzoomed, new LayoutFrame(800.0, 600.0));
 	var tabD:Null<haxeon.ui.core.RenderNode> = null;
 	root.walk(node -> {

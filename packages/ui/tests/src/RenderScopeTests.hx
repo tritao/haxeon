@@ -4,12 +4,14 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
@@ -148,7 +150,7 @@ import std.test.Expect;
 		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);
 		var rejected = false;
 		try duplicate.build(context).node() catch (error:Exception) rejected =
-			'$error'.indexOf("Duplicate widget ID")
+			'$error'.indexOf("Two components of kind native-scope-fixture placed at")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed
 			|| context.renderScopeAt(installedRoot) != installedOwner
@@ -161,13 +163,19 @@ import std.test.Expect;
 	RenderScopeMain.renderScopes();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
 @:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements Component {
+	public static final Kind = new StyleType("native-scope-fixture");
+
 	final key:String;
 	final make:BuildContext->RenderNode;
 	public function new(key:String, @:escaping make:BuildContext->RenderNode) {
 		this.key = key;
 		this.make = make;
 	}
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
+	// Each fixture is placed at its own key, as a caller placing several would with `buildKeyed`.
+	public function build(context:BuildContext):ViewRoot
+		return @:privateAccess context.mountComponentAt(new Key(key), this);
 	public function inputsEqual(previous:View):Bool return previous == this;
 	public function body(context:BuildContext):ViewRoot return make(context);
 }

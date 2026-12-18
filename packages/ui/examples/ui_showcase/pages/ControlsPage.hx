@@ -43,11 +43,11 @@ class ControlsPage {
 				explorer.keyed("disabled", propertyInput("disabled-value", "0.1", false))
 			])));
 		items.push(explorer.keyed("controls-row",
-			new Row("controls-row", [explorer.keyed("buttons", explorer.panel("buttons-card", [explorer.keyed("heading",
+			new Row([explorer.keyed("buttons", explorer.panel("buttons-card", [explorer.keyed("heading",
 			explorer.heading("Buttons")),
 			explorer.keyed("primary", new Button("Primary action", ShowcaseKit.buttonStyle(), () -> {
 				explorer.state.controls.progress = (explorer.state.controls.progress + 0.08).min(1.0);
-			}, "primary-action", variant: ButtonVariant.Primary)),
+			}, variant: ButtonVariant.Primary)),
 				explorer.keyed("secondary", explorer.button("Selected", "selected-action", () -> {}, true)),
 				explorer.keyed("disabled", explorer.disabledButton("Disabled action")), explorer.keyed("icon-label",
 				explorer.caption("Icon-only · accessible name: Search")), explorer.keyed("icon-button",
@@ -57,19 +57,19 @@ class ControlsPage {
 				explorer.caption("Tab to focus · Enter to activate"))])),
 				explorer.keyed("selection", explorer.panel("selection-card", [explorer.keyed("heading",
 				explorer.heading("Selection")), explorer.keyed("checkbox",
-				new Checkbox("show-labels", "Show labels", explorer.state.controls.checked, value -> {
+				new Checkbox("Show labels", explorer.state.controls.checked, value -> {
 			explorer.state.controls.checked = value;
 		})), explorer.keyed("toggle",
-			new Toggle("control-enabled", "Live updates", explorer.state.controls.enabled, value -> {
+			new Toggle("Live updates", explorer.state.controls.enabled, value -> {
 			explorer.state.controls.enabled = value;
-		})), explorer.keyed("radio", new RadioGroup("density", [
+		})), explorer.keyed("radio", new RadioGroup([
 			new RadioOption("comfortable", "Comfortable", "comfortable"),
 			new RadioOption("compact", "Compact", "compact"),
 			new RadioOption("disabled", "Unavailable", "disabled", false)
 		], explorer.state.controls.radioValue, value -> {
 			explorer.state.controls.radioValue = value;
 		})), explorer.keyed("select-label",
-			explorer.caption("Density · select one option")), explorer.keyed("select", new Select("density-select", [
+			explorer.caption("Density · select one option")), explorer.keyed("select", new Select([
 				new SelectOption("comfortable", "Comfortable", "comfortable"),
 				new SelectOption("compact", "Compact", "compact"),
 				new SelectOption("disabled", "Unavailable", "disabled", false)
@@ -77,7 +77,7 @@ class ControlsPage {
 			explorer.state.controls.selectValue = value;
 		})), explorer.keyed("combo-label",
 			explorer.caption("Search density · type to filter")),
-			explorer.keyed("combo", new ComboBox("density-combo", [
+			explorer.keyed("combo", new ComboBox([
 				new SelectOption("comfortable", "Comfortable", "comfortable"),
 				new SelectOption("compact", "Compact", "compact"),
 				new SelectOption("disabled", "Unavailable", "disabled", false)
@@ -91,7 +91,7 @@ class ControlsPage {
 			explorer.slider()), explorer.keyed("progress-label",
 			explorer.label('Progress  ·  ${(explorer.state.controls.progress * 100).toInt()}%')),
 			explorer.keyed("progress",
-			new ProgressBar("showcase-progress", explorer.state.controls.progress, 0.0, 1.0, "Task progress")),
+			new ProgressBar(explorer.state.controls.progress, 0.0, 1.0, "Task progress")),
 			explorer.keyed("indeterminate-label",
 			explorer.label("Indeterminate · waiting for a measurable result")), explorer.keyed("indeterminate",
 			indeterminateProgress()),
@@ -103,15 +103,14 @@ class ControlsPage {
 			explorer.heading("Indeterminate spinners")), explorer.keyed("description",
 			explorer.caption("Procedural indicators share retained paint resources and the frame scheduler.")),
 			explorer.keyed("variants",
-			new Row("spinner-variants",
-			[
+			new Row([
 				explorer.keyed("ring", spinnerSample(explorer, "ring", "Ring", SpinnerKind.Ring)),
 				explorer.keyed("dots", spinnerSample(explorer, "dots", "Dots", SpinnerKind.Dots)),
 				explorer.keyed("bars", spinnerSample(explorer, "bars", "Bars", SpinnerKind.Bars)),
 				explorer.keyed("pulse", spinnerSample(explorer, "pulse", "Pulse", SpinnerKind.Pulse))
 			],
 			explorer.rowStyle(10.0))),
-			explorer.keyed("spinner-controls", new Row("spinner-controls", [explorer.keyed("status",
+			explorer.keyed("spinner-controls", new Row([explorer.keyed("status",
 			explorer.caption(explorer.state.controls.spinnerRunning ? "Animating" : "Paused")),
 			explorer.keyed("toggle",
 			explorer.button(explorer.state.controls.spinnerRunning ? "Pause spinners" : "Resume spinners",
@@ -121,7 +120,7 @@ class ControlsPage {
 	}
 
 	static function indeterminateProgress():ProgressBar {
-		var progress = new ProgressBar("showcase-indeterminate", 0.0, 0.0, 1.0, "Waiting for a measurable result",
+		var progress = new ProgressBar(0.0, 0.0, 1.0, "Waiting for a measurable result",
 			mode: ProgressMode.Indeterminate);
 		return progress;
 	}
@@ -129,7 +128,7 @@ class ControlsPage {
 	static function propertyInput(key:String, value:String, enabled:Bool = true):TextField {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(220.0);
-		return new TextField(key, value, null, style, key, enabled:, classes: [PropertyEditor.InputClass]);
+		return new TextField(value, null, style, key, enabled:, classes: [PropertyEditor.InputClass]);
 	}
 
 	static function iconButtonSample():IconButton {
@@ -138,7 +137,7 @@ class ControlsPage {
 			height = LayoutAxis.fixed(40.0),
 			padding = new Insets(10.0, 10.0, 10.0, 10.0)
 		};
-		return new IconButton("search-action", IconName.Search, "Search", () -> {}, buttonStyle);
+		return new IconButton(IconName.Search, "Search", () -> {}, buttonStyle);
 	}
 
 	static function labeledIconButton(explorer:UiExplorer):Button return ShowcaseKit.button(explorer,
@@ -156,13 +155,12 @@ class ControlsPage {
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		var spinner = new Spinner(key + "-spinner", label, null, kind, null, 1.0,
+		var spinner = new Spinner(label, null, kind, null, 1.0,
 			running: explorer.state.controls.spinnerRunning);
-		return new Column(key + "-sample",
-			[
-				explorer.keyed("indicator", new Align(key + "-align", spinner)),
-				explorer.keyed("label", explorer.caption(label))
-			],
+		return new Column([
+			explorer.keyed("indicator", new Align(spinner)),
+			explorer.keyed("label", explorer.caption(label))
+		],
 			style);
 	}
 }

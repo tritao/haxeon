@@ -7,12 +7,15 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component kept while its key and value are equal, whatever builder each description brings. */
 @:access(haxeon.ui.core.ViewRoot) class PropsChild implements Component {
+	public static final Kind = new StyleType("props-child");
+
 	final key:String;
 	final value:Int;
 	final make:Void->View;
@@ -21,7 +24,8 @@ import std.test.Expect;
 		this.value = value;
 		this.make = make;
 	}
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropsChild)) return false;
 		var other:PropsChild = cast previous;

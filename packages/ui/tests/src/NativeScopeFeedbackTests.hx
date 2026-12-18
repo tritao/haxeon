@@ -13,18 +13,22 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
 class FeedbackBody implements Stateful<FeedbackBar> {
+	public static final Kind = new StyleType("body");
+
 	final value:Int;
 	final revision:Signal<Int>;
 	public function new(value:Int, revision:Signal<Int>) {
 		this.value = value;
 		this.revision = revision;
 	}
-	public function scopeKey():String return "body";
+	public function kind():StyleType
+		return Kind;
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is FeedbackBody)) return false;
 		var other:FeedbackBody = cast previous;

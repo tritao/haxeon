@@ -17,11 +17,14 @@ import haxeon.ui.semantics.Semantics;
 
 /** Accessible image view that records its draw in the node's custom display list. */
 class ImageView implements View {
+	static final Slot = new haxeon.ui.core.Key("image-view");
+
 	/** The style type of ImageView's nodes, "image". */
 	public static final Kind = new StyleType("image");
 
-	/** Identifies the image among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** The image shown. */
 	public final image:Image;
@@ -36,11 +39,11 @@ class ImageView implements View {
 	public final fit:ImageFit;
 
 	/** A view showing `image`. */
-	public function new(key:String, image:Image, ?label:String, ?style:LayoutStyle, fit:ImageFit = ImageFit.Stretch) {
-		if (key == null || key.isEmpty()
-			|| image == null
-			|| image.isDisposed()) throw new Exception("Image views require a stable key and live image");
-		this.key = key;
+	public function new(image:Image, ?label:String, ?style:LayoutStyle, fit:ImageFit = ImageFit.Stretch,
+			?styleId:String) {
+		this.styleId = styleId;
+		if (image == null
+			|| image.isDisposed()) throw new Exception("Image views require live image");
 		this.image = image;
 		this.label = label;
 		if (style == null) {
@@ -52,9 +55,9 @@ class ImageView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var nodeId = context.rootId("image");
-			var identity = new StyleIdentity(Kind, key);
+			var identity = new StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);

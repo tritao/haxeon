@@ -11,6 +11,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SearchField;
@@ -23,13 +24,15 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * explorer's root.
  */
 struct CatalogSidebar implements Component implements Equatable {
+	public static final Kind = new StyleType("catalog-sidebar");
+
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():String
-		return "catalog-sidebar";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot
 		return content(explorer.value).build(context);
@@ -54,7 +57,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		searchStyle.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.93, 0.97) : UiExplorer.color(0.09,
 			0.12,
 			0.18);
-		var search = new SearchField("catalog-search", explorer.state.searchText, value -> {
+		var search = new SearchField(explorer.state.searchText, value -> {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
 		children.push(explorer.keyed("search", search));
@@ -76,11 +79,10 @@ struct CatalogSidebar implements Component implements Equatable {
 			clipVertical = true
 		};
 		children.push(explorer.keyed("catalog-navigation",
-			new ScrollView("catalog-navigation-scroll",
-			new Column("catalog-navigation-items", navItems, navStyle),
+			new ScrollView(new Column(navItems, navStyle),
 			navScrollStyle,
 			ScrollAxis.Vertical)));
-		return new Column("component-catalog", children, style);
+		return new Column(children, style);
 	}
 
 	static function appendNav(explorer:UiExplorer, children:Array<KeyedView>, page:ExplorerPage):Void {
@@ -92,7 +94,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
 		var item = new Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
-		}, "nav-" + page.id, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
+		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
 		children.push(explorer.keyed("nav-" + page.id, item));
 	}
 }

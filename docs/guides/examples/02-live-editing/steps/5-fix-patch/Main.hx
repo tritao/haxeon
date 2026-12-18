@@ -42,7 +42,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			padding = new Insets(24, 24, 24, 24),
 			childGap = 12
 		};
-		return new Column("root", [
+		return new Column([
 			new KeyedView("title", new Text("My first app")),
 			new KeyedView("count", new Text('Count: ${Main.count.value}')),
 			new KeyedView("best", new Text('Best: $best')),

@@ -8,6 +8,7 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.navigation.BottomSheet;
 import haxeon.ui.widgets.navigation.NavigationController;
 import haxeon.ui.widgets.navigation.NavigationStack;
@@ -40,13 +41,15 @@ class ScreenNotes implements Observable {
 
 /** A screen with state of its own, as a form with a draft. */
 @:access(haxeon.ui.core.ViewRoot) struct NotesScreen implements Stateful<ScreenNotes> implements Equatable {
+	public static final Kind = new StyleType("notes-screen");
+
 	public final name:String;
 
 	public function new(name:String)
 		this.name = name;
 
-	public function scopeKey():String
-		return name;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):ScreenNotes
 		return new ScreenNotes();
@@ -82,7 +85,7 @@ class NavigationScopesMain {
 		var frame = new LayoutFrame(300, 400);
 		var builds = 0;
 		var dismissed = 0;
-		var sheet:View = new BottomSheet("sheet", "", new Screen("body"), () -> dismissed++);
+		var sheet:View = new BottomSheet("", new Screen("body"), () -> dismissed++);
 		function buildSheet():View {
 			builds++;
 			return sheet;
@@ -99,7 +102,7 @@ class NavigationScopesMain {
 		if (dismissed != 0) return Expect.fail("check 4");
 
 		var controller = new NavigationController({id: "home", build: () -> new Screen("home")});
-		var stack:View = new NavigationStack("screens", controller);
+		var stack:View = new NavigationStack(controller);
 		function buildStack():View return stack;
 		frame.deltaSeconds = 0.0;
 		ui.submit(new KeyedRoot("stack", buildStack), frame);
@@ -128,7 +131,7 @@ class NavigationScopesMain {
 		ui.verifyRetentionEvery = 1;
 		var frame = new LayoutFrame(300, 400);
 		var controller = new NavigationController({id: "home", build: () -> new NotesScreen("home")});
-		var stack:View = new NavigationStack("screens", controller);
+		var stack:View = new NavigationStack(controller);
 		function build():View return stack;
 		ui.submit(new KeyedRoot("stack", build), frame);
 		var root = ui.root;
@@ -158,7 +161,7 @@ class NavigationScopesMain {
 		var ui = new UiContext(LayoutSession.create());
 		var frame = new LayoutFrame(300, 400);
 		var open = true;
-		var sheet:View = new BottomSheet("sheet", "", new Screen("body"), () -> open = false);
+		var sheet:View = new BottomSheet("", new Screen("body"), () -> open = false);
 		function build():View return open ? sheet : new Screen("closed");
 		ui.submit(new KeyedRoot("open", build), frame);
 		var start = panelY(ui);
@@ -184,7 +187,7 @@ class NavigationScopesMain {
 	public static function liveReleaseMidSlideResumes():Void {
 		var ui = new UiContext(LayoutSession.create());
 		var frame = new LayoutFrame(300, 400);
-		var sheet:View = new BottomSheet("sheet", "", new Screen("body"), () -> {});
+		var sheet:View = new BottomSheet("", new Screen("body"), () -> {});
 		function build():View return sheet;
 		ui.submit(new KeyedRoot("sheet", build), frame);
 		frame.deltaSeconds = 0.05;

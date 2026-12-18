@@ -36,33 +36,30 @@ class InspectorPanel {
 			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
 			explorer.keyed("tab-row-one",
-				new Row("inspector-tab-row-one",
-				[
+				new Row([
 					explorer.keyed("preview", tabButton(explorer, "Preview", "preview")),
 					explorer.keyed("state", tabButton(explorer, "State", "state"))
 				],
 				explorer.rowStyle(6.0))),
 			explorer.keyed("tab-row-two",
-				new Row("inspector-tab-row-two",
-				[
+				new Row([
 					explorer.keyed("semantics", tabButton(explorer, "Semantics", "semantics")),
 					explorer.keyed("tree", tabButton(explorer, "Tree", "tree"))
 				],
 				explorer.rowStyle(6.0)))
 		];
 		children.push(explorer.keyed("tab-row-three",
-			new Row("inspector-tab-row-three",
-			[
+			new Row([
 				explorer.keyed("layout", tabButton(explorer, "Layout", "layout")),
 				explorer.keyed("style", tabButton(explorer, "Style", "style"))
 			],
 			explorer.rowStyle(6.0))));
 		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
-		var body = new ScrollView("inspector-content-scroll", new InspectorContent(explorer), contentStyle,
+		var body = new ScrollView(new InspectorContent(explorer), contentStyle,
 			ScrollAxis.Vertical);
 		children.push(explorer.keyed("content", body));
 		children.push(explorer.keyed("audit-summary", new InspectorAudit(explorer)));
-		return new Column("inspector-drawer", children, style);
+		return new Column(children, style);
 	}
 
 	/** The content for the inspected node, as `InspectorContent` builds it. */
@@ -84,9 +81,9 @@ class InspectorPanel {
 	static function titleRow(explorer:UiExplorer):Row {
 		var style = explorer.rowStyle(6.0);
 		style.width = LayoutAxis.grow();
-		return new Row("inspector-title-row", [
+		return new Row([
 			explorer.keyed("heading", explorer.heading("INSPECT")),
-			explorer.keyed("space", new Spacer("inspector-title-space", LayoutAxis.grow())),
+			explorer.keyed("space", new Spacer(LayoutAxis.grow())),
 			explorer.keyed("close",
 				ShowcaseKit.button(explorer, "Close", "inspector-close", explorer.closeInspector, false, true,
 				IconName.Close, compactButtonStyle()))
@@ -114,7 +111,7 @@ class InspectorPanel {
 		if (record == null) {
 			children.push(explorer.keyed("empty",
 				explorer.caption("Move over a widget in the preview to inspect it. Click to keep it selected.")));
-			return new Column("inspector-empty-content", children);
+			return new Column(children);
 		}
 		var label = record.label == null || record.label.length == 0 ? "Unnamed node" : record.label;
 		children.push(explorer.keyed("selected-label", explorer.heading(label)));
@@ -221,7 +218,7 @@ class InspectorPanel {
 				children.push(explorer.keyed("geometry",
 					explorer.caption('bounds ${WidgetDocsRegistry.rectText(record.bounds)}\nclip ${WidgetDocsRegistry.rectText(record.clipBounds)}\nz ${record.zIndex}')));
 		}
-		return new Column("inspector-content-" + explorer.state.inspector.tab, children, explorer.panelStyle());
+		return new Column(children, explorer.panelStyle());
 	}
 
 	/** A frame's metrics as the style tab shows them (UiExplorer.sampleLiveReadings). */

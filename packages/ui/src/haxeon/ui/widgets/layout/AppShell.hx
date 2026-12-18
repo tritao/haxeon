@@ -18,7 +18,8 @@ import haxeon.ui.widgets.layout.SizedBox;
 	owned by the caller.
 */
 class AppShell implements View {
-	final key:Key;
+	static final Slot = new Key("app-shell");
+
 	final topBar:Null<View>;
 	final bottomBar:Null<View>;
 	final sidebar:Null<View>;
@@ -35,11 +36,10 @@ class AppShell implements View {
 	 * A window's frame: `content` growing in the middle, with an optional `topBar` and `bottomBar` across it and
 	 * `sidebar` and `inspector` beside it. Throws without content.
 	 */
-	public function new(key:String, content:View, ?topBar:View, ?sidebar:View,
+	public function new(content:View, ?topBar:View, ?sidebar:View,
 			?inspector:View, ?style:LayoutStyle, ?bodyStyle:LayoutStyle, ?bottomBar:View) {
 		if (content == null)
 			throw new Exception("AppShell requires a content view");
-		this.key = new Key(key);
 		this.content = content;
 		this.topBar = topBar;
 		this.bottomBar = bottomBar;
@@ -51,22 +51,21 @@ class AppShell implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
+		return context.withScope(Slot, () -> {
 			var bodyChildren:Array<KeyedView> = [];
 			if (sidebar != null)
 				bodyChildren.push(new KeyedView("sidebar", sidebar));
-			bodyChildren.push(new KeyedView("content", new SizedBox("content-slot",
-				content, LayoutAxis.grow(), LayoutAxis.grow())));
+			bodyChildren.push(new KeyedView("content", new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow())));
 			if (inspector != null)
 				bodyChildren.push(new KeyedView("inspector", inspector));
 
 			var children:Array<KeyedView> = [];
 			if (topBar != null)
 				children.push(new KeyedView("top-bar", topBar));
-			children.push(new KeyedView("body", new Row("body", bodyChildren, bodyStyle)));
+			children.push(new KeyedView("body", new Row(bodyChildren, bodyStyle)));
 			if (bottomBar != null)
 				children.push(new KeyedView("bottom-bar", bottomBar));
-			return new Column("root", children, style).build(context);
+			return new Column(children, style).build(context);
 		});
 	}
 

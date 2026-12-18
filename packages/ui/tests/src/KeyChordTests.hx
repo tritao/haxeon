@@ -60,7 +60,7 @@ class KeyChordTests {
 	static function selectAll(fonts:FontCollection, modifiers:UiModifier):String {
 		var ui = new UiContext(null, fonts);
 		var frame = new LayoutFrame(240.0, 60.0);
-		var field = new TextField("name", "abc");
+		var field = new TextField("abc");
 		var root = ui.submit(field, frame);
 		check(ui.focusWidget(root.id), "The field did not take focus");
 		ui.key(UiEventKind.KeyDown, UiKey.A, modifiers);
@@ -85,7 +85,7 @@ class KeyChordTests {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(120.0)};
 		var items = new ChordItems();
 		var expansion = new TreeController();
-		var tree = new TreeView("items", items, style, treeController: expansion);
+		var tree = new TreeView(items, style, treeController: expansion);
 		var frame = new LayoutFrame(240.0, 120.0);
 		var root = ui.submit(tree, frame);
 		var activated:Array<String> = [];
@@ -104,7 +104,7 @@ class KeyChordTests {
 		enterOn("item-0");
 		check(expansion.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
 		expansion.setExpanded("item-0", false);
-		tree = new TreeView("items", items, style, onActivate: (key, _) -> {
+		tree = new TreeView(items, style, onActivate: (key, _) -> {
 			activated.push(key);
 			return consume;
 		}, treeController: expansion);

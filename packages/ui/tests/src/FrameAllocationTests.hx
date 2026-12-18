@@ -6,6 +6,7 @@ import haxeon.ui.core.Component;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -16,6 +17,8 @@ import std.test.Expect;
 
 /** A row of a page, a component of its own: a change to its value rebuilds it and nothing else. */
 class ValueRow implements Component {
+	public static final Kind = new StyleType("value-row");
+
 	final key:String;
 	final label:String;
 	final value:Signal<String>;
@@ -26,14 +29,14 @@ class ValueRow implements Component {
 		this.value = value;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool
 		return previous is ValueRow && (cast previous:ValueRow).value == value;
 
 	public function body(context:BuildContext):ViewRoot
-		return new Row(key, [new KeyedView("label", new Text(label)), new KeyedView("value", new Text(value.value))])
+		return new Row([new KeyedView("label", new Text(label)), new KeyedView("value", new Text(value.value))])
 			.build(context);
 }
 
@@ -89,8 +92,8 @@ class FrameAllocations {
 		var values = [for (_ in 0...rows) new Signal<String>("one")];
 		var labels = [for (row in 0...rows) 'Row $row'];
 		var keys = [for (row in 0...rows) 'row$row'];
-		var root:View = new KeyedRoot("page", () -> new Column("rows",
-			[for (row in 0...rows) new KeyedView(keys[row], new ValueRow(keys[row], labels[row], values[row]))]));
+		var root:View = new KeyedRoot("page", () -> new Column([for (row in 0...rows) new KeyedView(keys[row],
+			new ValueRow(keys[row], labels[row], values[row]))]));
 		ui.submit(root, frame);
 		// Each row's value goes from "one" to "two" and back: the first pass settles every cache that sees both.
 		function pass():Void {

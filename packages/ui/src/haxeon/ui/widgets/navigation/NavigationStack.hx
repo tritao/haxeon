@@ -31,6 +31,9 @@ class NavigationStack implements Stateful<NavigationStackState> {
 	/** The style type of its root, "navigation-stack". */
 	public static final Kind = new StyleType("navigation-stack");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its navigation entry, "navigation-entry". */
 	public static final EntryType = new StyleType("navigation-entry");
 
@@ -45,8 +48,6 @@ class NavigationStack implements Stateful<NavigationStackState> {
 	/** Duration in seconds for springing the top screen back after a cancelled swipe. */
 	static inline var SpringBackSeconds:Float = 0.18;
 
-	/** Identifies the stack among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The screens and their changes. */
 	public final controller:NavigationController;
@@ -61,18 +62,19 @@ class NavigationStack implements Stateful<NavigationStackState> {
 	public final swipeBackEnabled:Bool;
 
 	/** A stack showing `controller`'s top screen. */
-	public function new(key:String, controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
-			swipeBackEnabled:Bool = true) {
-		if (key == null || key.isEmpty() || controller == null)
-			throw new Exception("Navigation stacks require a stable key and a controller");
-		this.key = key;
+	public function new(controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
+			swipeBackEnabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (controller == null)
+			throw new Exception("Navigation stacks require a controller");
 		this.controller = controller;
 		this.style = style ?? new LayoutStyle();
 		this.onBack = onBack;
 		this.swipeBackEnabled = swipeBackEnabled;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		// Screens come from callbacks that may read application state, so the stack is rebuilt with its parent
@@ -81,7 +83,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 		if (!(previous is NavigationStack)) return false;
 		var other:NavigationStack = cast previous;
 		if (controller.transitionKind == 0) return false;
-		return key == other.key && controller == other.controller
+		return controller == other.controller
 			&& swipeBackEnabled == other.swipeBackEnabled
 			&& (onBack == null) == (other.onBack == null)
 			&& haxeon.Diff.mask(style, other.style) == 0;
@@ -95,7 +97,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
 		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
 		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
-			context.withScope(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.ScopeKey));
+			context.withScope(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
 		return root;
 	}
 
@@ -109,7 +111,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		rootStyle.background = context.theme.tokens.surface;
-		var root = NavUi.box(context, id, Kind, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
 		root.onResolved(geometry -> {
 			slide.measuredWidth = geometry.width;
@@ -309,15 +311,16 @@ class NavigationStack implements Stateful<NavigationStackState> {
 
 /** A screen of the stack, a component in its entry's scope so the stack can keep it alive while it is not shown. */
 private class NavigationScreen implements Component {
-	public static inline var ScopeKey = "screen";
+	/** The kind of component it is, "navigation-screen". */
+	public static final Kind = new StyleType("navigation-screen");
 
 	final entry:NavigationEntry;
 
 	public function new(entry:NavigationEntry)
 		this.entry = entry;
 
-	public function scopeKey():String
-		return ScopeKey;
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot
 		return entry.build().build(context);

@@ -60,7 +60,7 @@ class EffectsPage {
 		items.push(explorer.keyed("effects-basic", explorer.panel("effects-basic-panel", [
 			explorer.keyed("heading", explorer.heading("Foreground effects")),
 			explorer.keyed("copy", explorer.caption("These passes process the preview's rendered pixels in order.")),
-			explorer.keyed("samples", new Row("effects-basic-row", [
+			explorer.keyed("samples", new Row([
 				explorer.keyed("blur", sample(explorer, "effects-blur", "Blur", "blur(5)",
 					"Softens the entire rendered source.")),
 				explorer.keyed("color",
@@ -75,7 +75,7 @@ class EffectsPage {
 			explorer.keyed("heading", explorer.heading("Masks and composition input")),
 			explorer.keyed("copy",
 				explorer.caption("Masks constrain source alpha. Backdrop effects remain registered in the style model while their live preview is temporarily disabled.")),
-			explorer.keyed("samples", new Row("effects-composition-row", [
+			explorer.keyed("samples", new Row([
 				explorer.keyed("mask", sample(explorer, "effects-mask", "Gradient mask", "mask(linear-gradient)",
 					"The source fades toward one edge while retaining its shadow.")),
 				explorer.keyed("backdrop-disabled", disabledSample(explorer))
@@ -88,7 +88,7 @@ class EffectsPage {
 		style.width = LayoutAxis.grow();
 		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
 		style.childGap = 8.0;
-		return new Column("effects-backdrop-disabled-card", [
+		return new Column([
 			explorer.keyed("title", explorer.label("Backdrop blur")),
 			explorer.keyed("state", explorer.caption("Temporarily disabled in the live preview")),
 			explorer.keyed("description",
@@ -102,7 +102,7 @@ class EffectsPage {
 		style.width = LayoutAxis.grow();
 		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
 		style.childGap = 8.0;
-		return new Column(key + "-card", [
+		return new Column([
 			explorer.keyed("title", explorer.label(title)),
 			explorer.keyed("preview", preview(explorer, key, caption)),
 			explorer.keyed("description", explorer.caption(description)),
@@ -116,7 +116,7 @@ class EffectsPage {
 			height = LayoutAxis.fixed(132.0),
 			clipToParent = true
 		};
-		return new CanvasView(key, (canvas:Canvas, geometry) -> {
+		return new CanvasView((canvas:Canvas, geometry) -> {
 			var background = explorer.state.lightTheme
 				? UiExplorer.color(0.91, 0.94, 0.99) : UiExplorer.color(0.07, 0.10, 0.16);
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height), 10.0, background);
@@ -135,6 +135,6 @@ class EffectsPage {
 				width * 0.44, height * 0.24), Color.rgba(0.10, 0.17, 0.32, 0.76));
 			canvas.fillRectIfPositive(new Rect(base.x + width * 0.08, base.y + height * 0.72,
 				width * 0.28, height * 0.12), Color.rgba(1.0, 1.0, 1.0, 0.82));
-		}, style, caption);
+		}, style, caption, styleId: key);
 	}
 }

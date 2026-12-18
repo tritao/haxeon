@@ -37,6 +37,9 @@ class Tabs implements Stateful<TabsState> {
 	/** The style type of Tabs's nodes, "tabs". */
 	public static final Kind = new StyleType("tabs");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The class of each tab's button. */
 	public static final HeaderClass = new StyleClass("tab-header");
 
@@ -61,8 +64,6 @@ class Tabs implements Stateful<TabsState> {
 		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Disabled)
 	];
 
-	/** Identifies the strip among its siblings, so its selection survives rebuilds: required, and never empty. */
-	public final key:String;
 	/** The tabs, in header order. */
 	public final items:Array<TabItem>;
 
@@ -104,11 +105,10 @@ class Tabs implements Stateful<TabsState> {
 
 	/**
 	 * A tab strip over `items` with `selectedKey` selected. The drag callbacks and `selectionMode` are for dock hosts;
-	 * callers give these and the later inputs by name (`new Tabs("tabs", items, tab, select, selectionMode: Controlled)`).
-	 * Throws when `key` is empty or two tabs share a key.
+	 * callers give these and the later inputs by name (`new Tabs(items, tab, select, selectionMode: Controlled)`).
+	 * Throws when two tabs share a key.
 	 */
-	public function new(key:String,
-			items:Array<TabItem>,
+	public function new(items:Array<TabItem>,
 			selectedKey:String = "",
 			?onChange:String->Void,
 			?style:LayoutStyle,
@@ -120,9 +120,8 @@ class Tabs implements Stateful<TabsState> {
 			?onTabHeaderBuilt:String->RenderNode->Void,
 			?onTabContextMenu:String->UiEvent->Void,
 			?headerTrailing:View,
-			keepPages:Bool = false) {
-		if (key == null || key.isEmpty()) throw new Exception("Tabs require a stable key");
-		this.key = key;
+			keepPages:Bool = false, ?styleId:String) {
+		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selectedKey = selectedKey == null ? "" : selectedKey;
 		this.selectionMode = selectionMode == null ? TabsSelectionMode.Local : selectionMode;
@@ -143,12 +142,13 @@ class Tabs implements Stateful<TabsState> {
 		}
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Tabs)) return false;
 		var other:Tabs = cast previous;
-		if (key != other.key || selectionMode != other.selectionMode || items.length != other.items.length
+		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0 || headerTrailing != other.headerTrailing
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
 			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged()
@@ -181,7 +181,7 @@ class Tabs implements Stateful<TabsState> {
 			if (handler != null) handler(next);
 		};
 
-		var rootIdentity = new StyleIdentity(Kind, key);
+		var rootIdentity = new StyleIdentity(Kind, styleId);
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
 		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);
@@ -219,7 +219,7 @@ class Tabs implements Stateful<TabsState> {
 		}
 		// Kept pages stay mounted while their tab is in the strip: one selected again has its state.
 		if (keepPages) for (item in items) if (item.key != active)
-			context.withScope(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.ScopeKey));
+			context.withScope(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
 		return root;
 	}
 
@@ -248,7 +248,7 @@ class Tabs implements Stateful<TabsState> {
 			var tabSemantics = new Semantics(AccessibilityRole.Tab, tabName);
 			tabSemantics.actions = AccessibilityAction.Select;
 			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
-				key: tabKey, enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
+				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
 				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView,
 				trailingView: item.badgeCount > 0 ? new CountBadge(item.badgeCount) : null, iconSize: 14.0,
 				accessibilityLabel: tabName, onClickEvent: event -> {
@@ -342,8 +342,7 @@ class Tabs implements Stateful<TabsState> {
 	function scrollStrip(strip:RenderNode, context:BuildContext, state:TabsState, active:String,
 			width:LayoutAxis):ViewRoot {
 		var style = new LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
-		var scroll = new ScrollView("tab-viewport",
-			new TabsStripView(strip),
+		var scroll = new ScrollView(new TabsStripView(strip),
 			style,
 			ScrollAxis.Horizontal,
 			state.scroll,
@@ -378,8 +377,8 @@ class Tabs implements Stateful<TabsState> {
 		var row = context.createNode(context.rootId("tab-actions:" + tabKey), LayoutVisualKind.Box, rowStyle);
 		row.hitTestSelf = false;
 		row.add(buttonNode);
-		var slot = context.build(new TabCloseSlot("tab-close-slot:" + tabKey, tabKey, item.label, item.enabled, target,
-			latest));
+		var slot = context.buildKeyed(new Key("tab-close-slot:" + tabKey),
+			new TabCloseSlot(tabKey, item.label, item.enabled, target, latest));
 		row.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(row.id)) target.hovered = true;
 		});
@@ -542,15 +541,16 @@ internal class TabCloseTarget implements Observable {
 
 /** A tab's page, a component in its panel's scope so the strip can keep it alive while another tab is selected. */
 private class TabPage implements Component {
-	public static inline var ScopeKey = "page";
+	/** The kind of component it is, "tab-page". */
+	public static final Kind = new StyleType("tab-page");
 
 	final item:TabItem;
 
 	public function new(item:TabItem)
 		this.item = item;
 
-	public function scopeKey():String
-		return ScopeKey;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TabPage)) return false;
@@ -613,16 +613,16 @@ class TabItem {
 
 	/** Whether `other` describes this tab with the same inputs: the same views, and a close action or none like this one. */
 	public function sameAs(other:TabItem):Bool {
-		return key == other.key && label == other.label && displayLabel == other.displayLabel
+		return label == other.label && displayLabel == other.displayLabel
 			&& content == other.content
 			&& enabled == other.enabled && icon == other.icon && badgeCount == other.badgeCount
 			&& iconView == other.iconView && (onClose == null) == (other.onClose == null);
 	}
 
-	/** A tab named `label` showing `content`. Throws when `key` is empty or there is no content. */
+	/** A tab named `label` showing `content`. Throws when there is no content. */
 	public function new(key:String, label:String, content:View, enabled:Bool = true,
 			?icon:IconName, ?displayLabel:String, badgeCount:Int = 0, ?iconView:View, ?onClose:Void->Void) {
-		if (key == null || key.isEmpty() || content == null)
+		if (content == null)
 			throw new Exception("Tabs require stable keys and content views");
 		this.key = key;
 		this.label = label == null ? "" : label;
@@ -645,16 +645,17 @@ enum TabsSelectionMode {
 }
 
 private class TabCloseSlot implements Component {
-	final key:String;
+	/** The kind of component it is, "tab-close-slot". */
+	public static final Kind = new StyleType("tab-close-slot");
+
 	final tabKey:String;
 	final label:String;
 	final enabled:Bool;
 	final target:TabCloseTarget;
 	final latest:Void->Tabs;
 
-	public function new(key:String, tabKey:String, label:String, enabled:Bool, target:TabCloseTarget,
+	public function new(tabKey:String, label:String, enabled:Bool, target:TabCloseTarget,
 			@:escaping latest:Void->Tabs) {
-		this.key = key;
 		this.tabKey = tabKey;
 		this.label = label;
 		this.enabled = enabled;
@@ -662,12 +663,13 @@ private class TabCloseSlot implements Component {
 		this.latest = latest;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TabCloseSlot)) return false;
 		var other:TabCloseSlot = cast previous;
-		return key == other.key && tabKey == other.tabKey && label == other.label && enabled == other.enabled
+		return tabKey == other.tabKey && label == other.label && enabled == other.enabled
 			&& target == other.target;
 	}
 
@@ -683,7 +685,6 @@ private class TabCloseSlot implements Component {
 		var latestSlot = context.latestOf(this);
 		var close = new Button("",
 			closeStyle,
-			key: "tab-close:" + tabKey,
 			enabled:,
 			variant: ButtonVariant.Navigation,
 			classes: [Tabs.CloseClass],

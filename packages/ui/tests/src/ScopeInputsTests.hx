@@ -13,34 +13,33 @@ class ScopeInputsMain {
 	public static function scopeInputs():Void {
 		var activate = action;
 		var alternate = otherAction;
-		var left = new Button("Save", null, activate, "save");
-		var equal = new Button("Save", null, activate, "save");
+		var left = new Button("Save", null, activate);
+		var equal = new Button("Save", null, activate);
 		if (!left.inputsEqual(equal) || !equal.inputsEqual(left)) return Expect.fail("check 1");
 		// A new callback alone keeps the body, which calls callbacks through the latest description; only presence counts.
-		if (!left.inputsEqual(new Button("Save", null, alternate, "save"))) return Expect.fail("check 2");
-		if (left.inputsEqual(new Button("Save", null, null, "save"))) return Expect.fail("check 14");
-		if (left.inputsEqual(new Button("Save", onClick: activate, key: "save", enabled: false)))
+		if (!left.inputsEqual(new Button("Save", null, alternate))) return Expect.fail("check 2");
+		if (left.inputsEqual(new Button("Save", null, null))) return Expect.fail("check 14");
+		if (left.inputsEqual(new Button("Save", onClick: activate, enabled: false)))
 			return Expect.fail("check 3");
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(90);
-		if (left.inputsEqual(new Button("Save", style, activate, "save"))) return Expect.fail("check 4");
+		if (left.inputsEqual(new Button("Save", style, activate))) return Expect.fail("check 4");
 		if (left.inputsEqual(new Button("Save",
 			onClick: activate,
-			key: "save",
 			accessibilityLabel: "Save document"))) return Expect.fail("check 5");
-		if (left.inputsEqual(new Button("Save", onClick: activate, key: "save", selected: true)))
+		if (left.inputsEqual(new Button("Save", onClick: activate, selected: true)))
 			return Expect.fail("check 6");
-		var classed = new Button("Save", onClick: activate, key: "save", classes: [TestStyles.ToolbarClass]);
-		if (!classed.inputsEqual(new Button("Save", onClick: activate, key: "save",
+		var classed = new Button("Save", onClick: activate, classes: [TestStyles.ToolbarClass]);
+		if (!classed.inputsEqual(new Button("Save", onClick: activate,
 			classes: [TestStyles.ToolbarClass])))
 			return Expect.fail("check 12");
-		if (classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: [TestStyles.OtherClass])))
+		if (classed.inputsEqual(new Button("Save", onClick: activate, classes: [TestStyles.OtherClass])))
 			return Expect.fail("check 13");
-		var icon = new IconButton("save-icon", IconName.Check, "Save", activate);
-		var equalIcon = new IconButton("save-icon", IconName.Check, "Save", activate);
+		var icon = new IconButton(IconName.Check, "Save", activate);
+		var equalIcon = new IconButton(IconName.Check, "Save", activate);
 		if (!icon.inputsEqual(equalIcon) || left.inputsEqual(icon)
 			|| icon.inputsEqual(left)) return Expect.fail("check 7");
-		if (!icon.inputsEqual(new IconButton("save-icon", IconName.Check, "Save", alternate)))
+		if (!icon.inputsEqual(new IconButton(IconName.Check, "Save", alternate)))
 			return Expect.fail("check 8");
 		var unequal = false;
 		Expect.noAllocations("scope-inputs", () -> {

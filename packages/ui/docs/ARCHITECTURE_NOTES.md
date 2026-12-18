@@ -169,8 +169,9 @@ The rules the whole UI follows:
 - **The render tree is output-only.** Scroll offsets, fades and animated transforms are layer properties (ADR 0002
   stage 7); independent nodes are placed after layout without another solve (stage 6); `willEditRetained` goes.
 - **Views and components.** A plain `View` writes `build` and builds in its parent's scope; a `Component` writes its
-  `body` and a `scopeKey`, and its default `build` mounts it in a scope of its own (ADR 0044, which replaced the single
-  interface whose nullable `scopeKey` chose the form).
+  `body` and declares its `kind`, and its default `build` mounts it in a scope of its own at the slot of its kind (ADR
+  0044, which replaced the single interface whose nullable scope key chose the form). Two of one kind side by side each
+  get a slot of their own from their caller (`KeyedView`, `buildKeyed`); two placed at one slot in a build throw.
 - **The frame is a pipeline of typed stages:** input, settle state, run components, settle structure, compare, layout
   and its feedback, paint and composite, semantics. Reference and verify modes are options of the pipeline.
 - **Events are typed enums**, not strings.

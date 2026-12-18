@@ -757,7 +757,7 @@ class UiExplorer implements Disposable {
 		];
 		OverlayHost.appendLayers(this, layers);
 		InspectionOverlay.addHighlight(this, layers);
-		return new Stack("showcase-root", layers, rootStyle);
+		return new Stack(layers, rootStyle);
 	}
 
 	function buildWindowResizeZones():Column {
@@ -774,7 +774,7 @@ class UiExplorer implements Disposable {
 		};
 		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 
-		var north = new Row("window-chrome-north", [
+		var north = new Row([
 			new KeyedView("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
 			new KeyedView("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
@@ -782,15 +782,15 @@ class UiExplorer implements Disposable {
 			new KeyedView("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		var middle = new Row("window-chrome-middle", [
+		var middle = new Row([
 			new KeyedView("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
 				LayoutAxis.fixed(edge), LayoutAxis.grow())),
-			new KeyedView("center", new SizedBox("window-chrome-center", new Text(""),
+			new KeyedView("center", new SizedBox(new Text(""),
 				LayoutAxis.grow(), LayoutAxis.grow())),
 			new KeyedView("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
 				LayoutAxis.fixed(edge), LayoutAxis.grow()))
 		], middleStyle);
-		var south = new Row("window-chrome-south", [
+		var south = new Row([
 			new KeyedView("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
 			new KeyedView("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
@@ -798,7 +798,7 @@ class UiExplorer implements Disposable {
 			new KeyedView("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		return new Column("window-chrome-zones", [
+		return new Column([
 			new KeyedView("north", north),
 			new KeyedView("middle", middle),
 			new KeyedView("south", south)
@@ -807,7 +807,7 @@ class UiExplorer implements Disposable {
 
 	function resizeZone(key:String, kind:WindowDecorationRegionKind,
 			width:LayoutAxis, height:LayoutAxis):View
-		return new WindowChrome(key, kind, new SizedBox(key + "-box", new Text(""), width, height));
+		return new WindowChrome(kind, new SizedBox(new Text(""), width, height));
 
 	function buildShell():View {
 		return ExplorerShell.build(this);
@@ -823,7 +823,7 @@ class UiExplorer implements Disposable {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
 		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
 		style.padding = new Insets(0.0, 0.0, 22.0, 0.0);
-		var pageContent = new Column("page-content-" + (page == null ? "overview" : page.id), items, style);
+		var pageContent = new Column(items, style);
 		return new DefaultTextStyle(pageContent,
 			TextStyleOverride.paragraph(TextWrap.WordCharacter));
 	}
@@ -868,7 +868,7 @@ class UiExplorer implements Disposable {
 		// Published as the editor is laid out: kept here, and shown once sampled (sampleLiveReadings).
 		if (value.focused)
 			textDiagnostics = value;
-		else if (textDiagnostics != null && textDiagnostics.key == value.key)
+		else if (textDiagnostics != null && textDiagnostics.id.equals(value.id))
 			textDiagnostics = null;
 	}
 

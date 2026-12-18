@@ -108,17 +108,17 @@ class TooltipContentTests {
 		function content():View {
 			bump.value;
 			bodyRuns++;
-			var tip = new Tooltip("scoped-tip", new Button("Anchor", null, () -> {}, "scoped-anchor"),
+			var tip = new Tooltip(new Button("Anchor", null, () -> {}),
 				new Text("Hint"), placement: TooltipPlacement.Above, fillAnchor: true);
-			return mode == "feedback" ? new Column("scoped", [
+			return mode == "feedback" ? new Column([
 				new KeyedView("box", new WidthBox(width)),
 				new KeyedView("tip", tip)
-			]) : new Column("scoped", [new KeyedView("tip", tip)]);
+			]) : new Column([new KeyedView("tip", tip)]);
 		}
 		var scope = new TrackedScope("scoped-" + mode, content);
 		var view = function():View {
 			viewBuilds++;
-			return new TooltipOverlayHost(mode == "content" ? scope : new Column("host", [
+			return new TooltipOverlayHost(mode == "content" ? scope : new Column([
 				new KeyedView("outside", new Text("Outside")),
 				new KeyedView("scope", scope)
 			]));
@@ -151,7 +151,7 @@ class TooltipContentTests {
 		var frame = new LayoutFrame(256.0, 192.0);
 
 		// Inline tooltip: the node exists while hidden, with no content.
-		var inlineTip = new Tooltip("inline", new Button("Anchor"), new Text("Hint"));
+		var inlineTip = new Tooltip(new Button("Anchor"), new Text("Hint"));
 		var root = ui.submit(inlineTip, frame);
 		check(root.children.length == 2, "an inline tooltip is an anchor and a tooltip node");
 		check(!visible(root.children[1]), "the inline tooltip starts hidden");
@@ -169,9 +169,9 @@ class TooltipContentTests {
 
 		// An inline tooltip overlapping the previous row must not trap hover or clicks.
 		var clicks = 0;
-		var target = new Tooltip("previous", new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
-		var source = new Tooltip("overlap", new Button("Next"), new Text("Hint"));
-		var pair = new haxeon.ui.widgets.layout.Column("pair", [
+		var target = new Tooltip(new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
+		var source = new Tooltip(new Button("Next"), new Text("Hint"));
+		var pair = new haxeon.ui.widgets.layout.Column([
 			new haxeon.ui.widgets.KeyedView("target", target),
 			new haxeon.ui.widgets.KeyedView("source", source)
 		]);
@@ -203,7 +203,7 @@ class TooltipContentTests {
 
 		// Side-placed tooltip: shown after its hover delay, placed inside the viewport.
 		for (placement in [TooltipPlacement.Below, TooltipPlacement.Above, TooltipPlacement.Right]) {
-			var side = new Tooltip("side-" + placement, new Button("Anchor"), new Text("Hint"),
+			var side = new Tooltip(new Button("Anchor"), new Text("Hint"),
 				placement:, delaySeconds: 0.5);
 			root = ui.submit(side, frame);
 			check(hints(root) == 0, "a hidden " + placement + " tooltip built its content");
@@ -238,7 +238,7 @@ class TooltipContentTests {
 			root = ui.submit(side, frame);
 			check(hints(root) == 0, "the tooltip stayed visible after keyboard focus left");
 		}
-		var suppressed = new Tooltip("suppressed", new Button("Anchor"), new Text("Hint"),
+		var suppressed = new Tooltip(new Button("Anchor"), new Text("Hint"),
 			placement: TooltipPlacement.Right, showWhen: () -> false);
 		root = ui.submit(suppressed, frame);
 		anchor = cast root.children[0].resolved;

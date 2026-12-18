@@ -19,11 +19,14 @@ import haxeon.ui.semantics.Semantics;
  * Painters draw in local coordinates; native layout places the retained list.
  */
 class CanvasView implements View {
+	static final Slot = new haxeon.ui.core.Key("canvas-view");
+
 	/** The style type of CanvasView's nodes, "canvas". */
 	public static final Kind = new StyleType("canvas");
 
-	/** Identifies the canvas among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
@@ -42,15 +45,13 @@ class CanvasView implements View {
 	 * A region painted by `painter`, called with a canvas and the region's laid-out box. Throws when `key` is empty or
 	 * there is no painter.
 	 */
-	public function new(key:String,
-			@:escaping painter:Canvas->ResolvedLayoutItem->Void,
+	public function new(@:escaping painter:Canvas->ResolvedLayoutItem->Void,
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
-			cachePolicy:CachePolicy = CachePolicy.None) {
-		if (key == null || key.isEmpty()
-			|| painter == null) throw new Exception("Canvas views require a stable key and painter");
-		this.key = key;
+			cachePolicy:CachePolicy = CachePolicy.None, ?styleId:String) {
+		this.styleId = styleId;
+		if (painter == null) throw new Exception("Canvas views require painter");
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
 		this.cachePolicy = cachePolicy;
@@ -66,7 +67,7 @@ class CanvasView implements View {
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None):CanvasView {
 		if (painter == null) throw new Exception("Simple canvas views require a painter");
-		return new CanvasView(key, (canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy);
+		return new CanvasView((canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy);
 	}
 
 	/**
@@ -81,10 +82,10 @@ class CanvasView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var nodeId = context.rootId("canvas");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity(Kind, key), style);
+				new StyleIdentity(Kind, styleId), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);

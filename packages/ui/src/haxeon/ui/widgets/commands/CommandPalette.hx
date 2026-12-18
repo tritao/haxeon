@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.commands;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.widgets.KeyedView;
@@ -21,8 +23,9 @@ import haxeon.ui.widgets.commands.SearchPicker;
 
 /** Searchable, virtualized command launcher suitable for editor key palettes. */
 class CommandPalette implements Stateful<CommandPaletteState> {
-	/** Identifies the palette among its siblings, so its state survives rebuilds. Required, and never empty. */
-	public final key:String;
+	/** The kind of component it is, "command-palette". */
+	public static final Kind = new StyleType("command-palette");
+
 
 	/** The registry the commands come from; the build context's when null. */
 	public final registry:Null<CommandRegistry>;
@@ -47,13 +50,10 @@ class CommandPalette implements Stateful<CommandPaletteState> {
 	/** Called with the outcome of each command run. */
 	public final onResult:Null<CommandResult->Void>;
 
-	/** A palette searching every registered command, starting with `query`. Throws when `key` is empty. */
-	public function new(key:String, ?registry:CommandRegistry, ?invocationContext:CommandContext,
+	/** A palette searching every registered command, starting with `query`. */
+	public function new(?registry:CommandRegistry, ?invocationContext:CommandContext,
 			x:Float = 0.0, y:Float = 0.0, query:String = "",
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void, centered:Bool = false) {
-		if (key == null || key.isEmpty())
-			throw new Exception("Command palettes require a stable key");
-		this.key = key;
 		this.registry = registry;
 		this.invocationContext = invocationContext;
 		this.x = x;
@@ -64,13 +64,13 @@ class CommandPalette implements Stateful<CommandPaletteState> {
 		this.onResult = onResult;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is CommandPalette)) return false;
 		var other:CommandPalette = cast previous;
-		return key == other.key && registry == other.registry && invocationContext == other.invocationContext
+		return registry == other.registry && invocationContext == other.invocationContext
 			&& x == other.x && y == other.y && query == other.query && centered == other.centered
 			&& onDismiss == other.onDismiss && onResult == other.onResult;
 	}
@@ -91,7 +91,7 @@ class CommandPalette implements Stateful<CommandPaletteState> {
 			},
 				next -> state.selection = next, onResult, onDismiss);
 		var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
-		return new SearchPicker(key, model,
+		return new SearchPicker(model,
 			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
 				if (onDismiss != null) onDismiss();
 			}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
@@ -225,10 +225,10 @@ private class CommandPaletteItem implements View {
 		];
 		if (checked) {
 			var checkStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
-			children.push(new KeyedView("check", new Align("check", new Text("✓", null,
+			children.push(new KeyedView("check", new Align(new Text("✓", null,
 				color), LayoutAlignmentX.End,
 				LayoutAlignmentY.Center, checkStyle)));
 		}
-		return new Row("command-result", children, rowStyle).build(context);
+		return new Row(children, rowStyle).build(context);
 	}
 }

@@ -1,12 +1,14 @@
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
@@ -24,10 +26,16 @@ class ScopeResource implements Disposable {
 }
 
 @:access(haxeon.ui.core.ViewRoot) class ScopeResourceLeaf implements Stateful<ScopeResource> {
+	public static final Kind = new StyleType("scope-resource-leaf");
+
 	final key:String;
 	public static var released = 0;
 	public function new(key:String) this.key = key;
-	public function scopeKey():String return "resource-" + key;
+	public function kind():StyleType
+		return Kind;
+	// Each leaf is placed at its own key, so another key is another mount with a resource of its own.
+	public function build(context:BuildContext):ViewRoot
+		return @:privateAccess context.mountComponentAt(new Key(key), this);
 	public function createState(context:BuildContext):ScopeResource return new ScopeResource();
 	public function body(context:BuildContext, resource:ScopeResource):ViewRoot
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
@@ -155,7 +163,8 @@ class ScopeResource implements Disposable {
 	store.endFrame();
 	var releasedBeforeHide = ScopeResourceLeaf.released;
 	context.beginFrame();
-	if (context.keepAlive("cached-resource") != cachedRoot) return Expect.fail("check 19");
+	if (context.keepAliveAt(new Key("cached-resource"), TrackedScope.Kind) != cachedRoot)
+		return Expect.fail("check 19");
 	store.endFrame();
 	context.pruneRenderScopes(new IntNodeMap(16));
 	if (ScopeResourceLeaf.released != releasedBeforeHide) return Expect.fail("check 15");

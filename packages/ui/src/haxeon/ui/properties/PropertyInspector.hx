@@ -1,6 +1,8 @@
 package haxeon.ui.properties;
+
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -32,6 +34,9 @@ import haxeon.ui.theme.ThemeTokens;
  * same binding, validation, custom-extension, and undo behavior.
  */
 class PropertyInspector implements Stateful<PropertyInspectorState> {
+	/** The kind of component it is, "property-inspector". */
+	public static final Kind = new StyleType("property-inspector");
+
 	/** The class of a section's header button. */
 	public static final SectionHeaderClass = new StyleClass("inspector-section-header");
 
@@ -45,8 +50,6 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.Focused)
 	];
 
-	/** Identifies the inspector among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The properties shown when there are no sections. */
 	public final descriptors:Array<PropertyDescriptor>;
@@ -88,10 +91,9 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 
 	/**
 	 * An inspector of `sections`, or of `descriptors` grouped by category when there are none. Each section opens as its
-	 * `expanded` gives, and again whenever a later description gives a different value. Throws when `key` is empty.
+	 * `expanded` gives, and again whenever a later description gives a different value.
 	 */
-	public function new(key:String,
-			?descriptors:Array<PropertyDescriptor>,
+	public function new(?descriptors:Array<PropertyDescriptor>,
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry,
 			?sections:Array<PropertyInspectorSection>,
@@ -104,8 +106,6 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 			scrollable:Bool = true,
 			showScrollbar:Bool = true,
 			?onSectionExpanded:String->Bool->Void) {
-		if (key == null || key.isEmpty()) throw new Exception("Property inspectors require a stable key");
-		this.key = key;
 		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
 		this.sections = sections == null ? groupDescriptors(descriptors == null ? [] : descriptors) : sections.copy();
 		if (this.sections.length == 0) throw new Exception("Property inspectors require at least one section");
@@ -133,8 +133,8 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 		this.onSectionExpanded = onSectionExpanded;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropertyInspector)) return false;
@@ -168,7 +168,7 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 			});
 			children.push(new KeyedView("section:" + section.id + ":header", header));
 			if (expanded) children.push(new KeyedView("section:" + section.id + ":body",
-				new PropertyEditor("section:" + section.id, section.descriptors, null, registry, enabled, labelWidth,
+				new PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
 				stackedRows, searchQuery, false)));
 		}
 		var contentStyle = scrollable ? new LayoutStyle() : style;
@@ -177,8 +177,8 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 			contentStyle.height = LayoutAxis.fit();
 		}
 		contentStyle.childGap = 6.0;
-		var content = new Column("sections", children, contentStyle);
-		if (scrollable) new ScrollView("viewport", content, style, ScrollAxis.Vertical, controller,
+		var content = new Column(children, contentStyle);
+		if (scrollable) new ScrollView(content, style, ScrollAxis.Vertical, controller,
 			showScrollbar:, label:).build(context);
 		else {
 			var group = new haxeon.ui.core.RootModifier();
@@ -186,7 +186,7 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 			context.build(content, group);
 		}
 		};
-		if (observed) context.reportBuild("inspector:" + key, 0.0, PlatformClock.now() - started, result);
+		if (observed) context.reportBuild("inspector", 0.0, PlatformClock.now() - started, result);
 		return result;
 	}
 
@@ -260,7 +260,6 @@ private class PropertyInspectorSectionHeader implements View {
 		var button = new Button(label,
 			style,
 			onToggle,
-			key,
 			variant: ButtonVariant.Secondary,
 			classes: [PropertyInspector.SectionHeaderClass],
 			leadingIcon: expanded ? IconName.ChevronDown : IconName.ChevronRight,

@@ -30,6 +30,13 @@ class ScrollView implements Stateful<ScrollViewState> {
 	/** The style type of ScrollView's nodes, "scroll-view". */
 	public static final Kind = new StyleType("scroll-view");
 
+	static final VerticalBarSlot = new Key("vertical-bar");
+
+	static final HorizontalBarSlot = new Key("horizontal-bar");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of a scrollbar's track, "scrollbar-track". */
 	public static final ScrollbarTrackType = new StyleType("scrollbar-track");
 
@@ -44,7 +51,6 @@ class ScrollView implements Stateful<ScrollViewState> {
 	static inline var TouchSlop:Float = 8.0;
 	/** Downward touch pull distance at the top edge required to trigger `onPullRefresh`. */
 	static inline var PullRefreshThreshold:Float = 64.0;
-	final key:String;
 	final child:View;
 	final axis:ScrollAxis;
 
@@ -75,8 +81,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 	public final onTouchScrollStart:Null<Void->Void>;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
-	public function new(key:String,
-			child:View,
+	public function new(child:View,
 			?style:LayoutStyle,
 			axis:ScrollAxis = ScrollAxis.Vertical,
 			?controller:ScrollController,
@@ -88,10 +93,10 @@ class ScrollView implements Stateful<ScrollViewState> {
 			?scrollbarVisibility:ScrollbarVisibility,
 			?scrollbarOverlayHost:RenderNode,
 			?onPullRefresh:Void->Void,
-			?onTouchScrollStart:Void->Void) {
+			?onTouchScrollStart:Void->Void, ?styleId:String) {
+		this.styleId = styleId;
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
 			&& axis != ScrollAxis.Both)) throw new Exception("ScrollView requires a child and a supported axis");
-		this.key = key;
 		this.child = child;
 		this.axis = axis;
 		this.style = style ?? new LayoutStyle();
@@ -107,8 +112,8 @@ class ScrollView implements Stateful<ScrollViewState> {
 		this.onTouchScrollStart = onTouchScrollStart;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):ScrollViewState
 		return new ScrollViewState();
@@ -116,7 +121,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 	public function body(context:BuildContext, state:ScrollViewState):ViewRoot {
 		var id = context.rootId("scroll");
 		var viewport = context.styled(id, LayoutVisualKind.Box,
-			new StyleIdentity(Kind, key), style);
+			new StyleIdentity(Kind, styleId), style);
 		var computed = viewport.computedStyle;
 		// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 		var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
@@ -382,17 +387,17 @@ class ScrollView implements Stateful<ScrollViewState> {
 		// A scrollbar hosted outside the viewport forwards its keys and wheel to the scroll view.
 		var forwardedKey = overlayHost == viewport ? null : new Handler(handleKey);
 		if (scrollbar)
-			overlayHost.add(context.build(new Scrollbar(key, controller, visibility, true,
-				forwardedKey)));
+			overlayHost.add(context.buildKeyed(VerticalBarSlot,
+				new Scrollbar(controller, visibility, true, forwardedKey)));
 		if (horizontalVisibility != null)
-			overlayHost.add(context.build(new Scrollbar(key, controller, horizontalVisibility, false,
-				forwardedKey)));
+			overlayHost.add(context.buildKeyed(HorizontalBarSlot,
+				new Scrollbar(controller, horizontalVisibility, false, forwardedKey)));
 		return viewport;
 	}
 
-	/** The track and thumb of a scrollbar of the scroll view keyed `owner`; one implementation for both axes. */
+	/** The track and thumb of a scroll view's scrollbar; one implementation for both axes. */
 	@:allow(haxeon.ui.widgets.scroll.Scrollbar)
-	static function buildScrollbar(context:BuildContext, owner:String, controller:ScrollController,
+	static function buildScrollbar(context:BuildContext, controller:ScrollController,
 			visibility:ScrollbarVisibilityController, vertical:Bool, drag:ScrollbarDragState):RenderNode {
 		var name = vertical ? "vertical" : "horizontal";
 		var trackStyle = new LayoutStyle();
@@ -404,7 +409,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
 		track.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
-		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType, owner));
+		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType));
 		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
@@ -412,7 +417,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
-		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType, owner));
+		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType));
 		var semantics = new Semantics(AccessibilityRole.Slider,
 			vertical ? "Vertical scroll position" : "Horizontal scroll position") {
 				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
@@ -582,30 +587,31 @@ class ScrollView implements Stateful<ScrollViewState> {
  * the viewport, it forwards its keys (through the newest description's handler) and its wheel to the scroll view.
  */
 internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equatable {
-	final owner:String;
+	/** The kind of component it is, "scrollbar". */
+	public static final Kind = new StyleType("scrollbar");
+
 	final controller:Shared<ScrollController>;
 	final visibility:Shared<ScrollbarVisibilityController>;
 	final vertical:Bool;
 	final forwardKey:Null<Handler<UiEvent->Void>>;
 
-	public function new(owner:String, controller:ScrollController, visibility:ScrollbarVisibilityController,
+	public function new(controller:ScrollController, visibility:ScrollbarVisibilityController,
 			vertical:Bool, forwardKey:Null<Handler<UiEvent->Void>>) {
-		this.owner = owner;
 		this.controller = new Shared(controller);
 		this.visibility = new Shared(visibility);
 		this.vertical = vertical;
 		this.forwardKey = forwardKey;
 	}
 
-	public function scopeKey():String
-		return vertical ? "vertical-scrollbar" : "horizontal-scrollbar";
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):ScrollbarDragState
 		return new ScrollbarDragState();
 
 	public function body(context:BuildContext, drag:ScrollbarDragState):ViewRoot {
 		var controller = this.controller.value, visibility = this.visibility.value;
-		var track = ScrollView.buildScrollbar(context, owner, controller, visibility, vertical, drag);
+		var track = ScrollView.buildScrollbar(context, controller, visibility, vertical, drag);
 		if (forwardKey != null) {
 			var latest:Void->Scrollbar = context.latestDescription();
 			function key(event:UiEvent):Void {

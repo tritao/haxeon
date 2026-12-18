@@ -34,9 +34,9 @@ import haxeon.ui.widgets.scroll.ScrollView;
 	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
-		var root = new Column("buttons", [
-			new KeyedView("first", new CanvasView("first", (_, _) -> {}, style, "First")),
-			new KeyedView("second", new CanvasView("second", (_, _) -> {}, style, "Second"))
+		var root = new Column([
+			new KeyedView("first", new CanvasView((_, _) -> {}, style, "First")),
+			new KeyedView("second", new CanvasView((_, _) -> {}, style, "Second"))
 		]).build(context).node();
 		for (child in root.children) child.focusable = true;
 		root.children[0].on(UiEventKind.Click, handler);
@@ -182,8 +182,7 @@ class LiveUiHooksTests {
 		var scrollStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(80)};
 		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(600)};
 		var scrollController = new ScrollController();
-		var scrollView = new ScrollView("live-scroll",
-			new Column("content", [], contentStyle),
+		var scrollView = new ScrollView(new Column([], contentStyle),
 			scrollStyle,
 			ScrollAxis.Vertical,
 			scrollController);
@@ -224,12 +223,12 @@ class LiveUiHooksTests {
 		check(standaloneSpring.active && standaloneSpring.isScheduled(), "spring must be active before release");
 
 		frame.deltaSeconds = 0.0;
-		var progressNode = progressContext.submit(new ProgressBar("live-progress", 0.0, 0.0, 1.0,
+		var progressNode = progressContext.submit(new ProgressBar(0.0, 0.0, 1.0,
 			animationDuration: 0.4), frame);
 		var painter:ProgressPainter = progressContext.mountState(progressNode.id, ProgressPainter);
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		frame.deltaSeconds = 0.15;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.value > 0.0 && painter.tween.value < 1.0 && painter.tween.isScheduled(),
 			'progress tween must be in flight before release: value=${painter.tween.value}');
 
@@ -242,11 +241,11 @@ class LiveUiHooksTests {
 			"release must clear ProgressBar tween active state");
 
 		frame.deltaSeconds = 0.0;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.active && painter.tween.isScheduled() && progressContext.animations.activeCount > 0,
 			"rebuild after release must re-track an unfinished determinate ProgressBar tween");
 		frame.deltaSeconds = 0.5;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.value == 1.0 && !painter.tween.active,
 			'determinate ProgressBar must finish reaching its target after release: value=${painter.tween.value}');
 		progressContext.dispose();

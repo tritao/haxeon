@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
@@ -23,13 +25,17 @@ import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
 class TableView implements Stateful<TableState> {
+	static final Slot = new haxeon.ui.core.Key("table-view");
+
+	/** The kind of component it is, "table-view". */
+	public static final Kind = new StyleType("table-view");
+
 	static inline var minimumColumnWidth:Float = 24.0;
 
 	/**
 	 * Identifies the table among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
 	 */
-	public final key:String;
 
 	/** How many rows the table has. */
 	public final rowCount:Int;
@@ -90,8 +96,7 @@ class TableView implements Stateful<TableState> {
 	 * A table of `rowCount` rows of `rowHeight` over `columns`, `cellBuilder` building each visible cell. Throws when
 	 * `key` is empty.
 	 */
-	public function new(key:String,
-			rowCount:Int,
+	public function new(rowCount:Int,
 			columns:Array<TableColumn>,
 			rowHeight:Float,
 			@:escaping cellBuilder:Int->TableColumn->View,
@@ -110,7 +115,7 @@ class TableView implements Stateful<TableState> {
 			?onSort:Int->Bool->Void,
 			?onColumnResized:Int->Float->Void,
 			?virtualization:VirtualizationPolicy) {
-		if (key == null || key.isEmpty() || rowCount < 0 || columns == null || rowHeight <= 0.0 || headerHeight <= 0.0
+		if (rowCount < 0 || columns == null || rowHeight <= 0.0 || headerHeight <= 0.0
 			|| !finite(rowHeight) || !finite(headerHeight) || cellBuilder == null || viewportWidth <= 0.0
 			|| viewportHeight
 			<= 0.0 || !finite(viewportWidth) || !finite(viewportHeight) || selectedRow < -1 || selectedRow >= rowCount
@@ -124,7 +129,6 @@ class TableView implements Stateful<TableState> {
 				|| columnKeys.exists(column.key)) throw new Exception("Table columns require unique metadata keys");
 			columnKeys.set(column.key, true);
 		}
-		this.key = key;
 		this.rowCount = rowCount;
 		this.columns = columns.copy();
 		this.rowHeight = rowHeight;
@@ -147,14 +151,15 @@ class TableView implements Stateful<TableState> {
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TableView)) return false;
 		var other:TableView = cast previous;
 		if (columns.length != other.columns.length) return false;
 		for (index in 0...columns.length) if (columns[index] != other.columns[index]) return false;
-		return key == other.key && rowCount == other.rowCount && rowHeight == other.rowHeight
+		return rowCount == other.rowCount && rowHeight == other.rowHeight
 			&& headerHeight == other.headerHeight && cellBuilder == other.cellBuilder
 			&& rowKeyForIndex == other.rowKeyForIndex && controller == other.controller
 			&& selectedRow == other.selectedRow && selectedColumn == other.selectedColumn
@@ -232,14 +237,14 @@ class TableView implements Stateful<TableState> {
 		var bodyStyle = viewportStyle;
 		if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height = LayoutAxis.fixed(bodyFallbackHeight);
 		else bodyStyle.height = LayoutAxis.grow();
-		var body = new VirtualGrid('${key}-body', rowCount, columns.length, rowHeight, columnWidthAt(0),
+		var body = new VirtualGrid(rowCount, columns.length, rowHeight, columnWidthAt(0),
 			(row:Int,
 			column:Int) -> {
 				var columnData = columns[column];
 				var child = cellBuilder(row, columnData);
 				if (child == null)
 					throw new Exception('TableView cell builder returned null for $row,${columnData.key}');
-				return new TableSelectionCell("selection", child,
+				return new TableSelectionCell(child,
 					state.selectedRow == row && state.selectedColumn == column);
 			}, bodyStyle, (row:Int, column:Int) -> {
 			var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
@@ -255,7 +260,7 @@ class TableView implements Stateful<TableState> {
 				context.requestFocusAfterLayout(id);
 			}
 		}, columnWidths(), virtualization);
-		var header = new TableHeader("header", columns, headerHeight, totalWidth, controller, (index:Int,
+		var header = new TableHeader(columns, headerHeight, totalWidth, controller, (index:Int,
 			delta:Float) -> {
 				resizeColumn(state, index, columns[index].width + delta);
 			}, (index:Int) -> {
@@ -270,7 +275,7 @@ class TableView implements Stateful<TableState> {
 		};
 		var grid = new haxeon.ui.core.RootModifier();
 		grid.semantics = semantics;
-		return context.build(new Column("table-content", children, viewportStyle), grid);
+		return context.build(new Column(children, viewportStyle), grid);
 	}
 
 	/** Resizes a column, clamping interactive changes to a usable minimum. */
@@ -378,7 +383,8 @@ class TableState implements Observable {
 }
 
 private class TableHeader implements View {
-	final key:String;
+	static final Slot = new Key("header");
+
 	final columns:Array<TableColumn>;
 	final headerHeight:Float;
 	final totalWidth:Float;
@@ -388,8 +394,7 @@ private class TableHeader implements View {
 	final sortColumn:Int;
 	final sortAscending:Bool;
 
-	public function new(key:String,
-			columns:Array<TableColumn>,
+	public function new(columns:Array<TableColumn>,
 			headerHeight:Float,
 			totalWidth:Float,
 			controller:ScrollController,
@@ -397,7 +402,6 @@ private class TableHeader implements View {
 			@:escaping onSort:Int->Void,
 			sortColumn:Int,
 			sortAscending:Bool) {
-		this.key = key;
 		this.columns = columns;
 		this.headerHeight = headerHeight;
 		this.totalWidth = totalWidth;
@@ -409,7 +413,7 @@ private class TableHeader implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var viewportStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(headerHeight),
@@ -426,7 +430,7 @@ private class TableHeader implements View {
 			for (index in 0...columns.length) {
 				var column = columns[index];
 				var columnIndex = index;
-				headerCells.push(new KeyedView('column:${column.key}', new TableHeaderCell("cell", column, columnIndex,
+				headerCells.push(new KeyedView('column:${column.key}', new TableHeaderCell(column, columnIndex,
 					headerHeight, sortColumn == columnIndex ? (sortAscending ? " ↑" : " ↓") : "",
 					(delta:Float) -> {
 						onResize(columnIndex, delta);
@@ -438,14 +442,16 @@ private class TableHeader implements View {
 			rowSemantics.columnCount = columns.length;
 			var headerRow = new haxeon.ui.core.RootModifier();
 			headerRow.semantics = rowSemantics;
-			viewport.add(context.build(new Row("header-content", headerCells, contentStyle), headerRow));
+			viewport.add(context.build(new Row(headerCells, contentStyle), headerRow));
 			return viewport;
 		});
 	}
 }
 
 private class TableHeaderCell implements Stateful<TableColumnResizeState> {
-	final key:String;
+	/** The kind of component it is, "table-header-cell". */
+	public static final Kind = new StyleType("table-header-cell");
+
 	final column:TableColumn;
 	final columnIndex:Int;
 	final headerHeight:Float;
@@ -453,14 +459,12 @@ private class TableHeaderCell implements Stateful<TableColumnResizeState> {
 	final onResize:Float->Void;
 	final onSort:Void->Void;
 
-	public function new(key:String,
-			column:TableColumn,
+	public function new(column:TableColumn,
 			columnIndex:Int,
 			headerHeight:Float,
 			sortSuffix:String,
 			@:escaping onResize:Float->Void,
 			@:escaping onSort:Void->Void) {
-		this.key = key;
 		this.column = column;
 		this.columnIndex = columnIndex;
 		this.headerHeight = headerHeight;
@@ -469,8 +473,8 @@ private class TableHeaderCell implements Stateful<TableColumnResizeState> {
 		this.onSort = onSort;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):TableColumnResizeState
 		return new TableColumnResizeState();
@@ -538,18 +542,18 @@ internal class TableColumnResizeState {
 }
 
 private class TableSelectionCell implements View {
-	final key:String;
+	static final Slot = new Key("selection");
+
 	final child:View;
 	final selected:Bool;
 
-	public function new(key:String, child:View, selected:Bool) {
-		this.key = key;
+	public function new(child:View, selected:Bool) {
 		this.child = child;
 		this.selected = selected;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -573,8 +577,8 @@ class TableColumn {
 
 	/** A column headed `label`, `width` pixels wide. */
 	public function new(key:String, label:String, width:Float) {
-		if (key == null || key.isEmpty() || width <= 0.0 || !finite(width))
-			throw new Exception("Table columns require a stable key and finite positive width");
+		if (width <= 0.0 || !finite(width))
+			throw new Exception("Table columns require finite positive width");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.width = width;

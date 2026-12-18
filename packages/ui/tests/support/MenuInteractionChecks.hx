@@ -11,7 +11,7 @@ import haxeon.ui.widgets.overlays.Menu;
 class MenuInteractionChecks {
 	public static function run(context:UiContext):Void {
 		var dialogFrame = new LayoutFrame(320.0, 240.0);
-		var returnFocusView = new Button("Menu origin", null, null, "menu-focus-origin");
+		var returnFocusView = new Button("Menu origin", null, null);
 		// Pointer invocation owns keyboard focus without choosing an action.
 		var origin = context.submit(returnFocusView, dialogFrame);
 		if (!context.focusWidget(origin.id)) throw new Exception("Menu origin must accept focus");
@@ -22,8 +22,8 @@ class MenuInteractionChecks {
 		};
 		var pointerDismissals = 0;
 		function pointerMenuView(selectFirstOnOpen:Bool):Menu
-			return new Menu("pointer-menu-smoke",
-				[new MenuItem("disabled-first", "Unavailable", null, false), new MenuItem("first", "First", () -> {
+			return new Menu([new MenuItem("disabled-first", "Unavailable", null, false),
+				new MenuItem("first", "First", () -> {
 					pointerChoice = "first";
 				}), new MenuItem("disabled-middle", "Unavailable", null, false),
 					new MenuItem("last", "Last", () -> {
@@ -90,7 +90,7 @@ class MenuInteractionChecks {
 			throw new Exception("Moving from an item to the backdrop must clear pointer selection");
 		context.submit(returnFocusView, dialogFrame);
 		var emptyDismissals = 0;
-		var emptyMenuRoot = context.submit(new Menu("empty-menu-smoke", [], 16.0, 16.0, () -> {
+		var emptyMenuRoot = context.submit(new Menu([], 16.0, 16.0, () -> {
 			emptyDismissals++;
 		}), dialogFrame);
 		if (!emptyMenuRoot.id.equals(context.focus.focusedId))

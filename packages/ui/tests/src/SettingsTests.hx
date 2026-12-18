@@ -32,9 +32,9 @@ class SettingsTests {
 		explicit.preserveExplicitDefault = true;
 		registry.define("editor/indentation/width", PropertyType.Int, PropertyValue.Int(4), explicit);
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel("improvements", store);
+		var panel = new SettingsPanel(store);
 		panel.select("editor/fonts");
-		var reopened = new SettingsPanel("improvements", store);
+		var reopened = new SettingsPanel(store);
 		check(reopened.selectedCategory == "editor/fonts", "reopening restores the selected category");
 		panel.setFilter("whole scale");
 		var descriptor = descriptorsOf(panel)[0];
@@ -65,7 +65,7 @@ class SettingsTests {
 		registry.define("editor/fonts/fallback", PropertyType.Text, PropertyValue.Text(""), advanced);
 		registry.define("terminal/fonts/size", PropertyType.Int, PropertyValue.Int(15));
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel("discovery", store);
+		var panel = new SettingsPanel(store);
 		check(panel.categoryCount("editor/fonts") == 2, "category counts hide advanced settings");
 		panel.setFilter("fonts");
 		check(panel.categoryCount("editor/fonts") == 3 && panel.categoryCount("terminal/fonts") == 1,
@@ -96,7 +96,7 @@ class SettingsTests {
 		check(restarted.restartChanges().length == 0, "saved startup overrides do not request another restart");
 		restarted.reset("editor/fonts/path");
 		check(restarted.restartChanges().length == 1, "resetting a startup override to default requires a restart");
-		var resetPanel = new SettingsPanel("reset-restart", restarted);
+		var resetPanel = new SettingsPanel(restarted);
 		resetPanel.showRestartChanges();
 		check(restarted.isDefault("editor/fonts/path") && descriptorsOf(resetPanel).length == 1,
 			"restart filter includes resets to defaults that modified-only would hide");
@@ -479,7 +479,7 @@ class SettingsTests {
 	/** The dialog's state: selection follows the filter, and the inspector's sections are kept while nothing changes. */
 	public static function checkPanel():Void {
 		var changes = 0;
-		var panel = new SettingsPanel("settings", new SettingsStore(catalogRegistry()), () -> changes++);
+		var panel = new SettingsPanel(new SettingsStore(catalogRegistry()), () -> changes++);
 		check(panel.selectedCategory == "interface/editor", "the first category starts selected");
 		var sections = shown(panel);
 		check(sections == panel.currentSections(), "the sections are kept between frames");
@@ -629,8 +629,7 @@ class SettingsTests {
 	public static function checkShortcutsPanel():Void {
 		var log:Array<String> = [];
 		var changes = 0;
-		var panel = new ShortcutsPanel("shortcuts",
-			new ShortcutBindings(sampleCommands(log), new SettingsStore(sampleRegistry())),
+		var panel = new ShortcutsPanel(new ShortcutBindings(sampleCommands(log), new SettingsStore(sampleRegistry())),
 			() -> changes++);
 		var groups = panel.groups();
 		check([for (group in groups) group.name].join(",") == "editor,scene,viewport",

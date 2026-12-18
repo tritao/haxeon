@@ -16,8 +16,6 @@ class CommandButton implements View {
 	/** The class a command button adds to its `Button`. */
 	public static final CommandButtonClass = new StyleClass("command-button");
 
-	/** Identifies the button among its siblings, so its state survives rebuilds. */
-	public final key:String;
 
 	/** The command the button runs, whose label and enabled state it shows. */
 	public final commandId:String;
@@ -45,8 +43,7 @@ class CommandButton implements View {
 	public final onResult:Null<CommandResult->Void>;
 
 	/** A button running the command `commandId`. */
-	public function new(key:String,
-			commandId:String,
+	public function new(commandId:String,
 			?registry:CommandRegistry,
 			?invocationContext:CommandContext,
 			?style:LayoutStyle,
@@ -54,10 +51,8 @@ class CommandButton implements View {
 			variant:ButtonVariant = ButtonVariant.Secondary,
 			?displayLabel:String,
 			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
-		if (key == null || key.isEmpty()
-			|| commandId == null
+		if (commandId == null
 			|| commandId.isEmpty()) throw new Exception("Command buttons require stable keys and command IDs");
-		this.key = key;
 		this.commandId = commandId;
 		this.registry = registry;
 		this.invocationContext = invocationContext;
@@ -74,7 +69,7 @@ class CommandButton implements View {
 		var invocation = invocationContext;
 		var command = commands.get(commandId);
 		if (command == null) {
-			var missing = new Button("Missing command: " + commandId, style, key:, enabled: false);
+			var missing = new Button("Missing command: " + commandId, style, enabled: false);
 			return missing.build(context);
 		}
 		var flags = invocation == null ? context.commandFlags(commands,
@@ -85,7 +80,7 @@ class CommandButton implements View {
 			var actualContext = invocation == null ? context.commandContext : invocation;
 			var result = commands.executeContext(commandId, actualContext);
 			if (onResult != null) onResult(result);
-		}, key, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
+		}, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
 			classes: [CommandButtonClass].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
 		return button.build(context);
 	}

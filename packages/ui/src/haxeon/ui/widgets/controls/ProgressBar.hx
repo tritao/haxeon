@@ -32,6 +32,9 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
 	public static final Kind = new StyleType("progress-bar");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The theme's rules for progress bars, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind), [
@@ -43,7 +46,6 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	/**
 	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.
 	 */
-	public final key:String;
 
 	/** What is in progress, which assistive technology announces. */
 	public final label:Null<String>;
@@ -69,18 +71,17 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	 * A bar showing `value` between `minimum` and `maximum`, clamped into that range. Throws when `key` is empty, a
 	 * number is not finite, or the range is empty.
 	 */
-	public function new(key:String,
-			value:Float,
+	public function new(value:Float,
 			minimum:Float = 0.0,
 			maximum:Float = 1.0,
 			?label:String,
 			?style:LayoutStyle,
 			mode:ProgressMode = ProgressMode.Determinate,
-			animationDuration:Float = 0.22) {
-		if (key == null || key.isEmpty() || !finite(value)
+			animationDuration:Float = 0.22, ?styleId:String) {
+		this.styleId = styleId;
+		if (!finite(value)
 			|| !finite(minimum) || !finite(maximum)
 			|| maximum <= minimum) throw new Exception("Progress values and range are invalid");
-		this.key = key;
 		this.label = label;
 		this.value = value.clamp(minimum, maximum);
 		this.minimum = minimum;
@@ -90,12 +91,13 @@ class ProgressBar implements Stateful<ProgressPainter> {
 		this.animationDuration = animationDuration;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ProgressBar)) return false;
 		var other:ProgressBar = cast previous;
-		return key == other.key && label == other.label && value == other.value && minimum == other.minimum
+		return styleId == other.styleId && label == other.label && value == other.value && minimum == other.minimum
 			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
 			&& style == other.style;
 	}
@@ -106,7 +108,7 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
 		var nodeId = context.rootId("progress");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		var identity = new StyleIdentity(Kind, key);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

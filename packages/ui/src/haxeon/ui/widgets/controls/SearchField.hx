@@ -1,8 +1,10 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ChosenValue;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Row;
@@ -25,6 +27,9 @@ import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
 class SearchField implements Stateful<ChosenValue<String>> {
+	/** The kind of component it is, "search-field". */
+	public static final Kind = new StyleType("search-field");
+
 	/** The class of a search field's text field. */
 	public static final InputClass = new StyleClass("search-input");
 
@@ -37,8 +42,6 @@ class SearchField implements Stateful<ChosenValue<String>> {
 		])
 	];
 
-	/** Identifies the field among its siblings, so its text and focus survive rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The query. */
 	public final value:String;
@@ -61,17 +64,14 @@ class SearchField implements Stateful<ChosenValue<String>> {
 	/** Called with the query when the user presses Enter. */
 	public final onSubmit:Null<String->Void>;
 
-	/** A search field showing `value`. Throws when `key` is empty. */
-	public function new(key:String,
-			value:String = "",
+	/** A search field showing `value`. */
+	public function new(value:String = "",
 			?onChange:String->Void,
 			?style:LayoutStyle,
 			placeholder:String = "Search",
 			?label:String,
 			enabled:Bool = true,
 			?onSubmit:String->Void) {
-		if (key == null || key.isEmpty()) throw new Exception("Search fields require a stable key");
-		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
@@ -81,13 +81,13 @@ class SearchField implements Stateful<ChosenValue<String>> {
 		this.onSubmit = onSubmit;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is SearchField)) return false;
 		var other:SearchField = cast previous;
-		return key == other.key && value == other.value && placeholder == other.placeholder && label == other.label
+		return value == other.value && placeholder == other.placeholder && label == other.label
 			&& enabled == other.enabled && onChange == other.onChange && onSubmit == other.onSubmit
 			&& (style == null
 			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
@@ -109,16 +109,16 @@ class SearchField implements Stateful<ChosenValue<String>> {
 		var value = chosen.value;
 		var iconSize = touchSized ? 18.0 : 15.0;
 		var leadingBox = touchSized ? 20.0 : 18.0;
-		var icon = new Icon("search-icon", IconName.Search, iconSize, context.theme.tokens.textSecondary);
+		var icon = new Icon(IconName.Search, iconSize, context.theme.tokens.textSecondary);
 		var leadingStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(leadingBox),
 			height = LayoutAxis.fixed(leadingBox)
 		};
-		var leading = new Align("leading", icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
+		var leading = new Align(icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
 
 		var inputStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
 		// The field's box is the row around it; the theme's search-input rule makes the input's own box invisible.
-		var input = new TextField("input", value, next -> {
+		var input = new TextField(value, next -> {
 			value = next;
 			chosen.value = next;
 			if (onChange != null) onChange(next);
@@ -145,11 +145,11 @@ class SearchField implements Stateful<ChosenValue<String>> {
 				value = "";
 				chosen.value = "";
 				if (onChange != null) onChange("");
-			}, "clear", enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
+			}, enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
 				accessibilityLabel: "Clear search");
 			children.push(new KeyedView("clear", clear));
 		}
-		return new Row("search-field", children, style).build(context);
+		return new Row(children, style).build(context);
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {

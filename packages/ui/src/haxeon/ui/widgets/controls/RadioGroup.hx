@@ -1,7 +1,9 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ChosenValue;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -17,7 +19,9 @@ import haxeon.ui.widgets.controls.Radio;
 
 /** Exclusive radio options with stable selected state and arrow-key traversal. */
 class RadioGroup implements Stateful<ChosenValue<String>> {
-	final key:Key;
+	/** The kind of component it is, "radio-group". */
+	public static final Kind = new StyleType("radio-group");
+
 	/** The choices, in the order shown; keys and values are unique. */
 	public final options:Array<RadioOption>;
 
@@ -32,12 +36,10 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 	var hasChangeHandler:Bool;
 
 	/** A group of radio buttons for `options`, with `value` chosen. Throws when two options share a key or a value. */
-	public function new(key:String,
-			options:Array<RadioOption>,
+	public function new(options:Array<RadioOption>,
 			value:String,
 			?onChange:String->Void,
 			?style:LayoutStyle) {
-		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		this.value = value == null ? "" : value;
 		this.style = defaultStyle().overriddenBy(style);
@@ -55,8 +57,8 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 		}
 	}
 
-	public function scopeKey():String
-		return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is RadioGroup)) return false;
@@ -67,7 +69,7 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 			if (option != was && (option.key != was.key || option.label != was.label || option.value != was.value
 				|| option.enabled != was.enabled)) return false;
 		}
-		return key == other.key && value == other.value && onChange == other.onChange
+		return value == other.value && onChange == other.onChange
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
@@ -93,7 +95,7 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 			if (hasChangeHandler) onChange(next);
 		};
 		for (option in options) {
-			var radio = new Radio(option.key, option.label, option.value, option.value == active, next -> {
+			var radio = new Radio(option.label, option.value, option.value == active, next -> {
 				select(next);
 			}, null, option.enabled);
 			var radioIndex = nodes.length;
@@ -113,7 +115,7 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 					event.preventDefault();
 				}
 			});
-			var node = context.build(radio, modifier);
+			var node = context.buildKeyed(new Key(option.key), radio, modifier);
 			root.add(node);
 			nodes.push(node);
 		}
@@ -152,7 +154,7 @@ class RadioOption {
 
 	/** An option for a `RadioGroup`. Throws when `key` or `value` is empty. */
 	public function new(key:String, label:String, value:String, enabled:Bool = true) {
-		if (key == null || key.isEmpty() || value == null || value.isEmpty())
+		if (value == null || value.isEmpty())
 			throw new Exception("Radio options require stable keys and non-empty values");
 		this.key = key;
 		this.label = label == null ? "" : label;

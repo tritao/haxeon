@@ -37,7 +37,7 @@ import haxeon.ui.widgets.controls.Select;
 			if (!focus.focus(id)) throw new Exception("Selection requested focus on a non-focusable label or icon");
 			return true;
 		});
-		var view = new Select("select", [new SelectOption("a", "A", 1), new SelectOption("b", "B", 2)], 1);
+		var view = new Select([new SelectOption("a", "A", 1), new SelectOption("b", "B", 2)], 1);
 		context.beginFrame();
 		var root = view.build(context).node();
 		resolve(root);

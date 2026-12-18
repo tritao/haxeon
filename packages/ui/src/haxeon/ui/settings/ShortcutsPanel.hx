@@ -31,8 +31,6 @@ import haxeon.ui.widgets.text.Text;
  * scope used is moved to this one, and the panel says so.
  */
 class ShortcutsPanel implements View implements Observable {
-	/** Identifies the panel among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The commands' shortcuts, which the panel edits. */
 	public final bindings:ShortcutBindings;
@@ -49,11 +47,8 @@ class ShortcutsPanel implements View implements Observable {
 	/** Width of each row's shortcut button. */
 	public final shortcutWidth:Float;
 
-	/** A panel editing `bindings`. Throws when `key` is empty. */
-	public function new(key:String, bindings:ShortcutBindings, ?onChanged:Void->Void, shortcutWidth:Float = 240.0) {
-		if (key == null || key.isEmpty())
-			throw new Exception("Shortcut panels require a stable key");
-		this.key = key;
+	/** A panel editing `bindings`. */
+	public function new(bindings:ShortcutBindings, ?onChanged:Void->Void, shortcutWidth:Float = 240.0) {
 		this.bindings = bindings;
 		filter = "";
 		recordingId = null;
@@ -178,16 +173,16 @@ class ShortcutsPanel implements View implements Observable {
 		var scrollStyle = fill();
 		var children:Array<KeyedView> = [
 			new KeyedView("filter",
-				new SearchField(key + ":filter", filter, setFilter, searchStyle, "Filter by name or shortcut")),
+				new SearchField(filter, setFilter, searchStyle, "Filter by name or shortcut")),
 			new KeyedView("list",
-				new ScrollView(key + ":list", new Column(key + ":rows", rows, listStyle), scrollStyle))
+				new ScrollView(new Column(rows, listStyle), scrollStyle))
 		];
 		if (notice != null)
 			children.push(new KeyedView("notice", new Text(notice)));
 		var columnStyle = fill();
 		columnStyle.childGap = 8.0;
 		columnStyle.padding = new Insets(0.0, 8.0, 0.0, 0.0);
-		return new Column(key, children, columnStyle).build(context);
+		return new Column(children, columnStyle).build(context);
 	}
 
 	function row(id:String):View {
@@ -198,13 +193,13 @@ class ShortcutsPanel implements View implements Observable {
 		var captureStyle = new LayoutStyle();
 		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
 		var capture = new Button(recording ? "Press a shortcut... (Esc cancels)" : shortcutText(id), captureStyle,
-			() -> record(id), "shortcut:" + id);
+			() -> record(id));
 		children.push(new KeyedView("capture", new ShortcutCapture(capture, recording, this)));
 		if (bindings.commands.hasCustomShortcuts(id))
-			children.push(new KeyedView("reset", new IconButton("shortcut-reset:" + id, IconName.Reset,
+			children.push(new KeyedView("reset", new IconButton(IconName.Reset,
 				"Reset " + labelOf(id) + " to its default shortcut", () -> reset(id))));
 		if (bindings.commands.shortcutsFor(id).length > 0)
-			children.push(new KeyedView("clear", new IconButton("shortcut-clear:" + id, IconName.Close,
+			children.push(new KeyedView("clear", new IconButton(IconName.Close,
 				"Remove the shortcuts of " + labelOf(id), () -> clear(id))));
 		var rowStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -214,7 +209,7 @@ class ShortcutsPanel implements View implements Observable {
 			childGap = 8.0,
 			padding = new Insets(12.0, 0.0, 0.0, 0.0)
 		};
-		return new Row(key + ":row:" + id, children, rowStyle);
+		return new Row(children, rowStyle);
 	}
 
 	function labelOf(id:String):String {

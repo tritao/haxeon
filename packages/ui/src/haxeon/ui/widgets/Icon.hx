@@ -18,8 +18,8 @@ import haxeon.ui.semantics.Semantics;
 
 /** Font-independent vector icon rendered from an embedded typed path. */
 class Icon implements View {
-	/** Identifies the icon among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	static final Slot = new haxeon.ui.core.Key("icon");
+
 
 	/** Which icon it shows. */
 	public final name:IconName;
@@ -33,12 +33,10 @@ class Icon implements View {
 	/** Its accessible name; without one it is decorative and assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** The icon `name`, `size` pixels square. Throws when `key` is empty or `size` is not positive and finite. */
-	public function new(key:String, name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
-		if (key == null || key.isEmpty()
-			|| size <= 0.0
-			|| !size.isFinite()) throw new Exception("Icons require a stable key and positive finite size");
-		this.key = key;
+	/** The icon `name`, `size` pixels square. Throws when `size` is not positive and finite. */
+	public function new(name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
+		if (size <= 0.0
+			|| !size.isFinite()) throw new Exception("Icons require positive finite size");
 		this.name = name;
 		this.color = color;
 		this.label = label;
@@ -48,7 +46,7 @@ class Icon implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom, style);
 			node.hitTestSelf = false;
 			var paintColor = color == null ? context.theme.tokens.textPrimary : color;

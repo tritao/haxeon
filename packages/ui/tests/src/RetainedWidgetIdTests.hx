@@ -27,7 +27,8 @@ class RetainedWidgetIdMain {
 		abandonedScope = context.scope;
 		context.stateStore.endFrame();
 		context.beginFrame();
-		if (context.keepAlive("cached") != root) throw new Exception("Keeping the body alive did not find it");
+		if (context.keepAliveAt(new haxeon.ui.core.Key("cached"), TrackedScope.Kind) != root)
+			throw new Exception("Keeping the body alive did not find it");
 		context.stateStore.endFrame();
 		mounted = new IntNodeMap(16);
 		context.pruneKeyCaches(mounted, true);

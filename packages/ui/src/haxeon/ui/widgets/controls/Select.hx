@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -27,6 +29,9 @@ import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
 class Select<T> implements Stateful<SelectState<T>> {
+	/** The kind of component it is, "select". */
+	public static final Kind = new StyleType("select");
+
 	/** The class of the button that opens a select. */
 	public static final TriggerClass = new StyleClass("select-trigger");
 
@@ -47,7 +52,6 @@ class Select<T> implements Stateful<SelectState<T>> {
 		])
 	];
 
-	final key:Key;
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
 
@@ -68,13 +72,11 @@ class Select<T> implements Stateful<SelectState<T>> {
 	public final accessibilityLabel:Null<String>;
 
 	/**
-	 * A drop-down list of `options` showing the one whose value is `value`. Throws when `key` is empty or two options
+	 * A drop-down list of `options` showing the one whose value is `value`. Throws when two options
 	 * share a key.
 	 */
-	public function new(key:String, options:Array<SelectOption<T>>, value:T, ?onChange:T->Void, ?style:LayoutStyle,
+	public function new(options:Array<SelectOption<T>>, value:T, ?onChange:T->Void, ?style:LayoutStyle,
 			enabled:Bool = true, ?accessibilityLabel:String) {
-		if (key == null || key.isEmpty()) throw new Exception("Select requires a stable non-empty key");
-		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		this.value = value;
 		hasChangeHandler = onChange != null;
@@ -91,15 +93,15 @@ class Select<T> implements Stateful<SelectState<T>> {
 		this.accessibilityLabel = accessibilityLabel;
 	}
 
-	public function scopeKey():String
-		return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Select)) return false;
 		var other:Select<T> = cast previous;
 		if (options.length != other.options.length) return false;
 		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
-		return key == other.key && sameValue(value, other.value) && enabled == other.enabled
+		return sameValue(value, other.value) && enabled == other.enabled
 			&& onChange == other.onChange && accessibilityLabel == other.accessibilityLabel
 			&& sameStyle(style, other.style);
 	}
@@ -201,7 +203,6 @@ class Select<T> implements Stateful<SelectState<T>> {
 			selectedLabel,
 			triggerStyle,
 			toggleOpen,
-			"trigger",
 			enabled: enabled && firstEnabled >= 0,
 			classes: [TriggerClass],
 			// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
@@ -353,10 +354,8 @@ class SelectOption<T> {
 	/** Whether it can be chosen. */
 	public final enabled:Bool;
 
-	/** An option for a `Select` or `ComboBox`. Throws when `key` is empty. */
+	/** An option for a `Select` or `ComboBox`. */
 	public function new(key:String, label:String, value:T, enabled:Bool = true) {
-		if (key == null || key.isEmpty())
-			throw new Exception("Select options require stable non-empty keys");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.value = value;

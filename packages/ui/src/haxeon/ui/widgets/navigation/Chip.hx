@@ -20,11 +20,12 @@ class Chip implements Component {
 	/** The style type of its root, "chip". */
 	public static final Kind = new StyleType("chip");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its clear, "chip-clear". */
 	public static final ClearType = new StyleType("chip-clear");
 
-	/** Identifies the chip among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The text it shows. */
 	public final label:String;
@@ -42,11 +43,10 @@ class Chip implements Component {
 	public final style:LayoutStyle;
 
 	/** A chip labelled `label`. */
-	public function new(key:String, label:String, @:escaping onClick:Void->Void, active:Bool = false,
-			trailing:ChipTrailing = None, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty()
-			|| label == null) throw new Exception("Chips require a stable key and a label");
-		this.key = key;
+	public function new(label:String, @:escaping onClick:Void->Void, active:Bool = false,
+			trailing:ChipTrailing = None, ?style:LayoutStyle, ?styleId:String) {
+		this.styleId = styleId;
+		if (label == null) throw new Exception("Chips require a label");
 		this.label = label;
 		this.onClick = onClick;
 		this.active = active;
@@ -54,12 +54,13 @@ class Chip implements Component {
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Chip)) return false;
 		var other:Chip = cast previous;
-		return key == other.key && label == other.label && (onClick == null) == (other.onClick == null)
+		return styleId == other.styleId && label == other.label && (onClick == null) == (other.onClick == null)
 			&& active == other.active
 			&& sameTrailing(trailing, other.trailing) && haxeon.Diff.mask(style, other.style) == 0;
 	}
@@ -89,7 +90,7 @@ class Chip implements Component {
 		rootStyle.radiusTopRight = 18.0;
 		rootStyle.radiusBottomLeft = 18.0;
 		rootStyle.radiusBottomRight = 18.0;
-		var node = NavUi.box(context, id, Kind, key, rootStyle);
+		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
 		var semantics = new Semantics(AccessibilityRole.Button, label);
@@ -110,7 +111,7 @@ class Chip implements Component {
 			case None:
 			case Chevron:
 				node.add(context.withScope(new Key("trailing"),
-					() -> new Icon("chevron", IconName.ChevronDown, 14.0, foreground).build(context)));
+					() -> new Icon(IconName.ChevronDown, 14.0, foreground).build(context)));
 			case Clear(onClear):
 				var clearStyle = new LayoutStyle {
 					width = LayoutAxis.fixed(24.0),
@@ -130,7 +131,7 @@ class Chip implements Component {
 						event.stopPropagation();
 						if (onClear != null) onClear();
 					});
-					clearNode.add(new Icon("x", IconName.Close, 12.0, foreground).build(context));
+					clearNode.add(new Icon(IconName.Close, 12.0, foreground).build(context));
 					return clearNode;
 				});
 				node.add(clear);

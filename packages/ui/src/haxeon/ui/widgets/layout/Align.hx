@@ -14,20 +14,21 @@ class Align implements View {
 	/** The style type of its node, "align". */
 	public static final Kind = new StyleType("align");
 
-	final key:Key;
+	static final Slot = new Key("align");
+
+	final styleId:Null<String>;
 	final child:View;
 
 	/** The box `child` is placed in. */
 	public final style:LayoutStyle;
 
 	/** `child` placed by `alignmentX` and `alignmentY` within the box, centered by default. Throws without a child. */
-	public function new(key:String,
-			child:View,
+	public function new(child:View,
 			alignmentX:LayoutAlignmentX = LayoutAlignmentX.Center,
 			alignmentY:LayoutAlignmentY = LayoutAlignmentY.Center,
-			?style:LayoutStyle) {
+			?style:LayoutStyle, ?styleId:String) {
 		if (child == null) throw new Exception("Align requires a child view");
-		this.key = new Key(key);
+		this.styleId = styleId;
 		this.child = child;
 		this.style = defaultStyle().overriddenBy(style);
 		this.style.childAlignX = alignmentX;
@@ -40,7 +41,7 @@ class Align implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, Kind, style, child);
+		return LinearLayout.buildSingleChild(context, Slot, Kind, styleId, style, child);
 
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};

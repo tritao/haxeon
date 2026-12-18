@@ -4,6 +4,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 /** The explorer's live readings a caption can show (ExplorerState.live). */
 enum LiveReading {
@@ -19,6 +20,8 @@ enum LiveReading {
  * sampleLiveReadings) builds it again and not the page it is on, which is built by the explorer's root.
  */
 struct LiveCaption implements Component implements Equatable {
+	public static final Kind = new StyleType("live-caption");
+
 	final explorer:Shared<UiExplorer>;
 	final reading:LiveReading;
 
@@ -27,8 +30,8 @@ struct LiveCaption implements Component implements Equatable {
 		this.reading = reading;
 	}
 
-	public function scopeKey():String
-		return "live-caption";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		var live = explorer.value.state.live;

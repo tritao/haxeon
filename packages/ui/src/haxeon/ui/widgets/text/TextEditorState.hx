@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.platform.input.TextEdit;
+import haxeon.ui.core.WidgetId;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.editor.TextDocument;
@@ -1388,8 +1389,8 @@ enum TextEditorHistoryKind {
 
 /** Frame-local text and IME state exposed by an active TextField. */
 class TextEditorDiagnostics {
-	/** The field's key. */
-	public final key:String;
+	/** The field's node. */
+	public final id:WidgetId;
 	/** The field's accessible name. */
 	public final label:String;
 	/** Whether the field has focus. */
@@ -1414,11 +1415,11 @@ class TextEditorDiagnostics {
 	public final platformActive:Bool;
 
 	/** A snapshot of a field's editing state. */
-	public function new(key:String, label:String, focused:Bool, selectionStart:Int,
+	public function new(id:WidgetId, label:String, focused:Bool, selectionStart:Int,
 			selectionEnd:Int, caretOffset:Int, compositionStart:Int, compositionEnd:Int,
 			compositionText:String, caretRect:Null<Rect>, platformSupported:Bool,
 			platformActive:Bool) {
-		this.key = key;
+		this.id = id;
 		this.label = label;
 		this.focused = focused;
 		this.selectionStart = selectionStart;

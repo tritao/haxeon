@@ -9,7 +9,6 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
@@ -25,6 +24,9 @@ import haxeon.ui.theme.ThemeTokens;
 class Radio implements Component {
 	/** The style type of a radio button, "radio". */
 	public static final Kind = new StyleType("radio");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its ring, "radio-indicator". */
 	public static final IndicatorType = new StyleType("radio-indicator");
@@ -50,7 +52,6 @@ class Radio implements Component {
 		])
 	];
 
-	final key:Key;
 	/** The text beside the button, and its accessible name. */
 	public final label:String;
 
@@ -73,15 +74,14 @@ class Radio implements Component {
 	/**
 	 * A single radio button; `RadioGroup` lays out a set of them and keeps one chosen. Throws when `value` is empty.
 	 */
-	public function new(key:String,
-			label:String,
+	public function new(label:String,
 			value:String,
 			selected:Bool = false,
 			?onSelect:String->Void,
 			?style:LayoutStyle,
-			enabled:Bool = true) {
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
 		if (value == null || value.isEmpty()) throw new Exception("Radio value must be non-empty");
-		this.key = new Key(key);
 		this.label = label == null ? "" : label;
 		this.value = value;
 		this.selected = selected;
@@ -92,12 +92,13 @@ class Radio implements Component {
 			: onSelect;
 	}
 
-	public function scopeKey():String return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Radio)) return false;
 		var other:Radio = cast previous;
-		return key == other.key && label == other.label && value == other.value && selected == other.selected
+		return styleId == other.styleId && label == other.label && value == other.value && selected == other.selected
 			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler
 			&& style == other.style;
 	}
@@ -112,7 +113,7 @@ class Radio implements Component {
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, key.rawValue);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -129,7 +130,7 @@ class Radio implements Component {
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
-		var indicatorIdentity = new StyleIdentity(IndicatorType, key.rawValue + ":indicator");
+		var indicatorIdentity = new StyleIdentity(IndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
@@ -140,14 +141,14 @@ class Radio implements Component {
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
-		var dotIdentity = new StyleIdentity(DotType, key.rawValue + ":dot");
+		var dotIdentity = new StyleIdentity(DotType);
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = new LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
 		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
-		var markIdentity = new StyleIdentity(MarkType, key.rawValue + ":mark");
+		var markIdentity = new StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);

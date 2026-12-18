@@ -24,6 +24,9 @@ class ChoiceList implements Stateful<ChoiceListState> {
 	/** The style type of its root, "choice-list". */
 	public static final Kind = new StyleType("choice-list");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its choice row, "choice-row". */
 	public static final ChoiceRowType = new StyleType("choice-row");
 
@@ -48,8 +51,6 @@ class ChoiceList implements Stateful<ChoiceListState> {
 	static inline var RowHeight:Float = 52.0;
 	static inline var IndentPerDepth:Float = 16.0;
 
-	/** Identifies the list among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The choices, in order. */
 	public final items:Array<ChoiceItem>;
@@ -66,11 +67,10 @@ class ChoiceList implements Stateful<ChoiceListState> {
 	/** The hint in the search field while it is empty. */
 	public final searchPlaceholder:String;
 
-	/** A searchable list of `items` with `selected` chosen. Throws when `key` is empty. */
-	public function new(key:String, items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
-			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String) {
-		if (key == null || key.isEmpty()) throw new Exception("Choice lists require a stable key");
-		this.key = key;
+	/** A searchable list of `items` with `selected` chosen. */
+	public function new(items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
+			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String) {
+		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
 		this.multi = multi;
@@ -79,12 +79,13 @@ class ChoiceList implements Stateful<ChoiceListState> {
 			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is ChoiceList)) return false;
 		var other:ChoiceList = cast previous;
-		if (key != other.key || multi != other.multi || onChange != other.onChange
+		if (styleId != other.styleId || multi != other.multi || onChange != other.onChange
 			|| searchPlaceholder != other.searchPlaceholder || items.length != other.items.length
 			|| selected.length != other.selected.length) return false;
 		for (index in 0...items.length) {
@@ -123,7 +124,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		var needle = query.toLowerCase();
 
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
-		var root = NavUi.box(context, id, Kind, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
 
 		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};
@@ -139,7 +140,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 			radiusBottomLeft = 10.0,
 			radiusBottomRight = 10.0
 		};
-		var search = new SearchField("search", query, (next:String) -> {
+		var search = new SearchField(query, (next:String) -> {
 			state.query = next;
 		}, fieldStyle, searchPlaceholder);
 		searchWrap.add(context.withScope(new Key("search-field"), () -> search.build(context)));
@@ -166,7 +167,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0))
 		};
-		root.add(new ScrollView("scroll", new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
+		root.add(new ScrollView(new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
 		return root;
 	}
 
@@ -208,7 +209,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 
 		if (!multi && chosen)
 			row.add(context.withScope(new Key("check"),
-				() -> new Icon("check", IconName.Check, 18.0, NavUi.accent).build(context)));
+				() -> new Icon(IconName.Check, 18.0, NavUi.accent).build(context)));
 		return row;
 	}
 
@@ -228,7 +229,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 			radiusBottomRight = 5.0
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
-		if (checked) node.add(new Icon("tick", IconName.Check, 14.0, NavUi.white).build(context));
+		if (checked) node.add(new Icon(IconName.Check, 14.0, NavUi.white).build(context));
 		else {
 			var innerStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),

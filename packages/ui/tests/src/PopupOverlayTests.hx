@@ -43,10 +43,10 @@ class PopupOverlayTests {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(40)};
 		var control:View;
 		if (useSelect)
-			control = new Select<String>("overlay-select", options, "one", onChange, style);
+			control = new Select<String>(options, "one", onChange, style);
 		else {
 			style.clipHorizontal = true;
-			control = new ComboBox<String>("overlay-combo", options, "one", onChange, style);
+			control = new ComboBox<String>(options, "one", onChange, style);
 		}
 		var view = new PopupDockScene(control);
 		var frame = new LayoutFrame(400, 280);
@@ -141,7 +141,7 @@ private class PopupDockScene implements View {
 		};
 		root.add(new RenderNode(context.id("console"), LayoutVisualKind.Box, consoleStyle));
 		if (modal)
-			root.add(new Dialog("overlay-modal", "Modal", new Text("Modal content"), null, 200).build(context));
+			root.add(new Dialog("Modal", new Text("Modal content"), null, 200).build(context));
 		return root;
 	}
 }

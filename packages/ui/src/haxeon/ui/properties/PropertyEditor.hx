@@ -1,7 +1,9 @@
 package haxeon.ui.properties;
+
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Checkbox;
@@ -40,6 +42,9 @@ import haxeon.ui.Insets;
 
 /** Descriptor-driven inspector that routes edits through the active document. */
 class PropertyEditor implements Stateful<PropertyEditorState> {
+	/** The kind of component it is, "property-editor". */
+	public static final Kind = new StyleType("property-editor");
+
 	/** The class of a property's text field. */
 	public static final InputClass = new StyleClass("property-input");
 
@@ -83,8 +88,6 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 		return result;
 	}
 
-	/** Identifies the editor among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The properties edited, in order. */
 	public final descriptors:Array<PropertyDescriptor>;
@@ -110,9 +113,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 	/** Whether category headings separate the rows. */
 	public final showCategories:Bool;
 
-	/** An editor of `descriptors`, one row each. Throws when `key` is empty. */
-	public function new(key:String,
-			descriptors:Array<PropertyDescriptor>,
+	/** An editor of `descriptors`, one row each. */
+	public function new(descriptors:Array<PropertyDescriptor>,
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry,
 			enabled:Bool = true,
@@ -120,8 +122,6 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			stackedRows:Bool = false,
 			searchQuery:String = "",
 			showCategories:Bool = true) {
-		if (key == null || key.isEmpty()) throw new Exception("Property editors require a stable key");
-		this.key = key;
 		this.descriptors = descriptors == null ? [] : descriptors.copy();
 		var ids:Map<String, Bool> = new Map();
 		for (descriptor in this.descriptors) {
@@ -138,8 +138,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 		this.showCategories = showCategories;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropertyEditor)) return false;
@@ -173,7 +173,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			// Each build describes the rows with the current options; a row whose inputs are unchanged keeps its body.
 			children.push(new KeyedView("property:" + descriptor.id, new PropertyEditorRow(this, state, descriptor)));
 		}
-		return new Column(key, children, style).build(context);
+		return new Column(children, style).build(context);
 	}
 
 	/** The row's visible label, which also names its control for assistive technology. */
@@ -189,8 +189,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			switch (descriptor.type) {
 				case PropertyType.Custom(typeId):
 					var extension = registry.get(typeId);
-					return extension == null ? new Text("No editor for " + typeId) : extension.build(editorKey,
-						descriptor, value, context, writable, next -> {
+					return extension == null ? new Text("No editor for " + typeId) : extension.build(descriptor, value,
+						context, writable, next -> {
 							state.applyValue(context, descriptor, next);
 						});
 				case PropertyType.Bool | PropertyType.Enum:
@@ -209,7 +209,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 					default:
 						checked = false;
 				}
-				var checkbox = new Checkbox(editorKey, "", checked, next -> {
+				var checkbox = new Checkbox("", checked, next -> {
 					state.applyValue(context, descriptor, PropertyValue.Bool(next));
 				}, accessibilityLabel: accessibleName(descriptor), enabled: writable);
 				result = checkbox;
@@ -226,7 +226,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 					option.label,
 					option.key,
 					option.enabled));
-				var select = new Select<String>(editorKey, enumOptions, selected, next -> {
+				var select = new Select<String>(enumOptions, selected, next -> {
 					state.applyValue(context, descriptor, PropertyValue.Enum(next));
 				}, GrowInputStyle, enabled: writable, accessibilityLabel: accessibleName(descriptor));
 				result = select;
@@ -236,8 +236,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 				result = textField(context, state, descriptor, value, editorKey, writable);
 			case PropertyType.Custom(typeId):
 				var extension = registry.get(typeId);
-				result = extension == null ? new Text("No editor for " + typeId) : extension.build(editorKey,
-					descriptor, value, context, writable, next -> {
+				result = extension == null ? new Text("No editor for " + typeId) : extension.build(descriptor, value,
+					context, writable, next -> {
 						state.applyValue(context, descriptor, next);
 					});
 		}
@@ -259,7 +259,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 				option.key,
 				option.enabled));
 		}
-		var select = new Select<String>(editorKey, choices, "__mixed__", next -> {
+		var select = new Select<String>(choices, "__mixed__", next -> {
 			if (next == "__mixed__") return;
 			if (descriptor.type == PropertyType.Bool) state.applyValue(context, descriptor,
 				PropertyValue.Bool(next == "true"));
@@ -291,17 +291,16 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			writable);
 		var step = descriptor.step == null ? (descriptor.type == PropertyType.Int ? 1.0 : 0.01) : descriptor.step;
 		var coalesceKey = "slider:" + descriptor.id;
-		var slider = new Slider(editorKey + ":slider",
-			accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step, next -> {
+		var slider = new Slider(accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step,
+			next -> {
 				if (descriptor.type == PropertyType.Int) state.applyValue(context, descriptor,
 					PropertyValue.Int(next.round().toInt()), coalesceKey);
 				else state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
 			}, GrowInputStyle, enabled: writable);
-		return new Row(editorKey + ":numeric",
-			[
-				new KeyedView("slider", slider),
-				new KeyedView("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
-			],
+		return new Row([
+			new KeyedView("slider", slider),
+			new KeyedView("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
+		],
 			NumericRowStyle);
 	}
 
@@ -311,7 +310,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			value:PropertyValue,
 			editorKey:String,
 			writable:Bool):View {
-		return new TextField(editorKey, state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
+		return new TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
 			FieldInputStyle, accessibleName(descriptor), placeholder: isMixed(value) ? "Mixed" : null,
 			enabled: writable,
 			classes: [InputClass], onSubmit: next -> state.commitText(context, descriptor, next));
@@ -344,6 +343,9 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
  * property's value and on the error and pending edit of its row state.
  */
 private class PropertyEditorRow implements Component {
+	/** The kind of component it is, "property-editor-row". */
+	public static final Kind = new StyleType("property-editor-row");
+
 	final owner:PropertyEditor;
 	final state:PropertyEditorState;
 	final descriptor:PropertyDescriptor;
@@ -354,7 +356,8 @@ private class PropertyEditorRow implements Component {
 		this.descriptor = descriptor;
 	}
 
-	public function scopeKey():String return descriptor.id;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PropertyEditorRow)) return false;
@@ -455,8 +458,7 @@ private class PropertyEditorRowContent implements View {
 			descriptor.defaultValue);
 		if (descriptor.modified != null && modified) children.push(new KeyedView("modified", new Text("Modified")));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
-			var reset = new IconButton("reset",
-				IconName.Reset,
+			var reset = new IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
 				() -> state.resetValue(context, descriptor),
 				null,
@@ -470,8 +472,7 @@ private class PropertyEditorRowContent implements View {
 			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 			return result;
 		}
-		var row:View = owner.stackedRows ? new Column("row", children, rowStyle) : new Row("row",
-			children,
+		var row:View = owner.stackedRows ? new Column(children, rowStyle) : new Row(children,
 			rowStyle);
 		var errorStyle = DetailTextStyle;
 		var details:Array<KeyedView> = [new KeyedView("field", row)];

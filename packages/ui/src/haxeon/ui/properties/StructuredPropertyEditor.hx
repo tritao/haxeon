@@ -1,5 +1,7 @@
 package haxeon.ui.properties;
 
+import haxeon.ui.style.StyleType;
+
 import haxeon.ui.core.*;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -22,6 +24,9 @@ import std.json.JsonValue;
  * Domain validation, model mutation and undo history remain application-owned.
  */
 class StructuredPropertyEditor implements PropertyEditorExtension {
+	/** The kind of component it is, "structured-property-editor". */
+	public static final Kind = new StyleType("structured-property-editor");
+
 	/** Optional host chooser; selected paths join the staged list until Apply. */
 	public var chooseItems:Null < (@:escaping Array<String>->Void) -> Void >;
 	/** Keep drafts when an inspector is rebuilt or changes category. */
@@ -114,18 +119,16 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 4};
 		return result;
 	}
-	public function build(key:String,
-			descriptor:PropertyDescriptor,
+	public function build(descriptor:PropertyDescriptor,
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
 			@:escaping apply:PropertyValue->Void):View
-		return new StructuredValueEditor(this, key, descriptor, value, enabled, apply);
+		return new StructuredValueEditor(this, descriptor, value, enabled, apply);
 
 	/** The editor's controls for `value`, with the drafts staged in `state`'s mount or kept by this editor. */
 	@:allow(haxeon.ui.properties.StructuredValueEditor)
 	function describe(state:StructuredValueEditorState,
-			key:String,
 			descriptor:PropertyDescriptor,
 			value:PropertyValue,
 			enabled:Bool,
@@ -229,7 +232,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				path.length - 1).join(".")) + " " + component;
 			switch item {
 				case Bool(checked):
-					return new Checkbox("item:" + address, label, checked, next -> send(path, JsonValue.Bool(next)),
+					return new Checkbox(label, checked, next -> send(path, JsonValue.Bool(next)),
 						enabled:);
 				default:
 			}
@@ -237,11 +240,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				case Text(text): text;
 				case other: Json.print(other);
 			}
-			var field = new TextField("item:" + address,
-				drafts.exists(draftKey) ? drafts.get(draftKey).text : initial, text -> {
-					drafts.set(draftKey, new StructuredDraft(path, text));
-					changed();
-				}, compact ? new LayoutStyle() : style(), label, enabled:, onSubmit: text -> {
+			var field = new TextField(drafts.exists(draftKey) ? drafts.get(draftKey).text : initial, text -> {
+				drafts.set(draftKey, new StructuredDraft(path, text));
+				changed();
+			}, compact ? new LayoutStyle() : style(), label, enabled:, onSubmit: text -> {
 				drafts.set(draftKey, new StructuredDraft(path, text));
 				commit();
 			});
@@ -249,11 +251,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			var displayLabel = compact && component != null ? component : label;
 			if (!compact
 				&& path.length > 0 && !isAllDigits(path[path.length - 1])) displayLabel = path[path.length - 1];
-			return new Column("leaf:" + address,
-				[
-					new KeyedView("label", new Text(displayLabel)),
-					new KeyedView("input", field)
-				],
+			return new Column([
+				new KeyedView("label", new Text(displayLabel)),
+				new KeyedView("input", field)
+			],
 				style());
 		}
 		function tree(path:Array<String>, item:JsonValue, structure:Null<PropertyStructure>):View {
@@ -277,7 +278,6 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							if (field.optional) {
 								var remove = new Button("Remove " + field.name,
 									onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
-									key: "remove:" + field.name,
 									enabled:,
 									accessibilityLabel: label + " Remove");
 
@@ -286,14 +286,13 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 						} else {
 							var add = new Button("Add " + field.name,
 								onClick: () -> send(fieldPath, field.initialValue()),
-								key: "add:" + field.name,
 								enabled:,
 								accessibilityLabel: label + " Add");
 
 							children.push(new KeyedView("add:" + field.name, add));
 						}
 					}
-					return new Column("record:" + addressOf(path), children, style());
+					return new Column(children, style());
 				default:
 			}
 			var items = item.asList();
@@ -310,7 +309,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 						columns.push(new KeyedView("component:" + index,
 							leaf(path.concat(['$index']), items[index], true, label)));
 					}
-					return new Row("vector:" + path.join(":"), columns, style());
+					return new Row(columns, style());
 				case List(child, minimum, maximum, label):
 					itemStructure = child;
 					minimumLength = minimum;
@@ -356,7 +355,6 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 						var button = new Button("",
 							buttonStyle,
 							() -> editList(path, edit),
-							"item:" + childPath.join(":") + ":" + suffix,
 							enabled: enabled && available,
 							leadingIcon: icon,
 							iconSize: 14,
@@ -372,12 +370,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					action("Remove", "remove", haxeon.ui.icons.IconName.Trash, copy -> {
 						copy.splice(index, 1);
 					}, minimumLength == null || items.length > minimumLength);
-					if (!simple) children.push(new KeyedView("actions:" + index, new Row("actions", actions, style())));
+					if (!simple) children.push(new KeyedView("actions:" + index, new Row(actions, style())));
 				}
 				if (simple) {
 					var rowStyle = style();
 					rowStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-					children.push(new KeyedView("item:" + index, new Row("item-row:" + index, row, rowStyle)));
+					children.push(new KeyedView("item:" + index, new Row(row, rowStyle)));
 				}
 			}
 			if (!vector) {
@@ -385,30 +383,28 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					// Duplicate the last item; typed empty lists start from presentation metadata.
 					copy.push(copy.length == 0 ? initial(itemStructure) : copy[copy.length - 1]);
 				}),
-					key: "add:" + path.join(":"),
 					enabled: enabled && (maximumLength == null || items.length < maximumLength),
 					accessibilityLabel: descriptor.label + (path.length == 0 ? "" : " item " + path.join("."))
 					+ " Add item");
 				children.push(new KeyedView("add", add));
 			}
-			return new Column("list:" + path.join(":"), children, style());
+			return new Column(children, style());
 		}
 		var children:Array<KeyedView> = [];
 		if (!vector) {
 			if (local.dirty) children.push(new KeyedView("unsaved", new Text("Unsaved changes")));
 			var applyButton = new Button("Apply",
 				onClick: commit,
-				key: "apply",
 				enabled: enabled && local.dirty,
 				accessibilityLabel: "Apply " + descriptor.label);
 			var revert = new Button("Revert", onClick: () -> {
 				local.reset(base, committed);
 				state.changed();
 				if (onDraftChanged != null) onDraftChanged();
-			}, key: "revert", enabled: enabled && local.dirty,
+			}, enabled: enabled && local.dirty,
 				accessibilityLabel: record ? "Revert record draft" : "Revert list draft");
 			children.push(new KeyedView("draft-actions",
-				new Row("draft-actions", [
+				new Row([
 					new KeyedView("apply", applyButton),
 					new KeyedView("revert", revert)
 				], style())));
@@ -419,10 +415,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			var browse = new Button("Choose files…", onClick: () -> choose(paths -> {
 				if (paths.length == 0) return;
 				editList([], copy -> for (path in paths) copy.push(JsonValue.Text(path)));
-			}), key: "choose-files", enabled:);
+			}), enabled:);
 			children.push(new KeyedView("choose-files", browse));
 		}
-		return new Column(key, children, style());
+		return new Column(children, style());
 	}
 	static function initial(structure:Null<PropertyStructure>):JsonValue {
 		if (structure == null) return JsonValue.Null;
@@ -513,31 +509,32 @@ private class StructuredDraft {
 
 /** A structured value's controls, as a component whose mount keeps the drafts staged in them. */
 internal class StructuredValueEditor implements Stateful<StructuredValueEditorState> {
+	/** The kind of component it is, "structured-value-editor". */
+	public static final Kind = new StyleType("structured-value-editor");
+
 	final editor:StructuredPropertyEditor;
-	final key:String;
 	final descriptor:PropertyDescriptor;
 	final value:PropertyValue;
 	final enabled:Bool;
 	final apply:PropertyValue->Void;
 
-	public function new(editor:StructuredPropertyEditor, key:String, descriptor:PropertyDescriptor, value:PropertyValue,
+	public function new(editor:StructuredPropertyEditor, descriptor:PropertyDescriptor, value:PropertyValue,
 			enabled:Bool, @:escaping apply:PropertyValue->Void) {
 		this.editor = editor;
-		this.key = key;
 		this.descriptor = descriptor;
 		this.value = value;
 		this.enabled = enabled;
 		this.apply = apply;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):StructuredValueEditorState
 		return new StructuredValueEditorState();
 
 	public function body(context:BuildContext, state:StructuredValueEditorState):ViewRoot
-		return editor.describe(state, key, descriptor, value, enabled, apply).build(context);
+		return editor.describe(state, descriptor, value, enabled, apply).build(context);
 }
 
 /**

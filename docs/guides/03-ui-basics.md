@@ -114,7 +114,7 @@ function view():View {
 		childGap = 12,
 		background = theme.tokens.surface
 	};
-	return new Column("root", [
+	return new Column([
 		new KeyedView("title", new Text("Tasks", null, null, null, TextRole.Heading)),
 		new KeyedView("tabs", tabs())
 	], style);
@@ -132,8 +132,8 @@ from the theme.
 The task page puts the list and the form in a fixed-width column on the left, and the detail on the right:
 
 ```haxe
-return new Row("tasks-page", [
-	new KeyedView("list", new Column("list-column", [
+return new Row([
+	new KeyedView("list", new Column([
 		new KeyedView("list", taskList()),
 		new KeyedView("form", addForm())
 	], column(320))),
@@ -164,21 +164,20 @@ function taskList():VirtualList {
 		height = LayoutAxis.grow(),
 		clipVertical = true
 	};
-	return new VirtualList("task-list", tasks.length, 40, index -> {
+	return new VirtualList(tasks.length, 40, index -> {
 		var task = tasks[index];
 		var label = task.done ? '${task.title} (done)' : task.title;
 		var row = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36)
 		};
-		return new Button(label, row, () -> selected = index, 'task-$index', selected: index == selected);
+		return new Button(label, row, () -> selected = index, selected: index == selected);
 	}, style, index -> 'task-$index', listScroll);
 }
 ```
 
 Each row is a `Button`: clicking it sets `selected`, and the button of the selected task is drawn as selected. The
-arguments after the label are the style, the action, the key, whether it is enabled, its variant and whether it is
-selected. The `ScrollController` is a field, so the list keeps its scroll position from frame to frame.
+arguments after the label are the style, the action, whether it is enabled, its variant and whether it is selected. The `ScrollController` is a field, so the list keeps its scroll position from frame to frame.
 
 For rows of different heights, or a list backed by a data model, the package also has `ListView`, `TreeView` and
 `TableView` in `haxeon.ui.widgets.collections`.
@@ -192,10 +191,10 @@ function detail():View {
 	if (tasks.length == 0)
 		return new Text("No tasks yet.", null, null, null, TextRole.Caption);
 	var task = tasks[selected];
-	return new Column("detail", [
+	return new Column([
 		new KeyedView("title", new Text(task.title, null, null, null, TextRole.Heading)),
-		new KeyedView("done", new Checkbox("done", "Done", task.done, value -> task.done = value)),
-		new KeyedView("remove", new Button("Remove", null, () -> remove(selected), "remove"))
+		new KeyedView("done", new Checkbox("Done", task.done, value -> task.done = value)),
+		new KeyedView("remove", new Button("Remove", null, () -> remove(selected)))
 	], column(0));
 }
 ```
@@ -209,16 +208,16 @@ presses Enter. A control is built in one call: its later options are given by na
 
 ```haxe
 function addForm():View {
-	var field = new TextField("new-task", draft, text -> draft = text, placeholder: "New task",
+	var field = new TextField(draft, text -> draft = text, placeholder: "New task",
 		onSubmit: _ -> add());
 	var style = new LayoutStyle {
 		width = LayoutAxis.grow(),
 		childGap = 8
 	};
-	return new Row("add-form", [
+	return new Row([
 		new KeyedView("field", field),
 		new KeyedView("add",
-			new Button("Add", onClick: add, key: "add", enabled: draft.length > 0, variant: ButtonVariant.Primary))
+			new Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
 	], style);
 }
 
@@ -248,7 +247,7 @@ function tabs():Tabs {
 		width = LayoutAxis.grow(),
 		height = LayoutAxis.grow()
 	};
-	return new Tabs("tabs", [
+	return new Tabs([
 		new TabItem("tasks", "Tasks", tasksPage()),
 		new TabItem("settings", "Settings", settingsPage())
 	], tab, key -> tab = key, style, selectionMode: TabsSelectionMode.Controlled);
@@ -278,8 +277,8 @@ The settings page has a switch that changes it:
 function settingsPage():View {
 	var style = column(0);
 	style.padding = new Insets(0, 12, 0, 0);
-	var toggle = new Toggle("dark", "Dark theme", dark, setDark);
-	return new Column("settings", [new KeyedView("dark", toggle)], style);
+	var toggle = new Toggle("Dark theme", dark, setDark);
+	return new Column([new KeyedView("dark", toggle)], style);
 }
 
 function setDark(value:Bool):Void {

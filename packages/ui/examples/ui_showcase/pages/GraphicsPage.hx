@@ -119,7 +119,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Fit modes")),
 			explorer.keyed("copy",
 				explorer.caption("Contain preserves the whole image, Cover fills and clips, and Stretch maps directly to the bounds.")),
-			explorer.keyed("previews", new Row("image-fit-row", [
+			explorer.keyed("previews", new Row([
 				explorer.keyed("contain", fitSample(explorer, "contain", ImageFit.Contain)),
 				explorer.keyed("cover", fitSample(explorer, "cover", ImageFit.Cover)),
 				explorer.keyed("stretch", fitSample(explorer, "stretch", ImageFit.Stretch))
@@ -129,7 +129,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Layers and opacity")),
 			explorer.keyed("copy",
 				explorer.caption("Independent sampled images retain their own bounds and opacity, then composite in source order.")),
-			explorer.keyed("preview", new LayeredImageView("layered-preview", [
+			explorer.keyed("preview", new LayeredImageView([
 				new ImageLayer(explorer.demoImage, 0.0, 0.0, 1.0, 1.0),
 				new ImageLayer(explorer.demoOverlayImage, 0.76, 0.14, 0.14, 0.72, 0.72)
 			], "Landscape image with a translucent violet circular layer", wideImageStyle(explorer)))
@@ -138,7 +138,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Decoded assets and sampling")),
 			explorer.keyed("copy",
 				explorer.caption("The left preview is decoded from a PNG file. Magnified textures compare linear interpolation with nearest-texel sampling.")),
-			explorer.keyed("previews", new Row("image-assets-row", [
+			explorer.keyed("previews", new Row([
 				explorer.keyed("decoded", imageSample(explorer, "Decoded PNG", explorer.demoLoadedImage,
 					ImageFit.Contain)),
 				explorer.keyed("linear", imageSample(explorer, "Linear", explorer.demoPixelLinear,
@@ -151,7 +151,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Nine-slice scaling")),
 			explorer.keyed("copy",
 				explorer.caption("Corners retain their source size while edges and the center stretch to fill a wide destination.")),
-			explorer.keyed("preview", new NineSliceView("nine-slice-preview", explorer.demoNineSliceImage,
+			explorer.keyed("preview", new NineSliceView(explorer.demoNineSliceImage,
 				10.0, 10.0, 10.0, 10.0, "Blue nine-slice frame", wideImageStyle(explorer)))
 		])));
 	}
@@ -164,10 +164,10 @@ class GraphicsPage {
 	static function imageSample(explorer:UiExplorer, label:String, source:Image,
 			fit:ImageFit):Column {
 		var key = label.toLowerCase().split(" ").join("-");
-		var image = new ImageView(key + "-image", source,
+		var image = new ImageView(source,
 			label + " image preview", imageSampleStyle(explorer), fit:);
 		var style = new LayoutStyle {width = LayoutAxis.percent(0.32), childGap = 6.0};
-		return new Column(key + "-sample", [
+		return new Column([
 			explorer.keyed("label", explorer.caption(label)),
 			explorer.keyed("image", image)
 		], style);
@@ -241,13 +241,13 @@ class GraphicsPage {
 			[explorer.keyed("heading", explorer.heading("Revision-aware retained work")),
 			explorer.keyed("copy",
 			explorer.caption("This custom layer is raster-cached and has a stylesheet opacity. Move it to exercise composite and hit-geometry invalidation while the subtree pixels remain reusable.")),
-			explorer.keyed("metrics", new Column("retained-revisions-metrics", [
+			explorer.keyed("metrics", new Column([
 				explorer.keyed("submit", new LiveCaption(explorer, LiveReading.SubmitWork)),
 				explorer.keyed("cache", new LiveCaption(explorer, LiveReading.RasterCache))
 			], metricsStyle)),
 			explorer.keyed("preview", retainedRevisionPreview(explorer, offset)),
-			explorer.keyed("controls", new Row("retained-revisions-controls",
-			[explorer.keyed("move", explorer.button(offset == 0.0 ? "Move cached layer" : "Reset cached layer",
+			explorer.keyed("controls",
+			new Row([explorer.keyed("move", explorer.button(offset == 0.0 ? "Move cached layer" : "Reset cached layer",
 			"move-cached-layer", () -> {
 				explorer.state.retainedLayerOffset = offset == 0.0 ? 42.0 : 0.0;
 			})),
@@ -263,7 +263,7 @@ class GraphicsPage {
 			padding = new Insets(12.0, 12.0, 12.0, 12.0),
 			transform = Transform2D.translation(offset, 0.0)
 		};
-		return new CanvasView("retained-layer", (canvas, geometry) -> {
+		return new CanvasView((canvas, geometry) -> {
 			var background = explorer.state.lightTheme
 				? Color.rgba(0.06, 0.10, 0.18, 1.0)
 				: Color.rgba(0.02, 0.04, 0.08, 1.0);
@@ -277,7 +277,7 @@ class GraphicsPage {
 					32.0, 22.0), color);
 			}
 		}, style, "Cached subtree whose placement can change independently", true,
-			CachePolicy.Raster);
+			CachePolicy.Raster, styleId: "retained-layer");
 	}
 
 	static function controlsStyle(explorer:UiExplorer):LayoutStyle {
@@ -311,11 +311,11 @@ class GraphicsPage {
 		for (index in 0...labels.length)
 			children.push(explorer.keyed(key + "-" + index,
 				explorer.colorTile(labels[index], colors[index % colors.length])));
-		return new Row(key + "-preview", children, explorer.rowStyle(8.0));
+		return new Row(children, explorer.rowStyle(8.0));
 	}
 
 	static function pathPreview(explorer:UiExplorer):View {
-		return new CanvasView("paths-canvas", (canvas, geometry) -> {
+		return new CanvasView((canvas, geometry) -> {
 			var width = geometry.width;
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				explorer.state.lightTheme ? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16));
@@ -333,7 +333,7 @@ class GraphicsPage {
 	}
 
 	static function paintPreview(explorer:UiExplorer):View {
-		return new CanvasView("paint-canvas", (canvas, geometry) -> {
+		return new CanvasView((canvas, geometry) -> {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				explorer.state.lightTheme ? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16));
 			var top = 18.0;
@@ -370,7 +370,7 @@ class GraphicsPage {
 	}
 
 	static function gradientPreview(explorer:UiExplorer, key:String, kind:Int):View {
-		return new CanvasView("gradient-" + key, (canvas, geometry) -> {
+		return new CanvasView((canvas, geometry) -> {
 			var bounds = new Rect(14.0, 14.0, geometry.width - 28.0, geometry.height - 28.0);
 			if (kind == 2) {
 				var size = 12.0;

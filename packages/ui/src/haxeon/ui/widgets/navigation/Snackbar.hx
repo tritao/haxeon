@@ -18,11 +18,12 @@ class Snackbar implements Component {
 	/** The style type of its root, "snackbar". */
 	public static final Kind = new StyleType("snackbar");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its action, "snackbar-action". */
 	public static final ActionType = new StyleType("snackbar-action");
 
-	/** Identifies the bar among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The message. */
 	public final text:String;
@@ -37,22 +38,22 @@ class Snackbar implements Component {
 	public final style:LayoutStyle;
 
 	/** A message bar showing `text`, with an action when `actionLabel` is given. */
-	public function new(key:String, text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty()
-			|| text == null) throw new Exception("Snackbars require a stable key and text");
-		this.key = key;
+	public function new(text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle, ?styleId:String) {
+		this.styleId = styleId;
+		if (text == null) throw new Exception("Snackbars require text");
 		this.text = text;
 		this.actionLabel = actionLabel;
 		this.onAction = onAction;
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Snackbar)) return false;
 		var other:Snackbar = cast previous;
-		return key == other.key && text == other.text && actionLabel == other.actionLabel
+		return styleId == other.styleId && text == other.text && actionLabel == other.actionLabel
 			&& (onAction == null) == (other.onAction == null)
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
@@ -72,7 +73,7 @@ class Snackbar implements Component {
 		rootStyle.radiusTopRight = 8.0;
 		rootStyle.radiusBottomLeft = 8.0;
 		rootStyle.radiusBottomRight = 8.0;
-		var node = NavUi.box(context, id, Kind, key, rootStyle);
+		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.semantics = new Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
 		var messageStyle = message.style;

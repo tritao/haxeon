@@ -48,7 +48,7 @@ class ComboBoxTests {
 		// The caller controls the value, enabling and box: it keeps what the combo box reports and describes it with them.
 		var comboValue = "one", comboEnabled = true, comboStyle:Null<LayoutStyle> = null;
 		function combo():ComboBox<String>
-			return new ComboBox<String>("combo", [
+			return new ComboBox<String>([
 				new SelectOption("one", "One", "one"),
 				new SelectOption("two", "Two", "two"),
 				new SelectOption("blocked", "Blocked", "blocked", false)

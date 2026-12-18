@@ -19,11 +19,14 @@ import haxeon.ui.semantics.Semantics;
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
 class Shape implements View {
+	static final Slot = new haxeon.ui.core.Key("shape");
+
 	/** The style type of Shape's nodes, "shape". */
 	public static final Kind = new StyleType("shape");
 
-	/** Identifies the shape among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** The outline drawn. */
 	public final path:Path;
@@ -60,8 +63,7 @@ class Shape implements View {
 
 
 	/** A shape drawing `path` with `paint`; prefer `fill` and `stroke`. */
-	public function new(key:String,
-			path:Path,
+	public function new(path:Path,
 			paint:Paint,
 			?style:LayoutStyle,
 			?label:String,
@@ -71,16 +73,16 @@ class Shape implements View {
 			strokeCap:LineCap = LineCap.Butt,
 			strokeJoin:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0,
-			cachePolicy:CachePolicy = CachePolicy.None) {
-		if (key == null || key.isEmpty() || path == null || paint == null
+			cachePolicy:CachePolicy = CachePolicy.None, ?styleId:String) {
+		this.styleId = styleId;
+		if (path == null || paint == null
 			|| path.isDisposed()
-			|| paint.isDisposed()) throw new Exception("Shapes require a stable key and live path and paint resources");
+			|| paint.isDisposed()) throw new Exception("Shapes require live path and paint resources");
 		if (!filled
 			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0))
 			throw new Exception("Shape stroke width must be positive and finite");
 		if (!miterLimit.isFinite()
 			|| miterLimit <= 0.0) throw new Exception("Shape miter limit must be positive and finite");
-		this.key = key;
 		this.path = path;
 		this.paint = paint;
 		this.style = defaultStyle().overriddenBy(style);
@@ -102,8 +104,7 @@ class Shape implements View {
 			?label:String,
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None):Shape {
-		return new Shape(key,
-			path,
+		return new Shape(path,
 			paint,
 			style,
 			label,
@@ -128,8 +129,7 @@ class Shape implements View {
 			join:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0,
 			cachePolicy:CachePolicy = CachePolicy.None):Shape {
-		return new Shape(key,
-			path,
+		return new Shape(path,
 			paint,
 			style,
 			label,
@@ -143,10 +143,10 @@ class Shape implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity(Kind, key), style);
+				new StyleIdentity(Kind, styleId), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);

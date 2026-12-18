@@ -1,3 +1,4 @@
+import haxeon.ui.style.StyleType;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
@@ -22,13 +23,16 @@ import std.test.Expect;
 
 /** A component showing one text, counting its body's runs: a scope that is kept unless its context changes. */
 private class Label implements Component {
+	public static final Kind = new StyleType("label");
+
 	public static var runs = 0;
 
 	final value:String;
 
 	public function new(value:String) this.value = value;
 
-	public function scopeKey():String return "label-" + value;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool
 		return previous is Label && (cast previous:Label).value == value;
@@ -52,9 +56,9 @@ private class Page implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		generation.value;
-		return new Column("page", [
+		return new Column([
 			new KeyedView("plain", new Text("plain")),
-			new KeyedView("outer", new ScopedStyleSheet(outer, new Column("outer-column", [
+			new KeyedView("outer", new ScopedStyleSheet(outer, new Column([
 				new KeyedView("in-outer", new Text("in-outer")),
 				new KeyedView("inner", new ScopedStyleSheet(inner, new Label("in-inner")))
 			])))

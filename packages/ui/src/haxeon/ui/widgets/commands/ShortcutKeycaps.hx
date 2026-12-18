@@ -48,7 +48,7 @@ class ShortcutKeycaps implements View {
 					caps.push(new KeyedView("key-" + caps.length, new ShortcutKeycap(key, selected)));
 				}
 				var chordStyle = new LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
-				children.push(new KeyedView("chord-" + children.length, new Row("shortcut-chord", caps, chordStyle)));
+				children.push(new KeyedView("chord-" + children.length, new Row(caps, chordStyle)));
 			}
 		}
 		var style = new LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
@@ -57,7 +57,7 @@ class ShortcutKeycaps implements View {
 				shortcut),
 			hitTestSelf = false
 		};
-		return context.build(new Row("shortcut-keycaps", children, style), modifier);
+		return context.build(new Row(children, style), modifier);
 	}
 }
 
@@ -102,8 +102,7 @@ private class ShortcutKeycap implements View {
 			new TextStyleOverride(null, 12.0, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
 			16.0))
-			: new haxeon.ui.widgets.Icon("arrow",
-			arrow,
+			: new haxeon.ui.widgets.Icon(arrow,
 			14.0,
 			foreground);
 		var surfaceStyle = new LayoutStyle {
@@ -129,7 +128,7 @@ private class ShortcutKeycap implements View {
 		});
 		var modifier = new RootModifier().add(surface);
 		modifier.hitTestSelf = false;
-		return context.build(new Row("keycap", [new KeyedView("label", content)], style), modifier);
+		return context.build(new Row([new KeyedView("label", content)], style), modifier);
 	}
 
 	static function blend(base:Color, ink:Color, amount:Float):Color {

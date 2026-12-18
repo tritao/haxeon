@@ -31,6 +31,12 @@ import haxeon.platform.PlatformClock;
 
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 class DockWorkspace implements Stateful<DockWorkspaceState> {
+	/** The kind of component it is, "dock-workspace". */
+	public static final Kind = new StyleType("dock-workspace");
+
+	/** Where the workspace keeps its panels, apart from the split path to their panes. */
+	static final PanelsKey = new Key("dock-panels");
+
 	/** The style type of the node it draws, "dock-drop-preview". */
 	public static final DropPreviewType = new StyleType("dock-drop-preview");
 
@@ -43,8 +49,6 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	/** The shortest a pane in a stacked split can be dragged to, in logical pixels. */
 	public static inline final MinimumVerticalExtent = 80.0;
 
-	/** Identifies the workspace among its siblings, so its state survives rebuilds. Required, and never empty. */
-	public final key:String;
 
 	/** The layout: the panels and how they are split and grouped. */
 	public final model:DockWorkspaceModel;
@@ -86,8 +90,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	 * A workspace laying out `model`'s panels, `panelContents` building their views. Throws when `key` is empty or
 	 * there is no model.
 	 */
-	public function new(key:String,
-			model:DockWorkspaceModel,
+	public function new(model:DockWorkspaceModel,
 			?panelContents:Array<DockPanelContent>,
 			?style:LayoutStyle,
 			?availableHeight:Float,
@@ -97,9 +100,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			?expandedGroup:Array<String>,
 			?hiddenPanels:Array<String>,
 			?zoomedPanel:String) {
-		if (key == null || key.isEmpty()
-			|| model == null) throw new Exception("Dock workspaces require a stable key and model");
-		this.key = key;
+		if (model == null) throw new Exception("Dock workspaces require model");
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		this.panelContents = new Map();
@@ -118,8 +119,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		this.zoomedPanel = zoomedPanel;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is DockWorkspace)) return false;
@@ -163,10 +164,9 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			}
 		}
 		if (isZoomed) {
-			var panelsKey = new Key("dock-panels:" + key);
-			context.withScopeUnder(baseScope, panelsKey, () -> {
+			context.withScopeUnder(baseScope, PanelsKey, () -> {
 				for (id in model.root.panelIds())
-					if (!effectiveRoot.contains(id)) context.keepAlive("panel:" + id);
+					if (!effectiveRoot.contains(id)) context.keepAliveAt(new Key("panel:" + id), DockPanelView.Kind);
 			});
 		}
 		var content = buildNode(effectiveRoot,
@@ -176,11 +176,11 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			availableWidth == null ? context.viewportWidth : availableWidth,
 			availableHeight == null ? context.viewportHeight : availableHeight,
 			labelWidths);
-		var layout = new SizedBox("layout", content, LayoutAxis.grow(), LayoutAxis.grow());
+		var layout = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow());
 		var columnChildren:Array<KeyedView> = [new KeyedView("content", layout)];
 		if (interaction.draggingPanelId != null)
-			columnChildren.push(new KeyedView("outer-drop-preview", new DockOuterDropOverlay(key, interaction)));
-		var root = new Column(key, columnChildren, style).build(context);
+			columnChildren.push(new KeyedView("outer-drop-preview", new DockOuterDropOverlay(interaction)));
+		var root = new Column(columnChildren, style).build(context);
 		var rootNode = root.node();
 		interaction.dropTargets.setRoot(rootNode);
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
@@ -200,15 +200,13 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			case DockNode.Empty:
 				return new Text("No panels");
 			case DockNode.Panel(panelId):
-				if (hiddenPanels.indexOf(panelId) >= 0) return new haxeon.ui.widgets.layout.Spacer(nodeKey,
-					LayoutAxis.fixed(0),
+				if (hiddenPanels.indexOf(panelId) >= 0) return new haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
 					LayoutAxis.fixed(0));
 				return paneView([panelId], panelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Tabs(panelIds, activePanelId):
 				if (hiddenPanels.length > 0) {
 					panelIds = panelIds == null ? [] : [for (id in panelIds) if (hiddenPanels.indexOf(id) < 0) id];
-					if (panelIds.length == 0) return new haxeon.ui.widgets.layout.Spacer(nodeKey,
-						LayoutAxis.fixed(0),
+					if (panelIds.length == 0) return new haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
 						LayoutAxis.fixed(0));
 					if (panelIds.indexOf(activePanelId) < 0) activePanelId = panelIds[0];
 				}
@@ -316,7 +314,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			direction = LayoutDirection.TopToBottom,
 			childGap = 0.0
 		};
-		return new haxeon.ui.widgets.controls.Tabs(nodeKey, items, activePanelId ?? "", next -> model.activate(next),
+		return new haxeon.ui.widgets.controls.Tabs(items, activePanelId ?? "", next -> model.activate(next),
 			tabsStyle,
 			onTabDragStart: (panelId, event) -> interaction.beginTabDrag(panelId, event.pointerId, event.x, event.y),
 			onTabDragMove: (panelId, event) -> interaction.moveTabDrag(panelId, event.pointerId, event.x, event.y),
@@ -433,8 +431,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		var firstHeight = horizontal ? availableHeight : extent;
 		var secondWidth = horizontal ? remaining : availableWidth;
 		var secondHeight = horizontal ? availableHeight : remaining;
-		return new SplitView(nodeKey,
-			buildNode(first,
+		return new SplitView(buildNode(first,
 			context,
 			firstPath,
 			nodeKey + ":first",
@@ -494,7 +491,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			content,
 			availableWidth,
 			scope,
-			new Key("dock-panels:" + key));
+			PanelsKey);
 	}
 
 	static function defaultStyle():LayoutStyle {
@@ -528,12 +525,16 @@ class DockWorkspaceState {
  * its state when the layout around it changes: a neighbour closing, or the panel moving to another split.
  */
 private class DockPanelView implements Component {
+	/** The kind of component it is, "dock-panel". */
+	public static final Kind = new StyleType("dock-panel");
+
 	final model:DockWorkspaceModel;
 	final descriptor:DockPanelDescriptor;
 	final content:DockPanelContent;
 	final availableWidth:Float;
 	final workspaceScope:KeyScope;
 	final panelsKey:Key;
+	final slot:Key;
 
 	public function new(model:DockWorkspaceModel,
 			descriptor:DockPanelDescriptor,
@@ -547,9 +548,11 @@ private class DockPanelView implements Component {
 		this.availableWidth = availableWidth;
 		this.workspaceScope = workspaceScope;
 		this.panelsKey = panelsKey;
+		slot = new Key("panel:" + descriptor.id);
 	}
 
-	public function scopeKey():String return "panel:" + descriptor.id;
+	public function kind():StyleType
+		return Kind;
 
 	/**
 	 * A panel that observes what it reads is kept while its model and width are the same; any other builds again. Its
@@ -563,7 +566,7 @@ private class DockPanelView implements Component {
 	}
 
 	public function build(context:BuildContext):ViewRoot
-		return context.withScopeUnder(workspaceScope, panelsKey, () -> context.mountComponent(this));
+		return context.withScopeUnder(workspaceScope, panelsKey, () -> context.mountComponentAt(slot, this));
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
@@ -584,6 +587,9 @@ private class DockPanelView implements Component {
 
 /** One pane showing one selected panel; kept while its tab strip, panel and interaction are the same. */
 private class DockPaneView implements Stateful<DockPaneTargets> {
+	/** The kind of component it is, "dock-pane". */
+	public static final Kind = new StyleType("dock-pane");
+
 	final workspace:DockWorkspace;
 	final panelIds:Array<String>;
 	final activePanelId:Null<String>;
@@ -623,7 +629,8 @@ private class DockPaneView implements Stateful<DockPaneTargets> {
 		return "pane:" + nodeKey.byteLength() + ":" + nodeKey + ":"
 			+ (selected == null ? "-1:" : selected.byteLength() + ":" + selected);
 
-	public function scopeKey():String return keyFor(nodeKey, selected);
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is DockPaneView)) return false;
@@ -634,9 +641,9 @@ private class DockPaneView implements Stateful<DockPaneTargets> {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		if (panelIds != null) for (panelId in panelIds) if (panelId != selected) context.keepAlive(keyFor(nodeKey,
-			panelId));
-		return context.mountComponent(this);
+		if (panelIds != null) for (panelId in panelIds) if (panelId != selected)
+			context.keepAliveAt(new Key(keyFor(nodeKey, panelId)), Kind);
+		return context.mountComponentAt(new Key(keyFor(nodeKey, selected)), this);
 	}
 
 	public function createState(context:BuildContext):DockPaneTargets
@@ -731,20 +738,20 @@ private class DockDropTargetView implements View {
 
 /** Component-isolated outer-edge drop overlay so `interaction.preview` only invalidates this overlay, never the whole workspace. */
 private class DockOuterDropOverlay implements Component {
-	final workspaceKey:String;
+	/** The kind of component it is, "dock-outer-drop-overlay". */
+	public static final Kind = new StyleType("dock-outer-drop-overlay");
+
 	final interaction:DockWorkspaceInteraction;
 
-	public function new(workspaceKey:String, interaction:DockWorkspaceInteraction) {
-		this.workspaceKey = workspaceKey;
-		this.interaction = interaction;
-	}
+	public function new(interaction:DockWorkspaceInteraction) this.interaction = interaction;
 
-	public function scopeKey():String return "dock-outer-overlay:" + workspaceKey;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is DockOuterDropOverlay)) return false;
 		var other:DockOuterDropOverlay = cast previous;
-		return workspaceKey == other.workspaceKey && interaction == other.interaction;
+		return interaction == other.interaction;
 	}
 
 	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
@@ -758,7 +765,7 @@ private class DockOuterDropOverlay implements Component {
 			positioning = LayoutPositioning.Absolute,
 			zIndex = 3
 		};
-		var node = context.createNode(context.rootId("outer-drop-preview:" + workspaceKey),
+		var node = context.createNode(context.rootId("outer-drop-preview"),
 			activeZone == null ? LayoutVisualKind.Box : LayoutVisualKind.Custom,
 			style);
 		node.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, "outer"));

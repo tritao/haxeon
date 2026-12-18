@@ -4,12 +4,17 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 
 /** A tracked, independently re-running plain Haxe view body. */
 class TrackedScope implements Component {
-	final key:String;
+	/** The kind of every re-running scope; each is placed at its own key's slot. */
+	public static final Kind = new StyleType("tracked-scope");
+
+	final key:Key;
 	final describeView:Void->View;
 	final style:Null<LayoutStyle>;
 
@@ -17,11 +22,13 @@ class TrackedScope implements Component {
 	public function new(key:String, @:escaping body:Void->View, ?style:LayoutStyle) {
 		if (key == null || key.isEmpty()
 			|| body == null) throw new Exception("A re-running scope needs a key and body");
-		this.key = key;
+		this.key = new Key(key);
 		describeView = body;
 		this.style = style;
 	}
-	public function scopeKey():String return key;
+	public function kind():StyleType return Kind;
+
+	public function build(context:BuildContext):ViewRoot return context.mountComponentAt(key, this);
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TrackedScope)) return false;
 		var other:TrackedScope = cast previous;

@@ -57,6 +57,9 @@ class BottomSheet implements Stateful<SheetMotion> {
 	/** The style type of its root, "bottom-sheet". */
 	public static final Kind = new StyleType("bottom-sheet");
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of its scrim, "bottom-sheet-scrim". */
 	public static final ScrimType = new StyleType("bottom-sheet-scrim");
 
@@ -78,8 +81,6 @@ class BottomSheet implements Stateful<SheetMotion> {
 	static inline var MaxHeightFraction:Float = 0.85;
 	static inline var DismissDrag:Float = 80.0;
 
-	/** Identifies the sheet among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The title over its content. */
 	public final title:String;
@@ -93,18 +94,19 @@ class BottomSheet implements Stateful<SheetMotion> {
 	/** The sheet's box. */
 	public final style:LayoutStyle;
 
-	/** A sheet titled `title` showing `content`. Throws when `key` is empty or there is no content. */
-	public function new(key:String, title:String, content:View, @:escaping onDismiss:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty()
-			|| content == null) throw new Exception("Bottom sheets require a stable key and content");
-		this.key = key;
+	/** A sheet titled `title` showing `content`. Throws when there is no content. */
+	public function new(title:String, content:View, @:escaping onDismiss:Void->Void, ?style:LayoutStyle,
+			?styleId:String) {
+		this.styleId = styleId;
+		if (content == null) throw new Exception("Bottom sheets require content");
 		this.title = title == null ? "" : title;
 		this.content = content;
 		this.onDismiss = onDismiss;
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		// The content view is rebuilt with its caller's state.
@@ -134,7 +136,7 @@ class BottomSheet implements Stateful<SheetMotion> {
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.positioning = LayoutPositioning.Absolute;
 		rootStyle.overlay = true;
-		var root = NavUi.box(context, id, Kind, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.focusTrap = true;
 		root.hitTestSelf = false;
 		var semantics = new Semantics(AccessibilityRole.Dialog, title);

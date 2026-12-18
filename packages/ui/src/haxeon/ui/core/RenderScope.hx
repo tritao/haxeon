@@ -20,6 +20,9 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	@:nullSafety(Off) var boundary:ScopeRootBoundary;
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
 
+	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */
+	@:allow(haxeon.ui.core.BuildContext) var placedRun = -1;
+
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
 	public final component:ScopedView;
 

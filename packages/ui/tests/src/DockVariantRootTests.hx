@@ -24,8 +24,7 @@ class DockVariantRootMain {
 		var model = new DockWorkspaceModel();
 		for (id in ["pane-a", "pane-b"]) model.register(new DockPanelDescriptor(id, id));
 		model.setRoot(DockNode.Tabs(["pane-a", "pane-b"], "pane-a"));
-		var workspace = new DockWorkspace("pane-variants",
-			model,
+		var workspace = new DockWorkspace(model,
 			[
 				DockPanelContent.observing("pane-a", _ -> new Text("A content")),
 				DockPanelContent.observing("pane-b", _ -> new Text("B content"))
@@ -101,8 +100,7 @@ class DockVariantRootMain {
 		var replacement = new DockWorkspaceModel();
 		for (id in ["pane-a", "pane-b"]) replacement.register(new DockPanelDescriptor(id, id));
 		replacement.setRoot(DockNode.Tabs(["pane-a", "pane-b"], "pane-a"));
-		var replacementWorkspace = new DockWorkspace("pane-variants",
-			replacement,
+		var replacementWorkspace = new DockWorkspace(replacement,
 			[
 				DockPanelContent.observing("pane-a", _ -> new Text("replacement A")),
 				DockPanelContent.observing("pane-b", _ -> new Text("replacement B"))

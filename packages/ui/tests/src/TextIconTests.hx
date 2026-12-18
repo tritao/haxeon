@@ -41,12 +41,12 @@ import std.test.Expect;
 	if (local.textStyle.fontSize != 18.0 || local.textStyle.letterSpacing != 2.0
 		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) return Expect.fail("check 3");
 
-	var icon = new Icon("search", IconName.Search, 20.0, blue, "Search").build(context).node();
+	var icon = context.buildKeyed(new Key("search"), new Icon(IconName.Search, 20.0, blue, "Search")).node();
 	if (icon.visualKind != LayoutVisualKind.Custom || icon.hitTestSelf
 		|| icon.style.width.value != 20.0 || icon.style.height.value != 20.0
 		|| icon.semantics == null || icon.semantics.role != AccessibilityRole.Image
 		|| icon.semantics.label != "Search") return Expect.fail("check 4");
-	var decorative = new Icon("decoration", IconName.Search).build(context).node();
+	var decorative = context.buildKeyed(new Key("decoration"), new Icon(IconName.Search)).node();
 	if (decorative.semantics != null || decorative.hitTestSelf) return Expect.fail("check 5");
 	store.endFrame();
 	context.dispose();

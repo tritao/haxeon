@@ -13,7 +13,6 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.sidebar.SidebarModel;
 /** One content-owned tab strip; inactive providers never build. */
 class SidebarHost implements View {
-	final key:String;
 	final model:SidebarModel;
 	final onSelect:String->Void;
 	final iconProvider:Null<String->Null<haxeon.ui.icons.IconName>>;
@@ -25,18 +24,17 @@ class SidebarHost implements View {
 	 * A sidebar showing `model`'s selected destination under a strip of its destinations, calling `onSelect` with the
 	 * one the user picks; `iconProvider` gives each an icon.
 	 */
-	public function new(key:String, model:SidebarModel, @:escaping onSelect:String->Void,
+	public function new(model:SidebarModel, @:escaping onSelect:String->Void,
 			?iconProvider:String->Null<haxeon.ui.icons.IconName>, activeOnly:Bool = false,
 			?headerActions:String->Null<View>) {
 		this.activeOnly = activeOnly;
 		this.iconProvider = iconProvider;
-		this.key = key;
 		this.model = model;
 		this.onSelect = onSelect;
 		this.headerActions = headerActions;
 	}
 	public function build(context:BuildContext):ViewRoot {
-		if (!model.visible) return new haxeon.ui.widgets.layout.Spacer(key, LayoutAxis.fixed(0),
+		if (!model.visible) return new haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
 			LayoutAxis.fixed(0)).build(context);
 		var selected = model.selected();
 		if (selected == null) return new Text("No sidebar modes").build(context);
@@ -49,7 +47,7 @@ class SidebarHost implements View {
 		// clipping here would make the whole stack scroll content and leave
 		// the page at its intrinsic height instead of sizing its viewport.
 		// Each destination owns its vertical clipping and scrolling.
-		var tabs = new Tabs(key, items, selected.id, onSelect, style, selectionMode: TabsSelectionMode.Controlled,
+		var tabs = new Tabs(items, selected.id, onSelect, style, selectionMode: TabsSelectionMode.Controlled,
 			headerTrailing: headerActions == null ? null : headerActions(selected.id));
 		var modifier = new RootModifier();
 		modifier.onResolved(bounds -> model.rememberWidth(bounds.width));

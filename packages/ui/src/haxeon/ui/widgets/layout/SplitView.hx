@@ -25,6 +25,9 @@ import haxeon.ui.theme.ThemeTokens;
 	pane. The caller owns persistence, routing, and responsive collapse policy.
 */
 class SplitView implements Stateful<SplitState> {
+	/** The kind of component it is, "split-view". */
+	public static final Kind = new StyleType("split-view");
+
 	/** The style type of the divider, "split-divider". */
 	public static final DividerType = new StyleType("split-divider");
 
@@ -36,7 +39,6 @@ class SplitView implements Stateful<SplitState> {
 		ThemeRules.background(DividerType, \ThemeTokens.accentPressed, null, StyleState.Pressed)
 	];
 
-	final key:Key;
 	final leading:View;
 	final trailing:View;
 
@@ -85,10 +87,10 @@ class SplitView implements Stateful<SplitState> {
 
 	/**
 	 * Two panes, `leading` and `trailing`, split by a draggable divider; the rest is given by name
-	 * (`new SplitView("split", list, detail, extent: width, onResize: next -> width = next)`). Throws when a pane is
+	 * (`new SplitView(list, detail, extent: width, onResize: next -> width = next)`). Throws when a pane is
 	 * missing or the extents are invalid.
 	 */
-	public function new(key:String, leading:View, trailing:View,
+	public function new(leading:View, trailing:View,
 			orientation:SplitOrientation = SplitOrientation.Horizontal,
 			resizableSide:SplitSide = SplitSide.Trailing, extent:Float = 280.0, minimumExtent:Float = 160.0,
 			maximumExtent:Float = 480.0, collapsed:Bool = false, dividerExtent:Float = 8.0, ?dividerVisualExtent:Float,
@@ -102,7 +104,6 @@ class SplitView implements Stateful<SplitState> {
 			|| (dividerVisualExtent != null
 			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent)))
 			throw new Exception("SplitView extent policy is invalid");
-		this.key = new Key(key);
 		this.leading = leading;
 		this.trailing = trailing;
 		this.orientation = orientation;
@@ -120,13 +121,13 @@ class SplitView implements Stateful<SplitState> {
 		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
 
-	public function scopeKey():String
-		return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is SplitView)) return false;
 		var other:SplitView = cast previous;
-		return key.rawValue == other.key.rawValue && leading == other.leading && trailing == other.trailing
+		return leading == other.leading && trailing == other.trailing
 			&& orientation == other.orientation && resizableSide == other.resizableSide && extent == other.extent
 			&& minimumExtent == other.minimumExtent && maximumExtent == other.maximumExtent
 			&& collapsed == other.collapsed && dividerExtent == other.dividerExtent
@@ -167,7 +168,7 @@ class SplitView implements Stateful<SplitState> {
 
 		if (dividerExtent > 0.0) {
 			var dividerId = context.id("divider");
-			var dividerIdentity = new StyleIdentity(DividerType, key.rawValue + ":divider");
+			var dividerIdentity = new StyleIdentity(DividerType);
 			var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
 			var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
 				dividerComputed.toNodeStyle());

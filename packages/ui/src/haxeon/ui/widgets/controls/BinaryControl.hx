@@ -31,6 +31,12 @@ import haxeon.ui.LayoutStyle.LayoutAlignmentX;
  * tracked state (a `Signal` or an `Observable` field) and describes the control again with it.
  */
 class BinaryControl implements Component {
+	/** The kind of component it is, "binary-control". */
+	public static final Kind = new StyleType("binary-control");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/** The style type of a checkbox, "checkbox". */
 	public static final CheckboxType = new StyleType("checkbox");
 
@@ -69,8 +75,6 @@ class BinaryControl implements Component {
 		])
 	];
 
-	/** Identifies the control among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The text beside the box or switch, and its accessible name unless `accessibilityLabel` gives one. */
 	public final label:String;
@@ -95,12 +99,11 @@ class BinaryControl implements Component {
 
 	/**
 	 * A control labelled `label`, shown as a switch when `toggle` and as a checkbox otherwise; `Checkbox` and `Toggle` pick
-	 * one. Its row is the theme's choice height unless `style` sets a height. Throws when `key` is empty.
+	 * one. Its row is the theme's choice height unless `style` sets a height.
 	 */
-	public function new(key:String, label:String, checked:Bool, toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
-			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true) {
-		if (key == null || key.isEmpty()) throw new Exception("Boolean controls require a stable key");
-		this.key = key;
+	public function new(label:String, checked:Bool, toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
+			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
 		this.label = label == null ? "" : label;
 		this.checked = checked;
 		this.toggle = toggle;
@@ -111,12 +114,13 @@ class BinaryControl implements Component {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is BinaryControl)) return false;
 		var other:BinaryControl = cast previous;
-		return key == other.key && label == other.label && accessibilityLabel == other.accessibilityLabel
+		return styleId == other.styleId && label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& checked == other.checked && indeterminate == other.indeterminate && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && toggle == other.toggle
 			&& style == other.style;
@@ -136,7 +140,7 @@ class BinaryControl implements Component {
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, key);
+		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -163,8 +167,7 @@ class BinaryControl implements Component {
 			indicatorStyle.padding = new Insets(2.0, 2.0, 2.0, 2.0);
 			indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		}
-		var indicatorIdentity = new StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType,
-			key + ":indicator");
+		var indicatorIdentity = new StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
@@ -173,7 +176,7 @@ class BinaryControl implements Component {
 			var thumbStyle = new LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
 			thumbStyle.radiusTopLeft = thumbStyle.radiusTopRight = 7.5;
 			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
-			var thumbIdentity = new StyleIdentity(ToggleThumbType, key + ":thumb");
+			var thumbIdentity = new StyleIdentity(ToggleThumbType);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
 			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,
 				thumbComputed.toNodeStyle());

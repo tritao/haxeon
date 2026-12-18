@@ -101,8 +101,7 @@ class TextEditorBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)
 		};
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var field = new TextField('bench-editor-$modeName',
-			initialText,
+		var field = new TextField(initialText,
 			style:,
 			label: 'Benchmark Editor ($modeName)',
 			textStyle: new TextStyle(14.0),
@@ -342,8 +341,7 @@ class TextEditorBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)
 		};
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var field = new TextField('bench-editor-$modeName',
-			style:,
+		var field = new TextField(style:,
 			label: 'Benchmark Editor ($modeName)',
 			textStyle: new TextStyle(14.0),
 			multiline: true,

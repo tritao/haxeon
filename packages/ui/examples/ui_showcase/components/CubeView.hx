@@ -1,5 +1,6 @@
 package components;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Image;
 
@@ -19,6 +20,8 @@ import haxeon.ui.semantics.Semantics;
 
 /** Retained native 3D surface composited as an ordinary UI view. */
 class CubeView implements Stateful<CubeViewPainter> {
+	public static final Kind = new StyleType("cube-view");
+
 	public final key:String;
 	public final style:LayoutStyle;
 	public final rotation:Float;
@@ -39,8 +42,8 @@ class CubeView implements Stateful<CubeViewPainter> {
 		this.speed = speed;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):CubeViewPainter
 		return new CubeViewPainter(context.animations, rotation, speed);

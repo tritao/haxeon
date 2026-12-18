@@ -10,15 +10,19 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
 private class Body implements Component {
+	public static final Kind = new StyleType("body");
+
 	final size:Signal<Int>;
 
 	public function new(size:Signal<Int>) this.size = size;
 
-	public function scopeKey():String return "body";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool return false;
 

@@ -21,8 +21,9 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	/** The style type of PlotView's nodes, "plot". */
 	public static final Kind = new StyleType("plot");
 
-	/** Identifies the plot among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** The series plotted and their ranges. */
 	public final model:PlotModel;
@@ -51,10 +52,10 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** A plot of `model`. Throws when `key` is empty or there is no model. */
-	public function new(key:String, model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true) {
-		if (key == null || key.isEmpty() || model == null) throw new Exception("Plots require a stable key and model");
-		this.key = key;
+	/** A plot of `model`. Throws when there is no model. */
+	public function new(model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (model == null) throw new Exception("Plots require model");
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		background = Color.rgba(0.045, 0.05, 0.065, 1.0);
@@ -84,15 +85,15 @@ class PlotView implements Stateful<PlotPaintWatch> {
 		this.padding = padding;
 	}
 
-	public function scopeKey():String
-		return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function createState(context:BuildContext):PlotPaintWatch
 		return new PlotPaintWatch(model);
 
 	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
 		var nodeId = context.rootId("plot");
-		var identity = new StyleIdentity(Kind, key);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

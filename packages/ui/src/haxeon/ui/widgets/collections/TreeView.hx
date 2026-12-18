@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.platform.PlatformClock;
 import haxeon.ui.Canvas;
@@ -37,11 +39,15 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the caller's, which outlives the tree's mount, or else the tree's own, which lives as long as its mount.
  */
 class TreeView implements Stateful<TreeViewState> {
+	static final Slot = new haxeon.ui.core.Key("tree-view");
+
+	/** The kind of component it is, "tree-view". */
+	public static final Kind = new StyleType("tree-view");
+
 	/**
 	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
 	 */
-	public final key:String;
 
 	/** Where the hierarchy comes from: its roots, children, expansion defaults and item views. */
 	public final model:TreeViewModel;
@@ -147,11 +153,10 @@ class TreeView implements Stateful<TreeViewState> {
 
 	/**
 	 * A tree of `model`'s items, `viewportHeight` pixels tall unless `viewportStyle` says otherwise, with
-	 * `selectedKey` selected and `expandedKeys` expanded. Throws when `key` is empty. The later inputs are given by name
-	 * (`new TreeView("files", model, onItemClicked: open, multiSelect: true)`); none changes after.
+	 * `selectedKey` selected and `expandedKeys` expanded. The later inputs are given by name
+	 * (`new TreeView(model, onItemClicked: open, multiSelect: true)`); none changes after.
 	 */
-	public function new(key:String,
-			model:TreeViewModel,
+	public function new(model:TreeViewModel,
 			?viewportStyle:LayoutStyle,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
@@ -180,12 +185,10 @@ class TreeView implements Stateful<TreeViewState> {
 			compactLeafIndent:Bool = false,
 			multiSelect:Bool = false,
 			?treeController:TreeController) {
-		if (key == null
-			|| key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
+		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
 			&& selectedKey.isEmpty()))
-			throw new Exception("TreeView requires a stable key, model, and valid viewport height");
-		this.key = key;
+			throw new Exception("TreeView requires a model and a valid viewport height");
 		this.model = model;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.controller = controller;
@@ -220,12 +223,13 @@ class TreeView implements Stateful<TreeViewState> {
 	}
 
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TreeView)) return false;
 		var other:TreeView = cast previous;
-		return key == other.key && model == other.model && controller == other.controller
+		return model == other.model && controller == other.controller
 			&& treeController == other.treeController && selectedKey == other.selectedKey
 			&& sameKeys(expandedKeys, other.expandedKeys) && onSelectionChanged == other.onSelectionChanged
 			&& onStateReady == other.onStateReady && onItemActivated == other.onItemActivated
@@ -267,7 +271,7 @@ class TreeView implements Stateful<TreeViewState> {
 			!guidesOnInteraction || context.environment.reducedMotion, guidesOnInteraction ? 0.65 : 1.0);
 		tree.prepare(context, selectedKey, expandedKeys);
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var viewport = new ScrollView("viewport", new VirtualWindow(new TreeRows(tree), tree.generation), viewportStyle,
+		var viewport = new ScrollView(new VirtualWindow(new TreeRows(tree), tree.generation), viewportStyle,
 			ScrollAxis.Vertical, scroll);
 		var root = context.createNode(treeId, LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -1115,7 +1119,7 @@ class TreeController {
 		var nodeKey = entry.key;
 		var item = view.itemBuilder == null ? view.model.buildItem(nodeKey) : view.itemBuilder(nodeKey, entry.expanded);
 		if (item == null) throw new Exception('TreeView model returned null for key $nodeKey');
-		return new TreeViewRow("row", nodeKey, item,
+		return new TreeViewRow(nodeKey, item,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
 			current.guides,
 			() -> {
@@ -1291,7 +1295,9 @@ internal class TreeGuideVisibility implements Disposable {
 }
 
 private class TreeViewRow implements Component {
-	final key:String;
+	/** The kind of component it is, "tree-view-row". */
+	public static final Kind = new StyleType("tree-view-row");
+
 	final itemKey:String;
 	final child:View;
 	final entry:TreeEntry;
@@ -1308,8 +1314,7 @@ private class TreeViewRow implements Component {
 	final onBuilt:RenderNode->Void;
 	final onContextMenu:UiEvent->Void;
 
-	public function new(key:String,
-			itemKey:String,
+	public function new(itemKey:String,
 			child:View,
 			entry:TreeEntry,
 			indentWidth:Float,
@@ -1324,7 +1329,6 @@ private class TreeViewRow implements Component {
 			@:escaping onKey:UiEvent->Void,
 			@:escaping onBuilt:RenderNode->Void,
 			@:escaping onContextMenu:UiEvent->Void) {
-		this.key = key;
 		this.itemKey = itemKey;
 		this.child = child;
 		this.entry = entry;
@@ -1343,7 +1347,8 @@ private class TreeViewRow implements Component {
 	}
 
 	/** A row is a component, so what its item reads runs it again alone; a new description always builds it again. */
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		{
@@ -1447,11 +1452,9 @@ private class TreeViewRow implements Component {
 				node.add(guideNode);
 			}
 
-			var disclosure:View = entry.hasChildren ? new TreeDisclosure("disclosure-control",
-				entry.expanded,
+			var disclosure:View = entry.hasChildren ? new TreeDisclosure(entry.expanded,
 				entry.extent,
-				onToggle) : new Spacer("disclosure-spacer",
-				LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
+				onToggle) : new Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
 				LayoutAxis.fixed(entry.extent));
 			node.add(context.withScope(new Key("disclosure"), () -> disclosure.build(context)));
 			node.add(new KeyedView('item:$itemKey', child).build(context));
@@ -1462,20 +1465,20 @@ private class TreeViewRow implements Component {
 }
 
 private class TreeDisclosure implements View {
-	final key:String;
+	static final Slot = new Key("disclosure-control");
+
 	final expanded:Bool;
 	final rowHeight:Float;
 	final onToggle:Void->Void;
 
-	public function new(key:String, expanded:Bool, rowHeight:Float, @:escaping onToggle:Void->Void) {
-		this.key = key;
+	public function new(expanded:Bool, rowHeight:Float, @:escaping onToggle:Void->Void) {
 		this.expanded = expanded;
 		this.rowHeight = rowHeight;
 		this.onToggle = onToggle;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+		return context.withScope(Slot, () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.fixed(20.0),
 				height = LayoutAxis.fixed(rowHeight),
@@ -1498,8 +1501,7 @@ private class TreeDisclosure implements View {
 				if (event.button == 0) activate(event);
 			});
 			node.on(UiEventKind.Activate, activate);
-			node.add(new Icon("glyph",
-				expanded ? IconName.ChevronDown : IconName.ChevronRight,
+			node.add(new Icon(expanded ? IconName.ChevronDown : IconName.ChevronRight,
 				16.0,
 				context.theme.tokens.textPrimary).build(context));
 			return node;

@@ -279,7 +279,7 @@ is that image. `Scene` hands the image to the UI:
 ```haxe
 picture = fountain.image.graphicsImage();
 content = new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
-var viewport = new GpuViewport("fountain", content).fitToView(0.0);
+var viewport = new GpuViewport(content).fitToView(0.0);
 ```
 
 A `GpuViewport` is a view like any other: it composites the image, `fitToView` keeps it fitted to the space the layout
@@ -287,7 +287,7 @@ gives it, and it pans on drag and zooms on scroll. `FountainView` lays it out be
 the fountain's settings:
 
 ```haxe
-var row = new Row("root", [
+var row = new Row([
 	new KeyedView("controls", controls),
 	new KeyedView("viewport", viewport)
 ], rootStyle());

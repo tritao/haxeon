@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.RenderNode;
 
@@ -24,8 +26,9 @@ import std.reactive.Signal;
 
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
 class VirtualList implements Stateful<VirtualListState> {
-	/** Identifies the list among its siblings, so its scroll position survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The kind of component it is, "virtual-list". */
+	public static final Kind = new StyleType("virtual-list");
+
 
 	/** How many items the list has. */
 	public final itemCount:Int;
@@ -67,16 +70,15 @@ class VirtualList implements Stateful<VirtualListState> {
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata):VirtualList {
-		return new VirtualList(key, itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
+		return new VirtualList(itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
 			virtualization, itemMetadata, slotBuilder);
 	}
 
 	/**
 	 * A list of `itemCount` items of `itemHeight`, `itemBuilder` building each visible one; for items of varying
-	 * height, use `ListView`. Throws when `key` is empty.
+	 * height, use `ListView`.
 	 */
-	public function new(key:String,
-			itemCount:Int,
+	public function new(itemCount:Int,
 			itemHeight:Float,
 			@:escaping itemBuilder:Null<Int->View>,
 			?viewportStyle:LayoutStyle,
@@ -86,12 +88,10 @@ class VirtualList implements Stateful<VirtualListState> {
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata,
 			?slotBuilder:Signal<Int>->View) {
-		if (key == null || key.isEmpty()
-			|| itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
+		if (itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
 			|| (itemBuilder == null && slotBuilder == null) || viewportHeight <= 0.0
 			|| !finite(viewportHeight))
-			throw new Exception("VirtualList requires a stable key, valid dimensions, and an item builder");
-		this.key = key;
+			throw new Exception("VirtualList requires valid dimensions, and an item builder");
 		this.itemCount = itemCount;
 		this.itemHeight = itemHeight;
 		this.itemBuilder = itemBuilder;
@@ -106,12 +106,13 @@ class VirtualList implements Stateful<VirtualListState> {
 		this.contentStyle = new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualList)) return false;
 		var other:VirtualList = cast previous;
-		return key == other.key && itemCount == other.itemCount && itemHeight == other.itemHeight
+		return itemCount == other.itemCount && itemHeight == other.itemHeight
 			&& itemBuilder == other.itemBuilder && slotBuilder == other.slotBuilder && keyForIndex == other.keyForIndex
 			&& itemMetadata == other.itemMetadata && controller == other.controller
 			&& virtualization == other.virtualization && fallbackViewportHeight == other.fallbackViewportHeight
@@ -128,8 +129,8 @@ class VirtualList implements Stateful<VirtualListState> {
 			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		// ScrollView translates this content in place. Only the window reads the row position.
 		state.generation++;
-		var scroll = new ScrollView("viewport",
-			new VirtualWindow(new VirtualListRows(this, state, controller), state.generation), viewportStyle,
+		var scroll = new ScrollView(new VirtualWindow(new VirtualListRows(this, state, controller), state.generation),
+			viewportStyle,
 			ScrollAxis.Vertical, controller);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
@@ -321,6 +322,9 @@ class VirtualListState {
 
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */
 private class VirtualCollectionRow implements Component {
+	/** The kind of component it is, "virtual-list-row". */
+	public static final Kind = new StyleType("virtual-list-row");
+
 	final list:VirtualList;
 	public final scopedKey:String;
 	final index:Int;
@@ -331,7 +335,8 @@ private class VirtualCollectionRow implements Component {
 		this.index = index;
 	}
 
-	public function scopeKey():String return "row";
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualCollectionRow)) return false;
@@ -364,6 +369,9 @@ private class VirtualCollectionRow implements Component {
 
 /** A retained row slot whose structure builds once and updates in place via `slotIndex`. */
 private class VirtualBoundSlot implements Component {
+	/** The kind of component it is, "virtual-list-slot". */
+	public static final Kind = new StyleType("virtual-list-slot");
+
 	static final ContentKey:Key = new Key("content");
 	final list:VirtualList;
 	final slotId:Int;
@@ -380,7 +388,8 @@ private class VirtualBoundSlot implements Component {
 		this.builder = builder;
 	}
 
-	public function scopeKey():String return 'slot:$slotId';
+	public function kind():StyleType
+		return Kind;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualBoundSlot)) return false;
