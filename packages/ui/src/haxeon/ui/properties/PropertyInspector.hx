@@ -18,6 +18,7 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.properties.PropertyDescriptor;
+import haxeon.ui.properties.PropertyEditor.PropertyEditorState;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleSheet.StyleRule;
@@ -33,7 +34,7 @@ import haxeon.ui.theme.ThemeTokens;
  * stable sections and delegates row editing to PropertyEditor, preserving the
  * same binding, validation, custom-extension, and undo behavior.
  */
-struct PropertyInspector implements Stateful<PropertyInspectorState> implements Equatable {
+struct PropertyInspector implements Stateful<PropertyInspectorMount> implements Equatable {
 	/** The kind of component it is, "property-inspector". */
 	public static final Kind = new StyleType("property-inspector");
 
@@ -63,8 +64,11 @@ struct PropertyInspector implements Stateful<PropertyInspectorState> implements 
 	/** Which control edits each kind of value, including the application's own. */
 	public final registry:PropertyEditorRegistry;
 
-	/** The caller's scroll position, to read or move it; with none, the inspector keeps its own while it is mounted. */
-	public final controller:Null<ScrollController>;
+	/**
+	 * The caller's state of the inspector, which outlives its mount: open sections, each row's draft, error and edit in flight,
+	 * and the scroll position. With none, the inspector keeps its own while it is mounted.
+	 */
+	public final controller:Null<PropertyInspectorController>;
 
 	/** Whether the rows take input. */
 	public final enabled:Bool;
@@ -97,7 +101,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorState> implements 
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry,
 			?sections:Array<PropertyInspectorSection>,
-			?controller:ScrollController,
+			?controller:PropertyInspectorController,
 			?label:String,
 			enabled:Bool = true,
 			labelWidth:Float = 140.0,
@@ -147,18 +151,19 @@ struct PropertyInspector implements Stateful<PropertyInspectorState> implements 
 		return true;
 	}
 
-	public function createState(context:BuildContext):PropertyInspectorState {
-		var state = new PropertyInspectorState();
-		state.take(sections);
-		return state;
+	public function createState(context:BuildContext):PropertyInspectorMount {
+		var mount = new PropertyInspectorMount();
+		mount.controllerOf(this).take(sections);
+		return mount;
 	}
 
-	public function updateState(state:PropertyInspectorState):Void
-		state.take(sections);
+	public function updateState(mount:PropertyInspectorMount):Void
+		mount.controllerOf(this).take(sections);
 
-	public function body(context:BuildContext, state:PropertyInspectorState):ViewRoot {
+	public function body(context:BuildContext, mount:PropertyInspectorMount):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
+		var state = mount.controllerOf(this);
 		var result = {var children: Array<Keyed> = [];
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
@@ -168,7 +173,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorState> implements 
 			children.push(new Keyed("section:" + section.id + ":header", header));
 			if (expanded) children.push(new Keyed("section:" + section.id + ":body",
 				new PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
-				stackedRows, searchQuery, false)));
+				stackedRows, searchQuery, false, state.editState(section.id))));
 		}
 		var contentStyle = scrollable ? new LayoutStyle() : style;
 		if (scrollable) {
@@ -177,7 +182,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorState> implements 
 		}
 		contentStyle.childGap = 6.0;
 		var content = new Column(children, contentStyle);
-		if (scrollable) new ScrollView(content, style, ScrollAxis.Vertical, controller,
+		if (scrollable) new ScrollView(content, style, ScrollAxis.Vertical, state.scroll,
 			showScrollbar:, label:).build(context);
 		else {
 			var group = new haxeon.ui.core.RootModifier();
@@ -267,14 +272,44 @@ private class PropertyInspectorSectionHeader implements View {
 	}
 }
 
-/** A property inspector's state while it is mounted: which of its sections are open, by section id. */
-class PropertyInspectorState implements Observable {
+/** What a mounted inspector keeps: the state it was given, or its own when it was given none. */
+private class PropertyInspectorMount {
+	var own:Null<PropertyInspectorController> = null;
+
+	public function new() {}
+
+	public function controllerOf(view:PropertyInspector):PropertyInspectorController {
+		var given = view.controller;
+		if (given != null) return given;
+		var kept = own;
+		if (kept == null) own = kept = new PropertyInspectorController();
+		return kept;
+	}
+}
+
+/**
+ * A property inspector's state: which of its sections are open, by section id, each row's draft, error and edit in flight,
+ * and its scroll position. An inspector keeps one while it is mounted; a caller that keeps one and gives it to each
+ * description (`PropertyInspector.controller`) carries the state across mounts, for example one per selected object, so
+ * that selecting an object again shows it as it was left. One mounted inspector uses it at a time.
+ */
+class PropertyInspectorController implements Observable {
 	var expanded:Map<String, Bool> = new Map();
 	@:unobservable var given:Map<String, Bool> = new Map();
+	@:unobservable final editors:Map<String, PropertyEditorState> = new Map();
 
-	internal function new() {}
+	/** The inspector's scroll position, or its parent's when the parent scrolls it (`PropertyInspector.scrollable` false). */
+	@:unobservable public final scroll:ScrollController;
 
-	/** Opens or closes each section as its description gives, when that differs from what it gave last. */
+	/** A state with every section as its description gives, scrolled by `scroll`, or by a scroll position of its own. */
+	public function new(?scroll:ScrollController) {
+		this.scroll = scroll == null ? new ScrollController() : scroll;
+	}
+
+	/**
+	 * Opens or closes each section as its description gives, when that differs from what it gave last, and forgets the
+	 * sections it no longer describes.
+	 */
 	internal function take(sections:Array<PropertyInspectorSection>):Void {
 		var next:Map<String, Bool> = new Map(), nextGiven:Map<String, Bool> = new Map(), changed = false;
 		var current = expanded;
@@ -286,6 +321,7 @@ class PropertyInspectorState implements Observable {
 			if (open != value) changed = true;
 		}
 		for (id in current.keys()) if (!next.exists(id)) changed = true;
+		for (id in [for (id in editors.keys()) id]) if (!nextGiven.exists(id)) editors.remove(id);
 		given = nextGiven;
 		if (changed) expanded = next;
 	}
@@ -294,13 +330,31 @@ class PropertyInspectorState implements Observable {
 	public function isExpanded(id:String):Bool
 		return expanded.get(id) == true;
 
-	/** Opens or closes the section `id`, reporting whether that changed it. */
-	internal function setExpanded(id:String, value:Bool):Bool {
+	/** Opens or closes the section `id`, reporting whether that changed it; one the inspector does not describe is unchanged. */
+	public function setExpanded(id:String, value:Bool):Bool {
 		var current = expanded;
 		if (!current.exists(id) || current.get(id) == value) return false;
 		var next = current.copy();
 		next.set(id, value);
 		expanded = next;
 		return true;
+	}
+
+	/** The current validation or edit error of the property `id`, in any section, or null. */
+	public function errorFor(id:String):Null<String> {
+		for (editor in editors) {
+			var error = editor.errorFor(id);
+			if (error != null) return error;
+		}
+		return null;
+	}
+
+	/** The edit state of the rows of section `id`. */
+	internal function editState(id:String):PropertyEditorState {
+		var kept = editors.get(id);
+		if (kept != null) return kept;
+		var made = new PropertyEditorState();
+		editors.set(id, made);
+		return made;
 	}
 }

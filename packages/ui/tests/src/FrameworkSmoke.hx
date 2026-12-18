@@ -5675,19 +5675,17 @@ class FrameworkSmoke {
 		if (inspectorRoot == null || inspector == null || inspectorRoot.children.length < 4
 			|| !PropertyValue.same(PropertyValue.Float(2.0),
 			PropertyValue.Float(2.0))) return false;
-		var sectionChanges = 0;
+		var sectionChanges = 0, composedState = new PropertyInspectorController();
 		function composed(scrollable:Bool):PropertyInspector
 			return new PropertyInspector([massProperty, modeProperty, mixedProperty], null, null,
 				[
 					new PropertyInspectorSection("physics", "Physics", [massProperty]),
 					new PropertyInspectorSection("display", "Display", [modeProperty, mixedProperty])
-				], scrollable:, onSectionExpanded: (id, expanded) -> {
+				], composedState, scrollable:, onSectionExpanded: (id, expanded) -> {
 					if (id == "display" && !expanded) sectionChanges++;
 				});
 		var composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
-		var composedState:Null<PropertyInspectorState> = composedRoot == null
-			? null : uiContext.mountState(composedRoot.id, PropertyInspectorState);
-		if (composedRoot == null || composedState == null || composedRoot.semantics == null
+		if (composedRoot == null || composedRoot.semantics == null
 			|| composedRoot.semantics.label != "Inspector"
 			|| !composedState.isExpanded("display")) return false;
 		var displayHeader:Null<RenderNode> = null;
@@ -5698,8 +5696,11 @@ class FrameworkSmoke {
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
 			|| sectionChanges != 1 || composedState.isExpanded("display")) return false;
 		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
-		var remounted:Null<PropertyInspectorState> = uiContext.mountState(composedRoot.id, PropertyInspectorState);
-		if (remounted != composedState || composedState.isExpanded("display")) return false;
+		if (composedState.isExpanded("display")) return false;
+		// The caller's state outlives the mount: an inspector mounted again with it keeps the section the user closed.
+		uiContext.submit(new Text("elsewhere"), new LayoutFrame(480.0, 320.0));
+		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		if (composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
 			|| composedRoot.children[0].children[0].children.length != 3) return false;
 		composedRoot = uiContext.submit(composed(false), new LayoutFrame(480.0, 320.0));

@@ -161,7 +161,8 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    reads, so the widget can take its caller's given selection (`selectedIndex`, `selectedKey`, which replace
    `selectionProvider`) during a build without a tracked write. SplitView takes none: its caller already owns the
    extent and collapse it gives (`extent` with `onResize`, `collapsed` with `onCollapsedChanged`), and a controller
-   would be a second way to hold the same value. TableView's selection and sort are given the same way
+   would be a second way to hold the same value. PropertyInspector takes a `PropertyInspectorController`, which holds
+   its open sections, each section's rows' drafts, errors and edits in flight, and its scroll position. TableView's selection and sort are given the same way
    (`selectedRow` with `onRowSelected`, `sortColumn` with `onSort`, whose caller reorders its rows), and its scroll
    position by the `ScrollController` it already takes. No storage bucket owned by a page (Flutter's `PageStorage`)
    is added until a site needs one that hoisting and keep-alive do not serve.
