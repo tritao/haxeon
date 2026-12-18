@@ -1,172 +1,227 @@
 package compiler.semantic;
 
+import compiler.query.QueryDatabase;
+import compiler.query.QueryKind.QueryRead;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.query.RecordedQueryKind;
+import compiler.query.RecordedQueryKind.RecordedResult;
 import compiler.types.analysis.PurityInference.PurityDependencyEntry;
 
-/** One function or class-construction node of `ProgramPurity`, persisted per module in `StoredPurity`. */
-class StoredPurityNode {
-	public final name:String;
+/**
+ * One function or class-construction node of `ProgramPurity`, stored as a transactional `RecordedResult` in `StoredPurity`:
+ * its purity role, owning module (for `ReadFilter` grouping), recorded `DeclarationFacts` reads, and call dependencies.
+ */
+class PurityNodeRecord extends PurityDependencyEntry {
 	public final role:Int;
-	public final entry:PurityDependencyEntry;
+	public final module:String;
+	public final group:Int;
 
-	public function new(name:String, role:Int, entry:PurityDependencyEntry) {
-		this.name = name;
+	public function new(role:Int, module:String, group:Int, revision:Int, reads:Array<Int>,
+			dependencies:Null<Map<String, Bool>>) {
+		super(revision, reads, dependencies);
 		this.role = role;
-		this.entry = entry;
+		this.module = module;
+		this.group = group;
 	}
 }
 
 /**
- * Persists `ProgramPurity`'s per-module dependency edges and recorded fact reads in the query store (`program-purity`,
- * ADR 0025 §9). Loaded lazily on first use so settled and lazy body-only restarts pay nothing; on a restarted signature,
- * add-module or remove-module edit, unchanged modules' nodes are verified via `DeclarationFacts.currentSince` and reused
- * without re-walking their AST bodies.
+ * Transactional per-node purity dependency records and `ReadFilter` index on `QueryDatabase` (`program-purity`, ADR 0025 §9).
+ *
+ * Extends `RecordedQueryKind` so node writes, removals, and rollbacks (`undoUntaken` / `QueryDatabase.rollBack`) participate
+ * directly in the database's transaction log, and stale-reader queries reuse `RecordedQueryKind`'s built-in `ReadFilter`
+ * grouped by module. Loaded lazily on first use so settled and lazy body-only restarts pay nothing; on a restarted signature,
+ * add-module or remove-module edit, unchanged nodes are verified via `DeclarationFacts.currentSince` and reused without
+ * re-walking their AST bodies.
  */
-class StoredPurity extends compiler.query.QueryKind.QueryKindBase {
+class StoredPurity extends RecordedQueryKind {
 	public static inline final KIND = "program-purity";
 
-	/** By module, the persisted purity nodes, sorted by node name. */
-	final byModule:Map<String, Array<StoredPurityNode>> = [];
+	final facts:DeclarationFacts;
 
-	/** By module, the database revision at which its purity nodes last changed. */
-	final moduleChangedAt:Map<String, Int> = [];
+	/** Interned node name -> dense key id. */
+	final ids:Map<String, Int> = [];
 
-	/** Modules whose purity nodes were retracted since the last save. */
-	final removedModules:Map<String, Bool> = [];
+	/** Dense key id -> node name. */
+	final names:Array<String> = [];
 
-	public function new() {
-		super(KIND);
+	/** Owning module name -> dense `ReadFilter` group id. */
+	final groups:Map<String, Int> = [];
+
+	/** Dense `ReadFilter` group id -> owning module name. */
+	final groupNames:Array<String> = [];
+
+	public function new(database:QueryDatabase, facts:DeclarationFacts) {
+		super(KIND, database);
+		this.facts = facts;
 		keyIdentity = QueryKeyIdentity.unnamed();
 	}
 
 	override function supportsLazyLoad():Bool
 		return true;
 
-	/** All persisted purity nodes by node name, loading from the store lazily on first call. */
-	public function restoredByName():Map<String, StoredPurityNode> {
-		ensureLoaded();
-		var result:Map<String, StoredPurityNode> = [];
-		for (nodes in byModule)
-			for (node in nodes)
-				result.set(node.name, node);
-		return result;
+	/** No computed query reads `StoredPurity`, so undoing purity node writes does not invalidate unrelated computed memos. */
+	override function undoesResultsAfter(commit:Int):Bool
+		return false;
+
+	override function ownChange(key:Int):Int
+		return writtenRevision(key);
+
+	override function readerGroup(result:RecordedResult):Int {
+		var record:PurityNodeRecord = cast result;
+		return record.group;
 	}
 
-	/**
-	 * Updates the per-module purity nodes to `currentByModule` at `revision`. Unchanged modules keep their previous
-	 * `changedAt` so delta saves write only modules whose purity nodes actually changed, and retracted modules are marked
-	 * for removal.
-	 */
-	public function recordModules(currentByModule:Map<String, Array<StoredPurityNode>>, revision:Int):Void {
-		ensureLoaded();
-		for (module => nodes in currentByModule)
-			recordModule(module, nodes, revision);
-		var gone = [for (module in byModule.keys()) if (!currentByModule.exists(module)) module];
-		for (module in gone)
-			removeModule(module);
+	override function keyLimit():Int {
+		var factCount = facts.size();
+		return factCount > names.length ? factCount : names.length;
 	}
 
-	/**
-	 * Updates the purity nodes of the modules `changedByModule` names, and of those only, at `revision`; a module given no nodes
-	 * is retracted, as `recordModules` retracts one it is not given.
-	 */
-	public function recordChangedModules(changedByModule:Map<String, Array<StoredPurityNode>>, revision:Int):Void {
-		ensureLoaded();
-		for (module => nodes in changedByModule)
-			if (nodes.length == 0)
-				removeModule(module);
-			else
-				recordModule(module, nodes, revision);
+	override function sameStored(before:RecordedResult, after:RecordedResult):Bool {
+		if (before == after)
+			return true;
+		var a:PurityNodeRecord = cast before, b:PurityNodeRecord = cast after;
+		return a.role == b.role && a.module == b.module && a.revision == b.revision
+			&& sameInts(a.reads, b.reads) && sameDeps(a.dependencies, b.dependencies);
 	}
 
-	/** `--check-reuse`: the first module whose nodes differ from those `currentByModule` gives it, or null when none does. */
-	public function differentModule(currentByModule:Map<String, Array<StoredPurityNode>>):Null<String> {
-		ensureLoaded();
-		for (module => nodes in currentByModule) {
-			nodes.sort((left, right) -> Reflect.compare(left.name, right.name));
-			var existing = byModule.get(module);
-			if (existing == null || !sameModuleNodes(existing, nodes))
-				return module;
+	/** Interns node `name` to a dense key id. */
+	public function idOf(name:String):Int {
+		var id = ids.get(name);
+		if (id == null) {
+			id = names.length;
+			ids.set(name, id);
+			names.push(name);
 		}
-		for (module in byModule.keys())
-			if (!currentByModule.exists(module))
-				return module;
-		return null;
+		return id;
 	}
 
-	function recordModule(module:String, nodes:Array<StoredPurityNode>, revision:Int):Void {
-		nodes.sort((left, right) -> Reflect.compare(left.name, right.name));
-		var existing = byModule.get(module);
-		if (existing != null && sameModuleNodes(existing, nodes))
-			return;
-		byModule.set(module, nodes);
-		moduleChangedAt.set(module, revision);
-		removedModules.remove(module);
+	/** Node name for dense key `id`. */
+	public inline function nameOf(id:Int):String
+		return names[id];
+
+	/** Dense `ReadFilter` group id for owning module `module`. */
+	public function groupOf(module:Null<String>):Int {
+		var key = module ?? "", known = groups.get(key);
+		if (known == null) {
+			known = groupNames.length;
+			groups.set(key, known);
+			groupNames.push(key);
+		}
+		return known;
 	}
 
-	function removeModule(module:String):Void {
-		if (!byModule.exists(module))
-			return;
-		byModule.remove(module);
-		moduleChangedAt.remove(module);
-		removedModules.set(module, true);
+	/** Current purity node record at dense key `id`, or null if absent. */
+	public inline function nodeAt(id:Int):Null<PurityNodeRecord> {
+		var held = result(id);
+		return held == null ? null : cast held;
+	}
+
+	/** Current purity node record for `name`, loading lazily from the store on first access. */
+	public function nodeByName(name:String):Null<PurityNodeRecord> {
+		ensureLoaded();
+		var id = ids.get(name);
+		return id == null ? null : nodeAt(id);
+	}
+
+	/** Records or updates node `name` in the current transaction. */
+	public function setNode(name:String, role:Int, module:Null<String>, entry:PurityDependencyEntry):Int {
+		var id = idOf(name);
+		var modName = module ?? "";
+		var record = new PurityNodeRecord(role, modName, groupOf(modName), entry.revision, entry.reads,
+			entry.dependencies);
+		write(id, record);
+		return id;
+	}
+
+	/** Removes node `name` in the current transaction if present. */
+	public function removeNode(name:String):Void {
+		ensureLoaded();
+		var id = ids.get(name);
+		if (id != null && result(id) != null)
+			write(id, null);
 	}
 
 	/**
-	 * A rejected build can publish dependency nodes before typing fails. Its revision may
-	 * cover the restored source facts, so currentSince alone cannot validate those nodes.
-	 * Drop affected modules and let ProgramPurity rebuild them from the accepted sources.
+	 * Dense keys of live purity nodes whose recorded `DeclarationFacts` reads may include any fact id in `changes`
+	 * and are no longer current (`facts.currentSince`). Uses `RecordedQueryKind`'s built-in `ReadFilter`.
 	 */
-	override function forgetStateAfter(since:Int):Void {
-		var stale = [for (module => at in moduleChangedAt) if (at > since) module];
-		for (module in stale)
-			removeModule(module);
-	}
-
-	override function changedSince(since:Int):Bool {
-		for (at in moduleChangedAt)
-			if (at > since)
-				return true;
-		return removedModules.iterator().hasNext();
-	}
-
-	override function save(output:QueryStoreWriter, since:Int):Void {
-		var written = [for (module => at in moduleChangedAt) if (since == 0 || at > since) module];
-		written.sort(Reflect.compare);
-		var removed = since == 0 ? [] : [for (module in removedModules.keys()) module];
-		removed.sort(Reflect.compare);
-		output.count(written.length + removed.length);
-		for (module in written) {
-			var nodes = byModule.get(module) ?? [];
-			output.text(module);
-			output.flag(true);
-			output.int(moduleChangedAt.get(module) ?? 0);
-			output.count(nodes.length);
-			for (node in nodes) {
-				output.text(node.name);
-				output.int(node.role);
-				output.int(node.entry.revision);
-				output.count(node.entry.reads.length);
-				output.ints(node.entry.reads, 0, node.entry.reads.length);
-				var deps = node.entry.dependencies;
-				output.flag(deps != null);
-				if (deps != null) {
-					var depKeys = [for (key in deps.keys()) key];
-					depKeys.sort(Reflect.compare);
-					output.count(depKeys.length);
-					for (key in depKeys)
-						output.text(key);
+	public function staleReadersOf(changes:Array<Int>):Array<Int> {
+		ensureLoaded();
+		if (changes.length == 0)
+			return [];
+		if (readers.full)
+			readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
+				var group = readerGroup(held);
+				if (group >= 0)
+					visit(group, key, held.reads);
+			}));
+		var factKind = facts.index;
+		var readIds = factKind == 0 ? changes : [for (id in changes) QueryRead.of(factKind, id)];
+		var found:Map<Int, Bool> = [];
+		var stale:Array<Int> = [];
+		for (group in 0...readers.groups) {
+			var hit = false;
+			for (read in readIds)
+				if (readers.mayRead(group, read)) {
+					hit = true;
+					break;
 				}
+			if (!hit)
+				continue;
+			for (id in readers.membersOf(group)) {
+				if (found.exists(id))
+					continue;
+				found.set(id, true);
+				var rec = nodeAt(id);
+				if (rec != null && !facts.currentSince(rec.reads, rec.revision))
+					stale.push(id);
 			}
 		}
-		for (module in removed) {
-			output.text(module);
-			output.flag(false);
+		return stale;
+	}
+
+	/** Drops all records and interned keys, for a compile that keeps no session. */
+	public function clear():Void {
+		cancelPendingLoad();
+		clearKeys();
+		ids.clear();
+		names.truncate(0);
+		groups.clear();
+		groupNames.truncate(0);
+	}
+
+	override function changedSince(since:Int):Bool
+		return pendingDatabase == null && writtenSince(since);
+
+	override function save(output:QueryStoreWriter, since:Int):Void {
+		var keys = storedSince(since);
+		keys.sort((left, right) -> Reflect.compare(names[left], names[right]));
+		output.count(keys.length);
+		for (key in keys) {
+			output.text(names[key]);
+			var rec = nodeAt(key);
+			output.flag(rec != null);
+			if (rec == null)
+				continue;
+			output.text(rec.module);
+			output.int(rec.role);
+			output.int(rec.revision);
+			output.count(rec.reads.length);
+			output.ints(rec.reads, 0, rec.reads.length);
+			var deps = rec.dependencies;
+			output.flag(deps != null);
+			if (deps != null) {
+				var depKeys = [for (dep in deps.keys()) dep];
+				depKeys.sort(Reflect.compare);
+				output.count(depKeys.length);
+				for (dep in depKeys)
+					output.text(dep);
+			}
 		}
-		removedModules.clear();
 	}
 
 	override function loadKeys(input:QueryStoreReader):Void
@@ -175,56 +230,36 @@ class StoredPurity extends compiler.query.QueryKind.QueryKindBase {
 	override function loadMemos(input:QueryStoreReader, load:QueryStoreLoad):Void {
 		input.seek(loadedMemosAt);
 		for (_ in 0...input.count()) {
-			var module = input.text();
+			var name = input.text();
+			var id = idOf(name);
 			if (!input.flag()) {
-				byModule.remove(module);
-				moduleChangedAt.remove(module);
+				restoreResult(id, null);
 				continue;
 			}
-			var changedAt = input.int();
-			var nodes:Array<StoredPurityNode> = [];
-			for (_ in 0...input.count()) {
-				var name = input.text();
-				var role = input.int();
-				var revision = input.int();
-				var readCount = input.count();
-				var reads:Array<Int> = [];
-				var known = true;
-				for (_ in 0...readCount) {
-					var read = load.read(input.int());
-					if (read < 0)
-						known = false;
-					reads.push(read);
-				}
-				var deps:Null<Map<String, Bool>> = null;
-				if (input.flag()) {
-					var map:Map<String, Bool> = [];
-					for (_ in 0...input.count())
-						map.set(input.text(), true);
-					deps = map;
-				}
-				if (known)
-					nodes.push(new StoredPurityNode(name, role, new PurityDependencyEntry(revision, reads, deps)));
+			var module = input.text();
+			var role = input.int();
+			var revision = input.int();
+			var readCount = input.count();
+			var reads:Array<Int> = [];
+			var known = true;
+			for (_ in 0...readCount) {
+				var read = load.read(input.int());
+				if (read < 0)
+					known = false;
+				reads.push(read);
 			}
-			byModule.set(module, nodes);
-			moduleChangedAt.set(module, changedAt);
+			var deps:Null<Map<String, Bool>> = null;
+			if (input.flag()) {
+				var map:Map<String, Bool> = [];
+				for (_ in 0...input.count())
+					map.set(input.text(), true);
+				deps = map;
+			}
+			if (known)
+				restoreResult(id, new PurityNodeRecord(role, module, groupOf(module), revision, reads, deps));
+			else
+				restoreResult(id, null);
 		}
-	}
-
-	static function sameModuleNodes(left:Array<StoredPurityNode>, right:Array<StoredPurityNode>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length) {
-			var a = left[index], b = right[index];
-			if (a.name != b.name || a.role != b.role)
-				return false;
-			if (a.entry == b.entry)
-				continue;
-			if (a.entry.revision != b.entry.revision || !sameInts(a.entry.reads, b.entry.reads)
-				|| !sameDeps(a.entry.dependencies, b.entry.dependencies))
-				return false;
-		}
-		return true;
 	}
 
 	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {

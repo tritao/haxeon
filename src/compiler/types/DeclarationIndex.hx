@@ -187,7 +187,7 @@ private class ResolvedTypeEntry {
 /** Shared owner of source declarations and parsed-type resolution. */
 class DeclarationIndex {
 	/** All named types (aliases, abstracts, interfaces, enums, classes) in one map, so type resolution probes once. */
-	final typeEntries:Map<String, ResolvedTypeEntry>;
+	final typeEntries:SymbolMap<ResolvedTypeEntry>;
 	public final aliases:DeclarationTable<AstTypeAlias>;
 	/** Every enum: `get` reads its constructors (`FactAspect.Members`), `exists` its shape; one constructor is read alone (`Case`). */
 	public final enums:DeclarationTable<AstEnum>;
@@ -256,12 +256,14 @@ class DeclarationIndex {
 	}
 
 	inline function typeEntry(name:String):Null<ResolvedTypeEntry> {
-		var entry = typeEntries.get(name);
+		var id = SymbolTable.known(name);
+		var entry = id.isNone() ? null : typeEntries.get(id);
 		if (entry == null) {
 			var materialize = onMissingType;
 			if (materialize != null) {
 				materialize(name);
-				entry = typeEntries.get(name);
+				id = SymbolTable.known(name);
+				entry = id.isNone() ? null : typeEntries.get(id);
 			}
 		}
 		return entry;
@@ -419,7 +421,7 @@ class DeclarationIndex {
 	public final symbols:Map<String, DeclarationSymbol>;
 
 	/** The constraints of each owner's type parameters, by owner: a worker clone's are its parent's until it indexes its own. */
-	var typeConstraints:SymbolMap<Map<String, Array<AstTypeConstraint>>>;
+	var typeConstraints:SymbolMap<SymbolMap<Array<AstTypeConstraint>>>;
 
 	var typeParametersByOwner:SymbolMap<Map<String, CompilerType>>;
 
@@ -432,7 +434,7 @@ class DeclarationIndex {
 	@:nullSafety(Off) public final inheritance:NominalInheritance;
 	@:nullSafety(Off) public final conversions:AbstractConversionGraph;
 
-	final aliasSpans:Map<String, SourceSpan>;
+	final aliasSpans:SymbolMap<SourceSpan>;
 
 	/**
 	 * Typedefs of an anonymous structure that lie on a cycle of typedef references, found from the declarations alone so
@@ -563,7 +565,8 @@ class DeclarationIndex {
 		if (wireAliases == null)
 			wireAliases = indexWireAliases(aliasList);
 		var warmFacts = reads != null && !reads.unitsOnly ? reads.facts : null;
-		for (name => entry in typeEntries) {
+		for (sym => entry in typeEntries) {
+			var name = sym.name();
 			entry.id(name);
 			if (warmFacts != null)
 				entry.prewarmShape(warmFacts, name);
@@ -632,7 +635,7 @@ class DeclarationIndex {
 		} else {
 			if (program == null)
 				throw new InternalError("Missing AST program");
-			typeEntries = [];
+			typeEntries = new SymbolMap();
 			aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
 				DeclarationFacts.KIND_ALIASES, null, true);
 			enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS,
@@ -650,7 +653,7 @@ class DeclarationIndex {
 			symbols = [];
 			typeConstraints = new SymbolMap();
 			typeParametersByOwner = new SymbolMap();
-			aliasSpans = [];
+			aliasSpans = new SymbolMap();
 			internalTypes = [];
 			resolvedAliases = new SymbolMap();
 			fallbackSpan = firstSpan(program, emptySpan);
@@ -691,11 +694,12 @@ class DeclarationIndex {
 		for (alias in program.aliases) {
 			declareType(alias.name, DeclarationKind.Alias, alias.span);
 			aliases.set(alias.name, alias);
-			aliasSpans.set(alias.name, alias.span);
+			var aliasSym = SymbolTable.intern(alias.name);
+			aliasSpans.set(aliasSym, alias.span);
 			var internalSpan = alias.visibility.isInternal() ? alias.span : null;
 			if (internalSpan != null)
 				internalTypes.set(alias.name, internalSpan);
-			typeEntries.set(alias.name, new ResolvedTypeEntry(AliasType(alias), internalSpan));
+			typeEntries.set(aliasSym, new ResolvedTypeEntry(AliasType(alias), internalSpan));
 		}
 		for (decl in program.enums) {
 			declareType(decl.name, DeclarationKind.Enum, decl.span);
@@ -703,7 +707,7 @@ class DeclarationIndex {
 			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
-			typeEntries.set(decl.name, new ResolvedTypeEntry(EnumType(decl), internalSpan));
+			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(EnumType(decl), internalSpan));
 			for (enumCase in decl.cases)
 				declare(DeclarationKind.EnumCase, decl.name + "." + enumCase.name, enumCase.span);
 		}
@@ -713,7 +717,7 @@ class DeclarationIndex {
 			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
-			typeEntries.set(decl.name, new ResolvedTypeEntry(AbstractType(decl), internalSpan));
+			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(AbstractType(decl), internalSpan));
 			final values = decl.values;
 			if (values != null) {
 				enumAbstracts.set(decl.name, decl);
@@ -730,7 +734,7 @@ class DeclarationIndex {
 			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
-			typeEntries.set(decl.name, new ResolvedTypeEntry(InterfaceType(decl), internalSpan));
+			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(InterfaceType(decl), internalSpan));
 			for (field in decl.fields)
 				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
 			for (method in decl.methods)
@@ -742,7 +746,7 @@ class DeclarationIndex {
 			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
-			typeEntries.set(decl.name, new ResolvedTypeEntry(ClassType(decl), internalSpan));
+			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(ClassType(decl), internalSpan));
 			for (field in decl.fields)
 				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
 			for (method in decl.methods)
@@ -890,7 +894,8 @@ class DeclarationIndex {
 						ownerConstraints = typeConstraints.get(ownerSym);
 					}
 				}
-				var constraints = ownerConstraints == null ? null : ownerConstraints.get(parameter);
+				var paramSym = SymbolTable.known(parameter),
+					constraints = ownerConstraints == null || paramSym.isNone() ? null : ownerConstraints.get(paramSym);
 				if (constraints == null)
 					false;
 				else {
@@ -945,7 +950,8 @@ class DeclarationIndex {
 						ownerConstraints = typeConstraints.get(ownerSym);
 					}
 				}
-				var constraints = ownerConstraints == null ? null : ownerConstraints.get(parameter);
+				var paramSym = SymbolTable.known(parameter),
+					constraints = ownerConstraints == null || paramSym.isNone() ? null : ownerConstraints.get(paramSym);
 				if (constraints == null)
 					return;
 				var key = '${owner.name}:$parameter';
@@ -1064,16 +1070,17 @@ class DeclarationIndex {
 	function indexConstraints(ownerSym:SymbolId, constraints:Array<AstTypeConstraint>):Void {
 		var ownerMap = typeConstraints.get(ownerSym);
 		if (ownerMap == null)
-			typeConstraints.set(ownerSym, ownerMap = []);
+			typeConstraints.set(ownerSym, ownerMap = new SymbolMap());
 		for (constraint in constraints) {
-			var entries = ownerMap.get(constraint.parameter);
+			var paramSym = SymbolTable.intern(constraint.parameter),
+				entries = ownerMap.get(paramSym);
 			if (entries == null)
-				ownerMap.set(constraint.parameter, entries = []);
+				ownerMap.set(paramSym, entries = []);
 			entries.push(constraint);
 		}
 	}
 
-	function resolveInner(type:AstType, span:SourceSpan, resolving:Null<Map<String, Bool>>,
+	function resolveInner(type:AstType, span:SourceSpan, resolving:Null<SymbolMap<Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType
 		return switch type {
 			case ErrorType(_): TDynamic;
@@ -1268,7 +1275,7 @@ class DeclarationIndex {
 	 * a structure that refers to itself sees an empty `target` until it is complete, never a partial one.
 	 */
 	function fillAnonymousFields(parsedFields:Array<compiler.syntax.Ast.AstAnonymousField>, span:SourceSpan,
-			resolving:Null<Map<String, Bool>>,
+			resolving:Null<SymbolMap<Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, target:Array<AnonymousField>):Void {
 		var fields:Array<AnonymousField> = [for (field in parsedFields)
 			{
@@ -1308,7 +1315,7 @@ class DeclarationIndex {
 		}
 	}
 
-	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<Map<String, Bool>>,
+	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<SymbolMap<Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType {
 		if (substitutions != noSubstitutions && !isEmpty(substitutions)) {
 			var substituted = substitutions.get(name);
@@ -1388,7 +1395,8 @@ class DeclarationIndex {
 		var declared = internalTypes.get(name);
 		if (declared == null) {
 			var materialize = onMissingType;
-			if (materialize != null && !typeEntries.exists(name)) {
+			var sym = SymbolTable.known(name);
+			if (materialize != null && (sym.isNone() || !typeEntries.exists(sym))) {
 				materialize(name);
 				declared = internalTypes.get(name);
 			}
@@ -1404,7 +1412,8 @@ class DeclarationIndex {
 		if (internalTypes.exists(name))
 			return true;
 		var materialize = onMissingType;
-		if (materialize != null && !typeEntries.exists(name)) {
+		var sym = SymbolTable.known(name);
+		if (materialize != null && (sym.isNone() || !typeEntries.exists(sym))) {
 			materialize(name);
 			return internalTypes.exists(name);
 		}
@@ -1424,10 +1433,10 @@ class DeclarationIndex {
 	final resolvedAliases:SymbolMap<CompilerType>;
 
 	/** Typedefs of anonymous structures whose fields are being resolved, by alias name and type arguments. */
-	final openStructures:Map<String, OpenStructure> = [];
+	final openStructures:SymbolMap<OpenStructure> = new SymbolMap();
 
 	/** For each typedef instantiation being resolved, how many structures were open when it began. */
-	final entered:Map<String, Int> = [];
+	final entered:SymbolMap<Int> = new SymbolMap();
 
 	/** How many structures are open now; the next one opened gets this as its depth. */
 	var openDepth = 0;
@@ -1447,7 +1456,7 @@ class DeclarationIndex {
 	 * whichever typedef in it is resolved first: `A = Array<B>, B = {a:A}` is fine. A cycle that never enters a structure
 	 * (`A = B, B = A`, `A = Array<A>`) could never be expanded and is an error.
 	 */
-	function resolveAlias(alias:AstTypeAlias, aliasSymbol:SymbolId, resolving:Null<Map<String, Bool>>,
+	function resolveAlias(alias:AstTypeAlias, aliasSymbol:SymbolId, resolving:Null<SymbolMap<Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var cacheable = alias.typeParameters.length == 0
 			&& (substitutions == noSubstitutions || isEmpty(substitutions));
@@ -1456,43 +1465,45 @@ class DeclarationIndex {
 			if (cached != null)
 				return cached;
 		}
-		var key = structureKey(alias, substitutions), reentering = false;
-		if (resolving != null && resolving.exists(alias.name)) {
-			var open = openStructures.get(key);
+		var key = structureKey(alias, substitutions),
+			keySym = SymbolTable.intern(key),
+			reentering = false;
+		if (resolving != null && resolving.exists(aliasSymbol)) {
+			var open = openStructures.get(keySym);
 			if (open != null) {
 				if (open.depth < shallowestReferenced)
 					shallowestReferenced = open.depth;
 				return TAnonymous(compiler.semantic.SemanticSignature.recursiveAnonymousName(key), open.fields);
 			}
 			// Another round of the same instantiation is only worth expanding if a structure was entered since the last one.
-			var entryDepth = entered.get(key);
+			var entryDepth = entered.get(keySym);
 			if (entryDepth == null || openDepth <= entryDepth)
 				fail('Cyclic type alias involving "${alias.name}"', alias.span);
 			reentering = true;
 		}
 		if (!reentering) {
 			if (resolving == null)
-				resolving = [];
-			resolving.set(alias.name, true);
+				resolving = new SymbolMap();
+			resolving.set(aliasSymbol, true);
 		}
 		var outerReferenced = shallowestReferenced,
-			outerEntry = entered.get(key),
+			outerEntry = entered.get(keySym),
 			opened = false,
 			enclosing:Null<OpenStructure> = null,
 			resolved:CompilerType;
 		shallowestReferenced = NO_STRUCTURE;
-		entered.set(key, openDepth);
+		entered.set(keySym, openDepth);
 		try {
 			switch alias.type {
 				case AnonymousType(parsedFields):
 					var open = new OpenStructure(openDepth);
-					enclosing = openStructures.get(key);
-					openStructures.set(key, open);
+					enclosing = openStructures.get(keySym);
+					openStructures.set(keySym, open);
 					openDepth++;
 					opened = true;
 					fillAnonymousFields(parsedFields, alias.span, resolving, substitutions, open.fields);
 					openDepth--;
-					restoreOpenStructure(key, enclosing);
+					restoreOpenStructure(keySym, enclosing);
 					opened = false;
 					resolved = TAnonymous(isRecursiveAlias(alias, aliasSymbol)
 						? compiler.semantic.SemanticSignature.recursiveAnonymousName(key)
@@ -1505,16 +1516,16 @@ class DeclarationIndex {
 			// A failed resolution must leave the index as it found it: the next one starts from these counters.
 			if (opened) {
 				openDepth--;
-				restoreOpenStructure(key, enclosing);
+				restoreOpenStructure(keySym, enclosing);
 			}
-			restoreEntry(key, outerEntry);
+			restoreEntry(keySym, outerEntry);
 			shallowestReferenced = outerReferenced;
 			throw error;
 		}
-		restoreEntry(key, outerEntry);
+		restoreEntry(keySym, outerEntry);
 		if (!reentering)
 			if (resolving != null)
-				resolving.remove(alias.name);
+				resolving.remove(aliasSymbol);
 		// Structures at depth < openDepth are the ones still open around this alias.
 		var dependsOnOpen = shallowestReferenced < openDepth;
 		if (outerReferenced < shallowestReferenced)
@@ -1524,7 +1535,7 @@ class DeclarationIndex {
 		return resolved;
 	}
 
-	function restoreEntry(key:String, outer:Null<Int>):Void {
+	function restoreEntry(key:SymbolId, outer:Null<Int>):Void {
 		if (outer == null)
 			entered.remove(key);
 		else
@@ -1548,7 +1559,7 @@ class DeclarationIndex {
 	}
 
 	function reachesAliasSelf(root:AstTypeAlias):Bool {
-		var seen:Map<String, Bool> = [], pending:Array<String> = [];
+		var seen = new SymbolMap<Bool>(), pending:Array<String> = [];
 		collectLazyAliasReferences(root.type, root.typeParameters, pending);
 		while (pending.length > 0) {
 			var next = pending.pop();
@@ -1556,9 +1567,10 @@ class DeclarationIndex {
 				break;
 			if (next == root.name)
 				return true;
-			if (seen.exists(next))
+			var nextSym = SymbolTable.intern(next);
+			if (seen.exists(nextSym))
 				continue;
-			seen.set(next, true);
+			seen.set(nextSym, true);
 			var target = aliases.entry(next);
 			if (target != null)
 				collectLazyAliasReferences(target.type, target.typeParameters, pending);
@@ -1593,12 +1605,12 @@ class DeclarationIndex {
 
 	/** The typedefs of anonymous structures that can reach themselves through typedef references. */
 	function findRecursiveAliases():SymbolMap<Bool> {
-		var edges:Map<String, Array<String>> = [],
+		var edges = new SymbolMap<Array<SymbolId>>(),
 			result = new SymbolMap<Bool>();
 		for (name => alias in aliases.withoutReads()) {
-			var referenced:Array<String> = [];
+			var referenced:Array<SymbolId> = [];
 			collectAliasReferences(alias.type, alias.typeParameters, referenced);
-			edges.set(name, referenced);
+			edges.set(SymbolTable.intern(name), referenced);
 		}
 		for (name => alias in aliases.withoutReads()) {
 			var anonymous = switch alias.type {
@@ -1607,16 +1619,17 @@ class DeclarationIndex {
 			};
 			if (!anonymous)
 				continue;
-			var start = edges.get(name);
+			var nameSym = SymbolTable.intern(name),
+				start = edges.get(nameSym);
 			if (start == null)
 				continue;
-			var seen:Map<String, Bool> = [], pending = start.copy();
+			var seen = new SymbolMap<Bool>(), pending = start.copy();
 			while (pending.length > 0) {
 				var next = pending.pop();
 				if (next == null)
 					break;
-				if (next == name) {
-					result.set(SymbolTable.intern(name), true);
+				if (next == nameSym) {
+					result.set(nameSym, true);
 					break;
 				}
 				if (seen.exists(next))
@@ -1631,14 +1644,14 @@ class DeclarationIndex {
 		return result;
 	}
 
-	function collectAliasReferences(type:AstType, parameters:Array<String>, into:Array<String>):Void
+	function collectAliasReferences(type:AstType, parameters:Array<String>, into:Array<SymbolId>):Void
 		switch type {
 			case NamedType(name):
 				if (aliases.exists(name) && parameters.indexOf(name) < 0)
-					into.push(name);
+					into.push(SymbolTable.intern(name));
 			case AppliedType(name, arguments):
 				if (aliases.exists(name) && parameters.indexOf(name) < 0)
-					into.push(name);
+					into.push(SymbolTable.intern(name));
 				for (argument in arguments)
 					collectAliasReferences(argument, parameters, into);
 			case ArrayType(element), NullableType(element):
@@ -1669,7 +1682,7 @@ class DeclarationIndex {
 		return alias.name + "<" + arguments.join(",") + ">";
 	}
 
-	function restoreOpenStructure(key:String, enclosing:Null<OpenStructure>):Void {
+	function restoreOpenStructure(key:SymbolId, enclosing:Null<OpenStructure>):Void {
 		if (enclosing == null)
 			openStructures.remove(key);
 		else
@@ -1707,7 +1720,7 @@ class DeclarationIndex {
 		};
 	}
 
-	function resolveAbstract(decl:compiler.syntax.Ast.AstAbstract, span:SourceSpan, resolving:Null<Map<String, Bool>>,
+	function resolveAbstract(decl:compiler.syntax.Ast.AstAbstract, span:SourceSpan, resolving:Null<SymbolMap<Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var metadata = decl.metadata;
 		if (metadata != null)
@@ -1726,12 +1739,13 @@ class DeclarationIndex {
 							TDynamic;
 					};
 				}
-		if (resolving != null && resolving.exists(decl.name))
+		var declSym = SymbolTable.intern(decl.name);
+		if (resolving != null && resolving.exists(declSym))
 			fail('Cyclic abstract representation involving "${decl.name}"', span);
-		var cycle:Map<String, Bool> = resolving == null ? [] : resolving;
-		cycle.set(decl.name, true);
+		var cycle:SymbolMap<Bool> = resolving == null ? new SymbolMap() : resolving;
+		cycle.set(declSym, true);
 		var resolved = resolveInner(decl.underlying, span, cycle, substitutions);
-		cycle.remove(decl.name);
+		cycle.remove(declSym);
 		return resolved;
 	}
 
@@ -1804,10 +1818,10 @@ class DeclarationIndex {
 				substitutions:Map<String, CompilerType> = [];
 			for (parameter in alias.typeParameters)
 				substitutions.set(parameter, TTypeParameter(aliasId, parameter));
-			resolveAlias(alias, aliasId.symbol, [], substitutions);
+			resolveAlias(alias, aliasId.symbol, new SymbolMap(), substitutions);
 		}
 		for (name in classes.withoutReads().keys()) {
-			visitClass(name, []);
+			visitClass(name, new SymbolMap());
 			if (!classes.exists(name))
 				throw new InternalError('Class "$name" disappeared during cycle validation');
 			var decl = classes.get(name),
@@ -1828,7 +1842,7 @@ class DeclarationIndex {
 			}
 		}
 		for (name in interfaces.withoutReads().keys())
-			visitInterface(name, []);
+			visitInterface(name, new SymbolMap());
 		validateInterfaceInstantiations();
 	}
 
@@ -1856,16 +1870,17 @@ class DeclarationIndex {
 	}
 
 	function validateInterfaceSet(instances:Array<CompilerType>, span:SourceSpan):Void {
-		var inherited:Map<String, CompilerType> = [];
+		var inherited = new SymbolMap<CompilerType>();
 		for (instance in instances) {
-			var name = requiredNominalName(instance);
-			if (inherited.exists(name)) {
-				var previous = inherited.get(name);
+			var name = requiredNominalName(instance),
+				sym = SymbolTable.intern(name),
+				previous = inherited.get(sym);
+			if (previous != null) {
 				if (!TypeRelations.equals(previous, instance))
 					fail('Conflicting inherited interface instantiations for "$name": ${typeKey(previous)} and ${typeKey(instance)}',
 						span);
 			}
-			inherited.set(name, instance);
+			inherited.set(sym, instance);
 		}
 	}
 
@@ -1873,7 +1888,7 @@ class DeclarationIndex {
 		for (decl in program.abstracts) {
 			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 			resolve(decl.underlying, decl.span, substitutions);
-			var fromKeys:Map<String, Bool> = [], toKeys:Map<String, Bool> = [];
+			var fromKeys = new SymbolMap<Bool>(), toKeys = new SymbolMap<Bool>();
 			for (type in decl.fromTypes)
 				validateAbstractConversion(decl.name, "from", resolve(type, decl.span, substitutions), fromKeys,
 					decl.span);
@@ -1926,7 +1941,7 @@ class DeclarationIndex {
 			validateAbstractMethods(decl);
 		for (decl in program.classes) {
 			var own = declarationSubstitutions(decl.name, decl.typeParameters);
-			var overrides:Map<String, String> = [], dynamicOverrides:Map<String, Bool> = [];
+			var overrides = new SymbolMap<String>(), dynamicOverrides = new SymbolMap<Bool>();
 			var base = decl.base == null ? null : resolve(decl.base, decl.span, own),
 				hasToleratedBase = decl.base != null && base != null && isToleratedSupertype(decl.base, base);
 			while (base != null) {
@@ -1941,10 +1956,11 @@ class DeclarationIndex {
 					for (original in parent.methods) {
 						if (method.name != original.name || method.isStatic && original.isStatic)
 							continue;
-						if (!overrides.exists(method.name))
-							overrides.set(method.name, baseName);
+						var methodSym = SymbolTable.intern(method.name);
+						if (!overrides.exists(methodSym))
+							overrides.set(methodSym, baseName);
 						if (original.isDynamic == true)
-							dynamicOverrides.set(method.name, true);
+							dynamicOverrides.set(methodSym, true);
 						var member = decl.name + "." + method.name,
 							ancestor = baseName + "." + original.name;
 						if (method.isStatic != original.isStatic)
@@ -1975,7 +1991,9 @@ class DeclarationIndex {
 					hasToleratedBase = true;
 			}
 			for (method in decl.methods) {
-				var overridden = overrides.get(method.name), dynamicBase = dynamicOverrides.exists(method.name);
+				var methodSym = SymbolTable.known(method.name),
+					overridden = methodSym.isNone() ? null : overrides.get(methodSym),
+					dynamicBase = !methodSym.isNone() && dynamicOverrides.exists(methodSym);
 				if (method.isOverride == true && overridden == null && !hasToleratedBase)
 					fail('Method "${decl.name}.${method.name}" is declared override but has no inherited instance method',
 						method.span);
@@ -2025,14 +2043,15 @@ class DeclarationIndex {
 	function validateAbstractMethods(decl:compiler.syntax.Ast.AstClass):Void {
 		if (decl.isAbstract == true || decl.isExtern == true)
 			return;
-		var written:Map<String, Bool> = [], current:Null<compiler.syntax.Ast.AstClass> = decl;
+		var written = new SymbolMap<Bool>(), current:Null<compiler.syntax.Ast.AstClass> = decl;
 		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 		while (current != null) {
 			for (method in current.methods)
 				if (!method.isStatic && method.name != "new") {
+					var methodSym = SymbolTable.intern(method.name);
 					if (method.isAbstract != true)
-						written.set(method.name, true);
-					else if (!written.exists(method.name))
+						written.set(methodSym, true);
+					else if (!written.exists(methodSym))
 						fail('Class "${decl.name}" must write abstract method "${current.name}.${method.name}"',
 							decl.span);
 				}
@@ -2217,12 +2236,12 @@ class DeclarationIndex {
 		return bounds.join("&");
 	}
 
-	function validateAbstractConversion(name:String, direction:String, type:CompilerType, seen:Map<String, Bool>,
+	function validateAbstractConversion(name:String, direction:String, type:CompilerType, seen:SymbolMap<Bool>,
 			span:SourceSpan):Void {
-		var key = typeKey(type);
-		if (seen.exists(key))
+		var key = typeKey(type), keySym = SymbolTable.intern(key);
+		if (seen.exists(keySym))
 			fail('Duplicate $direction conversion "$key" on abstract "$name"', span);
-		seen.set(key, true);
+		seen.set(keySym, true);
 	}
 
 	function resolveFunction(fn:AstFunction, owner:String, ?ownerSubstitutions:Map<String, CompilerType>):Void {
@@ -2246,7 +2265,7 @@ class DeclarationIndex {
 			types.resultType(fn, substitutions);
 	}
 
-	function visitClass(name:String, visiting:Map<String, Bool>):Void {
+	function visitClass(name:String, visiting:SymbolMap<Bool>):Void {
 		if (!classes.exists(name)) {
 			if (PlatformAbi.isType(name))
 				return;
@@ -2254,10 +2273,10 @@ class DeclarationIndex {
 				UnresolvedNameKind.WantedBaseClass, name,
 				fallbackSpan));
 		}
-		var decl = classes.get(name);
-		if (visiting.exists(name))
+		var decl = classes.get(name), nameSym = SymbolTable.intern(name);
+		if (visiting.exists(nameSym))
 			fail('Cyclic class inheritance involving "$name"', decl.span);
-		visiting.set(name, true);
+		visiting.set(nameSym, true);
 		var base = decl.base;
 		if (base != null) {
 			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters),
@@ -2274,27 +2293,27 @@ class DeclarationIndex {
 				visitClass(baseName, visiting);
 			}
 		}
-		visiting.remove(name);
+		visiting.remove(nameSym);
 	}
 
-	function visitInterface(name:String, visiting:Map<String, Bool>):Void {
+	function visitInterface(name:String, visiting:SymbolMap<Bool>):Void {
 		if (StructProperties.isConstraintName(name))
 			return;
 		if (!interfaces.exists(name))
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
 				UnresolvedNameKind.WantedInterface, name,
 				fallbackSpan));
-		var decl = interfaces.get(name);
-		if (visiting.exists(name))
+		var decl = interfaces.get(name), nameSym = SymbolTable.intern(name);
+		if (visiting.exists(nameSym))
 			fail('Cyclic interface inheritance involving "$name"', decl.span);
-		visiting.set(name, true);
+		visiting.set(nameSym, true);
 		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 		for (base in decl.bases) {
 			var resolvedBase = resolve(base, decl.span, substitutions);
 			if (!isToleratedSupertype(base, resolvedBase))
 				visitInterface(requiredNominalName(resolvedBase), visiting);
 		}
-		visiting.remove(name);
+		visiting.remove(nameSym);
 	}
 
 	static function declarationSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {

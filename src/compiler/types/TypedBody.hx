@@ -3,8 +3,8 @@ package compiler.types;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import compiler.ir.IrByteColumn;
-import compiler.ir.IrColumn;
+import compiler.core.ByteColumn;
+import compiler.core.IntColumn;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
 import haxe.ds.ReadOnlyArray;
@@ -334,8 +334,8 @@ final class TypedBodySwitchArm {
 final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;
-	public final spanFiles:Null<IrColumn>;
-	public final longSpans:Null<IrColumn>;
+	public final spanFiles:Null<IntColumn>;
+	public final longSpans:Null<IntColumn>;
 	public final catches:Null<Array<TypedBodyCatch>>;
 	public final captures:Null<Array<TypedBodyCapture>>;
 	public final switchCases:Null<Array<TypedBodySwitchCase>>;
@@ -344,8 +344,8 @@ final class TypedBodyCold {
 	public final copyLayouts:Null<Array<ValueCopyLayout>>;
 	public final paramOps:Null<Array<ParameterOperation>>;
 
-	public function new(extraExprIds:Null<Array<Int>>, extras:Null<Array<TypedBodyExtra>>, spanFiles:Null<IrColumn>,
-			longSpans:Null<IrColumn>, catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
+	public function new(extraExprIds:Null<Array<Int>>, extras:Null<Array<TypedBodyExtra>>, spanFiles:Null<IntColumn>,
+			longSpans:Null<IntColumn>, catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
 			switchCases:Null<Array<TypedBodySwitchCase>>, switchExprCases:Null<Array<TypedBodySwitchExprCase>>,
 			switchArms:Null<Array<TypedBodySwitchArm>>, copyLayouts:Null<Array<ValueCopyLayout>>,
 			paramOps:Null<Array<ParameterOperation>>) {
@@ -365,7 +365,7 @@ final class TypedBodyCold {
 
 /**
  * Flat, pointer-free columnar representation of a `TypedFunction`'s statement and expression tree,
- * packed into TWO pointer-free collector buffers (`bytes:IrByteColumn` + `ints:IrColumn`):
+ * packed into TWO pointer-free collector buffers (`bytes:ByteColumn` + `ints:IntColumn`):
  *
  * - `bytes`: `[exprKind | (stableFlowValue << 7) [0..exprCount), stmtKind[0..stmtCount)]`
  * - `ints`:
@@ -383,8 +383,8 @@ final class TypedBody {
 	public static inline final STMT_STRIDE = 4;
 	public static inline final STABLE_FLOW_BIT = 0x80;
 
-	public var bytes:IrByteColumn;
-	public var ints:IrColumn;
+	public var bytes:ByteColumn;
+	public var ints:IntColumn;
 	public var exprCount:Int;
 	public var stmtBase:Int;
 	public var poolBase:Int;
@@ -398,7 +398,7 @@ final class TypedBody {
 	public var files:Array<SourceFile>;
 	public var cold:Null<TypedBodyCold>;
 
-	public function new(bytes:IrByteColumn, ints:IrColumn, exprCount:Int, stmtBase:Int, poolBase:Int, rootStart:Int,
+	public function new(bytes:ByteColumn, ints:IntColumn, exprCount:Int, stmtBase:Int, poolBase:Int, rootStart:Int,
 			rootCount:Int, floats:Array<Float>, strings:Array<String>, locals:Array<TypedLocal>,
 			types:Array<CompilerType>, files:Array<SourceFile>, cold:Null<TypedBodyCold>) {
 		this.bytes = bytes;
@@ -1519,14 +1519,14 @@ final class TypedBodyBuilder {
 	@:processWide("shared immutable empty switch-bindings sentinel, never mutated")
 	static final EMPTY_BINDINGS:Array<compiler.types.TypedAst.TypedSwitchBinding> = [];
 
-	final exprKind = new IrByteColumn();
-	final exprInts = new IrColumn();
-	final exprSpanFiles = new IrColumn();
-	final stmtKind = new IrByteColumn();
-	final stmtInts = new IrColumn();
-	final stmtSpanFiles = new IrColumn();
-	final intPool = new IrColumn();
-	final scratchLongSpans = new IrColumn();
+	final exprKind = new ByteColumn();
+	final exprInts = new IntColumn();
+	final exprSpanFiles = new IntColumn();
+	final stmtKind = new ByteColumn();
+	final stmtInts = new IntColumn();
+	final stmtSpanFiles = new IntColumn();
+	final intPool = new IntColumn();
+	final scratchLongSpans = new IntColumn();
 	public final stmtStack:Array<TypedStmtId> = [];
 	public final exprStack:Array<TypedExprId> = [];
 	public final lastBorrowedExprIds:Array<Int> = [];
@@ -1833,7 +1833,7 @@ final class TypedBodyBuilder {
 	public function finishDirect(rootStart:Int, rootCount:Int):TypedBody {
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;
-		var packedBytes = new IrByteColumn();
+		var packedBytes = new ByteColumn();
 		packedBytes.reserve(eCount + sCount);
 		packedBytes.appendFrom(exprKind);
 		packedBytes.appendFrom(stmtKind);
@@ -1841,21 +1841,21 @@ final class TypedBodyBuilder {
 		var eInts = exprInts.length;
 		var sInts = stmtInts.length;
 		var pInts = intPool.length;
-		var packedInts = new IrColumn();
+		var packedInts = new IntColumn();
 		packedInts.reserve(eInts + sInts + pInts);
 		packedInts.appendFrom(exprInts);
 		packedInts.appendFrom(stmtInts);
 		packedInts.appendFrom(intPool);
 
-		var spanFiles:Null<IrColumn> = null;
+		var spanFiles:Null<IntColumn> = null;
 		if (scratchFiles.length > 1) {
-			spanFiles = new IrColumn();
+			spanFiles = new IntColumn();
 			spanFiles.reserve(eCount + sCount);
 			spanFiles.appendFrom(exprSpanFiles);
 			spanFiles.appendFrom(stmtSpanFiles);
 		}
 
-		var longSpansCol:Null<IrColumn> = null;
+		var longSpansCol:Null<IntColumn> = null;
 		if (scratchLongSpans.length > 0)
 			longSpansCol = scratchLongSpans.copy();
 

@@ -75,10 +75,8 @@ typedef HlLinkedIndices = {
  * (`WrittenQueryKind`), set in the transaction of the build in progress: the database keeps it when the build is taken and undoes it
  * when the session returns to a state before it (`QueryDatabase.rollBack`), so a build that fails or is dropped leaves the last
  * taken build's values without a copy of them per state. A value is replaced whole, never changed in place, except the caches that
- * check what they hold against the objects they were made from (`retentionCache`, `parallelSafetyCache`) and the program purity
- * (`purities`), which every build reads, with a session or without, and the build that brings it up to date changes in place
- * (`WrittenQueryKind.changeInPlace`). The IR stages' warm caches are written values too, registered here after the rest
- * (`IrStageMemos.registerWarmCaches`).
+ * check what they hold against the objects they were made from (`retentionCache`, `parallelSafetyCache`). The IR stages' warm caches
+ * are written values too, registered here after the rest (`IrStageMemos.registerWarmCaches`).
  */
 class SessionScope {
 	/** What the IR stages made of each function (`IrStageMemos`), mostly in the session's database. */
@@ -113,12 +111,6 @@ class SessionScope {
 
 	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
 	public final storedWasmManifest:compiler.backend.wasm.incremental.StoredWasmManifest;
-
-	/**
-	 * The purity nodes the session's last builds walked, by module (`StoredPurity`): `ProgramPurity.update` starts from them and gives
-	 * them what changed. A compile without a session infers purity once.
-	 */
-	public final storedPurity:compiler.semantic.StoredPurity;
 
 	/**
 	 * What the prune and retention read of each function's IR (`ModuleFunctionEdges.UnitIrFacts`), kept with the store: a next
@@ -205,13 +197,6 @@ class SessionScope {
 	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
-	 * The program purity every copy of the state shares (`SessionState.purity`), at key 0: changed in place by the build that brings
-	 * it up to date (`SessionState.updatingPurity`), so a build not taken leaves none, and the next build infers it anew from
-	 * `storedPurity`.
-	 */
-	public final purities:WrittenQueryKind<compiler.semantic.ProgramPurity>;
-
-	/**
 	 * The last change of a lowering fact the builds scanned their units for (`SessionState.loweringChangesSeen`), at key 0: a state
 	 * the session returns to has not seen the changes of a build it abandoned, whose IR its units do not hold.
 	 */
@@ -228,7 +213,6 @@ class SessionScope {
 			storedHlcUnits:compiler.query.StoredBackendUnits, storedHlcManifest:compiler.backend.c.StoredHlcManifest,
 			storedWasmUnits:compiler.query.StoredBackendUnits,
 			storedWasmManifest:compiler.backend.wasm.incremental.StoredWasmManifest,
-			storedPurity:compiler.semantic.StoredPurity,
 			unitIrFacts:compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>) {
 		this.stageMemos = stageMemos;
 		this.hlFunctions = hlFunctions;
@@ -239,7 +223,6 @@ class SessionScope {
 		this.storedHlcManifest = storedHlcManifest;
 		this.storedWasmUnits = storedWasmUnits;
 		this.storedWasmManifest = storedWasmManifest;
-		this.storedPurity = storedPurity;
 		this.unitIrFacts = unitIrFacts;
 		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot"));
 		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs"));
@@ -252,7 +235,6 @@ class SessionScope {
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"));
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"));
-		purities = queries.register(new WrittenQueryKind<compiler.semantic.ProgramPurity>("session-purity"));
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"));
 		stageMemos.registerWarmCaches();
 		hlFunctions.registerWarmCaches();

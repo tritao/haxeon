@@ -1,11 +1,8 @@
 package compiler.syntax;
 
+import compiler.core.AtomicSlab;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-#if haxeon
-import runtime.memory.CollectedBlocks;
-import runtime.memory.RawPtr;
-#end
 import compiler.syntax.Ast;
 import haxe.ds.ReadOnlyArray;
 
@@ -292,9 +289,9 @@ final class AstBody {
 
 	#if haxeon
 	@:allow(compiler.semantic)
-	var slab:RawPtr<UInt8>;
+	var slab:AtomicSlab;
 	@:allow(compiler.semantic)
-	var spans:RawPtr<haxe.Int64>;
+	var spans:AtomicSlab;
 	@:allow(compiler.semantic)
 	var intsBase:Int;
 	@:allow(compiler.semantic)
@@ -320,8 +317,8 @@ final class AstBody {
 	function new() {
 		this.released = false;
 		#if haxeon
-		this.slab = RawPtr.nullPtr();
-		this.spans = RawPtr.nullPtr();
+		this.slab = AtomicSlab.nullSlab();
+		this.spans = AtomicSlab.nullSlab();
 		this.intsBase = 0;
 		this.slabIntsEnd = 0;
 		this.spanCount = 0;
@@ -344,7 +341,7 @@ final class AstBody {
 	#if haxeon
 	@:allow(compiler.syntax.AstBodyBuilder)
 	@:allow(compiler.semantic)
-	static function fromSlab(slab:RawPtr<UInt8>, spans:RawPtr<haxe.Int64>, intsBase:Int, slabIntsEnd:Int,
+	static function fromSlab(slab:AtomicSlab, spans:AtomicSlab, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
 			strings:ReadOnlyArray<String>, floats:ReadOnlyArray<Float>,
 			cold:Null<AstBodyCold>):AstBody {
@@ -393,8 +390,8 @@ final class AstBody {
 	/** An empty `AstBody`, which allocates no storage. */
 	public static inline function empty():AstBody {
 		#if haxeon
-		return fromSlab(RawPtr.nullPtr(), RawPtr.nullPtr(), 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS,
-			null);
+		return fromSlab(AtomicSlab.nullSlab(), AtomicSlab.nullSlab(), 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS,
+			EMPTY_FLOATS, null);
 		#else
 		return fromColumns(EMPTY_BYTES, EMPTY_INTS, EMPTY_SPANS, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
 		#end
@@ -441,10 +438,8 @@ final class AstBody {
 		var wasReleased = released;
 		released = true;
 		#if haxeon
-		if (!wasReleased && !slab.isNull())
-			CollectedBlocks.free(slab);
-		slab = RawPtr.nullPtr();
-		spans = RawPtr.nullPtr();
+		slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
+		spans = AtomicSlab.nullSlab();
 		intsBase = 0;
 		slabIntsEnd = 0;
 		spanCount = 0;
@@ -473,57 +468,43 @@ final class AstBody {
 	// Inline column accessors.
 	#if haxeon
 	public inline function exprKindAt(id:AstExprId):AstExprKind
-		return (slab.offset(id).load():Int);
+		return slab.getByte(id);
 
 	public inline function exprSpanAt(id:AstExprId):SourceSpan
-		return cast spans.offset(id).load();
+		return cast spans.getInt64(id);
 
-	public inline function exprArg0At(id:AstExprId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(intsBase + id * EXPR_STRIDE).load();
-	}
+	public inline function exprArg0At(id:AstExprId):Int
+		return slab.getInt(intsBase + id * EXPR_STRIDE);
 
-	public inline function exprArg1At(id:AstExprId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(intsBase + id * EXPR_STRIDE + 1).load();
-	}
+	public inline function exprArg1At(id:AstExprId):Int
+		return slab.getInt(intsBase + id * EXPR_STRIDE + 1);
 
-	public inline function exprAuxAt(id:AstExprId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(intsBase + id * EXPR_STRIDE + 2).load();
-	}
+	public inline function exprAuxAt(id:AstExprId):Int
+		return slab.getInt(intsBase + id * EXPR_STRIDE + 2);
 
 	public inline function stmtCount():Int
 		return extraSpanBase - exprCount;
 
 	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return (slab.offset(exprCount + id).load():Int);
+		return slab.getByte(exprCount + id);
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
-		return cast spans.offset(exprCount + id).load();
+		return cast spans.getInt64(exprCount + id);
 
-	public inline function stmtArg0At(id:AstStmtId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(stmtBase + id * STMT_STRIDE).load();
-	}
+	public inline function stmtArg0At(id:AstStmtId):Int
+		return slab.getInt(stmtBase + id * STMT_STRIDE);
 
-	public inline function stmtArg1At(id:AstStmtId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(stmtBase + id * STMT_STRIDE + 1).load();
-	}
+	public inline function stmtArg1At(id:AstStmtId):Int
+		return slab.getInt(stmtBase + id * STMT_STRIDE + 1);
 
-	public inline function stmtArg2At(id:AstStmtId):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(stmtBase + id * STMT_STRIDE + 2).load();
-	}
+	public inline function stmtArg2At(id:AstStmtId):Int
+		return slab.getInt(stmtBase + id * STMT_STRIDE + 2);
 
-	public inline function poolAt(offset:Int):Int {
-		var p:RawPtr<Int> = slab.castTo();
-		return p.offset(poolBase + offset).load();
-	}
+	public inline function poolAt(offset:Int):Int
+		return slab.getInt(poolBase + offset);
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
-		return cast spans.offset(extraSpanBase + offset).load();
+		return cast spans.getInt64(extraSpanBase + offset);
 	#else
 	public inline function exprKindAt(id:AstExprId):AstExprKind
 		return bytes[id];
@@ -1473,30 +1454,30 @@ final class AstBodyBuilder {
 		lambdas = null;
 
 		#if haxeon
-		var intsBase = (extraBase + 3) >> 2;
+		var intsBase = AtomicSlab.intSlotsForBytes(extraBase);
 		var totalInts = pBase + intPool.length;
 		var slabIntsEnd = intsBase + totalInts;
-		var slab = CollectedBlocks.allocate(slabIntsEnd * 4);
+		var slab = AtomicSlab.alloc(slabIntsEnd * 4);
 		if (eCount > 0)
-			CollectedBlocks.copy(slab, 0, exprKinds.rawBase(), 0, eCount);
+			slab.copyFrom(0, exprKinds.rawSlab(), 0, eCount);
 		if (sCount > 0)
-			CollectedBlocks.copy(slab, eCount, stmtKinds.rawBase(), 0, sCount);
+			slab.copyFrom(eCount, stmtKinds.rawSlab(), 0, sCount);
 		var intsByteBase = intsBase * 4;
 		if (sBase > 0)
-			CollectedBlocks.copy(slab, intsByteBase, exprInts.rawBase().castTo(), 0, sBase * 4);
+			slab.copyFrom(intsByteBase, exprInts.rawSlab(), 0, sBase * 4);
 		if (stmtInts.length > 0)
-			CollectedBlocks.copy(slab, intsByteBase + sBase * 4, stmtInts.rawBase().castTo(), 0, stmtInts.length * 4);
+			slab.copyFrom(intsByteBase + sBase * 4, stmtInts.rawSlab(), 0, stmtInts.length * 4);
 		if (intPool.length > 0)
-			CollectedBlocks.copy(slab, intsByteBase + pBase * 4, intPool.rawBase().castTo(), 0, intPool.length * 4);
+			slab.copyFrom(intsByteBase + pBase * 4, intPool.rawSlab(), 0, intPool.length * 4);
 
 		var totalSpans = extraBase + extraSpans.length;
-		var spansRaw:RawPtr<haxe.Int64> = CollectedBlocks.allocate(totalSpans * 8).castTo();
+		var spansRaw = AtomicSlab.alloc(totalSpans * 8);
 		if (eCount > 0)
-			CollectedBlocks.copy(spansRaw, 0, exprSpans.rawBase(), 0, eCount * 8);
+			spansRaw.copyFrom(0, exprSpans.rawSlab(), 0, eCount * 8);
 		if (sCount > 0)
-			CollectedBlocks.copy(spansRaw, eCount * 8, stmtSpans.rawBase(), 0, sCount * 8);
+			spansRaw.copyFrom(eCount * 8, stmtSpans.rawSlab(), 0, sCount * 8);
 		if (extraSpans.length > 0)
-			CollectedBlocks.copy(spansRaw, extraBase * 8, extraSpans.rawBase(), 0, extraSpans.length * 8);
+			spansRaw.copyFrom(extraBase * 8, extraSpans.rawSlab(), 0, extraSpans.length * 8);
 
 		return AstBody.fromSlab(slab, spansRaw, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
 			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold);
@@ -2658,10 +2639,10 @@ abstract AstByteBuffer(AstByteBufferStorage) {
 		this.release();
 
 	#if haxeon
-	public inline function rawBase():RawPtr<UInt8>
-		return this.base;
+	public inline function rawSlab():AtomicSlab
+		return this.slab;
 
-	public inline function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void
+	public inline function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void
 		this.copyFromRaw(src, byteOffset, count);
 	#else
 	public inline function copy():AstByteBuffer
@@ -2721,10 +2702,10 @@ abstract AstIntBuffer(AstIntBufferStorage) {
 		this.release();
 
 	#if haxeon
-	public inline function rawBase():RawPtr<Int>
-		return this.base;
+	public inline function rawSlab():AtomicSlab
+		return this.slab;
 
-	public inline function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void
+	public inline function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void
 		this.copyFromRaw(src, byteOffset, count);
 	#else
 	public inline function copy():AstIntBuffer
@@ -2765,14 +2746,14 @@ abstract AstSpanBuffer(AstSpanBufferStorage) {
 		this.release();
 
 	#if haxeon
-	public inline function rawBase():RawPtr<haxe.Int64>
-		return this.base;
+	public inline function rawSlab():AtomicSlab
+		return this.slab;
 	#end
 }
 
 #if haxeon
 private final class AstByteBufferStorage {
-	public var base:RawPtr<UInt8> = RawPtr.nullPtr();
+	public var slab:AtomicSlab = AtomicSlab.nullSlab();
 	public var length:Int = 0;
 	var capacity:Int = 0;
 
@@ -2781,17 +2762,17 @@ private final class AstByteBufferStorage {
 	public function new() {}
 
 	public inline function get(index:Int):Int
-		return base.offset(index).load();
+		return slab.getByte(index);
 
 	public inline function set(index:Int, value:Int):Int {
-		base.offset(index).store(cast value);
+		slab.setByte(index, value);
 		return value;
 	}
 
 	public inline function push(value:Int):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		base.offset(length).store(cast value);
+		slab.setByte(length, value);
 		return ++length;
 	}
 
@@ -2808,19 +2789,19 @@ private final class AstByteBufferStorage {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('AstByteBuffer cannot hold $required entries');
-		var grown = CollectedBlocks.allocate(required), old = base;
+		var grown = AtomicSlab.alloc(required), old = slab;
 		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length);
-		base = grown;
+			grown.copyFrom(0, slab, 0, length);
+		slab = grown;
 		if (capacity > 0)
-			CollectedBlocks.free(old);
+			old.free();
 		capacity = required;
 	}
 
-	public function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void {
+	public function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
-			CollectedBlocks.copy(base, 0, src, byteOffset, count);
+			slab.copyFrom(0, src, byteOffset, count);
 		length = count;
 	}
 
@@ -2829,15 +2810,15 @@ private final class AstByteBufferStorage {
 
 	public function release():Void {
 		if (capacity > 0)
-			CollectedBlocks.free(base);
-		base = RawPtr.nullPtr();
+			slab.free();
+		slab = AtomicSlab.nullSlab();
 		length = 0;
 		capacity = 0;
 	}
 }
 
 private final class AstIntBufferStorage {
-	public var base:RawPtr<Int> = RawPtr.nullPtr();
+	public var slab:AtomicSlab = AtomicSlab.nullSlab();
 	public var length:Int = 0;
 	var capacity:Int = 0;
 
@@ -2846,17 +2827,17 @@ private final class AstIntBufferStorage {
 	public function new() {}
 
 	public inline function get(index:Int):Int
-		return base.offset(index).load();
+		return slab.getInt(index);
 
 	public inline function set(index:Int, value:Int):Int {
-		base.offset(index).store(value);
+		slab.setInt(index, value);
 		return value;
 	}
 
 	public inline function push(value:Int):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		base.offset(length).store(value);
+		slab.setInt(length, value);
 		return ++length;
 	}
 
@@ -2864,7 +2845,7 @@ private final class AstIntBufferStorage {
 		var end = length + 2;
 		if (end > capacity)
 			grow(end);
-		var p = base.offset(length);
+		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		length = end;
@@ -2874,7 +2855,7 @@ private final class AstIntBufferStorage {
 		var end = length + 3;
 		if (end > capacity)
 			grow(end);
-		var p = base.offset(length);
+		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		p.offset(2).store(c);
@@ -2885,7 +2866,7 @@ private final class AstIntBufferStorage {
 		var end = length + 4;
 		if (end > capacity)
 			grow(end);
-		var p = base.offset(length);
+		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		p.offset(2).store(c);
@@ -2897,7 +2878,7 @@ private final class AstIntBufferStorage {
 		var end = length + 6;
 		if (end > capacity)
 			grow(end);
-		var p = base.offset(length);
+		var p = slab.asInts().offset(length);
 		p.store(a);
 		p.offset(1).store(b);
 		p.offset(2).store(c);
@@ -2920,27 +2901,27 @@ private final class AstIntBufferStorage {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('AstIntBuffer cannot hold $required entries');
-		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo(), old = base;
+		var grown = AtomicSlab.alloc(required * 4), old = slab;
 		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length * 4);
-		base = grown;
+			grown.copyFrom(0, slab, 0, length * 4);
+		slab = grown;
 		if (capacity > 0)
-			CollectedBlocks.free(old);
+			old.free();
 		capacity = required;
 	}
 
 	public function resize(required:Int):Void {
 		if (required > length) {
 			grow(required);
-			CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
+			slab.fillBytes(length * 4, (required - length) * 4, 0);
 		}
 		length = required;
 	}
 
-	public function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void {
+	public function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
-			CollectedBlocks.copy(base, 0, src.castTo(), byteOffset, count * 4);
+			slab.copyFrom(0, src, byteOffset, count * 4);
 		length = count;
 	}
 
@@ -2949,15 +2930,15 @@ private final class AstIntBufferStorage {
 
 	public function release():Void {
 		if (capacity > 0)
-			CollectedBlocks.free(base);
-		base = RawPtr.nullPtr();
+			slab.free();
+		slab = AtomicSlab.nullSlab();
 		length = 0;
 		capacity = 0;
 	}
 }
 
 private final class AstSpanBufferStorage {
-	public var base:RawPtr<haxe.Int64> = RawPtr.nullPtr();
+	public var slab:AtomicSlab = AtomicSlab.nullSlab();
 	public var length:Int = 0;
 	var capacity:Int = 0;
 
@@ -2966,17 +2947,17 @@ private final class AstSpanBufferStorage {
 	public function new() {}
 
 	public inline function get(index:Int):SourceSpan
-		return cast base.offset(index).load();
+		return cast slab.getInt64(index);
 
 	public inline function set(index:Int, value:SourceSpan):SourceSpan {
-		base.offset(index).store(cast value);
+		slab.setInt64(index, cast value);
 		return value;
 	}
 
 	public inline function push(value:SourceSpan):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		base.offset(length).store(cast value);
+		slab.setInt64(length, cast value);
 		return ++length;
 	}
 
@@ -2993,12 +2974,12 @@ private final class AstSpanBufferStorage {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('AstSpanBuffer cannot hold $required entries');
-		var grown:RawPtr<haxe.Int64> = CollectedBlocks.allocate(required * 8).castTo(), old = base;
+		var grown = AtomicSlab.alloc(required * 8), old = slab;
 		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length * 8);
-		base = grown;
+			grown.copyFrom(0, slab, 0, length * 8);
+		slab = grown;
 		if (capacity > 0)
-			CollectedBlocks.free(old);
+			old.free();
 		capacity = required;
 	}
 
@@ -3007,8 +2988,8 @@ private final class AstSpanBufferStorage {
 
 	public function release():Void {
 		if (capacity > 0)
-			CollectedBlocks.free(base);
-		base = RawPtr.nullPtr();
+			slab.free();
+		slab = AtomicSlab.nullSlab();
 		length = 0;
 		capacity = 0;
 	}

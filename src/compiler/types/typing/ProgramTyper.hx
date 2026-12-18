@@ -1,7 +1,9 @@
 package compiler.types.typing;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.runtime.BuiltinMethods;
 import compiler.core.AllocationMeter;
@@ -134,7 +136,7 @@ typedef DemandOwner = {
 	final request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
 	/** The members it has, by name. */
-	final members:Map<String, Bool>;
+	final members:SymbolMap<Bool>;
 
 	/** Where `typedClasses` has it. */
 	final index:Int;
@@ -172,15 +174,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * What the program reaches of owner specializations' members (`SpecializationMembers`): the notes of the code this build typed,
 	 * and those of the units the last build's program kept (`KeptDeclarations.memberDemands`).
 	 */
-	final memberNotes:Map<String, Bool> = [];
+	final memberNotes:SymbolMap<Bool> = new SymbolMap();
 
 	/** The owner specializations of this build whose members are on demand, by name. */
-	final demandOwners:Map<String, DemandOwner> = [];
+	final demandOwners:SymbolMap<DemandOwner> = new SymbolMap();
 
 	/** How many of the build's functions, and which generated ones, were read for `memberNotes`. */
 	var memberWalked = 0;
 
-	final memberWalkedGenerated:Map<String, Bool> = [];
+	final memberWalkedGenerated:SymbolMap<Bool> = new SymbolMap();
 	var memberClassesWalked = 0;
 
 	/** Whether `memberNotes` started from the last build's program (`seedMemberNotes`), so kept code is not read again. */
@@ -610,14 +612,20 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 									'C types and native records cannot be stored in a Haxe enum',
 									caseDecl.span);
 		if (keptTyped == null || partialKept) {
-			var typedInterfaceByName:Null<Map<String, TypedInterface>> = lazyPartial
-				? [for (iface in typedInterfaces) iface.name => iface] : null;
+			var typedInterfaceByName:Null<SymbolMap<TypedInterface>> = null;
+			if (lazyPartial) {
+				var map = new SymbolMap<TypedInterface>();
+				for (iface in typedInterfaces)
+					map.set(SymbolTable.intern(iface.name), iface);
+				typedInterfaceByName = map;
+			}
 			for (interfaceIndex in 0...program.interfaces.length) {
 				var parsedIface = program.interfaces[interfaceIndex];
 				if (partialKept && !isUnkept(parsedIface.span))
 					continue;
+				var ifaceSym = typedInterfaceByName == null ? SymbolId.NONE : SymbolTable.known(parsedIface.name);
 				var interfaceDecl = typedInterfaceByName != null
-					? typedInterfaceByName.get(parsedIface.name) : typedInterfaces[interfaceIndex];
+					? (ifaceSym.isNone() ? null : typedInterfaceByName.get(ifaceSym)) : typedInterfaces[interfaceIndex];
 				if (interfaceDecl == null)
 					continue;
 				var parsedMethods = [for (method in parsedIface.methods) if (method.isDynamic != true) method];
@@ -851,7 +859,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					onDemand = demandsMembers(ownerDecl);
 				// A specialization kept with a member the program no longer asks for is completed again, without it.
 				if (kept != null && onDemand) {
-					readMemberNotes(typedClasses, typedFunctions, [], [], memberNotesSeeded);
+					readMemberNotes(typedClasses, typedFunctions, [], new SymbolMap(), memberNotesSeeded);
 					if (!hasOnlyWanted(ownerDecl, request.name, kept.typed))
 						kept = null;
 				}
@@ -880,9 +888,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					typedFunctions.push(method);
 				var demandOwner:Null<DemandOwner> = null;
 				if (onDemand) {
-					var members:Map<String, Bool> = [];
+					var members = new SymbolMap<Bool>();
 					for (method in specialized.methods)
-						members.set(method.name.substr(request.name.length + 1), true);
+						members.set(SymbolTable.intern(method.name.substr(request.name.length + 1)), true);
 					demandOwner = {
 						declaration: ownerDecl,
 						request: request,
@@ -890,7 +898,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						index: typedClasses.length - 1,
 						record: -1
 					};
-					demandOwners.set(request.name, demandOwner);
+					demandOwners.set(SymbolTable.intern(request.name), demandOwner);
 				}
 				// A kept specialization is registered as the build that typed it registered it, and is kept as it is.
 				var registration = assembler.registerSpecialization(specialized, specialization.registration);
@@ -925,12 +933,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		function dedupeReflected(collected:Array<ProgramTypeUses.ReflectedEnumUse>):Array<ProgramTypeUses.ReflectedEnumUse> {
 			if (collected.length <= 1)
 				return collected;
-			var seen:Map<String, Bool> = [], unique:Array<ProgramTypeUses.ReflectedEnumUse> = [];
-			for (entry in collected)
-				if (!seen.exists(entry.reflectiveName)) {
-					seen.set(entry.reflectiveName, true);
+			var seen = new SymbolMap<Bool>(), unique:Array<ProgramTypeUses.ReflectedEnumUse> = [];
+			for (entry in collected) {
+				var sym = SymbolTable.intern(entry.reflectiveName);
+				if (!seen.exists(sym)) {
+					seen.set(sym, true);
 					unique.push(entry);
 				}
+			}
 			return unique;
 		}
 		function requestFieldReflection(classDecl:TypedClass):Void {
@@ -1055,7 +1065,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			hashes:Map<String, TypedFunction> = [],
 			compares:Map<String, TypedFunction> = [],
 			enumMethods:Map<String, TypedFunction> = [],
-			enumAdapters:Map<String, TypedClass> = [],
+			enumAdapters = new SymbolMap<TypedClass>(),
 			codecs:Map<String, TypedFunction> = [],
 			rawMethods:Map<String, TypedFunction> = [],
 			flagMethods:Map<String, TypedFunction> = [];
@@ -1095,7 +1105,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (codec in WireCodecGenerator.generateJson(session, typedClasses, typedEnums, codecs))
 				assembler.registerFunction(codec);
 			for (adapter in EnumInterfaceAdapter.generate(session)) {
-				enumAdapters.set(adapter.name, adapter);
+				enumAdapters.set(SymbolTable.intern(adapter.name), adapter);
 				requestFieldReflection(adapter);
 				for (method in adapter.methods)
 					assembler.registerFunction(method);
@@ -1149,16 +1159,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(flagMethods);
 		appendSorted(rawMethods);
 		appendSorted(codecs);
-		var adapterNames = [for (name in enumAdapters.keys()) name];
+		var adapterNames = [for (sym in enumAdapters.keys()) sym.name()];
 		adapterNames.sort(Reflect.compare);
 		// An adapter the code typed again asked for again replaces the one carried from the previous program
 		// (`ProgramTyperReuse.takeFromPrevious`), so the program lists it once, where a fresh build lists it.
 		var position = typedClasses.length;
-		while (position-- > 0)
-			if (enumAdapters.exists(typedClasses[position].name))
+		while (position-- > 0) {
+			var classSym = SymbolTable.known(typedClasses[position].name);
+			if (!classSym.isNone() && enumAdapters.exists(classSym))
 				typedClasses.splice(position, 1);
+		}
 		for (name in adapterNames) {
-			var adapter = enumAdapters.get(name);
+			var adapter = enumAdapters.get(SymbolTable.intern(name));
 			if (adapter != null) {
 				typedClasses.push(adapter);
 				for (method in adapter.methods)
@@ -1236,34 +1248,48 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/** Whether the program reaches member `method` of `owner`, a specialization of `declaration` (`SpecializationMembers.wanted`). */
 	inline function memberWanted(declaration:AstClass, method:AstFunction, owner:String):Bool
-		return SpecializationMembers.wanted(declaration, method, owner, note -> memberNotes.exists(note));
+		return SpecializationMembers.wanted(declaration, method, owner, note -> {
+			var sym = SymbolTable.known(note);
+			!sym.isNone() && memberNotes.exists(sym);
+		});
 
 	/**
 	 * Whether every member `typed`, specialization `owner` of `declaration`, has is one the program asks for: by what the code
 	 * read so far asks for, or by what the members it asks for ask for in turn.
 	 */
 	function hasOnlyWanted(declaration:AstClass, owner:String, typed:TypedClass):Bool {
-		var declared = [for (method in declaration.methods) if (!method.isStatic) method.name => method],
-			asked:Map<String, Bool> = [],
-			has = (note:String) -> memberNotes.exists(note) || asked.exists(note),
-			wanted:Map<String, Bool> = [],
+		var declared = new SymbolMap<AstFunction>();
+		for (method in declaration.methods)
+			if (!method.isStatic)
+				declared.set(SymbolTable.intern(method.name), method);
+		var asked = new SymbolMap<Bool>(),
+			has = (note:String) -> {
+				var sym = SymbolTable.known(note);
+				!sym.isNone() && (memberNotes.exists(sym) || asked.exists(sym));
+			},
+			wanted = new SymbolMap<Bool>(),
 			found = true;
 		while (found) {
 			found = false;
 			for (fn in typed.methods) {
-				if (wanted.exists(fn.name))
+				var fnSym = SymbolTable.intern(fn.name);
+				if (wanted.exists(fnSym))
 					continue;
-				var method = declared.get(fn.name.substr(owner.length + 1));
+				var methodSym = SymbolTable.known(fn.name.substr(owner.length + 1)),
+					method = methodSym.isNone() ? null : declared.get(methodSym);
 				if (method == null || SpecializationMembers.wanted(declaration, method, owner, has)) {
-					wanted.set(fn.name, true);
-					SpecializationMembers.notesOfFunction(fn, demandDeclarations, note -> asked.set(note, true));
+					wanted.set(fnSym, true);
+					SpecializationMembers.notesOfFunction(fn, demandDeclarations,
+						note -> asked.set(SymbolTable.intern(note), true));
 					found = true;
 				}
 			}
 		}
-		for (fn in typed.methods)
-			if (!wanted.exists(fn.name))
+		for (fn in typed.methods) {
+			var fnSym = SymbolTable.known(fn.name);
+			if (fnSym.isNone() || !wanted.exists(fnSym))
 				return false;
+		}
 		return true;
 	}
 
@@ -1285,7 +1311,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				&& (carried == null || !carried.exists(unit.substr(0, split + 1))))
 				continue;
 			for (note in notes)
-				memberNotes.set(note, true);
+				memberNotes.set(SymbolTable.intern(note), true);
 		}
 	}
 
@@ -1299,7 +1325,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			typedAgain:Map<String, Bool> = selected ?? [],
 			declarations = demandDeclarations;
 		function note(name:String):Void
-			memberNotes.set(name, true);
+			memberNotes.set(SymbolTable.intern(name), true);
 		forEach(fn -> {
 			var unit = fn.name, origin = fn.origin;
 			if (typedAgain.exists(unit) || invalidated.exists(unit)
@@ -1324,10 +1350,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * owner specializations, which are read as they are kept; without those notes, all of it is read.
 	 */
 	function readMemberNotes(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
-			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>, skipsKept:Bool):Void {
+			generated:Array<Map<String, TypedFunction>>, adapters:SymbolMap<TypedClass>, skipsKept:Bool):Void {
 		var keptFn = keptFunction, declarations = demandDeclarations;
 		function note(name:String):Void
-			memberNotes.set(name, true);
+			memberNotes.set(SymbolTable.intern(name), true);
 		while (memberWalked < typedFunctions.length) {
 			var fn = typedFunctions[memberWalked++];
 			if (!skipsKept || fn.physicalOwner != null
@@ -1335,15 +1361,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				SpecializationMembers.notesOfFunction(fn, declarations, note);
 		}
 		for (made in generated)
-			for (name => fn in made)
-				if (!memberWalkedGenerated.exists(name)) {
-					memberWalkedGenerated.set(name, true);
+			for (name => fn in made) {
+				var nameSym = SymbolTable.intern(name);
+				if (!memberWalkedGenerated.exists(nameSym)) {
+					memberWalkedGenerated.set(nameSym, true);
 					if (!skipsKept || !(declarationsKept && keptFn != null && keptFn(fn.name) != null))
 						SpecializationMembers.notesOfFunction(fn, declarations, note);
 				}
-		for (name => adapter in adapters)
-			if (!memberWalkedGenerated.exists(name)) {
-				memberWalkedGenerated.set(name, true);
+			}
+		for (nameSym => adapter in adapters)
+			if (!memberWalkedGenerated.exists(nameSym)) {
+				memberWalkedGenerated.set(nameSym, true);
 				for (method in adapter.methods)
 					SpecializationMembers.notesOfFunction(method, declarations, note);
 			}
@@ -1362,17 +1390,19 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/** Whether code this build typed has not been read for `memberNotes` yet (`readMemberNotes`). */
 	function membersPending(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
-			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>):Bool {
-		if (Maps.isEmpty(demandOwners))
+			generated:Array<Map<String, TypedFunction>>, adapters:SymbolMap<TypedClass>):Bool {
+		if (demandOwners.isEmpty())
 			return false;
 		if (memberWalked < typedFunctions.length || memberClassesWalked < typedClasses.length)
 			return true;
 		for (made in generated)
-			for (name in made.keys())
-				if (!memberWalkedGenerated.exists(name))
+			for (name in made.keys()) {
+				var nameSym = SymbolTable.known(name);
+				if (nameSym.isNone() || !memberWalkedGenerated.exists(nameSym))
 					return true;
-		for (name in adapters.keys())
-			if (!memberWalkedGenerated.exists(name))
+			}
+		for (nameSym in adapters.keys())
+			if (!memberWalkedGenerated.exists(nameSym))
 				return true;
 		return false;
 	}
@@ -1382,55 +1412,70 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * (`SpecializationMembers`), and gives each specialization its members in declaration order; true when it typed one.
 	 */
 	function typeDemandedMembers(typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
-			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>,
+			generated:Array<Map<String, TypedFunction>>, adapters:SymbolMap<TypedClass>,
 			ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization>):Bool {
-		if (Maps.isEmpty(demandOwners))
+		if (demandOwners.isEmpty())
 			return false;
 		readMemberNotes(typedClasses, typedFunctions, generated, adapters, keptFunction != null && memberNotesSeeded);
 		var typedAny = false,
-			names = [for (name in demandOwners.keys()) name];
+			names = [for (sym in demandOwners.keys()) sym.name()];
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var owner = demandOwners.get(name);
+			var owner = demandOwners.get(SymbolTable.intern(name));
 			if (owner == null)
 				continue;
 			var declaration = owner.declaration,
-				made:Map<String, TypedFunction> = [],
+				made = new SymbolMap<TypedFunction>(),
+				madeList:Array<TypedFunction> = [],
 				outputs:Array<{name:String, output:TypingOutput}> = [],
 				cacheable = true;
 			for (method in declaration.methods) {
-				if (method.isStatic || owner.members.exists(method.name) || method.isExtern == true
+				var methodSym = SymbolTable.intern(method.name);
+				if (method.isStatic || owner.members.exists(methodSym) || method.isExtern == true
 					|| BodyTyper.isGeneric(method) || !memberWanted(declaration, method, name))
 					continue;
 				var typed = typeOwnerMember(owner, method);
-				made.set(method.name, typed.fn);
-				owner.members.set(method.name, true);
+				made.set(methodSym, typed.fn);
+				madeList.push(typed.fn);
+				owner.members.set(methodSym, true);
 				var output = typed.output;
 				if (output != null)
 					outputs.push({name: typed.fn.name, output: output});
 				if (!typed.cacheable)
 					cacheable = false;
 			}
-			if (Maps.isEmpty(made))
+			if (madeList.length == 0)
 				continue;
 			typedAny = true;
 			var current = typedClasses[owner.index],
 				methods:Array<TypedFunction> = [],
-				existing = [for (fn in current.methods) fn.name => fn],
-				placed:Map<String, Bool> = [];
+				existing = new SymbolMap<TypedFunction>(),
+				placed = new SymbolMap<Bool>();
+			for (fn in current.methods)
+				existing.set(SymbolTable.intern(fn.name), fn);
 			for (method in declaration.methods) {
-				var fn = made.get(method.name) ?? existing.get(name + "." + method.name);
-				if (fn != null && !placed.exists(fn.name)) {
-					placed.set(fn.name, true);
-					methods.push(fn);
+				var fn = made.get(SymbolTable.intern(method.name));
+				if (fn == null) {
+					var existingSym = SymbolTable.known(name + "." + method.name);
+					if (!existingSym.isNone())
+						fn = existing.get(existingSym);
+				}
+				if (fn != null) {
+					var fnSym = SymbolTable.intern(fn.name);
+					if (!placed.exists(fnSym)) {
+						placed.set(fnSym, true);
+						methods.push(fn);
+					}
 				}
 			}
-			for (fn in current.methods)
-				if (!placed.exists(fn.name))
+			for (fn in current.methods) {
+				var fnSym = SymbolTable.known(fn.name);
+				if (fnSym.isNone() || !placed.exists(fnSym))
 					methods.push(fn);
+			}
 			var replaced = SpecializationMembers.withMethods(current, methods);
 			typedClasses[owner.index] = replaced;
-			for (fn in made) {
+			for (fn in madeList) {
 				typedFunctions.push(fn);
 				assembler.registerFunction(fn);
 			}
@@ -1486,7 +1531,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function typeReachedBodies(reached:ReachedBodies, program:compiler.syntax.Ast.AstProgram,
 			typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
-			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>):Void {
+			generated:Array<Map<String, TypedFunction>>, adapters:SymbolMap<TypedClass>):Void {
 		var selected = selectedBodies;
 		if (selected == null || !typesBodies)
 			return;
@@ -1735,12 +1780,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (field in fields)
 			if (!field.isStatic && field.initializer != null)
 				instanceInitializers.push(field);
-		var prevMethods:Null<Map<String, TypedFunction>> = null,
-			prevOutputs:Null<Map<String, TypingOutput>> = null;
+		var prevMethods:Null<SymbolMap<TypedFunction>> = null,
+			prevOutputs:Null<SymbolMap<TypingOutput>> = null;
 		var prevMethodOutputs = previous == null ? null : previous.methodOutputs;
 		if (canReuseShape && previous != null && prevMethodOutputs != null) {
-			prevMethods = [for (m in previous.typed.methods) m.name => m];
-			prevOutputs = [for (entry in prevMethodOutputs) entry.name => entry.output];
+			var methodsMap = new SymbolMap<TypedFunction>(), outputsMap = new SymbolMap<TypingOutput>();
+			for (m in previous.typed.methods)
+				methodsMap.set(SymbolTable.intern(m.name), m);
+			for (entry in prevMethodOutputs)
+				outputsMap.set(SymbolTable.intern(entry.name), entry.output);
+			prevMethods = methodsMap;
+			prevOutputs = outputsMap;
 		}
 		var typedMethods:Array<TypedFunction> = [],
 			methodOutputs:Array<{name:String, output:TypingOutput}> = [],
@@ -1760,8 +1810,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (onDemand && !memberWanted(declaration, method, request.name))
 				continue;
 			var methodName = request.name + "." + method.name,
-				prevMethod = prevMethods == null ? null : prevMethods.get(methodName),
-				prevOut = prevOutputs == null ? null : prevOutputs.get(methodName);
+				methodNameSym = prevMethods == null && prevOutputs == null ? SymbolId.NONE : SymbolTable.known(methodName),
+				prevMethod = prevMethods == null || methodNameSym.isNone() ? null : prevMethods.get(methodNameSym),
+				prevOut = prevOutputs == null || methodNameSym.isNone() ? null : prevOutputs.get(methodNameSym);
 			if (prevMethod != null && previousAliases != null
 				&& canReuseOwnerMethod(declaration.name, method.name, methodName)) {
 				typedMethods.push(prevMethod);
@@ -1812,7 +1863,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		if (!hasConstructor && instanceInitializers.length > 0) {
 			var synthName = request.name + ".new",
-				prevSynth = prevMethods == null ? null : prevMethods.get(synthName);
+				prevSynth = prevMethods == null ? null : prevMethods.get(SymbolTable.intern(synthName));
 			if (prevSynth != null && (invalidatedUnits == null || !invalidatedUnits.exists(synthName))) {
 				typedMethods.push(prevSynth);
 				keptSpecializationMethods.set(prevSynth.name, true);
@@ -1922,7 +1973,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields',
 				classDecl.span);
 		if (isValue)
-			validateFiniteValueLayout(classDecl, [], []);
+			validateFiniteValueLayout(classDecl, [], new SymbolMap());
 		if ((isValue || isNativeValue) && classDecl.base != null)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Value class "${classDecl.name}" cannot extend another class', classDecl.span);
@@ -1949,7 +2000,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						method.span);
 		}
 		var fields:Array<TypedField> = [],
-			fieldNames:Map<String, Bool> = [],
+			fieldNames = new SymbolMap<Bool>(),
 			previousClass = specialization == null
 				&& previousClasses != null ? previousClasses.get(classDecl.name) : null,
 			erasedSubstitutions = specialization == null
@@ -1957,7 +2008,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (field in classDecl.fields) {
 			if (specialization != null && field.isStatic)
 				continue;
-			if (fieldNames.exists(field.name))
+			var fieldSym = SymbolTable.intern(field.name);
+			if (fieldNames.exists(fieldSym))
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT, 'Duplicate field "${classDecl.name}.${field.name}"',
 					field.span);
 			if (field.isInline && !field.isStatic)
@@ -2011,7 +2063,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					}
 				}
 			}
-			fieldNames.set(field.name, true);
+			fieldNames.set(fieldSym, true);
 			fields.push(reusedField != null && reusedField.metadata == field.metadata ? reusedField : {
 				name: field.name,
 				metadata: field.metadata,
@@ -2312,13 +2364,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (constructor.params.length > 0)
 				hasPayload = true;
 		validateEnumConstants(declaration, substitutions);
-		var seenMethods:Map<String, Bool> = [];
+		var seenMethods = new SymbolMap<Bool>();
 		if (declaration.methods != null)
 			for (method in declaration.methods) {
-				if (seenMethods.exists(method.name))
+				var methodSym = SymbolTable.intern(method.name);
+				if (seenMethods.exists(methodSym))
 					BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 						'Duplicate method "${declaration.name}.${method.name}"', method.span);
-				seenMethods.set(method.name, true);
+				seenMethods.set(methodSym, true);
 				if (!hasPayload && (method.name == "equals" || method.name == "hash"))
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Nullary enum "${declaration.name}" uses tag equality and cannot override equals or hash',
@@ -2402,10 +2455,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function validateEnumConstants(declaration:compiler.syntax.Ast.AstEnum,
 			substitutions:Map<String, CompilerType>):Void {
-		var constants = declaration.constants ?? [], owner = declaration.name, declared:Map<String, CompilerType> = [];
+		var constants = declaration.constants ?? [], owner = declaration.name, declared = new SymbolMap<CompilerType>();
 		var statics = session.classDecls.get(compiler.semantic.TypeStatics.storageName(owner));
 		for (constant in constants) {
-			if (declared.exists(constant.name))
+			var constSym = SymbolTable.intern(constant.name);
+			if (declared.exists(constSym))
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 					'Duplicate per-case constant "$owner.${constant.name}"',
 					constant.span);
@@ -2430,30 +2484,33 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Per-case constant "$owner.${constant.name}" must be Int, Float, Bool, String, an enum without payloads, or Null of one',
 					constant.span);
-			declared.set(constant.name, type);
+			declared.set(constSym, type);
 			if (constant.defaultValue != null)
 				requireConstantValue(owner, constant.name, constant.defaultValue, type);
 		}
 		for (constructor in declaration.cases) {
-			var given:Map<String, Bool> = [];
+			var given = new SymbolMap<Bool>();
 			for (value in constructor.constants ?? []) {
-				var type = declared.get(value.name);
+				var valueSym = SymbolTable.known(value.name),
+					type = valueSym.isNone() ? null : declared.get(valueSym);
 				if (type == null)
 					BodyTyper.fail(DiagnosticCode.NAME_OR_MEMBER,
 						'Enum "$owner" declares no per-case constant "${value.name}"', value.span);
 				else {
-					if (given.exists(value.name))
+					if (given.exists(valueSym))
 						BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 							'Case "$owner.${constructor.name}" sets "${value.name}" twice', value.span);
-					given.set(value.name, true);
+					given.set(valueSym, true);
 					requireConstantValue(owner, value.name, value.value, type);
 				}
 			}
-			for (constant in constants)
-				if (constant.defaultValue == null && !given.exists(constant.name))
+			for (constant in constants) {
+				var constSym = SymbolTable.known(constant.name);
+				if (constant.defaultValue == null && (constSym.isNone() || !given.exists(constSym)))
 					BodyTyper.fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 						'Case "$owner.${constructor.name}" must set per-case constant "${constant.name}"',
 						constructor.span);
+			}
 		}
 	}
 
@@ -2544,13 +2601,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/** A nullable value still contains its payload inline, so it cannot break a by-value cycle. */
-	function validateFiniteValueLayout(declaration:AstClass, visiting:Array<String>, complete:Map<String, Bool>):Void {
+	function validateFiniteValueLayout(declaration:AstClass, visiting:Array<String>, complete:SymbolMap<Bool>):Void {
 		var cycle = visiting.indexOf(declaration.name);
 		if (cycle >= 0)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Value layout contains a by-value cycle: ${visiting.slice(cycle).concat([declaration.name]).join(" -> ")}',
 				declaration.span);
-		if (complete.exists(declaration.name))
+		var declSym = SymbolTable.intern(declaration.name);
+		if (complete.exists(declSym))
 			return;
 		var path = visiting.concat([declaration.name]),
 			// A generic struct's fields may be of its own type parameters, which hold references here (no by-value cycle).
@@ -2561,10 +2619,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var type = session.declarations.types.fieldType(declaration.name, field, own);
 			validateFiniteValueField(type, path, complete);
 		}
-		complete.set(declaration.name, true);
+		complete.set(declSym, true);
 	}
 
-	function validateFiniteValueField(type:CompilerType, visiting:Array<String>, complete:Map<String, Bool>):Void {
+	function validateFiniteValueField(type:CompilerType, visiting:Array<String>, complete:SymbolMap<Bool>):Void {
 		switch type {
 			case TNullable(element):
 				validateFiniteValueField(element, visiting, complete);
@@ -3131,7 +3189,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function typeClassBodies(program:compiler.syntax.Ast.AstProgram, classes:Array<TypedClass>,
 			selected:Null<Map<String, Bool>>, units:Array<TypingOutput>):Array<TypedClass> {
 		var declarations = program.classes,
-			byName:Map<String, AstClass> = [for (declaration in declarations) declaration.name => declaration],
+			byName = new SymbolMap<AstClass>(),
 			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
 			outputs:Array<Array<TypingOutput>> = [for (_ in classes)[]],
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
@@ -3139,10 +3197,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				&& session.declarations.tolerated == null,
 			workIndices:Null<Array<Int>> = null,
 			workCount = classes.length;
+		for (declaration in declarations)
+			byName.set(SymbolTable.intern(declaration.name), declaration);
 		if (selected != null && parallelEligible) {
 			workIndices = [];
 			for (index in 0...classes.length) {
-				var declaration = byName.get(classes[index].name);
+				var classSym = SymbolTable.known(classes[index].name),
+					declaration = classSym.isNone() ? null : byName.get(classSym);
 				if (declaration != null && hasSelectedMethod(declaration, selected))
 					workIndices.push(index);
 			}
@@ -3151,7 +3212,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var canParallel = parallelEligible && workCount >= 16;
 		if (canParallel) {
 			preForceInferredDeclarations(program, selected);
-			var classDeclarations:Array<Null<AstClass>> = [for (typed in classes) byName.get(typed.name)];
+			var classDeclarations:Array<Null<AstClass>> = [for (typed in classes) {
+				var sym = SymbolTable.known(typed.name);
+				sym.isNone() ? null : byName.get(sym);
+			}];
 			ProgramTyperReuse.typeClassBodiesParallel(session, classes, classDeclarations, workIndices, threads,
 				createClassBodyWorker, worker -> worker.session,
 				(worker, declaration, typedClass, classOutputs) -> worker.typeSingleClassBody(declaration, typedClass,
@@ -3159,7 +3223,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				methods, outputs);
 		} else {
 			for (index in typingOrder(classes.length)) {
-				var declaration = byName.get(classes[index].name);
+				var classSym = SymbolTable.known(classes[index].name),
+					declaration = classSym.isNone() ? null : byName.get(classSym);
 				if (declaration != null)
 					methods[index] = typeSingleClassBody(declaration, classes[index], selected, outputs[index]);
 			}
@@ -3213,7 +3278,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var typedMethods:Array<TypedFunction> = [],
 			instanceInitializers:Array<TypedField> = [],
 			hasConstructor = false,
-			signatures:Null<Map<String, TypedFunction>> = null;
+			signatures:Null<SymbolMap<TypedFunction>> = null;
 		if (!deferBodies)
 			for (field in fields)
 				if (!field.isStatic && field.initializer != null)
@@ -3241,9 +3306,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var qualified = classDecl.name + "." + method.name,
 				typeBody = !deferBodies && (specialization != null || (selected == null || selected.exists(qualified)));
 			if (!typeBody && declared != null) {
-				if (signatures == null)
-					signatures = [for (fn in declared) fn.name => fn];
-				var signature = signatures.get(qualified);
+				if (signatures == null) {
+					var sigMap = new SymbolMap<TypedFunction>();
+					for (fn in declared)
+						sigMap.set(SymbolTable.intern(fn.name), fn);
+					signatures = sigMap;
+				}
+				var qualifiedSym = SymbolTable.known(qualified),
+					signature = qualifiedSym.isNone() ? null : signatures.get(qualifiedSym);
 				if (signature == null)
 					throw new InternalError('The declaration pass typed no signature for method "$qualified"');
 				methodsTyped[methodIndex] = signature;
@@ -3418,8 +3488,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		if (!hasAny)
 			return classes;
-		var byName:Map<String, TypedClass> = [],
-			layoutsByTarget:Map<String, Map<String, TypedNativeLayout>> = [],
+		var byName = new SymbolMap<TypedClass>(),
+			layoutsByTarget = new SymbolMap<SymbolMap<TypedNativeLayout>>(),
 			targets = [
 				"portable-abi32",
 				"portable-abi64",
@@ -3431,23 +3501,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			targets.push(session.nativeAbiTarget);
 		if (keptClasses != null)
 			for (classDecl in keptClasses)
-				byName.set(classDecl.name, classDecl);
+				byName.set(SymbolTable.intern(classDecl.name), classDecl);
 		for (classDecl in classes)
-			byName.set(classDecl.name, classDecl);
+			byName.set(SymbolTable.intern(classDecl.name), classDecl);
 		for (target in targets) {
-			var layouts:Map<String, TypedNativeLayout> = [];
+			var layouts = new SymbolMap<TypedNativeLayout>();
 			if (keptClasses != null)
 				for (classDecl in keptClasses)
 					if (classDecl.isNativeValue || classDecl.isFlat)
 						for (layout in classDecl.nativeLayouts)
 							if (layout.target == target) {
-								layouts.set(classDecl.name, layout);
+								layouts.set(SymbolTable.intern(classDecl.name), layout);
 								break;
 							}
 			for (classDecl in classes)
 				if (classDecl.isNativeValue || classDecl.isFlat)
-					computeNativeLayout(classDecl.name, target, byName, layouts, []);
-			layoutsByTarget.set(target, layouts);
+					computeNativeLayout(classDecl.name, target, byName, layouts, new SymbolMap());
+			layoutsByTarget.set(SymbolTable.intern(target), layouts);
 		}
 		return [for (classDecl in classes) {
 			var hasNativeLayout = classDecl.isNativeValue || classDecl.isFlat;
@@ -3595,30 +3665,33 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 	}
 
-	static function requiredNativeLayout(layoutsByTarget:Map<String, Map<String, TypedNativeLayout>>, target:String,
+	static function requiredNativeLayout(layoutsByTarget:SymbolMap<SymbolMap<TypedNativeLayout>>, target:String,
 			name:String):TypedNativeLayout {
-		var layouts = layoutsByTarget.get(target);
+		var targetSym = SymbolTable.known(target),
+			layouts = targetSym.isNone() ? null : layoutsByTarget.get(targetSym);
 		if (layouts == null)
 			throw new InternalError('Missing native layout target "$target"');
-		var layout = layouts.get(name);
+		var nameSym = SymbolTable.known(name),
+			layout = nameSym.isNone() ? null : layouts.get(nameSym);
 		if (layout == null)
 			throw new InternalError('Missing native layout for "$name" on target "$target"');
 		return layout;
 	}
 
-	function computeNativeLayout(name:String, target:String, classes:Map<String, TypedClass>,
-			layouts:Map<String, TypedNativeLayout>,
-			visiting:Map<String, Bool>):TypedNativeLayout {
-		var cached = layouts.get(name);
+	function computeNativeLayout(name:String, target:String, classes:SymbolMap<TypedClass>,
+			layouts:SymbolMap<TypedNativeLayout>,
+			visiting:SymbolMap<Bool>):TypedNativeLayout {
+		var nameSym = SymbolTable.intern(name),
+			cached = layouts.get(nameSym);
 		if (cached != null)
 			return cached;
-		var key = target + ":" + name, declaration = classes.get(name);
+		var keySym = SymbolTable.intern(target + ":" + name), declaration = classes.get(nameSym);
 		if (declaration == null || (!declaration.isNativeValue && !declaration.isFlat))
 			throw new InternalError('Missing flat or native value record "$name"');
-		if (visiting.exists(key))
+		if (visiting.exists(keySym))
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Flat value record "$name" contains a by-value layout cycle',
 				declaration.span);
-		visiting.set(key, true);
+		visiting.set(keySym, true);
 		var nested:Map<String, HxiTypeLayout> = [];
 		for (field in declaration.fields)
 			if (!field.isStatic)
@@ -3628,20 +3701,20 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				name: field.name, type: compiler.types.StructProperties.isTagEnum(session.declarations,
 					field.type) ? TInt : field.type, span: field.span
 			}], nested, declaration.span) catch (error:haxe.Exception) {
-				visiting.remove(key);
+				visiting.remove(keySym);
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Invalid flat value record "$name": ${Std.string(error)}',
 					declaration.span);
 				cast null;
 			};
-		visiting.remove(key);
-		layouts.set(name, layout);
+		visiting.remove(keySym);
+		layouts.set(nameSym, layout);
 		return layout;
 	}
 
-	function collectNestedNativeDeclarations(type:CompilerType, target:String, classes:Map<String, TypedClass>,
-			layouts:Map<String, TypedNativeLayout>,
-			visiting:Map<String, Bool>, result:Map<String, HxiTypeLayout>, span:SourceSpan):Void {
+	function collectNestedNativeDeclarations(type:CompilerType, target:String, classes:SymbolMap<TypedClass>,
+			layouts:SymbolMap<TypedNativeLayout>,
+			visiting:SymbolMap<Bool>, result:Map<String, HxiTypeLayout>, span:SourceSpan):Void {
 		switch type {
 			case TAbstract(_, _, representation):
 				collectNestedNativeDeclarations(representation, target, classes, layouts, visiting, result, span);
@@ -3659,9 +3732,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 	}
 
-	function addNestedNativeDeclaration(name:String, target:String, classes:Map<String, TypedClass>,
-			layouts:Map<String, TypedNativeLayout>,
-			visiting:Map<String, Bool>, result:Map<String, HxiTypeLayout>):Void {
+	function addNestedNativeDeclaration(name:String, target:String, classes:SymbolMap<TypedClass>,
+			layouts:SymbolMap<TypedNativeLayout>,
+			visiting:SymbolMap<Bool>, result:Map<String, HxiTypeLayout>):Void {
 		var nested = computeNativeLayout(name, target, classes, layouts, visiting);
 		result.set(name, {size: nested.size, align: nested.alignment});
 	}
@@ -4091,15 +4164,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
  * keeps a created class whole.
  */
 class ReachedBodies {
-	final created:Map<String, Bool> = [];
-	final walkedGenerated:Map<String, Bool> = [];
+	final created:SymbolMap<Bool> = new SymbolMap();
+	final walkedGenerated:SymbolMap<Bool> = new SymbolMap();
 	final program:compiler.syntax.Ast.AstProgram;
 	final declares:Null<String->Bool>;
 	final classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>;
 	var walked = 0;
 
 	/** The program's bodies, without `declares` to ask: made when first needed. */
-	var bodies:Null<Map<String, Bool>> = null;
+	var bodies:Null<SymbolMap<Bool>> = null;
 
 	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<String->Bool>,
 			classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>) {
@@ -4117,23 +4190,24 @@ class ReachedBodies {
 		if (declares == null) {
 			var made = bodies;
 			if (made == null) {
-				made = [];
+				made = new SymbolMap();
 				for (fn in program.functions)
 					if (fn.isExtern != true)
-						made.set(fn.name, true);
+						made.set(SymbolTable.intern(fn.name), true);
 				for (declaration in program.abstracts)
 					if (declaration.isExtern != true)
 						for (method in declaration.methods)
 							if (method.isExtern != true)
-								made.set(declaration.name + "." + method.name, true);
+								made.set(SymbolTable.intern(declaration.name + "." + method.name), true);
 				for (declaration in program.classes)
 					if (declaration.isExtern != true)
 						for (method in declaration.methods)
 							if (method.isExtern != true)
-								made.set(declaration.name + "." + method.name, true);
+								made.set(SymbolTable.intern(declaration.name + "." + method.name), true);
 				bodies = made;
 			}
-			return made.exists(name);
+			var sym = SymbolTable.known(name);
+			return !sym.isNone() && made.exists(sym);
 		}
 		if (!declares(name))
 			return false;
@@ -4168,15 +4242,17 @@ class ReachedBodies {
 
 	/** Whether typed functions, generated ones (by name) or adapters were added since the last walk. */
 	public function pending(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
-			adapters:Map<String, TypedClass>):Bool {
+			adapters:SymbolMap<TypedClass>):Bool {
 		if (walked < functions.length)
 			return true;
 		for (made in generated)
-			for (name in made.keys())
-				if (!walkedGenerated.exists(name))
+			for (name in made.keys()) {
+				var nameSym = SymbolTable.known(name);
+				if (nameSym.isNone() || !walkedGenerated.exists(nameSym))
 					return true;
-		for (name in adapters.keys())
-			if (!walkedGenerated.exists(name))
+			}
+		for (nameSym in adapters.keys())
+			if (!walkedGenerated.exists(nameSym))
 				return true;
 		return false;
 	}
@@ -4188,7 +4264,7 @@ class ReachedBodies {
 	 * last build made the same.
 	 */
 	public function missing(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
-			adapters:Map<String, TypedClass>, absent:String->Bool, unchanged:TypedFunction->Bool,
+			adapters:SymbolMap<TypedClass>, absent:String->Bool, unchanged:TypedFunction->Bool,
 			unchangedGenerated:TypedFunction->Bool):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		function note(name:String):Void
@@ -4197,8 +4273,11 @@ class ReachedBodies {
 		function create(name:String):Void {
 			var seen = 0;
 			var current:Null<String> = name;
-			while (current != null && !created.exists(current) && seen++ < 64) {
-				created.set(current, true);
+			while (current != null && seen++ < 64) {
+				var currentSym = SymbolTable.intern(current);
+				if (created.exists(currentSym))
+					break;
+				created.set(currentSym, true);
 				var declaration = classOf(current);
 				if (declaration == null)
 					return;
@@ -4216,15 +4295,17 @@ class ReachedBodies {
 				reachesOfFunction(fn, note, create);
 		}
 		for (made in generated)
-			for (name => fn in made)
-				if (!walkedGenerated.exists(name)) {
-					walkedGenerated.set(name, true);
+			for (name => fn in made) {
+				var nameSym = SymbolTable.intern(name);
+				if (!walkedGenerated.exists(nameSym)) {
+					walkedGenerated.set(nameSym, true);
 					if (!unchangedGenerated(fn))
 						reachesOfFunction(fn, note, create);
 				}
-		for (name => adapter in adapters)
-			if (!walkedGenerated.exists(name)) {
-				walkedGenerated.set(name, true);
+			}
+		for (nameSym => adapter in adapters)
+			if (!walkedGenerated.exists(nameSym)) {
+				walkedGenerated.set(nameSym, true);
 				for (method in adapter.methods)
 					reachesOfFunction(method, note, create);
 			}

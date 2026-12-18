@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.QualifiedName;
+import compiler.query.WrittenQueryKind;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 import compiler.types.analysis.NoReturnDeclarations;
@@ -35,40 +36,135 @@ private class Contribution {
 }
 
 /**
- * The program's purity and never-returns answers (`ProgramFacts`), kept for the session and brought up to date by each build in
- * proportion to its edit (`update`). Every copy of the session state shares them: they are taken from whatever program they were
- * last over, and the answers they move (`FactAspect.Purity`, `FactAspect.NoReturn`) only move forward.
- *
- * Purity is the greatest fixpoint `PurityInference.infer` finds: a function whose walk found no direct effect is pure while every
- * function it depends on is. Each function or construction the inference walks is a node, with what its walk found it depends on
- * and the facts the walk read (`PurityDependencyEntry`). A build walks again the nodes of the modules it made again and the nodes
- * that read a fact that changed (found by module, `ReadFilter`); a node whose dependencies come out the same changes nothing. When
- * some do change, the fixpoint is settled again over the nodes that can reach them: those that were impure become pure tentatively
- * where they reach a change through impure nodes, and every node that is found impure makes its pure dependents checked again,
- * which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
+ * Committed purity and never-returns answers for a build, stored at key 0 in `QueryDatabase`
+ * (`WrittenQueryKind<PurityAnswers>`). Holds only value maps and scalar metadata (ADR 0003 decision 14) so
+ * `QueryDatabase.rollBack` restores the previous build's answers directly without mutating them in place.
  */
-class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
-	final facts:DeclarationFacts;
-
+class PurityAnswers {
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
-	public var pure(default, null):Map<String, Bool> = [];
+	public final pure:Map<String, Bool>;
 
 	/** The functions declared never to return. */
-	public var noReturn(default, null):Map<String, Bool> = [];
+	public final noReturn:Map<String, Bool>;
 
 	/**
 	 * The answers of what the program does not declare now but did (a function of a module the entry no longer reaches): its pure
 	 * functions and constructions, and its functions declared never to return. An answer a typed body read is the one it last had,
 	 * so a module that leaves the program moves none, and one that comes back moves only those that come out otherwise.
 	 */
-	var outsidePure:Map<String, Bool> = [];
+	public final outsidePure:Map<String, Bool>;
 
-	var outsideNoReturn:Map<String, Bool> = [];
+	public final outsideNoReturn:Map<String, Bool>;
 
-	/** Nodes walked vs reused from persisted `StoredPurity` during the last `update` call. */
-	public var walkedNodes(default, null):Int = 0;
+	/** `@:pure`-annotated functions in this build, for deterministic store persistence and `moves` comparison. */
+	public final annotatedPure:Map<String, Bool>;
 
-	public var reusedNodes(default, null):Int = 0;
+	/** True when `pure` / `noReturn` were restored from the query store and have not yet been solved anew. */
+	public final restoredAnswers:Bool;
+
+	public final restoredTables:Null<PurityTables>;
+
+	/** Nodes walked vs reused from `StoredPurity` during the update that produced these answers. */
+	public final walkedNodes:Int;
+
+	public final reusedNodes:Int;
+
+	/** The point in the facts' changes this build was brought up to date with (`DeclarationFacts.changePoint`); -1 for none. */
+	public final solvedAt:Int;
+
+	/** Monotonic version identifying the incremental cache state that produced these answers. */
+	public final version:Int;
+
+	public function new(pure:Map<String, Bool>, noReturn:Map<String, Bool>, outsidePure:Map<String, Bool>,
+			outsideNoReturn:Map<String, Bool>, annotatedPure:Map<String, Bool>, restoredAnswers:Bool,
+			restoredTables:Null<PurityTables>, walkedNodes:Int, reusedNodes:Int, solvedAt:Int, version:Int) {
+		this.pure = pure;
+		this.noReturn = noReturn;
+		this.outsidePure = outsidePure;
+		this.outsideNoReturn = outsideNoReturn;
+		this.annotatedPure = annotatedPure;
+		this.restoredAnswers = restoredAnswers;
+		this.restoredTables = restoredTables;
+		this.walkedNodes = walkedNodes;
+		this.reusedNodes = reusedNodes;
+		this.solvedAt = solvedAt;
+		this.version = version;
+	}
+}
+
+/**
+ * The program's purity and never-returns answers (`ProgramFacts`), backed by `QueryDatabase`:
+ * - Per-node dependency edges, recorded `DeclarationFacts` reads, and `ReadFilter` live in `StoredPurity` (`RecordedQueryKind`).
+ * - Published whole-program answers (`PurityAnswers`) live in `answersKind` (`WrittenQueryKind<PurityAnswers>`).
+ *
+ * Both kinds participate directly in `QueryDatabase.commit` and `QueryDatabase.rollBack`, so failed, validated, or discarded
+ * builds roll back automatically without in-place mutation of committed answers or special-case `updatingPurity` hooks.
+ *
+ * Purity is the greatest fixpoint `PurityInference.infer` finds: a function whose walk found no direct effect is pure while every
+ * function it depends on is. Each function or construction the inference walks is a node, with what its walk found it depends on
+ * and the facts the walk read (`PurityDependencyEntry`). A warm build walks again the nodes of the modules it made again and the
+ * nodes that read a fact that changed (`StoredPurity.staleReadersOf`); a node whose dependencies come out the same changes nothing.
+ * When some do change, the fixpoint is settled again over the nodes that can reach them: those that were impure become pure
+ * tentatively where they reach a change through impure nodes, and every node that is found impure makes its pure dependents checked
+ * again, which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
+ */
+class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
+	static final EMPTY_MAP:Map<String, Bool> = [];
+
+	final facts:DeclarationFacts;
+	final stored:StoredPurity;
+	final answersKind:WrittenQueryKind<PurityAnswers>;
+
+	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
+	public var pure(get, never):Map<String, Bool>;
+
+	inline function get_pure():Map<String, Bool> {
+		var current = answersKind.value(0);
+		return current == null ? EMPTY_MAP : current.pure;
+	}
+
+	/** The functions declared never to return. */
+	public var noReturn(get, never):Map<String, Bool>;
+
+	inline function get_noReturn():Map<String, Bool> {
+		var current = answersKind.value(0);
+		return current == null ? EMPTY_MAP : current.noReturn;
+	}
+
+	/** Nodes walked vs reused from `StoredPurity` during the last `update` call. */
+	public var walkedNodes(get, never):Int;
+
+	inline function get_walkedNodes():Int {
+		var current = answersKind.value(0);
+		return current == null ? 0 : current.walkedNodes;
+	}
+
+	public var reusedNodes(get, never):Int;
+
+	inline function get_reusedNodes():Int {
+		var current = answersKind.value(0);
+		return current == null ? 0 : current.reusedNodes;
+	}
+
+	// Copy-on-write working state for the build currently running `update` / `solveAnew`.
+	// Never mutates maps belonging to a previously committed `PurityAnswers`.
+	var workPure:Map<String, Bool> = EMPTY_MAP;
+	var workPureCopied = false;
+	var workNoReturn:Map<String, Bool> = EMPTY_MAP;
+	var workNoReturnCopied = false;
+	var workOutsidePure:Map<String, Bool> = EMPTY_MAP;
+	var workOutsidePureCopied = false;
+	var workOutsideNoReturn:Map<String, Bool> = EMPTY_MAP;
+	var workOutsideNoReturnCopied = false;
+	var workAnnotatedPure:Map<String, Bool> = EMPTY_MAP;
+	var workAnnotatedPureCopied = false;
+	var workWalked = 0;
+	var workReused = 0;
+
+	// Monotonic version counter; `cacheVersion` matches `answersKind.value(0).version` iff no rollback invalidated the
+	// in-memory incremental fixpoint graph below.
+	var versionCounter = 0;
+	var cacheVersion = 0;
 
 	// The program: what each module contributed, and its declarations by name over all of them, the signature table as
 	// `SemanticProgram.fillSignatures` makes it. A declaration whose facts did not change may be held as an earlier build made it.
@@ -85,41 +181,19 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	var inference:Null<PurityInference> = null;
 
-	// The nodes, by id; a node gone keeps its id with role 0. Two nodes stand for sets: every string conversion (`TO_STRING`, which
-	// `+` depends on) and every abstract operator (`OPERATORS`), on which every published answer depends.
+	// In-memory fixpoint graph by dense id; a node gone keeps its id with role 0. Two nodes stand for sets: every string
+	// conversion (`TO_STRING`, which `+` depends on) and every abstract operator (`OPERATORS`), on which every published answer depends.
 	var ids:Map<String, Int> = [];
 	var names:Array<String> = [];
 	var roles:Array<Int> = [];
 	var entries:Array<Null<PurityDependencyEntry>> = [];
 	var nodePure:Array<Bool> = [];
-	var nodeGroups:Array<Int> = [];
 
 	/** The nodes whose dependencies name each function. */
 	var dependents:Map<String, Array<Int>> = [];
 
 	var strings:Map<String, Bool> = [];
 	var operators:Map<String, Bool> = [];
-	var readers = new compiler.query.ReadFilter();
-	var groups:Map<String, Int> = [];
-	var groupNames:Array<String> = [];
-
-	/**
-	 * The groups whose nodes changed since `stored` last took them (`syncStored`), so that a body edit stores its own module's
-	 * nodes only; every group when `storedStale`, as after the nodes were made anew.
-	 */
-	var unsynced:Map<Int, Bool> = [];
-
-	var storedStale = true;
-
-	/** True when `pure` / `noReturn` were restored from the query store and have not yet been solved anew. */
-	var restoredAnswers = false;
-	var restoredTables:Null<PurityTables>;
-
-	/** `@:pure`-annotated functions from the restored build, for `moves` comparison when `solveAnew` runs after a restart. */
-	var restoredAnnotatedPure:Map<String, Bool> = [];
-
-	/** The point in the facts' changes the last update was brought up to date with (`DeclarationFacts.changePoint`); -1 for none. */
-	var solvedAt = -1;
 
 	/** Whether the declarations are held by name without two of the same name; otherwise each update starts over. */
 	var unique = false;
@@ -132,20 +206,19 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** A node that stands for a set of functions. */
 	static inline final SET = 16;
 
-	public function new(facts:DeclarationFacts)
+	public function new(facts:DeclarationFacts, stored:StoredPurity, answersKind:WrittenQueryKind<PurityAnswers>) {
 		this.facts = facts;
+		this.stored = stored;
+		this.answersKind = answersKind;
+	}
 
 	/** Forgets everything: the next update starts over. */
 	public function clear():Void {
-		pure = [];
-		noReturn = [];
-		outsidePure = [];
-		outsideNoReturn = [];
-		restoredAnswers = false;
-		restoredTables = null;
-		restoredAnnotatedPure = [];
+		answersKind.clear();
+		stored.clear();
+		cacheVersion = 0;
+		clearWork();
 		reset();
-		solvedAt = -1;
 	}
 
 	/**
@@ -156,22 +229,23 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>, outsidePureKeys:Array<String>,
 			outsideNoReturnKeys:Array<String>, ?annotatedPureKeys:Array<String>, ?tables:PurityTables):Void {
 		reset();
-		pure = [for (key in pureKeys) key => true];
-		noReturn = [for (key in noReturnKeys) key => true];
-		outsidePure = [for (key in outsidePureKeys) key => true];
-		outsideNoReturn = [for (key in outsideNoReturnKeys) key => true];
-		restoredAnnotatedPure = annotatedPureKeys == null ? [] : [for (key in annotatedPureKeys) key => true];
-		restoredAnswers = true;
-		restoredTables = tables;
-		solvedAt = -1;
+		cacheVersion = 0;
+		var nextVersion = ++versionCounter;
+		answersKind.write(0, new PurityAnswers(
+			[for (key in pureKeys) key => true],
+			[for (key in noReturnKeys) key => true],
+			[for (key in outsidePureKeys) key => true],
+			[for (key in outsideNoReturnKeys) key => true],
+			annotatedPureKeys == null ? [] : [for (key in annotatedPureKeys) key => true],
+			true, tables, 0, 0, -1, nextVersion));
 	}
 
 	/** Sorted keys of `@:pure`-annotated functions for deterministic store persistence. */
 	public function sortedAnnotatedPureKeys():Array<String> {
-		var keys = restoredAnswers ? [for (key in restoredAnnotatedPure.keys()) key] : [
-			for (key in signatures.keys())
-				if (PurityAnnotations.hasPureAnnotation(key, signatures, classes)) key
-		];
+		var current = answersKind.value(0);
+		if (current == null)
+			return [];
+		var keys = [for (key in current.annotatedPure.keys()) key];
 		keys.sort(Reflect.compare);
 		return keys;
 	}
@@ -192,7 +266,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Sorted names of the answers kept for what the program no longer declares, pure ones then never-returning ones. */
 	public function sortedOutsideKeys():{pure:Array<String>, noReturn:Array<String>} {
-		var pureKeys = [for (key in outsidePure.keys()) key], noReturnKeys = [for (key in outsideNoReturn.keys()) key];
+		var current = answersKind.value(0);
+		if (current == null)
+			return {pure: [], noReturn: []};
+		var pureKeys = [for (key in current.outsidePure.keys()) key],
+			noReturnKeys = [for (key in current.outsideNoReturn.keys()) key];
 		pureKeys.sort(Reflect.compare);
 		noReturnKeys.sort(Reflect.compare);
 		return {pure: pureKeys, noReturn: noReturnKeys};
@@ -213,36 +291,109 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		roles = [];
 		entries = [];
 		nodePure = [];
-		nodeGroups = [];
 		dependents = [];
 		strings = [];
 		operators = [];
-		readers = new compiler.query.ReadFilter();
-		groups = [];
-		groupNames = [];
-		unsynced = [];
-		storedStale = true;
+	}
+
+	function clearWork():Void {
+		workPure = EMPTY_MAP;
+		workPureCopied = false;
+		workNoReturn = EMPTY_MAP;
+		workNoReturnCopied = false;
+		workOutsidePure = EMPTY_MAP;
+		workOutsidePureCopied = false;
+		workOutsideNoReturn = EMPTY_MAP;
+		workOutsideNoReturnCopied = false;
+		workAnnotatedPure = EMPTY_MAP;
+		workAnnotatedPureCopied = false;
+		workWalked = 0;
+		workReused = 0;
+	}
+
+	inline function setWorkPure(key:String, value:Bool):Void {
+		if (workPure.exists(key) == value)
+			return;
+		if (!workPureCopied) {
+			workPure = workPure.copy();
+			workPureCopied = true;
+		}
+		if (value)
+			workPure.set(key, true);
+		else
+			workPure.remove(key);
+	}
+
+	inline function setWorkNoReturn(key:String, value:Bool):Void {
+		if (workNoReturn.exists(key) == value)
+			return;
+		if (!workNoReturnCopied) {
+			workNoReturn = workNoReturn.copy();
+			workNoReturnCopied = true;
+		}
+		if (value)
+			workNoReturn.set(key, true);
+		else
+			workNoReturn.remove(key);
+	}
+
+	inline function setWorkOutsidePure(key:String, value:Bool):Void {
+		if (workOutsidePure.exists(key) == value)
+			return;
+		if (!workOutsidePureCopied) {
+			workOutsidePure = workOutsidePure.copy();
+			workOutsidePureCopied = true;
+		}
+		if (value)
+			workOutsidePure.set(key, true);
+		else
+			workOutsidePure.remove(key);
+	}
+
+	inline function setWorkOutsideNoReturn(key:String, value:Bool):Void {
+		if (workOutsideNoReturn.exists(key) == value)
+			return;
+		if (!workOutsideNoReturnCopied) {
+			workOutsideNoReturn = workOutsideNoReturn.copy();
+			workOutsideNoReturnCopied = true;
+		}
+		if (value)
+			workOutsideNoReturn.set(key, true);
+		else
+			workOutsideNoReturn.remove(key);
+	}
+
+	inline function setWorkAnnotatedPure(key:String, value:Bool):Void {
+		if (workAnnotatedPure.exists(key) == value)
+			return;
+		if (!workAnnotatedPureCopied) {
+			workAnnotatedPure = workAnnotatedPure.copy();
+			workAnnotatedPureCopied = true;
+		}
+		if (value)
+			workAnnotatedPure.set(key, true);
+		else
+			workAnnotatedPure.remove(key);
 	}
 
 	/**
 	 * Brings the answers up to date with the program made of `names`' modules, and moves each answer a typed body read that
 	 * changed. `derived` maps each class given methods made from other declarations to the class with them, and `derivedMethods`
-	 * names those methods; `owners` gives each function's module (`Class.new` a class's). `stored` is the kept session's store of
-	 * the nodes (`SessionScope.storedPurity`), which the update starts from and gives what changed; null when the compile keeps
-	 * no session, which infers the answers once.
+	 * names those methods; `owners` gives each function's module (`Class.new` a class's). `keepNodes` is true when the compile
+	 * keeps a session (`StoredPurity` records per-node reads and dependencies in `QueryDatabase`); false for a one-shot compile,
+	 * which infers the answers once in parallel without recording node reads.
 	 */
 	public function update(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
-		walkedNodes = 0;
-		reusedNodes = 0;
-		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
-		solvedAt = facts.changePoint();
-		if (changes == null) {
-			solveAnew(canonicalOf, names, derived, derivedMethods, owners, stored);
+			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool):Void {
+		var prev = answersKind.value(0);
+		var canIncremental = prev != null && prev.version == cacheVersion && !prev.restoredAnswers && unique
+			&& prev.solvedAt >= 0 && keepNodes;
+		var changes = prev != null && canIncremental ? facts.changesSince(prev.solvedAt) : null;
+		var nextSolvedAt = facts.changePoint();
+		if (changes == null || prev == null) {
+			solveAnew(canonicalOf, names, derived, derivedMethods, owners, keepNodes, prev, nextSolvedAt);
 			return;
 		}
-		if (changes.length > 0 && readers.full)
-			rebuildReaders();
 		var changed:Map<Int, Bool> = [for (id in changes) id => true];
 		// What arrives and what leaves: every module made again, gone or new, and every class whose made methods changed.
 		var present:Map<String, Bool> = [], leaving:Array<String> = [], arriving:Array<String> = [];
@@ -306,9 +457,24 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 		}
 		if (clash) {
-			solveAnew(canonicalOf, names, derived, derivedMethods, owners, stored);
+			solveAnew(canonicalOf, names, derived, derivedMethods, owners, keepNodes, prev, nextSolvedAt);
 			return;
 		}
+
+		// Begin copy-on-write working state from `prev` (never mutates `prev`'s maps).
+		workPure = prev.pure;
+		workPureCopied = false;
+		workNoReturn = prev.noReturn;
+		workNoReturnCopied = false;
+		workOutsidePure = prev.outsidePure;
+		workOutsidePureCopied = false;
+		workOutsideNoReturn = prev.outsideNoReturn;
+		workOutsideNoReturnCopied = false;
+		workAnnotatedPure = prev.annotatedPure;
+		workAnnotatedPureCopied = false;
+		workWalked = 0;
+		workReused = 0;
+
 		// A class whose made methods changed is held again: one given them or losing them, or one whose made method's signature
 		// goes through a change (an implicit constructor's, through its base's), or a copy of an interface's default whose body changed.
 		var refreshed:Map<String, Bool> = [];
@@ -358,7 +524,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (key in touched.keys()) {
 			remember(before, key);
 			remember(before, ReceiverMutationInference.PREFIX + key);
-			noReturnBefore.set(key, noReturn.exists(key) || outsideNoReturn.exists(key));
+			noReturnBefore.set(key, workNoReturn.exists(key) || workOutsideNoReturn.exists(key));
 			annotatedBefore.set(key, isAnnotatedPure(key));
 		}
 		for (name in touchedClasses.keys())
@@ -387,21 +553,21 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			inference = newInference();
 		var nodesChanged:Map<String, Bool> = [];
 		for (key in touched.keys()) {
-			walkFunction(key, owners, nodesChanged, false);
+			walkFunction(key, owners, nodesChanged, false, true);
+			var hasExplicitPure = signatures.exists(key)
+				&& PurityAnnotations.hasPureAnnotation(key, signatures, classes);
+			setWorkAnnotatedPure(key, hasExplicitPure);
 			var answer = noReturnOf(key);
 			if (!declares(key)) {
 				// Out of the program, it keeps the answer it had.
 				if (noReturnBefore.get(key) == true)
-					outsideNoReturn.set(key, true);
-				noReturn.remove(key);
+					setWorkOutsideNoReturn(key, true);
+				setWorkNoReturn(key, false);
 				continue;
 			}
-			outsideNoReturn.remove(key);
+			setWorkOutsideNoReturn(key, false);
 			if (answer != noReturnBefore.get(key)) {
-				if (answer)
-					noReturn.set(key, true);
-				else
-					noReturn.remove(key);
+				setWorkNoReturn(key, answer);
 				var id = facts.existing(FactAspect.NoReturn, key);
 				if (id >= 0)
 					facts.changed(id);
@@ -410,27 +576,18 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				nodesChanged.set(key, true);
 		}
 		for (name in touchedClasses.keys())
-			walkConstruction(name, owners, nodesChanged, false);
-		// The nodes of other modules that read a fact that changed.
-		for (group in 0...readers.groups) {
-			var hit = false;
-			for (id in changes)
-				if (readers.mayRead(group, id)) {
-					hit = true;
-					break;
-				}
-			if (hit)
-				for (node in readers.membersOf(group)) {
-					var entry = entries[node];
-					if (entry == null || roles[node] & SET != 0 || facts.currentSince(entry.reads, entry.revision))
-						continue;
-					var name = this.names[node];
-					if (roles[node] & FRESH != 0)
-						walkConstruction(name.substr(PurityInference.constructorFact("").length), owners, nodesChanged,
-							true);
-					else
-						walkFunction(name, owners, nodesChanged, true);
-				}
+			walkConstruction(name, owners, nodesChanged, false, true);
+		// The nodes of other modules that read a fact that changed, found via `StoredPurity`'s `ReadFilter`.
+		for (storedId in stored.staleReadersOf(changes)) {
+			var rec = stored.nodeAt(storedId);
+			if (rec == null)
+				continue;
+			var name = stored.nameOf(storedId);
+			if (rec.role & FRESH != 0)
+				walkConstruction(name.substr(PurityInference.constructorFact("").length), owners, nodesChanged,
+					true, true);
+			else
+				walkFunction(name, owners, nodesChanged, true, true);
 		}
 		updateSets(nodesChanged);
 		receivers(scalars ? null : touched, before);
@@ -438,45 +595,53 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (name => answer in before) {
 			var declared = declares(name);
 			if (declared)
-				outsidePure.remove(name);
+				setWorkOutsidePure(name, false);
 			if (answerOf(name) == answer)
 				continue;
 			if (!declared) {
 				// Out of the program, it keeps the answer it had.
 				if (answer)
-					outsidePure.set(name, true);
+					setWorkOutsidePure(name, true);
 				continue;
 			}
 			var id = facts.existing(FactAspect.Purity, name);
 			if (id >= 0)
 				facts.changed(id);
 		}
-		syncStored(stored);
+		var nextVersion = ++versionCounter;
+		cacheVersion = nextVersion;
+		answersKind.write(0, new PurityAnswers(workPure, workNoReturn, workOutsidePure, workOutsideNoReturn,
+			workAnnotatedPure, false, null, workWalked, workReused, nextSolvedAt, nextVersion));
+		clearWork();
 	}
 
-	/** Infers every answer anew (reusing persisted `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
+	/** Infers every answer anew (reusing `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
 	function solveAnew(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
-		var previousPure = pure,
-			previousNoReturn = noReturn,
-			previousOutsidePure = outsidePure,
-			previousOutsideNoReturn = outsideNoReturn,
-			hadLive = contributed.iterator().hasNext(),
-			previousAnnotated = restoredAnnotatedPure,
-			wasAnnotated = hadLive ? annotatedIn(signatures, classes)
-				: (name -> previousAnnotated.exists(name)
+			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool, prev:Null<PurityAnswers>,
+			nextSolvedAt:Int):Void {
+		var previousPure = prev == null ? EMPTY_MAP : prev.pure,
+			previousNoReturn = prev == null ? EMPTY_MAP : prev.noReturn,
+			previousOutsidePure = prev == null ? EMPTY_MAP : prev.outsidePure,
+			previousOutsideNoReturn = prev == null ? EMPTY_MAP : prev.outsideNoReturn,
+			previousAnnotated = prev == null ? EMPTY_MAP : prev.annotatedPure,
+			wasAnnotated = (name:String) -> previousAnnotated.exists(name)
 				|| StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
 				|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
 				|| compiler.runtime.CompilerIntrinsics.isPure(name)
-				|| compiler.types.typing.DiffIntrinsics.isConstant(name)),
-			moves = hadLive || restoredAnswers;
-		restoredAnswers = false;
-		restoredTables = null;
-		restoredAnnotatedPure = [];
-		pure = [];
-		noReturn = [];
-		outsidePure = [];
-		outsideNoReturn = [];
+				|| compiler.types.typing.DiffIntrinsics.isConstant(name),
+			moves = prev != null;
+		workPure = [];
+		workPureCopied = true;
+		workNoReturn = [];
+		workNoReturnCopied = true;
+		workOutsidePure = [];
+		workOutsidePureCopied = true;
+		workOutsideNoReturn = [];
+		workOutsideNoReturnCopied = true;
+		workAnnotatedPure = [];
+		workAnnotatedPureCopied = true;
+		workWalked = 0;
+		workReused = 0;
 		reset();
 		unique = true;
 		// In the signature table's order (`SemanticProgram.fillSignatures`), so that a name declared twice is held as it holds it.
@@ -527,7 +692,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				claim(fn.name, fn);
 		var currentInference = newInference();
 		inference = currentInference;
-		if (stored == null) {
+		if (!keepNodes) {
 			var sigKeys:Array<String> = [],
 				sigFns:Array<AstFunction> = [];
 			for (key => fn in signatures) {
@@ -537,10 +702,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var count = sigKeys.length,
 				rolesOut:Array<Int> = [],
 				depsOut:Array<Null<Map<String, Bool>>> = [],
-				noRetOut:Array<Bool> = [];
+				noRetOut:Array<Bool> = [],
+				annotatedOut:Array<Bool> = [];
 			rolesOut.resize(count);
 			depsOut.resize(count);
 			noRetOut.resize(count);
+			annotatedOut.resize(count);
 			var threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 			if (threads > 1)
 				compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
@@ -550,6 +717,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					rolesOut[index] = role;
 					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
 					noRetOut[index] = NoReturnDeclarations.has(fn);
+					annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
 				});
 			else
 				for (index in 0...count) {
@@ -559,11 +727,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					rolesOut[index] = role;
 					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
 					noRetOut[index] = NoReturnDeclarations.has(fn);
+					annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
 				}
 			for (index in 0...count) {
 				var key = sigKeys[index];
 				if (noRetOut[index])
-					noReturn.set(key, true);
+					workNoReturn.set(key, true);
+				if (annotatedOut[index])
+					workAnnotatedPure.set(key, true);
 				var role = rolesOut[index];
 				if (role != 0) {
 					var id = nodeOf(key);
@@ -586,71 +757,101 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				}
 			}
 		} else {
-			var restored = unique && stored != null ? stored.restoredByName() : null;
-			var hasRestored = restored != null && restored.iterator().hasNext();
-			var derivedSet:Null<Map<String, Bool>> = hasRestored && derivedMethods.length > 0
+			var useStore = unique;
+			var derivedSet:Null<Map<String, Bool>> = useStore && derivedMethods.length > 0
 				? [for (method in derivedMethods) method => true] : null;
+			var liveNodes:Map<String, Bool> = [];
 			for (key => fn in signatures) {
 				if (NoReturnDeclarations.has(fn))
-					noReturn.set(key, true);
-				if (restored != null && hasRestored && (derivedSet == null || !derivedSet.exists(key))) {
+					workNoReturn.set(key, true);
+				if (PurityAnnotations.hasPureAnnotation(key, signatures, classes))
+					workAnnotatedPure.set(key, true);
+				if (useStore && (derivedSet == null || !derivedSet.exists(key))) {
 					var role = currentInference.roleOf(key, fn, abstracts);
 					if (role == 0)
 						continue;
-					var kept = restored.get(key);
+					var kept = stored.nodeByName(key);
 					if (kept != null && kept.role == role
-						&& facts.currentSince(kept.entry.reads, kept.entry.revision)) {
-						installRestoredNode(key, role, kept.entry, owners.get(key));
-						reusedNodes++;
+						&& facts.currentSince(kept.reads, kept.revision)) {
+						var module = owners.get(key) ?? "";
+						if (kept.module != module)
+							stored.setNode(key, role, module, kept);
+						installRestoredNode(key, role, kept);
+						liveNodes.set(key, true);
+						workReused++;
 						continue;
 					}
 				}
-				walkFunction(key, owners, null, false);
+				walkFunction(key, owners, null, false, useStore);
+				if (useStore) {
+					var id = ids.get(key);
+					if (id != null && roles[id] != 0)
+						liveNodes.set(key, true);
+				}
 			}
 			for (name in classes.keys()) {
-				if (restored != null && hasRestored && !derived.exists(name)) {
+				if (useStore && !derived.exists(name)) {
 					var fn = signatures.get(name + ".new");
 					var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
 						? 0 : FRESH;
 					if (role == 0)
 						continue;
 					var ctorKey = PurityInference.constructorFact(name);
-					var kept = restored.get(ctorKey);
+					var kept = stored.nodeByName(ctorKey);
 					if (kept != null && kept.role == role
-						&& facts.currentSince(kept.entry.reads, kept.entry.revision)) {
-						installRestoredNode(ctorKey, role, kept.entry, owners.get(name + ".new"));
-						reusedNodes++;
+						&& facts.currentSince(kept.reads, kept.revision)) {
+						var module = owners.get(name + ".new") ?? "";
+						if (kept.module != module)
+							stored.setNode(ctorKey, role, module, kept);
+						installRestoredNode(ctorKey, role, kept);
+						liveNodes.set(ctorKey, true);
+						workReused++;
 						continue;
 					}
 				}
-				walkConstruction(name, owners, null, false);
+				walkConstruction(name, owners, null, false, useStore);
+				if (useStore) {
+					var ctorKey = PurityInference.constructorFact(name);
+					var id = ids.get(ctorKey);
+					if (id != null && roles[id] != 0)
+						liveNodes.set(ctorKey, true);
+				}
 			}
+			// Remove any persisted/previous nodes that are no longer part of the program.
+			if (useStore)
+				for (storedId in 0...stored.resultLimit)
+					if (stored.nodeAt(storedId) != null && !liveNodes.exists(stored.nameOf(storedId)))
+						stored.write(storedId, null);
 		}
 		updateSets(null);
 		receivers(null, null);
 		publish(settle(null), null);
-		syncStored(stored);
-		if (!moves)
-			return;
-		// What the program no longer declares keeps the answer it had, as `update` keeps it.
-		facts.forEach(FactAspect.Purity, (id, name) -> {
-			var was = previousPure.exists(name) || previousOutsidePure.exists(name) || wasAnnotated(name);
-			if (was == answerOf(name))
-				return;
-			if (!declares(name))
-				outsidePure.set(name, true);
-			else
-				facts.changed(id);
-		});
-		facts.forEach(FactAspect.NoReturn, (id, name) -> {
-			var was = previousNoReturn.exists(name) || previousOutsideNoReturn.exists(name);
-			if (was == noReturn.exists(name))
-				return;
-			if (!declares(name))
-				outsideNoReturn.set(name, true);
-			else
-				facts.changed(id);
-		});
+		if (moves) {
+			// What the program no longer declares keeps the answer it had, as `update` keeps it.
+			facts.forEach(FactAspect.Purity, (id, name) -> {
+				var was = previousPure.exists(name) || previousOutsidePure.exists(name) || wasAnnotated(name);
+				if (was == answerOf(name))
+					return;
+				if (!declares(name))
+					workOutsidePure.set(name, true);
+				else
+					facts.changed(id);
+			});
+			facts.forEach(FactAspect.NoReturn, (id, name) -> {
+				var was = previousNoReturn.exists(name) || previousOutsideNoReturn.exists(name);
+				if (was == workNoReturn.exists(name))
+					return;
+				if (!declares(name))
+					workOutsideNoReturn.set(name, true);
+				else
+					facts.changed(id);
+			});
+		}
+		var nextVersion = ++versionCounter;
+		cacheVersion = nextVersion;
+		answersKind.write(0, new PurityAnswers(workPure, workNoReturn, workOutsidePure, workOutsideNoReturn,
+			workAnnotatedPure, false, null, workWalked, workReused, nextSolvedAt, nextVersion));
+		clearWork();
 	}
 
 	/**
@@ -817,16 +1018,17 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Declaration indexes for local walks. A restart can supply these before any ASTs are loaded. */
 	public function currentTables():Null<PurityTables> {
-		if (restoredAnswers)
-			return restoredTables;
-		if (!contributed.iterator().hasNext())
+		var current = answersKind.value(0);
+		if (current != null && current.restoredAnswers)
+			return current.restoredTables;
+		if (current == null || current.version != cacheVersion || !contributed.iterator().hasNext())
 			return null;
-		var current = inference;
-		if (current == null) {
-			current = newInference();
-			inference = current;
+		var currentInference = inference;
+		if (currentInference == null) {
+			currentInference = newInference();
+			inference = currentInference;
 		}
-		return current.indexes();
+		return currentInference.indexes();
 	}
 
 	public function isAnnotatedPure(name:String):Bool
@@ -835,12 +1037,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	public function isTypeName(name:String):Bool
 		return PurityAnnotations.isTypeName(name, classes, interfaces, enums, abstracts);
 
-	static function annotatedIn(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>):String->Bool
-		return name -> PurityAnnotations.isDeclaredPure(name, signatures, classes);
-
 	/** The answer a typed body reads for `name` (`TypingSession.isPureCall`). */
 	function answerOf(name:String):Bool
-		return pure.exists(name) || isAnnotatedPure(name);
+		return workPure.exists(name) || isAnnotatedPure(name);
 
 	function noReturnOf(name:String):Bool {
 		var fn = signatures.get(name);
@@ -850,7 +1049,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** Keeps `name`'s answer as it is now, the first time it is asked to. */
 	function remember(before:Null<Map<String, Bool>>, name:String):Void
 		if (before != null && !before.exists(name))
-			before.set(name, answerOf(name) || outsidePure.exists(name));
+			before.set(name, answerOf(name) || workOutsidePure.exists(name));
 
 	function nodeOf(name:String):Int {
 		var id = ids.get(name);
@@ -861,82 +1060,16 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			roles.push(0);
 			entries.push(null);
 			nodePure.push(false);
-			nodeGroups.push(-1);
 		}
 		return id;
 	}
 
-	function groupOf(module:Null<String>):Int {
-		var key = module ?? "", known = groups.get(key);
-		if (known == null) {
-			known = readers.groups;
-			groups.set(key, known);
-			groupNames.push(key);
-			readers.add(known, -1, [], true);
-		}
-		return known;
-	}
-
-	/** Installs a persisted `StoredPurity` node directly into the graph without re-walking its AST body. */
-	function installRestoredNode(name:String, role:Int, entry:PurityDependencyEntry, module:Null<String>):Void {
-		var id = nodeOf(name), group = groupOf(module);
-		readers.add(group, id, entry.reads, false);
-		moveNode(id, group);
+	/** Installs a persisted `StoredPurity` node directly into the fixpoint graph without re-walking its AST body. */
+	function installRestoredNode(name:String, role:Int, entry:PurityDependencyEntry):Void {
+		var id = nodeOf(name);
 		roles[id] = role;
 		entries[id] = entry;
 		attach(id);
-	}
-
-	/**
-	 * Gives `stored` the nodes of each module whose nodes changed since it last took them (of every module when `storedStale`), when
-	 * the session is kept.
-	 */
-	function syncStored(stored:Null<StoredPurity>):Void {
-		if (stored == null || !unique)
-			return;
-		var byModule:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
-		if (storedStale) {
-			for (id in 0...names.length)
-				storeInto(byModule, id, nodeGroups[id]);
-			stored.recordModules(byModule, facts.revision);
-		} else {
-			if (!unsynced.iterator().hasNext())
-				return;
-			for (group in unsynced.keys()) {
-				byModule.set(groupNames[group], []);
-				// A node listed twice (it left the group and came back) is stored once.
-				var listed:Map<Int, Bool> = [];
-				for (id in readers.membersOf(group))
-					if (!listed.exists(id)) {
-						listed.set(id, true);
-						storeInto(byModule, id, group);
-					}
-			}
-			stored.recordChangedModules(byModule, facts.revision);
-		}
-		unsynced = [];
-		storedStale = false;
-	}
-
-	/** Puts node `id` in the list of its module in `byModule` when it is stored and in group `group`. */
-	function storeInto(byModule:Map<String, Array<StoredPurity.StoredPurityNode>>, id:Int, group:Int):Void {
-		var role = roles[id], entry = entries[id];
-		if (role == 0 || role & SET != 0 || entry == null || group < 0 || nodeGroups[id] != group)
-			return;
-		var module = groupNames[group], list = byModule.get(module);
-		if (list == null)
-			byModule.set(module, list = []);
-		list.push(new StoredPurity.StoredPurityNode(names[id], role, entry));
-	}
-
-	/** Puts node `id` in group `group` (-1 for none), noting both its groups as changed for `stored`. */
-	function moveNode(id:Int, group:Int):Void {
-		var was = nodeGroups[id];
-		if (was >= 0)
-			unsynced.set(was, true);
-		if (group >= 0)
-			unsynced.set(group, true);
-		nodeGroups[id] = group;
 	}
 
 	function requireInference():PurityInference {
@@ -948,13 +1081,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Walks function `key` again where what it is taken for or what its walk read changed, or always (`force`). */
 	function walkFunction(key:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
-			force:Bool):Void {
+			force:Bool, recordInStore:Bool):Void {
 		var currentInference = requireInference();
 		var fn = signatures.get(key);
 		if (fn == null) {
 			setNode(key, 0, [FactAspect.Signature, key, FactAspect.Body, key], () -> null, owners.get(key),
-				nodesChanged,
-				force);
+				nodesChanged, force, recordInStore);
 			return;
 		}
 		final signature = fn;
@@ -963,7 +1095,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		// is of another interface's now, or the class declares the method itself.
 		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, body],
 			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged,
-			force || !walkedOver(key, body));
+			force || !walkedOver(key, body), recordInStore);
 	}
 
 	/** Whether what is held of function `key` was found over the body of `body`. */
@@ -991,7 +1123,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Walks the construction of class `name` again where it changed, or always (`force`). */
 	function walkConstruction(name:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
-			force:Bool):Void {
+			force:Bool, recordInStore:Bool):Void {
 		var currentInference = requireInference();
 		var declaration = classes.get(name), fn = signatures.get(name + ".new");
 		var own:Array<Dynamic> = [
@@ -1006,7 +1138,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		];
 		if (declaration == null) {
 			setNode(PurityInference.constructorFact(name), 0, own, () -> null, owners.get(name + ".new"), nodesChanged,
-				force);
+				force, recordInStore);
 			return;
 		}
 		final classDecl = declaration;
@@ -1014,7 +1146,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			? 0 : FRESH;
 		setNode(PurityInference.constructorFact(name), role, own,
 			() -> currentInference.constructionDependencies(name, classDecl, fn), owners.get(name + ".new"),
-			nodesChanged, force);
+			nodesChanged, force, recordInStore);
 	}
 
 	/**
@@ -1022,15 +1154,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * changed, or `force`; a node whose role or dependencies changed is put in `nodesChanged`.
 	 */
 	function setNode(name:String, role:Int, own:Array<Dynamic>, compute:() -> Null<Map<String, Bool>>,
-			module:Null<String>, nodesChanged:Null<Map<String, Bool>>, force:Bool):Void {
+			module:Null<String>, nodesChanged:Null<Map<String, Bool>>, force:Bool, recordInStore:Bool):Void {
 		var id = ids.get(name);
 		if (role == 0) {
 			if (id != null && roles[id] != 0) {
 				detach(id);
 				roles[id] = 0;
 				entries[id] = null;
-				// Out of its group, so that walking it again lists it there again.
-				moveNode(id, -1);
+				if (recordInStore)
+					stored.removeNode(name);
 				if (nodesChanged != null)
 					nodesChanged.set(name, true);
 			}
@@ -1041,10 +1173,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var entry = entries[id];
 		if (!force && roles[id] == role && entry != null && facts.currentSince(entry.reads, entry.revision))
 			return;
-		walkedNodes++;
-		var found = requireInference().record(facts, own, compute), group = groupOf(module);
-		readers.add(group, id, found.reads, nodeGroups[id] == group);
-		moveNode(id, group);
+		workWalked++;
+		var found = requireInference().record(facts, own, compute);
+		if (recordInStore)
+			stored.setNode(name, role, module, found);
 		var same = roles[id] == role && entry != null && sameDependencies(entry.dependencies, found.dependencies);
 		if (!same)
 			detach(id);
@@ -1219,13 +1351,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (id in nodes) {
 			var name = names[id],
 				answer = operatorsPure && nodePure[id] && roles[id] & (PurityInference.CANDIDATE | FRESH) != 0;
-			if (answer == pure.exists(name))
+			if (answer == workPure.exists(name))
 				continue;
 			remember(before, name);
-			if (answer)
-				pure.set(name, true);
-			else
-				pure.remove(name);
+			setWorkPure(name, answer);
 		}
 	}
 
@@ -1241,33 +1370,18 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				name + "." + method.name
 		] : [for (name in names.keys()) name];
 		if (names == null)
-			for (key in pure.keys())
+			for (key in workPure.keys())
 				if (StringTools.startsWith(key, ReceiverMutationInference.PREFIX))
 					keys.push(key.substr(ReceiverMutationInference.PREFIX.length));
 		for (name in keys) {
 			var fn = signatures.get(name), key = ReceiverMutationInference.PREFIX + name;
 			var answer = fn != null && PurityInference.readOnlyReceiver(name, fn, classes, abstracts, aliases);
-			if (answer == pure.exists(key))
+			if (answer == workPure.exists(key))
 				continue;
 			remember(before, key);
-			if (answer)
-				pure.set(key, true);
-			else
-				pure.remove(key);
+			setWorkPure(key, answer);
 		}
 	}
-
-	function rebuildReaders():Void
-		readers.rebuild(facts.size() > names.length ? facts.size() : names.length, visit -> {
-			for (id in 0...names.length) {
-				var entry = entries[id];
-				if (entry != null && nodeGroups[id] >= 0)
-					visit(nodeGroups[id], id, entry.reads);
-			}
-			// Every module's group stays, members or not, so that a group's index does not move.
-			for (group in groups)
-				visit(group, -1, []);
-		});
 
 	/**
 	 * `--check-reuse`: the answers and what each node was found to depend on are what `PurityInference.infer` finds over
@@ -1275,24 +1389,25 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function check(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			interfaces:Map<String, AstInterface>, enums:Map<String, AstEnum>, abstracts:Map<String, AstAbstract>,
-			aliases:Map<String, AstTypeAlias>, stored:Null<StoredPurity>):Void {
+			aliases:Map<String, AstTypeAlias>, keepNodes:Bool):Void {
 		var found:Map<String, Null<Map<String, Bool>>> = [];
 		var fresh = PurityInference.infer(signatures, classes, abstracts, aliases, enums,
 			new DeclaredPurityNames(signatures, classes, interfaces, enums, abstracts), found);
 		function fail(message:String):Void
 			throw new compiler.core.InternalError("--check-reuse: purity kept across builds " + message);
-		for (name in pure.keys())
+		var currentPure = pure, currentNoReturn = noReturn;
+		for (name in currentPure.keys())
 			if (!fresh.exists(name))
 				fail('makes $name pure, which inference anew leaves impure');
 		for (name in fresh.keys())
-			if (!pure.exists(name))
+			if (!currentPure.exists(name))
 				fail('leaves $name impure, which inference anew makes pure');
 		var freshNoReturn = NoReturnDeclarations.declared(signatures);
-		for (name in noReturn.keys())
+		for (name in currentNoReturn.keys())
 			if (!freshNoReturn.exists(name))
 				fail('says $name never returns');
 		for (name in freshNoReturn.keys())
-			if (!noReturn.exists(name))
+			if (!currentNoReturn.exists(name))
 				fail('misses that $name never returns');
 		for (name => needs in found) {
 			var id = ids.get(name), entry = id == null ? null : entries[id];
@@ -1304,14 +1419,23 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (id in 0...names.length)
 			if (roles[id] != 0 && roles[id] & SET == 0 && !found.exists(names[id]))
 				fail('has a node for ${names[id]}, which inference anew does not walk');
-		// What the store took module by module is what it would take of every module at once.
-		if (stored != null && unique && !storedStale && !unsynced.iterator().hasNext()) {
-			var every:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
-			for (id in 0...names.length)
-				storeInto(every, id, nodeGroups[id]);
-			var module = stored.differentModule(every);
-			if (module != null)
-				fail('stores other nodes for module $module than it has');
+		// What `StoredPurity` holds in `QueryDatabase` matches the live fixpoint graph.
+		if (keepNodes && unique) {
+			var expected:Map<String, Bool> = [];
+			for (id in 0...names.length) {
+				var role = roles[id], entry = entries[id];
+				if (role == 0 || role & SET != 0 || entry == null)
+					continue;
+				var name = names[id];
+				expected.set(name, true);
+				var rec = stored.nodeByName(name);
+				if (rec == null || rec.role != role || !sameDependencies(rec.dependencies, entry.dependencies))
+					fail('stores other node for $name than it has');
+			}
+			for (storedId in 0...stored.resultLimit) {
+				if (stored.nodeAt(storedId) != null && !expected.exists(stored.nameOf(storedId)))
+					fail('stores extra node ${stored.nameOf(storedId)}');
+			}
 		}
 	}
 

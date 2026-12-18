@@ -11,6 +11,9 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrProgramInitializers;
 import compiler.ir.gen.IrGenerator;
@@ -41,18 +44,18 @@ private typedef SourceLineIndex = {
 }
 
 private typedef RetentionHelperEntry = {
-	final name:String;
+	final symbol:SymbolId;
 	final fn:compiler.types.TypedAst.TypedFunction;
 }
 
 private typedef ModuleRetentionSummary = {
 	final helpers:Array<RetentionHelperEntry>;
 	final rootEntries:Array<RetentionEntry>;
-	final ownerKeys:Array<String>;
-	final enumKeys:Array<String>;
-	final specKeys:Array<String>;
-	final rootClasses:Array<String>;
-	final rootEnums:Array<String>;
+	final ownerKeys:Array<SymbolId>;
+	final enumKeys:Array<SymbolId>;
+	final specKeys:Array<SymbolId>;
+	final rootClasses:Array<SymbolId>;
+	final rootEnums:Array<SymbolId>;
 	final specUnitIds:Array<Int>;
 	final rootSpecs:Array<Int>;
 }
@@ -70,23 +73,23 @@ class RetentionCache {
 	public final knownCount:Int;
 	public final knownEnums:Map<String, Bool>;
 	public final knownEnumCount:Int;
-	public final enumsByHash:Map<String, String>;
+	public final enumsByHash:SymbolMap<String>;
 	/** A module added during a build can receive its generated functions after it was indexed, in place. */
-	public final moduleStates:Map<String, {state:ModuleState, unitsVersion:Int, recordsVersion:Int}> = [];
-	public final summaries:Map<String, ModuleRetentionSummary> = [];
-	public final allHelpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
-	public final rootClassCounts:Map<String, Int> = [];
-	public final rootEnumCounts:Map<String, Int> = [];
+	public final moduleStates:SymbolMap<{state:ModuleState, unitsVersion:Int, recordsVersion:Int}> = new SymbolMap();
+	public final summaries:SymbolMap<ModuleRetentionSummary> = new SymbolMap();
+	public final allHelpers:SymbolMap<compiler.types.TypedAst.TypedFunction> = new SymbolMap();
+	public final rootClassCounts:SymbolMap<Int> = new SymbolMap();
+	public final rootEnumCounts:SymbolMap<Int> = new SymbolMap();
 	public final rootSpecCounts:Map<Int, Int> = [];
-	public final membersByOwner:Map<String, Map<String, Array<RetentionEntry>>> = [];
-	public final membersByEnum:Map<String, Map<String, Array<RetentionEntry>>> = [];
-	public final membersBySpecialization:Map<String, Map<String, Array<RetentionEntry>>> = [];
+	public final membersByOwner:SymbolMap<SymbolMap<Array<RetentionEntry>>> = new SymbolMap();
+	public final membersByEnum:SymbolMap<SymbolMap<Array<RetentionEntry>>> = new SymbolMap();
+	public final membersBySpecialization:SymbolMap<SymbolMap<Array<RetentionEntry>>> = new SymbolMap();
 	public final helperCallsByModule:Map<String, ModuleFunctionEdges.ModuleHelperCalls> = [];
 
 	public function new(declarations:compiler.types.TypedDeclarations, declarationsChangedAt:Int,
 			moduleOrder:Array<String>,
 			specializedClasses:Array<compiler.types.TypedAst.TypedClass>, known:Map<String, Bool>, knownCount:Int,
-			knownEnums:Map<String, Bool>, knownEnumCount:Int, enumsByHash:Map<String, String>) {
+			knownEnums:Map<String, Bool>, knownEnumCount:Int, enumsByHash:SymbolMap<String>) {
 		this.declarations = declarations;
 		this.declarationsChangedAt = declarationsChangedAt;
 		this.moduleOrder = moduleOrder;
@@ -284,14 +287,18 @@ class FrontendTypingPhase {
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
 			if (lazyRestart && !settledLazy && context.state.lastBuild.anonymousTypes.length > 0) {
-				var existingAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
+				var existingAnon = new SymbolMap<Bool>();
+				for (a in typedNew.anonymousTypes)
+					existingAnon.set(SymbolTable.intern(a.name), true);
 				var addedAnon = false;
-				for (a in context.state.lastBuild.anonymousTypes)
-					if (!existingAnon.exists(a.name)) {
+				for (a in context.state.lastBuild.anonymousTypes) {
+					var aSym = SymbolTable.intern(a.name);
+					if (!existingAnon.exists(aSym)) {
 						typedNew.anonymousTypes.push(a);
-						existingAnon.set(a.name, true);
+						existingAnon.set(aSym, true);
 						addedAnon = true;
 					}
+				}
 				if (addedAnon)
 					typedNew.anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
 			}
@@ -479,20 +486,22 @@ class FrontendTypingPhase {
 			context.moduleAnalyzer.suggestImports(error.diagnostics);
 			// Typing recovers from a failed body and goes on, so the error can carry one diagnostic per failed body: each goes to
 			// the module of its file.
-			var byPath:Map<String, Array<String>> = [];
+			var byPath = new SymbolMap<Array<String>>();
 			for (name in names) {
 				var state = context.state.modules.get(name);
 				if (state == null)
 					continue;
-				var list = byPath.get(state.source.path);
+				var pathSym = SymbolTable.intern(state.source.path),
+					list = byPath.get(pathSym);
 				if (list == null) {
 					list = [];
-					byPath.set(state.source.path, list);
+					byPath.set(pathSym, list);
 				}
 				list.push(name);
 			}
 			for (diagnostic in error.diagnostics) {
-				var matching = byPath.get(diagnostic.span.file.path);
+				var pathSym = SymbolTable.known(diagnostic.span.file.path),
+					matching = pathSym.isNone() ? null : byPath.get(pathSym);
 				if (matching == null)
 					continue;
 				for (name in matching) {
@@ -553,10 +562,20 @@ class FrontendTypingPhase {
 		var settledTyped = settledTypedProgram(build, assembled.declarations);
 		function checkSet(label:String, expected:Array<String>, actual:Array<String>):Void {
 			if (expected.length != actual.length) {
-				var inActual:Map<String, Bool> = [for (n in actual) n => true],
-					inExpected:Map<String, Bool> = [for (n in expected) n => true];
-				var missing = [for (n in expected) if (!inActual.exists(n)) n],
-					extra = [for (n in actual) if (!inExpected.exists(n)) n];
+				var inActual = new SymbolMap<Bool>(),
+					inExpected = new SymbolMap<Bool>();
+				for (n in actual)
+					inActual.set(SymbolTable.intern(n), true);
+				for (n in expected)
+					inExpected.set(SymbolTable.intern(n), true);
+				var missing = [for (n in expected) {
+						var sym = SymbolTable.known(n);
+						if (sym.isNone() || !inActual.exists(sym)) n;
+					}],
+					extra = [for (n in actual) {
+						var sym = SymbolTable.known(n);
+						if (sym.isNone() || !inExpected.exists(sym)) n;
+					}];
 				throw new InternalError('--check-reuse: settled $label count ${actual.length} != ${expected.length} (missing: ${missing.slice(0, 5)}, extra: ${extra.slice(0, 5)})');
 			}
 			for (i in 0...expected.length)
@@ -570,15 +589,17 @@ class FrontendTypingPhase {
 			[for (i in settledTyped.interfaces) i.name]);
 		checkSet("natives", [for (n in typedNew.natives) n.name],
 			[for (n in settledTyped.natives) n.name]);
-		var expectedAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
+		var expectedAnon = new SymbolMap<Bool>();
+		for (a in typedNew.anonymousTypes)
+			expectedAnon.set(SymbolTable.intern(a.name), true);
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null && state.structures() != null)
 				for (entry in ModuleStructures.listed(state, semanticAssembly.owners,
 					context.state.canonicalClassesOf(name)))
-					expectedAnon.set(entry.name, true);
+					expectedAnon.set(SymbolTable.intern(entry.name), true);
 		}
-		var expectedAnonNames = [for (k in expectedAnon.keys()) k];
+		var expectedAnonNames = [for (k in expectedAnon.keys()) k.name()];
 		expectedAnonNames.sort(Reflect.compare);
 		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
 		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are.
@@ -609,18 +630,23 @@ class FrontendTypingPhase {
 			lastBuildNativeOrder:Array<String>):Array<compiler.types.TypedAst.TypedNative> {
 		if (lastBuildNativeOrder.length == 0 || natives.length == 0)
 			return natives;
-		var byName:Map<String, compiler.types.TypedAst.TypedNative> = [for (n in natives) n.name => n];
+		var byName = new SymbolMap<compiler.types.TypedAst.TypedNative>();
+		for (n in natives)
+			byName.set(SymbolTable.intern(n.name), n);
 		var ordered:Array<compiler.types.TypedAst.TypedNative> = [];
 		for (nName in lastBuildNativeOrder) {
-			var found = byName.get(nName);
+			var sym = SymbolTable.known(nName),
+				found = sym.isNone() ? null : byName.get(sym);
 			if (found != null) {
 				ordered.push(found);
-				byName.remove(nName);
+				byName.remove(sym);
 			}
 		}
-		for (n in natives)
-			if (byName.exists(n.name))
+		for (n in natives) {
+			var sym = SymbolTable.known(n.name);
+			if (!sym.isNone() && byName.exists(sym))
 				ordered.push(n);
+		}
 		return ordered;
 	}
 
@@ -774,22 +800,24 @@ class FrontendTypingPhase {
 			throw new InternalError("settled restart requires restored TypedDeclarations");
 		var classes = kept.classes.concat(stored.classes),
 			enums = kept.enums.concat(stored.enums);
-		var anonymousByName:Map<String, compiler.types.TypedAst.TypedAnonymous> = [];
+		var anonymousByName = new SymbolMap<compiler.types.TypedAst.TypedAnonymous>();
 		for (entry in context.state.lastBuild.anonymousTypes)
-			anonymousByName.set(entry.name, entry);
+			anonymousByName.set(SymbolTable.intern(entry.name), entry);
 		var owners = build.semanticAssembly.owners;
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null && state.structures() != null)
-				for (entry in ModuleStructures.listed(state, owners, context.state.canonicalClassesOf(name)))
-					if (!anonymousByName.exists(entry.name))
-						anonymousByName.set(entry.name, entry);
+				for (entry in ModuleStructures.listed(state, owners, context.state.canonicalClassesOf(name))) {
+					var entrySym = SymbolTable.intern(entry.name);
+					if (!anonymousByName.exists(entrySym))
+						anonymousByName.set(entrySym, entry);
+				}
 		}
-		var anonymousNames = [for (key in anonymousByName.keys()) key];
+		var anonymousNames = [for (key in anonymousByName.keys()) key.name()];
 		anonymousNames.sort(Reflect.compare);
 		var anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 		for (key in anonymousNames) {
-			var entry = anonymousByName.get(key);
+			var entry = anonymousByName.get(SymbolTable.intern(key));
 			if (entry != null)
 				anonymousTypes.push(entry);
 		}
@@ -839,14 +867,14 @@ class FrontendTypingPhase {
 			if (modState != null && modState.units.anyOpenedStructures())
 				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw, settled);
 		}
-		var openedParams:Null<Map<String, Bool>> = null,
+		var openedParams:Null<SymbolMap<Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
 			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX;
 		for (entry in raw.keys()) {
 			if (StringTools.startsWith(entry, paramPrefix)) {
 				if (openedParams == null)
-					openedParams = [];
-				openedParams.set(entry.substr(paramPrefix.length), true);
+					openedParams = new SymbolMap();
+				openedParams.set(SymbolTable.intern(entry.substr(paramPrefix.length)), true);
 			} else if (!StringTools.startsWith(entry, instPrefix))
 				result.set(entry, true);
 		}
@@ -859,8 +887,9 @@ class FrontendTypingPhase {
 				if (sep <= 0)
 					continue;
 				var key = rest.substr(0, sep),
-					shape = rest.substr(sep + 1);
-				if (openedParams.exists(key))
+					shape = rest.substr(sep + 1),
+					keySym = SymbolTable.known(key);
+				if (!keySym.isNone() && openedParams.exists(keySym))
 					result.set(shape, true);
 			}
 		}
@@ -886,17 +915,20 @@ class FrontendTypingPhase {
 			queries = context.state.queries,
 			generation = context.state.irGeneration,
 			lowering = context.state.loweringFacts,
-			staleHelpers:Map<String, Bool> = [],
-			reached:Null<Map<String, Bool>> = null;
+			staleHelpers = new SymbolMap<Bool>(),
+			reached:Null<SymbolMap<Bool>> = null;
 		function sourceUnit(fn:TypedFunction):String
 			return fn.origin == null ? fn.name : LambdaName.outermost(fn.origin);
 		function inProgram(holder:ModuleState, unitName:String, fn:TypedFunction):Bool {
 			var map = reached;
 			if (map == null) {
-				map = [for (current in program.functions) current.name => true];
+				map = new SymbolMap();
+				for (current in program.functions)
+					map.set(SymbolTable.intern(current.name), true);
 				reached = map;
 			}
-			if (map.exists(unitName))
+			var unitSym = SymbolTable.known(unitName);
+			if (!unitSym.isNone() && map.exists(unitSym))
 				return true;
 			// Incremental typing omits unchanged declarations. Their cached bodies still participate
 			// unless the declaration went away or the demand walk dropped a package body.
@@ -905,8 +937,8 @@ class FrontendTypingPhase {
 				return false;
 			// A closure is regenerated with its outermost declaration. If that declaration
 			// was just typed, an absent closure was removed by the edit.
-			var source = sourceUnit(fn);
-			if (map.exists(source) || assembly.owners.get(source) != holder.name)
+			var source = sourceUnit(fn), sourceSym = SymbolTable.known(source);
+			if ((!sourceSym.isNone() && map.exists(sourceSym)) || assembly.owners.get(source) != holder.name)
 				return false;
 			var wholeReach = assembly.wholeReach;
 			if (!holder.packageCode || wholeReach == null)
@@ -915,7 +947,7 @@ class FrontendTypingPhase {
 		}
 		function select(unitName:String, fn:TypedFunction):Void {
 			if (ModuleFunctionEdges.shared(fn)) {
-				staleHelpers.set(unitName, true);
+				staleHelpers.set(SymbolTable.intern(unitName), true);
 				invalidated.set(unitName, true);
 			} else {
 				var target = sourceUnit(fn);
@@ -942,8 +974,8 @@ class FrontendTypingPhase {
 		}
 		var facts = context.state.declarationFacts,
 			irFacts = context.session == null ? null : context.session.unitIrFacts,
-			users:Map<String, Bool> = [],
-			growing = !Maps.isEmpty(staleHelpers);
+			users = new SymbolMap<Bool>(),
+			growing = !staleHelpers.isEmpty();
 		while (growing) {
 			growing = false;
 			for (name in names) {
@@ -951,15 +983,21 @@ class FrontendTypingPhase {
 				if (modState != null)
 					for (unitName => unit in modState.units.all) {
 						var fn = unit.typed;
-						if (fn == null || users.exists(unitName) || staleHelpers.exists(unitName)
+						if (fn == null)
+							continue;
+						var unitSym = SymbolTable.intern(unitName);
+						if (users.exists(unitSym) || staleHelpers.exists(unitSym)
 							|| !inProgram(modState, unitName, fn))
 							continue;
 						var edge = ModuleFunctionEdges.helperEdge(modState, unitName, facts, irFacts),
 							uses = edge == null ? null : edge.uses;
-						if (uses != null && Lambda.exists(uses, helper -> staleHelpers.exists(helper))) {
-							users.set(unitName, true);
+						if (uses != null && Lambda.exists(uses, helper -> {
+							var helperSym = SymbolTable.known(helper);
+							!helperSym.isNone() && staleHelpers.exists(helperSym);
+						})) {
+							users.set(unitSym, true);
 							select(unitName, fn);
-							growing = growing || staleHelpers.exists(unitName);
+							growing = growing || staleHelpers.exists(unitSym);
 						}
 					}
 			}
@@ -1007,14 +1045,14 @@ class FrontendTypingPhase {
 		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
 		if (tolerated == null || functions == null || tolerated.length == 0)
 			return;
-		var byPath:Map<String, compiler.core.Source.SourceFile> = [];
+		var byPath = new SymbolMap<compiler.core.Source.SourceFile>();
 		for (state in context.state.modules)
-			byPath.set(state.source.path, state.source);
-		var selectedOwners:Map<String, Bool> = [];
+			byPath.set(SymbolTable.intern(state.source.path), state.source);
+		var selectedOwners = new SymbolMap<Bool>();
 		for (name in selected.keys()) {
 			var dot = name.indexOf(".");
 			while (dot >= 0) {
-				selectedOwners.set(name.substr(0, dot), true);
+				selectedOwners.set(SymbolTable.intern(name.substr(0, dot)), true);
 				dot = name.indexOf(".", dot + 1);
 			}
 		}
@@ -1023,7 +1061,8 @@ class FrontendTypingPhase {
 		while (index-- > 0) {
 			var fn = functions[index],
 				diagnostic = tolerated[index],
-				current = byPath.get(diagnostic.span.file.path),
+				pathSym = SymbolTable.known(diagnostic.span.file.path),
+				current = pathSym.isNone() ? null : byPath.get(pathSym),
 				drop = current == null;
 			if (!drop && fn != null) {
 				if (selected.exists(fn))
@@ -1031,8 +1070,9 @@ class FrontendTypingPhase {
 				else {
 					var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
 					if (initOwner != null) {
-						var classDecl = semantic.declarations.classes.header(initOwner);
-						if (classDecl == null || selectedOwners.exists(initOwner)
+						var classDecl = semantic.declarations.classes.header(initOwner),
+							ownerSym = SymbolTable.known(initOwner);
+						if (classDecl == null || (!ownerSym.isNone() && selectedOwners.exists(ownerSym))
 							|| diagnostic.span.file.origin != current
 							|| (classDecl.typeParameters.length > 0 && hasInferredField(classDecl)))
 							drop = true;
@@ -1061,7 +1101,7 @@ class FrontendTypingPhase {
 		var functions = previous.toleratedIn;
 		if (functions == null)
 			return;
-		var moduleFunctions:Null<Map<String, Bool>> = null;
+		var moduleFunctions:Null<SymbolMap<Bool>> = null;
 		for (fn in functions)
 			if (fn != null && !selected.exists(fn)) {
 				var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
@@ -1075,10 +1115,15 @@ class FrontendTypingPhase {
 					selected.set(fn, true);
 					continue;
 				}
-				if (moduleFunctions == null)
-					moduleFunctions = [for (declared in program.functions) declared.name => true];
+				if (moduleFunctions == null) {
+					var fnMap = new SymbolMap<Bool>();
+					for (declared in program.functions)
+						fnMap.set(SymbolTable.intern(declared.name), true);
+					moduleFunctions = fnMap;
+				}
 				// A function renamed or removed since has nothing to type again.
-				if (moduleFunctions.exists(fn))
+				var fnSym = SymbolTable.known(fn);
+				if (!fnSym.isNone() && moduleFunctions.exists(fnSym))
 					selected.set(fn, true);
 			}
 	}
@@ -1248,7 +1293,8 @@ class FrontendTypingPhase {
 		}
 		var models = modelsByClass(context, build.reindexedModules);
 		for (key => type in failure.inferredFieldTypes) {
-			var owning = models.get(QualifiedName.parentOrEmpty(key));
+			var parentSym = SymbolTable.known(QualifiedName.parentOrEmpty(key)),
+				owning = parentSym.isNone() ? null : models.get(parentSym);
 			if (owning != null)
 				for (model in owning)
 					model.index.recordInferredField(key, type);
@@ -1337,16 +1383,17 @@ class FrontendTypingPhase {
 		var context = build.context;
 		var reindexedModules = indexedModules(build);
 		if (build.indexSemantics && fieldTypes != null) {
-			var classModules:Map<String, String> = [];
+			var classModules = new SymbolMap<String>();
 			for (name in build.names) {
 				var state = context.state.modules.get(name), ast = state == null ? null : state.ast;
 				if (ast != null)
 					for (classDecl in ast.classes)
-						classModules.set(ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
-							classDecl.visibility), name);
+						classModules.set(SymbolTable.intern(ModuleCanonicalizer.typePath(name, ast.packageName,
+							classDecl.name, classDecl.visibility)), name);
 			}
 			for (key => type in fieldTypes) {
-				var module = classModules.get(QualifiedName.parentOrEmpty(key));
+				var parentSym = SymbolTable.known(QualifiedName.parentOrEmpty(key)),
+					module = parentSym.isNone() ? null : classModules.get(parentSym);
 				if (module == null || reindexedModules.exists(module))
 					continue;
 				var state = context.state.modules.get(module),
@@ -1698,7 +1745,7 @@ class FrontendTypingPhase {
 		// while a caller that stays asks for it (`programUnits`), so it counts once the record of a unit that is kept
 		// names it. A function that belongs to none of these and names no generated type has nothing to retain, so only the
 		// functions a module's edges list are read (`ModuleFunctionEdges`).
-		var scan = new RetentionScan(), enumsByHash:Map<String, String> = [];
+		var scan = new RetentionScan(), enumsByHash = new SymbolMap<String>();
 		function addMember(table:Map<String, Array<RetentionEntry>>, owner:String, member:RetentionEntry):Void {
 			var members = table.get(owner);
 			if (members == null) {
@@ -1710,7 +1757,7 @@ class FrontendTypingPhase {
 		for (name in knownEnums.keys()) {
 			var hash = EnumRuntimeType.specializationHash(name);
 			if (hash != null)
-				enumsByHash.set(hash, name);
+				enumsByHash.set(SymbolTable.intern(hash), name);
 		}
 		var anySelected = !Maps.isEmpty(selected),
 			irFacts = context.options.checkReuse || session == null ? null : session.unitIrFacts,
@@ -1721,24 +1768,33 @@ class FrontendTypingPhase {
 				for (name => entry in ModuleFunctionEdges.retention(state, irFacts)) {
 					if (anySelected && typedAgainIn(state, selected, name))
 						continue;
-					var helperOf = entry.enumHash == null ? null : enumsByHash.get(entry.enumHash);
+					var hashSym = entry.enumHash == null ? SymbolId.NONE : SymbolTable.known(entry.enumHash),
+						helperOf = hashSym.isNone() ? null : enumsByHash.get(hashSym);
 					if (entry.owner != null)
 						addMember(scan.byOwner, entry.owner, entry);
 					else if (helperOf != null)
 						addMember(scan.byEnum, helperOf, entry);
 					else if (entry.specialization != null)
 						addMember(scan.bySpecialization, entry.specialization, entry);
-					else if (entry.mentions != null && (!calledAgain.exists(name) || calledAgain.get(name)))
-						scan.roots.push(entry);
+					else if (entry.mentions != null) {
+						var nameSym = SymbolTable.known(name);
+						if (nameSym.isNone() || calledAgain.get(nameSym) != false)
+							scan.roots.push(entry);
+					}
 				}
 		}
 		// The kept units ask for the specializations their records name: a unit typed again asks while it is typed, a
 		// specialization or a specialized owner's member only once it is reached, and a function its module no longer declares
 		// not at all.
-		var inBuild:Map<String, Bool> = [for (module in modules) module => true];
+		var inBuild = new SymbolMap<Bool>();
+		for (module in modules)
+			inBuild.set(SymbolTable.intern(module), true);
 		for (id in 0...facts.resultLimit) {
 			var record = facts.unitRecord(id), requests = record == null ? null : record.specializations;
-			if (record == null || requests == null || !inBuild.exists(record.module))
+			if (record == null || requests == null)
+				continue;
+			var modSym = SymbolTable.known(record.module);
+			if (modSym.isNone() || !inBuild.exists(modSym))
 				continue;
 			var unit = facts.name(id),
 				holder = context.state.modules.get(record.module),
@@ -1779,11 +1835,14 @@ class FrontendTypingPhase {
 		var last = scope == null ? null : scope.programUnits;
 		if (last == null)
 			return selected;
-		var result:Null<Map<String, Bool>> = null, inBuild = [for (module in modules) module => true];
+		var result:Null<Map<String, Bool>> = null, inBuild = new SymbolMap<Bool>();
+		for (module in modules)
+			inBuild.set(SymbolTable.intern(module), true);
 		for (list in [last.built, last.joined])
 			for (module in list) {
-				var state = inBuild.exists(module) ? null : session.modules.get(module);
-				inBuild.set(module, true);
+				var modSym = SymbolTable.intern(module),
+					state = inBuild.exists(modSym) ? null : session.modules.get(module);
+				inBuild.set(modSym, true);
 				if (state != null)
 					for (name => unit in state.units.all) {
 						var fn = unit.typed;
@@ -1877,8 +1936,8 @@ class FrontendTypingPhase {
 		var session = context.state,
 			cache = scope.retentionCache,
 			unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
-		function resolveExcludedModules():Null<Map<String, Bool>> {
-			var excluded:Map<String, Bool> = [];
+		function resolveExcludedModules():Null<SymbolMap<Bool>> {
+			var excluded = new SymbolMap<Bool>();
 			function mark(name:String):Bool {
 				var mod = owners.get(name);
 				if (mod == null) {
@@ -1891,7 +1950,7 @@ class FrontendTypingPhase {
 					mod = FrontendCompilation.initializerModule(name, owners);
 				if (mod == null)
 					return false;
-				excluded.set(mod, true);
+				excluded.set(SymbolTable.intern(mod), true);
 				return true;
 			}
 			for (name in selected.keys())
@@ -1906,11 +1965,11 @@ class FrontendTypingPhase {
 		if (excludedModules == null)
 			return null;
 
-		function incStr(table:Map<String, Int>, key:String):Void {
+		function incSym(table:SymbolMap<Int>, key:SymbolId):Void {
 			var current = table.get(key);
 			table.set(key, current == null ? 1 : current + 1);
 		}
-		function decStr(table:Map<String, Int>, key:String):Void {
+		function decSym(table:SymbolMap<Int>, key:SymbolId):Void {
 			var current = table.get(key);
 			if (current == null || current <= 1)
 				table.remove(key);
@@ -1928,17 +1987,17 @@ class FrontendTypingPhase {
 			else
 				table.set(key, current - 1);
 		}
-		function addModMember(table:Map<String, Map<String, Array<RetentionEntry>>>, key:String, module:String,
-				entry:RetentionEntry, addedKeys:Array<String>, seenKeys:Map<String, Bool>):Void {
+		function addModMember(table:SymbolMap<SymbolMap<Array<RetentionEntry>>>, key:SymbolId, moduleSym:SymbolId,
+				entry:RetentionEntry, addedKeys:Array<SymbolId>, seenKeys:SymbolMap<Bool>):Void {
 			var byMod = table.get(key);
 			if (byMod == null) {
-				byMod = [];
+				byMod = new SymbolMap();
 				table.set(key, byMod);
 			}
-			var list = byMod.get(module);
+			var list = byMod.get(moduleSym);
 			if (list == null) {
 				list = [];
-				byMod.set(module, list);
+				byMod.set(moduleSym, list);
 			}
 			list.push(entry);
 			if (!seenKeys.exists(key)) {
@@ -1946,45 +2005,45 @@ class FrontendTypingPhase {
 				addedKeys.push(key);
 			}
 		}
-		function removeModSummary(target:RetentionCache, module:String):Void {
-			var old = target.summaries.get(module);
+		function removeModSummary(target:RetentionCache, moduleSym:SymbolId):Void {
+			var old = target.summaries.get(moduleSym);
 			if (old == null)
 				return;
-			target.summaries.remove(module);
+			target.summaries.remove(moduleSym);
 			for (h in old.helpers)
-				target.allHelpers.remove(h.name);
+				target.allHelpers.remove(h.symbol);
 			for (key in old.ownerKeys) {
 				var byMod = target.membersByOwner.get(key);
 				if (byMod != null) {
-					byMod.remove(module);
-					if (Maps.isEmpty(byMod))
+					byMod.remove(moduleSym);
+					if (byMod.isEmpty())
 						target.membersByOwner.remove(key);
 				}
 			}
 			for (key in old.enumKeys) {
 				var byMod = target.membersByEnum.get(key);
 				if (byMod != null) {
-					byMod.remove(module);
-					if (Maps.isEmpty(byMod))
+					byMod.remove(moduleSym);
+					if (byMod.isEmpty())
 						target.membersByEnum.remove(key);
 				}
 			}
 			for (key in old.specKeys) {
 				var byMod = target.membersBySpecialization.get(key);
 				if (byMod != null) {
-					byMod.remove(module);
-					if (Maps.isEmpty(byMod))
+					byMod.remove(moduleSym);
+					if (byMod.isEmpty())
 						target.membersBySpecialization.remove(key);
 				}
 			}
 			for (c in old.rootClasses)
-				decStr(target.rootClassCounts, c);
+				decSym(target.rootClassCounts, c);
 			for (e in old.rootEnums)
-				decStr(target.rootEnumCounts, e);
+				decSym(target.rootEnumCounts, e);
 			for (s in old.rootSpecs)
 				decInt(target.rootSpecCounts, s);
 		}
-		function indexModule(target:RetentionCache, module:String, state:ModuleState,
+		function indexModule(target:RetentionCache, module:String, moduleSym:SymbolId, state:ModuleState,
 				hasKnown:Bool):Void {
 			var modHelpers:Array<RetentionHelperEntry> = [];
 			for (name in ModuleFunctionEdges.madeHelpers(state).keys()) {
@@ -1992,51 +2051,59 @@ class FrontendTypingPhase {
 				if (fn != null) {
 					var typedFn:TypedFunction = fn;
 					if (standaloneHelper(facts, name, typedFn)) {
-						modHelpers.push({name: name, fn: typedFn});
-						target.allHelpers.set(name, typedFn);
+						var nameSym = SymbolTable.intern(name);
+						modHelpers.push({symbol: nameSym, fn: typedFn});
+						target.allHelpers.set(nameSym, typedFn);
 					}
 				}
 			}
 			var rootEntries:Array<RetentionEntry> = [],
-				ownerKeys:Array<String> = [],
-				enumKeys:Array<String> = [],
-				specKeys:Array<String> = [],
-				seenOwner:Map<String, Bool> = [],
-				seenEnum:Map<String, Bool> = [],
-				seenSpec:Map<String, Bool> = [],
-				rootClasses:Array<String> = [],
-				seenRootClass:Map<String, Bool> = [],
-				rootEnums:Array<String> = [],
-				seenRootEnum:Map<String, Bool> = [],
+				ownerKeys:Array<SymbolId> = [],
+				enumKeys:Array<SymbolId> = [],
+				specKeys:Array<SymbolId> = [],
+				seenOwner = new SymbolMap<Bool>(),
+				seenEnum = new SymbolMap<Bool>(),
+				seenSpec = new SymbolMap<Bool>(),
+				rootClasses:Array<SymbolId> = [],
+				seenRootClass = new SymbolMap<Bool>(),
+				rootEnums:Array<SymbolId> = [],
+				seenRootEnum = new SymbolMap<Bool>(),
 				specUnitIds:Array<Int> = [],
 				rootSpecs:Array<Int> = [],
 				seenRootSpec:Map<Int, Bool> = [];
 			if (hasKnown) {
 				for (_ => entry in ModuleFunctionEdges.retention(state, scope.unitIrFacts)) {
-					var helperOf = entry.enumHash == null ? null : target.enumsByHash.get(entry.enumHash);
+					var hashSym = entry.enumHash == null ? SymbolId.NONE : SymbolTable.known(entry.enumHash),
+						helperOf = hashSym.isNone() ? null : target.enumsByHash.get(hashSym);
 					if (entry.owner != null)
-						addModMember(target.membersByOwner, entry.owner, module, entry, ownerKeys, seenOwner);
+						addModMember(target.membersByOwner, SymbolTable.intern(entry.owner), moduleSym, entry,
+							ownerKeys, seenOwner);
 					else if (helperOf != null)
-						addModMember(target.membersByEnum, helperOf, module, entry, enumKeys, seenEnum);
+						addModMember(target.membersByEnum, SymbolTable.intern(helperOf), moduleSym, entry, enumKeys,
+							seenEnum);
 					else if (entry.specialization != null)
-						addModMember(target.membersBySpecialization, entry.specialization, module, entry, specKeys,
-							seenSpec);
+						addModMember(target.membersBySpecialization, SymbolTable.intern(entry.specialization),
+							moduleSym, entry, specKeys, seenSpec);
 					else {
 						var mentions = entry.mentions;
 						if (mentions != null) {
 							rootEntries.push(entry);
-							for (cls in mentions.classes)
-								if (target.known.exists(cls) && !seenRootClass.exists(cls)) {
-									seenRootClass.set(cls, true);
-									rootClasses.push(cls);
-									incStr(target.rootClassCounts, cls);
+							for (cls in mentions.classes) {
+								var clsSym = SymbolTable.intern(cls);
+								if (target.known.exists(cls) && !seenRootClass.exists(clsSym)) {
+									seenRootClass.set(clsSym, true);
+									rootClasses.push(clsSym);
+									incSym(target.rootClassCounts, clsSym);
 								}
-							for (en in mentions.enums)
-								if (target.knownEnums.exists(en) && !seenRootEnum.exists(en)) {
-									seenRootEnum.set(en, true);
-									rootEnums.push(en);
-									incStr(target.rootEnumCounts, en);
+							}
+							for (en in mentions.enums) {
+								var enSym = SymbolTable.intern(en);
+								if (target.knownEnums.exists(en) && !seenRootEnum.exists(enSym)) {
+									seenRootEnum.set(enSym, true);
+									rootEnums.push(enSym);
+									incSym(target.rootEnumCounts, enSym);
 								}
+							}
 						}
 					}
 				}
@@ -2059,14 +2126,14 @@ class FrontendTypingPhase {
 						}
 				}
 			}
-			target.moduleStates.set(module, {
+			target.moduleStates.set(moduleSym, {
 				state: state,
 				unitsVersion: state.units.version,
 				recordsVersion: facts.unitRecordsVersion(module)
 			});
 			if (modHelpers.length > 0 || rootEntries.length > 0 || ownerKeys.length > 0 || enumKeys.length > 0
 				|| specKeys.length > 0 || specUnitIds.length > 0)
-				target.summaries.set(module, {
+				target.summaries.set(moduleSym, {
 					helpers: modHelpers,
 					rootEntries: rootEntries,
 					ownerKeys: ownerKeys,
@@ -2127,7 +2194,7 @@ class FrontendTypingPhase {
 				knownCount = 0,
 				knownEnums:Map<String, Bool> = [],
 				knownEnumCount = 0,
-				enumsByHash:Map<String, String> = [];
+				enumsByHash = new SymbolMap<String>();
 			for (entry in previous.classes) {
 				if (entry.specializationOrigin != null) {
 					specializedClasses.push(entry);
@@ -2150,7 +2217,7 @@ class FrontendTypingPhase {
 					}
 					var hash = EnumRuntimeType.specializationHash(entry.name);
 					if (hash != null)
-						enumsByHash.set(hash, entry.name);
+						enumsByHash.set(SymbolTable.intern(hash), entry.name);
 				}
 			var hasKnown = !Maps.isEmpty(known) || !Maps.isEmpty(knownEnums);
 			var next = new RetentionCache(previous, facts.declarationsChangedAt, modules.copy(),
@@ -2158,7 +2225,7 @@ class FrontendTypingPhase {
 			for (module in modules) {
 				var state = session.modules.get(module);
 				if (state != null)
-					indexModule(next, module, state, hasKnown);
+					indexModule(next, module, SymbolTable.intern(module), state, hasKnown);
 			}
 			activeCache = next;
 			scope.retentionCache = activeCache;
@@ -2166,28 +2233,32 @@ class FrontendTypingPhase {
 			activeCache = cache;
 			var hasKnown = !Maps.isEmpty(activeCache.known) || !Maps.isEmpty(activeCache.knownEnums);
 			for (module in modules) {
-				var state = session.modules.get(module), indexed = activeCache.moduleStates.get(module);
+				var modSym = SymbolTable.intern(module),
+					state = session.modules.get(module),
+					indexed = activeCache.moduleStates.get(modSym);
 				if (state == null ? indexed == null : indexed != null && indexed.state == state
 					&& indexed.unitsVersion == state.units.version
 					&& indexed.recordsVersion == facts.unitRecordsVersion(module))
 					continue;
-				removeModSummary(activeCache, module);
+				removeModSummary(activeCache, modSym);
 				activeCache.helperCallsByModule.remove(module);
 				if (refreshedHelperMods == null)
 					refreshedHelperMods = [];
 				refreshedHelperMods.set(module, true);
 				if (state != null)
-					indexModule(activeCache, module, state, hasKnown);
+					indexModule(activeCache, module, modSym, state, hasKnown);
 				else
-					activeCache.moduleStates.remove(module);
+					activeCache.moduleStates.remove(modSym);
 			}
 		}
 
 		var helpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
-		for (name => fn in activeCache.allHelpers)
+		for (sym => fn in activeCache.allHelpers) {
+			var name = sym.name();
 			if (!selected.exists(name) && !invalidated.exists(name)
 				&& (fn.origin == null || !invalidated.exists(fn.origin)))
 				helpers.set(name, fn);
+		}
 
 		var specializations = retainedOwners(scope, activeCache.specializedClasses, invalidated, facts);
 		if (Maps.isEmpty(activeCache.known) && Maps.isEmpty(activeCache.knownEnums))
@@ -2205,22 +2276,25 @@ class FrontendTypingPhase {
 			selectedModules(selected, owners, session.declarationFacts).keys(),
 			(holder, name) -> typedAgainIn(holder, selected, name), facts, scope.unitIrFacts);
 		for (holder in usedAgain)
-			excludedModules.set(holder, true);
+			excludedModules.set(SymbolTable.intern(holder), true);
 		var anySelected = !Maps.isEmpty(selected),
 			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, scope.unitIrFacts,
 				activeCache,
 				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain);
 
-		var excluded:Map<String, Bool> = excludedModules;
+		var excluded:SymbolMap<Bool> = excludedModules;
 		function members(kind:RetentionGroup, key:String, into:Array<RetentionEntry>):Void {
+			var keySym = SymbolTable.known(key);
+			if (keySym.isNone())
+				return;
 			var byMod = switch kind {
-				case Owner: activeCache.membersByOwner.get(key);
-				case EnumHelper: activeCache.membersByEnum.get(key);
-				case Specialization: activeCache.membersBySpecialization.get(key);
+				case Owner: activeCache.membersByOwner.get(keySym);
+				case EnumHelper: activeCache.membersByEnum.get(keySym);
+				case Specialization: activeCache.membersBySpecialization.get(keySym);
 			};
 			if (byMod != null)
-				for (mod => entries in byMod) {
-					var holder = anySelected && excluded.exists(mod) ? session.modules.get(mod) : null;
+				for (modSym => entries in byMod) {
+					var holder = anySelected && excluded.exists(modSym) ? session.modules.get(modSym.name()) : null;
 					for (member in entries)
 						if (holder == null || !typedAgainIn(holder, selected, member.name))
 							into.push(member);
@@ -2228,29 +2302,29 @@ class FrontendTypingPhase {
 		}
 
 		// Compute excluded modules' contributions so non-excluded modules' roots are retained in O(|retained types|).
-		var excludedClassCounts:Map<String, Int> = [],
-			excludedEnumCounts:Map<String, Int> = [],
+		var excludedClassCounts = new SymbolMap<Int>(),
+			excludedEnumCounts = new SymbolMap<Int>(),
 			excludedSpecCounts:Map<Int, Int> = [];
-		for (mod in excludedModules.keys()) {
-			var summary = activeCache.summaries.get(mod);
+		for (modSym in excludedModules.keys()) {
+			var summary = activeCache.summaries.get(modSym);
 			if (summary == null)
 				continue;
 			for (c in summary.rootClasses)
-				incStr(excludedClassCounts, c);
+				incSym(excludedClassCounts, c);
 			for (e in summary.rootEnums)
-				incStr(excludedEnumCounts, e);
+				incSym(excludedEnumCounts, e);
 			for (s in summary.rootSpecs)
 				incInt(excludedSpecCounts, s);
 		}
-		for (className => count in activeCache.rootClassCounts) {
-			var excl = excludedClassCounts.get(className);
+		for (classSym => count in activeCache.rootClassCounts) {
+			var excl = excludedClassCounts.get(classSym);
 			if (excl == null || count > excl)
-				demand.retain(className);
+				demand.retain(classSym.name());
 		}
-		for (enumName => count in activeCache.rootEnumCounts) {
-			var excl = excludedEnumCounts.get(enumName);
+		for (enumSym => count in activeCache.rootEnumCounts) {
+			var excl = excludedEnumCounts.get(enumSym);
 			if (excl == null || count > excl)
-				demand.retainEnum(enumName);
+				demand.retainEnum(enumSym.name());
 		}
 		for (factId => count in activeCache.rootSpecCounts) {
 			var excl = excludedSpecCounts.get(factId);
@@ -2258,14 +2332,15 @@ class FrontendTypingPhase {
 				demand.request(factId);
 		}
 		// Apply exact per-entry filtering for the excluded module(s).
-		for (mod in excludedModules.keys()) {
-			var summary = activeCache.summaries.get(mod), state = session.modules.get(mod);
+		for (modSym in excludedModules.keys()) {
+			var summary = activeCache.summaries.get(modSym), state = session.modules.get(modSym.name());
 			if (summary == null || state == null)
 				continue;
 			for (entry in summary.rootEntries) {
 				if (anySelected && typedAgainIn(state, selected, entry.name))
 					continue;
-				if (calledAgain.get(entry.name) == false)
+				var entrySym = SymbolTable.known(entry.name);
+				if (!entrySym.isNone() && calledAgain.get(entrySym) == false)
 					continue;
 				demand.entries.push(entry);
 			}
@@ -2300,10 +2375,10 @@ class FrontendTypingPhase {
 	static function helpersMadeAgain(session:SessionState, modules:Array<String>, selected:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>,
 			irFacts:Null<compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>>, ?cache:RetentionCache,
-			?excludedModules:Map<String, Bool>, anySelected:Bool = false,
+			?excludedModules:SymbolMap<Bool>, anySelected:Bool = false,
 			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false,
-			?usedAgain:Map<String, String>):Map<String, Bool> {
-		var result:Map<String, Bool> = [], holders = selectedModules(selected, owners, session.declarationFacts);
+			?usedAgain:Map<String, String>):SymbolMap<Bool> {
+		var result = new SymbolMap<Bool>(), holders = selectedModules(selected, owners, session.declarationFacts);
 		for (module in holders.keys()) {
 			var state = session.modules.get(module);
 			if (state == null)
@@ -2323,26 +2398,29 @@ class FrontendTypingPhase {
 				if (fn == null)
 					continue;
 				if (madeAgain(fn))
-					result.set(name, false);
+					result.set(SymbolTable.intern(name), false);
 			}
 		}
 		if (usedAgain == null)
 			usedAgain = ModuleFunctionEdges.usedByTypedAgain(session.modules, holders.keys(),
 				(holder, name) -> typedAgainIn(holder, selected, name), session.declarationFacts, irFacts);
 		for (helper in usedAgain.keys())
-			result.set(helper, false);
-		if (!Maps.isEmpty(result)) {
+			result.set(SymbolTable.intern(helper), false);
+		if (!result.isEmpty()) {
 			var needsStillCalled = checkReuse || cache == null || excludedModules == null;
 			if (!needsStillCalled && cache != null && excludedModules != null) {
-				for (mod in excludedModules.keys()) {
-					var summary = cache.summaries.get(mod), state = session.modules.get(mod);
+				for (modSym in excludedModules.keys()) {
+					var summary = cache.summaries.get(modSym), state = session.modules.get(modSym.name());
 					if (summary == null || state == null)
 						continue;
-					for (entry in summary.rootEntries)
-						if (!(anySelected && typedAgainIn(state, selected, entry.name)) && result.exists(entry.name)) {
+					for (entry in summary.rootEntries) {
+						var entrySym = SymbolTable.known(entry.name);
+						if (!(anySelected && typedAgainIn(state, selected, entry.name))
+							&& !entrySym.isNone() && result.exists(entrySym)) {
 							needsStillCalled = true;
 							break;
 						}
+					}
 					if (needsStillCalled)
 						break;
 				}
@@ -2365,9 +2443,11 @@ class FrontendTypingPhase {
 						if (!called.exists(key))
 							throw new InternalError('--check-reuse: cached stillCalled missed "$key" which fresh keeps');
 				}
-				for (name in called.keys())
-					if (result.exists(name))
-						result.set(name, true);
+				for (name in called.keys()) {
+					var nameSym = SymbolTable.known(name);
+					if (!nameSym.isNone() && result.exists(nameSym))
+						result.set(nameSym, true);
+				}
 			}
 		}
 		return result;
@@ -2453,20 +2533,28 @@ class FrontendTypingPhase {
 			}
 		if (inOrder)
 			return true;
-		var known = [for (decl in previous) nameOf(decl) => true];
-		for (decl in current)
-			if (!known.exists(nameOf(decl)))
+		var known = new SymbolMap<Bool>();
+		for (decl in previous)
+			known.set(SymbolTable.intern(nameOf(decl)), true);
+		for (decl in current) {
+			var sym = SymbolTable.known(nameOf(decl));
+			if (sym.isNone() || !known.exists(sym))
 				return false;
+		}
 		return true;
 	}
 
 	static function sameNames(previous:Array<String>, current:Array<String>):Bool {
 		if (previous.length != current.length)
 			return false;
-		var known = [for (name in previous) name => true];
-		for (name in current)
-			if (!known.exists(name))
+		var known = new SymbolMap<Bool>();
+		for (name in previous)
+			known.set(SymbolTable.intern(name), true);
+		for (name in current) {
+			var sym = SymbolTable.known(name);
+			if (sym.isNone() || !known.exists(sym))
 				return false;
+		}
 		return true;
 	}
 
@@ -2479,15 +2567,18 @@ class FrontendTypingPhase {
 		var functionName:String;
 		var target:String;
 	}>, names:Array<String>):Void {
-		var program = [for (name in names) name => true];
+		var program = new SymbolMap<Bool>();
+		for (name in names)
+			program.set(SymbolTable.intern(name), true);
 		for (dependency in dependencies) {
 			if (!compiler.runtime.RuntimeType.isTypedDependency(dependency.target))
 				throw new InternalError('Typing made "${dependency.functionName}" call "${dependency.target}", which RuntimeType does not declare, so the graph does not add it');
 			// Only targets without native dynamic objects (Wasm) call the stdlib's class; elsewhere the dependency is unused.
 			if (dependency.target == StdlibNames.DYNAMIC_OBJECT && !context.isWasmTarget())
 				continue;
-			var module = context.moduleAnalyzer.loadSourceModuleDependency(dependency.target);
-			if (module == null || !program.exists(module))
+			var module = context.moduleAnalyzer.loadSourceModuleDependency(dependency.target),
+				modSym = module == null ? SymbolId.NONE : SymbolTable.known(module);
+			if (module == null || modSym.isNone() || !program.exists(modSym))
 				throw new InternalError('Module "${dependency.target}", which typing made "${dependency.functionName}" call, is not in the program');
 		}
 	}
@@ -2496,7 +2587,8 @@ class FrontendTypingPhase {
 			reindexedModules:Map<String, Bool>):Void {
 		var models = modelsByClass(context, reindexedModules);
 		for (classDecl in typed.classes) {
-			var owning = models.get(classDecl.name);
+			var classSym = SymbolTable.known(classDecl.name),
+				owning = classSym.isNone() ? null : models.get(classSym);
 			if (owning != null)
 				for (model in owning)
 					for (field in classDecl.fields)
@@ -2510,19 +2602,19 @@ class FrontendTypingPhase {
 
 	/** The semantic models of `modules`, by the qualified name of each class they declare: looked up per class, not searched. */
 	static function modelsByClass(context:CompilationContext,
-			modules:Map<String, Bool>):Map<String, Array<compiler.semantic.SemanticModel>> {
-		var result:Map<String, Array<compiler.semantic.SemanticModel>> = [];
+			modules:Map<String, Bool>):SymbolMap<Array<compiler.semantic.SemanticModel>> {
+		var result = new SymbolMap<Array<compiler.semantic.SemanticModel>>();
 		for (module in modules.keys()) {
 			var state = context.state.modules.get(module),
 				model = state == null ? null : state.semanticModel;
 			if (model == null)
 				continue;
 			for (classDecl in model.program.classes) {
-				var name = ModuleCanonicalizer.typePath(module, model.program.packageName, classDecl.name,
-					classDecl.visibility),
-					owning = result.get(name);
+				var nameSym = SymbolTable.intern(ModuleCanonicalizer.typePath(module, model.program.packageName,
+					classDecl.name, classDecl.visibility)),
+					owning = result.get(nameSym);
 				if (owning == null)
-					result.set(name, [model]);
+					result.set(nameSym, [model]);
 				else if (owning.indexOf(model) < 0)
 					owning.push(model);
 			}

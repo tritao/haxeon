@@ -1193,12 +1193,12 @@ class SemanticAssembly {
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
 		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
-		var purity = stayLazy ? context.state.purity : context.state.updatingPurity(),
-			storedPurity = context.session == null ? null : context.session.storedPurity;
+		var purity = context.state.purity,
+			keepPurityNodes = context.session != null;
 		if (!stayLazy) {
-			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, storedPurity);
+			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, keepPurityNodes);
 			if (context.options.checkReuse)
-				checkPurity(purity, storedPurity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
+				checkPurity(purity, keepPurityNodes, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 		}
 
 		var invalid:Map<String, Bool> = [],
@@ -1550,8 +1550,8 @@ class SemanticAssembly {
 							defaultUnits.set(declaration.name + "." + method.name, ifaceMod);
 					}
 			indexClassMetadata();
-			context.state.updatingPurity().update(session.canonicalOf, names, derivedClasses, derived, owners,
-				storedPurity);
+			context.state.purity.update(session.canonicalOf, names, derivedClasses, derived, owners,
+				keepPurityNodes);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -2151,7 +2151,7 @@ class SemanticAssembly {
 	 * `--check-reuse`: the purity and never-returns answers kept across builds are what inference anew finds over the canonical
 	 * program, over the typer's own signature table: purity inferred over any other scope can disagree with what typing relied on.
 	 */
-	static function checkPurity(purity:ProgramPurity, stored:Null<compiler.semantic.StoredPurity>,
+	static function checkPurity(purity:ProgramPurity, keepNodes:Bool,
 			classes:Array<AstClass>,
 			interfaces:Array<compiler.syntax.Ast.AstInterface>, enums:Array<compiler.syntax.Ast.AstEnum>,
 			abstracts:Array<compiler.syntax.Ast.AstAbstract>, aliases:Array<compiler.syntax.Ast.AstTypeAlias>,
@@ -2161,7 +2161,7 @@ class SemanticAssembly {
 		purity.check(signatures, [for (decl in classes) decl.name => decl],
 			[for (decl in interfaces) decl.name => decl],
 			[for (decl in enums) decl.name => decl], [for (decl in abstracts) decl.name => decl],
-			[for (decl in aliases) decl.name => decl], stored);
+			[for (decl in aliases) decl.name => decl], keepNodes);
 	}
 
 	/** `--check-reuse`: every unit of the build that read a fact changed after it was typed is among `candidates`, or pending. */

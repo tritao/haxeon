@@ -432,7 +432,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						var reader = ModuleRecordReader.forPreviousDeclarations(input, fileOf);
 						var restored = StoredModuleCodec.readDeclarations(reader);
 						state.typedDeclarations = restored.declarations;
-						state.updatingPurity().restoreFromStore(restored.pure, restored.noReturn,
+						state.purity.restoreFromStore(restored.pure, restored.noReturn,
 							restored.outsidePure, restored.outsideNoReturn, restored.annotatedPure,
 							restored.purityTables);
 						state.lastBuild.restore(restored);
