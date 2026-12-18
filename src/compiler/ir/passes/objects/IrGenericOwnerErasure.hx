@@ -461,6 +461,8 @@ class IrGenericOwnerErasure {
 				requests.set(request.name, true);
 		var names = [for (name in requests.keys()) name];
 		names.sort(Reflect.compare);
+		// By origin, the classes made from it, grouped when the first owner asks: an owner's own pass over every class is one per owner.
+		var byOrigin:Null<Map<String, Array<String>>> = null;
 		for (name in names) {
 			var owner = "", exact = false;
 			switch IrSymbol.of(name).request {
@@ -472,9 +474,22 @@ class IrGenericOwnerErasure {
 			}
 			var candidates = tested.get(owner);
 			if (candidates == null) {
-				candidates = [for (object in objects) if (facts.genericOwnerOrigin(object.name) == owner) object.name];
-				candidates.sort(Reflect.compare);
-				tested.set(owner, candidates);
+				var grouped = byOrigin;
+				if (grouped == null) {
+					grouped = [];
+					for (object in objects) {
+						var origin = facts.genericOwnerOrigin(object.name), made = grouped.get(origin);
+						if (made == null)
+							grouped.set(origin, [object.name]);
+						else
+							made.push(object.name);
+					}
+					byOrigin = grouped;
+				}
+				var found = grouped.get(owner), ofOwner:Array<String> = found == null ? [] : found;
+				ofOwner.sort(Reflect.compare);
+				tested.set(owner, ofOwner);
+				candidates = ofOwner;
 			}
 			var classes = candidates;
 			functions.push(derived.make(name, reader -> {

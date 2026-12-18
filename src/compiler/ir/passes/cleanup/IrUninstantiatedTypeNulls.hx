@@ -228,7 +228,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 						if (out.exists())
 							markType(body.valueType(out));
 					case IrOpcode.Call:
-						var callee = body.symbol(row).name;
+						var called = body.symbol(row), callee = called.name;
 						if (isReflectionCreate(callee)) {
 							allTypesCreated = true;
 							// Leave this slot unknown. A partial list would miss reflection next run.
@@ -236,7 +236,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 						}
 						// Any call to an external/native function (absent from the program's defined functions)
 						// could return an instance of the enum or class.
-						if (names.find(callee) == null) {
+						if (names.findSymbol(called) == null) {
 							var out = body.output(row);
 							if (out.exists())
 								markType(body.valueType(out));
