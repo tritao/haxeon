@@ -8,6 +8,9 @@ import compiler.Compiler;
  * something it read changed is the function its last scan read, so the walk follows that scan. A body an edit changed, or
  * moved to other lines, is read again. Each warm module is a fresh build's, as it is and checking its reuse, which makes every
  * kept scan again and compares.
+ *
+ * The bodies themselves the session holds packed between builds (`SessionState.packBodies`): one typed again is read as it
+ * was, and held packed again after.
  */
 class KeptDemandScanMain {
 	static final libSource = "class Lib { public static function a(x:Int):Int return x + 1; "
@@ -79,9 +82,35 @@ class KeptDemandScanMain {
 		step(compiler, files, check, "another signature changes after the move", 1, 2);
 	}
 
+	static function packedBodies(check:Bool):Void {
+		var files = initialSources();
+		files.set("Long.hx", "class Long { public static function sum(values:Array<Int>):Int { var total = 0; "
+			+ [for (i in 0...60) 'total += values[$i % values.length] * ${i + 1} + Lib.a($i);'].join(" ")
+			+ " return total; } }");
+		files.set("Main.hx",
+			"class Main { static function main():Int return User.use() + User.other() + Long.sum([1, 2, 3]); }");
+		var compiler = newCompiler(files, check);
+		compiler.compile("Main");
+		if (compiler.state.packBodies() <= 0)
+			throw "the session held no body packed after its first build";
+		if (compiler.state.packBodies() != 0)
+			throw "the session packed bodies twice with no build between";
+		// `Long.sum` reads the signature that changes: it is typed again, from the body the session holds packed.
+		files.set("Lib.hx",
+			StringTools.replace(libSource, "a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
+		step(compiler, files, check, "a packed body is typed again", 1, 3);
+		if (compiler.state.packBodies() <= 0)
+			throw "the body the build read was not held packed again";
+		files.set("Long.hx",
+			StringTools.replace(files.get("Long.hx") ?? "", "var total = 0;", "var total = values.length;"));
+		step(compiler, files, check, "a packed body changes", 1, 1);
+	}
+
 	static function main():Void {
 		run(false);
 		run(true);
-		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed");
+		packedBodies(false);
+		packedBodies(true);
+		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
 	}
 }

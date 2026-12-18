@@ -336,6 +336,28 @@ class SessionState {
 	}
 
 	/**
+	 * Holds packed the syntax bodies the session keeps (`AstBody.pack`): every module's parses and canonical declarations, and
+	 * the semantic program's. Few of them are read by the next build, and one that is unpacks itself. Called between builds,
+	 * when no thread reads a body: by the session's host once a build's requester has its answer
+	 * (`CompilerSession.betweenBuilds`), else by the next build before it starts. Returns the bytes that freed.
+	 */
+	public function packBodies():Int {
+		if (!sessionScope.bodiesToPack)
+			return 0;
+		sessionScope.bodiesToPack = false;
+		var scratch = new portable.Lz4Scratch(), freed = 0, semantic = semanticProgram;
+		if (semantic != null)
+			freed += AstFunctions.packBodies(semantic.program, scratch);
+		for (state in modules) {
+			freed += state.packBodies(scratch);
+			var canonical = canonicalOf(state.name);
+			if (canonical != null)
+				freed += canonical.packBodies(scratch);
+		}
+		return freed;
+	}
+
+	/**
 	 * Releases declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) once typing ends, governed by
 	 * `BuildRetentionPolicy.releaseExpressionsAfterTyping`, so the `syntax` lifetime group's pages empty out before publication.
 	 */

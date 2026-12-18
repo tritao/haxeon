@@ -5,6 +5,9 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
 import haxe.ds.ReadOnlyArray;
+#if haxeon
+import runtime.memory.MemoryFence;
+#end
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
 enum abstract AstExprId(Int) from Int to Int {
@@ -269,6 +272,9 @@ final class AstBodyCold {
  * - `strings`: deduplicated string pool
  * - `floats`: deduplicated float pool
  * - `cold`: sparse side-tables allocated only when the body contains types, temporaries, catches, switches, or lambdas.
+ *
+ * A body a session keeps is read again by few builds, so its keeper holds the slab packed between them (`pack`): compressed, and
+ * the slab freed. The readers never see that: the first to read a packed body unpacks it (`columns`), on whichever thread it is.
  */
 @:lifetime(syntax)
 final class AstBody {
@@ -291,8 +297,24 @@ final class AstBody {
 	var released:Bool;
 
 	#if haxeon
-	@:allow(compiler.semantic)
+	/** A slab under this many bytes stays as it is: packing it frees less than its packed form's own object takes. */
+	static inline final PACK_MIN = 256;
+
+	@:processWide("one body is unpacked at a time, by whichever thread reads it first")
+	static final unpacking = new sys.thread.Mutex();
+
+	/** Null while the body is held packed (`pack`): read it through `columns`. */
 	var slab:AtomicSlab;
+
+	/**
+	 * The slab as `pack` wrote it, LZ4-compressed. Kept once the body is read again, so that packing it once more frees the
+	 * slab and writes nothing.
+	 */
+	var packed:Null<haxe.io.Bytes>;
+
+	/** Whether `pack` found the slab packs to little less than it is, and leaves it. */
+	var packsPoorly:Bool;
+
 	@:allow(compiler.semantic)
 	var spans:AtomicSlab;
 	@:allow(compiler.semantic)
@@ -321,6 +343,8 @@ final class AstBody {
 		this.released = false;
 		#if haxeon
 		this.slab = AtomicSlab.nullSlab();
+		this.packed = null;
+		this.packsPoorly = false;
 		this.spans = AtomicSlab.nullSlab();
 		this.intsBase = 0;
 		this.slabIntsEnd = 0;
@@ -442,6 +466,7 @@ final class AstBody {
 		released = true;
 		#if haxeon
 		slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
+		packed = null;
 		spans = AtomicSlab.nullSlab();
 		intsBase = 0;
 		slabIntsEnd = 0;
@@ -468,43 +493,107 @@ final class AstBody {
 		cold = null;
 	}
 
+	/**
+	 * Holds the slab packed and frees it, for the body's keeper between builds, when no thread reads the body: one read again
+	 * unpacks itself. Returns the bytes this freed, 0 for a body already packed, a small one, or one that packs poorly.
+	 */
+	public function pack(scratch:portable.Lz4Scratch):Int {
+		#if haxeon
+		var at = slab;
+		if (at.isNull())
+			return 0;
+		var size = slabIntsEnd * 4;
+		if (packed == null) {
+			if (size < PACK_MIN || packsPoorly)
+				return 0;
+			var raw = scratch.raw(size);
+			at.copyToBytes(raw, 0, 0, size);
+			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
+				made = portable.Lz4.compressInto(raw, size, target, portable.Lz4.FAST);
+			if (made <= 0 || made > size - (size >> 2)) {
+				packsPoorly = true;
+				return 0;
+			}
+			packed = target.sub(0, made);
+		}
+		at.free();
+		slab = AtomicSlab.nullSlab();
+		return size;
+		#else
+		return 0;
+		#end
+	}
+
 	// Inline column accessors.
 	#if haxeon
+	/**
+	 * The slab, unpacked first when the body is held packed. Threads that read a packed body at once unpack it one at a time; a
+	 * reader that finds the slab takes no lock, so the store that shows the slab comes after a fence: what the block holds is
+	 * written before any thread can find it.
+	 */
+	@:allow(compiler.semantic)
+	inline function columns():AtomicSlab {
+		var at = slab;
+		return at.isNull() ? unpacked() : at;
+	}
+
+	function unpacked():AtomicSlab {
+		var stored = packed;
+		if (stored == null)
+			throw new InternalError(released
+				? "A function body was read after its owner released it" : "A function body without columns was read");
+		unpacking.acquire();
+		var at = slab;
+		if (at.isNull())
+			try {
+				var size = slabIntsEnd * 4;
+				at = AtomicSlab.alloc(size);
+				portable.Lz4.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
+				MemoryFence.full();
+				slab = at;
+			} catch (error:haxe.Exception) {
+				unpacking.release();
+				throw error;
+			}
+		unpacking.release();
+		return at;
+	}
+
 	public inline function exprKindAt(id:AstExprId):AstExprKind
-		return slab.getByte(id);
+		return columns().getByte(id);
 
 	public inline function exprSpanAt(id:AstExprId):SourceSpan
 		return cast spans.getInt64(id);
 
 	public inline function exprArg0At(id:AstExprId):Int
-		return slab.getInt(intsBase + id * EXPR_STRIDE);
+		return columns().getInt(intsBase + id * EXPR_STRIDE);
 
 	public inline function exprArg1At(id:AstExprId):Int
-		return slab.getInt(intsBase + id * EXPR_STRIDE + 1);
+		return columns().getInt(intsBase + id * EXPR_STRIDE + 1);
 
 	public inline function exprAuxAt(id:AstExprId):Int
-		return slab.getInt(intsBase + id * EXPR_STRIDE + 2);
+		return columns().getInt(intsBase + id * EXPR_STRIDE + 2);
 
 	public inline function stmtCount():Int
 		return extraSpanBase - exprCount;
 
 	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return slab.getByte(exprCount + id);
+		return columns().getByte(exprCount + id);
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
 		return cast spans.getInt64(exprCount + id);
 
 	public inline function stmtArg0At(id:AstStmtId):Int
-		return slab.getInt(stmtBase + id * STMT_STRIDE);
+		return columns().getInt(stmtBase + id * STMT_STRIDE);
 
 	public inline function stmtArg1At(id:AstStmtId):Int
-		return slab.getInt(stmtBase + id * STMT_STRIDE + 1);
+		return columns().getInt(stmtBase + id * STMT_STRIDE + 1);
 
 	public inline function stmtArg2At(id:AstStmtId):Int
-		return slab.getInt(stmtBase + id * STMT_STRIDE + 2);
+		return columns().getInt(stmtBase + id * STMT_STRIDE + 2);
 
 	public inline function poolAt(offset:Int):Int
-		return slab.getInt(poolBase + offset);
+		return columns().getInt(poolBase + offset);
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
 		return cast spans.getInt64(extraSpanBase + offset);

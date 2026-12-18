@@ -341,28 +341,34 @@ that edit comes.
   is what a fresh server compiling the edited program holds (798.0). The last two held the same 1,300 functions, so releasing
   either alone freed nothing, and the census names only the nearest owner: found by dropping groups of the session's stores at
   one build in a local build and counting `IrFunction` objects after it. The guard keeps the figure (`late_server_live_bytes`).
-- **Syntax trees, measured again.** On this session the function bodies are 35.5 MB: 28 the canonical declarations' under the
-  semantic program, 11.1 the parses' under the modules. Parsing a body again when a build reads it costs a signature edit 33%
-  more by module and 9% more by body, a line edit 9% and a new method 4%; letting only the parses' copies go means parsing every
-  file again when the names every module resolves against move, which a new type does ("What is left", above). LZ4 would keep
-  the bodies in 11 to 13 MB less. It needs what the IR has in `IrFunction.body`: one place where a reader takes a body, so that a
-  packed one is decoded there and never seen half made. A syntax body is a field of its declaration, read in place by typing,
-  the demand scan, purity and canonicalization from their workers. Not built: each way to it is a step of its own.
-  - *A check where a body's columns are read.* The nine readers of the columns are inlined all through the typer. A worker
-    that finds a body packed can decode it under a lock, but a second worker that reads the new pointer without the lock has
-    no promise that the decoded bytes are there before the pointer is (ARM64 orders no two plain stores), and the runtime gives
-    compiled code no store that does promise it. Taking the lock at every read instead is some 800,000 locks in a signature
-    edit, by estimate 2% of it.
-  - *One place where a body is taken.* A function declaration is a flat record, so `fn.body` cannot become a call that decodes;
-    every reader in the 47 files that name a body would ask for it by a function instead.
-  - *No reader of an old body.* What the builds after the first read of a body they do not type again is little: whether it is
-    empty (161 bodies each build, already a field), and what the demand scan finds in it (1,329 of the 1,649 a signature edit
-    reads). The scan reads the declaration alone and its finding is kept by the module already
-    (`ModuleState.bodyReferencesOf`); the walk scans again every body that is to be typed again, though the body is the one
-    last scanned. Following the kept finding there leaves the signature edit 159 bodies to read and a body edit 3, each to be
-    typed, so a body can be let go once typed and parsed again by body when its function is typed again, which frees the
-    35 MB and not 11 to 13. A body another function's typing reads (a generic's, an inlined one's) stays, as it is read from
-    workers. This is the one to build, after the storage of `AstBody` settles.
+- **Syntax trees, held packed.** The bodies a session keeps after its first build are 19.3 MB of kinds and ints in 38,300
+  slabs and 5.7 MB of source positions (an earlier figure here, 35.5 MB, counted the positions a parse and its canonical copy
+  share twice). Builds after the first read few of them: 32 in a body edit, 91 in a new call or closure, 209 in a new method,
+  1,550 in a signature edit and 3,792 in a new class, where the purity walk reads 3,646.
+  - *The demand scan reads a body once.* The walk scanned again every body that was to be typed again, though the body was the
+    one last scanned: 1,329 of the bodies a signature edit read. A scan is stamped with the revision of the declaration facts
+    it was made at, and the walk follows it while the function's body and signature facts have not changed since
+    (`DemandedBodies.keptScan`); a build that checks its reuse scans again and compares. The signature edit costs 1.1% less.
+  - *A packed body unpacks itself.* Between builds the session holds each slab of 256 bytes or more LZ4-compressed and
+    frees it (`AstBody.pack`, from `SessionState.packBodies`). The nine readers of the columns find the slab null and unpack
+    it (`AstBody.columns`), on whichever thread reads first. Restoring before the phases that run on workers was not an
+    option: in a signature edit the typer itself runs on them, and 1,347 of the bodies it reads are read there, among them
+    other functions' bodies (a generic's, an abstract's constructor) no list names beforehand.
+  - *The fence.* Threads that read a packed body at once unpack it one at a time under a lock, but a reader that finds the
+    slab takes none, and a processor that orders its stores loosely (ARM64) may show another thread the pointer before the
+    bytes it points to. The runtime gives compiled code a fence for that now (`runtime.memory.MemoryFence`, the VM's
+    `memory_fence`): the block is filled, then the fence, then the store that shows it.
+  - *Measured.* The 11,900 slabs large enough to pack are 17.7 MB and pack to 9.6 MB, in 85 ms after the first build and
+    5 ms after a later one, most of that the walk over every body. A signature edit unpacks 1,132 bodies (3.0 MB) in 10 to
+    14 ms, a new class 1,329 in 5, a body edit 19. What the session's live figure and the edits' instruction counts are
+    with it is not measured yet.
+  - *Byte planes, not taken.* Laying the ints out by byte plane before LZ4 packs the same slabs to 5.6 MB, 4 MB less. The
+    loops that lay them out and back are compiled code, not the library's: the first pack is no slower, a signature edit
+    unpacks in 14 to 21 ms, but in a compiler built for development, as the tests' is, they are slow enough to make the
+    edit catalogue a third longer (220 s for 166). A call of the runtime's would give the 4 MB without that.
+  - *Left.* The source positions (5.7 MB; a parse and its canonical copy share a block, so a packed form has to be shared
+    too), and letting a typed body go altogether, parsed again by body when its function is typed again, which would free
+    what the packed forms still take.
 
 With this the session's live data after body edits is 749.7 MB (the guard's recorded figure before it: 823.0) and 771.8 MB after
 the later edits (872.8).

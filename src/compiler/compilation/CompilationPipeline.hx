@@ -51,10 +51,14 @@ class CompilationPipeline {
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
 			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
 		var indexSemantics = indexSemantics ?? true;
-		// What the last build's stages kept, when its host had no moment between the builds to pack it (`CompilerSession.betweenBuilds`).
+		// What the last build's stages kept, and the bodies it left unpacked, when its host had no moment between the builds to
+		// pack them (`CompilerSession.betweenBuilds`).
 		var keeping = context.session;
-		if (keeping != null)
+		if (keeping != null) {
 			keeping.stageMemos.pack();
+			context.state.packBodies();
+			keeping.bodiesToPack = true;
+		}
 		var parsedBefore = context.modulesParsed, functions = context.state.storedFunctions;
 		// Each stored body decoded is counted by what read it first (`IrFunctionTable.readBy`): the IR stages name themselves.
 		functions.readBy("frontend");

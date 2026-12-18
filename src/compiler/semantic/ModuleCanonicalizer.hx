@@ -60,7 +60,7 @@ private final class ColumnarPatcher {
 			var end = body.slabIntsEnd;
 			slab = AtomicSlab.alloc(end * 4);
 			if (end > 0)
-				slab.copyFrom(0, body.slab, 0, end * 4);
+				slab.copyFrom(0, body.columns(), 0, end * 4);
 			slabIntsEnd = end;
 			slabIntCap = end;
 		}

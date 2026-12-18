@@ -81,13 +81,16 @@ class CompilerSession {
 		this.compilerBuild = compilerBuild;
 
 	/**
-	 * Holds the IR forms the last build kept packed (`IrStageMemos.pack`), for a host with a moment between builds once the
-	 * requester has its answer: the work then stays off the edit's path. Else the next build packs them before it starts.
+	 * Holds packed the IR forms the last build kept (`IrStageMemos.pack`) and the syntax bodies the session keeps
+	 * (`SessionState.packBodies`), for a host with a moment between builds once the requester has its answer: the work then
+	 * stays off the edit's path. Else the next build packs them before it starts.
 	 */
 	public function betweenBuilds():Void {
 		var current = compiler;
-		if (current != null)
+		if (current != null) {
 			current.sessionScope.stageMemos.pack();
+			current.state.packBodies();
+		}
 	}
 
 	/**

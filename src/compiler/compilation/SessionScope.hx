@@ -87,6 +87,12 @@ class SessionScope {
 	/** What the IR stages made of each function (`IrStageMemos`), mostly in the session's database. */
 	public final stageMemos:compiler.ir.reuse.IrStageMemos;
 
+	/**
+	 * Whether a build has started since the session's syntax bodies were last held packed (`SessionState.packBodies`): it
+	 * makes bodies, and unpacks those it reads. The session's, as the bodies are, whichever state a build runs on.
+	 */
+	public var bodiesToPack = false;
+
 	/** What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`). */
 	public final hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries;
 

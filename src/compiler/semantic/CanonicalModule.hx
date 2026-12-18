@@ -92,6 +92,19 @@ class CanonicalModule {
 		AstFunctions.releaseDeclared([], classes, interfaces, enums, abstracts);
 	}
 
+	/**
+	 * Holds packed the bodies of this module's canonical declarations (`AstBody.pack`), those `releaseBodies` would release: for
+	 * the session between builds, when no thread reads them. Returns the bytes that freed.
+	 */
+	public function packBodies(scratch:portable.Lz4Scratch):Int {
+		var freed = 0;
+		for (fn in functions)
+			freed += fn.body.pack(scratch);
+		for (fn in programFunctions)
+			freed += fn.body.pack(scratch);
+		return freed + AstFunctions.packDeclared([], classes, interfaces, enums, abstracts, scratch);
+	}
+
 	/** Releases declaration-level expressions once typing no longer needs them. */
 	public function releaseExpressions():Void {
 		for (fn in functions)

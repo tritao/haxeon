@@ -817,9 +817,50 @@ class AstBodyRoundTripMain {
 				out.push({name: '${iface.name}.${m.name}', body: m.body});
 	}
 
+	/**
+	 * A body held packed (`AstBody.pack`) reads as it did, the first time and once packed again, and so do bodies several
+	 * threads read at once, each the first to read some of them.
+	 */
+	static function testPacking(bodies:Array<{name:String, body:AstBody}>, path:String):Int {
+		var scratch = new portable.Lz4Scratch(), packed = 0;
+		var before = [for (entry in bodies) entry.body.decode()];
+		for (index => entry in bodies) {
+			var body = entry.body, freed = body.pack(scratch);
+			if (freed > 0)
+				packed++;
+			assertStmtsEq(before[index], body.decode(), '$path:${entry.name}: packed');
+			assert(body.pack(scratch) == freed, '$path:${entry.name}: packing again frees what packing did');
+			assert(body.pack(scratch) == 0, '$path:${entry.name}: a packed body has nothing more to free');
+			assertStmtsEq(before[index], body.decode(), '$path:${entry.name}: packed again');
+			body.pack(scratch);
+		}
+		assert(packed > 0, 'expected a body of $path large enough to pack');
+		// Every body is packed here; each thread starts at another and reads them all.
+		var threads = 6, sums = [for (_ in 0...threads) 0];
+		function sum(body:AstBody):Int {
+			var total = 0;
+			body.walk(id -> total = total * 31 + (body.stmtKindAt(id):Int) + body.stmtArg0At(id),
+				id -> total = total * 31 + (body.exprKindAt(id):Int) + body.exprArg1At(id), true);
+			return total;
+		}
+		compiler.core.Parallel.forEach(threads, threads, thread -> {
+			var total = 0;
+			for (step in 0...bodies.length)
+				total += sum(bodies[(step + thread * 7) % bodies.length].body);
+			sums[thread] = total;
+		});
+		var expected = 0;
+		for (entry in bodies)
+			expected += sum(entry.body);
+		for (thread in 0...threads)
+			assert(sums[thread] == expected, '$path: thread $thread read other columns than one thread reads');
+		return packed;
+	}
+
 	static function main():Void {
 		var builder = new AstBodyBuilder();
 		testSyntheticAllVariants(builder);
+		var packedBodies = 0;
 
 		var totalBodies = 0;
 		var totalStmts = 0;
@@ -857,12 +898,13 @@ class AstBodyRoundTripMain {
 				totalBytes += encoded.encodedBytes();
 				encoded.release();
 			}
+			packedBodies += testPacking(bodies, path);
 		}
 
 		builder.release();
 		var totalNodes = totalStmts + totalExprs;
 		var bytesPerNode = totalNodes > 0 ? Math.round((totalBytes / totalNodes) * 10.0) / 10.0 : 0.0;
 		Sys.println('PASS: AstBodyRoundTripMain (${COMPILER_FILES.length} files, $totalBodies bodies, '
-			+ '$totalStmts stmts, $totalExprs exprs, $totalBytes encoded bytes, $bytesPerNode B/node)');
+			+ '$totalStmts stmts, $totalExprs exprs, $totalBytes encoded bytes, $bytesPerNode B/node, $packedBodies packed and read again)');
 	}
 }

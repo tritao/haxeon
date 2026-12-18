@@ -111,22 +111,41 @@ class AstFunctions {
 
 	/** Releases the bodies of the given functions and of the given declarations' methods. */
 	public static function releaseDeclared(functions:Array<AstFunction>, classes:Array<AstClass>,
-			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>):Void {
+			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>):Void
+		eachDeclaredBody(functions, classes, interfaces, enums, abstracts, body -> body.release());
+
+	/** Holds packed the bodies of every function `program` declares (`AstBody.pack`); returns the bytes that freed. */
+	public static function packBodies(program:AstProgram, scratch:portable.Lz4Scratch):Int
+		return packDeclared(program.functions, program.classes, program.interfaces, program.enums, program.abstracts,
+			scratch);
+
+	/** Holds packed the bodies of the given functions and of the given declarations' methods; returns the bytes that freed. */
+	public static function packDeclared(functions:Array<AstFunction>, classes:Array<AstClass>,
+			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>,
+			scratch:portable.Lz4Scratch):Int {
+		var freed = 0;
+		eachDeclaredBody(functions, classes, interfaces, enums, abstracts, body -> freed += body.pack(scratch));
+		return freed;
+	}
+
+	static function eachDeclaredBody(functions:Array<AstFunction>, classes:Array<AstClass>,
+			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>,
+			visit:AstBody->Void):Void {
 		for (fn in functions)
-			fn.body.release();
+			visit(fn.body);
 		for (classDecl in classes)
 			for (method in classDecl.methods)
-				method.body.release();
+				visit(method.body);
 		for (interfaceDecl in interfaces)
 			for (method in interfaceDecl.methods)
-				method.body.release();
+				visit(method.body);
 		for (enumDecl in enums)
 			if (enumDecl.methods != null)
 				for (method in enumDecl.methods)
-					method.body.release();
+					visit(method.body);
 		for (abstractDecl in abstracts)
 			for (method in abstractDecl.methods)
-				method.body.release();
+				visit(method.body);
 	}
 
 	/** `fn` with the given name, staticness, metadata, signature, body and span; its modifiers are `fn`'s. */
