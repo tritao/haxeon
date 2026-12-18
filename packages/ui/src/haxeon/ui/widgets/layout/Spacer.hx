@@ -9,7 +9,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 
 /** Empty layout node that can consume available space on either axis. */
-class Spacer implements View {
+struct Spacer implements View implements Equatable {
 	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
 
 	static final SlotKey = new Key("spacer");

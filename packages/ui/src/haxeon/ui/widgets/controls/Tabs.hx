@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -149,7 +150,7 @@ class Tabs implements Stateful<TabsState> {
 		if (!(previous is Tabs)) return false;
 		var other:Tabs = cast previous;
 		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
-			|| haxeon.Diff.mask(style, other.style) != 0 || headerTrailing != other.headerTrailing
+			|| haxeon.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
 			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged()
 			|| keepPages != other.keepPages)
@@ -555,7 +556,7 @@ private class TabPage implements Component {
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is TabPage)) return false;
 		var other:TabPage = cast previous;
-		return item.label == other.item.label && item.content == other.item.content;
+		return item.label == other.item.label && Child.same(item.content, other.item.content);
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -614,9 +615,9 @@ class TabItem {
 	/** Whether `other` describes this tab with the same inputs: the same views, and a close action or none like this one. */
 	public function sameAs(other:TabItem):Bool {
 		return label == other.label && displayLabel == other.displayLabel
-			&& content == other.content
+			&& Child.same(content, other.content)
 			&& enabled == other.enabled && icon == other.icon && badgeCount == other.badgeCount
-			&& iconView == other.iconView && (onClose == null) == (other.onClose == null);
+			&& Child.same(iconView, other.iconView) && (onClose == null) == (other.onClose == null);
 	}
 
 	/** A tab named `label` showing `content`. Throws when there is no content. */

@@ -5,7 +5,6 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.TextRole;
@@ -34,16 +33,9 @@ class LiveText implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var binding = context.liveTextBinding(key, read);
 		binding.rebind(read);
-		var node = new LiveTextPrimitive(binding.value, style, color, textStyle, role).build(context);
+		var text = new Text(binding.value, style, color, textStyle, role);
+		var node = text.makeLiveNode(context);
 		binding.attach(cast node);
 		return node;
-	}
-}
-
-private class LiveTextPrimitive extends Text {
-	public function new(value:String, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride, ?role:TextRole)
-		super(value, style, color, textStyle, role);
-	override function createNode(context:BuildContext, id:NodeId, style:haxeon.ui.NodeStyle):RenderNode {
-		return context.createLiveTextNode(id, style, value);
 	}
 }

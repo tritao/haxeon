@@ -282,7 +282,8 @@ in `node.style.padding.left = 4` when `style` or `padding` is reached through a 
   produced the copy.
 - **A struct whose fields are all `final` is immutable.** It can only be replaced as a whole. Small values (colors,
   rectangles, insets, transforms) should be written this way; the trap above then cannot arise for them, and replacing a
-  whole field is what code holding them does anyway. Mutable structs remain for records edited in place, such as world
+  whole field is what code holding them does anyway. Its methods cannot write it either, so any of them can be called
+  on a temporary or through a `final` field. Mutable structs remain for records edited in place, such as world
   components and store records.
 - Struct bindings are ordinary value copies, including final fields. `Diff.copy` is only for `Diffable` classes.
 - `Diff.apply` writes changed, writable fields of its target. It reports immutable fields by name.

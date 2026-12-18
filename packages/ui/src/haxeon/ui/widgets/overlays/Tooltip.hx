@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.overlays;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -191,7 +192,8 @@ class Tooltip implements Stateful<TooltipState> {
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is Tooltip)) return false;
 		var other:Tooltip = cast previous;
-		return styleId == other.styleId && anchor == other.anchor && content == other.content && x == other.x
+		return styleId == other.styleId && Child.same(anchor, other.anchor) && Child.same(content, other.content)
+			&& x == other.x
 			&& y == other.y
 			&& placement == other.placement && delaySeconds == other.delaySeconds && hoverGroup == other.hoverGroup
 			&& groupMember == other.groupMember

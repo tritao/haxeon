@@ -1,8 +1,10 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.icons.IconName;
+import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.IconButton;
+import haxeon.ui.widgets.text.Text;
 import std.test.Expect;
 
 /** Final component inputs include whether there is an action, authored style and accessible presentation. */
@@ -35,6 +37,13 @@ class ScopeInputsMain {
 			return Expect.fail("check 12");
 		if (classed.inputsEqual(new Button("Save", onClick: activate, classes: [TestStyles.OtherClass])))
 			return Expect.fail("check 13");
+		// Child views are compared as descriptions: equal struct views made again are the same child.
+		var described = new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
+			labelView: new Text("Save"));
+		if (!described.inputsEqual(new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
+			labelView: new Text("Save")))) return Expect.fail("check 15");
+		if (described.inputsEqual(new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
+			labelView: new Text("Saved")))) return Expect.fail("check 16");
 		var icon = new IconButton(IconName.Check, "Save", activate);
 		var equalIcon = new IconButton(IconName.Check, "Save", activate);
 		if (!icon.inputsEqual(equalIcon) || left.inputsEqual(icon)

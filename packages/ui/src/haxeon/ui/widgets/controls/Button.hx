@@ -9,6 +9,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.TextStyleOverride;
@@ -186,11 +187,13 @@ class Button implements Component {
 		if (styleId != other.styleId || classes.length != other.classes.length) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
 		return label == other.label && accessibilityLabel == other.accessibilityLabel
-			&& labelView == other.labelView && ellipsizeLabel == other.ellipsizeLabel && haxeon.Diff.mask(style,
+			&& Child.same(labelView, other.labelView) && ellipsizeLabel == other.ellipsizeLabel
+			&& haxeon.Diff.mask(style,
 			other.style) == 0
 			&& variant == other.variant && enabled == other.enabled && selected == other.selected
 			&& haxeon.Equality.equals(leadingIcon,
-			other.leadingIcon) && leadingView == other.leadingView && trailingView == other.trailingView
+			other.leadingIcon) && Child.same(leadingView, other.leadingView)
+			&& Child.same(trailingView, other.trailingView)
 			&& haxeon.Equality.equals(trailingIcon,
 			other.trailingIcon) && iconSize == other.iconSize && Semantics.same(semanticDescription,
 			other.semanticDescription) && onClick == other.onClick && onClickEvent == other.onClickEvent;

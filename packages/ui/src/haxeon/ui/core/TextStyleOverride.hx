@@ -9,9 +9,9 @@ import haxeon.ui.TextStyle;
  * (`DefaultTextStyle`).
  *
  * Null means inherit. A line height of zero is an explicit request for the paragraph engine's automatic line height;
- * it is therefore distinct from a null lineHeight.
+ * it is therefore distinct from a null lineHeight. Two are equal when every field is.
  */
-class TextStyleOverride {
+struct TextStyleOverride implements Equatable {
 	/** The font family; null inherits it. */
 	public final font:Null<FontFamily>;
 

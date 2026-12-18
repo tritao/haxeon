@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.layout;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -127,7 +128,7 @@ class SplitView implements Stateful<SplitState> {
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is SplitView)) return false;
 		var other:SplitView = cast previous;
-		return leading == other.leading && trailing == other.trailing
+		return Child.same(leading, other.leading) && Child.same(trailing, other.trailing)
 			&& orientation == other.orientation && resizableSide == other.resizableSide && extent == other.extent
 			&& minimumExtent == other.minimumExtent && maximumExtent == other.maximumExtent
 			&& collapsed == other.collapsed && dividerExtent == other.dividerExtent

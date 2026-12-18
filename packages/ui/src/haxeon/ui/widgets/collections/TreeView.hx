@@ -25,7 +25,6 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
-import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
@@ -1457,7 +1456,7 @@ private class TreeViewRow implements Component {
 				onToggle) : new Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
 				LayoutAxis.fixed(entry.extent));
 			node.add(context.buildKeyed(new Key("disclosure"), disclosure));
-			node.add(new Keyed('item:$itemKey', child).build(context));
+			node.add(context.buildKeyed(new Key('item:$itemKey'), child));
 			onBuilt(node);
 			return node;
 		}

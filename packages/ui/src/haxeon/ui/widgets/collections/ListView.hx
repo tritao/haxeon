@@ -18,7 +18,6 @@ import std.reactive.Signal;
 import haxeon.ui.core.View;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
@@ -611,7 +610,7 @@ private class ListViewRow implements Component {
 			node.on(UiEventKind.KeyDown, onKey);
 			node.on(UiEventKind.KeyRepeat, onKey);
 		}
-		node.add(new Keyed('item:$itemKey', child).build(context));
+		node.add(context.buildKeyed(new Key('item:$itemKey'), child));
 		list.rowBuilt(context, index, node.id);
 		return node;
 	}

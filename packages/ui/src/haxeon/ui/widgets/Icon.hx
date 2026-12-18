@@ -17,7 +17,7 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 
 /** Font-independent vector icon rendered from an embedded typed path. */
-class Icon implements View {
+struct Icon implements View implements Equatable {
 	static final SlotKey = new haxeon.ui.core.Key("icon");
 
 

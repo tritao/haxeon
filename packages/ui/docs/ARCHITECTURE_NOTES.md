@@ -215,6 +215,14 @@ conversion is per component:
   child is the same instance, as today. As components convert, more children compare by value and more bodies keep.
 - **Order.** Leaves first (`Text`, `Icon`, `Spacer`, `Divider`, `Button`), then the containers that hold them (`Row`,
   `Column`, `Padding`, `Stack`), so each conversion makes the next one's children comparable.
+- **A struct view has no identity.** It boxes anew each time it becomes a `View`, so `==` on two `View`s is false for
+  the same description passed twice. Code comparing views compares them with `Child.same`, as every `inputsEqual`
+  that holds a view does. (Done: `Child`, `Keyed`, and the leaves `Text`, `TextStyleOverride`, `Icon`, `Spacer` and
+  `Divider`.)
+- **Components wait for the compiler.** An interface call on a boxed struct copies the struct out of its box, and a
+  component's default `build` boxes that copy again to mount it, so a struct component allocates more on each build
+  than the class it replaces (measured on `Button` with the showcase soak's allocation census). Components convert
+  once an interface call borrows the boxed value and mounting reuses its box.
 
 **Measured before and after each batch**, on the showcase's pages and the UI framework suite: the share of scope
 bodies kept on a parent rerun (the retention rate this is for), allocations per frame (a struct boxes when it becomes

@@ -11,7 +11,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 /** A line separating content: across its parent's width (`vertical` false), or down its height. */
-class Divider implements View {
+struct Divider implements View implements Equatable {
 	static final SlotKey = new Key("divider");
 
 	final vertical:Bool;

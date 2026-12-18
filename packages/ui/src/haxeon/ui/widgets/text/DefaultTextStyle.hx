@@ -28,7 +28,8 @@ class DefaultTextStyle implements View {
 	/** Builds `child` under the inherited style with `style`'s text properties set over it. */
 	public function build(context:BuildContext):ViewRoot {
 		var edited = context.inheritedOrRoot().edit();
-		for (declaration in style.declarations()) declaration.applyTo(edited, Source);
+		var changes = style;
+		for (declaration in changes.declarations()) declaration.applyTo(edited, Source);
 		return context.withStyleParent(edited.build(), () -> child.build(context));
 	}
 }

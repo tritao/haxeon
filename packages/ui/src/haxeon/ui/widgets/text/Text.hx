@@ -10,7 +10,6 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
@@ -24,7 +23,7 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.StyleSheet.StyleRule;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
-class Text implements View {
+struct Text implements View implements Equatable {
 	/** The style type of Text's nodes, "text". */
 	public static final Kind = new StyleType("text");
 
@@ -149,19 +148,25 @@ class Text implements View {
 	public function build(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
-	public function makeNode(context:BuildContext):RenderNode {
+	public function makeNode(context:BuildContext):RenderNode
+		return makeNodeOf(context, false);
+
+	/** The text node of a `LiveText`, which its binding writes the text of without a build. */
+	internal function makeLiveNode(context:BuildContext):RenderNode
+		return makeNodeOf(context, true);
+
+	function makeNodeOf(context:BuildContext, live:Bool):RenderNode {
 		var id = context.rootId("text");
 		var identity = roleIdentity(role);
 		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
-		var node = createNode(context, id, computed.toNodeStyle());
+		var nodeStyle = computed.toNodeStyle();
+		var node = live ? context.createLiveTextNode(id, nodeStyle, value)
+			: context.createResolvedNode(id, LayoutVisualKind.Text, nodeStyle);
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value;
 		applyText(node, computed, textStyle);
 		node.semantics = new Semantics(AccessibilityRole.Text, value);
 		return node;
 	}
-
-	function createNode(context:BuildContext, id:NodeId, style:NodeStyle):RenderNode
-		return context.createResolvedNode(id, LayoutVisualKind.Text, style);
 }

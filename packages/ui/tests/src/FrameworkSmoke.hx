@@ -3958,14 +3958,15 @@ class FrameworkSmoke {
 			throw new Exception('A local split did not keep its dragged extent: ${localSemantics.numericValue}, ${localTrailing.width}');
 		var inheritedColor = Color.rgba(0.24, 0.31, 0.42, 1.0);
 		var nestedColor = Color.rgba(0.76, 0.42, 0.18, 1.0);
+		var outerStyle = TextStyleOverride.combine(TextStyleOverride.text(22.0, 1.25, inheritedColor),
+			TextStyleOverride.paragraph(null, TextAlignment.Center, 30.0, TextDirection.Rtl));
+		if (outerStyle == null) throw new Exception("Combining two text style overrides gave none");
 		var typography = new DefaultTextStyle(new Column([
 			new Keyed("outer", new Text("Outer")),
 			new Keyed("nested",
 				new DefaultTextStyle(new Text("Nested"), TextStyleOverride.text(28.0, null, nestedColor))),
 			new Keyed("after", new Text("After"))
-		]),
-			TextStyleOverride.combine(TextStyleOverride.text(22.0, 1.25, inheritedColor),
-			TextStyleOverride.paragraph(null, TextAlignment.Center, 30.0, TextDirection.Rtl)));
+		]), outerStyle);
 		var typographyRoot = context.submit(typography, new LayoutFrame(320.0, 192.0));
 		var outerText = typographyRoot.children[0];
 		var nestedText = typographyRoot.children[1];

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
@@ -345,10 +346,10 @@ class TextField implements Stateful<TextFieldState> {
 			|| semanticActions != other.semanticActions
 			|| semanticStates != other.semanticStates || tabWidth != other.tabWidth || wrap != other.wrap
 			|| codeWordBoundaries != other.codeWordBoundaries || classes.length != other.classes.length
-			|| overlays.length != other.overlays.length || leading != other.leading
-			|| trailing != other.trailing) return false;
+			|| overlays.length != other.overlays.length || !Child.same(leading, other.leading)
+			|| !Child.same(trailing, other.trailing)) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		for (index in 0...overlays.length) if (overlays[index] != other.overlays[index]) return false;
+		for (index in 0...overlays.length) if (!Child.same(overlays[index], other.overlays[index])) return false;
 		// Called while building: inputs, by identity.
 		if (colorRangeProvider != other.colorRangeProvider || decorationProvider != other.decorationProvider
 			|| selectionProvider != other.selectionProvider
