@@ -109,8 +109,10 @@ class SemanticSignature {
 			case TKeyPath(root, value,
 				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + spell(root, provisional) + "," + spell(value,
 				provisional) + ">";
-			case TFunction(arguments, result,
-				flags): '(${[for (index in 0...arguments.length) flagMark(flags, index) + spell(arguments[index], provisional)].join(",")})->${spell(result, provisional)}';
+			// An escaping mark on an argument that is no function means nothing, as the types compare (`TypeRelations`).
+			case TFunction(arguments, result, flags):
+				var marks = compiler.types.FunctionTypes.escapingOnFunctions(arguments, flags);
+				'(${[for (index in 0...arguments.length) flagMark(marks, index) + spell(arguments[index], provisional)].join(",")})->${spell(result, provisional)}';
 			// An open literal structure has no name yet: nothing spelled from one may outlive its unit (MonomorphFrames).
 			case TAnonymous(name, fields) if (compiler.types.Monomorphs.isOpenStructureName(name)):
 				if (!provisional)
