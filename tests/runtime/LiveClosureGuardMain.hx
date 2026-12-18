@@ -183,8 +183,10 @@ class LiveClosureGuardMain {
 			session.live.requireFunctionId("Main.liveRebuild"),
 			(rebuilding, error) -> hookErrors.push((rebuilding ? "rebuild: " : "release: ") + error)),
 			"the UI still held the deleted handler");
-		if (hookErrors.length != 1 || hookErrors[0] != "release: release failed")
-			throw 'the throwing release was not reported once with its exception message: $hookErrors';
+		// The module's exception names the module's frames under its message (module-exception-stack).
+		if (hookErrors.length != 1 || hookErrors[0].split("\n")[0] != "release: release failed"
+			|| hookErrors[0].indexOf("Main.liveRelease(Main.hx:") < 0)
+			throw 'the throwing release was not reported once with its exception message and frames: $hookErrors';
 		// The old code still runs, and `liveRebuild` ran once: the UI holds both handlers again.
 		expect(session.live.callInt(session.mainId), (1 * 100 + 2) * 100 + 10,
 			"the UI after the refused patch");
