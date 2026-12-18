@@ -1823,7 +1823,10 @@ typedef IrDispatchWalkCache = {
 	var walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 
 	final liveness:Int;
-	final functions:Array<IrFunction>;
+
+	/** The keys (`IrSymbol.functionKey`) of the functions the set was made for, in their order: the cache holds none of them. */
+	final keys:Array<Int>;
+
 	final unreached:Map<String, Bool>;
 }
 

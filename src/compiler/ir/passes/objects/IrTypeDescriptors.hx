@@ -957,13 +957,17 @@ class IrTypeDescriptorsKept {
 		if (uncalledKept && uncalledFunctionsIn.length == functions.length
 			&& sameNativeSignatures(uncalledNativesIn, natives)) {
 			var hit = true;
-			for (i in 0...functions.length)
-				if (functions[i] != uncalledFunctionsIn[i]
-					&& (startsWithAny(functions[i].name, uncalledOwners)
-					|| startsWithAny(uncalledFunctionsIn[i].name, uncalledOwners))) {
-					hit = false;
-					break;
+			for (i in 0...functions.length) {
+				var fn = functions[i], last = uncalledFunctionsIn[i];
+				if (fn != last) {
+					if (startsWithAny(fn.name, uncalledOwners) || startsWithAny(last.name, uncalledOwners)) {
+						hit = false;
+						break;
+					}
+					// The filter reads neither, and the kept list follows: it holds no function of an earlier build.
+					uncalledFunctionsIn[i] = fn;
 				}
+			}
 			if (hit) {
 				if (checks) {
 					var fresh = IrTypeDescriptors.withoutUncalledWith(natives, functions, references);
@@ -998,33 +1002,28 @@ class IrTypeDescriptorsKept {
 		if (used == IrTypeDescriptors.USES_ALL_REFLECTION)
 			return functions;
 		if (unreadKept && unreadUsed == used && unreadFunctionsIn.length == functions.length) {
-			var dirty:Null<Array<Int>> = null;
+			var changed:Null<Array<Int>> = null;
 			var hit = true;
 			for (i in 0...functions.length)
 				if (functions[i] != unreadFunctionsIn[i]) {
-					var drop = IrTypeDescriptors.isUnusedReflection(functions[i], used);
-					if (drop != (unreadOutIndex[i] < 0)) {
+					if (IrTypeDescriptors.isUnusedReflection(functions[i], used) != (unreadOutIndex[i] < 0)) {
 						hit = false;
 						break;
 					}
-					if (!drop) {
-						if (dirty == null)
-							dirty = [i];
-						else
-							dirty.push(i);
-					}
+					if (changed == null)
+						changed = [i];
+					else
+						changed.push(i);
 				}
 			if (hit) {
-				var reused:Array<IrFunction>;
-				if (!unreadHadDrops)
-					reused = functions;
-				else if (dirty == null)
-					reused = unreadOut.copy();
-				else {
-					reused = unreadOut.copy();
-					for (i in dirty)
-						reused[unreadOutIndex[i]] = functions[i];
-				}
+				// The kept lists follow the functions given: they hold no function of an earlier build.
+				if (changed != null)
+					for (i in changed) {
+						unreadFunctionsIn[i] = functions[i];
+						if (unreadHadDrops && unreadOutIndex[i] >= 0)
+							unreadOut[unreadOutIndex[i]] = functions[i];
+					}
+				var reused = unreadHadDrops ? unreadOut.copy() : functions;
 				if (checks) {
 					var fresh = IrTypeDescriptors.withoutUnusedReflection(natives, functions);
 					if (!sameFunctions(fresh, reused))

@@ -386,11 +386,10 @@ class IrPipeline {
 			var walkCache = memos != null && !memos.checks ? memos.dispatchWalkCache : null;
 			var reusedUnreached:Null<Map<String, Bool>> = null;
 			if (walkCache != null && liveness != null && walkCache.liveness == liveness.changedIn
-				&& walkCache.functions.length == functions.length) {
-				var ok = true;
+				&& walkCache.keys.length == functions.length) {
+				var ok = true, keys = walkCache.keys;
 				for (i in 0...functions.length)
-					if (functions[i] != walkCache.functions[i]
-						&& functions[i].symbol.functionKey() != walkCache.functions[i].symbol.functionKey()) {
+					if (functions[i].symbol.functionKey() != keys[i]) {
 						ok = false;
 						break;
 					}
@@ -407,7 +406,7 @@ class IrPipeline {
 					memos.dispatchWalkCache = {
 						walked: walk,
 						liveness: liveness.changedIn,
-						functions: functions.copy(),
+						keys: [for (fn in functions) fn.symbol.functionKey()],
 						unreached: unreached
 					};
 			}
