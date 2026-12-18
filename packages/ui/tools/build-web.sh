@@ -31,7 +31,8 @@ emcmake cmake -S "$repo_dir/native" -B "$build_dir" -G Ninja \
 cmake --build "$build_dir" --target \
     nativekit_platform_parity \
     nativekit_web_accessibility \
-    nativekit_web_system_equivalents
+    nativekit_web_system_equivalents \
+    nativekit_canvas_caret_parity
 
 "$haxeon" build --project "$repo_dir/examples/ui_showcase_web" --target "$haxeon_target" \
     --build-mode="$haxeon_build_mode"

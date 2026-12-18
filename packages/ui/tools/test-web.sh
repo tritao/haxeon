@@ -9,7 +9,8 @@ browser=${NK_WEB_BROWSER:-}
 for test_artifact in \
     "$build_dir/nativekit/tests/nativekit_platform_parity.html" \
     "$build_dir/nativekit/tests/nativekit_web_accessibility.html" \
-    "$build_dir/nativekit/tests/nativekit_web_system_equivalents.html"; do
+    "$build_dir/nativekit/tests/nativekit_web_system_equivalents.html" \
+    "$build_dir/nativekit/modules/canvas/nativekit_canvas_caret_parity.html"; do
     if [[ ! -f "$test_artifact" ]]; then
         echo "Web integration artifact is missing: $test_artifact. Run tools/build-web.sh first." >&2
         exit 1
@@ -86,4 +87,6 @@ python3 "$nativekit_dir/tools/web_dataset_smoke.py" \
     --test-page "http://127.0.0.1:${http_port}/nativekit/tests/nativekit_web_system_equivalents.html" \
     --dataset-key nativekitSystemResult \
     --test-page "http://127.0.0.1:${http_port}/nativekit/tests/nativekit_web_system_equivalents.html?orientation-smoke" \
-    --dataset-key nativekitSystemResult
+    --dataset-key nativekitSystemResult \
+    --test-page "http://127.0.0.1:${http_port}/nativekit/modules/canvas/nativekit_canvas_caret_parity.html" \
+    --dataset-key nkcanvasCaretParity
