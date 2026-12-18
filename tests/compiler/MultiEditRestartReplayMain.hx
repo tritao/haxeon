@@ -88,6 +88,7 @@ class MultiEditRestartReplayMain {
 			runMultiEditSequence(baseRoot + "/plain", false);
 			runServerDiskHandoff(baseRoot + "/handoff");
 			runRestartedClassIds(baseRoot + "/class-ids");
+			runRestartedValueLayout(baseRoot + "/value-layout");
 			runMultiEditSequence(baseRoot + "/checked-shifted", true);
 			Sys.println("PASS: MultiEditRestartReplayMain");
 		} catch (error) {
@@ -393,15 +394,12 @@ class MultiEditRestartReplayMain {
 	 */
 	static function runRestartedClassIds(root:String):Void {
 		var src = root + "/src";
-		var stores = root + "/stores";
 		FileSystem.createDirectory(root);
 		FileSystem.createDirectory(src);
 		var shapesPath = src + "/Shapes.hx",
 			probePath = src + "/Probe.hx",
 			extraPath = src + "/Extra.hx",
-			mainPath = src + "/Main.hx",
-			warmOut = root + "/warm.hl",
-			coldOut = root + "/cold.hl";
+			mainPath = src + "/Main.hx";
 		var shapes = "class Shape {\n  public function new() {}\n}\n"
 			+ "class Square extends Shape {\n  public function new() super();\n}\n";
 		File.saveContent(shapesPath, shapes);
@@ -418,44 +416,84 @@ class MultiEditRestartReplayMain {
 			+ "  }\n"
 			+ "}\n";
 		File.saveContent(mainPath, main);
-		function request(outPath:String, useStore:Bool)
-			return CompilerArguments.parse([
-				"--target=hl",
-				"--entry=Main",
-				"--root=" + src,
-				"--output=" + outPath,
-				useStore ? "--query-store=" + stores : "--query-store=off",
-				"--keep-ir",
-				mainPath
-			]);
-		function buildCold(step:String, expectedValue:Int):Bytes {
-			var result = CompilerDriver.compile(request(coldOut, false), _ -> {}, new CompilerSession());
-			expect(runIr(result) == expectedValue,
-				'class-ids/$step (cold): expected $expectedValue, got ${runIr(result)}');
-			return File.getBytes(coldOut);
-		}
-		function buildWarm(step:String, session:CompilerSession, expectedValue:Int, coldBytes:Bytes):Void {
-			var result = CompilerDriver.compile(request(warmOut, true), _ -> {}, session);
-			expect(runIr(result) == expectedValue,
-				'class-ids/$step (warm): expected $expectedValue, got ${runIr(result)}');
-			expectSameBytes(coldBytes, File.getBytes(warmOut), 'class-ids/$step');
-		}
-
 		var server1 = new CompilerSession();
-		buildWarm("initial", server1, 101, buildCold("initial", 101));
-		expect(server1.saveQueryStore(request(warmOut, true)), "class-ids/initial: saveQueryStore failed");
+		restartedWarm(root, "initial", server1, 101);
+		expect(server1.saveQueryStore(restartedRequest(root, true)), "class-ids/initial: saveQueryStore failed");
 
 		// The restarted session's first build edits a body: the class ids hold, so `Probe.isSquare` is verified and kept.
 		var session2 = new CompilerSession();
 		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
-		buildWarm("restarted body edit", session2, 102, buildCold("restarted body edit", 102));
+		restartedWarm(root, "restarted body edit", session2, 102);
 
 		// Its next build adds classes, which number `Square` and its range anew.
 		File.saveContent(shapesPath, "class Circle extends Shape {\n  public function new() super();\n}\n"
 			+ "class Arc extends Circle {\n  public function new() super();\n}\n" + shapes);
 		File.saveContent(mainPath, StringTools.replace(main, "[new Shape(), new Square()]",
 			"[new Shape(), new Square(), new Circle(), new Arc()]"));
-		buildWarm("classes added", session2, 102, buildCold("classes added", 102));
+		restartedWarm(root, "classes added", session2, 102);
+	}
+
+	/**
+	 * The same of a function kept across a restart that reads a structure held by value in another: its form names every field
+	 * of the inner one, by a fact of the inner one's layout. An edit of the inner structure's fields in the restarted session's
+	 * second build must make the function again; kept, it names fields the structure no longer has.
+	 */
+	static function runRestartedValueLayout(root:String):Void {
+		var src = root + "/src";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		var layoutsPath = src + "/Layouts.hx", extraPath = src + "/Extra.hx";
+		function layouts(fields:String, made:String):String
+			return "struct Inner {\n  " + fields + "\n  public var p:Int;\n  public function new() { " + made
+				+ " p = 3; }\n}\n"
+				+ "struct Big {\n  public final style:Inner;\n  public final e:Int;\n"
+				+ "  public function new() { style = new Inner(); e = 4; }\n"
+				+ "  public function size():Int return e + style.p;\n}\n";
+		File.saveContent(layoutsPath, layouts("public var a:Float;\n  public var b:Float;", "a = 1; b = 2;"));
+		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
+		File.saveContent(src + "/Main.hx", "import Layouts;\nclass Main {\n"
+			+ "  public static function run():Int return new Big().size() + Extra.value();\n"
+			+ "  public static function main():Void {\n    Sys.println(run());\n  }\n}\n");
+
+		var server1 = new CompilerSession();
+		restartedWarm(root, "initial", server1, 8);
+		expect(server1.saveQueryStore(restartedRequest(root, true)), "value-layout/initial: saveQueryStore failed");
+
+		// The restarted session's first build edits a body: the layouts hold, so `Big.size` is verified and kept.
+		var session2 = new CompilerSession();
+		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
+		restartedWarm(root, "restarted body edit", session2, 9);
+
+		// Its next build gives the inner structure other fields.
+		File.saveContent(layoutsPath,
+			layouts("public var x:Float;\n  public var y:Float;\n  public var z:Float;", "x = 1; y = 2; z = 3;"));
+		restartedWarm(root, "fields changed", session2, 9);
+	}
+
+	/** The request of a restart case's build of `root/src/Main.hx`: with the query store under `root`, or cold without one. */
+	static function restartedRequest(root:String, useStore:Bool)
+		return CompilerArguments.parse([
+			"--target=hl",
+			"--entry=Main",
+			"--root=" + root + "/src",
+			"--output=" + root + (useStore ? "/warm.hl" : "/cold.hl"),
+			useStore ? "--build-cache=" + root + "/stores" : "--build-cache=off",
+			"--keep-ir",
+			root + "/src/Main.hx"
+		]);
+
+	/**
+	 * Builds a restart case's sources in `session` with the query store, and cold in a session of its own: both run to
+	 * `expectedValue`, and write the same bytes.
+	 */
+	static function restartedWarm(root:String, step:String, session:CompilerSession, expectedValue:Int):Void {
+		var label = haxe.io.Path.withoutDirectory(root) + "/" + step;
+		var cold = CompilerDriver.compile(restartedRequest(root, false), _ -> {}, new CompilerSession());
+		expect(runIr(cold) == expectedValue, '$label (cold): expected $expectedValue, got ${runIr(cold)}');
+		var coldBytes = File.getBytes(root + "/cold.hl");
+		var warm = CompilerDriver.compile(restartedRequest(root, true), _ -> {}, session);
+		expect(runIr(warm) == expectedValue, '$label (warm): expected $expectedValue, got ${runIr(warm)}');
+		expectSameBytes(coldBytes, File.getBytes(root + "/warm.hl"), label);
 	}
 
 	static function runIr(result:compiler.Compiler.CompileResult):Int {
