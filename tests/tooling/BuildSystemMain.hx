@@ -127,6 +127,7 @@ class BuildSystemMain {
 		testTargetsAndToolchains();
 		testProjectDiscovery();
 		testCompilationUnitDagActions();
+		testCompilationUnitsAfterTheirDependencies();
 		testFfiProjectIntegration();
 		testCompilerInputs();
 		testOfflineGitResolution();
@@ -2225,6 +2226,41 @@ class BuildSystemMain {
 		writePackage(child, '{"version":1,"package":{"name":"child"},"dependencies":{"cycle":{"path":".."}}}', []);
 		expectThrows(() -> ProjectDiscovery.discover(Path.join([cycle, "haxeon.json"])),
 			"path dependency cycles should be reported");
+		FileTree.remove(root);
+	}
+
+	/** A unit is lowered after the units it reads, whatever their names: the plan keeps its artifacts in key order. */
+	static function testCompilationUnitsAfterTheirDependencies():Void {
+		var root = temporaryDirectory("cu-order"),
+			zeta = Path.join([root, "zeta"]),
+			alpha = Path.join([root, "alpha"]),
+			app = Path.join([root, "app"]);
+		writePackage(zeta, '{"version":1,"package":{"name":"zeta"},"sourceRoots":["src"]}', ["src/Zeta.hx"]);
+		writePackage(alpha,
+			'{"version":1,"package":{"name":"alpha"},"sourceRoots":["src"],"dependencies":{"zeta":{"path":"../zeta"}}}',
+			["src/Alpha.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"alpha":{"path":"../alpha"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
+			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {
+				project: project,
+				output: new TargetLayout(environment).hashLinkModulePath("app"),
+				compilerHome: sdk(),
+				unitCache: Path.join([root, "unit-cache"])
+			}));
+		function findUnit(name:String):Null<ExecutionAction> {
+			for (a in execution.actions)
+				if (StringTools.startsWith(a.id.key(), 'compile-unit:$name:'))
+					return a;
+			return null;
+		}
+		var zetaAct = Needed.present(findUnit("zeta"), "zeta unit action"),
+			alphaAct = Needed.present(findUnit("alpha"), "alpha unit action");
+		expect([for (id in alphaAct.dependencies) id.key()].indexOf(zetaAct.id.key()) >= 0,
+			"alpha's unit must depend on zeta's, which sorts after it");
 		FileTree.remove(root);
 	}
 
