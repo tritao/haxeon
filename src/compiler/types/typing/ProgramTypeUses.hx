@@ -162,11 +162,6 @@ class ProgramTypeUses {
 	public static function empty():ProgramTypeUses
 		return new ProgramTypeUses();
 
-	/** Adds `type`'s reached structures to `uses`. */
-	public static function addAliasStructures(session:TypingSession, uses:Null<ProgramTypeUses>,
-			type:CompilerType):Null<ProgramTypeUses>
-		return addStructures(session, uses, reached(type));
-
 	/** What `type`'s structures give the program, or null for nothing. */
 	public static function structuresOf(session:TypingSession, type:CompilerType):Null<ProgramTypeUses>
 		return addStructures(session, null, reached(type));

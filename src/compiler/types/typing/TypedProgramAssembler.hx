@@ -118,8 +118,9 @@ class TypedProgramAssembler {
 		return compiler.semantic.LambdaName.outermost(DefaultArguments.dispatchTarget(name) ?? name);
 
 	/**
-	 * Registers the anonymous structures reached by non-generic `aliases`, kept across builds while `source` (the cached
-	 * declarations' identity) is unchanged.
+	 * Registers what non-generic `aliases` reach (`ProgramTypeUses`), kept across builds while `source` (the cached declarations'
+	 * identity) is unchanged. Every structure an alias reaches is an object of the program whose fields are lowered, so the
+	 * maps, generic owners and enum specializations its fields hold are registered with it, used or not.
 	 */
 	public function registerAliasTypes(aliases:Array<compiler.syntax.Ast.AstTypeAlias>, source:Any,
 			lower:(compiler.syntax.Ast.AstType, compiler.core.Source.SourceSpan) -> CompilerType):Void {
@@ -130,11 +131,11 @@ class TypedProgramAssembler {
 			var made:Null<ProgramTypeUses> = null;
 			for (alias in aliases)
 				if (alias.typeParameters.length == 0)
-					made = ProgramTypeUses.addAliasStructures(session, made, lower(alias.type, alias.span));
+					made = ProgramTypeUses.add(session, made, lower(alias.type, alias.span));
 			uses = keptOrMade(ALIASES, source, keptUses, made ?? ProgramTypeUses.empty(), true);
 		}
 		if (uses != null)
-			uses.registerStructures(session);
+			uses.register(session, null, checkUses);
 	}
 
 	/** Registers the uses of `fn`'s signature; returns them, or null when it has none to keep. */
