@@ -1,5 +1,5 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -16,7 +16,6 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet.StyleRule;
@@ -29,7 +28,7 @@ import std.reactive.ReactiveRuntime;
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
  * `mode` reruns the bar's scope.
  */
-class ProgressBar implements Component implements Observable {
+class ProgressBar implements Stateful<ProgressPainter> {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
 	public static final WidgetType = new StyleType("progress-bar");
 
@@ -101,10 +100,11 @@ class ProgressBar implements Component implements Observable {
 			&& style == other.style;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("progress"));
+	public function createState(context:BuildContext):ProgressPainter
+		return new ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));
 
-
-	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
+		var nodeId = context.rootId("progress");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var identity = new StyleIdentity(WidgetType, key, key);
 		var computed = context.resolveStyled(nodeId, identity, style);
@@ -122,10 +122,6 @@ class ProgressBar implements Component implements Observable {
 		}
 		node.semantics = semantics;
 		var fraction = (value - minimum) / (maximum - minimum);
-		var stored:State<ProgressPainter> = context.resourceState(node.id,
-			() -> new ProgressPainter(context.animations, fraction),
-			(painter:ProgressPainter) -> painter.dispose());
-		var painter:ProgressPainter = cast stored.value;
 		painter.configure(mode, fraction, animationDuration, context.environment.reducedMotion);
 		node.onPaint((canvas, geometry) -> {
 			var liveStyle:haxeon.ui.style.ComputedStyle = cast node.computedStyle;
@@ -159,8 +155,8 @@ enum ProgressMode implements Hashable {
 	Indeterminate;
 }
 
-/** Retained animation state and drawing for determinate and indeterminate progress. */
-internal class ProgressPainter implements Disposable {
+/** A progress bar's state while it is mounted: its animation, determinate or not, and how it draws it. */
+class ProgressPainter implements Disposable {
 	final scheduler:AnimationScheduler;
 	final tween:AnimationController;
 	final loop:LoopAnimation;
@@ -170,7 +166,7 @@ internal class ProgressPainter implements Disposable {
 	var mode:ProgressMode;
 	var reducedMotion:Bool;
 
-	public function new(scheduler:AnimationScheduler, fraction:Float) {
+	internal function new(scheduler:AnimationScheduler, fraction:Float) {
 		this.scheduler = scheduler;
 		target = fraction.clamp(0.0, 1.0);
 		tween = new AnimationController(scheduler);
@@ -183,7 +179,7 @@ internal class ProgressPainter implements Disposable {
 	}
 
 	/** Sets what the bar shows from a build, which does not depend on the animation it starts. */
-	public function configure(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void
+	internal function configure(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void
 		ReactiveRuntime.withoutTracking(() -> apply(nextMode, fraction, duration, reduceMotion));
 
 	function apply(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void {
@@ -222,7 +218,7 @@ internal class ProgressPainter implements Disposable {
 			tween.play(tween.value, next, duration, Easing.EaseOut);
 	}
 
-	public function paint(canvas:Canvas, geometry:ResolvedLayoutItem,
+	internal function paint(canvas:Canvas, geometry:ResolvedLayoutItem,
 			track:Color, fill:Color):Void {
 		canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), track);
 		if (mode == ProgressMode.Determinate) {

@@ -1,5 +1,5 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -29,7 +29,7 @@ import haxeon.ui.theme.ThemeTokens;
  * The caller owns the value: an edit updates the slider's adopted state, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements Component {
+class Slider implements Stateful<SliderState> {
 	/** The style type of Slider's nodes, "slider". */
 	public static final WidgetType = new StyleType("slider");
 
@@ -112,13 +112,17 @@ class Slider implements Component {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("slider"));
+	public function createState(context:BuildContext):SliderState
+		return new SliderState(value);
 
-	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	public function updateState(state:SliderState):Void
+		state.adopt(value);
+
+	public function body(context:BuildContext, state:SliderState):ViewRoot {
+		var nodeId = context.rootId("slider");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
-		var chosen = context.adopted("value", this.value);
-		var value = chosen.value;
+		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = new StyleIdentity(WidgetType, key, key);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
@@ -136,7 +140,6 @@ class Slider implements Component {
 		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		node.semantics = semantics;
 
-		var drag = context.lazyState(context.id("drag"), () -> new SliderDrag()).value;
 		var latest = context.latestOf(this);
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
@@ -145,7 +148,7 @@ class Slider implements Component {
 			bounded = snapped.clamp(minimum, maximum);
 			if (bounded == value) return false;
 			value = bounded;
-			chosen.set(bounded);
+			state.value = bounded;
 			var handler = latest().onChange;
 			if (handler != null) handler(value);
 			return true;
@@ -174,19 +177,19 @@ class Slider implements Component {
 		node.on(UiEventKind.PointerDown, event -> {
 			if (enabled && event.button == 0) {
 				event.capturePointer();
-				drag.active = true;
+				state.dragging = true;
 				valueAtPointer(event);
 				event.preventDefault();
 			}
 		});
 		node.on(UiEventKind.PointerMove, event -> {
-			if (drag.active) valueAtPointer(event);
+			if (state.dragging) valueAtPointer(event);
 		});
 		node.on(UiEventKind.PointerUp, _ -> {
-			drag.active = false;
+			state.dragging = false;
 		});
 		node.on(UiEventKind.PointerCancel, _ -> {
-			drag.active = false;
+			state.dragging = false;
 		});
 
 		var handleKey = (event:UiEvent) -> {
@@ -230,9 +233,24 @@ class Slider implements Component {
 		}
 }
 
-/** Whether a pointer is dragging the thumb; scope state, so it survives the reruns the drag causes. */
-private class SliderDrag {
-	public var active = false;
+/** A slider's state while it is mounted: the value the user set, and whether a pointer is dragging the thumb. */
+class SliderState implements Observable {
+	internal var value:Float;
 
-	public function new() {}
+	/** The caller's last value, which only a different value replaces. */
+	@:unobservable var given:Float;
+
+	@:unobservable internal var dragging = false;
+
+	internal function new(value:Float) {
+		this.value = value;
+		given = value;
+	}
+
+	/** Takes the caller's `value` where it differs from the last one it gave. */
+	internal function adopt(value:Float):Void {
+		if (value == given) return;
+		given = value;
+		this.value = value;
+	}
 }

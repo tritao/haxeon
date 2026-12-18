@@ -1,4 +1,6 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.ChosenValue;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.KeyedView;
@@ -11,7 +13,6 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -23,7 +24,7 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
-class SearchField implements View {
+class SearchField implements Stateful<ChosenValue<String>> {
 	/** The class of a search field's text field. */
 	public static final InputClass = new StyleClass("search-input");
 
@@ -80,61 +81,75 @@ class SearchField implements View {
 		this.onSubmit = onSubmit;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String
+		return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is SearchField)) return false;
+		var other:SearchField = cast previous;
+		return key == other.key && value == other.value && placeholder == other.placeholder && label == other.label
+			&& enabled == other.enabled && onChange == other.onChange && onSubmit == other.onSubmit
+			&& (style == null
+			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+	}
+
+	public function createState(context:BuildContext):ChosenValue<String>
+		return new ChosenValue(value);
+
+	public function updateState(chosen:ChosenValue<String>):Void
+		chosen.adopt(value);
+
+	public function body(context:BuildContext, chosen:ChosenValue<String>):ViewRoot {
 		var touchDensity = context.density == Density.Touch;
 		var style = defaultStyle(context.theme.tokens, touchDensity).overriddenBy(this.style);
 		// The icon and the text centred in the row, whatever the caller's style says.
 		style.childAlignY = LayoutAlignmentY.Center;
 		var touchSized = touchDensity || (style.height.sizing == LayoutSizing.Fixed && style.height.value >= 40.0);
-		var value = this.value;
-		return context.withScope(new Key(key), () -> {
-			// What the user typed last, until the caller gives a different query.
-			var chosen = context.adopted("query", value);
-			value = chosen.value;
-			var iconSize = touchSized ? 18.0 : 15.0;
-			var leadingBox = touchSized ? 20.0 : 18.0;
-			var icon = new Icon("search-icon", IconName.Search, iconSize, context.theme.tokens.textSecondary);
-			var leadingStyle = new LayoutStyle {
-				width = LayoutAxis.fixed(leadingBox),
-				height = LayoutAxis.fixed(leadingBox)
-			};
-			var leading = new Align("leading", icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
+		// What the user typed last, until the caller gives a different query.
+		var value = chosen.value;
+		var iconSize = touchSized ? 18.0 : 15.0;
+		var leadingBox = touchSized ? 20.0 : 18.0;
+		var icon = new Icon("search-icon", IconName.Search, iconSize, context.theme.tokens.textSecondary);
+		var leadingStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(leadingBox),
+			height = LayoutAxis.fixed(leadingBox)
+		};
+		var leading = new Align("leading", icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
 
-			var inputStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
-			// The field's box is the row around it; the theme's search-input rule makes the input's own box invisible.
-			var input = new TextField("input", value, next -> {
-				value = next;
-				chosen.set(next);
-				if (onChange != null) onChange(next);
-			}, inputStyle, label, placeholder:, enabled:, classes: [InputClass],
-				onSubmit:);
+		var inputStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
+		// The field's box is the row around it; the theme's search-input rule makes the input's own box invisible.
+		var input = new TextField("input", value, next -> {
+			value = next;
+			chosen.value = next;
+			if (onChange != null) onChange(next);
+		}, inputStyle, label, placeholder:, enabled:, classes: [InputClass],
+			onSubmit:);
 
-			var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];
-			if (!value.isEmpty()) {
-				var clearStyle = new LayoutStyle();
-				var paddingY = style.padding.top + style.padding.bottom;
-				var clearHeight = touchSized
-					? (style.height.sizing == LayoutSizing.Fixed
-					? (style.height.value - paddingY).max(24.0).min(44.0)
-					: 24.0)
-					: 24.0;
-				clearStyle.width = LayoutAxis.fixed(touchSized ? 40.0 : 24.0);
-				clearStyle.height = LayoutAxis.fixed(clearHeight);
-				clearStyle.padding = touchSized ? new Insets(0.0, 0.0, 0.0, 0.0) : new Insets(2.0, 2.0, 2.0, 2.0);
-				clearStyle.childAlignX = LayoutAlignmentX.Center;
-				clearStyle.childAlignY = LayoutAlignmentY.Center;
-				clearStyle.childDistribution = LayoutDistribution.Center;
-				clearStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-				var clear = new Button("", clearStyle, () -> {
-					value = "";
-					chosen.set("");
-					if (onChange != null) onChange("");
-				}, "clear", enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
-					accessibilityLabel: "Clear search");
-				children.push(new KeyedView("clear", clear));
-			}
-			return new Row("search-field", children, style).build(context);
-		});
+		var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];
+		if (!value.isEmpty()) {
+			var clearStyle = new LayoutStyle();
+			var paddingY = style.padding.top + style.padding.bottom;
+			var clearHeight = touchSized
+				? (style.height.sizing == LayoutSizing.Fixed
+				? (style.height.value - paddingY).max(24.0).min(44.0)
+				: 24.0)
+				: 24.0;
+			clearStyle.width = LayoutAxis.fixed(touchSized ? 40.0 : 24.0);
+			clearStyle.height = LayoutAxis.fixed(clearHeight);
+			clearStyle.padding = touchSized ? new Insets(0.0, 0.0, 0.0, 0.0) : new Insets(2.0, 2.0, 2.0, 2.0);
+			clearStyle.childAlignX = LayoutAlignmentX.Center;
+			clearStyle.childAlignY = LayoutAlignmentY.Center;
+			clearStyle.childDistribution = LayoutDistribution.Center;
+			clearStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+			var clear = new Button("", clearStyle, () -> {
+				value = "";
+				chosen.value = "";
+				if (onChange != null) onChange("");
+			}, "clear", enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
+				accessibilityLabel: "Clear search");
+			children.push(new KeyedView("clear", clear));
+		}
+		return new Row("search-field", children, style).build(context);
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {

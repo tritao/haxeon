@@ -226,8 +226,7 @@ class LiveUiHooksTests {
 		frame.deltaSeconds = 0.0;
 		var progressNode = progressContext.submit(new ProgressBar("live-progress", 0.0, 0.0, 1.0,
 			animationDuration: 0.4), frame);
-		var painterState:haxeon.ui.core.State<ProgressPainter> = progressContext.stateStore.handle(progressNode.id);
-		var painter = painterState.value;
+		var painter:ProgressPainter = progressContext.mountState(progressNode.id);
 		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		frame.deltaSeconds = 0.15;
 		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);

@@ -1,4 +1,6 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.ChosenValue;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.LayoutAxis;
@@ -14,7 +16,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.Radio;
 
 /** Exclusive radio options with stable selected state and arrow-key traversal. */
-class RadioGroup implements View {
+class RadioGroup implements Stateful<ChosenValue<String>> {
 	final key:Key;
 	/** The choices, in the order shown; keys and values are unique. */
 	public final options:Array<RadioOption>;
@@ -53,52 +55,69 @@ class RadioGroup implements View {
 		}
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		// What the user picks while this build is shown; the field stays the caller's input.
-		var value = this.value;
-		return context.withScope(key, () -> {
-			var root = context.createNode(context.rootId("radio-group"), LayoutVisualKind.Box, style);
-			root.semantics = new Semantics(AccessibilityRole.Group, "Radio group");
-			// The user's last choice, until the caller gives a different value; a disabled one shows the first enabled.
-			var chosen = context.adopted("value", value);
-			var active:String = chosen.value;
-			if (!hasEnabledValue(active)) active = firstEnabledValue();
-			value = active;
+	public function scopeKey():String
+		return key.rawValue;
 
-			var nodes:Array<ViewRoot> = [];
-			var select = (next:String) -> {
-				if (next == value) return;
-				value = next;
-				chosen.set(next);
-				if (hasChangeHandler) onChange(next);
-			};
-			for (option in options) {
-				var radio = new Radio(option.key, option.label, option.value, option.value == active, next -> {
-					select(next);
-				}, null, option.enabled);
-				var radioIndex = nodes.length;
-				var modifier = new RootModifier();
-				modifier.on(UiEventKind.KeyDown, event -> {
-					var direction = event.key == UiKey.Right
-						|| event.key == UiKey.Down ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
-					if (direction == 0 || nodes.length == 0) return;
-					var nextIndex = radioIndex;
-					for (_ in 0...nodes.length) {
-						nextIndex = (nextIndex + direction + nodes.length) % nodes.length;
-						if (options[nextIndex].enabled) break;
-					}
-					if (options[nextIndex].enabled) {
-						select(options[nextIndex].value);
-						context.requestFocus(nodes[nextIndex].id);
-						event.preventDefault();
-					}
-				});
-				var node = context.build(radio, modifier);
-				root.add(node);
-				nodes.push(node);
-			}
-			return root;
-		});
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is RadioGroup)) return false;
+		var other:RadioGroup = cast previous;
+		if (options.length != other.options.length) return false;
+		for (index in 0...options.length) {
+			var option = options[index], was = other.options[index];
+			if (option != was && (option.key != was.key || option.label != was.label || option.value != was.value
+				|| option.enabled != was.enabled)) return false;
+		}
+		return key == other.key && value == other.value && onChange == other.onChange
+			&& haxeon.Diff.mask(style, other.style) == 0;
+	}
+
+	public function createState(context:BuildContext):ChosenValue<String>
+		return new ChosenValue(value);
+
+	public function updateState(chosen:ChosenValue<String>):Void
+		chosen.adopt(value);
+
+	public function body(context:BuildContext, chosen:ChosenValue<String>):ViewRoot {
+		var root = context.createNode(context.rootId("radio-group"), LayoutVisualKind.Box, style);
+		root.semantics = new Semantics(AccessibilityRole.Group, "Radio group");
+		// The user's last choice, until the caller gives a different value; a disabled one shows the first enabled.
+		var active = chosen.value;
+		if (!hasEnabledValue(active)) active = firstEnabledValue();
+		var value = active;
+
+		var nodes:Array<ViewRoot> = [];
+		var select = (next:String) -> {
+			if (next == value) return;
+			value = next;
+			chosen.value = next;
+			if (hasChangeHandler) onChange(next);
+		};
+		for (option in options) {
+			var radio = new Radio(option.key, option.label, option.value, option.value == active, next -> {
+				select(next);
+			}, null, option.enabled);
+			var radioIndex = nodes.length;
+			var modifier = new RootModifier();
+			modifier.on(UiEventKind.KeyDown, event -> {
+				var direction = event.key == UiKey.Right
+					|| event.key == UiKey.Down ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
+				if (direction == 0 || nodes.length == 0) return;
+				var nextIndex = radioIndex;
+				for (_ in 0...nodes.length) {
+					nextIndex = (nextIndex + direction + nodes.length) % nodes.length;
+					if (options[nextIndex].enabled) break;
+				}
+				if (options[nextIndex].enabled) {
+					select(options[nextIndex].value);
+					context.requestFocus(nodes[nextIndex].id);
+					event.preventDefault();
+				}
+			});
+			var node = context.build(radio, modifier);
+			root.add(node);
+			nodes.push(node);
+		}
+		return root;
 	}
 
 	function hasEnabledValue(value:String):Bool {

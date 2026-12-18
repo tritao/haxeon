@@ -27,8 +27,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    with no slide (`ba8357638`, fixed by moving it to `resourceState`). Still open: SearchPicker does not focus its field
    when opened again; CommandPalette opens with the last query and selection although its documentation says it starts
    with the given query; Select and ComboBox mount open when they were unmounted open; Tooltip shows at once on
-   remount; Tabs keeps a pair of signals for every tab key it has ever closed; TextInput's text layout leaks one per key;
-   StructuredPropertyEditor keeps drafts with `retainDrafts=false`.
+   remount; TextInput's text layout leaks one per key;
+   StructuredPropertyEditor keeps drafts with `retainDrafts=false`. (Tabs was thought to keep a pair of signals for
+   every tab key it had closed; it does not, since the store sweeps an entry no build touches.)
 3. **String ids and wrapping.** Each slot is addressed by `context.id("name")`, a node id or a concatenated key
    (`"..:" + tabKey`). Values arrive wrapped: a `State<T>` handle is itself a `Signal`, and four sites store a `Signal`
    inside one (`lazyState(id, () -> new Signal("")).value`). Hand-made revision counters, which ADR 0002 set out to

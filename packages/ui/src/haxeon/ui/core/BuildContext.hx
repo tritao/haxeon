@@ -1541,6 +1541,17 @@ class BuildContext implements Disposable {
 
 	static inline final MountStateKey = "$mount-state";
 
+	/** The state of the mount whose root is `root`, or null when `root` is not a stateful component's root. */
+	internal function mountStateOf(root:RenderNode):Null<Dynamic> {
+		var owner = root.scopeOwner();
+		if (owner == null || owner.root != root || !isStateful(owner.component)) return null;
+		var keys = owner.capturedScope, path = keys.widgetPath(MountStateKey);
+		var id = path.id ?? stateStore.resolveWidgetId(keys.localHash(MountStateKey), path);
+		if (!stateStore.contains(id)) return null;
+		var handle:State<Dynamic> = stateStore.handle(id);
+		return handle.peek();
+	}
+
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
 	public function retainRenderScopeState(mounted:IntNodeMap<RenderNode>):Void {
 		if (!stateStore.frameActive) return;

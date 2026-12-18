@@ -10,7 +10,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -26,7 +26,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
-class Select<T> implements View {
+class Select<T> implements Stateful<SelectState<T>> {
 	/** The class of the button that opens a select. */
 	public static final TriggerClass = new StyleClass("select-trigger");
 
@@ -91,178 +91,185 @@ class Select<T> implements View {
 		this.accessibilityLabel = accessibilityLabel;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String
+		return key.rawValue;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is Select)) return false;
+		var other:Select<T> = cast previous;
+		if (options.length != other.options.length) return false;
+		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
+		return key == other.key && sameValue(value, other.value) && enabled == other.enabled
+			&& onChange == other.onChange && accessibilityLabel == other.accessibilityLabel
+			&& sameStyle(style, other.style);
+	}
+
+	public function createState(context:BuildContext):SelectState<T>
+		return new SelectState(value);
+
+	public function updateState(state:SelectState<T>):Void
+		state.adopt(value);
+
+	public function body(context:BuildContext, state:SelectState<T>):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		// What the user picks while this build is shown; the field stays the caller's input.
-		var value = this.value;
-		return context.withScope(key, () -> {
-			var rootStyle = style;
-			rootStyle.direction = LayoutDirection.TopToBottom;
-			rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
-			rootStyle.childGap = 0.0;
-			rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-			rootStyle.clipToParent = false;
-			var root = context.createNode(context.rootId("select"), LayoutVisualKind.Box, rootStyle);
-			root.hitTestSelf = false;
+		var rootStyle = style;
+		rootStyle.direction = LayoutDirection.TopToBottom;
+		rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
+		rootStyle.childGap = 0.0;
+		rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+		rootStyle.clipToParent = false;
+		var root = context.createNode(context.rootId("select"), LayoutVisualKind.Box, rootStyle);
+		root.hitTestSelf = false;
 
-			// The user's last choice, until the caller gives a different value.
-			var chosen = context.adopted("value", value);
-			value = chosen.value;
-			var selectedIndex = enabledValueIndex(value);
-			if (selectedIndex < 0) selectedIndex = firstEnabledIndex();
-			if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
-				value = options[selectedIndex].value;
+		// The user's last choice, until the caller gives a different value.
+		var value = state.value;
+		var selectedIndex = enabledValueIndex(value);
+		if (selectedIndex < 0) selectedIndex = firstEnabledIndex();
+		if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
+			value = options[selectedIndex].value;
+		}
+
+		var isOpen = state.open;
+		var firstEnabled = firstEnabledIndex();
+		if (!enabled || firstEnabled < 0) {
+			if (isOpen) context.afterBuild(() -> state.open = false);
+			isOpen = false;
+		}
+		var rootStyle = root.style;
+		rootStyle.zIndex = isOpen ? 10 : 0;
+		root.style = rootStyle;
+
+		var initialActive = selectedIndex >= 0 ? selectedIndex : firstEnabled;
+		var active = state.active;
+		if (!isEnabledIndex(active)) active = initialActive;
+		if (active != state.active) context.afterBuild(() -> state.active = active);
+
+		var triggerNode:Null<ViewRoot> = null;
+		// The open popup's option rows, so the trigger's keys can move focus into the list.
+		var popupLink = state.popupLink;
+		var close = () -> {
+			state.open = false;
+			var target = triggerNode;
+			if (target != null) context.requestFocus(target.id);
+		};
+		var setActive = (index:Int) -> {
+			if (isEnabledIndex(index)) state.active = index;
+		};
+		var focusOption = (index:Int) -> {
+			if (index >= 0 && index < popupLink.optionIds.length) context.requestFocus(popupLink.optionIds[index]);
+		};
+		var nextEnabled = (index:Int, direction:Int) -> {
+			if (options.length == 0) return -1;
+			var candidate = index;
+			for (_ in 0...options.length) {
+				candidate = (candidate + direction + options.length) % options.length;
+				if (isEnabledIndex(candidate)) return candidate;
 			}
-
-			var openState:State<Bool> = context.state(context.id("open"), false);
-			var isOpen:Bool = openState.value;
-			var firstEnabled = firstEnabledIndex();
-			if (!enabled || firstEnabled < 0) {
-				if (isOpen) context.afterBuild(() -> openState.update(false));
-				isOpen = false;
+			return index;
+		};
+		var selectOption = (index:Int) -> {
+			if (!enabled || !isEnabledIndex(index)) return;
+			var option = options[index];
+			var changed = !sameValue(value, option.value);
+			value = option.value;
+			state.value = value;
+			setActive(index);
+			close();
+			if (changed && hasChangeHandler) onChange(value);
+		};
+		var toggleOpen = () -> {
+			if (!enabled || firstEnabled < 0) return;
+			if (state.open) close();
+			else {
+				state.open = true;
+				setActive(selectedIndex >= 0 ? selectedIndex : firstEnabled);
 			}
-			var rootStyle = root.style;
-			rootStyle.zIndex = isOpen ? 10 : 0;
-			root.style = rootStyle;
+		};
 
-			var initialActive = selectedIndex >= 0 ? selectedIndex : firstEnabled;
-			var activeState:State<Int> = context.state(context.id("active"), initialActive);
-			var active:Int = activeState.value;
-			if (!isEnabledIndex(active)) active = initialActive;
-			var storedActive:Int = activeState.value;
-			if (active != storedActive) context.afterBuild(() -> activeState.update(active));
-
-			var triggerNode:Null<ViewRoot> = null;
-			// The open popup's option rows, so the trigger's keys can move focus into the list.
-			var popupLink = context.lazyState(context.id("popup-link"),
-				() -> new SelectionPopupLink()).value;
-			var close = () -> {
-				if (openState.value == true) openState.update(false);
-				var target = triggerNode;
-				if (target != null) context.requestFocus(target.id);
-			};
-			var setActive = (index:Int) -> {
-				var current:Int = activeState.value;
-				if (isEnabledIndex(index)) {
-					if (index != current) activeState.update(index);
-				}
-			};
-			var focusOption = (index:Int) -> {
-				if (index >= 0 && index < popupLink.optionIds.length) context.requestFocus(popupLink.optionIds[index]);
-			};
-			var nextEnabled = (index:Int, direction:Int) -> {
-				if (options.length == 0) return -1;
-				var candidate = index;
-				for (_ in 0...options.length) {
-					candidate = (candidate + direction + options.length) % options.length;
-					if (isEnabledIndex(candidate)) return candidate;
-				}
-				return index;
-			};
-			var selectOption = (index:Int) -> {
-				if (!enabled || !isEnabledIndex(index)) return;
-				var option = options[index];
-				var changed = !sameValue(value, option.value);
-				value = option.value;
-				chosen.set(value);
-				setActive(index);
+		var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "Select";
+		if (selectedLabel.isEmpty()) selectedLabel = "Select";
+		var triggerStyle = style;
+		triggerStyle.width = LayoutAxis.grow();
+		var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
+			accessibilityLabel == null ? selectedLabel : accessibilityLabel,
+			selectedLabel);
+		triggerSemantics.actions = AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
+			? AccessibilityAction.Collapse : AccessibilityAction.Expand);
+		triggerSemantics.states |= AccessibilityState.HasPopup;
+		if (isOpen) triggerSemantics.states |= AccessibilityState.Expanded;
+		var trigger = new Button(
+			selectedLabel,
+			triggerStyle,
+			toggleOpen,
+			"trigger",
+			enabled: enabled && firstEnabled >= 0,
+			classes: [TriggerClass],
+			// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
+			trailingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
+			ellipsizeLabel: true,
+			iconSize: 16.0,
+			semantics: triggerSemantics
+		);
+		var triggerModifier = new RootModifier();
+		triggerModifier.on(UiEventKind.KeyDown, event -> {
+			if (!enabled || firstEnabled < 0) return;
+			if (event.key == UiKey.Escape && state.open) {
 				close();
-				if (changed && hasChangeHandler) onChange(value);
-			};
-			var toggleOpen = () -> {
-				if (!enabled || firstEnabled < 0) return;
-				if (openState.value == true) close();
-				else {
-					openState.update(true);
-					setActive(selectedIndex >= 0 ? selectedIndex : firstEnabled);
-				}
-			};
-
-			var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "Select";
-			if (selectedLabel.isEmpty()) selectedLabel = "Select";
-			var triggerStyle = style;
-			triggerStyle.width = LayoutAxis.grow();
-			var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
-				accessibilityLabel == null ? selectedLabel : accessibilityLabel,
-				selectedLabel);
-			triggerSemantics.actions = AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
-				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
-			triggerSemantics.states |= AccessibilityState.HasPopup;
-			if (isOpen) triggerSemantics.states |= AccessibilityState.Expanded;
-			var trigger = new Button(
-				selectedLabel,
-				triggerStyle,
-				toggleOpen,
-				"trigger",
-				enabled: enabled && firstEnabled >= 0,
-				classes: [TriggerClass],
-				// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
-				trailingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
-				ellipsizeLabel: true,
-				iconSize: 16.0,
-				semantics: triggerSemantics
-			);
-			var triggerModifier = new RootModifier();
-			triggerModifier.on(UiEventKind.KeyDown, event -> {
-				if (!enabled || firstEnabled < 0) return;
-				if (event.key == UiKey.Escape && openState.value == true) {
-					close();
-					event.preventDefault();
-					return;
-				}
-				if (event.key != UiKey.Down
-					&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
-				var wasOpen:Bool = openState.value;
-				if (!wasOpen) openState.update(true);
-				var base = selectedIndex >= 0 ? selectedIndex : firstEnabled;
-				var next:Int = base;
-				if (event.key == UiKey.Home) next = firstEnabled;
-				else if (event.key == UiKey.End) next = lastEnabledIndex();
-				else if (wasOpen) next = nextEnabled(activeState.value, event.key == UiKey.Down ? 1 : -1);
-				setActive(next);
-				if (wasOpen) focusOption(next);
 				event.preventDefault();
-			});
-			triggerModifier.on(UiEventKind.AccessibilitySetValue, event -> {
-				if (!enabled || event.text == null) return;
-				for (index in 0...options.length) if (options[index].enabled
-					&& (options[index].key == event.text || options[index].label == event.text)) {
-					selectOption(index);
-					event.preventDefault();
-					return;
-				}
-			});
-			var builtTrigger = context.withScope(new Key("trigger"),
-				() -> context.build(trigger, triggerModifier));
-			triggerNode = builtTrigger;
-			root.add(builtTrigger);
-
-			root.focusTrap = isOpen;
-			if (isOpen) {
-				var visibleIndices:Array<Int> = [];
-				for (index in 0...options.length) visibleIndices.push(index);
-				var popupOptions:Array<SelectOption<Dynamic>> = [];
-				for (option in options) popupOptions.push(cast option);
-				var popup = new SelectionPopup(popupOptions,
-					visibleIndices, value, active, builtTrigger.id, popupLink,
-					(index:Int) -> {
-						selectOption(index);
-					}, close, (index:Int) -> {
-					setActive(index);
-				});
-				root.add(context.build(popup));
-				root.onPointerDownOutside(event -> {
-					if (event.button == 0) close();
-				});
+				return;
 			}
-			root.on(UiEventKind.KeyDown, event -> {
-				if (event.key == UiKey.Escape && openState.value == true) {
-					close();
-					event.preventDefault();
-				}
-			});
-			return root;
+			if (event.key != UiKey.Down
+				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
+			var wasOpen = state.open;
+			state.open = true;
+			var base = selectedIndex >= 0 ? selectedIndex : firstEnabled;
+			var next:Int = base;
+			if (event.key == UiKey.Home) next = firstEnabled;
+			else if (event.key == UiKey.End) next = lastEnabledIndex();
+			else if (wasOpen) next = nextEnabled(state.active, event.key == UiKey.Down ? 1 : -1);
+			setActive(next);
+			if (wasOpen) focusOption(next);
+			event.preventDefault();
 		});
+		triggerModifier.on(UiEventKind.AccessibilitySetValue, event -> {
+			if (!enabled || event.text == null) return;
+			for (index in 0...options.length) if (options[index].enabled
+				&& (options[index].key == event.text || options[index].label == event.text)) {
+				selectOption(index);
+				event.preventDefault();
+				return;
+			}
+		});
+		var builtTrigger = context.withScope(new Key("trigger"),
+			() -> context.build(trigger, triggerModifier));
+		triggerNode = builtTrigger;
+		root.add(builtTrigger);
+
+		root.focusTrap = isOpen;
+		if (isOpen) {
+			var visibleIndices:Array<Int> = [];
+			for (index in 0...options.length) visibleIndices.push(index);
+			var popupOptions:Array<SelectOption<Dynamic>> = [];
+			for (option in options) popupOptions.push(cast option);
+			var popup = new SelectionPopup(popupOptions,
+				visibleIndices, value, active, builtTrigger.id, popupLink,
+				(index:Int) -> {
+					selectOption(index);
+				}, close, (index:Int) -> {
+				setActive(index);
+			});
+			root.add(context.build(popup));
+			root.onPointerDownOutside(event -> {
+				if (event.button == 0) close();
+			});
+		}
+		root.on(UiEventKind.KeyDown, event -> {
+			if (event.key == UiKey.Escape && state.open) {
+				close();
+				event.preventDefault();
+			}
+		});
+		return root;
 	}
 
 	function enabledValueIndex(value:T):Int {
@@ -296,6 +303,40 @@ class Select<T> implements View {
 	}
 
 	static function sameValue(left:Dynamic, right:Dynamic):Bool return left == right;
+
+	static function sameOption<T>(left:SelectOption<T>, right:SelectOption<T>):Bool
+		return left == right || left.key == right.key && left.label == right.label && sameValue(left.value, right.value)
+			&& left.enabled == right.enabled;
+
+	static function sameStyle(left:Null<LayoutStyle>, right:Null<LayoutStyle>):Bool {
+		if (left == null || right == null) return left == right;
+		return haxeon.Diff.mask(left, right) == 0;
+	}
+}
+
+/** A select's state while it is mounted: the value the user chose, and its list's opening and active option. */
+class SelectState<T> implements Observable {
+	internal var value:T;
+	internal var open:Bool = false;
+	internal var active:Int = -1;
+
+	/** The caller's last value, which only a different value replaces. */
+	@:unobservable var given:T;
+
+	/** The open list's option rows, so the trigger's keys can move focus into the list. */
+	@:unobservable internal final popupLink = new SelectionPopupLink();
+
+	internal function new(value:T) {
+		this.value = value;
+		given = value;
+	}
+
+	/** Takes the caller's `value` where it differs from the last one it gave. */
+	internal function adopt(value:T):Void {
+		if (haxeon.Equality.sameForChange(given, value)) return;
+		given = value;
+		this.value = value;
+	}
 }
 
 /** Immutable typed option used by Select. */

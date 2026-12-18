@@ -18,6 +18,8 @@ import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.TableView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualList;
+import haxeon.ui.widgets.controls.ComboBox;
+import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.text.Text;
@@ -396,6 +398,48 @@ class StatefulMain {
 		return shown;
 	}
 
+	/** Whether the control in `ui` with the combo box role shows its list open. */
+	static function listOpen(ui:UiContext):Bool {
+		var root = ui.root, open = false;
+		if (root == null) throw new Exception("no control");
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.ComboBox
+				&& semantics.states.contains(AccessibilityState.Expanded)) open = true;
+		});
+		return open;
+	}
+
+	/** Opens the list of the control `make` describes, unmounts it and mounts it again: it must mount closed. */
+	static function mountsClosed(make:Void->View):Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var frame = new LayoutFrame(300, 300), shown = true;
+		function build():View
+			return shown ? make() : new Empty();
+		ui.submit(new KeyedRoot("1", build), frame);
+		click(ui, 20, 15);
+		ui.submit(new KeyedRoot("2", build), frame);
+		if (!listOpen(ui)) return Expect.fail("the list did not open");
+		shown = false;
+		ui.submit(new KeyedRoot("3", build), frame);
+		shown = true;
+		ui.submit(new KeyedRoot("4", build), frame);
+		if (listOpen(ui)) return Expect.fail("mounted again, the list is open");
+		ui.dispose();
+	}
+
+	static function fruits():Array<SelectOption<String>>
+		return [new SelectOption("a", "Apple", "apple"), new SelectOption("b", "Banana", "banana")];
+
+	public static function selectMountsClosed():Void
+		mountsClosed(() -> new Select("fruit", fruits(), "apple"));
+
+	public static function comboBoxMountsClosed():Void
+		mountsClosed(() -> new ComboBox("fruit", fruits(), "apple"));
+
 	static function click(ui:UiContext, x:Float, y:Float):Void {
 		ui.pointerDown(x, y, 0);
 		ui.pointerUp(x, y, 0);
@@ -579,6 +623,12 @@ class StatefulMain {
 
 @:test function tableAdoptsOnlyANewSortAndSelection():Void
 	StatefulMain.tableAdoptsOnlyANewSortAndSelection();
+
+@:test function selectMountsClosed():Void
+	StatefulMain.selectMountsClosed();
+
+@:test function comboBoxMountsClosed():Void
+	StatefulMain.comboBoxMountsClosed();
 
 @:test function treeSelectionLivesWithItsMount():Void
 	StatefulMain.treeSelectionLivesWithItsMount();

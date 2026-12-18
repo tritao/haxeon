@@ -11,7 +11,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -29,7 +29,7 @@ import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
 /** Typed editable selection control with filtered, keyboard-navigable options. */
-class ComboBox<T> implements View {
+class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 	/** The class of a combo box's text field. */
 	public static final TriggerClass = new StyleClass("combo-trigger");
 
@@ -125,220 +125,231 @@ class ComboBox<T> implements View {
 		this.enabled = enabled;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String
+		return key.rawValue;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is ComboBox)) return false;
+		var other:ComboBox<T> = cast previous;
+		if (options.length != other.options.length) return false;
+		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
+		return key == other.key && sameValue(value, other.value) && enabled == other.enabled
+			&& placeholder == other.placeholder && onChange == other.onChange && onQueryChange == other.onQueryChange
+			&& sameStyle(style, other.style);
+	}
+
+	public function createState(context:BuildContext):ComboBoxState<T> {
+		var index = selectedIndexOf(value);
+		return new ComboBoxState(value, index >= 0 ? options[index].label : "");
+	}
+
+	public function updateState(state:ComboBoxState<T>):Void
+		state.adopt(value);
+
+	public function body(context:BuildContext, state:ComboBoxState<T>):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		// What the user picks while this build is shown; the field stays the caller's input.
-		var value = this.value;
-		return context.withScope(key, () -> {
-			var rootStyle = style;
-			rootStyle.direction = LayoutDirection.TopToBottom;
-			rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
-			rootStyle.childGap = 0.0;
-			rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-			rootStyle.clipToParent = false;
-			var root = context.createNode(context.rootId("combo-box"), LayoutVisualKind.Box, rootStyle);
-			root.hitTestSelf = false;
+		var rootStyle = style;
+		rootStyle.direction = LayoutDirection.TopToBottom;
+		rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
+		rootStyle.childGap = 0.0;
+		rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+		rootStyle.clipToParent = false;
+		var root = context.createNode(context.rootId("combo-box"), LayoutVisualKind.Box, rootStyle);
+		root.hitTestSelf = false;
 
-			// The user's last choice, until the caller gives a different value.
-			var chosen = context.adopted("value", value);
-			value = chosen.value;
-			var selectedIndex = enabledValueIndex(value);
-			if (selectedIndex < 0) selectedIndex = firstEnabledIndex();
-			if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
-				value = options[selectedIndex].value;
-			}
-			var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "";
-			var labelState:State<String> = context.state(context.id("value-label"), selectedLabel);
-			var queryState:State<String> = context.state(context.id("query"), selectedLabel);
-			var storedLabel:String = labelState.value;
-			var query:String = queryState.value;
-			var followsSelection = query == storedLabel;
-			if (storedLabel != selectedLabel && followsSelection) query = selectedLabel;
-			if (storedLabel != selectedLabel) {
-				var nextLabel = selectedLabel;
-				context.afterBuild(() -> {
-					labelState.update(nextLabel);
-					if (followsSelection) queryState.update(nextLabel);
-				});
-			}
-
-			var filteredIndices:Array<Int> = [];
-			var loweredQuery = query == selectedLabel ? "" : query.toLowerCase();
-			for (index in 0...options.length) {
-				var label = options[index].label.toLowerCase();
-				if (loweredQuery.isEmpty() || label.contains(loweredQuery)) filteredIndices.push(index);
-			}
-
-			var openState:State<Bool> = context.state(context.id("open"), false);
-			var isOpen:Bool = openState.value;
-			if (!enabled || filteredIndices.length == 0) {
-				if (isOpen) context.afterBuild(() -> openState.update(false));
-				isOpen = false;
-			}
-			var rootStyle = root.style;
-			rootStyle.zIndex = isOpen ? 10 : 0;
-			root.style = rootStyle;
-			var initialActive = filteredIndices.length == 0 ? -1 : filteredIndices[0];
-			if (selectedIndex >= 0 && contains(filteredIndices, selectedIndex)) initialActive = selectedIndex;
-			var activeState:State<Int> = context.state(context.id("active"), initialActive);
-			var active:Int = activeState.value;
-			if (!contains(filteredIndices, active)) active = initialActive;
-			var storedActive:Int = activeState.value;
-			if (active != storedActive) context.afterBuild(() -> activeState.update(active));
-
-			var inputNode:Null<ViewRoot> = null;
-			// The open popup's option rows, so the trigger's keys can move focus into the list.
-			var popupLink = context.lazyState(context.id("popup-link"),
-				() -> new SelectionPopupLink()).value;
-			var close = () -> {
-				if (openState.value == true) openState.update(false);
-				var target = inputNode;
-				if (target != null) context.requestFocus(target.id);
-			};
-			var setActive = (index:Int) -> {
-				if (contains(filteredIndices, index)) {
-					var current:Int = activeState.value;
-					if (index != current) activeState.update(index);
-				}
-			};
-			var focusOption = (index:Int) -> {
-				if (index >= 0 && index < popupLink.optionIds.length) context.requestFocus(popupLink.optionIds[index]);
-			};
-			var selectOption = (index:Int) -> {
-				if (!enabled || !isEnabledIndex(index)) return;
-				var option = options[index];
-				var changed = !sameValue(value, option.value);
-				value = option.value;
-				chosen.set(value);
-				query = option.label;
-				queryState.update(query);
-				labelState.update(query);
-				setActive(index);
-				close();
-				if (changed && hasChangeHandler) onChange(value);
-			};
-			var open = () -> {
-				if (!enabled || filteredIndices.length == 0) return;
-				if (openState.value != true) openState.update(true);
-				setActive(contains(filteredIndices, selectedIndex) ? selectedIndex : filteredIndices[0]);
-			};
-			var submitActive = () -> {
-				var submittedIndex:Int = activeState.value;
-				if (contains(filteredIndices, submittedIndex)) selectOption(submittedIndex);
-				else close();
-			};
-
-			var inputStyle = style;
-			if (this.style == null) inputStyle.background = context.theme.tokens.surface;
-			inputStyle.width = LayoutAxis.grow();
-			// The toggle is the field's trailing accessory, so it sits inside the field's border and shows its background.
-			var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options");
-			toggleSemantics.actions = AccessibilityAction.Activate | (isOpen
-				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
-			toggleSemantics.states |= AccessibilityState.HasPopup;
-			if (isOpen) toggleSemantics.states |= AccessibilityState.Expanded;
-			var toggleStyle = new LayoutStyle {
-				width = LayoutAxis.fixed(24),
-				height = LayoutAxis.grow(),
-				childAlignX = LayoutAlignmentX.Center
-			};
-			var toggle = new Button("", toggleStyle, () -> {
-				if (openState.value == true) close();
-				else {
-					open();
-					var shown = inputNode;
-					if (shown != null) context.requestFocus(shown.id);
-				}
-			}, "toggle", enabled:, classes: [AccessoryClass],
-				leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
-				accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
-			var input = new TextField("input", query, next -> {
-				query = next == null ? "" : next;
-				queryState.update(query);
-				if (hasQueryChangeHandler) onQueryChange(query);
-				if (enabled && openState.value != true) openState.update(true);
-			}, inputStyle, placeholder, enabled:, classes: [TriggerClass],
-				semanticRole: AccessibilityRole.ComboBox,
-				semanticActions: AccessibilityAction.SetValue | AccessibilityAction.SetSelection | (isOpen
-				? AccessibilityAction.Collapse : AccessibilityAction.Expand),
-				semanticStates: AccessibilityState.HasPopup
-				| (isOpen ? AccessibilityState.Expanded : AccessibilityState.empty()),
-				onSubmit: _ -> {
-				if (openState.value != true) open();
-				else submitActive();
-			}, leading: new Icon("input-search", IconName.Search, 14.0,
-				enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
-				trailing: new FieldControl(toggle));
-			var inputModifier = new RootModifier();
-			inputModifier.on(UiEventKind.PointerDown, event -> {
-				if (enabled && event.button == 0) open();
+		// The user's last choice, until the caller gives a different value.
+		var value = state.value;
+		var selectedIndex = selectedIndexOf(value);
+		if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
+			value = options[selectedIndex].value;
+		}
+		var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "";
+		var storedLabel = state.label;
+		var query = state.query;
+		var followsSelection = query == storedLabel;
+		if (storedLabel != selectedLabel && followsSelection) query = selectedLabel;
+		if (storedLabel != selectedLabel) {
+			var nextLabel = selectedLabel;
+			context.afterBuild(() -> {
+				state.label = nextLabel;
+				if (followsSelection) state.query = nextLabel;
 			});
-			inputModifier.on(UiEventKind.Activate, event -> {
-				if (!enabled) return;
-				if (openState.value != true) open();
-				else submitActive();
-				event.preventDefault();
-			});
-			inputModifier.on(UiEventKind.AccessibilitySetValue, event -> {
-				if (!enabled || event.text == null) return;
-				for (index in 0...options.length) if (options[index].enabled
-					&& (options[index].key == event.text || options[index].label == event.text)) {
-					selectOption(index);
-					event.preventDefault();
-					return;
-				}
-			});
-			inputModifier.on(UiEventKind.KeyDown, event -> {
-				if (!enabled) return;
-				if (event.key == UiKey.Escape && openState.value == true) {
-					close();
-					event.preventDefault();
-					return;
-				}
-				if (event.key != UiKey.Down
-					&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
-				if (filteredIndices.length == 0) return;
-				var wasOpen:Bool = openState.value;
-				if (!wasOpen) open();
-				var next:Int = activeState.value;
-				if (event.key == UiKey.Home) next = firstEnabledIn(filteredIndices);
-				else if (event.key == UiKey.End) next = lastEnabledIn(filteredIndices);
-				else if (wasOpen) {
-					var currentActive:Int = activeState.value;
-					next = nextEnabled(filteredIndices, currentActive, event.key == UiKey.Down ? 1 : -1);
-				}
-				setActive(next);
-				if (wasOpen) focusOption(filteredPosition(filteredIndices, next));
-				event.preventDefault();
-			});
-			var builtInput = context.withScope(new Key("input"), () -> context.build(input, inputModifier));
-			inputNode = builtInput;
-			root.add(builtInput);
+		}
 
-			root.focusTrap = isOpen;
-			if (isOpen && filteredIndices.length > 0) {
-				var popupOptions:Array<SelectOption<Dynamic>> = [];
-				for (option in options) popupOptions.push(cast option);
-				var popup = new SelectionPopup(popupOptions,
-					filteredIndices, value, active, builtInput.id, popupLink,
-					(index:Int) -> {
-						selectOption(index);
-					}, close, (index:Int) -> {
-					setActive(index);
-				});
-				root.add(context.build(popup));
-				root.onPointerDownOutside(event -> {
-					if (event.button == 0) close();
-				});
+		var filteredIndices:Array<Int> = [];
+		var loweredQuery = query == selectedLabel ? "" : query.toLowerCase();
+		for (index in 0...options.length) {
+			var label = options[index].label.toLowerCase();
+			if (loweredQuery.isEmpty() || label.contains(loweredQuery)) filteredIndices.push(index);
+		}
+
+		var isOpen = state.open;
+		if (!enabled || filteredIndices.length == 0) {
+			if (isOpen) context.afterBuild(() -> state.open = false);
+			isOpen = false;
+		}
+		var rootStyle = root.style;
+		rootStyle.zIndex = isOpen ? 10 : 0;
+		root.style = rootStyle;
+		var initialActive = filteredIndices.length == 0 ? -1 : filteredIndices[0];
+		if (selectedIndex >= 0 && contains(filteredIndices, selectedIndex)) initialActive = selectedIndex;
+		var active = state.active;
+		if (!contains(filteredIndices, active)) active = initialActive;
+		if (active != state.active) context.afterBuild(() -> state.active = active);
+
+		var inputNode:Null<ViewRoot> = null;
+		// The open popup's option rows, so the trigger's keys can move focus into the list.
+		var popupLink = state.popupLink;
+		var close = () -> {
+			state.open = false;
+			var target = inputNode;
+			if (target != null) context.requestFocus(target.id);
+		};
+		var setActive = (index:Int) -> {
+			if (contains(filteredIndices, index)) state.active = index;
+		};
+		var focusOption = (index:Int) -> {
+			if (index >= 0 && index < popupLink.optionIds.length) context.requestFocus(popupLink.optionIds[index]);
+		};
+		var selectOption = (index:Int) -> {
+			if (!enabled || !isEnabledIndex(index)) return;
+			var option = options[index];
+			var changed = !sameValue(value, option.value);
+			value = option.value;
+			state.value = value;
+			query = option.label;
+			state.query = query;
+			state.label = query;
+			setActive(index);
+			close();
+			if (changed && hasChangeHandler) onChange(value);
+		};
+		var open = () -> {
+			if (!enabled || filteredIndices.length == 0) return;
+			state.open = true;
+			setActive(contains(filteredIndices, selectedIndex) ? selectedIndex : filteredIndices[0]);
+		};
+		var submitActive = () -> {
+			var submittedIndex = state.active;
+			if (contains(filteredIndices, submittedIndex)) selectOption(submittedIndex);
+			else close();
+		};
+
+		var inputStyle = style;
+		if (this.style == null) inputStyle.background = context.theme.tokens.surface;
+		inputStyle.width = LayoutAxis.grow();
+		// The toggle is the field's trailing accessory, so it sits inside the field's border and shows its background.
+		var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options");
+		toggleSemantics.actions = AccessibilityAction.Activate | (isOpen
+			? AccessibilityAction.Collapse : AccessibilityAction.Expand);
+		toggleSemantics.states |= AccessibilityState.HasPopup;
+		if (isOpen) toggleSemantics.states |= AccessibilityState.Expanded;
+		var toggleStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(24),
+			height = LayoutAxis.grow(),
+			childAlignX = LayoutAlignmentX.Center
+		};
+		var toggle = new Button("", toggleStyle, () -> {
+			if (state.open) close();
+			else {
+				open();
+				var shown = inputNode;
+				if (shown != null) context.requestFocus(shown.id);
 			}
-			root.on(UiEventKind.KeyDown, event -> {
-				if (event.key == UiKey.Escape && openState.value == true) {
-					close();
-					event.preventDefault();
-				}
-			});
-			return root;
+		}, "toggle", enabled:, classes: [AccessoryClass],
+			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
+			accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
+		var input = new TextField("input", query, next -> {
+			query = next == null ? "" : next;
+			state.query = query;
+			if (hasQueryChangeHandler) onQueryChange(query);
+			if (enabled) state.open = true;
+		}, inputStyle, placeholder, enabled:, classes: [TriggerClass],
+			semanticRole: AccessibilityRole.ComboBox,
+			semanticActions: AccessibilityAction.SetValue | AccessibilityAction.SetSelection | (isOpen
+			? AccessibilityAction.Collapse : AccessibilityAction.Expand),
+			semanticStates: AccessibilityState.HasPopup
+			| (isOpen ? AccessibilityState.Expanded : AccessibilityState.empty()),
+			onSubmit: _ -> {
+			if (!state.open) open();
+			else submitActive();
+		}, leading: new Icon("input-search", IconName.Search, 14.0,
+			enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
+			trailing: new FieldControl(toggle));
+		var inputModifier = new RootModifier();
+		inputModifier.on(UiEventKind.PointerDown, event -> {
+			if (enabled && event.button == 0) open();
 		});
+		inputModifier.on(UiEventKind.Activate, event -> {
+			if (!enabled) return;
+			if (!state.open) open();
+			else submitActive();
+			event.preventDefault();
+		});
+		inputModifier.on(UiEventKind.AccessibilitySetValue, event -> {
+			if (!enabled || event.text == null) return;
+			for (index in 0...options.length) if (options[index].enabled
+				&& (options[index].key == event.text || options[index].label == event.text)) {
+				selectOption(index);
+				event.preventDefault();
+				return;
+			}
+		});
+		inputModifier.on(UiEventKind.KeyDown, event -> {
+			if (!enabled) return;
+			if (event.key == UiKey.Escape && state.open) {
+				close();
+				event.preventDefault();
+				return;
+			}
+			if (event.key != UiKey.Down
+				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
+			if (filteredIndices.length == 0) return;
+			var wasOpen = state.open;
+			if (!wasOpen) open();
+			var next = state.active;
+			if (event.key == UiKey.Home) next = firstEnabledIn(filteredIndices);
+			else if (event.key == UiKey.End) next = lastEnabledIn(filteredIndices);
+			else if (wasOpen) {
+				next = nextEnabled(filteredIndices, state.active, event.key == UiKey.Down ? 1 : -1);
+			}
+			setActive(next);
+			if (wasOpen) focusOption(filteredPosition(filteredIndices, next));
+			event.preventDefault();
+		});
+		var builtInput = context.withScope(new Key("input"), () -> context.build(input, inputModifier));
+		inputNode = builtInput;
+		root.add(builtInput);
+
+		root.focusTrap = isOpen;
+		if (isOpen && filteredIndices.length > 0) {
+			var popupOptions:Array<SelectOption<Dynamic>> = [];
+			for (option in options) popupOptions.push(cast option);
+			var popup = new SelectionPopup(popupOptions,
+				filteredIndices, value, active, builtInput.id, popupLink,
+				(index:Int) -> {
+					selectOption(index);
+				}, close, (index:Int) -> {
+				setActive(index);
+			});
+			root.add(context.build(popup));
+			root.onPointerDownOutside(event -> {
+				if (event.button == 0) close();
+			});
+		}
+		root.on(UiEventKind.KeyDown, event -> {
+			if (event.key == UiKey.Escape && state.open) {
+				close();
+				event.preventDefault();
+			}
+		});
+		return root;
+	}
+
+	/** The option `value` selects: the enabled one with that value, else the first enabled one, or -1. */
+	function selectedIndexOf(value:T):Int {
+		var index = enabledValueIndex(value);
+		return index >= 0 ? index : firstEnabledIndex();
 	}
 
 	function enabledValueIndex(value:T):Int {
@@ -399,4 +410,48 @@ class ComboBox<T> implements View {
 	}
 
 	static function sameValue(left:Dynamic, right:Dynamic):Bool return left == right;
+
+	static function sameOption<T>(left:SelectOption<T>, right:SelectOption<T>):Bool
+		return left == right || left.key == right.key && left.label == right.label && sameValue(left.value, right.value)
+			&& left.enabled == right.enabled;
+
+	static function sameStyle(left:Null<LayoutStyle>, right:Null<LayoutStyle>):Bool {
+		if (left == null || right == null) return left == right;
+		return haxeon.Diff.mask(left, right) == 0;
+	}
+}
+
+/**
+ * A combo box's state while it is mounted: the value the user chose, the query they typed, and its list's opening and
+ * active option.
+ */
+class ComboBoxState<T> implements Observable {
+	internal var value:T;
+
+	/** The label of the selection the query last followed. */
+	internal var label:String;
+
+	internal var query:String;
+	internal var open:Bool = false;
+	internal var active:Int = -1;
+
+	/** The caller's last value, which only a different value replaces. */
+	@:unobservable var given:T;
+
+	/** The open list's option rows, so the field's keys can move focus into the list. */
+	@:unobservable internal final popupLink = new SelectionPopupLink();
+
+	internal function new(value:T, label:String) {
+		this.value = value;
+		given = value;
+		this.label = label;
+		query = label;
+	}
+
+	/** Takes the caller's `value` where it differs from the last one it gave. */
+	internal function adopt(value:T):Void {
+		if (haxeon.Equality.sameForChange(given, value)) return;
+		given = value;
+		this.value = value;
+	}
 }

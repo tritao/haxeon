@@ -4,7 +4,6 @@ import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
-import std.reactive.Signal;
 import haxeon.ui.Insets;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutAxis;
@@ -238,6 +237,8 @@ class Tabs implements Stateful<TabsState> {
 		};
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
+		// The close targets of the tabs shown now: a closed tab's goes with it.
+		var closeTargets:Map<String, TabCloseTarget> = new Map();
 		var drag = dragged() ? state.drag : null;
 		for (item in items) {
 			var tabKey = item.key;
@@ -256,13 +257,12 @@ class Tabs implements Stateful<TabsState> {
 			// What the strip adds to each tab button goes through its modifier: the button owns its root.
 			var tabIndex = buttonNodes.length;
 			var buttonModifier = new RootModifier();
-			var closeFocus:Null<Signal<Bool>> = null;
+			var closeTarget:Null<TabCloseTarget> = null;
 			if (item.onClose != null) {
-				var focus = context.lazyState(context.id("tab-close-focus:" + tabKey),
-					() -> new Signal(false))
-					.value;
-				trackFocus(buttonModifier, focus);
-				closeFocus = focus;
+				var target = state.closeTargets.get(tabKey) ?? new TabCloseTarget();
+				closeTargets.set(tabKey, target);
+				trackFocus(buttonModifier, target);
+				closeTarget = target;
 			}
 			if (drag != null) installTabDragHandlers(buttonModifier, tabKey, drag, latest);
 			if (item.enabled && onTabContextMenu != null) {
@@ -310,8 +310,8 @@ class Tabs implements Stateful<TabsState> {
 				event.stopPropagation();
 				closeTab(latest(), tabKey);
 			}, UiEventPhase.Capture);
-			var headerContent = closeFocus == null ? buttonNode : buildClosableHeader(context, item, buttonNode,
-				closeFocus, latest);
+			var headerContent = closeTarget == null ? buttonNode : buildClosableHeader(context, item, buttonNode,
+				closeTarget, latest);
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
 			if (tabKey == active) {
@@ -334,6 +334,7 @@ class Tabs implements Stateful<TabsState> {
 			// The header is the strip's own node around the button: hosts may add to it.
 			if (onTabHeaderBuilt != null) onTabHeaderBuilt(tabKey, header);
 		}
+		state.closeTargets = closeTargets;
 		return strip;
 	}
 
@@ -366,7 +367,7 @@ class Tabs implements Stateful<TabsState> {
 		return viewport;
 	}
 
-	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, focused:Signal<Bool>,
+	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, target:TabCloseTarget,
 			@:escaping latest:Void->Tabs):RenderNode {
 		var tabKey = item.key;
 		var rowStyle = new LayoutStyle {
@@ -377,15 +378,13 @@ class Tabs implements Stateful<TabsState> {
 		var row = context.createNode(context.rootId("tab-actions:" + tabKey), LayoutVisualKind.Box, rowStyle);
 		row.hitTestSelf = false;
 		row.add(buttonNode);
-		var hover = context.lazyState(context.id("tab-close-hover:" + tabKey),
-			() -> new Signal(false)).value;
-		var slot = context.build(new TabCloseSlot("tab-close-slot:" + tabKey, tabKey, item.label, item.enabled, hover,
-			focused, latest));
+		var slot = context.build(new TabCloseSlot("tab-close-slot:" + tabKey, tabKey, item.label, item.enabled, target,
+			latest));
 		row.onTargetBubble(UiEventKind.HoverEnter, event -> {
-			if (event.target.equals(row.id)) hover.value = true;
+			if (event.target.equals(row.id)) target.hovered = true;
 		});
 		row.onTargetBubble(UiEventKind.HoverLeave, event -> {
-			if (event.target.equals(row.id)) hover.value = false;
+			if (event.target.equals(row.id)) target.hovered = false;
 		});
 		row.add(slot);
 		return row;
@@ -394,9 +393,9 @@ class Tabs implements Stateful<TabsState> {
 	internal static function closeTabFromSlot(tabs:Tabs, tabKey:String):Void
 		closeTab(tabs, tabKey);
 
-	internal static function trackFocus(modifier:RootModifier, focused:Signal<Bool>):Void {
-		modifier.on(UiEventKind.Focus, _ -> focused.value = true, UiEventPhase.Capture);
-		modifier.on(UiEventKind.Blur, _ -> focused.value = false, UiEventPhase.Capture);
+	internal static function trackFocus(modifier:RootModifier, target:TabCloseTarget):Void {
+		modifier.on(UiEventKind.Focus, _ -> target.focused = true, UiEventPhase.Capture);
+		modifier.on(UiEventKind.Blur, _ -> target.focused = false, UiEventPhase.Capture);
 	}
 
 	/** Calls the close action of the tab `tabKey` in the latest description, if it still has one. */
@@ -526,8 +525,19 @@ class TabsState implements Observable {
 	@:unobservable internal var scrolledTo:String = "";
 	@:unobservable internal final drag:TabDragState = new TabDragState();
 
+	/** The close targets of the closable tabs the strip last showed, by tab key. */
+	@:unobservable internal var closeTargets:Map<String, TabCloseTarget> = new Map();
+
 	internal function new(selected:String)
 		this.selected = selected;
+}
+
+/** Whether a closable tab shows its close target: while the pointer is over its header or focus is in it. */
+internal class TabCloseTarget implements Observable {
+	public var hovered = false;
+	public var focused = false;
+
+	public function new() {}
 }
 
 /** A tab's page, a component in its panel's scope so the strip can keep it alive while another tab is selected. */
@@ -639,18 +649,16 @@ private class TabCloseSlot implements Component {
 	final tabKey:String;
 	final label:String;
 	final enabled:Bool;
-	final hover:Signal<Bool>;
-	final focused:Signal<Bool>;
+	final target:TabCloseTarget;
 	final latest:Void->Tabs;
 
-	public function new(key:String, tabKey:String, label:String, enabled:Bool, hover:Signal<Bool>,
-			focused:Signal<Bool>, @:escaping latest:Void->Tabs) {
+	public function new(key:String, tabKey:String, label:String, enabled:Bool, target:TabCloseTarget,
+			@:escaping latest:Void->Tabs) {
 		this.key = key;
 		this.tabKey = tabKey;
 		this.label = label;
 		this.enabled = enabled;
-		this.hover = hover;
-		this.focused = focused;
+		this.target = target;
 		this.latest = latest;
 	}
 
@@ -660,7 +668,7 @@ private class TabCloseSlot implements Component {
 		if (!(previous is TabCloseSlot)) return false;
 		var other:TabCloseSlot = cast previous;
 		return key == other.key && tabKey == other.tabKey && label == other.label && enabled == other.enabled
-			&& hover == other.hover && focused == other.focused;
+			&& target == other.target;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -692,8 +700,8 @@ private class TabCloseSlot implements Component {
 		var closeModifier = new RootModifier();
 		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());
 		closeModifier.on(UiEventKind.PointerUp, event -> event.stopPropagation());
-		closeModifier.visible = hover.value || focused.value;
-		Tabs.trackFocus(closeModifier, focused);
+		closeModifier.visible = target.hovered || target.focused;
+		Tabs.trackFocus(closeModifier, target);
 		slot.add(context.build(close, closeModifier));
 		return slot;
 	}

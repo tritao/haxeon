@@ -15,7 +15,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -41,7 +41,7 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal class SelectionPopup implements Component {
+internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 	/** The style type of the options list, "selection-popup". */
 	public static final WidgetType = new StyleType("selection-popup");
 
@@ -115,11 +115,11 @@ internal class SelectionPopup implements Component {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot {
-		return buildControl(context, context.rootId("selection-popup"));
-	}
+	public function createState(context:BuildContext):SelectionPopupScrollState
+		return new SelectionPopupScrollState(activeIndex);
 
-	function buildControl(context:BuildContext, dropdownId:WidgetId):RenderNode {
+	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
+		var dropdownId = context.rootId("selection-popup");
 		var latest = context.latestOf(this);
 		link.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
@@ -161,8 +161,6 @@ internal class SelectionPopup implements Component {
 		dropdown.on(UiEventKind.Scroll, ownWheel);
 		var optionParent:RenderNode;
 		{
-			var scrollState = context.scopedState(context.id("option-scroll"),
-				() -> new SelectionPopupScrollState(activeIndex)).value;
 			if (scrollState.activeIndex != activeIndex) {
 				scrollState.activeIndex = activeIndex;
 				scrollState.revealPending = true;
@@ -298,9 +296,11 @@ private class SelectionPopupContent implements View {
 	public function build(context:BuildContext):ViewRoot return node;
 }
 
-private class SelectionPopupScrollState {
+/** The popup's state while it is open: its options' scroll offset, and whether to reveal the active option. */
+internal class SelectionPopupScrollState {
 	public final controller = new ScrollController();
 	public var activeIndex:Int;
 	public var revealPending = true;
+
 	public function new(activeIndex:Int) this.activeIndex = activeIndex;
 }
