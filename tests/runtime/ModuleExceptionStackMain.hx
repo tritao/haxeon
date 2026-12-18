@@ -46,7 +46,7 @@ class ModuleExceptionStackMain {
 				build.artifact.hashLink().runtimeIdentity).unwrap();
 		var message:Null<String> = null;
 		try {
-			live.callInt(live.requireFunctionId("main"));
+			live.callInt(live.requireFunctionId("Main.main"));
 		} catch (error:haxe.Exception) {
 			message = error.message;
 		}
