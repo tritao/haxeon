@@ -28,6 +28,7 @@ class NullSafetySettingMain {
 	static function main():Void {
 		testManifest();
 		testCompilerInputs();
+		testListedSources();
 		testHaxeMacro();
 		Sys.println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
 	}
@@ -125,6 +126,28 @@ class NullSafetySettingMain {
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
 		expect(service.compiler.options.nullSafety.length == 3, "the language service's compiler takes them");
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A manifest that lists its `sources` compiles those, but the modules they import come from its roots too, so the
+	 * package's setting covers what the roots hold, and not only the files listed.
+	 */
+	static function testListedSources():Void {
+		var root = temporaryDirectory("null-safety-listed"), app = Path.join([root, "app"]);
+		write(app, "haxeon.json",
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sources":["src/Main.hx"],"sourceRoots":["src","../shared"],'
+			+ '"nullSafety":"warn"}');
+		write(app, "src/Main.hx", "\n");
+		write(app, "src/Helper.hx", "\n");
+		write(root, "shared/Fixture.hx", "\n");
+		write(root, "shared/parts/Part.hx", "\n");
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
+			rules = [for (rule in CompilerInputs.of(project, layout).nullSafety) rule.argument()];
+		rules.sort(Reflect.compare);
+		expect(rules.join(" ") == "warn:Fixture warn:Helper warn:Main warn:parts",
+			"a listed package's rules cover what its roots hold: " + rules.join(" "));
 		FileTree.remove(root);
 	}
 

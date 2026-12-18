@@ -202,16 +202,25 @@ class CompilerInputs {
 
 	/**
 	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: its
-	 * package name when its `scoped` roots hold sources, and for its `unscopedRoots` each top-level entry they hold among its
-	 * sources, a directory as a package and a file as a module (rules on them reach every module below). A package without
-	 * sources (a native provider, whose name need not be a dot path) has none.
+	 * package name when its `scoped` roots hold sources, and for its `unscopedRoots` each top-level entry they hold, a
+	 * directory as a package and a file as a module (rules on them reach every module below). A manifest that lists its
+	 * `sources` compiles those, but its roots still serve the modules they import, so what the roots hold counts as well. A
+	 * package without sources (a native provider, whose name need not be a dot path) has none.
 	 */
 	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
 		var scopedSources = false,
 			entries:Array<String> = [],
 			dirGroups:Map<String, Array<Array<String>>> = [],
-			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))];
-		for (source in resolvedPackage.sources) {
+			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))],
+			files = resolvedPackage.sources;
+		if (resolvedPackage.manifest.legacySources.length > 0 && resolvedPackage.sources.length > 0) {
+			var listed:Map<String, Bool> = [for (source in resolvedPackage.sources) source => true];
+			files = resolvedPackage.sources.copy();
+			for (file in PackageResolver.collectSources(unscopedRoots))
+				if (!listed.exists(file))
+					files.push(file);
+		}
+		for (source in files) {
 			var path = Path.normalize(source), owner:Null<String> = null;
 			// The innermost root holding the file, as nested roots would name its module.
 			for (root in roots)

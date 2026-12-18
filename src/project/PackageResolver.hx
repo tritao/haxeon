@@ -335,7 +335,8 @@ class PackageResolver {
 		return FileSystem.fullPath(path);
 	}
 
-	static function collectSources(sourceRoots:Array<String>):Array<String> {
+	/** Every `.hx` file under `sourceRoots`, as full paths, sorted. */
+	public static function collectSources(sourceRoots:Array<String>):Array<String> {
 		var result:Array<String> = [];
 		for (sourceRoot in sourceRoots)
 			collect(sourceRoot, result);
