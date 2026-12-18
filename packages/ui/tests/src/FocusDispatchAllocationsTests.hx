@@ -3,9 +3,9 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Event construction and listener setup precede the measured dispatch interval. */
@@ -17,8 +17,8 @@ import std.test.Expect;
 	static var deliveries:Int;
 
 	public static function prepare():Void {
-		var root = new RenderNode(new WidgetId(1)), wrapper = new RenderNode(new WidgetId(2));
-		target = new RenderNode(new WidgetId(3));
+		var root = new RenderNode(new NodeId(1)), wrapper = new RenderNode(new NodeId(2));
+		target = new RenderNode(new NodeId(3));
 		root.add(wrapper);
 		wrapper.add(target);
 		for (node in [root, wrapper, target]) {

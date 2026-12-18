@@ -1,8 +1,8 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutTransaction;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
@@ -65,7 +65,7 @@ function main():Int {
 	var checked:LayoutDirection = cast escaped;
 	if (checked != LayoutDirection.LeftToRight) return 3;
 	// The computed style is already resolved: it goes through the node's setter, not the constructor's LayoutStyle.
-	var node = new RenderNode(new WidgetId(1), LayoutVisualKind.Box);
+	var node = new RenderNode(new NodeId(1), LayoutVisualKind.Box);
 	node.style = style;
 	LayoutTransaction.check(node);
 	// Absolute positioning is the node record's flag 1 << 1.
@@ -73,7 +73,7 @@ function main():Int {
 	var invalid = new LayoutStyle();
 	invalid.width = LayoutAxis.fixed(-1);
 	var rejected = false;
-	try LayoutTransaction.check(new RenderNode(new WidgetId(2), LayoutVisualKind.Box, invalid)) catch (_:Exception)
+	try LayoutTransaction.check(new RenderNode(new NodeId(2), LayoutVisualKind.Box, invalid)) catch (_:Exception)
 		rejected = true;
 	return rejected ? 42 : 6;
 }

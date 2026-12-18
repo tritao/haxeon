@@ -59,14 +59,14 @@ import std.test.Expect;
 	events.focusEvent(control.id, UiEventKind.Focus);
 	events.focusEvent(control.id, UiEventKind.Blur);
 	if (focuses != 1 || blurs != 1) return Expect.fail("check 6");
-	var owner = context.renderScopeAt(control);
+	var owner = context.componentScopeAt(control);
 	if (owner == null || owner.root != root) return Expect.fail("check 2");
-	if (context.renderScopeAt(extra) != null || owner.owns(extra)
+	if (context.componentScopeAt(extra) != null || owner.owns(extra)
 		|| !owner.owns(root.children[0])) return Expect.fail("check 13");
 	context.interactionStates.set(control.id, StyleState.Hovered);
 	// The state write wakes the body that styled itself from it.
 	if (!owner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	var refreshed = root;
 	var refreshedSemantics = refreshed.semantics;
@@ -96,12 +96,12 @@ import std.test.Expect;
 	var cachedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();
 	var cachedControl = cachedRoot;
-	var cachedOwner = context.renderScopeAt(cachedControl);
+	var cachedOwner = context.componentScopeAt(cachedControl);
 	if (cachedOwner == null) return Expect.fail("check 9");
 	context.interactionStates.set(cachedControl.id, StyleState.Hovered);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(cachedRoot);
+	context.flushComponentScopes(cachedRoot);
 	context.beginFrame();
 	var reusedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();
@@ -111,7 +111,7 @@ import std.test.Expect;
 	context.interactionStates.set(cachedControl.id, StyleState.Focused);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(reusedRoot);
+	context.flushComponentScopes(reusedRoot);
 	context.beginFrame();
 	reusedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();

@@ -9,14 +9,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -25,7 +25,7 @@ import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
 class TableView implements Stateful<TableState> {
-	static final Slot = new haxeon.ui.core.Key("table-view");
+	static final SlotKey = new haxeon.ui.core.Key("table-view");
 
 	/** The kind of component it is, "table-view". */
 	public static final Kind = new StyleType("table-view");
@@ -191,8 +191,8 @@ class TableView implements Stateful<TableState> {
 			if (rowChanged && onRowSelected != null) onRowSelected(row);
 			if (onCellSelected != null) onCellSelected(row, column);
 		};
-		var cellIds:Map<String, WidgetId> = new Map();
-		var handleCellKeyDown = (row:Int, column:Int, id:WidgetId, event:UiEvent) -> {
+		var cellIds:Map<String, NodeId> = new Map();
+		var handleCellKeyDown = (row:Int, column:Int, id:NodeId, event:UiEvent) -> {
 			var nextRow = row;
 			var nextColumn = column;
 			switch (event.key) {
@@ -252,7 +252,7 @@ class TableView implements Stateful<TableState> {
 			return '$rowKey:${columns[column].key}';
 		}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
 			return state.selectedRow == row && state.selectedColumn == column;
-		}, handleCellKeyDown, (row:Int, column:Int, id:WidgetId) -> {
+		}, handleCellKeyDown, (row:Int, column:Int, id:NodeId) -> {
 			var key = cellKey(row, column);
 			cellIds.set(key, id);
 			if (state.pendingFocus == key) {
@@ -266,7 +266,7 @@ class TableView implements Stateful<TableState> {
 			}, (index:Int) -> {
 			toggleSort(state, index);
 		}, state.sortColumn, state.sortAscending);
-		var children:Array<KeyedView> = [new KeyedView("header", header), new KeyedView("body", body)];
+		var children:Array<Keyed> = [new Keyed("header", header), new Keyed("body", body)];
 		// The table root owns the grid semantics; the nested body remains a scroll region.
 		var semantics = new Semantics(AccessibilityRole.Grid) {
 			rowCount = rowCount,
@@ -383,7 +383,7 @@ class TableState implements Observable {
 }
 
 private class TableHeader implements View {
-	static final Slot = new Key("header");
+	static final SlotKey = new Key("header");
 
 	final columns:Array<TableColumn>;
 	final headerHeight:Float;
@@ -413,7 +413,7 @@ private class TableHeader implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var viewportStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(headerHeight),
@@ -426,11 +426,11 @@ private class TableHeader implements View {
 				height = LayoutAxis.fixed(headerHeight),
 				transform = Transform2D.identity().translated(-controller.offsetX, 0.0)
 			};
-			var headerCells:Array<KeyedView> = [];
+			var headerCells:Array<Keyed> = [];
 			for (index in 0...columns.length) {
 				var column = columns[index];
 				var columnIndex = index;
-				headerCells.push(new KeyedView('column:${column.key}', new TableHeaderCell(column, columnIndex,
+				headerCells.push(new Keyed('column:${column.key}', new TableHeaderCell(column, columnIndex,
 					headerHeight, sortColumn == columnIndex ? (sortAscending ? " ↑" : " ↓") : "",
 					(delta:Float) -> {
 						onResize(columnIndex, delta);
@@ -526,7 +526,7 @@ private class TableHeaderCell implements Stateful<TableColumnResizeState> {
 			}
 			onSort();
 		});
-		node.add(context.withScope(new Key("content"), () -> {
+		node.add(context.withSlot(new Key("content"), () -> {
 			return new Text(column.label + sortSuffix).build(context);
 		}));
 		return node;
@@ -542,7 +542,7 @@ internal class TableColumnResizeState {
 }
 
 private class TableSelectionCell implements View {
-	static final Slot = new Key("selection");
+	static final SlotKey = new Key("selection");
 
 	final child:View;
 	final selected:Bool;
@@ -553,14 +553,14 @@ private class TableSelectionCell implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
 			};
 			var node = context.createNode(context.rootId("table-selection"), LayoutVisualKind.Box, style);
-			node.add(context.withScope(new Key("content"), () -> child.build(context)));
+			node.add(context.buildKeyed(new Key("content"), child));
 			return node;
 		});
 	}

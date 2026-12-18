@@ -12,7 +12,7 @@ import components.DemoCard;
 import components.DemoGrid;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
@@ -25,7 +25,7 @@ class OverviewPage {
 			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Haxeon UI",
 			"A Haxe-native UI framework for stateful applications, accessible controls and rich graphics.");
 

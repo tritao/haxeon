@@ -14,7 +14,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -191,23 +191,23 @@ class SearchPicker implements Stateful<SearchPickerState> {
 				state.focusPending = false;
 			}
 		});
-		var inputChildren:Array<KeyedView> = [];
-		if (!prefix.isEmpty()) inputChildren.push(new KeyedView("prefix",
+		var inputChildren:Array<Keyed> = [];
+		if (!prefix.isEmpty()) inputChildren.push(new Keyed("prefix",
 			new Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
-		inputChildren.push(new KeyedView("field", focusedInput));
+		inputChildren.push(new Keyed("field", focusedInput));
 		var inputRowStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6
 		};
-		var rows = [new KeyedView("input", new Row(inputChildren, inputRowStyle))];
+		var rows = [new Keyed("input", new Row(inputChildren, inputRowStyle))];
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
 		if (model.count() == 0) {
 			listStyle.padding = new Insets(10, 6, 10, 6);
-			rows.push(new KeyedView("empty",
+			rows.push(new Keyed("empty",
 				new Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
 		} else {
-			rows.push(new KeyedView("list",
+			rows.push(new Keyed("list",
 				new VirtualList(model.count(), rowHeight, index -> {
 					var isSelected = model.enabledAt(index) && index == model.selectedIndex();
 					return new SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
@@ -293,7 +293,7 @@ private class SearchPickerRow implements View {
 			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
 		var modifier = new haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
-		var rowId:Null<haxeon.ui.core.WidgetId> = null;
+		var rowId:Null<haxeon.ui.core.NodeId> = null;
 		modifier.on(UiEventKind.Click, event -> {
 			if (event.button != 0) return;
 			activate();

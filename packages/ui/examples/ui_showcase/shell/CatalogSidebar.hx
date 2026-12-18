@@ -12,7 +12,7 @@ import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.layout.Column;
@@ -45,7 +45,7 @@ struct CatalogSidebar implements Component implements Equatable {
 			childGap = 8.0,
 			background = explorer.paletteSidebar()
 		};
-		var children:Array<KeyedView> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
+		var children:Array<Keyed> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
 		var searchStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(38.0),
@@ -61,7 +61,7 @@ struct CatalogSidebar implements Component implements Equatable {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
 		children.push(explorer.keyed("search", search));
-		var navItems:Array<KeyedView> = [];
+		var navItems:Array<Keyed> = [];
 		var lastGroup:Null<String> = null;
 		for (page in ExplorerCatalog.all()) {
 			if (explorer.state.searchText.length > 0
@@ -85,7 +85,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		return new Column(children, style);
 	}
 
-	static function appendNav(explorer:UiExplorer, children:Array<KeyedView>, page:ExplorerPage):Void {
+	static function appendNav(explorer:UiExplorer, children:Array<Keyed>, page:ExplorerPage):Void {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36.0),

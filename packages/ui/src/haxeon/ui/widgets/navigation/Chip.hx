@@ -77,7 +77,7 @@ class Chip implements Component {
 	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(Kind.name));
 
 
-	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildChip(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
@@ -110,8 +110,7 @@ class Chip implements Component {
 		switch trailing {
 			case None:
 			case Chevron:
-				node.add(context.withScope(new Key("trailing"),
-					() -> new Icon(IconName.ChevronDown, 14.0, foreground).build(context)));
+				node.add(context.buildKeyed(new Key("trailing"), new Icon(IconName.ChevronDown, 14.0, foreground)));
 			case Clear(onClear):
 				var clearStyle = new LayoutStyle {
 					width = LayoutAxis.fixed(24.0),
@@ -120,7 +119,7 @@ class Chip implements Component {
 					childAlignY = LayoutAlignmentY.Center,
 					childDistribution = LayoutDistribution.Center
 				};
-				var clear = context.withScope(new Key("clear"), () -> {
+				var clear = context.withSlot(new Key("clear"), () -> {
 					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
 					clearNode.focusable = true;
 					clearNode.enabled = true;

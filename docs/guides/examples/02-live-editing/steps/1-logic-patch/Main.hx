@@ -9,7 +9,7 @@ import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -34,10 +34,10 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			childGap = 12
 		};
 		return new Column([
-			new KeyedView("title", new Text("My first app")),
-			new KeyedView("count", new Text('Count: ${Main.count.value}')),
-			new KeyedView("button", new Button("Add 2", null, () -> Main.count.value = Main.count.value + 2)),
-			new KeyedView("reset", new Button("Reset", null, () -> Main.count.value = 0))
+			new Keyed("title", new Text("My first app")),
+			new Keyed("count", new Text('Count: ${Main.count.value}')),
+			new Keyed("button", new Button("Add 2", null, () -> Main.count.value = Main.count.value + 2)),
+			new Keyed("reset", new Button("Reset", null, () -> Main.count.value = 0))
 		], style);
 	}
 

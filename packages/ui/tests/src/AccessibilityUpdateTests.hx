@@ -586,7 +586,7 @@ class SplitCollapseScene implements View {
 	public function new() {}
 
 	function buildPanel(context:BuildContext):RenderNode {
-		return context.withScope(new haxeon.ui.core.Key("global-panel"), () -> {
+		return @:privateAccess context.withSlot(new haxeon.ui.core.Key("global-panel"), () -> {
 			var panel = AccessibilityUpdateTests.node(context, "panel", 300, 200, AccessibilityRole.Group, "Editor");
 			// Unchanged intermediate child relative to `panel`.
 			var content = AccessibilityUpdateTests.node(context, "content", 280, 160, AccessibilityRole.List, "Lines");
@@ -641,7 +641,7 @@ class SplitCollapseScene implements View {
 		var clip = new RenderNode(context.id("synth-clip"), LayoutVisualKind.Box, clipStyle);
 		clip.enabled = !clipDisabled.value;
 		if (!moveOutOfClip.value) {
-			clip.add(context.withScope(new haxeon.ui.core.Key("movable-item"),
+			clip.add(@:privateAccess context.withSlot(new haxeon.ui.core.Key("movable-item"),
 				() -> AccessibilityUpdateTests.node(context, "movable", 160, 20, AccessibilityRole.Button, "Movable")));
 		}
 		if (addReplacementInClip.value) {
@@ -650,7 +650,7 @@ class SplitCollapseScene implements View {
 		}
 		root.add(clip);
 		if (moveOutOfClip.value) {
-			root.add(context.withScope(new haxeon.ui.core.Key("movable-item"),
+			root.add(@:privateAccess context.withSlot(new haxeon.ui.core.Key("movable-item"),
 				() -> AccessibilityUpdateTests.node(context, "movable", 160, 20, AccessibilityRole.Button, "Movable")));
 		}
 		if (modal.value) {

@@ -28,7 +28,7 @@ import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
-	static final Slot = new haxeon.ui.core.Key("popup");
+	static final SlotKey = new haxeon.ui.core.Key("popup");
 
 	/** The style type of the popup's root, "popup". */
 	public static final Kind = new StyleType("popup");
@@ -151,7 +151,7 @@ class Popup implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var rootStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -221,7 +221,7 @@ class Popup implements View {
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
 			var content = context.withStyleParent(panelComputed,
-				() -> context.withScope(new Key("content"), () -> child.build(context)));
+				() -> context.buildKeyed(new Key("content"), child));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
 			if (anchor != null) panel.anchor = new LayoutAnchor(AnchorTarget.Area(anchor),
 				side: AnchorSide.Below,

@@ -6,7 +6,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
@@ -44,10 +44,10 @@ class CircuitHud implements View {
 		var labelStyle = new LayoutStyle();
 		labelStyle.width = LayoutAxis.grow();
 		return new Row([
-			new KeyedView("status", new Text(status, labelStyle, Color.rgba(0.94, 0.96, 1, 1))),
-			new KeyedView("sound",
+			new Keyed("status", new Text(status, labelStyle, Color.rgba(0.94, 0.96, 1, 1))),
+			new Keyed("sound",
 				new Button(soundEnabled() ? "Sound on" : "Sound off", null, toggleSound)),
-			new KeyedView("restart", new Button("Restart", null, restart))
+			new Keyed("restart", new Button("Restart", null, restart))
 		], style).build(buildContext);
 	}
 }

@@ -8,7 +8,7 @@ class UiEvent {
 	public final kind:UiEventKind;
 
 	/** The widget the event is aimed at: the one under the pointer, or the focused one for keys and text. */
-	public final target:WidgetId;
+	public final target:NodeId;
 
 	/** The pointer's x in viewport coordinates, as `globalX`; 0 for keys, text and focus. */
 	public final x:Float;
@@ -57,7 +57,7 @@ class UiEvent {
 	public var localY(default, null):Float;
 
 	/** The widget whose handler is running now, as the event travels its path. */
-	public var currentTarget:Null<WidgetId>;
+	public var currentTarget:Null<NodeId>;
 
 	/** Where the event is on its path: going down to the target, at it, or coming back up. */
 	public var phase:UiEventPhase;
@@ -76,7 +76,7 @@ class UiEvent {
 
 	/** Whether a handler called `stopImmediatePropagation`: no further handler sees it, on this widget either. */
 	public var immediatePropagationStopped(default, null):Bool;
-	internal var pointerCaptureTarget(default, null):Null<WidgetId>;
+	internal var pointerCaptureTarget(default, null):Null<NodeId>;
 	internal var pointerNativeCaptureRequested(default, null):Bool;
 	internal var pointerReleaseRequested(default, null):Bool;
 	internal var pointerCancelRequested(default, null):Bool;
@@ -86,7 +86,7 @@ class UiEvent {
 	 * gesture can make its own. Throws without a kind or target.
 	 */
 	public function new(kind:UiEventKind,
-			target:WidgetId,
+			target:NodeId,
 			x:Float = 0.0,
 			y:Float = 0.0,
 			deltaX:Float = 0.0,

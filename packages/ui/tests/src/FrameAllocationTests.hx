@@ -7,7 +7,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
@@ -36,7 +36,7 @@ class ValueRow implements Component {
 		return previous is ValueRow && (cast previous:ValueRow).value == value;
 
 	public function body(context:BuildContext):ViewRoot
-		return new Row([new KeyedView("label", new Text(label)), new KeyedView("value", new Text(value.value))])
+		return new Row([new Keyed("label", new Text(label)), new Keyed("value", new Text(value.value))])
 			.build(context);
 }
 
@@ -92,7 +92,7 @@ class FrameAllocations {
 		var values = [for (_ in 0...rows) new Signal<String>("one")];
 		var labels = [for (row in 0...rows) 'Row $row'];
 		var keys = [for (row in 0...rows) 'row$row'];
-		var root:View = new KeyedRoot("page", () -> new Column([for (row in 0...rows) new KeyedView(keys[row],
+		var root:View = new KeyedRoot("page", () -> new Column([for (row in 0...rows) new Keyed(keys[row],
 			new ValueRow(keys[row], labels[row], values[row]))]));
 		ui.submit(root, frame);
 		// Each row's value goes from "one" to "two" and back: the first pass settles every cache that sees both.

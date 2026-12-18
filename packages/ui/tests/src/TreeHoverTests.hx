@@ -7,7 +7,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
@@ -28,7 +28,7 @@ private class Files implements TreeViewModel {
 	public function extentAt(key:String):Float return 24.0;
 	public function revision():Int return 1;
 	public function buildItem(key:String):View return new Row([
-		new KeyedView("label",
+		new Keyed("label",
 			new SizedBox(new haxeon.ui.widgets.text.MiddleEllipsisText(key + ".hx", false)))
 	]);
 }

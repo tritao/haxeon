@@ -160,7 +160,7 @@ class SplitView implements Stateful<SplitState> {
 		var leadingPaneStyle = leadingPane.style;
 		leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
 		leadingPane.style = leadingPaneStyle;
-		var leadingNode = context.withScope(new Key("leading"), () -> {
+		var leadingNode = context.withSlot(new Key("leading"), () -> {
 			return leading.build(context);
 		});
 		leadingPane.add(paneContent(context, "leading-content", leadingNode));
@@ -269,7 +269,7 @@ class SplitView implements Stateful<SplitState> {
 		var trailingPaneStyle = trailingPane.style;
 		trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
 		trailingPane.style = trailingPaneStyle;
-		var trailingNode = context.withScope(new Key("trailing"), () -> {
+		var trailingNode = context.withSlot(new Key("trailing"), () -> {
 			return trailing.build(context);
 		});
 		trailingPane.add(paneContent(context, "trailing-content", trailingNode));

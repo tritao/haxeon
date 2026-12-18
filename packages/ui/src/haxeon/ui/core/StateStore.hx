@@ -2,16 +2,16 @@ package haxeon.ui.core;
 
 import haxeon.ui.IntNodeMap;
 
-import haxeon.ui.core.Key.WidgetPath;
+import haxeon.ui.core.Key.NodePath;
 
-import haxeon.ui.core.RenderScope;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.ComponentScope;
+import haxeon.ui.core.NodeId;
 
 /** Haxe-owned per-widget state retained while views are rebuilt. */
 class StateStore implements Disposable {
 	final handles:IntNodeMap<Dynamic> = new IntNodeMap(64);
 	/** A native scope is its own lifetime record, rather than a signal-valued state wrapper. */
-	final scopes:IntNodeMap<RenderScope> = new IntNodeMap(64);
+	final scopes:IntNodeMap<ComponentScope> = new IntNodeMap(64);
 	// A cached alternative owns its component instances even when their widget IDs match the visible alternative.
 	var nextScopeId:Int = 1;
 	final retainedWidgetScratch:IdSet = new IdSet(256);
@@ -66,7 +66,7 @@ class StateStore implements Disposable {
 		child);
 
 	final disposers:IntNodeMap<Void->Void>;
-	final paths:IntNodeMap<WidgetPath>;
+	final paths:IntNodeMap<NodePath>;
 	/** The IDs in `paths`, oldest first, so a prune can walk them in place instead of snapshotting the map's keys. */
 	final pathIds:Array<Int> = [];
 	/** The resources released when a frame no longer uses them, walked by index (`IdSet.at`). */
@@ -93,7 +93,7 @@ class StateStore implements Disposable {
 	}
 
 	/** The value stored for `id`: a mount's state or a node's binding. Throws when there is none. */
-	internal function value(id:WidgetId):Dynamic {
+	internal function value(id:NodeId):Dynamic {
 		if (!handles.exists(id.value)) throw new Exception('Widget state has not been initialized for ${describe(id)}');
 		return handles.get(id.value);
 	}
@@ -102,7 +102,7 @@ class StateStore implements Disposable {
 	 * The ID for `path`, whose hash is `hash`: the hash's own unless another path holds it, then the next free one, so
 	 * state belonging to another scoped path is never aliased.
 	 */
-	public function resolveWidgetId(hash:Int, path:WidgetPath):WidgetId {
+	public function resolveNodeId(hash:Int, path:NodePath):NodeId {
 		var value = hash & 0x7fffffff;
 		if (value == 0) value = 1;
 		while (true) {
@@ -110,16 +110,16 @@ class StateStore implements Disposable {
 			if (holder == null || holder.samePath(path)) break;
 			value = value == 0x7fffffff ? 1 : value + 1;
 		}
-		var id = new WidgetId(value);
+		var id = new NodeId(value);
 		rememberPath(id, path);
 		return id;
 	}
 
 	/** Whether the path `id` was made for is recorded. */
-	public inline function knowsPath(id:WidgetId):Bool return paths.exists(id.value);
+	public inline function knowsPath(id:NodeId):Bool return paths.exists(id.value);
 
 	/** Records the key path `id` was made for: its owner when another path hashes alike, and its name in diagnostics. */
-	public function rememberPath(id:WidgetId, path:WidgetPath):Void {
+	public function rememberPath(id:NodeId, path:NodePath):Void {
 		if (id != null && path != null) {
 			var known = paths.get(id.value);
 			if (known != path) {
@@ -131,7 +131,7 @@ class StateStore implements Disposable {
 
 	/** Keep diagnostic paths only for mounted nodes or retained application state. */
 	public function prunePaths(mounted:IntNodeMap<RenderNode>):Void
-		prunePathsWithRetained(mounted, retainedWidgetIds(mounted));
+		prunePathsWithRetained(mounted, retainedNodeIds(mounted));
 
 	internal function prunePathsWithRetained(mounted:IntNodeMap<RenderNode>, retained:IdSet):Void {
 		var read = 0, write = 0;
@@ -148,7 +148,7 @@ class StateStore implements Disposable {
 	 * Gives the widget `id` its state `initial` if it has none yet, and keeps its state for this frame. Throws without
 	 * an id.
 	 */
-	public function initialize<T>(id:WidgetId, initial:T):Void {
+	public function initialize<T>(id:NodeId, initial:T):Void {
 		if (id == null) throw new Exception("State requires a widget ID");
 		if (!handles.exists(id.value)) handles.set(id.value, initial);
 		markUsed(id);
@@ -167,7 +167,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Borrowed membership for one key-cache prune, including hidden native bodies. */
-	@:allow(haxeon.ui.core.BuildContext) function retainedWidgetIds(mounted:IntNodeMap<RenderNode>):IdSet {
+	@:allow(haxeon.ui.core.BuildContext) function retainedNodeIds(mounted:IntNodeMap<RenderNode>):IdSet {
 		retainedWidgetScratch.clear();
 		for (index in 0...managed.count()) {
 			var id = new ResourceId(managed.at(index));
@@ -175,21 +175,21 @@ class StateStore implements Disposable {
 			if (owner == null || owner.disposed) continue;
 			retainedWidgetScratch.add(owner.identityId);
 			var ownerRoot = owner.root;
-			if (ownerRoot != null && mounted.get(ownerRoot.id.value) != ownerRoot) retainBodyWidgetIds(ownerRoot,
+			if (ownerRoot != null && mounted.get(ownerRoot.id.value) != ownerRoot) retainBodyNodeIds(ownerRoot,
 				mounted);
 		}
 		return retainedWidgetScratch;
 	}
 
-	function retainBodyWidgetIds(node:RenderNode, mounted:IntNodeMap<RenderNode>):Void {
+	function retainBodyNodeIds(node:RenderNode, mounted:IntNodeMap<RenderNode>):Void {
 		if (!mounted.exists(node.id.value)) retainedWidgetScratch.add(node.id.value);
-		for (child in node.children) retainBodyWidgetIds(child, mounted);
+		for (child in node.children) retainBodyNodeIds(child, mounted);
 	}
 
-	internal function scopeOwner(id:ScopeResourceId):Null<RenderScope> return scopes.get(id.rawValue);
+	internal function scopeOwner(id:ScopeResourceId):Null<ComponentScope> return scopes.get(id.rawValue);
 
 	/** Install one instance owner; cached instances with the same widget identity remain independent. */
-	internal function installScope(owner:RenderScope):Void {
+	internal function installScope(owner:ComponentScope):Void {
 		var id = owner.resourceId;
 		var previous = scopes.get(id.rawValue);
 		if (previous != null && previous != owner) throw new Exception("Native scope resource already has an owner");
@@ -199,7 +199,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Releases a component's record now, outside any sweep. */
-	internal function releaseScope(owner:RenderScope):Void {
+	internal function releaseScope(owner:ComponentScope):Void {
 		var id = owner.resourceId, current = scopes.get(id.rawValue);
 		if (current != null && current != owner) return;
 		scopes.remove(id.rawValue);
@@ -294,7 +294,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Marks an initialized state as used by the current render tree. */
-	public function touch(id:WidgetId):Void {
+	public function touch(id:NodeId):Void {
 		if (id == null || !contains(id)) throw new Exception("Widget state has not been initialized");
 		markUsed(id);
 		var children = ownedStates.get(ResourceId.widget(id).rawValue);
@@ -376,7 +376,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Whether the widget `id` has state. */
-	public function contains(id:WidgetId):Bool return id != null && handles.exists(id.value);
+	public function contains(id:NodeId):Bool return id != null && handles.exists(id.value);
 
 	/** Whether the widget whose ID is `value` has state. */
 	public inline function containsValue(value:Int):Bool return handles.exists(value);
@@ -396,20 +396,20 @@ class StateStore implements Disposable {
 	};
 
 	/** The widget `id` and the key path that names it, for diagnostics. */
-	public function describe(id:WidgetId):String {
+	public function describe(id:NodeId):String {
 		if (id == null) return "null";
 		var path = paths.get(id.value);
 		return path == null ? '${id.value}' : id.value + " (" + path.toString() + ")";
 	}
 
 	/** Enables per-frame liveness cleanup for widget state without registering a disposer callback. */
-	public function trackUnmount(id:WidgetId):Void {
+	public function trackUnmount(id:NodeId):Void {
 		if (id == null || !handles.exists(id.value)) throw new Exception("State tracking requires initialized state");
 		managed.add(ResourceId.widget(id).rawValue);
 	}
 
 	/** Registers a resource cleanup callback and enables per-frame liveness cleanup. */
-	public function onUnmount(id:WidgetId, @:escaping disposer:Void->Void):Void {
+	public function onUnmount(id:NodeId, @:escaping disposer:Void->Void):Void {
 		if (id == null || disposer == null || !handles.exists(id.value)
 			|| disposers.exists(id.value))
 			throw new Exception("State disposal requires initialized state and one callback per widget ID");
@@ -466,7 +466,7 @@ class StateStore implements Disposable {
 		frameUseOrder[frameUseCount++] = id;
 	}
 
-	function markUsed(id:WidgetId):Void markUsedResource(ResourceId.widget(id));
+	function markUsed(id:NodeId):Void markUsedResource(ResourceId.widget(id));
 
 	function markUsedResource(id:ResourceId):Void {
 		if (frameActive) frameUsed.add(id.rawValue);

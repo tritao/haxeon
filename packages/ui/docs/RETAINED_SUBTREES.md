@@ -17,7 +17,7 @@ A view is either plain or a component (ADR 0044):
   stateless form; `Stateful<S>` adds one state object per mount (below). Both extend `ScopedView`.
 
 A component's mount is its slot and its kind: it mounts at the slot of its kind under the slot building it, so one of
-each kind needs no key. A caller placing two of one kind side by side gives each a slot of its own, with `KeyedView` or
+each kind needs no key. A caller placing two of one kind side by side gives each a slot of its own, with `Keyed` or
 `BuildContext.buildKeyed`; two components placed at one slot in one build throw. Another description of the same kind
 at the same slot is the same mount, so it keeps the state; a caller that shows something else there keys it apart.
 

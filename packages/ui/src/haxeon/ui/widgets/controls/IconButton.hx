@@ -77,7 +77,7 @@ class IconButton implements Component {
 		context.rootId("icon-button"));
 
 
-	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = new StyleIdentity(Button.Kind, styleId, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);

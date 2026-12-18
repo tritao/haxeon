@@ -6,7 +6,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.View;
 
 /** A view placed in its own slot: under a stable key among its siblings, or anywhere a body places two of a kind. */
-class KeyedView implements View {
+class Keyed implements View {
 	/** The view's key among its siblings. */
 	public final key:Key;
 

@@ -21,6 +21,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Renderer;
 import haxeon.ui.animation.AnimationController;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiDiagnostics;
@@ -28,7 +29,6 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.semantics.AccessibilityAudit.AccessibilityIssue;
 import haxeon.ui.semantics.Semantics;
@@ -37,7 +37,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.controls.Button;
@@ -502,8 +502,8 @@ class UiExplorer implements Disposable {
 		return resubmitted;
 	}
 
-	function findCombo():Null<WidgetId> {
-		var result:Null<WidgetId> = null;
+	function findCombo():Null<NodeId> {
+		var result:Null<NodeId> = null;
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
@@ -515,8 +515,8 @@ class UiExplorer implements Disposable {
 		return result;
 	}
 
-	function findExpandedCombo():Null<WidgetId> {
-		var result:Null<WidgetId> = null;
+	function findExpandedCombo():Null<NodeId> {
+		var result:Null<NodeId> = null;
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
@@ -678,12 +678,12 @@ class UiExplorer implements Disposable {
 		var inspection = state.inspector;
 		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId])
 			if (id != 0) {
-				var node = root.find(new WidgetId(id));
+				var node = root.find(new NodeId(id));
 				if (node != null)
 					return node;
 			}
 		if (focusTarget != 0) {
-			var node = root.find(new WidgetId(focusTarget));
+			var node = root.find(new NodeId(focusTarget));
 			if (node != null && inspector.InspectionOverlay.isNodeInPreview(this, node))
 				return node;
 		}
@@ -775,33 +775,33 @@ class UiExplorer implements Disposable {
 		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 
 		var north = new Row([
-			new KeyedView("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
+			new Keyed("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new KeyedView("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
+			new Keyed("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new KeyedView("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
+			new Keyed("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
 		var middle = new Row([
-			new KeyedView("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
+			new Keyed("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
 				LayoutAxis.fixed(edge), LayoutAxis.grow())),
-			new KeyedView("center", new SizedBox(new Text(""),
+			new Keyed("center", new SizedBox(new Text(""),
 				LayoutAxis.grow(), LayoutAxis.grow())),
-			new KeyedView("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
+			new Keyed("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
 				LayoutAxis.fixed(edge), LayoutAxis.grow()))
 		], middleStyle);
 		var south = new Row([
-			new KeyedView("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
+			new Keyed("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new KeyedView("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
+			new Keyed("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new KeyedView("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
+			new Keyed("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
 		return new Column([
-			new KeyedView("north", north),
-			new KeyedView("middle", middle),
-			new KeyedView("south", south)
+			new Keyed("north", north),
+			new Keyed("middle", middle),
+			new Keyed("south", south)
 		], columnStyle);
 	}
 
@@ -814,7 +814,7 @@ class UiExplorer implements Disposable {
 	}
 
 	function buildPage():View {
-		var items:Array<KeyedView> = [];
+		var items:Array<Keyed> = [];
 		var page = ExplorerCatalog.find(state.selectedPage);
 		if (page == null)
 			page = ExplorerCatalog.find("overview");
@@ -828,7 +828,7 @@ class UiExplorer implements Disposable {
 			TextStyleOverride.paragraph(TextWrap.WordCharacter));
 	}
 
-	function pageHeading(items:Array<KeyedView>, title:String, description:String):Void {
+	function pageHeading(items:Array<Keyed>, title:String, description:String):Void {
 		PageHeader.append(items, title, description);
 	}
 
@@ -846,7 +846,7 @@ class UiExplorer implements Disposable {
 	function focusTextEditor(label:String):Bool {
 		for (record in context.inspect())
 			if (record.visible && record.enabled && record.focusable && record.label == label)
-				return context.focusWidget(new WidgetId(record.id));
+				return context.focusWidget(new NodeId(record.id));
 		return false;
 	}
 
@@ -887,7 +887,7 @@ class UiExplorer implements Disposable {
 	function disabledButton(label:String):Button
 		return ShowcaseKit.disabledButton(this, label);
 
-	function panel(key:String, children:Array<KeyedView>):Column
+	function panel(key:String, children:Array<Keyed>):Column
 		return ShowcaseKit.panel(this, key, children);
 
 	function panelStyle(?fixedWidth:Float):LayoutStyle
@@ -908,7 +908,7 @@ class UiExplorer implements Disposable {
 	function stackDemo():View
 		return ShowcaseKit.stackDemo(this);
 
-	function keyed(key:String, view:View):KeyedView
+	function keyed(key:String, view:View):Keyed
 		return ShowcaseKit.keyed(key, view);
 
 	function text(value:String, ?color:Color):Text

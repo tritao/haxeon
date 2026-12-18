@@ -1,12 +1,12 @@
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Listener policy never leaks extra phases into routed or direct event delivery. */
 @:test function eventPhases():Void @:privateAccess {
-	var node = new RenderNode(new WidgetId(1));
-	var target = new RenderNode(new WidgetId(2));
+	var node = new RenderNode(new NodeId(1));
+	var target = new RenderNode(new NodeId(2));
 	var seen:Array<String> = [];
 	var event = new UiEvent(UiEventKind.Click, node.id);
 	if (event.phase != UiEventPhase.Target) return Expect.fail("check 1");

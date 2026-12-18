@@ -14,9 +14,9 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.Semantics;
 import std.reactive.Signal;
@@ -97,11 +97,11 @@ class NavigationStack implements Stateful<NavigationStackState> {
 		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
 		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
 		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
-			context.withScope(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
+			context.withSlot(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
 		return root;
 	}
 
-	function buildStack(context:BuildContext, id:WidgetId, slide:NavigationStackState,
+	function buildStack(context:BuildContext, id:NodeId, slide:NavigationStackState,
 			shown:Array<String>):RenderNode {
 		var latest = context.latestOf(this);
 		startTransition(context, slide);
@@ -291,7 +291,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 	function layer(context:BuildContext, shown:Array<String>, entry:NavigationEntry, sliding:Bool,
 			bind:Null<RenderNode->Void>):RenderNode {
 		shown.push(entry.id);
-		return context.withScope(new Key("entry:" + entry.id), () -> {
+		return context.withSlot(new Key("entry:" + entry.id), () -> {
 			var layerStyle = new LayoutStyle {
 				width = LayoutAxis.stretch(),
 				height = LayoutAxis.stretch(),

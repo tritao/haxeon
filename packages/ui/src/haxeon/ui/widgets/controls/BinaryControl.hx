@@ -130,7 +130,7 @@ class BinaryControl implements Component {
 		context.rootId(toggle ? "toggle" : "checkbox"));
 
 	function buildControl(context:BuildContext,
-			nodeId:haxeon.ui.core.WidgetId):RenderNode {
+			nodeId:haxeon.ui.core.NodeId):RenderNode {
 		var tokens = context.theme.tokens, style = defaultStyle(tokens).overriddenBy(this.style);
 		// The indicator before its label, whatever the caller's style says.
 		style.direction = LayoutDirection.LeftToRight;

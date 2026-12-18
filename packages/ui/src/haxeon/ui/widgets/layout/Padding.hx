@@ -14,7 +14,7 @@ class Padding implements View {
 	/** The style type of its node, "padding". */
 	public static final Kind = new StyleType("padding");
 
-	static final Slot = new Key("padding");
+	static final SlotKey = new Key("padding");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -35,5 +35,5 @@ class Padding implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, Slot, Kind, styleId, style, child);
+		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child);
 }

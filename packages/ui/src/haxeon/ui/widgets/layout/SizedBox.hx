@@ -14,7 +14,7 @@ class SizedBox implements View {
 	/** The style type of its node, "sized-box". */
 	public static final Kind = new StyleType("sized-box");
 
-	static final Slot = new Key("sized-box");
+	static final SlotKey = new Key("sized-box");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -39,5 +39,5 @@ class SizedBox implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, Slot, Kind, styleId, style, child);
+		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child);
 }

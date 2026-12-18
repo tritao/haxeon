@@ -14,7 +14,7 @@ class Align implements View {
 	/** The style type of its node, "align". */
 	public static final Kind = new StyleType("align");
 
-	static final Slot = new Key("align");
+	static final SlotKey = new Key("align");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -41,7 +41,7 @@ class Align implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, Slot, Kind, styleId, style, child);
+		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child);
 
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};

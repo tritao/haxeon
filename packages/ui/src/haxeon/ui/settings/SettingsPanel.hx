@@ -14,7 +14,7 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyInspector;
 import haxeon.ui.settings.SettingsCatalog;
 import haxeon.ui.settings.SettingsStore;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.controls.Toggle;
@@ -219,8 +219,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var searchNode:Null<ViewRoot> = null,
 			categoryNode:Null<ViewRoot> = null,
 			inspectorNode:Null<ViewRoot> = null;
-		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.WidgetId> {
-			var first:Null<haxeon.ui.core.WidgetId> = null;
+		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.NodeId> {
+			var first:Null<haxeon.ui.core.NodeId> = null;
 			if (node != null) node.walk((child:haxeon.ui.core.NodeInfo) -> {
 				if (first == null && child.focusable && child.enabled
 					&& !child.hasStyleClass(PropertyInspector.SectionHeaderClass)
@@ -235,10 +235,10 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		}
 		var search = new SearchField(filter, setFilter, searchStyle, "Filter Settings",
 			onSubmit: _ -> focusRegion(inspectorNode));
-		var headerChildren:Array<KeyedView> = [
-			new KeyedView("filter", new SettingsFocusRegion(search, node -> searchNode = node)),
-			new KeyedView("modified", new Toggle("Modified only", modifiedOnly, setModifiedOnly)),
-			new KeyedView("advanced", new Toggle("Advanced Settings", showAdvanced, setShowAdvanced))
+		var headerChildren:Array<Keyed> = [
+			new Keyed("filter", new SettingsFocusRegion(search, node -> searchNode = node)),
+			new Keyed("modified", new Toggle("Modified only", modifiedOnly, setModifiedOnly)),
+			new Keyed("advanced", new Toggle("Advanced Settings", showAdvanced, setShowAdvanced))
 		];
 		if (compact) headerStyle.direction = LayoutDirection.TopToBottom;
 		var header:View = compact ? new Column(headerChildren, headerStyle) : new Row(headerChildren,
@@ -268,8 +268,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 
 		var columnStyle = fill();
 		columnStyle.childGap = 8.0;
-		var children:Array<KeyedView> = [new KeyedView("header", header),
-			new KeyedView("body",
+		var children:Array<Keyed> = [new Keyed("header", header),
+			new Keyed("body",
 			compact ? compactBody(new SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
 			node -> categoryNode = node) : new SplitView(new SettingsFocusRegion(tree, node -> categoryNode = node),
 			new SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
@@ -278,7 +278,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				treeWidth = width;
 				changed();
 			})),
-				new KeyedView("status",
+				new Keyed("status",
 				new Text(catalog.store.lastError != null
 				? catalog.store.lastError
 				: (shown == null ? 0 : countDescriptors(shown)) + " settings"
@@ -287,7 +287,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		if (restart.length > 0 || restartOnly) {
 			var summaryStyle = new LayoutStyle();
 			summaryStyle.width = LayoutAxis.grow();
-			if (restart.length > 0) children.push(new KeyedView("restart-summary",
+			if (restart.length > 0) children.push(new Keyed("restart-summary",
 				new Text("Restart required for " + restart.length + (restart.length
 				== 1 ? " changed setting: " : " changed settings: ")
 				+ [for (setting in restart) setting.label].join(", "),
@@ -295,11 +295,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				null,
 				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))));
 		}
-		if (restart.length > 0 || restartOnly) children.push(new KeyedView("restart-action",
+		if (restart.length > 0 || restartOnly) children.push(new Keyed("restart-action",
 			new haxeon.ui.widgets.controls.Button(restartOnly ? "Show all settings" : "Show changed settings",
 			null,
 			restartOnly ? showAllSettings : showRestartChanges)));
-		children.push(new KeyedView("keyboard-help",
+		children.push(new Keyed("keyboard-help",
 			new Text("F6 / Shift+F6: move between search, categories, and settings",
 			null,
 			context.theme.tokens.textSecondary,
@@ -362,13 +362,13 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ")
 			+ " (" + categoryCount(category) + ")",
 			category)];
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var selected = selectedCategory;
-		if (options.length > 0 && selected != null) children.push(new KeyedView("category",
+		if (options.length > 0 && selected != null) children.push(new Keyed("category",
 			new SettingsFocusRegion(new haxeon.ui.widgets.controls.Select(options, selected,
 			select),
 			onCategory)));
-		children.push(new KeyedView("inspector", inspector));
+		children.push(new Keyed("inspector", inspector));
 		var style = fill();
 		style.childGap = 8;
 		return new Column(children, style);

@@ -241,7 +241,7 @@ class Select<T> implements Stateful<SelectState<T>> {
 				return;
 			}
 		});
-		var builtTrigger = context.withScope(new Key("trigger"),
+		var builtTrigger = context.withSlot(new Key("trigger"),
 			() -> context.build(trigger, triggerModifier));
 		triggerNode = builtTrigger;
 		root.add(builtTrigger);

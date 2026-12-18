@@ -142,10 +142,10 @@ class UiContext implements Disposable {
 	public var onInspectionPaint:Null<Int->Float->Void>;
 
 	var inspectionOverlayHook:Null<RenderNode->LayoutFrame->Void> = null;
-	var pendingFocus:Null<WidgetId> = null;
+	var pendingFocus:Null<NodeId> = null;
 	var pendingFocusLabel:Null<String> = null;
 	var windowFocused:Bool = true;
-	var focusBeforeWindowBlur:Null<WidgetId> = null;
+	var focusBeforeWindowBlur:Null<NodeId> = null;
 
 	/** Called when an active animation needs another host frame. */
 	public var onAnimationFrameRequested:Null<Void->Void>;
@@ -823,14 +823,14 @@ class UiContext implements Disposable {
 		buildContext.runAfterBuild();
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry; a
 		// write a binding read is applied before publishing too.
-		var resolvedBuildFeedback = buildContext.hasPendingRenderScopes()
+		var resolvedBuildFeedback = buildContext.hasPendingComponentScopes()
 			|| buildContext.hasPendingBindings(next) || buildContext.consumeBuildFeedbackBeforeLayout();
 		var nativeLayoutEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
 		var requestedBuildFeedback = resolvedBuildFeedback || callbackBuildFeedback;
-		if (requestedBuildFeedback || buildContext.hasPendingRenderScopes()) {
+		if (requestedBuildFeedback || buildContext.hasPendingComponentScopes()) {
 			if (buildFeedbackPass >= 7) throw new Exception(unsettled("build"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
@@ -896,11 +896,11 @@ class UiContext implements Disposable {
 		// be able to access widget state while that event is being dispatched.
 		// What a component's run dropped goes now, unless a mounted component still holds it.
 		stateStore.beginDroppedSweep();
-		buildContext.retainRenderScopeState(nodesById);
+		buildContext.retainComponentScopeState(nodesById);
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);
-		if (verifyRetentionEvery == 0) buildContext.pruneDisposedRenderScopes();
-		else buildContext.pruneRenderScopes(nodesById);
+		if (verifyRetentionEvery == 0) buildContext.pruneDisposedComponentScopes();
+		else buildContext.pruneComponentScopes(nodesById);
 		buildContext.pruneKeyCaches(nodesById);
 		submitted.interactionRevision = interactionStates.revision;
 		submitted.styleRevision = buildContext.styleRevision;
@@ -1176,7 +1176,7 @@ class UiContext implements Disposable {
 	 * The state, of type `type`, of the stateful component whose root is the node `id` in the last frame (ADR 0044), for
 	 * a test or tool that inspects it. Throws when there is no such node or no component rooted there has such a state.
 	 */
-	public function mountState<T>(id:WidgetId, type:Class<T>):T {
+	public function mountState<T>(id:NodeId, type:Class<T>):T {
 		var root = this.root;
 		var node = root == null ? null : root.find(id);
 		if (node == null) throw new Exception('No node $id in the last frame');
@@ -1186,7 +1186,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Moves keyboard focus to the widget `id`, if it can take focus. Returns whether it did. */
-	public function focusWidget(id:WidgetId):Bool {
+	public function focusWidget(id:NodeId):Bool {
 		ensureLive();
 		var previous = focus.focusedId;
 		if (!focus.focus(id)) return false;
@@ -1195,7 +1195,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Moves focus to the next focusable widget, as Tab does, and returns it; null when there is none. */
-	public function focusNext():Null<WidgetId> {
+	public function focusNext():Null<NodeId> {
 		ensureLive();
 		var previous = focus.focusedId;
 		var next = focus.focusNext();
@@ -1204,7 +1204,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Moves focus to the previous focusable widget, as Shift+Tab does, and returns it; null when there is none. */
-	public function focusPrevious():Null<WidgetId> {
+	public function focusPrevious():Null<NodeId> {
 		ensureLive();
 		var previous = focus.focusedId;
 		var next = focus.focusPrevious();
@@ -1222,7 +1222,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Returns the eligible keyboard target retained across window deactivation. */
-	public function keyboardFocusTarget():Null<WidgetId> {
+	public function keyboardFocusTarget():Null<NodeId> {
 		var active = focus.focusedId;
 		if (active != null) return active;
 		var suspendedId = focusBeforeWindowBlur;
@@ -1240,8 +1240,8 @@ class UiContext implements Disposable {
 		ensureLive();
 		var currentRoot = root;
 		if (currentRoot == null || id <= 0) return false;
-		var widgetId = new WidgetId(id);
-		var node = currentRoot.find(widgetId);
+		var nodeId = new NodeId(id);
+		var node = currentRoot.find(nodeId);
 		if (node == null || node.semantics == null || !node.isDrawn()) return false;
 		var semantics:Semantics = cast node.semantics;
 		var request = AccessibilityRequest.create(action, value, selectionStart, selectionEnd, granularity);
@@ -1251,9 +1251,9 @@ class UiContext implements Disposable {
 		if (!enabled) actions = haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
 		if (!actions.contains(request.capability)) return false;
 		var geometry:ResolvedLayoutItem = cast node.resolved;
-		if (action == AccessibilityRequestAction.Focus) return focusWidget(widgetId);
+		if (action == AccessibilityRequestAction.Focus) return focusWidget(nodeId);
 		if (action == AccessibilityRequestAction.ClearFocus) {
-			if (focus.focusedId != null && focus.focusedId.equals(widgetId)) clearFocus();
+			if (focus.focusedId != null && focus.focusedId.equals(nodeId)) clearFocus();
 			return true;
 		}
 		var deltaX = 0.0;
@@ -1262,7 +1262,7 @@ class UiContext implements Disposable {
 		else if (action == AccessibilityRequestAction.ScrollBackward) deltaY = -geometry.height;
 		if (action == AccessibilityRequestAction.ScrollForward
 			|| action == AccessibilityRequestAction.ScrollBackward) return events.targetEvent(UiEventKind.Scroll,
-			widgetId,
+			nodeId,
 			null,
 			deltaX,
 			deltaY,
@@ -1270,7 +1270,7 @@ class UiContext implements Disposable {
 		var kind = request.kind;
 		if (kind == null) return false;
 		return events.targetEvent(kind,
-			widgetId,
+			nodeId,
 			request.value,
 			0.0,
 			0.0,
@@ -1433,7 +1433,8 @@ class UiContext implements Disposable {
 	/** Validate every changed widget before mutating retained paint; unknown behavior rebuilds. */
 	function reuseHoverPaint(frame:LayoutFrame):Int {
 		// A build or painter that read a changed state depends on it; a hover change nothing built from is kept as it is.
-		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits || buildContext.hasPendingRenderScopes()
+		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits
+			|| buildContext.hasPendingComponentScopes()
 			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision
 			|| buildContext.bindingRequestRevision != submitted.bindingRequestRevision) return -1;
 		var changes = interactionStates.changes();
@@ -1448,14 +1449,14 @@ class UiContext implements Disposable {
 	}
 
 	/** Whether routing changed a state after the build that a build read: a component or the root then runs again. */
-	function routedInteractionNeedsBuild():Bool return buildContext.hasPendingRenderScopes();
+	function routedInteractionNeedsBuild():Bool return buildContext.hasPendingComponentScopes();
 
 	/** Runs the pending components, the root's among them; the scopes the others detach are settled after the comparison. */
 	function settleStructure(next:RenderNode):RenderNode {
-		buildContext.flushRenderScopes(next, true);
+		buildContext.flushComponentScopes(next, true);
 		next = buildContext.frameTree();
 		// A run of the root may leave out any scope: settle them all, as the comparison names only what it met.
-		buildContext.flushRenderScopes(next, !buildContext.frameRootRan);
+		buildContext.flushComponentScopes(next, !buildContext.frameRootRan);
 		if (buildContext.frameRootRan && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
 			buildContext.verifyComponentRoots();
 		return buildContext.frameTree();
@@ -1506,7 +1507,7 @@ class UiContext implements Disposable {
 
 	function get_dirtyFlags():UiDirtyFlag {
 		var result = UiDirtyFlag.empty();
-		if (buildContext.hasPendingRenderScopes()) result |= UiDirtyFlag.NeedsBuild
+		if (buildContext.hasPendingComponentScopes()) result |= UiDirtyFlag.NeedsBuild
 			| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
 			| UiDirtyFlag.NeedsHitGeometry;
 		if (interactionStates.revision != submitted.interactionRevision) result |= UiDirtyFlag.NeedsStyle
@@ -1552,7 +1553,7 @@ class UiContext implements Disposable {
 			zIndex = 32767,
 			clipToParent = false
 		};
-		var id = buildContext.withScope(new haxeon.ui.core.Key("__devtools_inspection"),
+		var id = buildContext.withSlot(new haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
 		var node = new RenderNode(id, haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 		node.setStyleIdentity(new StyleIdentity(DevtoolsOverlayType));
@@ -1560,7 +1561,7 @@ class UiContext implements Disposable {
 		node.onPaint((canvas, geometry) -> {
 			var currentRoot = root;
 			if (inspectionHighlight <= 0 || currentRoot == null) return;
-			var inspected = currentRoot.find(new WidgetId(inspectionHighlight));
+			var inspected = currentRoot.find(new NodeId(inspectionHighlight));
 			if (inspected == null || !inspected.isDrawn()) return;
 			var bounds = inspected.clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
@@ -1588,7 +1589,7 @@ class UiContext implements Disposable {
 	 * The node `id` of the most recently submitted tree, as `inspect` records it, or null. Its style details are left
 	 * empty unless asked for with `styleDetails`, as in `inspect`.
 	 */
-	public function inspectNode(id:WidgetId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
+	public function inspectNode(id:NodeId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
 		ensureLive();
 		var node = submitted.nodesById.get(id.value);
 		var currentRoot = root;
@@ -1783,7 +1784,7 @@ class UiContext implements Disposable {
 		return decorationAvailable;
 	}
 
-	function dispatchFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
+	function dispatchFocusChange(previous:Null<NodeId>, next:Null<NodeId>):Void {
 		if (previous == null ? next == null : (next != null && previous.equals(next))) return;
 		if (previous != null) events.focusEvent(previous, UiEventKind.Blur);
 		if (next != null) events.focusEvent(next, UiEventKind.Focus);

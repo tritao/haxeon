@@ -9,7 +9,7 @@ import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -52,8 +52,8 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			background = theme.tokens.surface
 		};
 		return new Column([
-			new KeyedView("title", new Text("Tasks", null, null, null, TextRole.Heading)),
-			new KeyedView("tabs", tabs())
+			new Keyed("title", new Text("Tasks", null, null, null, TextRole.Heading)),
+			new Keyed("tabs", tabs())
 		], style);
 	}
 
@@ -76,11 +76,11 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			childGap = 16
 		};
 		return new Row([
-			new KeyedView("list", new Column([
-				new KeyedView("list", taskList()),
-				new KeyedView("form", addForm())
+			new Keyed("list", new Column([
+				new Keyed("list", taskList()),
+				new Keyed("form", addForm())
 			], column(320))),
-			new KeyedView("detail", detail())
+			new Keyed("detail", detail())
 		], style);
 	}
 
@@ -106,9 +106,9 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			return new Text("No tasks yet.", null, null, null, TextRole.Caption);
 		var task = tasks[selected];
 		return new Column([
-			new KeyedView("title", new Text(task.title, null, null, null, TextRole.Heading)),
-			new KeyedView("done", new Checkbox("Done", task.done, value -> task.done = value)),
-			new KeyedView("remove", new Button("Remove", null, () -> remove(selected)))
+			new Keyed("title", new Text(task.title, null, null, null, TextRole.Heading)),
+			new Keyed("done", new Checkbox("Done", task.done, value -> task.done = value)),
+			new Keyed("remove", new Button("Remove", null, () -> remove(selected)))
 		], column(0));
 	}
 
@@ -120,8 +120,8 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			childGap = 8
 		};
 		return new Row([
-			new KeyedView("field", field),
-			new KeyedView("add",
+			new Keyed("field", field),
+			new Keyed("add",
 				new Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
 		], style);
 	}
@@ -143,7 +143,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		var style = column(0);
 		style.padding = new Insets(0, 12, 0, 0);
 		var toggle = new Toggle("Dark theme", dark, setDark);
-		return new Column([new KeyedView("dark", toggle)], style);
+		return new Column([new Keyed("dark", toggle)], style);
 	}
 
 	function setDark(value:Bool):Void {

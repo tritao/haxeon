@@ -11,6 +11,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
@@ -18,12 +19,11 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.IconButton;
@@ -236,8 +236,8 @@ private class MotionRig {
 		return new TrackedScope("motion-panel", () -> {
 			panelBuilds++;
 			return new Column([
-				new KeyedView("slider-host", decorated[0]),
-				new KeyedView("progress-host", decorated[1])
+				new Keyed("slider-host", decorated[0]),
+				new Keyed("progress-host", decorated[1])
 			]);
 		});
 	}
@@ -293,30 +293,30 @@ private class Rig {
 		this.restyleInPlace = restyleInPlace;
 		panel = () -> new TrackedScope("panel", () -> {
 			rig.panelBuilds++;
-			var items:Array<KeyedView> = controls ? [
-				new KeyedView("close", new IconButton(IconName.Close, "Close", () -> rig.clicks++)),
-				new KeyedView("check",
+			var items:Array<Keyed> = controls ? [
+				new Keyed("close", new IconButton(IconName.Close, "Close", () -> rig.clicks++)),
+				new Keyed("check",
 					new Checkbox("Check", rig.checked.value, value -> rig.checked.value = value)),
-				new KeyedView("toggle",
+				new Keyed("toggle",
 					new Toggle("Toggle", rig.toggled.value, value -> rig.toggled.value = value)),
-				new KeyedView("radio", new Radio("Radio", "r", false, _ -> rig.clicks++)),
-				new KeyedView("group",
+				new Keyed("radio", new Radio("Radio", "r", false, _ -> rig.clicks++)),
+				new Keyed("group",
 					new RadioGroup([
 						new RadioOption("alpha", "Alpha", "a"),
 						new RadioOption("beta", "Beta", "b")
 					],
 					"a",
 					value -> rig.chosen = value)),
-				new KeyedView("disabled",
+				new Keyed("disabled",
 					new Radio("Disabled", "x", false, _ -> rig.clicks++, null, false)),
 			] : [
-				new KeyedView("one", new Button("One", null, () -> rig.clicks++)),
-				new KeyedView("two", new Button("Two", null, () -> rig.clicks++)),
+				new Keyed("one", new Button("One", null, () -> rig.clicks++)),
+				new Keyed("two", new Button("Two", null, () -> rig.clicks++)),
 			];
-			for (control in rig.decorated) items.push(new KeyedView(control.key, control));
+			for (control in rig.decorated) items.push(new Keyed(control.key, control));
 			if (!controls) {
-				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++)));
-				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++)));
+				items.push(new Keyed("three", new Button("Three", null, () -> rig.clicks++)));
+				items.push(new Keyed("four", new Button("Four", null, () -> rig.clicks++)));
 			}
 			var column = new Column(items);
 			if (!scrolling) return column;
@@ -507,9 +507,9 @@ private class PopupRig implements View {
 		return context.build(popup, modifier);
 	}
 	/** The node the popup opens against: the rig's root, built before the popup. */
-	var anchor:Null<haxeon.ui.core.WidgetId> = null;
+	var anchor:Null<haxeon.ui.core.NodeId> = null;
 
-	function anchorId():haxeon.ui.core.WidgetId {
+	function anchorId():haxeon.ui.core.NodeId {
 		var id = anchor;
 		if (id == null) throw new Exception("The popup's anchor is not built");
 		return id;
@@ -598,7 +598,7 @@ private class PopupHost implements View {
 		check(Reflect.hasField(entries[0],
 			"value") && Reflect.fields(entries[0]).indexOf("value") >= 0 && reflected != null && reflected.value == 7,
 			"Reflection lost the inspected axis value");
-		var node = new RenderNode(new WidgetId(723), LayoutVisualKind.Box);
+		var node = new RenderNode(new NodeId(723), LayoutVisualKind.Box);
 		constructedEdit.setDecorations(haxeon.ui.style.Decoration.DecorationChain.of([new InspectionDecoration()]),
 			null);
 		constructed = constructedEdit.build();
@@ -1313,8 +1313,8 @@ private class PopupHost implements View {
 				var row = new RenderNode(context.id("row-" + index), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 					rowStyle);
 				var text = index == 7 ? label.value : "row " + index;
-				row.add(context.withScope(new haxeon.ui.core.Key("row-" + index),
-					() -> new haxeon.ui.widgets.text.Text(text).build(context)));
+				row.add(context.buildKeyed(new haxeon.ui.core.Key("row-" + index),
+					new haxeon.ui.widgets.text.Text(text)));
 				column.add(row);
 			}
 			return column;
@@ -1370,8 +1370,8 @@ private class PopupHost implements View {
 			return new haxeon.ui.widgets.text.Text(shared.title);
 		});
 		var pair:View = new haxeon.ui.widgets.layout.Row([
-			new KeyedView("left", left),
-			new KeyedView("right", right)
+			new Keyed("left", left),
+			new Keyed("right", right)
 		]);
 		siblings.submit(pair, frame);
 		shared.title = "b";
@@ -1391,7 +1391,7 @@ private class PopupHost implements View {
 		var frame = new LayoutFrame(240.0, 120.0);
 		// The edited text sits inside the scope's column: the scope's own root may only change through a modifier.
 		var view:View = new TrackedScope("edited",
-			() -> new Column([new KeyedView("label", new haxeon.ui.widgets.text.Text("label"))]));
+			() -> new Column([new Keyed("label", new haxeon.ui.widgets.text.Text("label"))]));
 		var build = () -> view;
 		var reported:Null<String> = null;
 		ui.onRetentionMismatch = text -> reported = text;
@@ -1543,8 +1543,8 @@ private class PopupHost implements View {
 		});
 		var frame = new LayoutFrame(240, 160);
 		var build = () -> new Column([
-			new KeyedView("kept", retained),
-			new KeyedView("other", new Text("other child"))
+			new Keyed("kept", retained),
+			new Keyed("other", new Text("other child"))
 		]);
 		var first = ui.submit(build(), frame), child = first.children[0];
 		for (_ in 0...4) {
@@ -1555,8 +1555,8 @@ private class PopupHost implements View {
 				"Reparenting while rebuilding treated unchanged nodes as new inputs or changed topology");
 		}
 		var reordered = () -> new Column([
-			new KeyedView("other", new Text("other child")),
-			new KeyedView("kept", retained)
+			new Keyed("other", new Text("other child")),
+			new Keyed("kept", retained)
 		]);
 		var moved = ui.submit(reordered(), frame), metrics = ui.frameMetrics;
 		check(moved.children[1] == child && metrics != null && metrics.nativeLayoutSubmitted
@@ -1677,7 +1677,7 @@ private class PopupHost implements View {
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
 		callerClasses[0] = TestStyles.CallerChangeClass;
-		var column = new Column([new KeyedView("left", left), new KeyedView("right", right)]);
+		var column = new Column([new Keyed("left", left), new Keyed("right", right)]);
 		var frame = new LayoutFrame(300, 100), root = ui.submit(column, frame);
 		check(root.children[0].styleClasses[0] == "owned-class", "Button did not snapshot its constructor classes");
 		root.children[0].styleClasses[0] = "node-change";
@@ -1685,7 +1685,7 @@ private class PopupHost implements View {
 		var replacement = new Button("Left",
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
-		root = ui.submit(new Column([new KeyedView("left", replacement), new KeyedView("right", right)]),
+		root = ui.submit(new Column([new Keyed("left", replacement), new Keyed("right", right)]),
 			frame);
 		check(root.children[0].styleClasses[0] == "caller-change",
 			"Replacement Button reused an obsolete selector snapshot");
@@ -1718,7 +1718,7 @@ private class PopupHost implements View {
 	static function editedComposite(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), gauge = new EditedGauge("gauge");
 		var view:View = new TrackedScope("edited-composite",
-			() -> new Column([new KeyedView("gauge", gauge)])),
+			() -> new Column([new Keyed("gauge", gauge)])),
 			frame = new LayoutFrame(200, 100);
 		var build = () -> view;
 		var root = ui.submit(new KeyedRoot("edited-composite", build), frame);

@@ -8,7 +8,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Row;
@@ -35,7 +35,7 @@ class TopBar {
 			explorer.state.lightTheme ? "Dark mode" : "Light mode", "theme-toggle", () -> {
 				explorer.toggleTheme();
 			}, false, true, explorer.state.lightTheme ? IconName.Moon : IconName.Sun);
-		var actions:Array<KeyedView> = [explorer.keyed("theme",
+		var actions:Array<Keyed> = [explorer.keyed("theme",
 			new WindowChrome(WindowDecorationRegionKind.Client, themeButton))];
 		if (explorer.width >= 880.0) actions.push(explorer.keyed("inspect",
 			new WindowChrome(WindowDecorationRegionKind.Client, inspectButton(explorer))));

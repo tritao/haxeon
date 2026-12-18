@@ -1,5 +1,5 @@
 import haxeon.ui.IntNodeMap;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -108,21 +108,21 @@ import std.test.Expect;
 		var revision = new Signal<Int>(0), value = new Signal<Int>(0);
 		var view = new TrackedScope("retained-binding", () -> {
 			var _ = revision.value;
-			return new PropsChild("stable", 1, () -> new BoundText("text", () -> '${value.value}'));
+			return new PropsChild("stable", 1, () -> new LiveText("text", () -> '${value.value}'));
 		});
 		context.beginFrame();
 		var root = context.trackReads(() -> view.build(context).node());
 		store.endFrame();
 		revision.value = 1;
 		context.beginFrame();
-		context.flushRenderScopes(root);
+		context.flushComponentScopes(root);
 		var mounted = new IntNodeMap<RenderNode>(16);
 		root.walk(node -> mounted.set(node.id.value, node));
-		context.retainRenderScopeState(mounted);
+		context.retainComponentScopeState(mounted);
 		store.endFrame();
 		// The cache hit must retain the leaf's binding owner beyond the frame that touched it.
 		context.beginFrame();
-		context.retainRenderScopeState(mounted);
+		context.retainComponentScopeState(mounted);
 		store.endFrame();
 		value.value = 1;
 		context.flushBindings(root);
@@ -144,16 +144,16 @@ import std.test.Expect;
 		store.endFrame();
 		var count = Leaf.builds;
 		revision.value = 1;
-		context.flushRenderScopes(host);
+		context.flushComponentScopes(host);
 		if (Leaf.builds != count) {
 			println("Native read boundary cache refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
-		context.flushRenderScopes(host);
-		var valid = Leaf.builds == count + 1 && !context.hasPendingRenderScopes();
+		context.flushComponentScopes(host);
+		var valid = Leaf.builds == count + 1 && !context.hasPendingComponentScopes();
 		if (!valid) println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
-			+ (count + 1) + " pending=" + context.hasPendingRenderScopes());
+			+ (count + 1) + " pending=" + context.hasPendingComponentScopes());
 		context.dispose();
 		return valid;
 	}
@@ -175,9 +175,9 @@ import std.test.Expect;
 			var root = context.trackReads(() -> view.build(context).node());
 			var mounted = new IntNodeMap<RenderNode>(16);
 			root.walk(node -> mounted.set(node.id.value, node));
-			context.retainRenderScopeState(mounted);
+			context.retainComponentScopeState(mounted);
 			store.endFrame();
-			context.pruneRenderScopes(mounted);
+			context.pruneComponentScopes(mounted);
 			return root;
 		}
 		var first = mount();
@@ -191,23 +191,23 @@ import std.test.Expect;
 			return false;
 		}
 		outerRevision.value = 1;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		if (Leaf.builds != count || context.currentRoot(second).children.length != 1) {
 			println("Reparent retained refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		var valid = Leaf.builds == count + 1 && source.hasFieldReaders(0);
 		valid = valid && context.currentRoot(innerRoot) != innerRoot
 			&& context.currentRoot(innerRoot) == context.currentRoot(second).children[0];
 		if (!valid) println("Reparent child refresh: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
 		// Pruning swaps entries, so native storage order must not determine parent/child execution order.
-		context.renderScopes.reverse();
+		context.componentScopes.reverse();
 		outerRevision.value = 2;
 		source.value = 2;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		valid = valid && Leaf.builds == count + 1 && !source.hasFieldReaders(0);
 		if (!valid) println("Reparent child removal: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));

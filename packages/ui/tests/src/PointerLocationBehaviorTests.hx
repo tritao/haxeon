@@ -1,13 +1,13 @@
 import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Replacing the root snapshots pointer IDs, then skips pointers an earlier callback cancelled. */
 @:test function rootReplacementHonoursCancellation():Void {
 	var dispatcher = new EventDispatcher(new FocusManager());
-	var root = new RenderNode(new WidgetId(1));
+	var root = new RenderNode(new NodeId(1));
 	var calls:Array<Float> = [];
 	var cancel = false;
 	dispatcher.setHitTestProvider(function(x:Float, y:Float):Array<RenderNode> {

@@ -176,7 +176,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 		var translatedContent = context.createNode(context.rootId("scroll-content"), LayoutVisualKind.Box,
 			contentStyle);
 		var content = context.withStyleParent(computed, () -> {
-			return context.withScope(new Key("content"), () -> child.build(context));
+			return context.buildKeyed(new Key("content"), child);
 		});
 		translatedContent.add(content);
 		viewport.add(translatedContent);

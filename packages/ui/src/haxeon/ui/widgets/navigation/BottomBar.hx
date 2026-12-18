@@ -94,7 +94,7 @@ class BottomBar implements Component {
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
 
-	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildBar(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
@@ -119,7 +119,7 @@ class BottomBar implements Component {
 		var row = NavUi.child(context, "items", ItemsType, rowStyle);
 		for (position in 0...items.length) {
 			var item = items[position];
-			row.add(context.withScope(new Key("item:" + item.id),
+			row.add(context.withSlot(new Key("item:" + item.id),
 				() -> buildItem(context, item, position)));
 		}
 		root.add(row);
@@ -165,8 +165,7 @@ class BottomBar implements Component {
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
-		iconBox.add(context.withScope(new Key("icon"),
-			() -> new Icon(item.icon, 22.0, foreground).build(context)));
+		iconBox.add(context.buildKeyed(new Key("icon"), new Icon(item.icon, 22.0, foreground)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
 			var badgeStyle = new LayoutStyle {

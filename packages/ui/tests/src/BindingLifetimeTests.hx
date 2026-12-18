@@ -1,4 +1,4 @@
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
@@ -11,7 +11,7 @@ import std.reactive.Signal;
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	var value = new Signal<Int>(0);
 	// The outer scope describes the same inner body every time, so the inner scope is kept.
-	var text:Void->haxeon.ui.core.View = () -> new BoundText("text", () -> '${value.value}');
+	var text:Void->haxeon.ui.core.View = () -> new LiveText("text", () -> '${value.value}');
 	var view = new TrackedScope("lifetime", () -> new TrackedScope("stable", text));
 	context.beginFrame();
 	context.trackReads(() -> view.build(context).node());

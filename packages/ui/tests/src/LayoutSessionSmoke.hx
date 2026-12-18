@@ -15,11 +15,11 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 import haxe.io.Bytes;
@@ -513,7 +513,7 @@ class LayoutSessionSmoke {
 		session.verifyTransactions = true;
 		for (mode in 0...3) {
 			var parentStyle = new LayoutStyle {width = LayoutAxis.fixed(300), height = LayoutAxis.fixed(100)};
-			var parent = new RenderNode(new WidgetId(20000), LayoutVisualKind.Box, parentStyle);
+			var parent = new RenderNode(new NodeId(20000), LayoutVisualKind.Box, parentStyle);
 			var context = new BuildContext(new StateStore());
 			context.beginFrame();
 			var root = new TrackedScope("geometry", () -> new ScopeLayoutBody(mode)).build(context);

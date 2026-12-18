@@ -14,7 +14,7 @@ import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
@@ -56,9 +56,9 @@ class IdleApp implements UiApplication {
 				background = theme.tokens.surface
 			};
 			new Column([
-				new KeyedView("label", new Text("Nothing changes here")),
-				new KeyedView("button", new Button("Press", null, () -> {})),
-				new KeyedView("shaded", new ShadedBox(shade))
+				new Keyed("label", new Text("Nothing changes here")),
+				new Keyed("button", new Button("Press", null, () -> {})),
+				new Keyed("shaded", new ShadedBox(shade))
 			], style);
 		});
 	}

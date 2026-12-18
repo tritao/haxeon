@@ -11,18 +11,18 @@ class KeyValueMain {
 		if (context != null) context.dispose();
 		context = new BuildContext(new StateStore());
 		body = answer;
-		context.withScope(new Key("known"), body);
+		@:privateAccess context.withSlot(new Key("known"), body);
 	}
 	public static function perform(count:Int):Int {
 		var done = 0;
-		for (_ in 0...count) if (context.withScope(new Key("known"), body) == 42) done++;
+		for (_ in 0...count) if (@:privateAccess context.withSlot(new Key("known"), body) == 42) done++;
 		return done;
 	}
 	public static function keyedScopes():Void {
-		var root = KeyScope.root();
+		var root = Slot.root();
 		if (root.child(new Key("same")) != root.child(new Key("same"))) return Expect.fail("check 1");
-		var left = root.child(new Key("ab")).child(new Key("c")).widgetId("leaf");
-		var right = root.child(new Key("a")).child(new Key("bc")).widgetId("leaf");
+		var left = root.child(new Key("ab")).child(new Key("c")).nodeId("leaf");
+		var right = root.child(new Key("a")).child(new Key("bc")).nodeId("leaf");
 		if (left.equals(right)) throw new Exception("Key path boundaries collided");
 		var unicode = "a:b|λ/😀";
 		if (new Key(unicode).rawValue != unicode) throw new Exception("Key contents changed");

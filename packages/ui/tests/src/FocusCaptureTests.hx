@@ -1,14 +1,14 @@
 import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Non-bubbling focus events capture through stable component ancestors and keep their original path. */
 @:test function focusCapture():Void {
-	var root = new RenderNode(new WidgetId(1)), wrapper = new RenderNode(new WidgetId(2));
-	var target = new RenderNode(new WidgetId(3)), seen:Array<String> = [], bubbles = 0;
+	var root = new RenderNode(new NodeId(1)), wrapper = new RenderNode(new NodeId(2));
+	var target = new RenderNode(new NodeId(3)), seen:Array<String> = [], bubbles = 0;
 	var detach = false, stop = false;
 	root.add(wrapper);
 	wrapper.add(target);

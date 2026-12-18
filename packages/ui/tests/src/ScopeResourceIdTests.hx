@@ -1,10 +1,10 @@
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Equal payloads in different resource domains must retain and dispose independently. */
@@ -14,12 +14,12 @@ import std.test.Expect;
 
 	public static function scopeResourceIds():Void {
 		var store = new StateStore(), context = new BuildContext(store);
-		var widget = new WidgetId(1);
+		var widget = new NodeId(1);
 		context.beginFrame();
 		store.initialize(widget, 17);
 		store.onUnmount(widget, release);
 		var root = new TrackedScope("owner", () -> new ResourceBody()).build(context).node();
-		var owner = context.renderScopeAt(root);
+		var owner = context.componentScopeAt(root);
 		if (owner == null || owner.resourceId.rawValue != widget.value) return Expect.fail("check 1");
 		var resource = ResourceId.scope(owner.resourceId), state = ResourceId.widget(widget);
 		if (!resource.isScope() || state.isScope() || resource == state) return Expect.fail("check 2");
@@ -52,7 +52,7 @@ import std.test.Expect;
 		if (high.rawValue != 0x40000000 || last.rawValue != 0x7fffffff
 			|| first.rawValue != 1) throw new Exception("Scope resource counter lost its payload or wrap");
 		for (id in [high, last]) {
-			var scope = ResourceId.scope(id), widget = ResourceId.widget(new WidgetId(id.rawValue));
+			var scope = ResourceId.scope(id), widget = ResourceId.widget(new NodeId(id.rawValue));
 			if (!scope.isScope() || widget.isScope()
 				|| scope == widget) throw new Exception("Resource domains depend on the encoded sign");
 		}

@@ -3,7 +3,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.SizedBox;
@@ -84,7 +84,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
 	final paneKeyHash:KeyHash = new KeyHash();
 	/** The scope the workspace builds in: panels are keyed under it, by panel ID (see DockPanelView). */
-	var workspaceScope:Null<KeyScope> = null;
+	var workspaceSlot:Null<Slot> = null;
 
 	/**
 	 * A workspace laying out `model`'s panels, `panelContents` building their views. Throws when `key` is empty or
@@ -151,8 +151,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		mount.bind(model);
 		_interaction = mount.interaction;
 		var labelWidths = mount.labelWidths;
-		var baseScope = context.currentScope();
-		workspaceScope = baseScope;
+		var baseSlot = context.currentSlot();
+		workspaceSlot = baseSlot;
 		var effectiveRoot = model.root;
 		var isZoomed = false;
 		var zoomed = zoomedPanel;
@@ -164,7 +164,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			}
 		}
 		if (isZoomed) {
-			context.withScopeUnder(baseScope, PanelsKey, () -> {
+			context.withSlotAt(baseSlot.child(PanelsKey), () -> {
 				for (id in model.root.panelIds())
 					if (!effectiveRoot.contains(id)) context.keepAliveAt(new Key("panel:" + id), DockPanelView.Kind);
 			});
@@ -177,9 +177,9 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 			availableHeight == null ? context.viewportHeight : availableHeight,
 			labelWidths);
 		var layout = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow());
-		var columnChildren:Array<KeyedView> = [new KeyedView("content", layout)];
+		var columnChildren:Array<Keyed> = [new Keyed("content", layout)];
 		if (interaction.draggingPanelId != null)
-			columnChildren.push(new KeyedView("outer-drop-preview", new DockOuterDropOverlay(interaction)));
+			columnChildren.push(new Keyed("outer-drop-preview", new DockOuterDropOverlay(interaction)));
 		var root = new Column(columnChildren, style).build(context);
 		var rootNode = root.node();
 		interaction.dropTargets.setRoot(rootNode);
@@ -481,7 +481,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	}
 
 	function panelView(panelId:String, availableWidth:Float):View {
-		var scope = workspaceScope;
+		var scope = workspaceSlot;
 		if (scope == null) throw new Exception("Dock panels build only inside a workspace build");
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
@@ -532,7 +532,7 @@ private class DockPanelView implements Component {
 	final descriptor:DockPanelDescriptor;
 	final content:DockPanelContent;
 	final availableWidth:Float;
-	final workspaceScope:KeyScope;
+	final workspaceSlot:Slot;
 	final panelsKey:Key;
 	final slot:Key;
 
@@ -540,13 +540,13 @@ private class DockPanelView implements Component {
 			descriptor:DockPanelDescriptor,
 			content:DockPanelContent,
 			availableWidth:Float,
-			workspaceScope:KeyScope,
+			workspaceSlot:Slot,
 			panelsKey:Key) {
 		this.model = model;
 		this.descriptor = descriptor;
 		this.content = content;
 		this.availableWidth = availableWidth;
-		this.workspaceScope = workspaceScope;
+		this.workspaceSlot = workspaceSlot;
 		this.panelsKey = panelsKey;
 		slot = new Key("panel:" + descriptor.id);
 	}
@@ -566,7 +566,7 @@ private class DockPanelView implements Component {
 	}
 
 	public function build(context:BuildContext):ViewRoot
-		return context.withScopeUnder(workspaceScope, panelsKey, () -> context.mountComponentAt(slot, this));
+		return context.withSlotAt(workspaceSlot.child(panelsKey), () -> context.mountComponentAt(slot, this));
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;

@@ -4,7 +4,6 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
@@ -13,20 +12,16 @@ import haxeon.ui.semantics.Semantics;
 class WebViewSlot implements View {
 	public static inline var SemanticLabel = "Haxeon WebView viewport";
 
-	public final key:String;
 	public final style:LayoutStyle;
 
-	public function new(key:String, ?style:LayoutStyle) {
-		this.key = key;
+	public function new(?style:LayoutStyle) {
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var node = new RenderNode(context.id("webview-slot"), LayoutVisualKind.Box, style);
-			node.semantics = new Semantics(AccessibilityRole.Group, SemanticLabel);
-			return node;
-		});
+		var node = context.createNode(context.rootId("webview-slot"), LayoutVisualKind.Box, style);
+		node.semantics = new Semantics(AccessibilityRole.Group, SemanticLabel);
+		return node;
 	}
 
 	static function defaultStyle():LayoutStyle {

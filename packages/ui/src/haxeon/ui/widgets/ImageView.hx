@@ -17,7 +17,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Accessible image view that records its draw in the node's custom display list. */
 class ImageView implements View {
-	static final Slot = new haxeon.ui.core.Key("image-view");
+	static final SlotKey = new haxeon.ui.core.Key("image-view");
 
 	/** The style type of ImageView's nodes, "image". */
 	public static final Kind = new StyleType("image");
@@ -55,7 +55,7 @@ class ImageView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("image");
 			var identity = new StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);

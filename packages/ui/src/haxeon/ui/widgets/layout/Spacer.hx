@@ -12,7 +12,7 @@ import haxeon.ui.core.View;
 class Spacer implements View {
 	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
 
-	static final Slot = new Key("spacer");
+	static final SlotKey = new Key("spacer");
 
 	/** The empty box. */
 	public final style:LayoutStyle;
@@ -25,9 +25,9 @@ class Spacer implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var previousScope = context.scope;
-		context.scope = previousScope.child(Slot);
-		defer context.scope = previousScope;
+		var previousSlot = context.slot;
+		context.slot = previousSlot.child(SlotKey);
+		defer context.slot = previousSlot;
 		return context.createNode(context.rootId("spacer"), LayoutVisualKind.Box, style);
 	}
 }

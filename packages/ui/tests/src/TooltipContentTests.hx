@@ -13,7 +13,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiHostRuntime.UiHostFrameState;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.overlays.Tooltip;
@@ -111,16 +111,16 @@ class TooltipContentTests {
 			var tip = new Tooltip(new Button("Anchor", null, () -> {}),
 				new Text("Hint"), placement: TooltipPlacement.Above, fillAnchor: true);
 			return mode == "feedback" ? new Column([
-				new KeyedView("box", new WidthBox(width)),
-				new KeyedView("tip", tip)
-			]) : new Column([new KeyedView("tip", tip)]);
+				new Keyed("box", new WidthBox(width)),
+				new Keyed("tip", tip)
+			]) : new Column([new Keyed("tip", tip)]);
 		}
 		var scope = new TrackedScope("scoped-" + mode, content);
 		var view = function():View {
 			viewBuilds++;
 			return new TooltipOverlayHost(mode == "content" ? scope : new Column([
-				new KeyedView("outside", new Text("Outside")),
-				new KeyedView("scope", scope)
+				new Keyed("outside", new Text("Outside")),
+				new Keyed("scope", scope)
 			]));
 		};
 		var key = "scoped-tooltip-" + mode;
@@ -172,8 +172,8 @@ class TooltipContentTests {
 		var target = new Tooltip(new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
 		var source = new Tooltip(new Button("Next"), new Text("Hint"));
 		var pair = new haxeon.ui.widgets.layout.Column([
-			new haxeon.ui.widgets.KeyedView("target", target),
-			new haxeon.ui.widgets.KeyedView("source", source)
+			new haxeon.ui.widgets.Keyed("target", target),
+			new haxeon.ui.widgets.Keyed("source", source)
 		]);
 		root = ui.submit(pair, frame);
 		var sourceBounds = root.children[1].children[0].globalBounds();

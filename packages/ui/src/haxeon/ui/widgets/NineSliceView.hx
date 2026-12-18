@@ -16,7 +16,7 @@ import haxeon.ui.style.ComputedStyle;
 
 /** Accessible image view that preserves four edge insets while stretching its center. */
 class NineSliceView implements View {
-	static final Slot = new haxeon.ui.core.Key("nine-slice-view");
+	static final SlotKey = new haxeon.ui.core.Key("nine-slice-view");
 
 	/** The style type of NineSliceView's nodes, "nine-slice". */
 	public static final Kind = new StyleType("nine-slice");
@@ -72,7 +72,7 @@ class NineSliceView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("nine-slice");
 			var identity = new StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);

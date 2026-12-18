@@ -8,9 +8,9 @@ abstract NodeInfo(RenderNode) {
 	@:allow(haxeon.ui.core.ViewRoot) inline function new(node:RenderNode) this = node;
 
 	/** The node's widget ID. */
-	public var id(get, never):WidgetId;
+	public var id(get, never):NodeId;
 
-	inline function get_id():WidgetId return this.id;
+	inline function get_id():NodeId return this.id;
 
 	/** Whether the node takes keyboard focus. */
 	public var focusable(get, never):Bool;

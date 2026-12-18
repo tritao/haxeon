@@ -6,7 +6,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.GpuViewport;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.controls.Toggle;
@@ -26,20 +26,20 @@ class FountainView implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var controls = new Column([
-			new KeyedView("title", new Text("Fountain")),
-			new KeyedView("gravity-label", new Text("Gravity")),
-			new KeyedView("gravity", new Slider("Gravity", fountain.gravity, 0.3, 3.0, 0.1,
+			new Keyed("title", new Text("Fountain")),
+			new Keyed("gravity-label", new Text("Gravity")),
+			new Keyed("gravity", new Slider("Gravity", fountain.gravity, 0.3, 3.0, 0.1,
 				value -> fountain.gravity = value)),
-			new KeyedView("spread-label", new Text("Spread")),
-			new KeyedView("spread", new Slider("Spread", fountain.spread, 0.0, 2.0, 0.1,
+			new Keyed("spread-label", new Text("Spread")),
+			new Keyed("spread", new Slider("Spread", fountain.spread, 0.0, 2.0, 0.1,
 				value -> fountain.spread = value)),
-			new KeyedView("warm", new Toggle("Warm colours", fountain.warm,
+			new Keyed("warm", new Toggle("Warm colours", fountain.warm,
 				value -> fountain.warm = value)),
-			new KeyedView("reset", new Button("Reset", null, fountain.reset))
+			new Keyed("reset", new Button("Reset", null, fountain.reset))
 		], sidebarStyle());
 		var row = new Row([
-			new KeyedView("controls", controls),
-			new KeyedView("viewport", viewport)
+			new Keyed("controls", controls),
+			new Keyed("viewport", viewport)
 		], rootStyle());
 		return row.build(context);
 	}

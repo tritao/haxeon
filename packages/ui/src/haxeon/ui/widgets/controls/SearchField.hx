@@ -5,7 +5,7 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.TextField;
@@ -125,7 +125,7 @@ class SearchField implements Stateful<ChosenValue<String>> {
 		}, inputStyle, label, placeholder:, enabled:, classes: [InputClass],
 			onSubmit:);
 
-		var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];
+		var children:Array<Keyed> = [new Keyed("icon", leading), new Keyed("input", input)];
 		if (!value.isEmpty()) {
 			var clearStyle = new LayoutStyle();
 			var paddingY = style.padding.top + style.padding.bottom;
@@ -147,7 +147,7 @@ class SearchField implements Stateful<ChosenValue<String>> {
 				if (onChange != null) onChange("");
 			}, enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
 				accessibilityLabel: "Clear search");
-			children.push(new KeyedView("clear", clear));
+			children.push(new Keyed("clear", clear));
 		}
 		return new Row(children, style).build(context);
 	}

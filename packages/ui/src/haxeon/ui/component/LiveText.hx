@@ -5,14 +5,14 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.text.Text;
 
 /** Mount a text node and update its value from a tracked getter. */
-class BoundText implements View {
+class LiveText implements View {
 	final key:String;
 	final read:Void->String;
 	final style:Null<LayoutStyle>;
@@ -34,16 +34,16 @@ class BoundText implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var binding = context.liveTextBinding(key, read);
 		binding.rebind(read);
-		var node = new BoundTextPrimitive(binding.value, style, color, textStyle, role).build(context);
+		var node = new LiveTextPrimitive(binding.value, style, color, textStyle, role).build(context);
 		binding.attach(cast node);
 		return node;
 	}
 }
 
-private class BoundTextPrimitive extends Text {
+private class LiveTextPrimitive extends Text {
 	public function new(value:String, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride, ?role:TextRole)
 		super(value, style, color, textStyle, role);
-	override function createNode(context:BuildContext, id:WidgetId, style:haxeon.ui.NodeStyle):RenderNode {
+	override function createNode(context:BuildContext, id:NodeId, style:haxeon.ui.NodeStyle):RenderNode {
 		return context.createLiveTextNode(id, style, value);
 	}
 }

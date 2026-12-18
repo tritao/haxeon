@@ -1,10 +1,10 @@
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 @:test function stateStoreLifecycle():Void {
 	var store = new StateStore();
-	var a = new WidgetId(1), b = new WidgetId(2), c = new WidgetId(3), added = new WidgetId(4);
+	var a = new NodeId(1), b = new NodeId(2), c = new NodeId(3), added = new NodeId(4);
 	var countA = 0, countB = 0, countC = 0, countAdded = 0;
 	store.initialize(a, 0);
 	store.initialize(b, 0);

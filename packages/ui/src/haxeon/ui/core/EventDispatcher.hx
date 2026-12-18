@@ -21,8 +21,8 @@ class EventDispatcher {
 	var commandContext:Null<CommandContext>;
 	var hoverPaths:Map<Int, Array<RenderNode>>;
 	final pointerLocations:Array<PointerLocation>;
-	final pressedIds:Map<Int, WidgetId>;
-	final capturedIds:Map<Int, WidgetId>;
+	final pressedIds:Map<Int, NodeId>;
+	final capturedIds:Map<Int, NodeId>;
 	final nativeCapturedIds:Map<Int, Bool>;
 	final pressedButtons:Map<Int, Int>;
 	final suppressedClicks:Map<Int, Bool>;
@@ -98,7 +98,7 @@ class EventDispatcher {
 		hitTestProvider = null;
 	}
 
-	inline function findNode(id:WidgetId):Null<RenderNode>
+	inline function findNode(id:NodeId):Null<RenderNode>
 		return nodesById != null ? nodesById.get(id.value) : (root == null ? null : root.find(id));
 
 	internal function setRoot(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>):Void {
@@ -421,7 +421,7 @@ class EventDispatcher {
 	}
 
 	/** Cancels a pointer drag when the focused widget explicitly requests it. */
-	function cancelCapturedPointerFor(id:WidgetId):Bool {
+	function cancelCapturedPointerFor(id:NodeId):Bool {
 		if (id == null) return false;
 		var active:Array<Int> = [];
 		for (pointerId in capturedIds.keys()) {
@@ -472,7 +472,7 @@ class EventDispatcher {
 
 	/** Dispatches a platform semantic action from its addressed node through capture and bubble. */
 	public function targetEvent(kind:UiEventKind,
-			id:WidgetId,
+			id:NodeId,
 			text:Null<String> = null,
 			deltaX:Float = 0.0,
 			deltaY:Float = 0.0,
@@ -537,7 +537,7 @@ class EventDispatcher {
 		for (pointerId in hovering) clearPointer(pointerId);
 	}
 
-	internal function focusEvent(id:WidgetId, kind:UiEventKind):Void {
+	internal function focusEvent(id:NodeId, kind:UiEventKind):Void {
 		var node = focus.eligibleNode(id);
 		if (node == null) node = findNode(id);
 		if (node == null) return;
@@ -546,19 +546,19 @@ class EventDispatcher {
 	}
 
 	/** Returns the deepest node currently under a pointer, if any. */
-	public function hoveredId(pointerId:Int = 0):Null<WidgetId> {
+	public function hoveredId(pointerId:Int = 0):Null<NodeId> {
 		var path = hoverPaths.get(pointerId);
 		return path == null || path.length == 0 ? null : path[path.length - 1].id;
 	}
 
 	/** Returns the deepest node pressed by a pointer, if any. */
-	public function pressedId(pointerId:Int = 0):Null<WidgetId> return pressedIds.get(pointerId);
+	public function pressedId(pointerId:Int = 0):Null<NodeId> return pressedIds.get(pointerId);
 
 	/**
 	 * Whether the widget `id` has captured the pointer `pointerId`: it gets the pointer's events wherever the pointer
 	 * goes, until it releases it.
 	 */
-	public function hasPointerCapture(id:WidgetId, pointerId:Int = 0):Bool {
+	public function hasPointerCapture(id:NodeId, pointerId:Int = 0):Bool {
 		var captured = capturedIds.get(pointerId);
 		return captured != null && id != null && captured.equals(id);
 	}
@@ -674,7 +674,7 @@ class EventDispatcher {
 			event.pointerNativeCaptureRequested);
 	}
 
-	function setPointerCapture(pointerId:Int, id:WidgetId, requestNativeCapture:Bool):Void {
+	function setPointerCapture(pointerId:Int, id:NodeId, requestNativeCapture:Bool):Void {
 		var previous = capturedIds.get(pointerId);
 		capturedIds.set(pointerId, id);
 		if (requestNativeCapture) nativeCapturedIds.set(pointerId, true);
@@ -684,7 +684,7 @@ class EventDispatcher {
 			notifyCaptureDisplaced(pointerId, previous);
 	}
 
-	function notifyCaptureDisplaced(pointerId:Int, previous:WidgetId):Void {
+	function notifyCaptureDisplaced(pointerId:Int, previous:NodeId):Void {
 		if (root == null) return;
 		var node = root.find(previous);
 		if (node == null) return;
@@ -751,7 +751,7 @@ class EventDispatcher {
 		pointerLocations.pop();
 	}
 
-	function changeFocus(id:WidgetId):Bool {
+	function changeFocus(id:NodeId):Bool {
 		var previous = focus.focusedId;
 		if (previous != null && previous.equals(id)) return true;
 		if (!focus.focus(id)) return false;
@@ -766,7 +766,7 @@ class EventDispatcher {
 		return next != null;
 	}
 
-	function notifyFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
+	function notifyFocusChange(previous:Null<NodeId>, next:Null<NodeId>):Void {
 		if (previous != null && (next == null || !previous.equals(next))) focusEvent(previous, UiEventKind.Blur);
 		if (next != null && (previous == null || !previous.equals(next))) focusEvent(next, UiEventKind.Focus);
 	}

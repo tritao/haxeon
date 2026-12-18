@@ -63,14 +63,14 @@ class RenderNode {
 	}
 
 	/** Ordinary nodes carry no owner field; only component body roots override this method. */
-	internal function scopeOwner():Null<RenderScope> return null;
+	internal function scopeOwner():Null<ComponentScope> return null;
 	/** A retained body root can acquire a new logical owner without allocating a replacement node. */
-	internal function setScopeOwner(owner:RenderScope):Void throw new Exception("Only a reserved component root can own a render scope");
+	internal function setScopeOwner(owner:ComponentScope):Void throw new Exception("Only a reserved component root can own a render scope");
 	/** Whether this node is a component body root, which can carry its owner (`setScopeOwner`). */
 	internal function canOwnScope():Bool return false;
 
 	/** The widget this node renders, which events and focus name it by. */
-	public final id:WidgetId;
+	public final id:NodeId;
 
 	/** The node's numeric ID (`id.value`), unique within its tree: positive. */
 	public final nodeId:Int;
@@ -518,7 +518,7 @@ class RenderNode {
 	static final NoStrings:Array<String> = [];
 
 	/** A node for the widget `id`, drawn as `kind`, with `style` or the default layout style. */
-	public function new(id:WidgetId,
+	public function new(id:NodeId,
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
 			?style:LayoutStyle,
 			?resolved:NodeStyle) {
@@ -620,11 +620,11 @@ class RenderNode {
 
 	/** A box node. */
 	public static function box(id:Int, ?style:LayoutStyle):RenderNode
-		return new RenderNode(new WidgetId(id), LayoutVisualKind.Box, style);
+		return new RenderNode(new NodeId(id), LayoutVisualKind.Box, style);
 
 	/** A text node showing `value`. */
 	public static function textNode(id:Int, value:String, ?style:LayoutStyle):RenderNode {
-		var node = new RenderNode(new WidgetId(id), LayoutVisualKind.Text, style);
+		var node = new RenderNode(new NodeId(id), LayoutVisualKind.Text, style);
 		node.text = value == null ? "" : value;
 		return node;
 	}
@@ -633,7 +633,7 @@ class RenderNode {
 	public static function custom(id:Int, content:LayoutContent, ?style:LayoutStyle):RenderNode {
 		if (content == null)
 			throw new Exception("Custom layout nodes require intrinsic content");
-		var node = new RenderNode(new WidgetId(id), LayoutVisualKind.Custom, style);
+		var node = new RenderNode(new NodeId(id), LayoutVisualKind.Custom, style);
 		node.intrinsicContent = content;
 		return node;
 	}
@@ -1555,7 +1555,7 @@ class RenderNode {
 	}
 
 	/** The node of the widget `id` in this subtree, or null. */
-	public function find(id:WidgetId):Null<RenderNode> {
+	public function find(id:NodeId):Null<RenderNode> {
 		if (id == null) return null;
 		return findFrom(this, id, ++findCounter);
 	}
@@ -1565,7 +1565,7 @@ class RenderNode {
 	var findStamp:Int = 0;
 
 	/** Pre-order search that allocates nothing: each node carries the stamp of the last search that visited it. */
-	static function findFrom(node:RenderNode, id:WidgetId, stamp:Int):Null<RenderNode> {
+	static function findFrom(node:RenderNode, id:NodeId, stamp:Int):Null<RenderNode> {
 		if (node.findStamp == stamp) return null;
 		node.findStamp = stamp;
 		if (node.id.equals(id)) return node;

@@ -60,32 +60,32 @@ class ScopeResource implements Disposable {
 	store.endFrame();
 	if (runs != 1 || !read.hasFieldReaders(0)) return Expect.fail("check 1");
 	unrelated.value = 1;
-	if (context.hasPendingRenderScopes() || runs != 1) return Expect.fail("check 2");
+	if (context.hasPendingComponentScopes() || runs != 1) return Expect.fail("check 2");
 	var instances = new IntNodeMap<RenderNode>(16);
 	root.walk(node -> instances.set(node.id.value, node));
 	context.beginLayoutSubmission(instances);
 	read.value = 2;
-	if (!context.hasPendingRenderScopes()) return Expect.fail("check 3");
+	if (!context.hasPendingComponentScopes()) return Expect.fail("check 3");
 	var previousChild = root;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	if (context.patchedPriors().get(previousChild.id.value) != previousChild) return Expect.fail("check 13");
 	if (runs != 2
-		|| context.hasPendingRenderScopes() || root.children.length != 1
+		|| context.hasPendingComponentScopes() || root.children.length != 1
 		|| decoration.parent != root) return Expect.fail("check 4");
 	primary.value = false;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	if (runs != 3 || read.hasFieldReaders(0) || !alternate.hasFieldReaders(0)) return Expect.fail("check 6");
 	read.value = 3;
-	if (context.hasPendingRenderScopes() || runs != 3) return Expect.fail("check 7");
+	if (context.hasPendingComponentScopes() || runs != 3) return Expect.fail("check 7");
 	alternate.value = 11;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	if (runs != 4 || decoration.parent != root || root.children.length != 1) return Expect.fail("check 8");
 	var mounted = new IntNodeMap<RenderNode>(16);
 	context.beginFrame();
 	store.endFrame();
-	context.pruneRenderScopes(mounted);
+	context.pruneComponentScopes(mounted);
 	if (read.hasFieldReaders(0) || primary.hasFieldReaders(0)
 		|| alternate.hasFieldReaders(0)) return Expect.fail("check 5");
 	var visible = new Signal<Bool>(true), childSource = new Signal<Int>(0), childRuns = 0;
@@ -103,21 +103,21 @@ class ScopeResource implements Disposable {
 	if (childRuns != 1 || !childSource.hasFieldReaders(0)) return Expect.fail("check 9");
 	childSource.value = 1;
 	visible.value = false;
-	context.flushRenderScopes(nestedRoot);
+	context.flushComponentScopes(nestedRoot);
 	if (childRuns != 1 || childSource.hasFieldReaders(0)
-		|| context.hasPendingRenderScopes()) return Expect.fail("check 10");
+		|| context.hasPendingComponentScopes()) return Expect.fail("check 10");
 	var resourceChoice = new Signal<Bool>(true);
 	context.beginFrame();
 	var resources = new TrackedScope("resources", () -> new ScopeResourceLeaf(resourceChoice.value ? "a" : "b"));
 	var resourceRoot = context.trackReads(() -> resources.build(context).node());
 	store.endFrame();
 	resourceChoice.value = false;
-	context.flushRenderScopes(resourceRoot);
+	context.flushComponentScopes(resourceRoot);
 	context.beginFrame();
 	resourceRoot = context.currentRoot(resourceRoot);
 	var resourceNodes = new IntNodeMap<RenderNode>(16);
 	resourceRoot.walk(node -> resourceNodes.set(node.id.value, node));
-	context.retainRenderScopeState(resourceNodes);
+	context.retainComponentScopeState(resourceNodes);
 	store.endFrame();
 	if (ScopeResourceLeaf.released != 1) return Expect.fail("check 11");
 	context.beginFrame();
@@ -143,13 +143,13 @@ class ScopeResource implements Disposable {
 	rejectReplacement = false;
 	if (!failedReplacement || !replacementSource.hasFieldReaders(0)) return Expect.fail("check 21");
 	replacementSource.value = 1;
-	context.flushRenderScopes(replacementRoot);
+	context.flushComponentScopes(replacementRoot);
 	if (replacementRuns != 2) return Expect.fail("check 22");
 	context.beginFrame();
 	replacementRoot = context.trackReads(() -> replacement().build(context).node());
 	store.endFrame();
 	replacementSource.value = 2;
-	context.flushRenderScopes(replacementRoot);
+	context.flushComponentScopes(replacementRoot);
 	if (replacementRuns != 4) return Expect.fail("check 14");
 	// A component kept alive while it is hidden keeps its resources through its owner.
 	context.beginFrame();
@@ -166,11 +166,11 @@ class ScopeResource implements Disposable {
 	if (context.keepAliveAt(new Key("cached-resource"), TrackedScope.Kind) != cachedRoot)
 		return Expect.fail("check 19");
 	store.endFrame();
-	context.pruneRenderScopes(new IntNodeMap(16));
+	context.pruneComponentScopes(new IntNodeMap(16));
 	if (ScopeResourceLeaf.released != releasedBeforeHide) return Expect.fail("check 15");
 	cachedSource.value = 1;
-	context.flushRenderScopes(null);
-	if (cachedRuns != 1 || context.hasPendingRenderScopes()) return Expect.fail("check 16");
+	context.flushComponentScopes(null);
+	if (cachedRuns != 1 || context.hasPendingComponentScopes()) return Expect.fail("check 16");
 	// Built again after what it read changed, it runs again.
 	context.beginFrame();
 	context.trackReads(() -> cachedResource.build(context).node());
@@ -178,7 +178,7 @@ class ScopeResource implements Disposable {
 	if (cachedRuns != 2 || !cachedSource.hasFieldReaders(0)) return Expect.fail("check 17");
 	context.beginFrame();
 	store.endFrame();
-	context.pruneRenderScopes(new IntNodeMap(16));
+	context.pruneComponentScopes(new IntNodeMap(16));
 	if (cachedSource.hasFieldReaders(0)
 		|| ScopeResourceLeaf.released != releasedBeforeHide + 1) return Expect.fail("check 18");
 	context.dispose();

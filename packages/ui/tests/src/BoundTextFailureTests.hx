@@ -1,6 +1,6 @@
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.UiContext;
@@ -11,12 +11,12 @@ import std.test.Expect;
 
 /** A failed binding must not suppress the next host frame request. */
 @:access(haxeon.ui.LayoutSession) @:access(haxeon.ui.core.UiContext) @:access(haxeon.ui.core
-	.ViewRoot) class BoundTextFailureMain {
-	public static function boundTextFailure():Void {
+	.ViewRoot) class LiveTextFailureMain {
+	public static function liveTextFailure():Void {
 		var ui = new UiContext(new LayoutSession(cast 0));
 		var frame = new LayoutFrame(300, 80), source = new Signal<Int>(1), scheduled = 0;
 		ui.onAnimationFrameRequested = () -> scheduled++;
-		var view:View = new BoundText("value", () -> {
+		var view:View = new LiveText("value", () -> {
 			var value = source.value;
 			if (value == 2) throw new Exception("expected binding failure");
 			return '$value';
@@ -56,12 +56,12 @@ import std.test.Expect;
 		var store = new StateStore(), context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(1);
 		context.beginFrame();
-		var first = new BoundText("replace", () -> '${source.value}');
+		var first = new LiveText("replace", () -> '${source.value}');
 		var node = context.trackReads(() -> first.build(context).node());
 		store.endFrame();
 		context.beginFrame();
 		var rejectedSource = new Signal<Int>(0);
-		var broken = new BoundText("replace", () -> {
+		var broken = new LiveText("replace", () -> {
 			var _ = rejectedSource.value;
 			throw new Exception("expected rebind failure");
 		});
@@ -80,6 +80,6 @@ import std.test.Expect;
 
 // Reads NativeKit's clock; a Wasm test run has no native libraries.
 #if !wasm
-@:test function boundTextFailure():Void
-	BoundTextFailureMain.boundTextFailure();
+@:test function liveTextFailure():Void
+	LiveTextFailureMain.liveTextFailure();
 #end

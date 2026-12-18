@@ -12,7 +12,7 @@ import haxeon.ui.core.ViewRoot;
 
 /** A line separating content: across its parent's width (`vertical` false), or down its height. */
 class Divider implements View {
-	static final Slot = new Key("divider");
+	static final SlotKey = new Key("divider");
 
 	final vertical:Bool;
 	final thickness:Float;
@@ -26,7 +26,7 @@ class Divider implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var id = context.keyedRootId(Slot, "divider");
+		var id = context.keyedRootId(SlotKey, "divider");
 		var style = new LayoutStyle {
 			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),
 			height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness),

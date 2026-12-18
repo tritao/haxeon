@@ -288,8 +288,8 @@ the fountain's settings:
 
 ```haxe
 var row = new Row([
-	new KeyedView("controls", controls),
-	new KeyedView("viewport", viewport)
+	new Keyed("controls", controls),
+	new Keyed("viewport", viewport)
 ], rootStyle());
 ```
 

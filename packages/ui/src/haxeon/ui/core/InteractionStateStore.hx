@@ -35,13 +35,13 @@ class InteractionStateStore implements Disposable {
 	public function new() {}
 
 	/** The widget `id`'s states; a build that calls this depends on all of them. */
-	public function get(id:Null<WidgetId>):StyleState return read(id, Every);
+	public function get(id:Null<NodeId>):StyleState return read(id, Every);
 
 	/**
 	 * The widget `id`'s states, of which a build that calls this depends only on `dependsOn`. The others are returned to be
 	 * recorded, as on `RenderNode.states`, which routing keeps current without a rebuild.
 	 */
-	public function read(id:Null<WidgetId>, dependsOn:StyleState):StyleState {
+	public function read(id:Null<NodeId>, dependsOn:StyleState):StyleState {
 		if (id == null) return StyleState.empty();
 		var entry = values.get(id.value);
 		if (dependsOn.isEmpty() || !ReactiveRuntime.isTracking())
@@ -53,14 +53,14 @@ class InteractionStateStore implements Disposable {
 	}
 
 	/** The widget `id`'s states, without depending on them. */
-	public function peek(id:Null<WidgetId>):StyleState {
+	public function peek(id:Null<NodeId>):StyleState {
 		if (id == null) return StyleState.empty();
 		var entry = values.get(id.value);
 		return entry == null ? StyleState.empty() : entry.after;
 	}
 
 	/** Sets the widget `id`'s states, waking the builds that read the ones that changed. */
-	public function set(id:Null<WidgetId>, value:StyleState):Void {
+	public function set(id:Null<NodeId>, value:StyleState):Void {
 		if (id == null) throw new Exception("Interaction state requires a widget ID");
 		var entry = values.get(id.value);
 		if (entry == null) {

@@ -10,7 +10,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -32,7 +32,7 @@ class InspectorPanel {
 			childGap = 8.0,
 			background = explorer.paletteSidebar()
 		};
-		var children:Array<KeyedView> = [
+		var children:Array<Keyed> = [
 			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
 			explorer.keyed("tab-row-one",
@@ -107,7 +107,7 @@ class InspectorPanel {
 	static function buildContent(explorer:UiExplorer,
 			record:Null<UiNodeSnapshot>,
 			records:Array<UiNodeSnapshot>):Column {
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		if (record == null) {
 			children.push(explorer.keyed("empty",
 				explorer.caption("Move over a widget in the preview to inspect it. Click to keep it selected.")));

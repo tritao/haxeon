@@ -4,7 +4,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
@@ -220,12 +220,12 @@ private class CommandPaletteItem implements View {
 				? context.theme.tokens.surfaceHover : context.theme.tokens.surfaceRaised,
 			childAlignY = LayoutAlignmentY.Center
 		};
-		var children:Array<KeyedView> = [
-			new KeyedView("label", new Text(label, null, color))
+		var children:Array<Keyed> = [
+			new Keyed("label", new Text(label, null, color))
 		];
 		if (checked) {
 			var checkStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
-			children.push(new KeyedView("check", new Align(new Text("✓", null,
+			children.push(new Keyed("check", new Align(new Text("✓", null,
 				color), LayoutAlignmentX.End,
 				LayoutAlignmentY.Center, checkStyle)));
 		}

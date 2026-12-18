@@ -52,7 +52,7 @@ struct LayoutAnchor implements Equatable {
 
 /** What an anchored node is placed against. */
 enum AnchorTarget implements Equatable {
-	/** The bounds, as laid out and transformed, of the node whose widget ID is `id` (`WidgetId.value`). */
+	/** The bounds, as laid out and transformed, of the node whose widget ID is `id` (`NodeId.value`). */
 	Node(id:Int);
 
 	/** A rectangle in viewport coordinates, such as a pointer position. */
@@ -64,7 +64,7 @@ enum AnchorBounds implements Equatable {
 	/** The window's viewport. */
 	Viewport;
 
-	/** The bounds, as laid out and transformed, of the node whose widget ID is `id` (`WidgetId.value`). */
+	/** The bounds, as laid out and transformed, of the node whose widget ID is `id` (`NodeId.value`). */
 	Node(id:Int);
 
 	/** A rectangle in viewport coordinates. */

@@ -29,8 +29,8 @@ import haxeon.ui.core.NodeBinding;
 import haxeon.ui.core.NodeBinding.BoundStyle;
 import haxeon.ui.core.NodeBinding.SemanticsLabelBinding;
 import haxeon.ui.core.NodeBinding.StyleBinding;
-import haxeon.ui.core.RenderScope;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.ComponentScope;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.UiFrameMetrics.RenderCost;
 
 /** Frame-local identity scopes backed by a persistent UiContext state store. */
@@ -137,11 +137,11 @@ class BuildContext implements Disposable {
 	var tokenWatchKey:Int = 0;
 	var tokenRuns:Int = 0;
 
-	var focusRequester:WidgetId->Bool;
-	var deferredFocusRequester:WidgetId->Void;
+	var focusRequester:NodeId->Bool;
+	var deferredFocusRequester:NodeId->Void;
 	final claimed:IdSet;
 	/* What a key-cache prune keeps, reused so a prune allocates nothing. */
-	final idKeep:KeptWidgetIds = new KeptWidgetIds();
+	final idKeep:KeptNodeIds = new KeptNodeIds();
 
 	static inline var SCOPE_GROWTH_PRUNE = 256;
 	/** How many IDs the key caches gain before a prune walks them, at least: a quarter of what the last prune kept. */
@@ -154,10 +154,10 @@ class BuildContext implements Disposable {
 	/** How many times pruneKeyCaches walked the caches, rather than finding nothing changed. */
 	public var keyCachePrunes(default, null):Int;
 
-	var rootScope:KeyScope;
+	var rootSlot:Slot;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
 		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets.collections
-		.VirtualWindow) var scope:KeyScope;
+		.VirtualWindow) var slot:Slot;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -173,20 +173,20 @@ class BuildContext implements Disposable {
 	/** Borrowed for this submission; cached instances with equal IDs are not previous-frame nodes. */
 	var submittedInstances:Null<IntNodeMap<RenderNode>>;
 
-	final renderScopes:Array<RenderScope> = [];
-	final renderScopeIndex:IntIndex = new IntIndex(64);
-	final disposedScopeQueue:Array<RenderScope> = [];
-	final frameMountedScopes:Array<RenderScope> = [];
+	final componentScopes:Array<ComponentScope> = [];
+	final componentScopeIndex:IntIndex = new IntIndex(64);
+	final disposedScopeQueue:Array<ComponentScope> = [];
+	final frameMountedScopes:Array<ComponentScope> = [];
 	final mountedScopeRoots:IntNodeMap<RenderNode> = new IntNodeMap(128);
-	final detachedScopeScratch:Array<RenderScope> = [];
-	final pendingScopes:Array<RenderScope> = [];
+	final detachedScopeScratch:Array<ComponentScope> = [];
+	final pendingScopes:Array<ComponentScope> = [];
 	var bindings:Null<Array<NodeBinding>>;
 	var pendingBindings:Null<Array<NodeBinding>>;
 	var reapplyBindings:Null<Array<NodeBinding>>;
-	var buildingRenderScope:Bool = false;
-	var activeRenderScope:Null<RenderScope>;
-	var pendingScopeRootId:Null<WidgetId>;
-	var activeBuildRootId:Null<WidgetId>;
+	var buildingComponentScope:Bool = false;
+	var activeComponentScope:Null<ComponentScope>;
+	var pendingScopeRootId:Null<NodeId>;
+	var activeBuildRootId:Null<NodeId>;
 	var buildingRoot:Null<RenderNode>;
 
 	/** The build context of a UI; `UiContext` makes it, so an application rarely does. */
@@ -226,8 +226,8 @@ class BuildContext implements Disposable {
 		prunedIdCount = 0;
 		prunedScopeEntries = 0;
 		keyCachePrunes = 0;
-		rootScope = KeyScope.root();
-		scope = rootScope;
+		rootSlot = Slot.root();
+		slot = rootSlot;
 	}
 
 	/** Updates the context passed to command-bound widgets. */
@@ -349,7 +349,7 @@ class BuildContext implements Disposable {
 	 * A node of `kind` styled as `identity`: the one way a widget makes a styled node. Resolves its style
 	 * (`resolveStyled`) and records the identity, the computed style and the states on it (`applyStyled`).
 	 */
-	public function styled(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
+	public function styled(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
 			?local:LayoutStyle, ?authored:StyleState, ?localTextColor:haxeon.ui.Color, inherit:Bool = true):RenderNode {
 		var computed = resolveStyled(id, identity, local, authored, localTextColor, inherit);
 		var node = createResolvedNode(id, kind, computed.toNodeStyle());
@@ -358,7 +358,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Non-boxing internal equivalent of `styled` when the widget already holds a `LayoutStyle` by value. */
-	internal function styledLocal(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
+	internal function styledLocal(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
 			local:LayoutStyle, authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):RenderNode {
 		// A box no rule styles takes its parent's computed style as is, or the root's; one not inheriting is resolved, so
@@ -384,7 +384,7 @@ class BuildContext implements Disposable {
 	 * over background-only state rules, so changes to those states alone need no rebuild. `inherit` false resolves
 	 * without the inherited style, as an indicator inside a control does.
 	 */
-	public function resolveStyled(id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle, ?authored:StyleState,
+	public function resolveStyled(id:NodeId, identity:StyleIdentity, ?local:LayoutStyle, ?authored:StyleState,
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
@@ -396,7 +396,7 @@ class BuildContext implements Disposable {
 	 * `resolveStyled` under `parent` in place of the inherited style: for a part a widget styles from its own box, as a
 	 * control's label inherits the control's text style.
 	 */
-	public function resolveStyledUnder(parent:ComputedStyle, id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle,
+	public function resolveStyledUnder(parent:ComputedStyle, id:NodeId, identity:StyleIdentity, ?local:LayoutStyle,
 			?authored:StyleState, ?localTextColor:haxeon.ui.Color):ComputedStyle {
 		tokensRevision();
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local), parent, theme.styles,
@@ -404,7 +404,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
-	internal function resolveStyledLocal(id:WidgetId, identity:StyleIdentity, local:LayoutStyle,
+	internal function resolveStyledLocal(id:NodeId, identity:StyleIdentity, local:LayoutStyle,
 			authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
 			inherit:Bool = true):ComputedStyle {
 		tokensRevision();
@@ -417,31 +417,31 @@ class BuildContext implements Disposable {
 	 * The states selected by rules for this widget, plus the widget's `authored` states. Pass the same `local`
 	 * style as to the resolver so the build can skip dependencies on overridden backgrounds.
 	 */
-	public function styleStates(id:WidgetId, identity:StyleIdentity, ?authored:StyleState,
+	public function styleStates(id:NodeId, identity:StyleIdentity, ?authored:StyleState,
 			?local:LayoutStyle):StyleState {
 		var states = selectedStates(id, identity, StyleRule.assignsBackground(local));
 		return authored == null ? states : states | authored;
 	}
 
 	/** Non-boxing internal equivalent of `styleStates` when `local` and `authored` are known non-null. */
-	internal function styleStatesLocal(id:WidgetId, identity:StyleIdentity, authored:StyleState,
+	internal function styleStatesLocal(id:NodeId, identity:StyleIdentity, authored:StyleState,
 			local:LayoutStyle):StyleState {
 		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
 		return selectedStates(id, identity, ownsBackground) | authored;
 	}
 
 	/** The states of `id` that rules for `identity` select on, in the theme's and application's sheets and the scoped ones. */
-	function selectedStates(id:WidgetId, identity:StyleIdentity, ownsBackground:Bool):StyleState {
+	function selectedStates(id:NodeId, identity:StyleIdentity, ownsBackground:Bool):StyleState {
 		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
 			identity.id, identity.classes, ownsBackground);
 		var selected = stateRules.selected;
-		var scope = scopedSheets;
-		while (scope != null) {
-			var index = scope.sheet.stateIndex();
-			dependencies |= index.dependencies(scope.sheet, null, scope.sheet.revision, identity.type,
+		var sheetScope = scopedSheets;
+		while (sheetScope != null) {
+			var index = sheetScope.sheet.stateIndex();
+			dependencies |= index.dependencies(sheetScope.sheet, null, sheetScope.sheet.revision, identity.type,
 				identity.id, identity.classes, ownsBackground);
 			selected |= index.selected;
-			scope = scope.outer;
+			sheetScope = sheetScope.outer;
 		}
 		return interactionStates.read(id, dependencies) & selected;
 	}
@@ -452,7 +452,7 @@ class BuildContext implements Disposable {
 	 * control `statesOf` takes that control's states instead, as its rules select them (`statesFor`).
 	 */
 	public function applyStyled(node:RenderNode, identity:StyleIdentity, computed:ComputedStyle, ?authored:StyleState,
-			?statesOf:WidgetId):Void {
+			?statesOf:NodeId):Void {
 		node.setStyleIdentity(identity);
 		var states = statesFor(node, identity, statesOf);
 		node.states = authored == null ? states : states | authored;
@@ -461,7 +461,7 @@ class BuildContext implements Disposable {
 
 	/** Non-boxing internal equivalent of `applyStyled` when `authored` is passed as a non-null `StyleState`. */
 	internal function applyStyledFlags(node:RenderNode, identity:StyleIdentity, computed:ComputedStyle,
-			authored:StyleState = StyleState.empty(), ?statesOf:WidgetId):Void {
+			authored:StyleState = StyleState.empty(), ?statesOf:NodeId):Void {
 		node.setStyleIdentity(identity);
 		node.states = statesFor(node, identity, statesOf) | authored;
 		node.computedStyle = computed;
@@ -472,7 +472,7 @@ class BuildContext implements Disposable {
 	 * part of a control (a check box's indicator) has none routed: it takes those of the control it belongs to that its
 	 * rules select on, read tracked, so the part is built again when they change and never records one stale.
 	 */
-	function statesFor(node:RenderNode, identity:StyleIdentity, statesOf:Null<WidgetId>):StyleState
+	function statesFor(node:RenderNode, identity:StyleIdentity, statesOf:Null<NodeId>):StyleState
 		return statesOf == null ? interactionStates.peek(node.id) : selectedStates(statesOf, identity, false);
 
 	final stateRules = new StateRuleIndex();
@@ -489,22 +489,22 @@ class BuildContext implements Disposable {
 	}
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
-	public function setFocusRequester(@:escaping requester:WidgetId->Bool):Void {
+	public function setFocusRequester(@:escaping requester:NodeId->Bool):Void {
 		if (requester == null) throw new Exception("Build context requires a focus request route");
 		focusRequester = requester;
 	}
 
 	/** Asks for keyboard focus to move to the widget `id`. Returns whether it did. */
-	public function requestFocus(id:WidgetId):Bool return id != null && focusRequester(id);
+	public function requestFocus(id:NodeId):Bool return id != null && focusRequester(id);
 
 	/** Installs the focus route for targets revealed by the next layout. */
-	public function setDeferredFocusRequester(@:escaping requester:WidgetId->Void):Void {
+	public function setDeferredFocusRequester(@:escaping requester:NodeId->Void):Void {
 		if (requester == null) throw new Exception("Build context requires a deferred focus route");
 		deferredFocusRequester = requester;
 	}
 
 	/** Focus a newly built or scrolled-into-view widget after geometry is resolved. */
-	public function requestFocusAfterLayout(id:WidgetId, ?label:String):Void {
+	public function requestFocusAfterLayout(id:NodeId, ?label:String):Void {
 		deferredFocusLabel = label;
 		if (id != null) deferredFocusRequester(id);
 	}
@@ -548,14 +548,14 @@ class BuildContext implements Disposable {
 	 */
 	internal function beginFrame():Void {
 		claimed.clear();
-		scope = rootScope;
+		slot = rootSlot;
 		// What a frame builds outside any component body is one run of its own.
 		bodyRun = ++bodyRuns;
 		stateStore.beginFrame();
 	}
 
 	/** The scope of the frame's root component (`frameRootNode`): null before the first frame and after a release. */
-	var frameRoot:Null<RenderScope> = null;
+	var frameRoot:Null<ComponentScope> = null;
 
 	/**
 	 * The tree `submitted` stands for, as it is now: the frame root's run in a flush replaces the whole tree, so later
@@ -580,7 +580,8 @@ class BuildContext implements Disposable {
 	/** Set while `frameRootNode` mounts the root: the scope made next is the frame root's. */
 	var mountingFrameRoot:Bool = false;
 
-	@:allow(haxeon.ui.core.RenderScope) inline function isFrameRoot(owner:RenderScope):Bool return owner == frameRoot;
+	@:allow(haxeon.ui.core.ComponentScope) inline function isFrameRoot(owner:ComponentScope):Bool return owner
+		== frameRoot;
 
 	/**
 	 * The frame's tree, built from `root`, the root component: mounted on the first frame, then run again like any
@@ -592,10 +593,10 @@ class BuildContext implements Disposable {
 		var owner = frameRoot;
 		if (owner != null && !owner.disposed) {
 			if (force) {
-				// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
-				if (rootScope.cachedEntries() >= 8192) {
-					rootScope = KeyScope.root();
-					owner.keep(root, rootScope.child(new Key(root.kind().name)), null, null);
+				// The slots and the IDs they cache are bounded together: each cached ID has its path in its slot.
+				if (rootSlot.cachedEntries() >= 8192) {
+					rootSlot = Slot.root();
+					owner.keep(root, rootSlot.child(new Key(root.kind().name)), null, null);
 				}
 				owner.forceRun();
 			}
@@ -605,8 +606,8 @@ class BuildContext implements Disposable {
 		}
 		claimed.clear();
 		frameRootRan = true;
-		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
-		scope = rootScope;
+		if (rootSlot.cachedEntries() >= 8192) rootSlot = Slot.root();
+		slot = rootSlot;
 		mountingFrameRoot = true;
 		defer mountingFrameRoot = false;
 		return mountComponent(root);
@@ -656,8 +657,8 @@ class BuildContext implements Disposable {
 
 	/** Bounded-run diagnostics for retained key path caches. */
 	public function diagnosticKeyCounts():{ids:Int, paths:Int} return {
-		ids: rootScope.cachedIds(),
-		paths: rootScope.cachedEntries()
+		ids: rootSlot.cachedIds(),
+		paths: rootSlot.cachedEntries()
 	};
 
 	/** Reports a measured subtree only when a diagnostic sink is installed. */
@@ -694,7 +695,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Reserve the body's identity before any child builds or interaction/style reads. */
-	public function rootId(localKey:String):WidgetId {
+	public function rootId(localKey:String):NodeId {
 		var reserved = pendingScopeRootId;
 		if (reserved == null) return id(localKey);
 		pendingScopeRootId = null;
@@ -703,7 +704,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Scope ownership is stored only on actual body roots, without an additional render/layout node. */
-	public function createNode(id:WidgetId,
+	public function createNode(id:NodeId,
 			kind:haxeon.ui.core.RenderNode.LayoutVisualKind = haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
@@ -713,7 +714,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** `createNode` with a style already resolved (`ComputedStyle.toNodeStyle`), which the node takes as it is. */
-	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
+	public function createResolvedNode(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, null, owner)
@@ -724,7 +725,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Live text roots keep the same ownership protocol without adding a field to ordinary text leaves. */
-	internal function createLiveTextNode(id:WidgetId, style:NodeStyle, value:String):LiveTextNode {
+	internal function createLiveTextNode(id:NodeId, style:NodeStyle, value:String):LiveTextNode {
 		var owner = rootOwner(id);
 		var node:LiveTextNode = owner == null ? new LiveTextNode(id, style, value) : new ScopeTextRootNode(id, style,
 			value,
@@ -737,44 +738,44 @@ class BuildContext implements Disposable {
 	 * Records a node this build made. Routing keeps a node's routed states (hovered, pressed, focused) current, styled or
 	 * not, so one built anew starts from them, as the one it replaces had them.
 	 */
-	function created(node:RenderNode, owner:Null<RenderScope>):Void {
+	function created(node:RenderNode, owner:Null<ComponentScope>):Void {
 		nodesCreated++;
 		if (owner != null) buildingRoot = node;
 		node.builtBy = this;
 		node.states = interactionStates.peek(node.id) & InteractionStateStore.Routed;
 	}
 
-	function rootOwner(id:WidgetId):Null<RenderScope> return activeRenderScope != null
-		&& activeBuildRootId != null && activeBuildRootId.equals(id) ? activeRenderScope : null;
+	function rootOwner(id:NodeId):Null<ComponentScope> return activeComponentScope != null
+		&& activeBuildRootId != null && activeBuildRootId.equals(id) ? activeComponentScope : null;
 
-	@:allow(haxeon.ui.core.RenderScope) function isBuildingRoot(node:RenderNode):Bool return buildingRoot == node;
+	@:allow(haxeon.ui.core.ComponentScope) function isBuildingRoot(node:RenderNode):Bool return buildingRoot == node;
 
 	/**
-	 * The id of the widget `localKey` names within the current scope, claimed for this build: two widgets of one scope
+	 * The id of the widget `localKey` names within the current slot, claimed for this build: two widgets of one slot
 	 * cannot share a key.
 	 */
-	public function id(localKey:String):WidgetId {
+	public function id(localKey:String):NodeId {
 		var result = resolveId(localKey);
 		claimId(result, localKey);
 		return result;
 	}
 
-	function claimId(id:WidgetId, localKey:String):Void {
-		if (!buildingRenderScope && !claimed.add(id.value))
-			throw new Exception('Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${scope.widgetPath(localKey).toString()}');
+	function claimId(id:NodeId, localKey:String):Void {
+		if (!buildingComponentScope && !claimed.add(id.value))
+			throw new Exception('Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${slot.nodePath(localKey).toString()}');
 	}
 
 	/** Logical owner/resource identities need not introduce a render node or claim a retained body's root twice. */
-	function resolveId(localKey:String):WidgetId {
-		// The scope keeps the ID its local key resolved to: a widget built again finds it by that key.
-		var path = scope.widgetPath(localKey);
+	function resolveId(localKey:String):NodeId {
+		// The slot keeps the ID its local key resolved to: a widget built again finds it by that key.
+		var path = slot.nodePath(localKey);
 		var id = path.id;
 		if (id != null) {
 			if (!stateStore.knowsPath(id)) stateStore.rememberPath(id, path);
 			return id;
 		}
-		var resolved = stateStore.resolveWidgetId(scope.localHash(localKey), path);
-		scope.cacheWidgetId(path, resolved);
+		var resolved = stateStore.resolveNodeId(slot.localHash(localKey), path);
+		slot.cacheNodeId(path, resolved);
 		return resolved;
 	}
 
@@ -790,7 +791,7 @@ class BuildContext implements Disposable {
 
 	internal var settlingStructure:Bool = false;
 
-	/** Asks the host for a frame because bound state changed outside any build, as a `BoundText` does. */
+	/** Asks the host for a frame because bound state changed outside any build, as a `LiveText` does. */
 	public function requestBindingFrame():Void {
 		bindingRequests++;
 		if (settlingStructure || bindingFrameRequested) return;
@@ -805,7 +806,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The native owner is carried by the actual component body root. */
-	internal function renderScopeAt(node:RenderNode):Null<RenderScope> {
+	internal function componentScopeAt(node:RenderNode):Null<ComponentScope> {
 		var owner = node.scopeOwner();
 		return owner != null && owner.root == node && !owner.disposed ? owner : null;
 	}
@@ -817,12 +818,12 @@ class BuildContext implements Disposable {
 	 */
 	public var onPatched:Null<RenderNode->Void> = null;
 
-	@:allow(haxeon.ui.core.RenderScope) function renderScopeRebuilt(root:RenderNode):Void {
+	@:allow(haxeon.ui.core.ComponentScope) function componentScopeRebuilt(root:RenderNode):Void {
 		mountedScopeRoots.set(root.id.value, root);
-		var scope = root.scopeOwner();
-		while (scope != null && scope.root == root) {
-			frameMountedScopes.push(scope);
-			scope = scope.parentScope;
+		var owner = root.scopeOwner();
+		while (owner != null && owner.root == root) {
+			frameMountedScopes.push(owner);
+			owner = owner.parentScope;
 		}
 		var patched = onPatched;
 		if (patched != null) patched(root);
@@ -835,7 +836,7 @@ class BuildContext implements Disposable {
 		return current == resolvedRoot;
 	}
 
-	@:allow(haxeon.ui.core.RenderScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
+	@:allow(haxeon.ui.core.ComponentScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
 		.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) @:allow(haxeon.ui.core
 		.SemanticsLabelBinding) function attachedToRoot(node:RenderNode,
 			submittedRoot:Null<RenderNode>):Bool {
@@ -862,13 +863,13 @@ class BuildContext implements Disposable {
 		.StyleBinding) @:allow(haxeon.ui.core
 		.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
 		var list = bindings;
-		var slot = binding.bindingSlot;
-		if (list != null && slot >= 0 && slot < list.length && list[slot] == binding) {
+		var index = binding.bindingSlot;
+		if (list != null && index >= 0 && index < list.length && list[index] == binding) {
 			var lastIndex = list.length - 1;
-			if (slot != lastIndex) {
+			if (index != lastIndex) {
 				var moved = list[lastIndex];
-				list[slot] = moved;
-				moved.bindingSlot = slot;
+				list[index] = moved;
+				moved.bindingSlot = index;
 			}
 			list.pop();
 		}
@@ -936,7 +937,7 @@ class BuildContext implements Disposable {
 	function recordPriors(node:RenderNode, root:RenderNode, skipRoot:Bool):Void {
 		// A component's body inside answers for itself: kept, it is the same nodes; built again, new nodes the comparison
 		// meets as new; changed by what it read, it records its own priors when it runs.
-		if (node != root && renderScopeAt(node) != null) return;
+		if (node != root && componentScopeAt(node) != null) return;
 		if ((node != root || !skipRoot) && wasSubmitted(node)
 			&& !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
 			node);
@@ -1084,8 +1085,8 @@ class BuildContext implements Disposable {
 	 */
 	public function pruneKeyCaches(mounted:IntNodeMap<RenderNode>, force:Bool = false):Void {
 		// Entries counted since the last prune of the tree: dropping paths lowers what that is measured from.
-		var ids = rootScope.cachedIds();
-		var scopes = rootScope.cachedEntries() - ids;
+		var ids = rootSlot.cachedIds();
+		var scopes = rootSlot.cachedEntries() - ids;
 		if (scopes < prunedScopeEntries) prunedScopeEntries = scopes;
 		if (ids < prunedIdCount) prunedIdCount = ids;
 		var quarter = Std.int(prunedIdCount / 4);
@@ -1097,15 +1098,15 @@ class BuildContext implements Disposable {
 		if (!force && grown < allowance && scopesGrown < scopeAllowance) return;
 		keyCachePrunes++;
 		var retained = idKeep.mountedOrHeld(mounted, stateStore);
-		rootScope.pruneIds(idKeep);
+		rootSlot.pruneIds(idKeep);
 		idKeep.clear();
 		stateStore.prunePathsWithRetained(mounted, retained);
 		if (releasedKept.size() > 0) for (identity in releasedKept.keys()) {
 			var held = releasedKept.get(identity);
 			if (held == null || !stateStore.holdsAny(held)) releasedKept.remove(identity);
 		}
-		prunedIdCount = rootScope.cachedIds();
-		prunedScopeEntries = rootScope.cachedEntries() - prunedIdCount;
+		prunedIdCount = rootSlot.cachedIds();
+		prunedScopeEntries = rootSlot.cachedEntries() - prunedIdCount;
 	}
 
 	/** Drops the component bodies, which hold the build closures of the retained tree; the next frame builds afresh. */
@@ -1113,7 +1114,7 @@ class BuildContext implements Disposable {
 		mountedScopes.forEach((identity, owner) -> {
 			if (!owner.disposed && !owner.mounted) releasedKept.set(identity, stateStore.heldStates(owner.resourceId));
 		});
-		clearRenderScopes();
+		clearComponentScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
 		retainedEditCaches.clear();
@@ -1127,7 +1128,7 @@ class BuildContext implements Disposable {
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
 	public function dispose():Void {
 		releasedKept.clear();
-		clearRenderScopes();
+		clearComponentScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
 		retainedEditCaches.clear();
@@ -1141,17 +1142,14 @@ class BuildContext implements Disposable {
 		return owner == null ? RenderNode.latest(root) : owner.currentRoot(root);
 	}
 
-	/**
-	 * Builds `build` in the scope `key` names within the current one, so the ids and state of what it builds are its
-	 * own.
-	 */
-	public function withScope<T>(key:Key, build:Void->T):T return withScopeUnder(scope, key, build);
+	/** Runs `build` in the slot `key` of the slot building now: how a widget gives one of its parts ids of its own. */
+	internal function withSlot<T>(key:Key, build:Void->T):T return withSlotAt(slot.child(key), build);
 
-	/** Claim a widget root inside its key, restoring the parent scope even if ID validation fails. */
-	internal function keyedRootId(key:Key, localKey:String):WidgetId {
-		var previous = scope;
-		scope = previous.child(key);
-		defer scope = previous;
+	/** Claim a widget root inside its key, restoring the parent slot even if ID validation fails. */
+	internal function keyedRootId(key:Key, localKey:String):NodeId {
+		var previous = slot;
+		slot = previous.child(key);
+		defer slot = previous;
 		return rootId(localKey);
 	}
 
@@ -1168,14 +1166,14 @@ class BuildContext implements Disposable {
 	 * how a body places two components of one kind, or two nodes of one local key, side by side.
 	 */
 	public function buildKeyed(key:Key, view:View, ?modifier:RootModifier):ViewRoot {
-		var previous = scope;
-		scope = previous.child(key);
-		defer scope = previous;
+		var previous = slot;
+		slot = previous.child(key);
+		defer slot = previous;
 		return build(view, modifier);
 	}
 
-	/** The scope widgets built now are keyed under; withScopeUnder keys a deeper subtree by it. */
-	public function currentScope():KeyScope return scope;
+	/** The slot building now: what views built now are placed under. */
+	public function currentSlot():Slot return slot;
 
 	/**
 	 * Builds `view` with `modifier` added to its root. A component's root belongs to its body, so callers place, flag or
@@ -1188,7 +1186,7 @@ class BuildContext implements Disposable {
 			var node = view.build(this).node();
 			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
 			// modifier after each body run, with its direct caller's.
-			var owner = renderScopeAt(node);
+			var owner = componentScopeAt(node);
 			if (owner != null) {
 				if (wasSubmitted(node)) recordPrior(node);
 				owner.addModifier(modifier);
@@ -1214,7 +1212,7 @@ class BuildContext implements Disposable {
 	public var checkComponentRoots:Bool = false;
 
 	@:allow(haxeon.ui.core.UiContext) function verifyComponentRoots():Void {
-		for (owner in renderScopes) {
+		for (owner in componentScopes) {
 			if (owner.disposed || !owner.mounted) continue;
 			var change = owner.callerChanges();
 			var ownerRoot = owner.root;
@@ -1225,9 +1223,9 @@ class BuildContext implements Disposable {
 
 	/** Mounts `component` in the slot `key` of the slot building now: a component whose key is its slot, as TrackedScope. */
 	internal function mountComponentAt(key:Key, component:ScopedView):RenderNode {
-		var previous = scope;
-		scope = previous.child(key);
-		defer scope = previous;
+		var previous = slot;
+		slot = previous.child(key);
+		defer slot = previous;
 		return mountComponent(component);
 	}
 
@@ -1236,12 +1234,12 @@ class BuildContext implements Disposable {
 		var key = component.kind().name;
 		var modifier = pendingModifier;
 		pendingModifier = null;
-		var previousScope = scope;
-		scope = scope.child(new Key(key));
-		defer scope = previousScope;
+		var previousScope = slot;
+		slot = slot.child(new Key(key));
+		defer slot = previousScope;
 		// Widget IDs occupy the positive 31-bit namespace. Native owners use the
 		// negative half, so a stateful body can use its own root ID independently.
-		var identity = resolveId("scope");
+		var identity = resolveId("slot");
 		var rootId = pendingScopeRootId == null ? identity : pendingScopeRootId;
 		pendingScopeRootId = null;
 		var previous = mountedScopes.get(identity.value);
@@ -1253,10 +1251,10 @@ class BuildContext implements Disposable {
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
 			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
-			previous.keep(component, scope, styleParent, scopedSheets);
+			previous.keep(component, slot, styleParent, scopedSheets);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
-			if (root == null) throw new Exception("Reused render scope has no root");
+			if (root == null) throw new Exception("Reused render slot has no root");
 			// Swapping the modifier edits a submitted root: announce it so the frame compares it with what was shown.
 			if (previous.hasModifier() || modifier != null) recordPrior(root);
 			previous.setModifier(null);
@@ -1272,14 +1270,14 @@ class BuildContext implements Disposable {
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
 		}
 		var resourceId = stateStore.beginScope();
-		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, scopedSheets);
-		owner.parentScope = activeRenderScope;
+		var owner = new ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets);
+		owner.parentScope = activeComponentScope;
 		owner.placedRun = bodyRun;
 		if (mountingFrameRoot) {
 			mountingFrameRoot = false;
 			frameRoot = owner;
 		}
-		addRenderScope(owner);
+		addComponentScope(owner);
 		try {
 			owner.mount(rootId);
 			stateStore.installScope(owner);
@@ -1288,22 +1286,22 @@ class BuildContext implements Disposable {
 			if (modifier != null) owner.setModifier(modifier);
 		} catch (error:Exception) {
 			owner.dispose();
-			removeRenderScope(owner);
+			removeComponentScope(owner);
 			// A failed description did not replace the mounted instance. Its distinct
 			// lifetime ticket must still be touched before the frame's resource sweep.
-			for (previous in renderScopes) if (!previous.disposed
+			for (previous in componentScopes) if (!previous.disposed
 				&& previous.mounted && previous.sameSlot(owner)) stateStore.touchScope(previous.resourceId);
 			throw error;
 		}
 		var mountedRoot = owner.root;
-		if (mountedRoot == null) throw new Exception("Mounted render scope has no root");
+		if (mountedRoot == null) throw new Exception("Mounted render slot has no root");
 		mountedScopeRoots.set(mountedRoot.id.value, mountedRoot);
 		frameMountedScopes.push(owner);
 		return mountedRoot;
 	}
 
 	/** The latest mounted scope of each component identity, for keeping a body whose inputs are equal. */
-	final mountedScopes:IntNodeMap<RenderScope> = new IntNodeMap(128);
+	final mountedScopes:IntNodeMap<ComponentScope> = new IntNodeMap(128);
 
 	/**
 	 * Since this context was made: the component bodies kept because their description equalled the last one, and those
@@ -1318,7 +1316,7 @@ class BuildContext implements Disposable {
 	/** Bodies built again because something they read changed (the scope was pending): no description could keep them. */
 	public var scopeBodiesStale(default, null):Int = 0;
 
-	/** `scopeBodiesRebuilt` by scope key, which names a component's kind: which ones to convert to value descriptions next. */
+	/** `scopeBodiesRebuilt` by component kind: which ones to convert to value descriptions next. */
 	public final rebuiltByComponent:Map<String, Int> = [];
 
 	/** The body run building now, and how many have started: a mount records the run that placed it. */
@@ -1329,20 +1327,20 @@ class BuildContext implements Disposable {
 	/** Since this context was made: mounted component bodies run again on their own, because something they read changed. */
 	public var scopeBodiesRerun(default, null):Int = 0;
 
-	/** `scopeBodiesRerun` by scope key. */
+	/** `scopeBodiesRerun` by component kind. */
 	public final rerunByComponent:Map<String, Int> = [];
 
 	/** Since this context was made: the render nodes built. Every body run builds its nodes afresh; a kept body builds none. */
 	public var nodesCreated(default, null):Int = 0;
 
-	/** `nodesCreated` by the scope key of the component whose body built them, with the components it mounted. */
+	/** `nodesCreated` by the kind of the component whose body built them, with the components it mounted. */
 	public final nodesByComponent:Map<String, Int> = [];
 
-	function canReuseScope(previous:RenderScope, component:ScopedView, rootId:WidgetId):Bool {
+	function canReuseScope(previous:ComponentScope, component:ScopedView, rootId:NodeId):Bool {
 		var root = previous.root;
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
 		return !bypassRetention && !previous.disposed && !previous.pending && root != null && root.id.equals(rootId)
-			&& (buildingRenderScope || !claimed.has(root.id.value))
+			&& (buildingComponentScope || !claimed.has(root.id.value))
 			&& previous.builtStyleRevision == styleRevision && previous.builtWidth == viewportWidth
 			&& previous.builtHeight == viewportHeight
 			&& !StyleDiff.compare(previous.capturedParent, styleParent).changed
@@ -1365,28 +1363,28 @@ class BuildContext implements Disposable {
 	static inline function isEquatable(view:View):Bool
 		return view is Equatable;
 
-	function addRenderScope(owner:RenderScope):Void {
-		renderScopeIndex.set(owner.resourceId.rawValue, renderScopes.length);
-		renderScopes.push(owner);
+	function addComponentScope(owner:ComponentScope):Void {
+		componentScopeIndex.set(owner.resourceId.rawValue, componentScopes.length);
+		componentScopes.push(owner);
 	}
 
-	function removeRenderScope(owner:RenderScope):Void {
+	function removeComponentScope(owner:ComponentScope):Void {
 		var id = owner.resourceId.rawValue;
-		var slot = renderScopeIndex.get(id);
-		if (slot < 0) return;
-		renderScopeIndex.remove(id);
-		var lastIndex = renderScopes.length - 1;
-		if (slot != lastIndex) {
-			var moved = renderScopes[lastIndex];
-			renderScopes[slot] = moved;
-			renderScopeIndex.set(moved.resourceId.rawValue, slot);
+		var index = componentScopeIndex.get(id);
+		if (index < 0) return;
+		componentScopeIndex.remove(id);
+		var lastIndex = componentScopes.length - 1;
+		if (index != lastIndex) {
+			var moved = componentScopes[lastIndex];
+			componentScopes[index] = moved;
+			componentScopeIndex.set(moved.resourceId.rawValue, index);
 		}
-		renderScopes.pop();
+		componentScopes.pop();
 	}
 
-	@:allow(haxeon.ui.core.RenderScope) function forgetScope(owner:RenderScope):Void {
+	@:allow(haxeon.ui.core.ComponentScope) function forgetScope(owner:ComponentScope):Void {
 		if (mountedScopes.get(owner.identityId) == owner) mountedScopes.remove(owner.identityId);
-		if (renderScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
+		if (componentScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
@@ -1401,10 +1399,10 @@ class BuildContext implements Disposable {
 	 * the running scope, not by identity as `latestOf` finds a class instance.
 	 */
 	public function latestDescription<T:View>():Void->T {
-		var current = activeRenderScope;
+		var current = activeComponentScope;
 		if (current == null)
 			throw new Exception("latestDescription is for a component's body");
-		final owner:RenderScope = current;
+		final owner:ComponentScope = current;
 		return () -> cast owner.latest;
 	}
 
@@ -1413,48 +1411,50 @@ class BuildContext implements Disposable {
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
 	public function latestOf<T:ScopedView>(component:T):Void->T {
-		var current = activeRenderScope;
+		var current = activeComponentScope;
 		if (current == null || current.component != component) return () -> component;
-		final owner:RenderScope = current;
+		final owner:ComponentScope = current;
 		return () -> cast owner.latest;
 	}
 
 	/** The active scope owning `component`, or null outside its component scope; lets internal widgets read `owner.latest` without an extra closure. */
-	internal function activeScopeFor(component:ScopedView):Null<RenderScope> {
-		var current = activeRenderScope;
+	internal function activeScopeFor(component:ScopedView):Null<ComponentScope> {
+		var current = activeComponentScope;
 		return current != null && current.component == component ? current : null;
 	}
 
-	@:allow(haxeon.ui.component.TrackedScope) function deferRootIdentity():Null<WidgetId> {
+	@:allow(haxeon.ui.component.TrackedScope) function deferRootIdentity():Null<NodeId> {
 		var reserved = pendingScopeRootId;
 		pendingScopeRootId = null;
 		return reserved;
 	}
 
-	@:allow(haxeon.ui.component.TrackedScope) function restoreRootIdentity(id:Null<WidgetId>):Void pendingScopeRootId =
+	@:allow(haxeon.ui.component.TrackedScope) function restoreRootIdentity(id:Null<NodeId>):Void pendingScopeRootId =
 		id;
 
 	/**
 	 * Keeps what `owner`'s body built as priors before it runs again. A root `owner` forwards from a component inside it is
 	 * that component's body, which answers for itself, so only the root is kept.
 	 */
-	@:allow(haxeon.ui.core.RenderScope) function beforeRenderScopeChange(owner:RenderScope, root:RenderNode):Void {
-		var inner = renderScopeAt(root);
+	@:allow(haxeon.ui.core.ComponentScope) function beforeComponentScopeChange(owner:ComponentScope,
+			root:RenderNode):Void {
+		var inner = componentScopeAt(root);
 		if (inner == null || inner == owner) recordPriors(root, root, false);
 		else if (wasSubmitted(root) && !patchPriors.exists(root.id.value)) patchPriors.set(root.id.value, root);
 	}
 
-	@:allow(haxeon.ui.core.RenderScope) function buildRenderScope(owner:RenderScope, rootId:WidgetId):RenderNode {
-		var previousBuilding = buildingRenderScope;
+	@:allow(haxeon.ui.core.ComponentScope) function buildComponentScope(owner:ComponentScope,
+			rootId:NodeId):RenderNode {
+		var previousBuilding = buildingComponentScope;
 		// A direct owner.refresh is an independent update too; its mounted IDs are claimed by
 		// the enclosing retained tree, while an initial mount must still enforce duplicate IDs.
 		if (owner == frameRoot) {
 			// The root's run builds the whole tree, whose IDs it claims afresh.
-			buildingRenderScope = false;
+			buildingComponentScope = false;
 			claimed.clear();
 			frameRootRan = true;
 		} else if (owner.root != null) {
-			buildingRenderScope = true;
+			buildingComponentScope = true;
 			scopeBodiesRerun++;
 			var key = owner.component.kind().name;
 			rerunByComponent.set(key, (rerunByComponent.get(key) ?? 0) + 1);
@@ -1462,9 +1462,9 @@ class BuildContext implements Disposable {
 		var previousRun = bodyRun;
 		bodyRun = ++bodyRuns;
 		var marker = stateStore.beginUsage();
-		var previous = activeRenderScope;
+		var previous = activeComponentScope;
 		var previousObserved = activeObserved;
-		var previousScope = scope, previousParent = styleParent, previousSheets = scopedSheets;
+		var previousScope = slot, previousParent = styleParent, previousSheets = scopedSheets;
 		var previousRoot = pendingScopeRootId;
 		var previousBuildId = activeBuildRootId, previousBuildingRoot = buildingRoot;
 		// The frame's root reserves no ID: the view builds its root as it would anywhere.
@@ -1474,11 +1474,11 @@ class BuildContext implements Disposable {
 		buildingRoot = null;
 		var capture = previousObserved;
 		var dependencyMark = capture.dependencyMarker();
-		scope = owner.capturedScope;
+		slot = owner.capturedSlot;
 		styleParent = owner.capturedParent;
 		scopedSheets = owner.capturedSheets;
 		activeObserved = capture;
-		activeRenderScope = owner;
+		activeComponentScope = owner;
 		var completed = false;
 		defer {
 			if (!completed) {
@@ -1489,14 +1489,14 @@ class BuildContext implements Disposable {
 			}
 			capture.truncate(dependencyMark);
 			activeObserved = previousObserved;
-			activeRenderScope = previous;
-			scope = previousScope;
+			activeComponentScope = previous;
+			slot = previousScope;
 			styleParent = previousParent;
 			scopedSheets = previousSheets;
 			pendingScopeRootId = previousRoot;
 			activeBuildRootId = previousBuildId;
 			buildingRoot = previousBuildingRoot;
-			buildingRenderScope = previousBuilding;
+			buildingComponentScope = previousBuilding;
 			bodyRun = previousRun;
 		}
 		var nodesBefore = nodesCreated;
@@ -1518,7 +1518,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
-	function readComponentBody(owner:RenderScope, capture:Dependencies):RenderNode {
+	function readComponentBody(owner:ComponentScope, capture:Dependencies):RenderNode {
 		var component = owner.component;
 		var state:Dynamic = isStateful(component) ? mountState(owner, cast component) : null;
 		var frame = ReactiveRuntime.enterTracking(capture);
@@ -1539,7 +1539,7 @@ class BuildContext implements Disposable {
 	 * scope of the same mount finds it, and released by the sweep when the component is no longer placed. The first run of
 	 * a mount creates it; the first run of each later scope brings it up to the new description.
 	 */
-	function mountState(owner:RenderScope, component:Stateful<Dynamic>):Dynamic {
+	function mountState(owner:ComponentScope, component:Stateful<Dynamic>):Dynamic {
 		var id = resolveId(MountStateKey);
 		if (!stateStore.contains(id)) {
 			var created:Dynamic = ReactiveRuntime.withoutTracking(() -> component.createState(this));
@@ -1574,8 +1574,8 @@ class BuildContext implements Disposable {
 		var owner = root.scopeOwner();
 		while (owner != null && owner.root == root) {
 			if (isStateful(owner.component)) {
-				var keys = owner.capturedScope, path = keys.widgetPath(MountStateKey);
-				var id = path.id ?? stateStore.resolveWidgetId(keys.localHash(MountStateKey), path);
+				var keys = owner.capturedSlot, path = keys.nodePath(MountStateKey);
+				var id = path.id ?? stateStore.resolveNodeId(keys.localHash(MountStateKey), path);
 				if (stateStore.contains(id)) {
 					var state:Dynamic = stateStore.value(id);
 					if (Std.isOfType(state, type)) return cast state;
@@ -1587,9 +1587,9 @@ class BuildContext implements Disposable {
 	}
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
-	public function retainRenderScopeState(mounted:IntNodeMap<RenderNode>):Void {
+	public function retainComponentScopeState(mounted:IntNodeMap<RenderNode>):Void {
 		if (!stateStore.frameActive) return;
-		for (owner in renderScopes) {
+		for (owner in componentScopes) {
 			var ownerRoot = owner.root;
 			if (!owner.disposed && ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot)
 				stateStore.touchScope(owner.resourceId);
@@ -1611,14 +1611,14 @@ class BuildContext implements Disposable {
 		return false;
 	}
 
-	@:allow(haxeon.ui.core.RenderScope)
-	function scheduleScope(owner:RenderScope):Void {
+	@:allow(haxeon.ui.core.ComponentScope)
+	function scheduleScope(owner:ComponentScope):Void {
 		queueScope(owner);
 		requestBindingFrame();
 	}
 
 	/** Queues `owner` to run at this frame's flush, without asking for another frame. */
-	@:allow(haxeon.ui.core.RenderScope) function queueScope(owner:RenderScope):Void {
+	@:allow(haxeon.ui.core.ComponentScope) function queueScope(owner:ComponentScope):Void {
 		if (!owner.queued) {
 			owner.queued = true;
 			pendingScopes.push(owner);
@@ -1626,7 +1626,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** A pending cached body waits for remount without requesting work while hidden. */
-	public function hasPendingRenderScopes():Bool {
+	public function hasPendingComponentScopes():Bool {
 		for (owner in pendingScopes) if (owner.mounted && owner.pending) return true;
 		return false;
 	}
@@ -1642,10 +1642,10 @@ class BuildContext implements Disposable {
 		pendingScopes.truncate(kept);
 	}
 
-	internal function flushRenderScopes(submittedRoot:Null<RenderNode>, deferUnmount:Bool = false):Void {
-		var previous = buildingRenderScope;
-		buildingRenderScope = true;
-		defer buildingRenderScope = previous;
+	internal function flushComponentScopes(submittedRoot:Null<RenderNode>, deferUnmount:Bool = false):Void {
+		var previous = buildingComponentScope;
+		buildingComponentScope = true;
+		defer buildingComponentScope = previous;
 		if (pendingScopes.length > 0) {
 			defer compactPendingScopes();
 			var progressed = true;
@@ -1670,7 +1670,7 @@ class BuildContext implements Disposable {
 		var resolvedRoot = top == null ? null : currentRoot(top);
 		var candidates = detachedScopeScratch;
 		candidates.truncate(0);
-		for (owner in renderScopes) {
+		for (owner in componentScopes) {
 			var ownerRoot = owner.root;
 			if (!owner.disposed && owner.mounted
 				&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
@@ -1719,7 +1719,7 @@ class BuildContext implements Disposable {
 		settleDetachedCandidates(candidates);
 	}
 
-	function settleDetachedCandidates(candidates:Array<RenderScope>):Void {
+	function settleDetachedCandidates(candidates:Array<ComponentScope>):Void {
 		if (candidates.length == 0) return;
 		// Pending ancestors can adopt cached children; sweep only after structure settles.
 		if (stateStore.frameActive || buildFeedbackRequested) {
@@ -1748,7 +1748,7 @@ class BuildContext implements Disposable {
 		candidates.truncate(0);
 	}
 
-	function collectDetachedFromNode(node:RenderNode, out:Array<RenderScope>):Void {
+	function collectDetachedFromNode(node:RenderNode, out:Array<ComponentScope>):Void {
 		var owner = node.scopeOwner();
 		while (owner != null && owner.root == node) {
 			if (!owner.disposed && owner.mounted) out.push(owner);
@@ -1757,7 +1757,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Remounting a scope can put a retained child earlier in storage; ancestors still run first. */
-	function hasPendingScopeAncestor(owner:RenderScope):Bool {
+	function hasPendingScopeAncestor(owner:ComponentScope):Bool {
 		var ancestor = owner.parentScope;
 		while (ancestor != null) {
 			if (!ancestor.disposed && ancestor.mounted && ancestor.pending) return true;
@@ -1767,20 +1767,20 @@ class BuildContext implements Disposable {
 	}
 
 	/** Removes already-disposed scopes from storage in O(disposed) without rescanning mounted scopes. */
-	internal function pruneDisposedRenderScopes():Void {
+	internal function pruneDisposedComponentScopes():Void {
 		if (disposedScopeQueue.length > 0) {
-			for (owner in disposedScopeQueue) removeRenderScope(owner);
+			for (owner in disposedScopeQueue) removeComponentScope(owner);
 			disposedScopeQueue.truncate(0);
 		}
 		if (pendingScopes.length > 0) compactPendingScopes();
 	}
 
 	/** Releases subscriptions when the owning state is no longer retained by mounted or cached bodies. */
-	public function pruneRenderScopes(mounted:IntNodeMap<RenderNode>):Void {
+	public function pruneComponentScopes(mounted:IntNodeMap<RenderNode>):Void {
 		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
 		var index = 0;
-		while (index < renderScopes.length) {
-			var owner = renderScopes[index];
+		while (index < componentScopes.length) {
+			var owner = componentScopes[index];
 			var ownerRoot = owner.root;
 			var isMounted = ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot;
 			owner.mounted = isMounted;
@@ -1794,7 +1794,7 @@ class BuildContext implements Disposable {
 				continue;
 			}
 			owner.dispose();
-			removeRenderScope(owner);
+			removeComponentScope(owner);
 		}
 		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
 		if (pendingScopes.length > 0) compactPendingScopes();
@@ -1803,24 +1803,24 @@ class BuildContext implements Disposable {
 	// These are private snapshots. Public child lists stay with their original render nodes.
 	final spareScopeChildren:Array<Array<RenderNode>> = [];
 
-	@:allow(haxeon.ui.core.RenderScope)
+	@:allow(haxeon.ui.core.ComponentScope)
 	function acquireScopeChildren():Array<RenderNode> {
 		var buffer = spareScopeChildren.pop();
 		return buffer == null ? [] : buffer;
 	}
 
-	@:allow(haxeon.ui.core.RenderScope)
+	@:allow(haxeon.ui.core.ComponentScope)
 	function releaseScopeChildren(buffer:Array<RenderNode>):Void {
 		if (spareScopeChildren.length >= 64 || buffer.length > 64) return;
 		buffer.truncate(0);
 		spareScopeChildren.push(buffer);
 	}
 
-	function clearRenderScopes():Void {
+	function clearComponentScopes():Void {
 		frameRoot = null;
-		for (owner in renderScopes) owner.dispose();
-		renderScopes.truncate(0);
-		renderScopeIndex.clear();
+		for (owner in componentScopes) owner.dispose();
+		componentScopes.truncate(0);
+		componentScopeIndex.clear();
 		disposedScopeQueue.truncate(0);
 		frameMountedScopes.truncate(0);
 		mountedScopeRoots.clear();
@@ -1830,7 +1830,7 @@ class BuildContext implements Disposable {
 		mountedScopes.clear();
 	}
 
-	function adoptRenderScopes(node:RenderNode, parent:Null<RenderScope>):Void {
+	function adoptComponentScopes(node:RenderNode, parent:Null<ComponentScope>):Void {
 		var owner = node.scopeOwner();
 		var replaced = false;
 		if (owner != null && parent != null && (owner.disposed || owner.sameSlot(parent))) {
@@ -1881,19 +1881,17 @@ class BuildContext implements Disposable {
 			if (owner.root == node) mountedScopeRoots.set(node.id.value, node);
 			parent = owner;
 		}
-		for (child in node.children) if (child.mayContainScope) adoptRenderScopes(child, parent);
+		for (child in node.children) if (child.mayContainScope) adoptComponentScopes(child, parent);
 	}
 
 	/**
-		Builds under `base`'s child `key` rather than the current scope's, so a subtree placed anywhere below `base`
-		keeps one identity, and its state, wherever it moves. Keys must be unique among the subtrees built under `base`.
-	**/
-	public function withScopeUnder<T>(base:KeyScope, key:Key, build:Void->T):T {
-		if (base == null || key == null
-			|| build == null) throw new Exception("A scoped build requires a scope, a key and a callback");
-		var previous = scope;
-		scope = base.child(key);
-		defer scope = previous;
+	 * Runs `build` in `target`, taken from `currentSlot` by a body that built earlier, rather than in the slot building
+	 * now: a subtree placed anywhere below that body keeps one identity, and its state, wherever it moves.
+	 */
+	internal function withSlotAt<T>(target:Slot, build:Void->T):T {
+		var previous = slot;
+		slot = target;
+		defer slot = previous;
 		return build();
 	}
 
@@ -1929,10 +1927,10 @@ class BuildContext implements Disposable {
 	 * there is none.
 	 */
 	public function keepAlive(kind:StyleType):Null<RenderNode> {
-		var previousScope = scope;
-		scope = scope.child(new Key(kind.name));
-		defer scope = previousScope;
-		var identity = resolveId("scope").value;
+		var previousScope = slot;
+		slot = slot.child(new Key(kind.name));
+		defer slot = previousScope;
+		var identity = resolveId("slot").value;
 		var owner = mountedScopes.get(identity);
 		if (owner == null || owner.disposed) {
 			var held = releasedKept.get(identity);
@@ -1941,16 +1939,16 @@ class BuildContext implements Disposable {
 		}
 		stateStore.retainResource(ResourceId.scope(owner.resourceId));
 		// The body keeping it is now its parent: the scope it was built in may be replaced by a new description.
-		var keeper = activeRenderScope;
+		var keeper = activeComponentScope;
 		if (keeper != null && keeper != owner) owner.parentScope = keeper;
 		return owner.root;
 	}
 
-	/** `keepAlive(kind)` in the slot `slot` of the slot building now. */
-	internal function keepAliveAt(slot:Key, kind:StyleType):Null<RenderNode> {
-		var previous = scope;
-		scope = previous.child(slot);
-		defer scope = previous;
+	/** `keepAlive(kind)` in the key `key` of the key building now. */
+	internal function keepAliveAt(key:Key, kind:StyleType):Null<RenderNode> {
+		var previous = slot;
+		slot = previous.child(key);
+		defer slot = previous;
 		return keepAlive(kind);
 	}
 
@@ -1963,9 +1961,9 @@ class BuildContext implements Disposable {
 	/** Claims the IDs of a kept render subtree, which was not built again. */
 	function claimRetainedTree(root:RenderNode):Void {
 		if (root == null) throw new Exception("A retained render subtree is required");
-		if (root.mayContainScope) adoptRenderScopes(root, activeRenderScope);
+		if (root.mayContainScope) adoptComponentScopes(root, activeComponentScope);
 		// Independent builds claim their completed tree when it returns to the enclosing build.
-		if (buildingRenderScope) return;
+		if (buildingComponentScope) return;
 		claimRetainedIds(root);
 	}
 
@@ -1998,7 +1996,7 @@ class BuildContext implements Disposable {
 	}
 
 	/**
-	 * The live text binding of the text keyed `key` in the current scope, made by its first build with `read` and released
+	 * The live text binding of the text keyed `key` in the current slot, made by its first build with `read` and released
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
 	internal function liveTextBinding(key:String, @:escaping read:Void->String):LiveTextBinding {
@@ -2011,7 +2009,7 @@ class BuildContext implements Disposable {
 	 * The per-node binding stored under `id`, made by `create` on its first build and disposed with `dispose` when no build
 	 * touches it: the one primitive behind style, label and live-text bindings (ADR 0044).
 	 */
-	function nodeBinding(id:WidgetId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):Dynamic {
+	function nodeBinding(id:NodeId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):Dynamic {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);
@@ -2052,7 +2050,7 @@ private class RetainedEditCache {
 }
 
 /** The IDs a key-cache prune keeps: those mounted, with state, or held by a retained body. */
-private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
+private class KeptNodeIds implements haxeon.ui.core.Key.NodeIdKeep {
 	var mounted:Null<IntNodeMap<RenderNode>> = null;
 	var states:Null<StateStore> = null;
 	var retained:Null<IdSet> = null;
@@ -2069,7 +2067,7 @@ private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
 	public function mountedOrHeld(mounted:IntNodeMap<RenderNode>, states:StateStore):IdSet {
 		this.mounted = mounted;
 		this.states = states;
-		var ids = @:privateAccess states.retainedWidgetIds(mounted);
+		var ids = @:privateAccess states.retainedNodeIds(mounted);
 		retained = ids;
 		return ids;
 	}

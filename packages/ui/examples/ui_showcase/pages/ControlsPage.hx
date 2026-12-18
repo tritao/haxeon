@@ -11,7 +11,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.IconButton;
@@ -27,7 +27,7 @@ import haxeon.ui.widgets.text.TextField;
 
 /** Interactive primitive controls and their common input states. */
 class ControlsPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items,
 			"Controls",
 			"Focus, hover, pressed, selected and disabled states are part of each widget.");

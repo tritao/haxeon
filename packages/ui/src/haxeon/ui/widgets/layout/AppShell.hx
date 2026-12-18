@@ -7,7 +7,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
@@ -18,7 +18,7 @@ import haxeon.ui.widgets.layout.SizedBox;
 	owned by the caller.
 */
 class AppShell implements View {
-	static final Slot = new Key("app-shell");
+	static final SlotKey = new Key("app-shell");
 
 	final topBar:Null<View>;
 	final bottomBar:Null<View>;
@@ -51,20 +51,20 @@ class AppShell implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
-			var bodyChildren:Array<KeyedView> = [];
+		return context.withSlot(SlotKey, () -> {
+			var bodyChildren:Array<Keyed> = [];
 			if (sidebar != null)
-				bodyChildren.push(new KeyedView("sidebar", sidebar));
-			bodyChildren.push(new KeyedView("content", new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow())));
+				bodyChildren.push(new Keyed("sidebar", sidebar));
+			bodyChildren.push(new Keyed("content", new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow())));
 			if (inspector != null)
-				bodyChildren.push(new KeyedView("inspector", inspector));
+				bodyChildren.push(new Keyed("inspector", inspector));
 
-			var children:Array<KeyedView> = [];
+			var children:Array<Keyed> = [];
 			if (topBar != null)
-				children.push(new KeyedView("top-bar", topBar));
-			children.push(new KeyedView("body", new Row(bodyChildren, bodyStyle)));
+				children.push(new Keyed("top-bar", topBar));
+			children.push(new Keyed("body", new Row(bodyChildren, bodyStyle)));
 			if (bottomBar != null)
-				children.push(new KeyedView("bottom-bar", bottomBar));
+				children.push(new Keyed("bottom-bar", bottomBar));
 			return new Column(children, style).build(context);
 		});
 	}

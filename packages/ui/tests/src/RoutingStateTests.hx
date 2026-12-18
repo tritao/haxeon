@@ -1,8 +1,8 @@
 import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
 import haxeon.ui.core.InteractionStateStore;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleState;
 
 /** Routed input is shared by ID; selected/checked/disabled flags belong to each authored body. */
@@ -10,7 +10,7 @@ import haxeon.ui.style.StyleState;
 	var values = new InteractionStateStore();
 	var dispatcher = new EventDispatcher(new FocusManager(), values);
 	var authored = StyleState.Selected | StyleState.Checked | StyleState.Disabled;
-	var old = new RenderNode(new WidgetId(1));
+	var old = new RenderNode(new NodeId(1));
 	old.states = authored;
 	dispatcher.setRoot(old);
 	dispatcher.setState(old, StyleState.Hovered, true);
@@ -18,7 +18,7 @@ import haxeon.ui.style.StyleState;
 		throw new Exception("Routing copied authored flags into the shared input store");
 	if (old.states != (authored | StyleState.Hovered)) throw new Exception("Routing lost authored flags on the node");
 	dispatcher.setState(old, StyleState.Pressed, true);
-	var current = new RenderNode(new WidgetId(1));
+	var current = new RenderNode(new NodeId(1));
 	current.states = StyleState.Checked;
 	dispatcher.setRoot(current);
 	dispatcher.setState(old, StyleState.Focused, true);

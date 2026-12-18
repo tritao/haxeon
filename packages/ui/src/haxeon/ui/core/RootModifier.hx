@@ -125,7 +125,7 @@ class RootModifier {
 
 	/** Applies this modifier to `root` and returns how to take it off again. */
 	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core
-		.RenderScope) function apply(root:RenderNode):AppliedModifier {
+		.ComponentScope) function apply(root:RenderNode):AppliedModifier {
 		var applied = new AppliedModifier(this, root);
 		var style = root.style;
 		if (width != null) style.width = width;
@@ -206,7 +206,7 @@ class AppliedModifier {
 	}
 
 	/** Restores what the root's body built: the replaced values, without the listeners and children the modifier added. */
-	@:allow(haxeon.ui.core.RenderScope) function remove():Void {
+	@:allow(haxeon.ui.core.ComponentScope) function remove():Void {
 		var style = root.style;
 		if (modifier.width != null) style.width = width;
 		if (modifier.height != null) style.height = height;

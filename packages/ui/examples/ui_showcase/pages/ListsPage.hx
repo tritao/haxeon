@@ -10,7 +10,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -29,7 +29,7 @@ class ListsPage {
 			listController: explorer.state.listController);
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Scrolling & Data",
 			"A model-backed ListView with a real 10,000-item data set, stable keys, semantics, and explicit visible-range reporting.");
 		items.push(explorer.keyed("list-status", explorer.panel("list-status",
@@ -48,12 +48,12 @@ class ListsPage {
 
 	/** `rows` rows of five labels each: content that stays still while the list scrolls. */
 	static function filler(rows:Int):View {
-		var lines:Array<KeyedView> = [];
+		var lines:Array<Keyed> = [];
 		for (row in 0...rows) {
-			var cells:Array<KeyedView> = [
-				for (cell in 0...5) new KeyedView('cell-$cell', new Text('Item ${row * 5 + cell}'))
+			var cells:Array<Keyed> = [
+				for (cell in 0...5) new Keyed('cell-$cell', new Text('Item ${row * 5 + cell}'))
 			];
-			lines.push(new KeyedView('row-$row', new Row(cells)));
+			lines.push(new Keyed('row-$row', new Row(cells)));
 		}
 		return new Column(lines);
 	}

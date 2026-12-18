@@ -14,7 +14,7 @@ import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleSheet.StyleSelector;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeTokens;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.ScopedStyleSheet;
 import haxeon.ui.widgets.text.Text;
@@ -57,10 +57,10 @@ private class Page implements View {
 	public function build(context:BuildContext):ViewRoot {
 		generation.value;
 		return new Column([
-			new KeyedView("plain", new Text("plain")),
-			new KeyedView("outer", new ScopedStyleSheet(outer, new Column([
-				new KeyedView("in-outer", new Text("in-outer")),
-				new KeyedView("inner", new ScopedStyleSheet(inner, new Label("in-inner")))
+			new Keyed("plain", new Text("plain")),
+			new Keyed("outer", new ScopedStyleSheet(outer, new Column([
+				new Keyed("in-outer", new Text("in-outer")),
+				new Keyed("inner", new ScopedStyleSheet(inner, new Label("in-inner")))
 			])))
 		]).build(context);
 	}

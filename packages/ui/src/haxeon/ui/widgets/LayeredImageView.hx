@@ -48,7 +48,7 @@ class ImageLayer {
 
 /** Accessible retained composition of multiple image layers. */
 class LayeredImageView implements View {
-	static final Slot = new haxeon.ui.core.Key("layered-image-view");
+	static final SlotKey = new haxeon.ui.core.Key("layered-image-view");
 
 
 	/** The layers, bottom first. */
@@ -71,7 +71,7 @@ class LayeredImageView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var node = context.createNode(context.rootId("layered-image"), LayoutVisualKind.Custom, style);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {

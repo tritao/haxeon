@@ -3,12 +3,12 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
@@ -91,7 +91,7 @@ class KeyChordTests {
 		var activated:Array<String> = [];
 		var consume = true;
 		function enterOn(key:String):Void {
-			var id:Null<WidgetId> = null;
+			var id:Null<NodeId> = null;
 			root.walk(node -> {
 				var s = node.semantics;
 				if (s != null && s.role == AccessibilityRole.TreeItem && s.label == key) id = node.id;

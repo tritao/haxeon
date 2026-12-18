@@ -251,16 +251,16 @@ class Tooltip implements Stateful<TooltipState> {
 		anchorModifier.on(UiEventKind.HoverLeave, _ -> {
 			tip.visible = false;
 		});
-		var root = context.withScope(new Key("layers"), () -> {
+		var root = context.withSlot(new Key("layers"), () -> {
 			var rootId = context.rootId("stack");
 			var result = context.styled(rootId, LayoutVisualKind.Box,
 				new StyleIdentity(LayerType), rootStyle);
 			var rootComputed = result.computedStyle;
 			var anchorNode = context.withStyleParent(rootComputed,
-				() -> context.withScope(new Key("anchor"),
+				() -> context.withSlot(new Key("anchor"),
 				() -> context.build(anchor, anchorModifier)));
 			var tooltipNode = context.withStyleParent(rootComputed,
-				() -> context.withScope(new Key("tooltip"), () -> tooltip.build(context)));
+				() -> context.buildKeyed(new Key("tooltip"), tooltip));
 			result.add(anchorNode);
 			result.add(tooltipNode);
 			return result;
@@ -361,7 +361,7 @@ class Tooltip implements Stateful<TooltipState> {
 			var box = context.createNode(context.rootId("tooltip-content"), LayoutVisualKind.Box, boxStyle);
 			box.hitTestSelf = false;
 			box.add(context.withStyleParent(computed,
-				() -> context.withScope(new Key("content"), () -> content.build(context))));
+				() -> context.buildKeyed(new Key("content"), content)));
 			tipNode.add(box);
 		}
 		// Below its header (from the header's middle with startAtAnchorMiddle), above it, or beside it centred and on
@@ -428,7 +428,7 @@ private class AnonymousTooltipContent implements View {
 		var computed = node.computedStyle;
 		if (showContent) {
 			var child = context.withStyleParent(computed,
-				() -> context.withScope(new Key("content"), () -> content.build(context)));
+				() -> context.buildKeyed(new Key("content"), content));
 			node.add(child);
 		}
 		return node;

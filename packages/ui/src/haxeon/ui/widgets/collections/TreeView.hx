@@ -20,12 +20,12 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
@@ -39,7 +39,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the caller's, which outlives the tree's mount, or else the tree's own, which lives as long as its mount.
  */
 class TreeView implements Stateful<TreeViewState> {
-	static final Slot = new haxeon.ui.core.Key("tree-view");
+	static final SlotKey = new haxeon.ui.core.Key("tree-view");
 
 	/** The kind of component it is, "tree-view". */
 	public static final Kind = new StyleType("tree-view");
@@ -284,7 +284,7 @@ class TreeView implements Stateful<TreeViewState> {
 			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
 		};
 		root.semantics = semantics;
-		root.add(context.withScope(new Key("scroll-view"), () -> viewport.build(context)));
+		root.add(context.buildKeyed(new Key("scroll-view"), viewport));
 		if (canDragItem != null && canDropItem != null && onItemDrop != null) state.drag.attach(root, tree, context);
 		else state.drag.clear();
 		root.states = context.interactionStates.peek(root.id);
@@ -394,7 +394,7 @@ class TreeController {
 	var branchByKey:Map<String, TreeBranch> = new Map();
 	var cachedUniform:Bool = false;
 	var extentIndex:Null<VirtualExtentIndex> = null;
-	var itemIds:Map<String, WidgetId> = new Map();
+	var itemIds:Map<String, NodeId> = new Map();
 	/** Counts the tree's builds: a window over an earlier one describes its rows again. */
 	internal var generation:Int = 0;
 	/** The window the rows were last built for. */
@@ -1456,8 +1456,8 @@ private class TreeViewRow implements Component {
 				entry.extent,
 				onToggle) : new Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
 				LayoutAxis.fixed(entry.extent));
-			node.add(context.withScope(new Key("disclosure"), () -> disclosure.build(context)));
-			node.add(new KeyedView('item:$itemKey', child).build(context));
+			node.add(context.buildKeyed(new Key("disclosure"), disclosure));
+			node.add(new Keyed('item:$itemKey', child).build(context));
 			onBuilt(node);
 			return node;
 		}
@@ -1465,7 +1465,7 @@ private class TreeViewRow implements Component {
 }
 
 private class TreeDisclosure implements View {
-	static final Slot = new Key("disclosure-control");
+	static final SlotKey = new Key("disclosure-control");
 
 	final expanded:Bool;
 	final rowHeight:Float;
@@ -1478,7 +1478,7 @@ private class TreeDisclosure implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.fixed(20.0),
 				height = LayoutAxis.fixed(rowHeight),

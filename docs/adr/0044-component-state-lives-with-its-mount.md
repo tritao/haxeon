@@ -188,7 +188,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    `WidgetPath` become `NodeId` and `NodePath`. `RenderScope` becomes `ComponentScope`, and `KeyScope`, the path a build
    is placing into, becomes `Slot` (with `currentSlot`; `withScopeUnder` becomes `buildAt(slot, view)`), so "scope"
    means only a component's scope. The closure-free `buildKeyed(key, view)` is the public keyed form and
-   `withScope(key, callback)` goes.
+   `withScope(key, callback)` goes. (As landed: the dock, the only site that builds below a slot other than the current
+   one, builds closures there, so that form stayed internal to the package as `withSlotAt`; `buildAt` waits for a
+   caller. Widgets give their own parts ids with the internal `withSlot`.)
    `KeyedView`, which is not a view, becomes `Keyed`. `BoundText` becomes `LiveText`, matching `LiveTextBinding`.
    `TrackedScope` keeps its name: a scope runs a body again, a live binding does not, and that is ADR 0002's main
    distinction. The vocabulary that results: a *view* is a description, a *component* a view with a scope of its own, a

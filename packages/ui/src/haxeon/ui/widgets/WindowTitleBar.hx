@@ -47,15 +47,15 @@ class WindowTitleBar implements View {
 		clip.clipHorizontal = true;
 		var viewport = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
 		var bar = new Row([
-			new KeyedView("content", viewport),
-			new KeyedView("minimize",
+			new Keyed("content", viewport),
+			new Keyed("minimize",
 				client("minimize", control("Minimize", IconName.WindowMinimize, controls.minimize))),
-			new KeyedView("maximize",
+			new Keyed("maximize",
 				client("maximize",
 				control(controls.maximized ? "Restore" : "Maximize",
 				controls.maximized ? IconName.WindowRestore : IconName.WindowMaximize,
 				controls.toggleMaximize))),
-			new KeyedView("close", client("close", control("Close", IconName.Close, controls.close)))
+			new Keyed("close", client("close", control("Close", IconName.Close, controls.close)))
 		],
 			style);
 		var modifier = new RootModifier();

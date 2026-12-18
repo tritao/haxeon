@@ -6,7 +6,7 @@ import haxeon.ui.widgets.text.TextField.TextFieldState;
 import haxeon.ui.widgets.text.TextField;
 
 import UiExplorer;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextEditorState;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
@@ -29,11 +29,11 @@ class ExplorerFocusSequence {
 		for (record in explorer.context.inspect())
 			if (!focused && ((targetLabel != null && record.label == targetLabel)
 				|| (targetLabel == null && record.role == AccessibilityRole.TextField))) {
-				var widgetId = new WidgetId(record.id);
-				focused = explorer.context.focusWidget(widgetId);
+				var nodeId = new NodeId(record.id);
+				focused = explorer.context.focusWidget(nodeId);
 				if (focused && (selectTextArea || showComposition)) {
 					var editorState:TextFieldState =
-						explorer.context.mountState(widgetId, TextFieldState);
+						explorer.context.mountState(nodeId, TextFieldState);
 					var editor:TextEditorState = cast editorState.editor;
 					if (selectTextArea && !editor.setSelection(6, 15))
 						throw new Exception("UI visual test could not select TextArea text");

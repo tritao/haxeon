@@ -5,26 +5,26 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** Native structural ownership does not reconcile or redirect removed nodes. */
-@:access(haxeon.ui.core.ViewRoot) class RenderScopeMain {
-	static function node(id:Int):RenderNode return new RenderNode(new WidgetId(id));
+@:access(haxeon.ui.core.ViewRoot) class ComponentScopeMain {
+	static function node(id:Int):RenderNode return new RenderNode(new NodeId(id));
 	static function publish(context:BuildContext, root:RenderNode):Void {
 		var instances = new IntNodeMap<RenderNode>(16);
 		root.walk(node -> instances.set(node.id.value, node));
 		context.beginLayoutSubmission(instances);
 	}
-	public static function renderScopes():Void {
+	public static function componentScopes():Void {
 		var primary = new Signal<Bool>(true), first = new Signal<Int>(1), second = new Signal<Int>(2);
 		var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
 		context.beginFrame();
@@ -38,7 +38,7 @@ import std.test.Expect;
 		});
 		var modifier = new RootModifier();
 		modifier.add(decoration);
-		var root = context.build(component, modifier).node(), scope = context.renderScopeAt(root);
+		var root = context.build(component, modifier).node(), scope = context.componentScopeAt(root);
 		if (scope == null) return Expect.fail("check 15");
 		var old = root;
 		scope.refresh();
@@ -82,7 +82,7 @@ import std.test.Expect;
 			return result;
 		});
 		recoveryRoot = recoveryComponent.build(context).node();
-		var recovering = context.renderScopeAt(recoveryRoot);
+		var recovering = context.componentScopeAt(recoveryRoot);
 		if (recovering == null) return Expect.fail("check 16");
 		context.consumeBindingFrameRequest();
 		var holder = node(40);
@@ -120,7 +120,7 @@ import std.test.Expect;
 		var placement = new RootModifier();
 		placement.zIndex = 9;
 		var elementRoot = context.build(elementComponent, placement).node(),
-			elementScope = context.renderScopeAt(elementRoot);
+			elementScope = context.componentScopeAt(elementRoot);
 		if (elementScope == null) return Expect.fail("check 17");
 		var element = elementRoot;
 		if (elementRoot.style.width.value != 80 || elementRoot.style.height.value != 24
@@ -147,20 +147,20 @@ import std.test.Expect;
 			var _ = first.value;
 			return build.createNode(build.rootId("body"));
 		});
-		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);
+		var installedRoot = duplicate.build(context).node(), installedOwner = context.componentScopeAt(installedRoot);
 		var rejected = false;
 		try duplicate.build(context).node() catch (error:Exception) rejected =
 			'$error'.indexOf("Two components of kind native-scope-fixture placed at")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed
-			|| context.renderScopeAt(installedRoot) != installedOwner
+			|| context.componentScopeAt(installedRoot) != installedOwner
 			|| !first.hasFieldReaders(0)) return Expect.fail("check 18");
 		context.dispose();
 	}
 }
 
-@:test function renderScopes():Void
-	RenderScopeMain.renderScopes();
+@:test function componentScopes():Void
+	ComponentScopeMain.componentScopes();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
 @:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements Component {
 	public static final Kind = new StyleType("native-scope-fixture");

@@ -5,7 +5,7 @@ import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.IconButton;
 import haxeon.ui.widgets.controls.Select;
@@ -25,7 +25,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.properties.PropertyBinding;
 import haxeon.ui.properties.PropertyDescriptor;
@@ -162,16 +162,16 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 		state.take(this);
 
 	public function body(context:BuildContext, state:PropertyEditorState):ViewRoot {
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var categoryKeys:Map<String, Bool> = new Map();
 		for (descriptor in descriptors) {
 			var category = descriptor.category;
 			if (showCategories && !category.isEmpty() && !categoryKeys.exists(category)) {
 				categoryKeys.set(category, true);
-				children.push(new KeyedView("category:" + category, new Text(category)));
+				children.push(new Keyed("category:" + category, new Text(category)));
 			}
 			// Each build describes the rows with the current options; a row whose inputs are unchanged keeps its body.
-			children.push(new KeyedView("property:" + descriptor.id, new PropertyEditorRow(this, state, descriptor)));
+			children.push(new Keyed("property:" + descriptor.id, new PropertyEditorRow(this, state, descriptor)));
 		}
 		return new Column(children, style).build(context);
 	}
@@ -298,8 +298,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 				else state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
 			}, GrowInputStyle, enabled: writable);
 		return new Row([
-			new KeyedView("slider", slider),
-			new KeyedView("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
+			new Keyed("slider", slider),
+			new Keyed("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
 		],
 			NumericRowStyle);
 	}
@@ -421,9 +421,9 @@ private class PropertyEditorRowContent implements View {
 
 	public function build(context:BuildContext):ViewRoot return buildWithId(context, null);
 
-	function buildRoot(context:BuildContext, id:Null<WidgetId>, children:Array<KeyedView>,
+	function buildRoot(context:BuildContext, id:Null<NodeId>, children:Array<Keyed>,
 			style:LayoutStyle):RenderNode {
-		return context.withScope(RootKey, () -> {
+		return context.withSlot(RootKey, () -> {
 			var rootId = id == null ? context.id("column") : id;
 			var node = context.styled(rootId, LayoutVisualKind.Box,
 				new StyleIdentity(Column.Kind, "row"), style);
@@ -433,7 +433,7 @@ private class PropertyEditorRowContent implements View {
 		});
 	}
 
-	public function buildWithId(context:BuildContext, id:Null<WidgetId>):RenderNode {
+	public function buildWithId(context:BuildContext, id:Null<NodeId>):RenderNode {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
 		var labelStyle = state.labelStyle(owner.labelWidth, owner.stackedRows);
@@ -445,25 +445,25 @@ private class PropertyEditorRowContent implements View {
 		};
 		var rowStyle = owner.stackedRows
 			? (custom ? ColumnStart : ColumnCenter) : (custom ? RowStart : RowCenter);
-		var children:Array<KeyedView> = [
-			new KeyedView("label",
+		var children:Array<Keyed> = [
+			new Keyed("label",
 				new haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
 				owner.searchQuery,
 				labelStyle)),
-			new KeyedView("value", owner.editorView(context, state, descriptor, value))
+			new Keyed("value", owner.editorView(context, state, descriptor, value))
 		];
 		var isModified = descriptor.modified;
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
 			&& !owner.registry.same(value,
 			descriptor.defaultValue);
-		if (descriptor.modified != null && modified) children.push(new KeyedView("modified", new Text("Modified")));
+		if (descriptor.modified != null && modified) children.push(new Keyed("modified", new Text("Modified")));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
 			var reset = new IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
 				() -> state.resetValue(context, descriptor),
 				null,
 				owner.enabled && state.rowState(descriptor).pending == null);
-			children.push(new KeyedView("reset", reset));
+			children.push(new Keyed("reset", reset));
 		}
 		var error = state.errorFor(descriptor.id);
 		if (error == null && descriptor.description == null
@@ -475,25 +475,25 @@ private class PropertyEditorRowContent implements View {
 		var row:View = owner.stackedRows ? new Column(children, rowStyle) : new Row(children,
 			rowStyle);
 		var errorStyle = DetailTextStyle;
-		var details:Array<KeyedView> = [new KeyedView("field", row)];
+		var details:Array<Keyed> = [new Keyed("field", row)];
 		if (descriptor.description != null
-			&& !descriptor.description.isEmpty()) details.push(new KeyedView("description",
+			&& !descriptor.description.isEmpty()) details.push(new Keyed("description",
 			new haxeon.ui.widgets.text.HighlightedText(descriptor.description,
 			owner.searchQuery,
 			errorStyle,
 			context.theme.tokens.textSecondary,
 			haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
 			haxeon.ui.theme.TextRole.Caption)));
-		if (!owner.searchQuery.trim().isEmpty()) details.push(new KeyedView("path",
+		if (!owner.searchQuery.trim().isEmpty()) details.push(new Keyed("path",
 			new haxeon.ui.widgets.text.HighlightedText(descriptor.id,
 			owner.searchQuery,
 			errorStyle,
 			context.theme.tokens.textSecondary,
 			null,
 			haxeon.ui.theme.TextRole.Caption)));
-		if (descriptor.restartRequired) details.push(new KeyedView("restart",
+		if (descriptor.restartRequired) details.push(new Keyed("restart",
 			new Text("Requires restart", errorStyle)));
-		if (error != null) details.push(new KeyedView("message", new Text(error, errorStyle)));
+		if (error != null) details.push(new Keyed("message", new Text(error, errorStyle)));
 		var result = buildRoot(context, id, details, DetailColumnStyle);
 		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 		return result;

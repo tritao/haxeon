@@ -5,7 +5,7 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.core.*;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.layout.Column;
@@ -252,8 +252,8 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (!compact
 				&& path.length > 0 && !isAllDigits(path[path.length - 1])) displayLabel = path[path.length - 1];
 			return new Column([
-				new KeyedView("label", new Text(displayLabel)),
-				new KeyedView("input", field)
+				new Keyed("label", new Text(displayLabel)),
+				new Keyed("input", field)
 			],
 				style());
 		}
@@ -262,18 +262,18 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (structure != null) switch structure {
 				case Record(fields):
 					if (item.asObject() == null) return leaf(path, item);
-					var children:Array<KeyedView> = [];
+					var children:Array<Keyed> = [];
 					for (field in fields) {
 						var fieldPath = path.concat([field.name]);
 						var label = descriptor.label + " item " + fieldPath.join(".");
 						switch field.structure {
 							case Value(_):
 							default:
-								children.push(new KeyedView("label:" + field.name, new Text(field.name)));
+								children.push(new Keyed("label:" + field.name, new Text(field.name)));
 						}
 						var fieldValue = item.field(field.name);
 						if (fieldValue != null) {
-							children.push(new KeyedView("field:" + field.name,
+							children.push(new Keyed("field:" + field.name,
 								tree(fieldPath, fieldValue, field.structure)));
 							if (field.optional) {
 								var remove = new Button("Remove " + field.name,
@@ -281,7 +281,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 									enabled:,
 									accessibilityLabel: label + " Remove");
 
-								children.push(new KeyedView("remove:" + field.name, remove));
+								children.push(new Keyed("remove:" + field.name, remove));
 							}
 						} else {
 							var add = new Button("Add " + field.name,
@@ -289,7 +289,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 								enabled:,
 								accessibilityLabel: label + " Add");
 
-							children.push(new KeyedView("add:" + field.name, add));
+							children.push(new Keyed("add:" + field.name, add));
 						}
 					}
 					return new Column(children, style());
@@ -303,10 +303,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (structure != null) switch structure {
 				case Vector(components):
 					if (components <= 0 || items.length != components) return new Text("Invalid vector dimensions");
-					var columns:Array<KeyedView> = [];
+					var columns:Array<Keyed> = [];
 					for (index in 0...components) {
 						var label = index < 4 ? ["X", "Y", "Z", "W"][index] : '$index';
-						columns.push(new KeyedView("component:" + index,
+						columns.push(new Keyed("component:" + index,
 							leaf(path.concat(['$index']), items[index], true, label)));
 					}
 					return new Row(columns, style());
@@ -317,31 +317,31 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					itemLabel = label == null || label.isEmpty() ? "Item" : label;
 				default:
 			}
-			var children:Array<KeyedView> = [];
+			var children:Array<Keyed> = [];
 			for (index in 0...items.length) {
 				var childPath = path.concat(['$index']);
 				var simple = !vector && switch items[index] {
 					case Text(_) | Integer(_) | Number(_): true;
 					default: false;
 				}
-				var row:Array<KeyedView> = [];
+				var row:Array<Keyed> = [];
 				if (simple) {
 					var numberStyle = new LayoutStyle();
 					numberStyle.width = LayoutAxis.fixed(24);
-					row.push(new KeyedView("number", new Text((index + 1) + ".", numberStyle)));
-					row.push(new KeyedView("value",
+					row.push(new Keyed("number", new Text((index + 1) + ".", numberStyle)));
+					row.push(new Keyed("value",
 						leaf(childPath, items[index], false, itemLabel + " " + (index + 1), true)));
 				} else {
 					if (structure != null && !vector) {
 						var start = itemLabel.startIndex();
 						var rest = itemLabel.isEmpty() ? start : itemLabel.indexAfter(start);
 						var heading = itemLabel.slice(start, rest).toUpperCase() + itemLabel.slice(rest);
-						children.push(new KeyedView("heading:" + index, new Text(heading + " " + (index + 1))));
+						children.push(new Keyed("heading:" + index, new Text(heading + " " + (index + 1))));
 					}
-					children.push(new KeyedView("item:" + index, tree(childPath, items[index], itemStructure)));
+					children.push(new Keyed("item:" + index, tree(childPath, items[index], itemStructure)));
 				}
 				if (!vector) {
-					var actions:Array<KeyedView> = [];
+					var actions:Array<Keyed> = [];
 					function action(label:String,
 							suffix:String,
 							icon:haxeon.ui.icons.IconName,
@@ -360,7 +360,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							iconSize: 14,
 							accessibilityLabel: descriptor.label + " item " + childPath.join(".") + " " + label);
 
-						(simple ? row : actions).push(new KeyedView(suffix, button));
+						(simple ? row : actions).push(new Keyed(suffix, button));
 					}
 					action("Up", "up", haxeon.ui.icons.IconName.ArrowUp, copy -> {
 						var previous = copy[index - 1];
@@ -370,12 +370,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					action("Remove", "remove", haxeon.ui.icons.IconName.Trash, copy -> {
 						copy.splice(index, 1);
 					}, minimumLength == null || items.length > minimumLength);
-					if (!simple) children.push(new KeyedView("actions:" + index, new Row(actions, style())));
+					if (!simple) children.push(new Keyed("actions:" + index, new Row(actions, style())));
 				}
 				if (simple) {
 					var rowStyle = style();
 					rowStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-					children.push(new KeyedView("item:" + index, new Row(row, rowStyle)));
+					children.push(new Keyed("item:" + index, new Row(row, rowStyle)));
 				}
 			}
 			if (!vector) {
@@ -386,13 +386,13 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					enabled: enabled && (maximumLength == null || items.length < maximumLength),
 					accessibilityLabel: descriptor.label + (path.length == 0 ? "" : " item " + path.join("."))
 					+ " Add item");
-				children.push(new KeyedView("add", add));
+				children.push(new Keyed("add", add));
 			}
 			return new Column(children, style());
 		}
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		if (!vector) {
-			if (local.dirty) children.push(new KeyedView("unsaved", new Text("Unsaved changes")));
+			if (local.dirty) children.push(new Keyed("unsaved", new Text("Unsaved changes")));
 			var applyButton = new Button("Apply",
 				onClick: commit,
 				enabled: enabled && local.dirty,
@@ -403,20 +403,20 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				if (onDraftChanged != null) onDraftChanged();
 			}, enabled: enabled && local.dirty,
 				accessibilityLabel: record ? "Revert record draft" : "Revert list draft");
-			children.push(new KeyedView("draft-actions",
+			children.push(new Keyed("draft-actions",
 				new Row([
-					new KeyedView("apply", applyButton),
-					new KeyedView("revert", revert)
+					new Keyed("apply", applyButton),
+					new Keyed("revert", revert)
 				], style())));
 		}
-		children.push(new KeyedView("items", tree(new Array<String>(), root, descriptor.structure)));
+		children.push(new Keyed("items", tree(new Array<String>(), root, descriptor.structure)));
 		var choose = chooseItems;
 		if (!vector && choose != null) {
 			var browse = new Button("Choose files…", onClick: () -> choose(paths -> {
 				if (paths.length == 0) return;
 				editList([], copy -> for (path in paths) copy.push(JsonValue.Text(path)));
 			}), enabled:);
-			children.push(new KeyedView("choose-files", browse));
+			children.push(new Keyed("choose-files", browse));
 		}
 		return new Column(children, style());
 	}

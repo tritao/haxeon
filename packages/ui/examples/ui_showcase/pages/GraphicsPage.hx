@@ -23,7 +23,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.ImageView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.LayeredImageView;
 import haxeon.ui.widgets.LayeredImageView.ImageLayer;
 import haxeon.ui.widgets.NineSliceView;
@@ -32,7 +32,7 @@ import haxeon.ui.widgets.layout.Row;
 
 /** The Graphics catalog pages: focused previews drawn with CanvasView inside ordinary UI. */
 class GraphicsPage {
-	public static function buildPaths(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function buildPaths(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Paths & Paint",
 			"See how path geometry becomes strokes, and how paint, opacity, and clipping change the result.");
 		items.push(explorer.keyed("path-preview", demoPanel(explorer, "Vector paths become visible strokes",
@@ -43,7 +43,7 @@ class GraphicsPage {
 			paintPreview(explorer))));
 	}
 
-	public static function buildText(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function buildText(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Text Shaping",
 			"Exercise script direction, fallback fonts, emoji, and caret-aware text geometry.");
 		items.push(explorer.keyed("script-samples", explorer.panel("script-samples", [
@@ -63,7 +63,7 @@ class GraphicsPage {
 		])));
 	}
 
-	public static function buildGradients(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function buildGradients(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Gradients",
 			"Compare direction, multi-stop interpolation, and alpha over a visible background.");
 		items.push(explorer.keyed("gradient-two-stop", demoPanel(explorer,
@@ -80,7 +80,7 @@ class GraphicsPage {
 			gradientPreview(explorer, "alpha", 2))));
 	}
 
-	public static function build3d(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build3d(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "3D Views",
 			"Native indexed meshes render with perspective and depth, then composite into ordinary UI layout.");
 		items.push(explorer.keyed("cube-view", explorer.panel("cube-view", [
@@ -112,7 +112,7 @@ class GraphicsPage {
 	}
 
 
-	public static function buildImages(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function buildImages(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Images & Layers",
 			"Compare intrinsic aspect fitting, clipped composition, opacity, and scalable image frames.");
 		items.push(explorer.keyed("image-fit", explorer.panel("image-fit", [
@@ -197,7 +197,7 @@ class GraphicsPage {
 		return style;
 	}
 
-	public static function buildRendering(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function buildRendering(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Rendering & Performance",
 			"See what Haxeon retains, reuses, and submits each frame.");
 		items.push(explorer.keyed("pipeline", explorer.panel("pipeline", [
@@ -307,7 +307,7 @@ class GraphicsPage {
 			Color.rgba(0.20, 0.66, 0.50, 1.0),
 			Color.rgba(0.52, 0.30, 0.74, 1.0)
 		];
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		for (index in 0...labels.length)
 			children.push(explorer.keyed(key + "-" + index,
 				explorer.colorTile(labels[index], colors[index % colors.length])));

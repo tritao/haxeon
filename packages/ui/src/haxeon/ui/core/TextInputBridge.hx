@@ -20,7 +20,7 @@ class TextInputBridge implements Disposable {
 	public var coordinateScale:Float = 1.0;
 	var surface:Null<Surface>;
 	var requestedActive:Bool;
-	var activeOwner:Null<WidgetId>;
+	var activeOwner:Null<NodeId>;
 	var nextCaretFrameAt:Float = -1.0;
 	/** The earliest time a caret painted asked to change, which `advanceCaretBlink` then reports. */
 	var caretBlinkAt:Float = -1.0;
@@ -79,7 +79,7 @@ class TextInputBridge implements Disposable {
 	}
 
 	/** Activates the platform editor for one focused UI text control. */
-	public function activate(?owner:WidgetId):Void {
+	public function activate(?owner:NodeId):Void {
 		ensureLive();
 		if (owner != null && activeOwner != null && !activeOwner.equals(owner)) {
 			requestedActive = false;
@@ -92,7 +92,7 @@ class TextInputBridge implements Disposable {
 	}
 
 	/** Deactivates the platform editor, unless another control owns it now. */
-	public function deactivate(?owner:WidgetId):Void {
+	public function deactivate(?owner:NodeId):Void {
 		ensureLive();
 		if (owner != null && (activeOwner == null || !activeOwner.equals(owner)))
 			return;
@@ -108,7 +108,7 @@ class TextInputBridge implements Disposable {
 		return requestedActive;
 
 	/** Returns whether this control owns the current active text-editor session. */
-	public function isOwner(owner:WidgetId):Bool
+	public function isOwner(owner:NodeId):Bool
 		return owner != null && activeOwner != null && activeOwner.equals(owner);
 
 	/** Request one host frame when a focused caret next changes visibility. */
@@ -140,7 +140,7 @@ class TextInputBridge implements Disposable {
 		activated the bridge (`activate(owner)`) publishes; for any other owner this does nothing. An unchanged caret is
 		not published again.
 	**/
-	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text,
+	public function publishCaret(owner:NodeId, cursor:Rect, inputType:TextInputType = TextInputType.Text,
 			?flags:TextInputFlags):Void {
 		ensureLive();
 		if (!isOwner(owner))

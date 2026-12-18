@@ -1,6 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.commands.CommandButton;
 import haxeon.ui.widgets.layout.Row;
 
@@ -40,13 +40,13 @@ class Toolbar implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		for (commandId in commandIds)
 			if (commandId != null && !commandId.isEmpty() && commands.get(commandId) != null)
 				{
 				var button = new CommandButton(commandId, registry, invocationContext,
 					variant: ButtonVariant.Navigation);
-				children.push(new KeyedView(commandId, button));
+				children.push(new Keyed(commandId, button));
 			}
 		return new Row(children, style).build(context);
 	}

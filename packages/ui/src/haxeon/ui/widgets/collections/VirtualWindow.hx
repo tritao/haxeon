@@ -10,7 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.LinearLayout;
 import haxeon.ui.widgets.layout.Spacer;
@@ -122,12 +122,12 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 
 	function buildAll(context:BuildContext, state:VirtualWindowState):RenderNode {
 		var range = state.range;
-		var views:Array<KeyedView> = [new KeyedView("before", spacer(range.before))];
+		var views:Array<Keyed> = [new Keyed("before", spacer(range.before))];
 		for (offset in 0...state.nextKeys.length) {
 			var key = state.nextKeys[offset];
-			views.push(new KeyedView(key, rows.rowView(range.first + offset, key)));
+			views.push(new Keyed(key, rows.rowView(range.first + offset, key)));
 		}
-		views.push(new KeyedView("after", spacer(range.after)));
+		views.push(new Keyed("after", spacer(range.after)));
 		var style = range.contentStyle;
 		style.direction = LayoutDirection.TopToBottom;
 		// The column sits at the slot `patch` keeps it in, so a fresh build and a patched one name the same nodes.
@@ -136,9 +136,9 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 
 	/** Moves the rows the window keeps, builds those that enter and detaches those that left, in the column as it is. */
 	function patch(context:BuildContext, state:VirtualWindowState, column:RenderNode):RenderNode {
-		var previousScope = context.scope;
-		context.scope = previousScope.child(ContentKey);
-		defer context.scope = previousScope;
+		var previousSlot = context.slot;
+		context.slot = previousSlot.child(ContentKey);
+		defer context.slot = previousSlot;
 		// The window's reserved root is the column it keeps; rows that enter claim their own IDs.
 		_ = context.rootId("column");
 		var previousStyle = context.styleParent;

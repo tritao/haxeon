@@ -1,33 +1,33 @@
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.Key.KeyScope;
-import haxeon.ui.core.Key.WidgetIdKeep;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.Key.Slot;
+import haxeon.ui.core.Key.NodeIdKeep;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 
 /** Keeps the IDs it was given. */
-private class KeepIds implements WidgetIdKeep {
+private class KeepIds implements NodeIdKeep {
 	final ids:Array<Int>;
 
-	public function new(ids:Array<WidgetId>)
+	public function new(ids:Array<NodeId>)
 		this.ids = [for (id in ids) id.value];
 
 	public function keeps(id:Int):Bool return ids.contains(id);
 }
 
-class KeyScopeTests {
+class SlotTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 
 	/** Caches the ID of `localKey` in `scope`, as a build does, and returns it. */
-	static function cache(scope:KeyScope, localKey:String):WidgetId {
-		var id = scope.widgetId(localKey);
-		@:privateAccess scope.cacheWidgetId(scope.widgetPath(localKey), id);
+	static function cache(scope:Slot, localKey:String):NodeId {
+		var id = scope.nodeId(localKey);
+		@:privateAccess scope.cacheNodeId(scope.nodePath(localKey), id);
 		return id;
 	}
-	public static function checkKeyScopes():Void {
-		var root = KeyScope.root();
+	public static function checkSlots():Void {
+		var root = Slot.root();
 		var a = root.child(new Key("a")), b = root.child(new Key("b"));
 		var deep = a.child(new Key("deep"));
 		var rootId = cache(root, "root"), kept = cache(a, "keep"), nested = cache(deep, "keep");
@@ -38,11 +38,11 @@ class KeyScopeTests {
 		root.pruneIds(new KeepIds([rootId, kept, nested]));
 		check(root.cachedEntries() == 5, "only removed scopes and paths discarded");
 		check(root.child(new Key("a")) == a && a.child(new Key("deep")) == deep, "retained scopes keep identity");
-		check(a.widgetId("keep").value == original, "retained widget ID stable");
+		check(a.nodeId("keep").value == original, "retained widget ID stable");
 		root.pruneIds(new KeepIds([]));
 		check(root.cachedEntries() == 0, "empty tree fully pruned");
 		var remounted = root.child(new Key("a"));
-		check(remounted != a && remounted.samePath(a) && remounted.widgetId("keep").value == original,
+		check(remounted != a && remounted.samePath(a) && remounted.nodeId("keep").value == original,
 			"remount recreates the same path and its deterministic ID");
 		check(!remounted.samePath(b) && !deep.samePath(a) && !a.child(new Key("x")).samePath(b.child(new Key("x"))),
 			"paths differing in any key or in depth differ");
@@ -64,18 +64,18 @@ class KeyScopeTests {
 		var unicode = root.child(new Key("ünï")).child(new Key("日本")).child(new Key("😀x"));
 		for (scope in [root, a, unicode])
 			for (localKey in ["k", "item:417", "ä", "名前", "🙂", "a|b:c"])
-				check(scope.widgetId(localKey).value == reference(scope.widgetPath(localKey).toString()),
+				check(scope.nodeId(localKey).value == reference(scope.nodePath(localKey).toString()),
 					'incremental ID of $localKey equals the whole path\'s hash');
 		root.pruneIds(new KeepIds([]));
 		// Two paths hashing alike get different IDs, and a path made again by a tree that dropped its scopes is the same
 		// owner: the store compares paths key by key, not scope objects.
 		var store = new StateStore();
-		var first = KeyScope.root().child(new Key("one")).widgetPath("w");
-		var other = KeyScope.root().child(new Key("two")).widgetPath("w");
-		var firstId = store.resolveWidgetId(1000, first), otherId = store.resolveWidgetId(1000, other);
+		var first = Slot.root().child(new Key("one")).nodePath("w");
+		var other = Slot.root().child(new Key("two")).nodePath("w");
+		var firstId = store.resolveNodeId(1000, first), otherId = store.resolveNodeId(1000, other);
 		check(firstId.value == 1000 && otherId.value == 1001, "a path hashing like another takes the next free ID");
-		var again = KeyScope.root().child(new Key("one")).widgetPath("w");
-		check(store.resolveWidgetId(1000, again).value == 1000, "the same path, made again, keeps its ID");
+		var again = Slot.root().child(new Key("one")).nodePath("w");
+		check(store.resolveNodeId(1000, again).value == 1000, "the same path, made again, keeps its ID");
 		// The build context walks its key caches only when something could have gone stale.
 		var context = new BuildContext(new StateStore());
 		var mounted = new IntNodeMap<RenderNode>(16);
@@ -97,16 +97,17 @@ class KeyScopeTests {
 		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().ids == 0,
 			"caches grown enough are pruned of every unmounted id");
 		// Scopes that hold no widget are left while few, and pruned once a crowd of them has collected.
-		for (i in 0...10) context.withScope(new Key("few" + i), () -> 0);
+		for (i in 0...10) @:privateAccess context.withSlot(new Key("few" + i), () -> 0);
 		context.pruneKeyCaches(mounted);
 		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().paths == 10,
 			"a few empty scopes are left for later");
-		for (i in 0...300) context.withScope(new Key("many" + i), () -> 0);
+		for (i in 0...300) @:privateAccess context.withSlot(new Key("many" + i), () -> 0);
 		context.pruneKeyCaches(mounted);
 		check(context.keyCachePrunes == 3 && context.diagnosticKeyCounts().paths == 0,
 			"empty scopes are pruned once enough have collected");
 		// An id dropped from nested scopes takes the scopes it leaves empty with it: no prune of the whole tree is needed.
-		context.withScope(new Key("outer"), () -> context.withScope(new Key("inner"), () -> context.id("nested")));
+		@:privateAccess context.withSlot(new Key("outer"),
+			() -> context.withSlot(new Key("inner"), () -> context.id("nested")));
 		check(context.diagnosticKeyCounts().paths == 3, "a nested id caches its path and both scopes");
 		context.pruneKeyCaches(mounted, true);
 		check(context.diagnosticKeyCounts().ids == 0 && context.diagnosticKeyCounts().paths == 0,
@@ -114,5 +115,5 @@ class KeyScopeTests {
 	}
 }
 
-@:test function keyScopes():Void
-	KeyScopeTests.checkKeyScopes();
+@:test function slots():Void
+	SlotTests.checkSlots();

@@ -10,7 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 
@@ -26,10 +26,10 @@ class ShortcutKeycaps implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
 		for (alternative in shortcut.split(",")) {
-			if (children.length > 0) children.push(new KeyedView("or-" + children.length,
+			if (children.length > 0) children.push(new Keyed("or-" + children.length,
 				new Text("or", null, color, TextStyleOverride.text(11.0))));
 			var chords = ~/\s+/g.split(alternative.trim());
 			for (chord in chords) {
@@ -40,15 +40,15 @@ class ShortcutKeycaps implements View {
 					keys.pop();
 					keys[keys.length - 1] = "+";
 				}
-				var caps:Array<KeyedView> = [];
+				var caps:Array<Keyed> = [];
 				for (key in keys) {
 					if (key.isEmpty()) continue;
-					if (caps.length > 0) caps.push(new KeyedView("plus-" + caps.length,
+					if (caps.length > 0) caps.push(new Keyed("plus-" + caps.length,
 						new Text("+", null, color, TextStyleOverride.text(11.0))));
-					caps.push(new KeyedView("key-" + caps.length, new ShortcutKeycap(key, selected)));
+					caps.push(new Keyed("key-" + caps.length, new ShortcutKeycap(key, selected)));
 				}
 				var chordStyle = new LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
-				children.push(new KeyedView("chord-" + children.length, new Row(caps, chordStyle)));
+				children.push(new Keyed("chord-" + children.length, new Row(caps, chordStyle)));
 			}
 		}
 		var style = new LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
@@ -128,7 +128,7 @@ private class ShortcutKeycap implements View {
 		});
 		var modifier = new RootModifier().add(surface);
 		modifier.hitTestSelf = false;
-		return context.build(new Row([new KeyedView("label", content)], style), modifier);
+		return context.build(new Row([new Keyed("label", content)], style), modifier);
 	}
 
 	static function blend(base:Color, ink:Color, amount:Float):Color {

@@ -19,7 +19,7 @@ import haxeon.ui.semantics.Semantics;
  * Painters draw in local coordinates; native layout places the retained list.
  */
 class CanvasView implements View {
-	static final Slot = new haxeon.ui.core.Key("canvas-view");
+	static final SlotKey = new haxeon.ui.core.Key("canvas-view");
 
 	/** The style type of CanvasView's nodes, "canvas". */
 	public static final Kind = new StyleType("canvas");
@@ -82,7 +82,7 @@ class CanvasView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("canvas");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
 				new StyleIdentity(Kind, styleId), style);

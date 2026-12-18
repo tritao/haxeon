@@ -16,9 +16,9 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Component;
 import std.reactive.Signal;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
@@ -160,7 +160,7 @@ class ListView implements Stateful<ListViewState> {
 			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
 		};
 		root.semantics = semantics;
-		root.add(context.withScope(new Key("scroll-view"),
+		root.add(context.withSlot(new Key("scroll-view"),
 			() -> context.build(viewport)));
 		return root;
 	}
@@ -239,7 +239,7 @@ class ListController {
 	/** What measuring each item's extent read: the extent is kept while none of it changes. */
 	final extentDependencies:Map<String, Dependencies> = new Map();
 	var extentIndex:Null<VirtualExtentIndex> = null;
-	final itemIds:Map<Int, WidgetId> = new Map();
+	final itemIds:Map<Int, NodeId> = new Map();
 	internal var itemKeys:Map<Int, String> = new Map();
 	internal final modelDependencies:Dependencies = new Dependencies();
 	/* Counts the body's runs: the window made by one run is not the one the next made. */
@@ -324,7 +324,7 @@ class ListController {
 		return current < -1 || current >= cachedCount || current >= 0 && !list.itemEnabled(current) ? -1 : current;
 	}
 
-	internal function rowBuilt(context:BuildContext, index:Int, id:WidgetId):Void {
+	internal function rowBuilt(context:BuildContext, index:Int, id:NodeId):Void {
 		itemIds.set(index, id);
 		if (pendingFocusIndex == index) {
 			pendingFocusIndex = -1;
@@ -611,7 +611,7 @@ private class ListViewRow implements Component {
 			node.on(UiEventKind.KeyDown, onKey);
 			node.on(UiEventKind.KeyRepeat, onKey);
 		}
-		node.add(new KeyedView('item:$itemKey', child).build(context));
+		node.add(new Keyed('item:$itemKey', child).build(context));
 		list.rowBuilt(context, index, node.id);
 		return node;
 	}

@@ -30,12 +30,12 @@ import std.test.Expect;
 	if (button.semantics == null || button.semantics.role != AccessibilityRole.Button
 		|| button.semantics.label != "Search" || !button.semantics.actions.contains(AccessibilityAction.Activate)
 		|| !button.focusable || !button.enabled) return Expect.fail("check 2");
-	var scopeOwner = context.renderScopeAt(button);
+	var scopeOwner = context.componentScopeAt(button);
 	if (scopeOwner == null || scopeOwner.root != root) return Expect.fail("check 3");
 	context.interactionStates.set(button.id, StyleState.Pressed);
 	// The state write wakes the body that styled itself from it.
 	if (!scopeOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	var pressed = root;
 	if (pressed == button

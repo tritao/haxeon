@@ -15,7 +15,7 @@ import haxeon.ui.core.ViewRoot;
  * the width it gives the label (`RenderNode.truncation`); its accessible label stays the whole text.
  */
 class MiddleEllipsisText implements View {
-	static final Slot = new haxeon.ui.core.Key("middle-ellipsis-text");
+	static final SlotKey = new haxeon.ui.core.Key("middle-ellipsis-text");
 
 
 	/** The full text. */
@@ -49,7 +49,7 @@ class MiddleEllipsisText implements View {
 
 	/** The text node itself, for a widget that shows it as its own text, as an unfocused text field does. */
 	public function makeNode(context:BuildContext):RenderNode {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true};
 			var labelOverride = TextStyleOverride.combine(textStyle, TextStyleOverride.paragraph(TextWrap.None));
 			var built = new Text(value, style, null, labelOverride).makeNode(context);

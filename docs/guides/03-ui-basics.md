@@ -99,7 +99,7 @@ class Task {
 
 ## Layout and text
 
-`Column` stacks its children from top to bottom and `Row` from left to right. Each child is wrapped in a `KeyedView`
+`Column` stacks its children from top to bottom and `Row` from left to right. Each child is wrapped in a `Keyed`
 with a key that is unique among its siblings. The key is how the UI recognises a view from one frame to the next, so the
 text field you are typing in keeps its focus and its caret when the window is rebuilt.
 
@@ -115,8 +115,8 @@ function view():View {
 		background = theme.tokens.surface
 	};
 	return new Column([
-		new KeyedView("title", new Text("Tasks", null, null, null, TextRole.Heading)),
-		new KeyedView("tabs", tabs())
+		new Keyed("title", new Text("Tasks", null, null, null, TextRole.Heading)),
+		new Keyed("tabs", tabs())
 	], style);
 }
 ```
@@ -133,11 +133,11 @@ The task page puts the list and the form in a fixed-width column on the left, an
 
 ```haxe
 return new Row([
-	new KeyedView("list", new Column([
-		new KeyedView("list", taskList()),
-		new KeyedView("form", addForm())
+	new Keyed("list", new Column([
+		new Keyed("list", taskList()),
+		new Keyed("form", addForm())
 	], column(320))),
-	new KeyedView("detail", detail())
+	new Keyed("detail", detail())
 ], style);
 ```
 
@@ -192,9 +192,9 @@ function detail():View {
 		return new Text("No tasks yet.", null, null, null, TextRole.Caption);
 	var task = tasks[selected];
 	return new Column([
-		new KeyedView("title", new Text(task.title, null, null, null, TextRole.Heading)),
-		new KeyedView("done", new Checkbox("Done", task.done, value -> task.done = value)),
-		new KeyedView("remove", new Button("Remove", null, () -> remove(selected)))
+		new Keyed("title", new Text(task.title, null, null, null, TextRole.Heading)),
+		new Keyed("done", new Checkbox("Done", task.done, value -> task.done = value)),
+		new Keyed("remove", new Button("Remove", null, () -> remove(selected)))
 	], column(0));
 }
 ```
@@ -215,8 +215,8 @@ function addForm():View {
 		childGap = 8
 	};
 	return new Row([
-		new KeyedView("field", field),
-		new KeyedView("add",
+		new Keyed("field", field),
+		new Keyed("add",
 			new Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
 	], style);
 }
@@ -278,7 +278,7 @@ function settingsPage():View {
 	var style = column(0);
 	style.padding = new Insets(0, 12, 0, 0);
 	var toggle = new Toggle("Dark theme", dark, setDark);
-	return new Column([new KeyedView("dark", toggle)], style);
+	return new Column([new Keyed("dark", toggle)], style);
 }
 
 function setDark(value:Bool):Void {

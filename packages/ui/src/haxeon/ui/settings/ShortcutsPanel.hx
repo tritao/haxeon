@@ -13,7 +13,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.settings.SettingDefinition;
 import haxeon.ui.settings.ShortcutBindings;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.IconButton;
 import haxeon.ui.widgets.controls.SearchField;
@@ -152,17 +152,17 @@ class ShortcutsPanel implements View implements Observable {
 	public function build(context:BuildContext):ViewRoot {
 		var searchStyle = new LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 		for (group in groups()) {
 			var headingStyle = new LayoutStyle();
 			headingStyle.padding = new Insets(0.0, 10.0, 0.0, 2.0);
-			rows.push(new KeyedView("group:" + group.name,
+			rows.push(new Keyed("group:" + group.name,
 				new Text(SettingDefinition.labelFor(group.name), headingStyle)));
 			for (id in group.ids)
-				rows.push(new KeyedView("command:" + id, row(id)));
+				rows.push(new Keyed("command:" + id, row(id)));
 		}
 		if (rows.length == 0)
-			rows.push(new KeyedView("empty", new Text("No commands match \"" + filter + "\".")));
+			rows.push(new Keyed("empty", new Text("No commands match \"" + filter + "\".")));
 		var listStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -171,14 +171,14 @@ class ShortcutsPanel implements View implements Observable {
 			padding = new Insets(4.0, 0.0, 12.0, 8.0)
 		};
 		var scrollStyle = fill();
-		var children:Array<KeyedView> = [
-			new KeyedView("filter",
+		var children:Array<Keyed> = [
+			new Keyed("filter",
 				new SearchField(filter, setFilter, searchStyle, "Filter by name or shortcut")),
-			new KeyedView("list",
+			new Keyed("list",
 				new ScrollView(new Column(rows, listStyle), scrollStyle))
 		];
 		if (notice != null)
-			children.push(new KeyedView("notice", new Text(notice)));
+			children.push(new Keyed("notice", new Text(notice)));
 		var columnStyle = fill();
 		columnStyle.childGap = 8.0;
 		columnStyle.padding = new Insets(0.0, 8.0, 0.0, 0.0);
@@ -188,18 +188,18 @@ class ShortcutsPanel implements View implements Observable {
 	function row(id:String):View {
 		var labelStyle = new LayoutStyle();
 		labelStyle.width = LayoutAxis.grow();
-		var children:Array<KeyedView> = [new KeyedView("label", new Text(labelOf(id), labelStyle))];
+		var children:Array<Keyed> = [new Keyed("label", new Text(labelOf(id), labelStyle))];
 		var recording = recordingId == id;
 		var captureStyle = new LayoutStyle();
 		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
 		var capture = new Button(recording ? "Press a shortcut... (Esc cancels)" : shortcutText(id), captureStyle,
 			() -> record(id));
-		children.push(new KeyedView("capture", new ShortcutCapture(capture, recording, this)));
+		children.push(new Keyed("capture", new ShortcutCapture(capture, recording, this)));
 		if (bindings.commands.hasCustomShortcuts(id))
-			children.push(new KeyedView("reset", new IconButton(IconName.Reset,
+			children.push(new Keyed("reset", new IconButton(IconName.Reset,
 				"Reset " + labelOf(id) + " to its default shortcut", () -> reset(id))));
 		if (bindings.commands.shortcutsFor(id).length > 0)
-			children.push(new KeyedView("clear", new IconButton(IconName.Close,
+			children.push(new Keyed("clear", new IconButton(IconName.Close,
 				"Remove the shortcuts of " + labelOf(id), () -> clear(id))));
 		var rowStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),

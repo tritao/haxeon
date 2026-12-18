@@ -5,7 +5,7 @@ import haxeon.ui.core.View;
 
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.theme.TextRole;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 
@@ -20,9 +20,9 @@ class DemoCard {
 	public static function withDescription(key:String, title:String, value:String, description:View,
 			style:LayoutStyle, eyebrowColor:Color):Column {
 		return new Column([
-			new KeyedView("eyebrow", new Text(title, null, eyebrowColor, null, TextRole.Label)),
-			new KeyedView("value", new Text(value, null, null, null, TextRole.Heading)),
-			new KeyedView("description", description)
+			new Keyed("eyebrow", new Text(title, null, eyebrowColor, null, TextRole.Label)),
+			new Keyed("value", new Text(value, null, null, null, TextRole.Heading)),
+			new Keyed("description", description)
 		], style);
 	}
 }

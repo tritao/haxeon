@@ -1,17 +1,17 @@
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ScopeRootBoundary;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** The boundary records what a body built on its root and reports any change a caller made by hand. */
 @:test function scopeRootBoundary():Void {
-	var first = new RenderNode(new WidgetId(1));
+	var first = new RenderNode(new NodeId(1));
 	var firstStyle = first.style;
 	firstStyle.width = LayoutAxis.fixed(10);
 	first.style = firstStyle;
-	var body = first.add(new RenderNode(new WidgetId(2)));
+	var body = first.add(new RenderNode(new NodeId(2)));
 	first.on(UiEventKind.Focus, _ -> {});
 	var boundary = new ScopeRootBoundary(first);
 	if (boundary.callerChanges(first) != null || !boundary.owns(body)) return Expect.fail("check 1");
@@ -22,7 +22,7 @@ import std.test.Expect;
 	var firstStyle = first.style;
 	firstStyle.width = LayoutAxis.fixed(10);
 	first.style = firstStyle;
-	var overlay = first.add(new RenderNode(new WidgetId(3)));
+	var overlay = first.add(new RenderNode(new NodeId(3)));
 	if (boundary.callerChanges(first) != "children" || boundary.owns(overlay)) return Expect.fail("check 3");
 	overlay.detach();
 	first.on(UiEventKind.Blur, _ -> {});
@@ -31,7 +31,7 @@ import std.test.Expect;
 	var nextStyle = next.style;
 	nextStyle.width = LayoutAxis.fixed(40);
 	next.style = nextStyle;
-	var nextBody = next.add(new RenderNode(new WidgetId(4)));
+	var nextBody = next.add(new RenderNode(new NodeId(4)));
 	boundary.reset(next);
 	if (boundary.callerChanges(next) != null || !boundary.owns(nextBody)
 		|| boundary.owns(body)) return Expect.fail("check 5");

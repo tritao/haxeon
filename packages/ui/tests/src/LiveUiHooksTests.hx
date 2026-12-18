@@ -22,7 +22,7 @@ import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.ProgressBar;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.scroll.ScrollController;
@@ -35,8 +35,8 @@ import haxeon.ui.widgets.scroll.ScrollView;
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var root = new Column([
-			new KeyedView("first", new CanvasView((_, _) -> {}, style, "First")),
-			new KeyedView("second", new CanvasView((_, _) -> {}, style, "Second"))
+			new Keyed("first", new CanvasView((_, _) -> {}, style, "First")),
+			new Keyed("second", new CanvasView((_, _) -> {}, style, "Second"))
 		]).build(context).node();
 		for (child in root.children) child.focusable = true;
 		root.children[0].on(UiEventKind.Click, handler);

@@ -18,7 +18,7 @@ import std.reactive.Signal;
 			context.beginFrame();
 			reads.value = i;
 			var root = view.build(context).node();
-			if (context.renderScopeAt(root) == null) throw new Exception("Stateful body lost its native owner");
+			if (context.componentScopeAt(root) == null) throw new Exception("Stateful body lost its native owner");
 			context.stateStore.endFrame();
 		}
 		context.dispose();
@@ -37,7 +37,7 @@ import std.reactive.Signal;
 			failed = true;
 		}
 		if (!failed || source.hasFieldReaders(0)
-			|| context.renderScopes.length != 0)
+			|| context.componentScopes.length != 0)
 			throw new Exception("Failed installation retained a subscribed native owner");
 		context.dispose();
 		store.dispose();
@@ -47,7 +47,7 @@ import std.reactive.Signal;
 @:test function scopeRootState():Void
 	ScopeRootStateMain.scopeRootState();
 @:access(haxeon.ui.core.ViewRoot) private class RejectingScopeStore extends StateStore {
-	override public function installScope(owner:haxeon.ui.core.RenderScope):Void {
+	override public function installScope(owner:haxeon.ui.core.ComponentScope):Void {
 		throw new Exception("Expected installation failure");
 	}
 }

@@ -193,9 +193,9 @@ private class Empty implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("switcher"), LayoutVisualKind.Box);
 		var child:View = new Counter(shown == "a" ? 1 : 2);
-		root.add(context.withScope(new Key(shown), () -> child.build(context).node()));
+		root.add(context.buildKeyed(new Key(shown), child).node());
 		var other = shown == "a" ? "b" : "a";
-		if (keep) context.withScope(new Key(other), () -> context.keepAlive(Counter.Kind));
+		if (keep) @:privateAccess context.keepAliveAt(new Key(other), Counter.Kind);
 		return root;
 	}
 }

@@ -13,14 +13,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.widgets.GestureDetector;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Stack;
 
 /** Gesture arbitration and Haxe-owned tween/spring motion demonstrations. */
 class GesturesPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items,
 			"Gestures & Motion",
 			"Haxe recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");

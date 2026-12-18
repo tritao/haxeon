@@ -1,5 +1,5 @@
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Usage spans and resource sweep lists retain capacity across captures, compaction and refills. */
@@ -7,7 +7,7 @@ class StateStoreFlatMain {
 	static var released = 0;
 	static function release():Void released++;
 	public static function stateStoreFlat():Void {
-		var store = new StateStore(), ids = [for (i in 0...600) new WidgetId(i + 1)];
+		var store = new StateStore(), ids = [for (i in 0...600) new NodeId(i + 1)];
 		store.beginFrame();
 		for (index in 0...400) {
 			store.initialize(ids[index], index);

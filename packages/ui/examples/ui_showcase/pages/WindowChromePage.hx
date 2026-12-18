@@ -3,12 +3,12 @@ package pages;
 import UiExplorer;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 
 /** Explains and launches the interactive multi-window custom chrome demo. */
 class WindowChromePage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Custom window chrome",
 			"Compose a borderless native window from ordinary Haxe UI views and explicit hit-test regions.");
 

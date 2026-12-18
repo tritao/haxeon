@@ -5,7 +5,7 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
@@ -23,7 +23,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -104,7 +104,7 @@ class Menu implements Stateful<MenuState> {
 		return new MenuState();
 
 	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var fonts = context.fonts;
 		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
 		widthCacheKey.addInt(context.styleRevision);
@@ -119,9 +119,9 @@ class Menu implements Stateful<MenuState> {
 			|| state.cachedWidthKeyB != widthCacheKey.b);
 		var widestItem = measureWidths ? 160.0 : state.cachedWidestItem;
 		// The enabled items, in order, as their modifiers report them: the keyboard moves through these.
-		var itemIds:Array<Null<WidgetId>> = [];
+		var itemIds:Array<Null<NodeId>> = [];
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];
-		var rootId:Null<WidgetId> = null;
+		var rootId:Null<NodeId> = null;
 		// The pointer move an item handled; the menu's own handler then leaves it alone.
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
 		for (item in items) {
@@ -129,7 +129,7 @@ class Menu implements Stateful<MenuState> {
 				var separator = new haxeon.ui.widgets.layout.Divider();
 				var separatorContainer = new LayoutStyle();
 				separatorContainer.width = LayoutAxis.grow();
-				children.push(new KeyedView(item.key + "-separator",
+				children.push(new Keyed(item.key + "-separator",
 					new haxeon.ui.widgets.layout.Padding(separator,
 					new Insets(8.0, 5.0, 8.0, 5.0),
 					separatorContainer)));
@@ -139,7 +139,7 @@ class Menu implements Stateful<MenuState> {
 					width = LayoutAxis.grow(),
 					padding = new Insets(12.0, 5.0, 12.0, 4.0)
 				};
-				children.push(new KeyedView(item.key,
+				children.push(new Keyed(item.key,
 					new Text(item.label, headingStyle, context.theme.tokens.textSecondary,
 					TextStyleOverride.text(11.0))));
 				continue;
@@ -205,7 +205,7 @@ class Menu implements Stateful<MenuState> {
 			}
 			var tooltip = new Tooltip(anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
 				showWhen: () -> label.truncated);
-			children.push(new KeyedView(item.key, tooltip));
+			children.push(new Keyed(item.key, tooltip));
 		}
 		if (measureWidths) {
 			state.cachedFonts = fonts;

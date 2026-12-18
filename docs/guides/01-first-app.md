@@ -91,15 +91,15 @@ function view():View {
 		childGap = 12
 	};
 	return new Column([
-		new KeyedView("title", new Text("My first app")),
-		new KeyedView("count", new Text('You clicked ${Main.count.value} times')),
-		new KeyedView("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
-		new KeyedView("reset", new Button("Reset", null, () -> Main.count.value = 0))
+		new Keyed("title", new Text("My first app")),
+		new Keyed("count", new Text('You clicked ${Main.count.value} times')),
+		new Keyed("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
+		new Keyed("reset", new Button("Reset", null, () -> Main.count.value = 0))
 	], style);
 }
 ```
 
-Each `KeyedView` gives a widget a key that stays the same from one frame to the next, so the UI knows which widget is
+Each `Keyed` gives a widget a key that stays the same from one frame to the next, so the UI knows which widget is
 which when it draws the window again. The count is a `Signal` in the `Main` class: setting its `value` draws the window
 again with the new count.
 

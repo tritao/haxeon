@@ -12,7 +12,7 @@ import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
@@ -48,7 +48,7 @@ class DecorationsPage {
 		]);
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Decorations",
 			"Compose geometry and image decoration values through the same stylesheet cascade as every other visual property.");
 		items.push(explorer.keyed("decorations-intro", explorer.panel("decorations-intro-panel", [

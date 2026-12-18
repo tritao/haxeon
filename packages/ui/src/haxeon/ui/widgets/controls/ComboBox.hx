@@ -318,7 +318,7 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 			if (wasOpen) focusOption(filteredPosition(filteredIndices, next));
 			event.preventDefault();
 		});
-		var builtInput = context.withScope(new Key("input"), () -> context.build(input, inputModifier));
+		var builtInput = context.withSlot(new Key("input"), () -> context.build(input, inputModifier));
 		inputNode = builtInput;
 		root.add(builtInput);
 

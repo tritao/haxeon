@@ -1,4 +1,4 @@
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
@@ -7,8 +7,8 @@ import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
 
-@:access(haxeon.ui.core.ViewRoot) class BoundTextMain {
-	public static function boundText():Void {
+@:access(haxeon.ui.core.ViewRoot) class LiveTextMain {
+	public static function liveText():Void {
 		var store = new StateStore();
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<String>("one");
@@ -16,7 +16,7 @@ import std.test.Expect;
 		context.beginFrame();
 		var scheduled = 0;
 		context.onBindingFrameRequested = () -> scheduled++;
-		var binding = new BoundText("status", () -> {
+		var binding = new LiveText("status", () -> {
 			reads++;
 			return source.value;
 		});
@@ -60,7 +60,7 @@ import std.test.Expect;
 		var source = new Signal<String>("one"), reads = 0;
 		context.beginFrame();
 		var root = context.createNode(context.id("holder"), LayoutVisualKind.Box);
-		var node = new BoundText("hidden", () -> {
+		var node = new LiveText("hidden", () -> {
 			reads++;
 			return source.value;
 		}).build(context).node();
@@ -84,5 +84,5 @@ import std.test.Expect;
 	}
 }
 
-@:test function boundText():Void
-	BoundTextMain.boundText();
+@:test function liveText():Void
+	LiveTextMain.liveText();

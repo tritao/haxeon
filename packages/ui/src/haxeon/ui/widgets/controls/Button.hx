@@ -212,7 +212,7 @@ class Button implements Component {
 		}
 	}
 
-	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var identity = styleIdentity();
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
@@ -270,9 +270,9 @@ class Button implements Component {
 
 	// The label inherits the button's text style, size and spacing from its rules included, in the state's color.
 	function buildLabel(context:BuildContext, computed:ComputedStyle, foreground:Color):ViewRoot {
-		var previousScope = context.scope;
-		context.scope = previousScope.child(LabelKey);
-		defer context.scope = previousScope;
+		var previousSlot = context.slot;
+		context.slot = previousSlot.child(LabelKey);
+		defer context.slot = previousSlot;
 		if (ellipsizeLabel)
 			return context.withStyleParent(computed, () -> new MiddleEllipsisText(label, false,
 				TextStyleOverride.foreground(foreground)).build(context));

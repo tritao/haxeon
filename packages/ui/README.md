@@ -417,7 +417,7 @@ context.attachPlatformWindow(window.nativeHandle());
 
 var titleBar = new WindowChrome(WindowDecorationRegionKind.Drag,
     new Row([
-        new KeyedView("close", new WindowChrome(WindowDecorationRegionKind.Client, closeButton))
+        new Keyed("close", new WindowChrome(WindowDecorationRegionKind.Client, closeButton))
     ]));
 ```
 

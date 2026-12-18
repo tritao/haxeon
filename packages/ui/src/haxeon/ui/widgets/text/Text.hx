@@ -10,7 +10,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
@@ -162,6 +162,6 @@ class Text implements View {
 		return node;
 	}
 
-	function createNode(context:BuildContext, id:WidgetId, style:NodeStyle):RenderNode
+	function createNode(context:BuildContext, id:NodeId, style:NodeStyle):RenderNode
 		return context.createResolvedNode(id, LayoutVisualKind.Text, style);
 }

@@ -5,11 +5,11 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.semantics.AccessibilityBridge;
 import haxeon.ui.semantics.AccessibilityRequest;
@@ -19,7 +19,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.ComboBox;
@@ -408,8 +408,8 @@ class AccessibilityContract {
 		], selected, value -> {
 			selected = value;
 		});
-		var column = new Column([new KeyedView("select", select),
-			new KeyedView("underlying", new Button("Underlying", null, () -> {
+		var column = new Column([new Keyed("select", select),
+			new Keyed("underlying", new Button("Underlying", null, () -> {
 				underlyingClicks++;
 			}))]);
 		var frame = new LayoutFrame(256.0, 192.0);
@@ -610,57 +610,57 @@ class AccessibilityContract {
 	}
 
 	static function makeAuditTree():RenderNode {
-		var root = new RenderNode(new WidgetId(900000));
-		var dialog = new RenderNode(new WidgetId(900001));
+		var root = new RenderNode(new NodeId(900000));
+		var dialog = new RenderNode(new NodeId(900001));
 		var dialogSemantics = new Semantics(AccessibilityRole.Dialog, "");
 		dialogSemantics.states |= AccessibilityState.Modal;
 		dialog.semantics = dialogSemantics;
 		root.add(dialog);
-		var menuItem = new RenderNode(new WidgetId(900002));
+		var menuItem = new RenderNode(new NodeId(900002));
 		menuItem.semantics = new Semantics(AccessibilityRole.MenuItem, " ");
 		root.add(menuItem);
-		var tabList = new RenderNode(new WidgetId(900003));
+		var tabList = new RenderNode(new NodeId(900003));
 		tabList.semantics = new Semantics(AccessibilityRole.TabList, "Options");
-		var tab = new RenderNode(new WidgetId(900004));
+		var tab = new RenderNode(new NodeId(900004));
 		tab.semantics = new Semantics(AccessibilityRole.Tab, "First");
 		tabList.add(tab);
 		root.add(tabList);
-		var toggle = new RenderNode(new WidgetId(900005));
+		var toggle = new RenderNode(new NodeId(900005));
 		toggle.semantics = new Semantics(AccessibilityRole.Switch, "Sound");
 		root.add(toggle);
-		var treeItem = new RenderNode(new WidgetId(900006));
+		var treeItem = new RenderNode(new NodeId(900006));
 		treeItem.semantics = new Semantics(AccessibilityRole.TreeItem, "Folder");
-		treeItem.add(new RenderNode(new WidgetId(900007)));
+		treeItem.add(new RenderNode(new NodeId(900007)));
 		root.add(treeItem);
 		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level") {
 			numericMinimum = 0.0,
 			numericMaximum = 1.0,
 			numericValue = 2.0
 		};
-		var slider = new RenderNode(new WidgetId(900008));
+		var slider = new RenderNode(new NodeId(900008));
 		slider.semantics = sliderSemantics;
 		root.add(slider);
-		var collectionItem = new RenderNode(new WidgetId(900009));
+		var collectionItem = new RenderNode(new NodeId(900009));
 		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem) {setSize = 16, positionInSet = 17};
 		collectionItem.semantics = collectionSemantics;
 		root.add(collectionItem);
-		var grid = new RenderNode(new WidgetId(900010));
+		var grid = new RenderNode(new NodeId(900010));
 		var gridSemantics = new Semantics(AccessibilityRole.Grid) {rowCount = 2, columnCount = 2};
 		grid.semantics = gridSemantics;
-		var cell = new RenderNode(new WidgetId(900011));
+		var cell = new RenderNode(new NodeId(900011));
 		var cellSemantics = new Semantics(AccessibilityRole.Cell) {rowIndex = 2, columnIndex = 1};
 		cell.semantics = cellSemantics;
 		grid.add(cell);
 		root.add(grid);
-		var disabledParent = new RenderNode(new WidgetId(900012));
+		var disabledParent = new RenderNode(new NodeId(900012));
 		disabledParent.enabled = false;
-		var disabledFocus = new RenderNode(new WidgetId(900013)) {
+		var disabledFocus = new RenderNode(new NodeId(900013)) {
 			focusable = true,
 			semantics = new Semantics(AccessibilityRole.Button, "Unavailable")
 		};
 		disabledParent.add(disabledFocus);
 		root.add(disabledParent);
-		var invalidText = new RenderNode(new WidgetId(900014));
+		var invalidText = new RenderNode(new NodeId(900014));
 		var invalidTextSemantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value") {
 			documentLength = 0,
 			selectionStart = 3,
@@ -682,7 +682,7 @@ private class DisabledSemanticContainer implements haxeon.ui.core.View {
 			semantics = new Semantics(AccessibilityRole.Group, "Unavailable controls")
 		};
 		var child = new Button("Unavailable action");
-		root.add(context.withScope(new Key("child"), () -> child.build(context)));
+		root.add(context.buildKeyed(new Key("child"), child));
 		return root;
 	}
 }

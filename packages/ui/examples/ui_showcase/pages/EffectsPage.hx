@@ -14,7 +14,7 @@ import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.VisualEffect;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
@@ -46,7 +46,7 @@ class EffectsPage {
 		]);
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Effects",
 			"Compose blur, color, shadow, mask, and backdrop passes through the Haxe stylesheet.");
 		items.push(explorer.keyed("effects-intro", explorer.panel("effects-intro-panel", [

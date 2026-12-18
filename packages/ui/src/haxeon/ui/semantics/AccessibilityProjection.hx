@@ -6,8 +6,8 @@ import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.OrderKeys;
 import haxeon.ui.Point;
 import haxeon.ui.Rect;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
@@ -101,7 +101,7 @@ internal class AccessibilityProjection {
 	var root:Null<RenderNode> = null;
 	var semanticRoot:Null<RenderNode> = null;
 	var focusedValue:Int = Outside;
-	var focused:Null<WidgetId> = null;
+	var focused:Null<NodeId> = null;
 	var nodesById:IntNodeMap<RenderNode> = new IntNodeMap(16);
 
 	/** The update being made, which `seenAt` and `derivedAt` compare against. */
@@ -238,7 +238,7 @@ internal class AccessibilityProjection {
 		return role == AccessibilityRole.Status || role == AccessibilityRole.Alert;
 
 	/** Whether this incremental update only affects off-focus, non-live-region nodes and can safely coalesce across scroll frames. */
-	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>):Bool {
+	public function canDefer(root:Null<RenderNode>, focused:Null<NodeId>, trap:Null<RenderNode>):Bool {
 		if (everything || liveRegionDirty || focusedTouched) return false;
 		var nextSemanticRoot = trap != null ? trap : root;
 		if (idOf(root) != idOf(this.root) || idOf(nextSemanticRoot) != idOf(this.semanticRoot)) return false;
@@ -261,7 +261,7 @@ internal class AccessibilityProjection {
 	 * Brings the records in line with the tree under `root`, whose semantic root is `trap` when a focus trap holds
 	 * focus, and leaves in `changed` and `removed` what NativeKit has to be told.
 	 */
-	public function update(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
+	public function update(root:Null<RenderNode>, focused:Null<NodeId>, trap:Null<RenderNode>,
 			nodesById:IntNodeMap<RenderNode>):Void {
 		if (deferredFullResync) {
 			everything = true;

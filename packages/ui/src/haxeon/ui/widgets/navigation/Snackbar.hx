@@ -61,7 +61,7 @@ class Snackbar implements Component {
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
 
-	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildBar(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
@@ -88,7 +88,7 @@ class Snackbar implements Component {
 				childAlignY = LayoutAlignmentY.Center,
 				direction = LayoutDirection.LeftToRight
 			};
-			var action = context.withScope(new Key("action"), () -> {
+			var action = context.withSlot(new Key("action"), () -> {
 				var button = NavUi.box(context, context.rootId(ActionType.name), ActionType, "action",
 					actionStyle);
 				button.focusable = true;

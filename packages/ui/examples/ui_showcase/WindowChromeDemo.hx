@@ -19,7 +19,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -257,17 +257,17 @@ class WindowChromeDemo implements Disposable {
 			background = theme.tokens.accent
 		};
 
-		var controls = new Row([new KeyedView("action", new WindowChrome(WindowDecorationRegionKind.Client,
+		var controls = new Row([new Keyed("action", new WindowChrome(WindowDecorationRegionKind.Client,
 			chromeButton(clientActionPressed ? "Client clicked" : "Client button", "client-action", () -> {
 				clientActionPressed = !clientActionPressed;
-			}, theme))), new KeyedView("close",
+			}, theme))), new Keyed("close",
 				new WindowChrome(WindowDecorationRegionKind.Client, chromeButton("Close", "close-demo", () -> {
 			closeRequested = true;
 		}, theme)))], buttonRowStyle(8.0));
 		var titlebar = new WindowChrome(WindowDecorationRegionKind.Drag,
 			new Row([
-				new KeyedView("title", new Text("Window Chrome Demo", null, theme.tokens.textOnAccent)),
-				new KeyedView("controls", controls)
+				new Keyed("title", new Text("Window Chrome Demo", null, theme.tokens.textOnAccent)),
+				new Keyed("controls", controls)
 			],
 			titleStyle));
 
@@ -278,19 +278,19 @@ class WindowChromeDemo implements Disposable {
 			childGap = 14.0
 		};
 		var body = new Column([
-			new KeyedView("heading", new Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
-			new KeyedView("description",
+			new Keyed("heading", new Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
+			new Keyed("description",
 				new Text("Drag the blue header, click the client button, and resize from any edge or corner.",
 				null,
 				theme.tokens.textSecondary)),
-			new KeyedView("size", new Text('Client size: ${width} × ${height}', null, theme.tokens.accent)),
-			new KeyedView("regions",
+			new Keyed("size", new Text('Client size: ${width} × ${height}', null, theme.tokens.accent)),
+			new Keyed("regions",
 				new Text("Drag · Client · ResizeNorth · ResizeSouth · ResizeEast · ResizeWest · corners",
 				null,
 				theme.tokens.textSecondary))
 		],
 			bodyStyle);
-		var base = new Column([new KeyedView("titlebar", titlebar), new KeyedView("body", body)],
+		var base = new Column([new Keyed("titlebar", titlebar), new Keyed("body", body)],
 			contentStyle);
 		return new Stack([
 			new StackChild("content", base),
@@ -313,15 +313,15 @@ class WindowChromeDemo implements Disposable {
 		};
 		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var north = new Row([
-			new KeyedView("northwest",
+			new Keyed("northwest",
 				resizeZone("northwest",
 				WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge))),
-			new KeyedView("north",
+			new Keyed("north",
 				resizeZone("north", WindowDecorationRegionKind.ResizeNorth, LayoutAxis.grow(),
 				LayoutAxis.fixed(edge))),
-			new KeyedView("northeast",
+			new Keyed("northeast",
 				resizeZone("northeast",
 				WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge),
@@ -329,26 +329,26 @@ class WindowChromeDemo implements Disposable {
 		],
 			rowStyle);
 		var middle = new Row([
-			new KeyedView("west",
+			new Keyed("west",
 				resizeZone("west", WindowDecorationRegionKind.ResizeWest, LayoutAxis.fixed(edge),
 				LayoutAxis.grow())),
-			new KeyedView("center",
+			new Keyed("center",
 				new SizedBox(new Text(""), LayoutAxis.grow(), LayoutAxis.grow())),
-			new KeyedView("east",
+			new Keyed("east",
 				resizeZone("east", WindowDecorationRegionKind.ResizeEast, LayoutAxis.fixed(edge),
 				LayoutAxis.grow()))
 		],
 			middleStyle);
 		var south = new Row([
-			new KeyedView("southwest",
+			new Keyed("southwest",
 				resizeZone("southwest",
 				WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge))),
-			new KeyedView("south",
+			new Keyed("south",
 				resizeZone("south", WindowDecorationRegionKind.ResizeSouth, LayoutAxis.grow(),
 				LayoutAxis.fixed(edge))),
-			new KeyedView("southeast",
+			new Keyed("southeast",
 				resizeZone("southeast",
 				WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge),
@@ -356,9 +356,9 @@ class WindowChromeDemo implements Disposable {
 		],
 			rowStyle);
 		return new Column([
-			new KeyedView("north", north),
-			new KeyedView("middle", middle),
-			new KeyedView("south", south)
+			new Keyed("north", north),
+			new Keyed("middle", middle),
+			new Keyed("south", south)
 		],
 			columnStyle);
 	}

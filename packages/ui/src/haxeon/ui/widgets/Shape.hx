@@ -19,7 +19,7 @@ import haxeon.ui.semantics.Semantics;
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
 class Shape implements View {
-	static final Slot = new haxeon.ui.core.Key("shape");
+	static final SlotKey = new haxeon.ui.core.Key("shape");
 
 	/** The style type of Shape's nodes, "shape". */
 	public static final Kind = new StyleType("shape");
@@ -143,7 +143,7 @@ class Shape implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
 				new StyleIdentity(Kind, styleId), style);

@@ -107,7 +107,7 @@ class Radio implements Component {
 
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
 
-	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.NodeId):RenderNode {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The indicator, its dot and its mark take the row's states.
 		var authored = StyleState.empty();

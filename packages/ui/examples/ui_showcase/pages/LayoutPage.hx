@@ -8,17 +8,17 @@ import UiExplorer;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
 /** Demonstrations of the framework's compositional layout widgets. */
 class LayoutPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Layout",
 			"Resize the window to watch the native layout transaction reflow these Haxe compositions.");
-		var layoutCards:Array<KeyedView> = [
+		var layoutCards:Array<Keyed> = [
 			explorer.keyed("row-column", explorer.panel("row-column", [
 				explorer.keyed("heading", explorer.heading("Weighted grow")),
 				explorer.keyed("copy", explorer.caption("Relative space with min/max-ready grow policies")),

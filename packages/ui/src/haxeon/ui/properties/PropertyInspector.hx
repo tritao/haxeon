@@ -3,7 +3,7 @@ package haxeon.ui.properties;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.scroll.ScrollController;
@@ -160,14 +160,14 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 	public function body(context:BuildContext, state:PropertyInspectorState):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
-		var result = {var children: Array<KeyedView> = [];
+		var result = {var children: Array<Keyed> = [];
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
 			var header = new PropertyInspectorSectionHeader("header", section.label, expanded, () -> {
 				if (state.setExpanded(id, !expanded) && onSectionExpanded != null) onSectionExpanded(id, !expanded);
 			});
-			children.push(new KeyedView("section:" + section.id + ":header", header));
-			if (expanded) children.push(new KeyedView("section:" + section.id + ":body",
+			children.push(new Keyed("section:" + section.id + ":header", header));
+			if (expanded) children.push(new Keyed("section:" + section.id + ":body",
 				new PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
 				stackedRows, searchQuery, false)));
 		}

@@ -8,7 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.theme.TextRole;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Column;
@@ -80,7 +80,7 @@ import haxeon.ui.widgets.text.TextField;
 		return result;
 	}
 
-	static function panel(explorer:UiExplorer, key:String, children:Array<KeyedView>):Column return new Column(children,
+	static function panel(explorer:UiExplorer, key:String, children:Array<Keyed>):Column return new Column(children,
 		panelStyle(explorer));
 
 	static function panelStyle(explorer:UiExplorer, ?fixedWidth:Float):LayoutStyle {
@@ -159,7 +159,7 @@ import haxeon.ui.widgets.text.TextField;
 		return new Stack(layers, rootStyle);
 	}
 
-	static function keyed(key:String, view:View):KeyedView return new KeyedView(key, view);
+	static function keyed(key:String, view:View):Keyed return new Keyed(key, view);
 
 	static function text(value:String, ?color:Color, role:TextRole = TextRole.Body):Text return new Text(value,
 		null,

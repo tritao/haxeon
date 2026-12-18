@@ -1,17 +1,17 @@
 import haxeon.ui.core.InteractionStateStore;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.style.StyleState;
 import std.test.Expect;
 
 class InteractionStateStoreMain {
 	static var store:InteractionStateStore;
-	static var first:WidgetId;
-	static var second:WidgetId;
+	static var first:NodeId;
+	static var second:NodeId;
 
 	public static function prepare():Void {
 		store = new InteractionStateStore();
-		first = new WidgetId(1);
-		second = new WidgetId(2);
+		first = new NodeId(1);
+		second = new NodeId(2);
 	}
 
 	static function transaction():Int {

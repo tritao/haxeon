@@ -202,7 +202,7 @@ class Tabs implements Stateful<TabsState> {
 			var header = context.createNode(context.rootId("header-with-actions"), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
 			header.add(strip);
-			header.add(context.withScope(new Key("header-actions"), () -> context.build(trailing)));
+			header.add(context.withSlot(new Key("header-actions"), () -> context.build(trailing)));
 			root.add(header);
 		} else root.add(strip);
 
@@ -214,12 +214,12 @@ class Tabs implements Stateful<TabsState> {
 		if (selectedItem != null) {
 			var item:TabItem = cast selectedItem;
 			var page:View = new TabPage(item);
-			root.add(context.withScope(new Key("panel:" + item.key),
+			root.add(context.withSlot(new Key("panel:" + item.key),
 				() -> context.withStyleParent(rootComputed, () -> page.build(context))));
 		}
 		// Kept pages stay mounted while their tab is in the strip: one selected again has its state.
 		if (keepPages) for (item in items) if (item.key != active)
-			context.withScope(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
+			context.withSlot(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
 		return root;
 	}
 
@@ -296,7 +296,7 @@ class Tabs implements Stateful<TabsState> {
 				}
 			});
 			var buttonNode = context.withStyleParent(rootComputed, () -> {
-				return context.withScope(new Key(tabKey), () -> context.build(button, buttonModifier));
+				return context.withSlot(new Key(tabKey), () -> context.build(button, buttonModifier));
 			});
 			var headerStyle = new LayoutStyle {
 				direction = LayoutDirection.TopToBottom,
@@ -568,7 +568,7 @@ private class TabPage implements Component {
 		node.semantics = new Semantics(AccessibilityRole.TabPanel, item.label);
 		var contentModifier = new RootModifier();
 		contentModifier.width = LayoutAxis.stretch();
-		var content = context.withScope(new Key("content"), () -> context.build(item.content, contentModifier));
+		var content = context.withSlot(new Key("content"), () -> context.build(item.content, contentModifier));
 		// A quiet content boundary is independent of the active-tab accent.
 		var dividerStyle = new LayoutStyle {
 			width = LayoutAxis.stretch(),

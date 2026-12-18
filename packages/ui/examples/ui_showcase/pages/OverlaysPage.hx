@@ -4,7 +4,7 @@ package pages;
 
 import UiExplorer;
 import haxeon.ui.Insets;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.layout.Row;
@@ -12,7 +12,7 @@ import haxeon.ui.widgets.overlays.Tooltip;
 
 /** Tabs and transient overlay demonstrations. */
 class OverlaysPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Navigation & Overlays",
 			"Tabs, menus, popups, tooltips and dialogs share focus, clipping and z-order rules.");
 		items.push(explorer.keyed("tabs-card",

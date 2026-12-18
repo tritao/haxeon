@@ -29,7 +29,7 @@ import std.reactive.ReactiveRuntime;
  * keeps simulation/CAD renderers independent from the UI tree.
  */
 class GpuViewport implements View {
-	static final Slot = new haxeon.ui.core.Key("gpu-viewport");
+	static final SlotKey = new haxeon.ui.core.Key("gpu-viewport");
 
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
 	public static final Kind = new StyleType("gpu-viewport");
@@ -174,7 +174,7 @@ class GpuViewport implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("viewport");
 			var identity = new StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);

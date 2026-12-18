@@ -43,7 +43,7 @@ class TrackedScope implements Component {
 		if (style != null) root.style = root.style.overriddenBy(style);
 		return root;
 	}
-	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.WidgetId>):View {
+	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.NodeId>):View {
 		try {
 			var result = describeView();
 			context.restoreRootIdentity(reserved);

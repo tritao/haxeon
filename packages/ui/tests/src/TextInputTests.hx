@@ -10,7 +10,7 @@ import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextInput;
 import std.test.Expect;
@@ -85,7 +85,7 @@ function shownText(ui:UiContext):String {
 }
 
 function focusInput(ui:UiContext):Bool {
-	var found:Null<WidgetId> = null;
+	var found:Null<NodeId> = null;
 	if (ui.root != null) ui.root.walk(node -> if (node.focusable && found == null) found = node.id);
 	return found != null && ui.focusWidget(found);
 }

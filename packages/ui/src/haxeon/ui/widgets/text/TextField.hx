@@ -1,6 +1,6 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -30,7 +30,7 @@ import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.RenderScope;
+import haxeon.ui.core.ComponentScope;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
@@ -376,7 +376,7 @@ class TextField implements Stateful<TextFieldState> {
 	public function body(context:BuildContext, state:TextFieldState):ViewRoot
 		return buildField(context, context.rootId("field"), state);
 
-	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId, state:TextFieldState):RenderNode {
+	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
 		var latest = context.latestOf(this);
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
@@ -1108,7 +1108,7 @@ class TextField implements Stateful<TextFieldState> {
 	/** Publishes the focused caret and visible text-input geometry. */
 	function syncCursor(editor:TextEditorState,
 			context:BuildContext,
-			id:haxeon.ui.core.WidgetId,
+			id:haxeon.ui.core.NodeId,
 			geometry:ResolvedLayoutItem):Void {
 		// Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
 		if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
@@ -1209,7 +1209,7 @@ class TextField implements Stateful<TextFieldState> {
 		return true;
 	}
 
-	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:WidgetId, caretRect:Null<Rect>):Void {
+	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:NodeId, caretRect:Null<Rect>):Void {
 		// The handler is read once: building the report calls into the editor, which may replace it.
 		var diagnostics = onDiagnostics;
 		if (diagnostics == null) return;
@@ -1345,7 +1345,7 @@ class TextField implements Stateful<TextFieldState> {
 
 	/** Builds an accessory with the field's style as its parent. */
 	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
-		return context.withStyleParent(computed, () -> context.withScope(new Key(slot), () -> view.build(context)));
+		return context.withStyleParent(computed, () -> context.buildKeyed(new Key(slot), view));
 
 	/**
 	 * The box a field has when it is given no style, a new one each call: 240 wide, 40 high (120 when `multiline`), padded,

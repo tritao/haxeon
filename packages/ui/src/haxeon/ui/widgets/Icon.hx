@@ -18,7 +18,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Font-independent vector icon rendered from an embedded typed path. */
 class Icon implements View {
-	static final Slot = new haxeon.ui.core.Key("icon");
+	static final SlotKey = new haxeon.ui.core.Key("icon");
 
 
 	/** Which icon it shows. */
@@ -46,7 +46,7 @@ class Icon implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom, style);
 			node.hitTestSelf = false;
 			var paintColor = color == null ? context.theme.tokens.textPrimary : color;

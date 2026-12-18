@@ -11,12 +11,12 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 
 /**
@@ -127,7 +127,7 @@ class BottomSheet implements Stateful<SheetMotion> {
 		if (onDismiss != null) onDismiss();
 	}
 
-	function buildSheet(context:BuildContext, id:WidgetId, motion:SheetMotion):RenderNode {
+	function buildSheet(context:BuildContext, id:NodeId, motion:SheetMotion):RenderNode {
 		var progress = motion.progress;
 		var maxHeight = context.viewportHeight * MaxHeightFraction;
 
@@ -200,7 +200,7 @@ class BottomSheet implements Stateful<SheetMotion> {
 			panel.add(row);
 		}
 		var body = context.withStyleParent(panel.computedStyle,
-			() -> context.withScope(new Key("content"), () -> content.build(context)));
+			() -> context.buildKeyed(new Key("content"), content));
 		panel.add(body);
 		holder.add(panel);
 		root.add(holder);

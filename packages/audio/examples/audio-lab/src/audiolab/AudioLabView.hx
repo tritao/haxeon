@@ -15,7 +15,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Column;
@@ -67,9 +67,9 @@ class AudioLabView implements View {
 				buildSynth(context.viewportWidth);
 		};
 		return new Column([
-			new KeyedView("header", buildHeader()),
-			new KeyedView("navigation", buildNavigation()),
-			new KeyedView("content", content)
+			new Keyed("header", buildHeader()),
+			new Keyed("navigation", buildNavigation()),
+			new Keyed("content", content)
 		],
 			rootStyle).build(context);
 	}
@@ -83,9 +83,9 @@ class AudioLabView implements View {
 		style.wrapMode = LayoutWrapMode.Wrap;
 		style.rowGap = 6.0;
 		return new Row([
-			new KeyedView("title", new Text("NATIVEKIT AUDIO LAB", null, white, null, TextRole.Heading)),
-			new KeyedView("subtitle", new Text("interactive DSP playground", null, muted, null, TextRole.Caption)),
-			new KeyedView("header-spacer", spacer())
+			new Keyed("title", new Text("NATIVEKIT AUDIO LAB", null, white, null, TextRole.Heading)),
+			new Keyed("subtitle", new Text("interactive DSP playground", null, muted, null, TextRole.Caption)),
+			new Keyed("header-spacer", spacer())
 		],
 			style);
 	}
@@ -97,13 +97,13 @@ class AudioLabView implements View {
 			{key: "matrix", label: "Modulation Matrix"},
 			{key: "diagnostics", label: "Diagnostics"}
 		];
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		for (item in names) {
 			var navItem = item;
 			var button = new Button(navItem.label, navButtonStyle(), () -> {
 				screen = navItem.key;
 			}, variant: ButtonVariant.Navigation, selected: screen == navItem.key);
-			children.push(new KeyedView(navItem.key, button));
+			children.push(new Keyed(navItem.key, button));
 		}
 		var style = rowStyle(38.0);
 		style.height = LayoutAxis.fit();
@@ -115,13 +115,13 @@ class AudioLabView implements View {
 
 	function buildSynth(viewportWidth:Float):View {
 		var compact = viewportWidth < 960.0;
-		var presetButtons:Array<KeyedView> = [];
+		var presetButtons:Array<Keyed> = [];
 		for (id in AudioLabPreset.ids()) {
 			var selected = id;
 			var button = new Button(AudioLabPreset.label(selected), compactButtonStyle(), () -> {
 				lab.selectPreset(selected);
 			}, selected: lab.preset == selected);
-			presetButtons.push(new KeyedView(AudioLabPreset.label(selected), button));
+			presetButtons.push(new Keyed(AudioLabPreset.label(selected), button));
 		}
 		var presetsStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -131,8 +131,8 @@ class AudioLabView implements View {
 			columnGap = 6.0
 		};
 		var presetPanel = new Column([
-			new KeyedView("preset-title", label("PATCH BROWSER")),
-			new KeyedView("preset-buttons", new Row(presetButtons, presetsStyle))
+			new Keyed("preset-title", label("PATCH BROWSER")),
+			new Keyed("preset-buttons", new Row(presetButtons, presetsStyle))
 		],
 			panelStyle());
 
@@ -144,12 +144,12 @@ class AudioLabView implements View {
 			value -> lab.setFilterCutoff(value),
 			sliderStyle());
 		var controlPanel = new Column([
-			new KeyedView("section", title("SYNTH PLAYGROUND")),
-			new KeyedView("description", caption("Every control reaches the NativeKit DSP event path.")),
-			new KeyedView("presets", presetPanel),
-			new KeyedView("cutoff", labeledControl("Filter cutoff", lab.filterCutoff.toInt() + " Hz", cutoff)),
-			new KeyedView("playback-status", caption(lab.playbackStatus)),
-			new KeyedView("reverb-wet",
+			new Keyed("section", title("SYNTH PLAYGROUND")),
+			new Keyed("description", caption("Every control reaches the NativeKit DSP event path.")),
+			new Keyed("presets", presetPanel),
+			new Keyed("cutoff", labeledControl("Filter cutoff", lab.filterCutoff.toInt() + " Hz", cutoff)),
+			new Keyed("playback-status", caption(lab.playbackStatus)),
+			new Keyed("reverb-wet",
 				labeledControl("Room send",
 				format(lab.reverbWet),
 				new Slider("Reverb wet",
@@ -159,7 +159,7 @@ class AudioLabView implements View {
 				0.01,
 				value -> lab.setReverbWet(value),
 				sliderStyle()))),
-			new KeyedView("reverb-decay",
+			new Keyed("reverb-decay",
 				labeledControl("Reverb decay",
 				format(lab.reverbDecay) + " s",
 				new Slider("Reverb decay (s)",
@@ -169,7 +169,7 @@ class AudioLabView implements View {
 				0.1,
 				value -> lab.setReverbDecay(value),
 				sliderStyle()))),
-			new KeyedView("compression-ratio",
+			new Keyed("compression-ratio",
 				labeledControl("Compression ratio",
 				format(lab.compressionRatio) + ":1",
 				new Slider("Compression ratio",
@@ -179,7 +179,7 @@ class AudioLabView implements View {
 				0.1,
 				value -> lab.setCompressionRatio(value),
 				sliderStyle()))),
-			new KeyedView("voices", label('voices ${lab.activeVoices}  •  events ${lab.eventCount}'))
+			new Keyed("voices", label('voices ${lab.activeVoices}  •  events ${lab.eventCount}'))
 		],
 			panelStyle(compact ? null : 400.0));
 
@@ -188,29 +188,29 @@ class AudioLabView implements View {
 		if (!compact)
 			monitorStyle.height = LayoutAxis.grow();
 		var monitorPanel = new Column([
-			new KeyedView("monitor-title", title("SIGNAL MONITOR")),
-			new KeyedView("monitor-subtitle",
+			new Keyed("monitor-title", title("SIGNAL MONITOR")),
+			new Keyed("monitor-subtitle",
 				caption('preset ${AudioLabPreset.label(lab.preset)}  •  48 kHz stereo')),
-			new KeyedView("scope", buildScope()),
-			new KeyedView("meter", buildMeter()),
-			new KeyedView("monitor-stats",
+			new Keyed("scope", buildScope()),
+			new Keyed("meter", buildMeter()),
+			new Keyed("monitor-stats",
 				label('peak ${format(lab.peak)}   rms ${format(lab.rms)}   render ${format(lab.renderMilliseconds)} ms')),
-			new KeyedView("routes-title", label("ACTIVE ROUTES")),
-			new KeyedView("routes", buildRouteSummary())
+			new Keyed("routes-title", label("ACTIVE ROUTES")),
+			new Keyed("routes", buildRouteSummary())
 		],
 			monitorStyle);
 
 		var keyboard = new Column([
-			new KeyedView("piano-label", label("VIRTUAL PIANO")),
-			new KeyedView("piano-hint", caption("Click a note to audition the active patch.")),
-			new KeyedView("piano", buildPiano())
+			new Keyed("piano-label", label("VIRTUAL PIANO")),
+			new Keyed("piano-hint", caption("Click a note to audition the active patch.")),
+			new Keyed("piano", buildPiano())
 		],
 			panelStyle());
 		if (compact) {
 			return new ScrollView(new Column([
-				new KeyedView("controls", controlPanel),
-				new KeyedView("monitor", monitorPanel),
-				new KeyedView("keyboard", keyboard)
+				new Keyed("controls", controlPanel),
+				new Keyed("monitor", monitorPanel),
+				new Keyed("keyboard", keyboard)
 			],
 				fitColumnStyle()),
 				scrollStyle(),
@@ -223,14 +223,14 @@ class AudioLabView implements View {
 		screenStyle.height = LayoutAxis.grow();
 		screenStyle.childGap = 14.0;
 		return new Column([
-			new KeyedView("body",
+			new Keyed("body",
 				new Row([
-					new KeyedView("controls",
+					new Keyed("controls",
 						new ScrollView(controlPanel, controlsStyle, ScrollAxis.Vertical)),
-					new KeyedView("monitor", monitorPanel)
+					new Keyed("monitor", monitorPanel)
 				],
 				bodyStyle)),
-			new KeyedView("keyboard", keyboard)
+			new Keyed("keyboard", keyboard)
 		],
 			screenStyle);
 	}
@@ -242,20 +242,20 @@ class AudioLabView implements View {
 
 	function labeledControl(name:String, value:String, control:View):Column {
 		return new Column([
-			new KeyedView("label", label(name + "  ·  " + value)),
-			new KeyedView("slider", control)
+			new Keyed("label", label(name + "  ·  " + value)),
+			new Keyed("slider", control)
 		],
 			fitColumnStyle());
 	}
 
 	function buildPiano():Row {
 		var notes = [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72];
-		var keys:Array<KeyedView> = [];
+		var keys:Array<Keyed> = [];
 		for (note in notes) {
 			var selectedNote = note;
 			var button = new Button(noteName(note), pianoStyle(), () -> lab.noteOn(selectedNote),
 				classes: [isBlackKey(note) ? BlackKeyClass : WhiteKeyClass]);
-			keys.push(new KeyedView("key-" + note, button));
+			keys.push(new Keyed("key-" + note, button));
 		}
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -300,20 +300,20 @@ class AudioLabView implements View {
 	}
 
 	function buildRouteSummary():Column {
-		var children:Array<KeyedView> = [];
-		for (index in 0...AudioLabPreset.routeSummary(lab.preset).length) children.push(new KeyedView("route-" + index,
+		var children:Array<Keyed> = [];
+		for (index in 0...AudioLabPreset.routeSummary(lab.preset).length) children.push(new Keyed("route-" + index,
 			new Text(AudioLabPreset.routeSummary(lab.preset)[index], null, muted, null, TextRole.Caption)));
 		return new Column(children, fitColumnStyle());
 	}
 
 	function buildTracker():View {
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 		var notes = [48, 48, 55, 60, 48, 48, 55, 62, 43, 43, 50, 55, 45, 45, 52, 57];
 		for (row in 0...16) {
-			var cells:Array<KeyedView> = [];
+			var cells:Array<Keyed> = [];
 			var rowStyle = rowStyle(28.0);
 			rowStyle.childGap = 4.0;
-			cells.push(new KeyedView("row-number",
+			cells.push(new Keyed("row-number",
 				new Text(('$row').padStart(2, "0"),
 				fixedStyle(34.0, 28.0),
 				row == lab.trackerStep && lab.trackerPlaying ? accent : muted)));
@@ -323,9 +323,9 @@ class AudioLabView implements View {
 				var cell = new Button(note < 0 ? "---" : noteName(note), trackerCellStyle(), () -> {
 					if (trackerNote >= 0) lab.noteOn(trackerNote, 0.76);
 				}, selected: lab.trackerPlaying && row == lab.trackerStep);
-				cells.push(new KeyedView("channel-" + channel, cell));
+				cells.push(new Keyed("channel-" + channel, cell));
 			}
-			rows.push(new KeyedView("row-" + row, new Row(cells, rowStyle)));
+			rows.push(new Keyed("row-" + row, new Row(cells, rowStyle)));
 		}
 		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 3.0};
 		var scrollStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
@@ -335,18 +335,18 @@ class AudioLabView implements View {
 		toolbarStyle.wrapMode = LayoutWrapMode.Wrap;
 		toolbarStyle.rowGap = 8.0;
 		var toolbar = new Row([
-			new KeyedView("play",
+			new Keyed("play",
 				new Button(lab.trackerPlaying ? "Stop" : "Play 16-step pattern",
 				fixedStyle(190.0, 36.0),
 				() -> lab.toggleTracker())),
-			new KeyedView("tempo", label("120 BPM  •  16th-note clock  •  sample-accurate note events"))
+			new Keyed("tempo", label("120 BPM  •  16th-note clock  •  sample-accurate note events"))
 		],
 			toolbarStyle);
 		return new Column([
-			new KeyedView("title", title("TRACKER / SEQUENCER")),
-			new KeyedView("description", caption("The grid drives the same DspEngine as the piano.")),
-			new KeyedView("toolbar", toolbar),
-			new KeyedView("grid",
+			new Keyed("title", title("TRACKER / SEQUENCER")),
+			new Keyed("description", caption("The grid drives the same DspEngine as the piano.")),
+			new Keyed("toolbar", toolbar),
+			new Keyed("grid",
 				new ScrollView(new Column(rows, contentStyle),
 				scrollStyle,
 				ScrollAxis.Vertical))
@@ -355,23 +355,23 @@ class AudioLabView implements View {
 	}
 
 	function buildMatrix():View {
-		var routeRows:Array<KeyedView> = [];
+		var routeRows:Array<Keyed> = [];
 		var routes = AudioLabPreset.routeSummary(lab.preset);
 		for (index in 0...routes.length) {
 			var routeStyle = rowStyle(44.0);
 			routeStyle.background = panelRaised;
 			routeStyle.padding = new Insets(10.0, 10.0, 10.0, 10.0);
-			routeRows.push(new KeyedView("matrix-route-" + index,
-				new Row([new KeyedView("route", new Text(routes[index], null, white, null, TextRole.Label))],
+			routeRows.push(new Keyed("matrix-route-" + index,
+				new Row([new Keyed("route", new Text(routes[index], null, white, null, TextRole.Label))],
 				routeStyle)));
 		}
 		return new Column([
-			new KeyedView("title",
+			new Keyed("title",
 				title("MODULATION MATRIX")),
-			new KeyedView("description",
+			new Keyed("description",
 				caption("Typed routes below are materialized in the active immutable DSP patch.")),
-			new KeyedView("routes", new Column(routeRows, fitColumnStyle())),
-			new KeyedView("hint",
+			new Keyed("routes", new Column(routeRows, fitColumnStyle())),
+			new Keyed("hint",
 				caption("Switch presets in Synth Playground to inspect different oscillator, LFO, envelope, and FM/PM routes."))
 		],
 			growColumnStyle());
@@ -379,18 +379,18 @@ class AudioLabView implements View {
 
 	function buildDiagnostics():View {
 		return new Column([
-			new KeyedView("title", title("DIAGNOSTICS")),
-			new KeyedView("description", caption("Live values collected around each standalone DSP render block.")),
-			new KeyedView("card",
+			new Keyed("title", title("DIAGNOSTICS")),
+			new Keyed("description", caption("Live values collected around each standalone DSP render block.")),
+			new Keyed("card",
 				new Column([
-					new KeyedView("voices", diagnostic("ACTIVE VOICES", '${lab.activeVoices}')),
-					new KeyedView("events", diagnostic("EVENTS TOTAL", '${lab.eventCount}')),
-					new KeyedView("frame", diagnostic("CURRENT FRAME", '${lab.frame}')),
-					new KeyedView("timing", diagnostic("CPU RENDER TIME", format(lab.renderMilliseconds) + " ms")),
-					new KeyedView("peak", diagnostic("OUTPUT PEAK", format(lab.peak))),
-					new KeyedView("rms", diagnostic("OUTPUT RMS", format(lab.rms))),
-					new KeyedView("rate", diagnostic("SAMPLE RATE", "48000 Hz / 256-frame blocks")),
-					new KeyedView("status",
+					new Keyed("voices", diagnostic("ACTIVE VOICES", '${lab.activeVoices}')),
+					new Keyed("events", diagnostic("EVENTS TOTAL", '${lab.eventCount}')),
+					new Keyed("frame", diagnostic("CURRENT FRAME", '${lab.frame}')),
+					new Keyed("timing", diagnostic("CPU RENDER TIME", format(lab.renderMilliseconds) + " ms")),
+					new Keyed("peak", diagnostic("OUTPUT PEAK", format(lab.peak))),
+					new Keyed("rms", diagnostic("OUTPUT RMS", format(lab.rms))),
+					new Keyed("rate", diagnostic("SAMPLE RATE", "48000 Hz / 256-frame blocks")),
+					new Keyed("status",
 						new Text("Renderer status: ACTIVE  •  event path: SAMPLE-ACCURATE", null, green, null,
 						TextRole.Label))
 				],
@@ -403,8 +403,8 @@ class AudioLabView implements View {
 		var style = rowStyle(34.0);
 		style.childGap = 12.0;
 		return new Row([
-			new KeyedView("name", new Text(name, fixedStyle(190.0, 30.0), muted, null, TextRole.Caption)),
-			new KeyedView("value", new Text(value, null, white, null, TextRole.Label))
+			new Keyed("name", new Text(name, fixedStyle(190.0, 30.0), muted, null, TextRole.Caption)),
+			new Keyed("value", new Text(value, null, white, null, TextRole.Label))
 		],
 			style);
 	}

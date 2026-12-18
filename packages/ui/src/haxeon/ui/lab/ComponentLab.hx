@@ -10,7 +10,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.ProgressBar;
@@ -52,12 +52,12 @@ class ComponentLab implements Observable {
 		var selected = find(selectedId);
 		if (selected == null) selected = stories[0];
 
-		var sidebarRows:Array<KeyedView> = [];
+		var sidebarRows:Array<Keyed> = [];
 		var previousGroup = "";
 		for (story in stories) {
 			if (story.group != previousGroup) {
 				previousGroup = story.group;
-				sidebarRows.push(new KeyedView("group:" + story.group,
+				sidebarRows.push(new Keyed("group:" + story.group,
 					new Text(story.group.toUpperCase(), null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
 			}
 			var captured = story;
@@ -65,7 +65,7 @@ class ComponentLab implements Observable {
 				selectedId = captured.id;
 
 			}, variant: ButtonVariant.Navigation, selected: story.id == selected.id);
-			sidebarRows.push(new KeyedView(story.id, button));
+			sidebarRows.push(new Keyed(story.id, button));
 		}
 
 		var sidebarStyle = new LayoutStyle {
@@ -92,13 +92,13 @@ class ComponentLab implements Observable {
 		};
 
 		var content = new Column([
-			new KeyedView("eyebrow",
+			new Keyed("eyebrow",
 				new Text(selected.group.toUpperCase(), null, Color.rgba(0.43, 0.62, 0.88, 1.0))),
-			new KeyedView("title", new Text(selected.title)),
-			new KeyedView("description", new Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
-			new KeyedView("environment", environmentToolbar(ui)),
-			new KeyedView("preview",
-				new Column([new KeyedView("story", selected.build())], previewStyle))
+			new Keyed("title", new Text(selected.title)),
+			new Keyed("description", new Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
+			new Keyed("environment", environmentToolbar(ui)),
+			new Keyed("preview",
+				new Column([new Keyed("story", selected.build())], previewStyle))
 		],
 			canvasStyle);
 
@@ -108,9 +108,9 @@ class ComponentLab implements Observable {
 			direction = LayoutDirection.LeftToRight
 		};
 		return new Row([
-			new KeyedView("catalog", new Column(sidebarRows, sidebarStyle)),
-			new KeyedView("content", content),
-			new KeyedView("inspector", inspector(ui))
+			new Keyed("catalog", new Column(sidebarRows, sidebarStyle)),
+			new Keyed("content", content),
+			new Keyed("inspector", inspector(ui))
 		],
 			rootStyle);
 	}
@@ -130,7 +130,7 @@ class ComponentLab implements Observable {
 	]));
 
 	function environmentToolbar(ui:UiContext):View {
-		var items:Array<KeyedView> = [new KeyedView("label", new Text("Preview width"))];
+		var items:Array<Keyed> = [new Keyed("label", new Text("Preview width"))];
 		for (entry in [
 			{key: "auto", label: "Auto", width: 0.0},
 			{key: "compact", label: "480", width: 480.0},
@@ -141,7 +141,7 @@ class ComponentLab implements Observable {
 				previewWidth = captured.width;
 
 			}, variant: ButtonVariant.Navigation, selected: previewWidth == entry.width);
-			items.push(new KeyedView(entry.key, button));
+			items.push(new Keyed(entry.key, button));
 		}
 		return new Row(items, rowStyle());
 	}
@@ -149,27 +149,27 @@ class ComponentLab implements Observable {
 	function inspector(ui:UiContext):View {
 		var active:Null<UiNodeSnapshot> = null;
 		for (node in ui.inspect()) if (node.focused || node.hovered || node.pressed) active = node;
-		var lines:Array<KeyedView> = [new KeyedView("heading",
+		var lines:Array<Keyed> = [new Keyed("heading",
 			new Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
-		if (active == null) lines.push(new KeyedView("empty", new Text("Focus or hover a component to inspect it.")));
+		if (active == null) lines.push(new Keyed("empty", new Text("Focus or hover a component to inspect it.")));
 		else {
 			var node:UiNodeSnapshot = cast active;
-			lines.push(new KeyedView("type",
+			lines.push(new Keyed("type",
 				new Text("Type: " + (node.styleType == null ? "untyped" : node.styleType))));
-			lines.push(new KeyedView("bounds",
+			lines.push(new Keyed("bounds",
 				new Text("Bounds: " + round(node.bounds.x)
 				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height))));
-			lines.push(new KeyedView("role", new Text("Role: " + node.role)));
-			lines.push(new KeyedView("states", new Text("States: " + node.interactionStates)));
-			lines.push(new KeyedView("label", new Text("Label: " + (node.label == null ? "—" : node.label))));
-			lines.push(new KeyedView("actions", new Text("Actions: " + node.actions)));
+			lines.push(new Keyed("role", new Text("Role: " + node.role)));
+			lines.push(new Keyed("states", new Text("States: " + node.interactionStates)));
+			lines.push(new Keyed("label", new Text("Label: " + (node.label == null ? "—" : node.label))));
+			lines.push(new Keyed("actions", new Text("Actions: " + node.actions)));
 		}
 		var metrics = ui.frameMetrics;
 		if (metrics != null) {
-			lines.push(new KeyedView("metrics-heading", new Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
-			lines.push(new KeyedView("nodes", new Text("Nodes: " + metrics.nodeCount)));
-			lines.push(new KeyedView("submit", new Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
-			lines.push(new KeyedView("render", new Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
+			lines.push(new Keyed("metrics-heading", new Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
+			lines.push(new Keyed("nodes", new Text("Nodes: " + metrics.nodeCount)));
+			lines.push(new Keyed("submit", new Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
+			lines.push(new Keyed("render", new Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
 		}
 		var style = new LayoutStyle {
 			width = LayoutAxis.fixed(260.0),
@@ -233,10 +233,10 @@ class ComponentLab implements Observable {
 		var selected = new Button("Selected", onClick: () -> {}, selected: true);
 		var disabled = new Button("Disabled", enabled: false);
 		return new Row([
-			new KeyedView("primary", primary),
-			new KeyedView("navigation", secondary),
-			new KeyedView("selected", selected),
-			new KeyedView("disabled", disabled)
+			new Keyed("primary", primary),
+			new Keyed("navigation", secondary),
+			new Keyed("selected", selected),
+			new Keyed("disabled", disabled)
 		],
 			rowStyle());
 	}
@@ -253,9 +253,9 @@ class ComponentLab implements Observable {
 		var selectStyle = new LayoutStyle();
 		selectStyle.width = LayoutAxis.fixed(220.0);
 		return new Row([
-			new KeyedView("checkbox",
+			new Keyed("checkbox",
 				new Checkbox("Enabled", checkboxValue, next -> checkboxValue = next)),
-			new KeyedView("select",
+			new Keyed("select",
 				new Select<String>([
 					new SelectOption<String>("fast", "Fast", "fast"),
 					new SelectOption<String>("balanced", "Balanced", "balanced"),
@@ -285,11 +285,11 @@ class ComponentLab implements Observable {
 		var slider = new Slider("Volume", sliderValue, 0.0, 1.0, 0.01, next -> sliderValue = next);
 		var progress = new ProgressBar(sliderValue, 0.0, 1.0, "Progress", animationDuration: 0.0);
 		return new Column([
-			new KeyedView("slider", slider),
-			new KeyedView("progress", progress),
-			new KeyedView("toggle",
+			new Keyed("slider", slider),
+			new Keyed("progress", progress),
+			new Keyed("toggle",
 				new Toggle("Notifications", checkboxValue, next -> checkboxValue = next)),
-			new KeyedView("radio",
+			new Keyed("radio",
 				new RadioGroup([
 					new RadioOption("low", "Low", "low"),
 					new RadioOption("middle", "Balanced", "middle"),
@@ -315,15 +315,15 @@ class ComponentLab implements Observable {
 		var primary = new Button("Primary action", onClick: () -> {},
 			variant: ButtonVariant.Primary);
 		return new Column([
-			new KeyedView("heading", new Text("Typography / Heading")),
-			new KeyedView("body", new Text("Body text establishes the default reading rhythm.")),
-			new KeyedView("muted",
+			new Keyed("heading", new Text("Typography / Heading")),
+			new Keyed("body", new Text("Body text establishes the default reading rhythm.")),
+			new Keyed("muted",
 				new Text("Muted text supports secondary information.", null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
-			new KeyedView("actions",
+			new Keyed("actions",
 				new Row([
-					new KeyedView("primary", primary),
-					new KeyedView("navigation", nav),
-					new KeyedView("disabled", disabled)
+					new Keyed("primary", primary),
+					new Keyed("navigation", nav),
+					new Keyed("disabled", disabled)
 				],
 				rowStyle()))
 		],

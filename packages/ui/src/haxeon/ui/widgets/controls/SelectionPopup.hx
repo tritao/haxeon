@@ -17,7 +17,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -32,7 +32,7 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** What a popup's caller reads back from its last build: the IDs of its option rows, to move focus to them. */
 internal class SelectionPopupLink {
-	public final optionIds:Array<WidgetId> = [];
+	public final optionIds:Array<NodeId> = [];
 
 	public function new() {}
 }
@@ -74,7 +74,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 	final selectedValue:Dynamic;
 	final activeIndex:Int;
 	/** The trigger the popup opens against. */
-	final trigger:WidgetId;
+	final trigger:NodeId;
 	final link:SelectionPopupLink;
 	final onSelect:Int->Void;
 	final onClose:Void->Void;
@@ -84,7 +84,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 			visibleIndices:Array<Int>,
 			selectedValue:Dynamic,
 			activeIndex:Int,
-			trigger:WidgetId,
+			trigger:NodeId,
 			link:SelectionPopupLink,
 			@:escaping onSelect:Int->Void,
 			@:escaping onClose:Void->Void,
@@ -244,7 +244,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 					context.requestFocus(popup.link.optionIds[nextPosition]);
 				event.preventDefault();
 			});
-			var optionNode = context.withScope(new haxeon.ui.core.Key("option-" + option.key),
+			var optionNode = context.withSlot(new haxeon.ui.core.Key("option-" + option.key),
 				() -> context.build(optionButton, optionModifier));
 			link.optionIds.push(optionNode.id);
 			optionParent.add(optionNode);

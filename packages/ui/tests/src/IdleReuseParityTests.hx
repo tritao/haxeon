@@ -1,9 +1,9 @@
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** An already submitted tree, seeded so the real reuse branch runs without a native host. */
@@ -21,7 +21,7 @@ class IdleReuseParity {
 		ui.buildContext.setViewport(frame.width, frame.height);
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
 		body = () -> null;
-		ui.submitted.root = new RenderNode(new WidgetId(1), LayoutVisualKind.Box);
+		ui.submitted.root = new RenderNode(new NodeId(1), LayoutVisualKind.Box);
 		root = new KeyedRoot("idle", body);
 		ui.submitted.view = root;
 		ui.submitted.forRoot = true;

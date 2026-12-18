@@ -10,9 +10,9 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
@@ -119,7 +119,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		onChange(next);
 	}
 
-	function buildList(context:BuildContext, id:WidgetId, state:ChoiceListState):RenderNode {
+	function buildList(context:BuildContext, id:NodeId, state:ChoiceListState):RenderNode {
 		var query = state.query;
 		var needle = query.toLowerCase();
 
@@ -143,7 +143,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		var search = new SearchField(query, (next:String) -> {
 			state.query = next;
 		}, fieldStyle, searchPlaceholder);
-		searchWrap.add(context.withScope(new Key("search-field"), () -> search.build(context)));
+		searchWrap.add(context.buildKeyed(new Key("search-field"), search));
 		root.add(searchWrap);
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
@@ -155,7 +155,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 				|| (item.detail != null && item.detail.toLowerCase().contains(needle));
 			if (!matches) continue;
 			shown++;
-			list.add(context.withScope(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
+			list.add(context.withSlot(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
 		}
 		if (shown == 0) {
 			var emptyStyle = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 16.0, 16.0, 16.0)};
@@ -208,8 +208,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		row.add(texts);
 
 		if (!multi && chosen)
-			row.add(context.withScope(new Key("check"),
-				() -> new Icon(IconName.Check, 18.0, NavUi.accent).build(context)));
+			row.add(context.buildKeyed(new Key("check"), new Icon(IconName.Check, 18.0, NavUi.accent)));
 		return row;
 	}
 

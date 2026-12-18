@@ -21,7 +21,7 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
-	static final Slot = new haxeon.ui.core.Key("dialog");
+	static final SlotKey = new haxeon.ui.core.Key("dialog");
 
 	/** The style type of the dialog's root, "dialog". */
 	public static final Kind = new StyleType("dialog");
@@ -87,7 +87,7 @@ class Dialog implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var rootStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -138,7 +138,7 @@ class Dialog implements View {
 			var panelComputed = panel.computedStyle;
 			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
-					() -> context.withScope(new Key("title"), () -> {
+					() -> context.withSlot(new Key("title"), () -> {
 						var headingId = context.id("heading");
 						var headingIdentity = new StyleIdentity(HeadingType, "title");
 						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
@@ -157,7 +157,7 @@ class Dialog implements View {
 				panel.add(heading);
 			}
 			var child = context.withStyleParent(panelComputed,
-				() -> context.withScope(new Key("content"), () -> content.build(context)));
+				() -> context.buildKeyed(new Key("content"), content));
 			panel.add(child);
 			center.add(panel);
 			root.add(center);

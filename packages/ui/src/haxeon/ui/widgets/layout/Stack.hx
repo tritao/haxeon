@@ -16,7 +16,7 @@ class Stack implements View {
 	/** The style type of its node, "stack". */
 	public static final Kind = new StyleType("stack");
 
-	static final Slot = new Key("stack");
+	static final SlotKey = new Key("stack");
 
 	final styleId:Null<String>;
 	final layers:Array<StackChild>;
@@ -34,13 +34,13 @@ class Stack implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
 				new StyleIdentity(Kind, styleId), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
-				var buildLayer = () -> context.withScope(new Key(layer.key), () -> {
+				var buildLayer = () -> context.withSlot(new Key(layer.key), () -> {
 					var placement = new RootModifier {
 						positioning = LayoutPositioning.Absolute,
 						positionX = layer.x,

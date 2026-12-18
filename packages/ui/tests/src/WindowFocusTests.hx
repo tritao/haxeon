@@ -10,7 +10,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.WindowStateFlags;
@@ -22,10 +22,10 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 	public function new() {}
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
-		var children:Array<KeyedView> = [];
-		if (showFirst) children.push(new KeyedView("first",
+		var children:Array<Keyed> = [];
+		if (showFirst) children.push(new Keyed("first",
 			new CanvasView((_, _) -> {}, style, "First")));
-		children.push(new KeyedView("second", new CanvasView((_, _) -> {}, style, "Second")));
+		children.push(new Keyed("second", new CanvasView((_, _) -> {}, style, "Second")));
 		var root = new Column(children).build(context).node();
 		for (child in root.children) child.focusable = true;
 		if (showFirst) root.children[0].enabled = enableFirst;

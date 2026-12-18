@@ -3,7 +3,7 @@ package haxeon.ui.core;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
 
-/** Internal dependency owner for BoundText: the text of one live text node. */
+/** Internal dependency owner for LiveText: the text of one live text node. */
 internal class LiveTextBinding extends NodeBinding {
 	var read:Void->String;
 	var node:Null<LiveTextNode>;
@@ -79,7 +79,7 @@ internal class LiveTextNode extends RenderNode {
 	var submittedText:String;
 	var announcedText:String;
 
-	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String) {
+	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String) {
 		super(id, LayoutVisualKind.Text);
 		submittedText = value;
 		announcedText = value;

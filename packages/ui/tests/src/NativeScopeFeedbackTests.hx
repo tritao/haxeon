@@ -3,7 +3,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -114,7 +114,7 @@ class NativeScopeFeedbackMain {
 		var session = LayoutSession.create(), ui = new UiContext(session, fonts);
 		ui.verifyRetentionEvery = 1;
 		var source = new Signal<String>("one"), frame = new LayoutFrame(200, 100);
-		var view:View = new BoundText("live", () -> source.value);
+		var view:View = new LiveText("live", () -> source.value);
 		// A component root, so frames that only update the binding keep the mounted node.
 		var root:View = new KeyedRoot("live", () -> view);
 		ui.submit(root, frame);

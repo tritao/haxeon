@@ -4,7 +4,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -14,10 +14,10 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.layout.Spacer;
 
@@ -27,7 +27,7 @@ import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 /** Fixed-row virtual grid with optional variable-width columns. */
 class VirtualGrid implements Stateful<VirtualGridState> {
-	static final Slot = new haxeon.ui.core.Key("virtual-grid");
+	static final SlotKey = new haxeon.ui.core.Key("virtual-grid");
 
 	/** The kind of component it is, "virtual-grid". */
 	public static final Kind = new StyleType("virtual-grid");
@@ -61,8 +61,8 @@ class VirtualGrid implements Stateful<VirtualGridState> {
 	final keyForCell:Null<Int->Int->String>;
 	final onCellActivate:Null<Int->Int->Void>;
 	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->WidgetId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->WidgetId->Void>;
+	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
+	final onCellBuilt:Null<Int->Int->NodeId->Void>;
 	final columnWidths:Null<Array<Float>>;
 	final fallbackViewportWidth:Float;
 	final fallbackViewportHeight:Float;
@@ -83,8 +83,8 @@ class VirtualGrid implements Stateful<VirtualGridState> {
 			viewportHeight:Float = 240.0,
 			?onCellActivate:Int->Int->Void,
 			?cellSelected:Int->Int->Bool,
-			?onCellKeyDown:Int->Int->WidgetId->UiEvent->Void,
-			?onCellBuilt:Int->Int->WidgetId->Void,
+			?onCellKeyDown:Int->Int->NodeId->UiEvent->Void,
+			?onCellBuilt:Int->Int->NodeId->Void,
 			?columnWidths:Array<Float>,
 			?virtualization:VirtualizationPolicy) {
 		if (rowCount < 0
@@ -163,7 +163,7 @@ class VirtualGrid implements Stateful<VirtualGridState> {
 			setSize = rowCount * columnCount
 		};
 		root.semantics = semantics;
-		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
+		var viewport = context.buildKeyed(new Key("scroll-view"), scroll);
 		root.add(viewport);
 		return root;
 	}
@@ -245,8 +245,8 @@ private class VirtualGridRow implements Component {
 	final keyForCell:Null<Int->Int->String>;
 	final onCellActivate:Null<Int->Int->Void>;
 	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->WidgetId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->WidgetId->Void>;
+	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
+	final onCellBuilt:Null<Int->Int->NodeId->Void>;
 
 	public function new(rowIndex:Int,
 			rowCount:Int,
@@ -263,8 +263,8 @@ private class VirtualGridRow implements Component {
 			keyForCell:Null<Int->Int->String>,
 			onCellActivate:Null<Int->Int->Void>,
 			cellSelected:Null<Int->Int->Bool>,
-			onCellKeyDown:Null<Int->Int->WidgetId->UiEvent->Void>,
-			onCellBuilt:Null<Int->Int->WidgetId->Void>) {
+			onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
+			onCellBuilt:Null<Int->Int->NodeId->Void>) {
 		this.rowIndex = rowIndex;
 		this.rowCount = rowCount;
 		this.columnCount = columnCount;
@@ -290,8 +290,8 @@ private class VirtualGridRow implements Component {
 
 	public function body(context:BuildContext):ViewRoot {
 		{
-			var children:Array<KeyedView> = [];
-			children.push(new KeyedView("before",
+			var children:Array<Keyed> = [];
+			children.push(new Keyed("before",
 				new Spacer(LayoutAxis.fixed(beforeWidth), LayoutAxis.grow())));
 			for (column in firstColumn...lastColumn) {
 				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell(rowIndex, column);
@@ -300,7 +300,7 @@ private class VirtualGridRow implements Component {
 				var cell = cellBuilder(rowIndex, column);
 				if (cell == null) throw new Exception('VirtualGrid cell builder returned null for $rowIndex,$column');
 				var cellWidth = columnWidths == null ? columnWidth : columnWidths[column];
-				children.push(new KeyedView('cell:$cellKey',
+				children.push(new Keyed('cell:$cellKey',
 					new VirtualGridCell(cell,
 					rowCount,
 					columnCount,
@@ -313,7 +313,7 @@ private class VirtualGridRow implements Component {
 					onCellKeyDown,
 					onCellBuilt)));
 			}
-			children.push(new KeyedView("after",
+			children.push(new Keyed("after",
 				new Spacer(LayoutAxis.fixed(afterWidth), LayoutAxis.grow())));
 			var style = new LayoutStyle {width = LayoutAxis.fixed(contentWidth), height = LayoutAxis.fixed(rowHeight)};
 			var semantics = new Semantics(AccessibilityRole.Row) {
@@ -329,7 +329,7 @@ private class VirtualGridRow implements Component {
 }
 
 private class VirtualGridCell implements View {
-	static final Slot = new Key("cell");
+	static final SlotKey = new Key("cell");
 
 	final child:View;
 	final rowCount:Int;
@@ -340,8 +340,8 @@ private class VirtualGridCell implements View {
 	final columnWidth:Float;
 	final onCellActivate:Null<Int->Int->Void>;
 	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->WidgetId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->WidgetId->Void>;
+	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
+	final onCellBuilt:Null<Int->Int->NodeId->Void>;
 
 	public function new(child:View,
 			rowCount:Int,
@@ -352,8 +352,8 @@ private class VirtualGridCell implements View {
 			columnIndex:Int,
 			onCellActivate:Null<Int->Int->Void>,
 			cellSelected:Null<Int->Int->Bool>,
-			onCellKeyDown:Null<Int->Int->WidgetId->UiEvent->Void>,
-			onCellBuilt:Null<Int->Int->WidgetId->Void>) {
+			onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
+			onCellBuilt:Null<Int->Int->NodeId->Void>) {
 		this.child = child;
 		this.rowCount = rowCount;
 		this.columnCount = columnCount;
@@ -368,7 +368,7 @@ private class VirtualGridCell implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(Slot, () -> {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
 			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);
 			node.focusable = onCellActivate != null || onCellKeyDown != null;
@@ -389,17 +389,17 @@ private class VirtualGridCell implements View {
 				node.onActivate(activate);
 			}
 			if (onCellKeyDown != null) {
-				var keyCallback:Int->Int->WidgetId->UiEvent->Void = cast onCellKeyDown;
+				var keyCallback:Int->Int->NodeId->UiEvent->Void = cast onCellKeyDown;
 				node.on(UiEventKind.KeyDown, (event:UiEvent) -> {
 					keyCallback(rowIndex, columnIndex, node.id, event);
 				});
 			}
 			if (onCellBuilt != null) {
-				var builtCallback:Int->Int->WidgetId->Void = cast onCellBuilt;
+				var builtCallback:Int->Int->NodeId->Void = cast onCellBuilt;
 				builtCallback(rowIndex, columnIndex, node.id);
 			}
 			node.semantics = semantics;
-			node.add(context.withScope(new Key("content"), () -> child.build(context)));
+			node.add(context.buildKeyed(new Key("content"), child));
 			return node;
 		});
 	}
