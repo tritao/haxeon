@@ -29,6 +29,9 @@ class IrStageFacts extends QueryKindBase {
 	/** The mark of a memo that read more than facts, which a run always verifies (`IrFactVisits`). */
 	public static inline final ALWAYS_VISITED = -1;
 
+	/** The mark of a memo whose reads are registered and that no fact it read marked since (`IrFactVisits`); 0 for one whose reads are not. */
+	public static inline final UNMARKED = -2;
+
 	/** By space and kind (`run`, `id`), the id of each key's fact. */
 	final ids:Array<Array<SymbolMap<Int>>> = [];
 
@@ -815,9 +818,13 @@ interface IrFactReaders {
 }
 
 /**
- * Which memos of `kind` read a fact that changed (`IrStageFacts.markReaders`): by slot, the run that found one, or `IrStageFacts.ALWAYS_VISITED` for a
- * memo that read more than facts. A key whose memo was verified in its stage's last run and is `unchanged` is taken as it is,
- * so a held key costs no verification of each fact it read. Empty until a slot has a mark.
+ * Which memos of `kind` read a fact that changed (`IrStageFacts.markReaders`): by slot, the run that found one, `IrStageFacts.UNMARKED` for
+ * none, or `IrStageFacts.ALWAYS_VISITED` for a memo that read more than facts. A key whose memo was verified in its stage's last run and is `unchanged` is taken as it is,
+ * so a held key costs no verification of each fact it read.
+ *
+ * A mark reaches only a memo whose reads this process registered (`readersOf`): one it computed, or one it loaded from a query
+ * store and then verified fact by fact (`verified`). A loaded memo has registered none, so it is `unchanged` for no run until a
+ * verification registers them: else a fact it read could change in the next build and leave it unmarked.
  *
  * `@:generic`: one per value type of the kind.
  */
@@ -834,23 +841,28 @@ class IrFactVisits<V> implements IrFactReaders {
 		this.kind = kind;
 
 	public inline function changed(slot:Int, run:Int):Void
-		if (slot >= visit.length || visit[slot] != IrStageFacts.ALWAYS_VISITED)
-			mark(slot, run);
+		if (slot < visit.length && visit[slot] != IrStageFacts.ALWAYS_VISITED)
+			visit[slot] = run;
 
 	public inline function holds(slot:Int):Bool
 		return kind.verifiedIn(slot) != 0;
 
-	/** Whether no fact the memo in `slot` read changed in `run`, and it read nothing else. */
+	/**
+	 * Whether the memo in `slot` read facts alone, registered in this process (`readersOf`), and none of them changed since: in `run`,
+	 * which marks the readers of what changed, or in an earlier run, whose mark stays until the memo is verified again.
+	 */
 	public inline function unchanged(slot:Int, run:Int):Bool
-		return slot >= visit.length || visit[slot] != run && visit[slot] != IrStageFacts.ALWAYS_VISITED;
+		return slot < visit.length && visit[slot] == IrStageFacts.UNMARKED;
 
-	function mark(slot:Int, run:Int):Void {
-		if (slot >= visit.length)
-			QueryRead.extend(visit, kind.capacity());
-		visit[slot] = run;
-	}
+	/**
+	 * Registers the reads of the memo in `slot`, which `current` verified, when this process has not (`readersOf`): a memo loaded
+	 * from a query store, or one a mark reached, which `unchanged` holds again only once they are.
+	 */
+	public inline function verified(slot:Int, facts:IrStageFacts):Void
+		if (slot >= visit.length || visit[slot] != IrStageFacts.UNMARKED && visit[slot] != IrStageFacts.ALWAYS_VISITED)
+			readersOf(slot, facts);
 
-	/** Records, of the memo in `slot` just computed, that it read each fact it read (`IrStageFacts.addReader`). */
+	/** Records, of the memo in `slot` just computed or verified, that it read each fact it read (`IrStageFacts.addReader`). */
 	public function readersOf(slot:Int, facts:IrStageFacts):Void {
 		var only = true, index = facts.index;
 		for (position in 0...kind.readsMade(slot)) {
@@ -860,11 +872,11 @@ class IrFactVisits<V> implements IrFactReaders {
 			else
 				only = false;
 		}
-		if (!only) {
+		if (slot >= visit.length)
+			QueryRead.extend(visit, kind.capacity() > slot ? kind.capacity() : slot + 1);
+		if (!only)
 			hasAlwaysVisited = true;
-			mark(slot, IrStageFacts.ALWAYS_VISITED);
-		} else if (slot < visit.length)
-			visit[slot] = 0;
+		visit[slot] = only ? IrStageFacts.UNMARKED : IrStageFacts.ALWAYS_VISITED;
 	}
 
 	/** Forgets every mark, with the memos (`IrStageMemos.clear`). */

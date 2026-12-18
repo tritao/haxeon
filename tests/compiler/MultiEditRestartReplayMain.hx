@@ -87,6 +87,7 @@ class MultiEditRestartReplayMain {
 		try {
 			runMultiEditSequence(baseRoot + "/plain", false);
 			runServerDiskHandoff(baseRoot + "/handoff");
+			runRestartedClassIds(baseRoot + "/class-ids");
 			runMultiEditSequence(baseRoot + "/checked-shifted", true);
 			Sys.println("PASS: MultiEditRestartReplayMain");
 		} catch (error) {
@@ -381,6 +382,80 @@ class MultiEditRestartReplayMain {
 		expect(resS3Settled.metrics.retypedFunctions == 0,
 			'handoff/session3-settled: expected 0 retypedFunctions, got ${resS3Settled.metrics.retypedFunctions}');
 		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/session3-settled");
+	}
+
+	/**
+	 * A function kept across a restart that tests a value against a class: the test compares the value's class id with the class's
+	 * range, which a stage wrote into it from facts of the program. The session loaded from the store verifies that function's memo
+	 * at its first edit, which reads no fact that changed; a later edit in the same session that numbers the classes anew must make
+	 * it again. A memo held there only because no fact marked it, though this process never registered what it read, keeps the old
+	 * range, so the test fails for a value of the class.
+	 */
+	static function runRestartedClassIds(root:String):Void {
+		var src = root + "/src";
+		var stores = root + "/stores";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		var shapesPath = src + "/Shapes.hx",
+			probePath = src + "/Probe.hx",
+			extraPath = src + "/Extra.hx",
+			mainPath = src + "/Main.hx",
+			warmOut = root + "/warm.hl",
+			coldOut = root + "/cold.hl";
+		var shapes = "class Shape {\n  public function new() {}\n}\n"
+			+ "class Square extends Shape {\n  public function new() super();\n}\n";
+		File.saveContent(shapesPath, shapes);
+		File.saveContent(probePath,
+			"import Shapes;\nclass Probe {\n  public static function isSquare(value:Dynamic):Bool return value is Square;\n}\n");
+		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
+		var main = "import Shapes;\nclass Main {\n"
+			+ "  public static function run():Int {\n"
+			+ "    var shapes:Array<Shape> = [new Shape(), new Square()];\n"
+			+ "    return (Probe.isSquare(shapes[1]) ? 100 : 0) + (Probe.isSquare(shapes[0]) ? 10 : 0) + Extra.value();\n"
+			+ "  }\n"
+			+ "  public static function main():Void {\n"
+			+ "    Sys.println(run());\n"
+			+ "  }\n"
+			+ "}\n";
+		File.saveContent(mainPath, main);
+		function request(outPath:String, useStore:Bool)
+			return CompilerArguments.parse([
+				"--target=hl",
+				"--entry=Main",
+				"--root=" + src,
+				"--output=" + outPath,
+				useStore ? "--query-store=" + stores : "--query-store=off",
+				"--keep-ir",
+				mainPath
+			]);
+		function buildCold(step:String, expectedValue:Int):Bytes {
+			var result = CompilerDriver.compile(request(coldOut, false), _ -> {}, new CompilerSession());
+			expect(runIr(result) == expectedValue,
+				'class-ids/$step (cold): expected $expectedValue, got ${runIr(result)}');
+			return File.getBytes(coldOut);
+		}
+		function buildWarm(step:String, session:CompilerSession, expectedValue:Int, coldBytes:Bytes):Void {
+			var result = CompilerDriver.compile(request(warmOut, true), _ -> {}, session);
+			expect(runIr(result) == expectedValue,
+				'class-ids/$step (warm): expected $expectedValue, got ${runIr(result)}');
+			expectSameBytes(coldBytes, File.getBytes(warmOut), 'class-ids/$step');
+		}
+
+		var server1 = new CompilerSession();
+		buildWarm("initial", server1, 101, buildCold("initial", 101));
+		expect(server1.saveQueryStore(request(warmOut, true)), "class-ids/initial: saveQueryStore failed");
+
+		// The restarted session's first build edits a body: the class ids hold, so `Probe.isSquare` is verified and kept.
+		var session2 = new CompilerSession();
+		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 2;\n}\n");
+		buildWarm("restarted body edit", session2, 102, buildCold("restarted body edit", 102));
+
+		// Its next build adds classes, which number `Square` and its range anew.
+		File.saveContent(shapesPath, "class Circle extends Shape {\n  public function new() super();\n}\n"
+			+ "class Arc extends Circle {\n  public function new() super();\n}\n" + shapes);
+		File.saveContent(mainPath, StringTools.replace(main, "[new Shape(), new Square()]",
+			"[new Shape(), new Square(), new Circle(), new Arc()]"));
+		buildWarm("classes added", session2, 102, buildCold("classes added", 102));
 	}
 
 	static function runIr(result:compiler.Compiler.CompileResult):Int {

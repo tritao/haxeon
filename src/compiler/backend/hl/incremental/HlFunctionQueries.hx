@@ -212,6 +212,8 @@ class HlFunctionQueries {
 			lowered.hold(database, slot);
 		} else if (!lowered.current(database, slot))
 			return null;
+		else
+			loweredVisits.verified(slot, facts);
 		if (source != fn) {
 			entry = entry.from(fn);
 			lowered.replace(slot, entry);
@@ -234,7 +236,10 @@ class HlFunctionQueries {
 			lowered.hold(database, slot);
 			return true;
 		}
-		return lowered.current(database, slot);
+		if (!lowered.current(database, slot))
+			return false;
+		loweredVisits.verified(slot, facts);
+		return true;
 	}
 
 	/** Whether the memo in `slot` was last relocated into the tables numbered `serial` (`relocated`). */

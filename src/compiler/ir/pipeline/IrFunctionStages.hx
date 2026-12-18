@@ -746,6 +746,7 @@ class IrFunctionStages {
 						var outFn:IrFunction;
 						var askedNow:Null<Array<IrFunctionPass.IrStageRequest>>;
 						if (made && kind.current(database, slot)) {
+							stage.visits.verified(slot, facts);
 							outFn = kind.value(slot);
 							if (hasRequests)
 								stage.replay(slot, pass);
@@ -931,7 +932,7 @@ class IrFunctionStages {
 					continue;
 				}
 				if (fastVisits) {
-					if (same && kind.verifiedIn(slot) == previous) {
+					if (same && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run)) {
 						kind.hold(database, slot);
 						var kept = kind.value(slot);
 						if (kept != functions[index]) {
@@ -943,11 +944,15 @@ class IrFunctionStages {
 						continue;
 					} else if (!same || !kind.current(database, slot))
 						same = false;
+					else
+						stage.visits.verified(slot, facts);
 				} else {
 					if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
 						kind.hold(database, slot);
 					else if (!same || !kind.current(database, slot))
 						same = false;
+					else
+						stage.visits.verified(slot, facts);
 				}
 				if (same) {
 					var kept = kind.value(slot);
@@ -1073,7 +1078,7 @@ class IrFunctionStages {
 					continue;
 				}
 				if (fastVisits) {
-					if (same && kind.verifiedIn(slot) == previous) {
+					if (same && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run)) {
 						kind.hold(database, slot);
 						var kept = kind.value(slot);
 						if (kept != functions[index]) {
@@ -1087,11 +1092,15 @@ class IrFunctionStages {
 						continue;
 					} else if (!same || !kind.current(database, slot))
 						same = false;
+					else
+						stage.visits.verified(slot, facts);
 				} else {
 					if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
 						kind.hold(database, slot);
 					else if (!same || !kind.current(database, slot))
 						same = false;
+					else
+						stage.visits.verified(slot, facts);
 				}
 				if (same) {
 					var kept = kind.value(slot);
