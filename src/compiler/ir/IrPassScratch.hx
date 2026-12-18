@@ -154,6 +154,14 @@ class IrNonNullScratch {
 	public var outgoing:Array<Int> = [];
 	public var fresh:Array<Int> = [];
 	public var fromFields:Array<Bool> = [];
+	public var pending:Array<Bool> = [];
+	public var rank:Array<Int> = [];
+
+	/** Per block id, the run of `blockProven` its last walk proved. */
+	public var blockProvenStart:Array<Int> = [];
+
+	public var blockProvenCount:Array<Int> = [];
+	public var blockProven:Array<Int> = [];
 
 	/** The facts of the last analysis (`IrNonNullFacts.has`). */
 	public var provenStart:Array<Int> = [];
@@ -188,6 +196,16 @@ class IrNonNullScratch {
 			fresh = [];
 		if (fromFields.length > RELEASE_LIMIT)
 			fromFields = [];
+		if (pending.length > RELEASE_LIMIT)
+			pending = [];
+		if (rank.length > RELEASE_LIMIT)
+			rank = [];
+		if (blockProvenStart.length > RELEASE_LIMIT)
+			blockProvenStart = [];
+		if (blockProvenCount.length > RELEASE_LIMIT)
+			blockProvenCount = [];
+		if (blockProven.length > RELEASE_LIMIT)
+			blockProven = [];
 		if (provenStart.length > RELEASE_LIMIT)
 			provenStart = [];
 		if (provenLength.length > RELEASE_LIMIT)

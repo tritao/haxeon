@@ -452,73 +452,127 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				visit(0, terminator, this);
 			return;
 		}
-		var incoming = scratch.incoming;
+		// A block is walked again only when what it starts from may have changed: an edge into it changed what it carries. The
+		// walk that reaches the fixed point is the last one of each block; without a visitor, the rows it proves are kept there.
+		var incoming = scratch.incoming,
+			pending = filledBools(scratch.pending, blockCount, false),
+			rank = filledInts(scratch.rank, blockCount, -1),
+			blockProvenStart = filledInts(scratch.blockProvenStart, blockCount, 0),
+			blockProvenCount = filledInts(scratch.blockProvenCount, blockCount, 0),
+			blockProven = scratch.blockProven,
+			order = graph.order;
 		hasRows = true;
-		filledInts(incoming, blockCount * words, 0);
+		if (hasVisitor)
+			filledInts(incoming, blockCount * words, 0);
 		filledInts(outgoing, blockCount * words, 0);
-		for (id in graph.order)
+		blockProven.truncate(0);
+		for (index in 0...order.length) {
+			var id = order[index];
+			rank[id] = index;
+			pending[id] = true;
 			for (word in 0...words)
 				outgoing[id * words + word] = word == words - 1
 					&& (count & 31) != 0 ? -1 >>> (32 - (count & 31)) : -1;
-		var entry = body.blockId(0), changed = true;
-		while (changed) {
-			changed = false;
-			for (id in graph.order) {
+		}
+		var entry = body.blockId(0), again = true;
+		while (again) {
+			again = false;
+			for (id in order) {
+				if (!pending[id])
+					continue;
+				pending[id] = false;
 				var isCatch = catchBlocks != null && catchBlocks[id];
 				var predecessors = graph.predecessorCount(id);
 				if (!isCatch && id != entry && predecessors > 0) {
 					var first = graph.predecessor(id, 0);
-					loadEdge(before, first, edgeFact(first, id));
+					loadEdge(after, first, edgeFact(first, id));
 					for (i in 1...predecessors) {
 						var pred = graph.predecessor(id, i);
-						intersectEdge(before, pred, edgeFact(pred, id));
+						intersectEdge(after, pred, edgeFact(pred, id));
 					}
 				} else {
-					clear(before);
-					enter(before);
+					clear(after);
+					enter(after);
 					if (isCatch)
 						for (value in fresh)
-							set(before, value, true);
+							set(after, value, true);
 				}
-				for (word in 0...words) {
-					incoming[id * words + word] = before[word];
-					after[word] = before[word];
-				}
-				var block = graph.indexOf(id), row = body.firstRow(block), terminator = body.terminatorRow(block);
+				if (hasVisitor)
+					for (word in 0...words)
+						incoming[id * words + word] = after[word];
+				var block = graph.indexOf(id),
+					row = body.firstRow(block),
+					terminator = body.terminatorRow(block),
+					provenFrom = blockProven.length;
 				while (row >= 0 && row != terminator) {
+					if (!hasVisitor) {
+						var checked = query(row, casts);
+						if (checked.exists() && has(after, checked))
+							blockProven.push(row);
+					}
 					transfer(row, after, id, !isCatch);
 					row = body.nextRow(row);
 				}
-				var base = id * words;
+				blockProvenStart[id] = provenFrom;
+				blockProvenCount[id] = blockProven.length - provenFrom;
+				var base = id * words, changed = false;
 				for (word in 0...words)
 					if (outgoing[base + word] != after[word]) {
 						outgoing[base + word] = after[word];
 						changed = true;
 					}
+				if (changed)
+					for (i in 0...graph.successorCount(id)) {
+						var successor = graph.successor(id, i);
+						if (!pending[successor]) {
+							pending[successor] = true;
+							// One this walk has passed waits for the next.
+							if (rank[successor] <= rank[id])
+								again = true;
+						}
+					}
 			}
 		}
 		var facts = before, proven = scratch.provenRows;
 		activeFacts = facts;
+		if (!hasVisitor) {
+			for (id in order) {
+				var start = blockProvenStart[id];
+				for (index in start...start + blockProvenCount[id])
+					proven.add(blockProven[index]);
+			}
+			// An unreachable block starts from nothing.
+			for (block in 0...body.blockCount()) {
+				var id = body.blockId(block);
+				if (graph.isReachable(id))
+					continue;
+				var isCatch = catchBlocks != null && catchBlocks[id];
+				clear(facts);
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					var receiver = query(row, casts);
+					if (receiver.exists() && has(facts, receiver))
+						proven.add(row);
+					transfer(row, facts, id, !isCatch);
+					row = body.nextRow(row);
+				}
+			}
+			return;
+		}
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block), isCatch = catchBlocks != null && catchBlocks[id];
-			if (hasRows && graph.isReachable(id))
+			if (graph.isReachable(id))
 				for (word in 0...words)
 					facts[word] = incoming[id * words + word];
 			else
 				clear(facts);
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
-				if (hasVisitor)
-					visit(block, row, this);
-				else {
-					var receiver = query(row, casts);
-					if (receiver.exists() && has(facts, receiver))
-						proven.add(row);
-				}
+				visit(block, row, this);
 				transfer(row, facts, id, !isCatch);
 				row = body.nextRow(row);
 			}
-			if (hasVisitor && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
 				visit(block, terminator, this);
 		}
 	}
