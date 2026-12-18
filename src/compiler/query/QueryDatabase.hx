@@ -614,7 +614,7 @@ class QueryDatabase {
 			var result = fn();
 			leave();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			leave();
 			throw error;
 		}

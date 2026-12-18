@@ -127,10 +127,11 @@ class Script {
 	}
 
 	/** Prints `message` to standard error and ends the script with `status`. */
-	public static function fail(message:String, status:Int = 1):Void {
+	@:noReturn public static function fail(message:String, status:Int = 1):Void {
 		Sys.stderr().writeString(message + "\n");
 		Sys.stderr().flush();
 		Sys.exit(status);
+		throw new haxe.Exception(message);
 	}
 
 	/** The last `count` lines of a text file, or nothing when it does not exist. */

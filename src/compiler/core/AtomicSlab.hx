@@ -19,6 +19,12 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr<UInt8> to RawPtr<UInt8> {
 		return p;
 	}
 
+	/** Reinterprets a `RawPtr<Int>` as an `AtomicSlab`. */
+	public static inline function fromInts(ptr:RawPtr<Int>):AtomicSlab {
+		var p:RawPtr<UInt8> = ptr.castTo();
+		return p;
+	}
+
 	/** Allocates a pointer-free collector block of `byteCount` bytes (uninitialized). */
 	public static inline function alloc(byteCount:Int):AtomicSlab
 		return CollectedBlocks.allocate(byteCount);
@@ -62,6 +68,10 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr<UInt8> to RawPtr<UInt8> {
 	public inline function asInt64s():RawPtr<haxe.Int64>
 		return this.castTo();
 
+	/** Reinterprets this slab as an untyped `RawPtr<Dynamic>` suitable for `Span.owner`. */
+	public inline function asOwner():RawPtr<Dynamic>
+		return this.castTo();
+
 	/** Loads the unsigned byte at byte offset `index` as an `Int` (`0..255`). */
 	public inline function getByte(index:Int):Int
 		return (this.offset(index).load():Int);
@@ -97,6 +107,11 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr<UInt8> to RawPtr<UInt8> {
 	/** Copies `byteCount` bytes from `source` at `sourceByteOffset` into this slab at `destByteOffset`. */
 	public inline function copyFrom(destByteOffset:Int, source:AtomicSlab, sourceByteOffset:Int, byteCount:Int):Void
 		CollectedBlocks.copy(this, destByteOffset, source.asBytes(), sourceByteOffset, byteCount);
+
+	/** Copies `byteCount` bytes from this slab at `sourceByteOffset` into `target` at `destByteOffset`. */
+	public inline function copyToBytes(target:haxe.io.Bytes, destByteOffset:Int, sourceByteOffset:Int,
+			byteCount:Int):Void
+		CollectedBlocks.copy((target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset, byteCount);
 
 	/** Sets `byteCount` bytes starting at `byteOffset` to `value`. */
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void

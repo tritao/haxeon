@@ -98,7 +98,7 @@ class BuildCacheLoader {
 			try {
 				var sdkRoot = Path.directory(FileSystem.absolutePath(stdlib));
 				candidates.push(Path.join([sdkRoot, "unit-cache"]));
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		var result:Array<String> = [];
 		var seen:Map<String, Bool> = [];
@@ -114,7 +114,7 @@ class BuildCacheLoader {
 					continue;
 				seen.set(key, true);
 				result.push(absRoot);
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		return result;
 	}
@@ -131,7 +131,7 @@ class BuildCacheLoader {
 			var files:Null<Array<String>> = try {
 				FileSystem.exists(stdlibUnitDir) && FileSystem.isDirectory(stdlibUnitDir)
 					? FileSystem.readDirectory(stdlibUnitDir) : null;
-			} catch (_:Dynamic) null;
+			} catch (_:haxe.Exception) null;
 			if (files == null)
 				continue;
 			var candidates:Array<{path:String, mtime:Float}> = [];
@@ -143,7 +143,7 @@ class BuildCacheLoader {
 					if (FileSystem.isDirectory(fullPath))
 						continue;
 					candidates.push({path: fullPath, mtime: FileSystem.stat(fullPath).mtime.getTime()});
-				} catch (_:Dynamic) {}
+				} catch (_:haxe.Exception) {}
 			}
 			if (candidates.length == 0)
 				continue;
@@ -151,7 +151,7 @@ class BuildCacheLoader {
 				: Reflect.compare(left.path, right.path));
 			if (!digestComputed) {
 				digestComputed = true;
-				stdDigest = try CompilationUnitBuilder.computeStdlibSourceDigest(stdlib) catch (_:Dynamic) null;
+				stdDigest = try CompilationUnitBuilder.computeStdlibSourceDigest(stdlib) catch (_:haxe.Exception) null;
 			}
 			var expectedDigest = stdDigest;
 			if (expectedDigest == null)
@@ -220,7 +220,7 @@ class BuildCacheLoader {
 			absRoot = FileSystem.absolutePath(root);
 			if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
 				return null;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 		var rootKey = Paths.key(absRoot);
@@ -237,7 +237,7 @@ class BuildCacheLoader {
 				if (FileSystem.isDirectory(sub))
 					candidates.push({dir: sub, used: QueryStoreFiles.lastUsedTime(sub)});
 			}
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		// Prefer the most recently used store directory when a cache root holds multiple configurations.
 		candidates.sort((left, right) -> left.used > right.used ? -1 : left.used < right.used ? 1
 			: Reflect.compare(left.dir, right.dir));
@@ -270,7 +270,7 @@ class BuildCacheLoader {
 		var base:Dynamic;
 		try {
 			base = Json.parse(rest.substr(0, projectSep));
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return false;
 		}
 		if (base == null)

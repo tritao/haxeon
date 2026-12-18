@@ -1023,7 +1023,7 @@ class HxiHaxeEmitter {
 										: '${model.name}.__hxi_struct_getI32(this, ${abi.fieldOffset(name, lengthField.name)})',
 									rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								emitDocumentation(output, model, '$name.${field.name}', "\t");
-								output.add('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) values.push(${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false)); return values; }\n');
+								output.add('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) { var __item = ${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false); if (__item != null) values.push(__item); } return values; }\n');
 								output.add('\tpublic function set_$fieldName(values:Array<String>):Void { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_alloc(values.length * $pointerSize)); var roots = ${model.name}.__hxi_struct_roots(bytes, values.length + 1); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								continue;
 							}
@@ -2354,7 +2354,7 @@ class HxiHaxeEmitter {
 							? '__hxi_struct_get_utf8($storage, __index * ${query.stride}, true)'
 							: arrayValueRead(queryElement, storage, '__index', moduleName);
 					output.add('\tvar $items:${query.element == null ? outputArrayType() : 'Array<${query.element.haxeType}>'} = [];\n');
-					output.add('\tfor (__index in 0...$length) $items.push($read);\n');
+					output.add('\tif ($storage != null) for (__index in 0...$length) $items.push($read);\n');
 				}
 			}
 		} else
@@ -3017,13 +3017,18 @@ class HxiHaxeEmitter {
 				continue;
 			}
 			switch classified {
-				case PointerValue(_, _, _, structure) if (structure != null):
+				case PointerValue(_, nullable, _, structure) if (structure != null):
 					var size = structureSize(structure);
 					if (size == null)
 						return null;
 					rawParameters.push('$argument:Int');
 					letters.push("i");
-					values.push('($argument == 0 ? null : ${recordName(structure)}.__hxi_attach(__hxi_struct_from_linear($argument, $size)))');
+					if (nullable)
+						values.push('($argument == 0 ? null : ${recordName(structure)}.__hxi_attach(__hxi_struct_from_linear($argument, $size)))');
+					else {
+						statements.push('if ($argument == 0) throw "HXI callback received null for non-nullable pointer";');
+						values.push('${recordName(structure)}.__hxi_attach(__hxi_struct_from_linear($argument, $size))');
+					}
 				case PointerValue(_, _, _, _):
 					var projected = callbackProject(classified, profile);
 					if (projected == null)

@@ -253,7 +253,7 @@ class CompilationUnitCache {
 	public static function loadFile(path:String):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Dynamic) null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -451,7 +451,7 @@ class CompilationUnitCache {
 		if (parent != "" && parent != dir && !FileSystem.exists(parent))
 			ensureDirectory(parent);
 		if (!FileSystem.exists(dir))
-			try FileSystem.createDirectory(dir) catch (_:Dynamic) {
+			try FileSystem.createDirectory(dir) catch (_:haxe.Exception) {
 				if (!FileSystem.exists(dir))
 					FileSystem.createDirectory(dir);
 			}

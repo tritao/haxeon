@@ -95,7 +95,7 @@ class ZigToolchain {
 			try {
 				if (File.getContent(path) == content)
 					return;
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		File.saveContent(path, content);
 		if (!isWindows())

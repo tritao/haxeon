@@ -11,8 +11,7 @@ import compiler.syntax.AstBody.AstBodyCold;
 import compiler.syntax.AstBody.AstBodyLambda;
 import compiler.syntax.AstBody.AstBodyBuilder;
 #if haxeon
-import runtime.memory.CollectedBlocks;
-import runtime.memory.RawPtr;
+import compiler.core.AtomicSlab;
 #else
 import compiler.syntax.AstBody.AstByteBuffer;
 import compiler.syntax.AstBody.AstIntBuffer;
@@ -39,7 +38,7 @@ private final class CanonicalChanges {
 private final class ColumnarPatcher {
 	public final body:AstBody;
 	#if haxeon
-	var slab:RawPtr<UInt8> = RawPtr.nullPtr();
+	var slab:AtomicSlab = AtomicSlab.nullSlab();
 	var slabIntsEnd:Int = 0;
 	var slabIntCap:Int = 0;
 	#else
@@ -59,9 +58,9 @@ private final class ColumnarPatcher {
 		#if haxeon
 		if (slab.isNull()) {
 			var end = body.slabIntsEnd;
-			slab = CollectedBlocks.allocate(end * 4);
+			slab = AtomicSlab.alloc(end * 4);
 			if (end > 0)
-				CollectedBlocks.copy(slab, 0, body.slab, 0, end * 4);
+				slab.copyFrom(0, body.slab, 0, end * 4);
 			slabIntsEnd = end;
 			slabIntCap = end;
 		}
@@ -75,7 +74,7 @@ private final class ColumnarPatcher {
 
 	public inline function setExprKind(id:AstExprId, kind:AstExprKind):Void {
 		#if haxeon
-		slab.offset(id).store(cast kind);
+		slab.setByte(id, kind);
 		#else
 		var buf = bytes;
 		if (buf != null)
@@ -85,8 +84,7 @@ private final class ColumnarPatcher {
 
 	public inline function setExprInt(offset:Int, value:Int):Void {
 		#if haxeon
-		var p:RawPtr<Int> = slab.castTo();
-		p.offset(body.intsBase + offset).store(value);
+		slab.setInt(body.intsBase + offset, value);
 		#else
 		var buf = ints;
 		if (buf != null)
@@ -96,8 +94,7 @@ private final class ColumnarPatcher {
 
 	public inline function setStmtInt(offset:Int, value:Int):Void {
 		#if haxeon
-		var p:RawPtr<Int> = slab.castTo();
-		p.offset(offset).store(value);
+		slab.setInt(offset, value);
 		#else
 		var buf = ints;
 		if (buf != null)
@@ -114,15 +111,14 @@ private final class ColumnarPatcher {
 			var grownCap = slabIntCap + (slabIntCap >> 2) + 8;
 			if (grownCap < needed)
 				grownCap = needed;
-			var grown = CollectedBlocks.allocate(grownCap * 4);
-			CollectedBlocks.copy(grown, 0, slab, 0, end * 4);
-			CollectedBlocks.free(slab);
+			var grown = AtomicSlab.alloc(grownCap * 4);
+			grown.copyFrom(0, slab, 0, end * 4);
+			slab.free();
 			slab = grown;
 			slabIntCap = grownCap;
 		}
-		var p:RawPtr<Int> = slab.castTo();
-		p.offset(end).store(a);
-		p.offset(end + 1).store(b);
+		slab.setInt(end, a);
+		slab.setInt(end + 1, b);
 		slabIntsEnd = needed;
 		return end - body.poolBase;
 		#else
@@ -198,7 +194,7 @@ private final class ColumnarPatcher {
 
 	public inline function exprKindAt(id:AstExprId):AstExprKind {
 		#if haxeon
-		return !slab.isNull() ? (slab.offset(id).load():Int) : body.exprKindAt(id);
+		return !slab.isNull() ? slab.getByte(id) : body.exprKindAt(id);
 		#else
 		return bytes != null ? bytes[id] : body.exprKindAt(id);
 		#end
@@ -206,11 +202,7 @@ private final class ColumnarPatcher {
 
 	public inline function exprArg0At(id:AstExprId):Int {
 		#if haxeon
-		if (!slab.isNull()) {
-			var p:RawPtr<Int> = slab.castTo();
-			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE).load();
-		}
-		return body.exprArg0At(id);
+		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE) : body.exprArg0At(id);
 		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE] : body.exprArg0At(id);
 		#end
@@ -218,11 +210,7 @@ private final class ColumnarPatcher {
 
 	public inline function exprArg1At(id:AstExprId):Int {
 		#if haxeon
-		if (!slab.isNull()) {
-			var p:RawPtr<Int> = slab.castTo();
-			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE + 1).load();
-		}
-		return body.exprArg1At(id);
+		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE + 1) : body.exprArg1At(id);
 		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 1] : body.exprArg1At(id);
 		#end
@@ -230,11 +218,7 @@ private final class ColumnarPatcher {
 
 	public inline function exprAuxAt(id:AstExprId):Int {
 		#if haxeon
-		if (!slab.isNull()) {
-			var p:RawPtr<Int> = slab.castTo();
-			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE + 2).load();
-		}
-		return body.exprAuxAt(id);
+		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE + 2) : body.exprAuxAt(id);
 		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 2] : body.exprAuxAt(id);
 		#end
@@ -242,11 +226,7 @@ private final class ColumnarPatcher {
 
 	public inline function poolAt(offset:Int):Int {
 		#if haxeon
-		if (!slab.isNull()) {
-			var p:RawPtr<Int> = slab.castTo();
-			return p.offset(body.poolBase + offset).load();
-		}
-		return body.poolAt(offset);
+		return !slab.isNull() ? slab.getInt(body.poolBase + offset) : body.poolAt(offset);
 		#else
 		return ints != null ? ints[body.poolBase + offset] : body.poolAt(offset);
 		#end
@@ -257,12 +237,9 @@ private final class ColumnarPatcher {
 
 	public function release():Void {
 		#if haxeon
-		if (!slab.isNull()) {
-			CollectedBlocks.free(slab);
-			slab = RawPtr.nullPtr();
-			slabIntsEnd = 0;
-			slabIntCap = 0;
-		}
+		slab = slab.freeIfNonNull();
+		slabIntsEnd = 0;
+		slabIntCap = 0;
 		#else
 		if (bytes != null) {
 			bytes.release();
@@ -297,7 +274,7 @@ private final class ColumnarPatcher {
 		#if haxeon
 		var outSlab = slab;
 		var outEnd = slabIntsEnd;
-		slab = RawPtr.nullPtr();
+		slab = AtomicSlab.nullSlab();
 		slabIntsEnd = 0;
 		slabIntCap = 0;
 		return AstBody.fromSlab(outSlab, body.spans, body.intsBase, outEnd, body.spanCount, body.exprCount,

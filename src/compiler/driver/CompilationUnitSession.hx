@@ -304,7 +304,7 @@ class CompilationUnitSession {
 			writeUnitStamp(request.unitStamp, cache.artifactPath(targetArtifact.header.unitName,
 				targetArtifact.header.cacheKey));
 			return targetArtifact;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}
@@ -341,7 +341,7 @@ class CompilationUnitSession {
 			return null;
 		if (StringTools.endsWith(trimmed, CompilationUnitCache.FILE_EXTENSION))
 			return trimmed;
-		var content:Null<String> = try File.getContent(trimmed) catch (_:Dynamic) null;
+		var content:Null<String> = try File.getContent(trimmed) catch (_:haxe.Exception) null;
 		if (content == null)
 			return null;
 		for (line in content.split("\n")) {
@@ -360,7 +360,7 @@ class CompilationUnitSession {
 			if (dir != "" && !FileSystem.exists(dir))
 				FileSystem.createDirectory(dir);
 			File.saveContent(stampPath, artifactPath + "\n");
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 
 	static function storeArtifactsParallel(cache:CompilationUnitCache,

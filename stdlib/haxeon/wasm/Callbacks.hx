@@ -84,9 +84,11 @@ class Callbacks {
 	/** The unread exception of the closure behind `callback`, as UTF-8 text, now read; null when there is none. */
 	public static function takeError(callback:hl.Abstract<"native_callback">):Null<Bytes> {
 		var id = idOf(indexOf(callback));
-		if (id == 0 || errors[id] == null)
+		if (id == 0)
 			return null;
 		var error = errors[id];
+		if (error == null)
+			return null;
 		errors[id] = null;
 		return Bytes.ofString(error);
 	}

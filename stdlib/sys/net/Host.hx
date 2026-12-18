@@ -21,6 +21,8 @@ class Host {
 	/** Resolves `name`, a host name or a dotted address, to its first IPv4 address; throws when it has none. */
 	public function new(name:String) {
 		#if wasm
+		host = name;
+		ip = 0;
 		throw "Hosts are not available on Wasm";
 		#else
 		host = name;

@@ -1,19 +1,16 @@
 package compiler.ir;
 
+import compiler.core.AtomicSlab;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.SourceProvenance;
 import compiler.ir.SourceProvenance.SourceLocation;
-#if haxeon
-import runtime.memory.CollectedBlocks;
-import runtime.memory.RawPtr;
-#end
 
 #if haxeon
-/** The block an `IrBody`'s columns lie in: 32-bit words the collector owns, holding no pointers, read as they lie. */
-typedef IrBodyBlock = RawPtr<Int>;
+/** The block an `IrBody`'s columns lie in: a pointer-free collector slab read as 32-bit words and trailing opcode bytes. */
+typedef IrBodyBlock = AtomicSlab;
 #else
 typedef IrBodyBlock = haxe.io.Bytes;
 #end
@@ -267,7 +264,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody,
 			nonNullMask:Int = 0) {
 		#if haxeon
-		super(EMPTY_BLOCK, 0, RawPtr.nullPtr());
+		super(EMPTY_BLOCK.asInts(), 0, AtomicSlab.nullSlab().asOwner());
 		#end
 		this.name = name;
 		this.kind = kind;
@@ -305,7 +302,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 			layOutFull(rowCount * ROW_STRIDE, stored.operands.length, stored.ints.length, blockCount * BLOCK_STRIDE,
 				valueCount * VALUE_STRIDE, stored.argumentIds.length, bindingCount * BINDING_STRIDE, rowCount);
-			var block = base;
+			var block = currentBlock();
 			writeColumn(block, operandPoolAt, stored.operands);
 			writeColumn(block, intsAt, stored.ints);
 			writeColumn(block, argumentIdsAt, stored.argumentIds);
@@ -403,7 +400,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			else
 				layOutFull(builder.rowData.length, builder.operands.length, builder.ints.length, builder.blocks.length,
 					builder.values.length, builder.argumentIds.length, builder.bindings.length, builder.opcodes.length);
-			var block = base;
+			var block = currentBlock();
 			writeColumn(block, 0, builder.rowData);
 			writeColumn(block, operandPoolAt, builder.operands);
 			writeColumn(block, intsAt, builder.ints);
@@ -429,7 +426,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	static final EMPTY_STRINGS:Array<String> = [];
 
 	/** No block, which a body without columns has: it is never read, as every column of it is empty, nor written. */
-	static final EMPTY_BLOCK:IrBodyBlock = #if haxeon RawPtr.nullPtr() #else haxe.io.Bytes.alloc(0) #end;
+	static final EMPTY_BLOCK:IrBodyBlock = #if haxeon AtomicSlab.nullSlab() #else haxe.io.Bytes.alloc(0) #end;
 
 	/**
 	 * A frozen body over the columns a store held (`IrBodyCodec`), laid out in one block. Its rows are in block order, each
@@ -450,33 +447,36 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	// The block, as words and bytes, on each compiler.
 	#if haxeon
+	inline function currentBlock():IrBodyBlock
+		return AtomicSlab.fromInts(base);
+
 	static inline function allocateBlock(words:Int):IrBodyBlock
-		return CollectedBlocks.allocate(words << 2).castTo();
+		return AtomicSlab.alloc(words << 2);
 
 	static inline function freeBlock(block:IrBodyBlock):Void
-		CollectedBlocks.free(block);
+		block.free();
 
 	static inline function load(block:IrBodyBlock, at:Int):Int
-		return block.offset(at).load();
+		return block.getInt(at);
 
 	static inline function store(block:IrBodyBlock, at:Int, value:Int):Void
-		block.offset(at).store(value);
+		block.setInt(at, value);
 
 	static inline function loadByte(block:IrBodyBlock, at:Int):Int
-		return ((block.castTo():RawPtr<UInt8>).offset(at).load():Int);
+		return block.getByte(at);
 
-	static inline function storeByte(block:IrBodyBlock, at:Int,
-			value:Int):Void (block.castTo():RawPtr<UInt8>).offset(at).store(cast value);
+	static inline function storeByte(block:IrBodyBlock, at:Int, value:Int):Void
+		block.setByte(at, value);
 
 	/** Copies `size` bytes of `source` from byte `sourceAt` to `target` from byte `targetAt`; the ranges may overlap. */
 	static inline function copyBytes(target:IrBodyBlock, targetAt:Int, source:IrBodyBlock, sourceAt:Int, size:Int):Void
-		CollectedBlocks.copy(target, targetAt, source, sourceAt, size);
+		target.copyFrom(targetAt, source, sourceAt, size);
 
 	static inline function writeColumn(block:IrBodyBlock, at:Int, from:IrColumn):Void
-		from.writeToRaw(block, at);
+		from.writeToRaw(block.asInts(), at);
 
 	static inline function writeByteColumn(block:IrBodyBlock, at:Int, from:IrByteColumn):Void
-		from.writeToRaw((block.castTo():RawPtr<UInt8>), at);
+		from.writeToRaw(block.asBytes(), at);
 
 	/** Word `at` of the block, read in place as a span reads: checked against the block, so a read outside it raises. */
 	inline function word(at:Int):Int
@@ -484,11 +484,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Makes `block`, of `words` words, the block the columns lie in. */
 	inline function useBlock(block:IrBodyBlock, words:Int):Void {
-		base = block;
-		owner = words == 0 ? RawPtr.nullPtr() : block.castTo();
+		base = block.asInts();
+		owner = words == 0 ? AtomicSlab.nullSlab().asOwner() : block.asOwner();
 		length = words;
 	}
 	#else
+	inline function currentBlock():IrBodyBlock
+		return base;
 	static inline function allocateBlock(words:Int):IrBodyBlock
 		return haxe.io.Bytes.alloc(words << 2);
 
@@ -565,7 +567,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		argumentIdsLength = shared.argumentIdsLength;
 		bindingsLength = shared.bindingsLength;
 		opcodesLength = shared.opcodesLength;
-		useBlock(shared.base, shared.length);
+		useBlock(shared.currentBlock(), shared.length);
 	}
 
 	/**
@@ -581,7 +583,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		argumentIdsAt = valuesAt + values;
 		bindingsAt = argumentIdsAt + argumentIds;
 		opcodesAt = bindingsAt + bindings;
-		var size = opcodesAt + ((opcodes + 3) >> 2);
+		var size = opcodesAt + AtomicSlab.intSlotsForBytes(opcodes);
 		if (size < 0 || opcodes < 0)
 			throw new InternalError('IR body $name has columns of more words than a block holds');
 		return size;
@@ -671,7 +673,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	function hasRoom():Bool
 		return length
 			!= rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
-			+ bindingsLength + ((opcodesLength + 3) >> 2);
+			+ bindingsLength + AtomicSlab.intSlotsForBytes(opcodesLength);
 
 	inline function hasEntries():Bool
 		return rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
@@ -688,7 +690,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 */
 	function relayOut(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
 			opcodes:Int, growing:Bool = false):Void {
-		var old = base,
+		var old = currentBlock(),
 			oldSize = length,
 			owned = ownsBlock(),
 			oldOperandPool = operandPoolAt,
@@ -776,7 +778,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setRowDataCell(index:Int, value:Int):Void {
 		check(ROW_DATA, index, rowDataLength);
-		store(base, index, value);
+		store(currentBlock(), index, value);
 	}
 
 	inline function operandPoolCell(index:Int):Int
@@ -784,7 +786,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setOperandPoolCell(index:Int, value:Int):Void {
 		check(OPERAND_POOL, index, operandPoolLength);
-		store(base, operandPoolAt + index, value);
+		store(currentBlock(), operandPoolAt + index, value);
 	}
 
 	inline function intsCell(index:Int):Int
@@ -792,7 +794,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setIntsCell(index:Int, value:Int):Void {
 		check(INTS, index, intsLength);
-		store(base, intsAt + index, value);
+		store(currentBlock(), intsAt + index, value);
 	}
 
 	inline function blocksCell(index:Int):Int
@@ -800,7 +802,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setBlocksCell(index:Int, value:Int):Void {
 		check(BLOCKS, index, blocksLength);
-		store(base, blocksAt + index, value);
+		store(currentBlock(), blocksAt + index, value);
 	}
 
 	inline function valuesCell(index:Int):Int
@@ -808,7 +810,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setValuesCell(index:Int, value:Int):Void {
 		check(VALUES, index, valuesLength);
-		store(base, valuesAt + index, value);
+		store(currentBlock(), valuesAt + index, value);
 	}
 
 	inline function argumentIdsCell(index:Int):Int
@@ -819,17 +821,17 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	inline function setBindingsCell(index:Int, value:Int):Void {
 		check(BINDINGS, index, bindingsLength);
-		store(base, bindingsAt + index, value);
+		store(currentBlock(), bindingsAt + index, value);
 	}
 
 	inline function opcodeAt(row:Int):Int {
 		check(OPCODES, row, opcodesLength);
-		return loadByte(base, (opcodesAt << 2) + row);
+		return loadByte(currentBlock(), (opcodesAt << 2) + row);
 	}
 
 	inline function setOpcodeAt(row:Int, opcode:Int):Void {
 		check(OPCODES, row, opcodesLength);
-		storeByte(base, (opcodesAt << 2) + row, opcode);
+		storeByte(currentBlock(), (opcodesAt << 2) + row, opcode);
 	}
 
 	// Appends, one per column a push appends to: room is up to where the next column starts.
@@ -840,7 +842,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			grow(OPERAND_POOL, operandPoolLength + 1);
 			at = operandPoolAt + operandPoolLength;
 		}
-		store(base, at, value);
+		store(currentBlock(), at, value);
 		operandPoolLength++;
 	}
 
@@ -850,7 +852,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			grow(INTS, intsLength + 1);
 			at = intsAt + intsLength;
 		}
-		store(base, at, value);
+		store(currentBlock(), at, value);
 		intsLength++;
 	}
 
@@ -860,7 +862,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			grow(ARGUMENT_IDS, argumentIdsLength + 1);
 			at = argumentIdsAt + argumentIdsLength;
 		}
-		store(base, at, value);
+		store(currentBlock(), at, value);
 		argumentIdsLength++;
 	}
 
@@ -870,8 +872,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (valuesAt + count + 2 > argumentIdsAt)
 			grow(VALUES, count + 2);
 		var at = valuesAt + count;
-		store(base, at, type);
-		store(base, at + 1, row);
+		store(currentBlock(), at, type);
+		store(currentBlock(), at + 1, row);
 		valuesLength = count + 2;
 	}
 
@@ -882,7 +884,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		var at = rowDataLength;
 		if (at + ROW_STRIDE > operandPoolAt || (opcodesAt << 2) + opcodesLength >= length << 2)
 			grow(ROW_DATA, at + ROW_STRIDE);
-		var block = base;
+		var block = currentBlock();
 		store(block, at, output);
 		store(block, at + ROW_AUX, aux);
 		store(block, at + ROW_POS, position);
@@ -901,7 +903,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			throw new InternalError('IR body $name cannot take 3 entries at $at in its column $column of $length entries');
 		if (length + 3 > capacity(column))
 			grow(column, length + 3);
-		var block = base, start = columnAt(column) + at;
+		var block = currentBlock(), start = columnAt(column) + at;
 		copyWords(block, start + 3, block, start, length - at);
 		store(block, start, a);
 		store(block, start + 1, b);
@@ -914,7 +916,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		var length = columnLength(column);
 		if (start < 0 || count < 0 || start + count > length)
 			throw new InternalError('IR body $name has no entries $start...${start + count} in its column $column of $length entries');
-		var block = base, at = columnAt(column) + start;
+		var block = currentBlock(), at = columnAt(column) + start;
 		copyWords(block, at, block, at + count, length - start - count);
 		setColumnLength(column, length - count);
 	}
@@ -930,7 +932,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (count > capacity(column))
 			grow(column, count);
 		if (count > 0)
-			writeColumn(base, columnAt(column), from);
+			writeColumn(currentBlock(), columnAt(column), from);
 		setColumnLength(column, count);
 	}
 
@@ -949,7 +951,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** Makes `into` hold the opcodes. */
 	function readOpcodes(into:IrByteColumn):Void {
 		#if haxeon
-		into.assignRaw((base.castTo():RawPtr<UInt8>), opcodesAt << 2, opcodesLength);
+		into.assignRaw(currentBlock().asBytes(), opcodesAt << 2, opcodesLength);
 		#else
 		into.resize(opcodesLength);
 		for (index in 0...opcodesLength)
@@ -962,7 +964,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		var count = columnLength(column), from = columnAt(column);
 		#if haxeon
 		if (count > 0)
-			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, from << 2, count << 2);
+			currentBlock().copyToBytes(target, at, from << 2, count << 2);
 		#else
 		for (index in 0...count)
 			target.setInt32(at + (index << 2), load(base, from + index));
@@ -973,7 +975,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	function writeOpcodesTo(target:haxe.io.Bytes, at:Int):Void {
 		#if haxeon
 		if (opcodesLength > 0)
-			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, opcodesAt << 2, opcodesLength);
+			currentBlock().copyToBytes(target, at, opcodesAt << 2, opcodesLength);
 		#else
 		for (index in 0...opcodesLength)
 			target.set(at + index, loadByte(base, (opcodesAt << 2) + index));
@@ -1288,7 +1290,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			return;
 		released = true;
 		if (ownsBlock())
-			freeBlock(base);
+			freeBlock(currentBlock());
 		stopSharing();
 		numBlocks = 0;
 		aliases = null;
@@ -2217,7 +2219,7 @@ private class IrEditBlock {
 	public static final spares = new sys.thread.Tls<Null<Array<IrEditBlock>>>();
 
 	public var words = 0;
-	public var block:IrBodyBlock = #if haxeon RawPtr.nullPtr() #else haxe.io.Bytes.alloc(0) #end;
+	public var block:IrBodyBlock = #if haxeon AtomicSlab.nullSlab() #else haxe.io.Bytes.alloc(0) #end;
 
 	function new() {}
 
