@@ -34,9 +34,9 @@ import haxeon.ui.core.NodeId;
 import haxeon.ui.core.UiFrameMetrics.RenderCost;
 
 /** Frame-local identity scopes backed by a persistent UiContext state store. */
-class BuildContext implements Disposable {
+class BuildContext {
 	/** The state widgets keep between builds; `state` reads it for the widget being built. */
-	public final stateStore:StateStore;
+	internal final stateStore:StateStore;
 
 	/** The fonts text is shaped with, or null before the host gives them. */
 	public var fonts(default, null):Null<FontCollection>;
@@ -145,14 +145,14 @@ class BuildContext implements Disposable {
 
 	static inline var SCOPE_GROWTH_PRUNE = 256;
 	/** How many IDs the key caches gain before a prune walks them, at least: a quarter of what the last prune kept. */
-	public static inline var ID_GROWTH_PRUNE = 256;
+	internal static inline var ID_GROWTH_PRUNE = 256;
 
 	// What pruneKeyCaches last kept, which growth is measured from.
 	var prunedIdCount:Int;
 	var prunedScopeEntries:Int;
 
 	/** How many times pruneKeyCaches walked the caches, rather than finding nothing changed. */
-	public var keyCachePrunes(default, null):Int;
+	internal var keyCachePrunes(default, null):Int;
 
 	var rootSlot:Slot;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
@@ -163,10 +163,10 @@ class BuildContext implements Disposable {
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
 	 * reference tree to compare the updated one against.
 	 */
-	public var updateInPlace:Bool = true;
+	internal var updateInPlace:Bool = true;
 
 	/** While set, retained caches build their subtree afresh instead of reusing it; UiContext.verifyRetention sets it. */
-	public var bypassRetention:Bool = false;
+	internal var bypassRetention:Bool = false;
 
 	final patchPriors:IntNodeMap<RenderNode> = new IntNodeMap(32);
 
@@ -231,7 +231,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Updates the context passed to command-bound widgets. */
-	public function setCommandContext(context:Null<CommandContext>):Void ensureCommandContextState().value = context
+	internal function setCommandContext(context:Null<CommandContext>):Void ensureCommandContextState().value = context
 		== null
 		? new CommandContext() : context;
 
@@ -262,28 +262,28 @@ class BuildContext implements Disposable {
 	}
 
 	/** Replaces the palette used by subsequently built widgets. */
-	public function setTheme(theme:Theme):Void {
+	internal function setTheme(theme:Theme):Void {
 		if (theme == null) throw new Exception("Build context requires a theme");
 		this.theme = theme;
 		styleEpoch++;
 	}
 
 	/** Replaces the application stylesheet layered above the active theme. */
-	public function setStyleSheet(styleSheet:StyleSheet):Void {
+	internal function setStyleSheet(styleSheet:StyleSheet):Void {
 		if (styleSheet == null) throw new Exception("Build context requires a stylesheet");
 		this.styleSheet = styleSheet;
 		styleEpoch++;
 	}
 
 	/** Replaces the input density used by subsequently built widgets. */
-	public function setDensity(value:Density):Void {
+	internal function setDensity(value:Density):Void {
 		if (density == value) return;
 		density = value;
 		styleEpoch++;
 	}
 
 	/** Updates viewport-derived environment values for conditional style rules. */
-	public function setEnvironmentViewport(width:Float, height:Float):Void environment.setViewport(width, height);
+	internal function setEnvironmentViewport(width:Float, height:Float):Void environment.setViewport(width, height);
 
 	/** Computed inherited style supplied by the nearest composing parent. */
 	public var inheritedStyle(get, never):Null<ComputedStyle>;
@@ -413,17 +413,13 @@ class BuildContext implements Disposable {
 			scopedSheets);
 	}
 
-	/**
-	 * The states selected by rules for this widget, plus the widget's `authored` states. Pass the same `local`
-	 * style as to the resolver so the build can skip dependencies on overridden backgrounds.
-	 */
-	public function styleStates(id:NodeId, identity:StyleIdentity, ?authored:StyleState,
-			?local:LayoutStyle):StyleState {
+	/** The states rules select on for the widget `id` as `identity`, plus its `authored` states. */
+	function styleStates(id:NodeId, identity:StyleIdentity, ?authored:StyleState, ?local:LayoutStyle):StyleState {
 		var states = selectedStates(id, identity, StyleRule.assignsBackground(local));
 		return authored == null ? states : states | authored;
 	}
 
-	/** Non-boxing internal equivalent of `styleStates` when `local` and `authored` are known non-null. */
+	/** Non-boxing equivalent of `styleStates` when `local` and `authored` are known non-null. */
 	internal function styleStatesLocal(id:NodeId, identity:StyleIdentity, authored:StyleState,
 			local:LayoutStyle):StyleState {
 		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
@@ -489,7 +485,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
-	public function setFocusRequester(@:escaping requester:NodeId->Bool):Void {
+	internal function setFocusRequester(@:escaping requester:NodeId->Bool):Void {
 		if (requester == null) throw new Exception("Build context requires a focus request route");
 		focusRequester = requester;
 	}
@@ -498,7 +494,7 @@ class BuildContext implements Disposable {
 	public function requestFocus(id:NodeId):Bool return id != null && focusRequester(id);
 
 	/** Installs the focus route for targets revealed by the next layout. */
-	public function setDeferredFocusRequester(@:escaping requester:NodeId->Void):Void {
+	internal function setDeferredFocusRequester(@:escaping requester:NodeId->Void):Void {
 		if (requester == null) throw new Exception("Build context requires a deferred focus route");
 		deferredFocusRequester = requester;
 	}
@@ -510,16 +506,16 @@ class BuildContext implements Disposable {
 	}
 
 	/** The accessibility label given with the latest deferred focus request: a stand-in when the widget's id does not survive. */
-	public var deferredFocusLabel(default, null):Null<String>;
+	internal var deferredFocusLabel(default, null):Null<String>;
 
 	/** Provides the font collection used by text-layout-backed widgets. */
-	public function setFonts(fonts:FontCollection):Void {
+	internal function setFonts(fonts:FontCollection):Void {
 		if (fonts == null || fonts.isDisposed()) throw new Exception("Build context requires a live font collection");
 		this.fonts = fonts;
 	}
 
 	/** Provides the NativeKit surface used for IME and other platform services. */
-	public function setPlatformSurface(surface:Surface):Void {
+	internal function setPlatformSurface(surface:Surface):Void {
 		if (surface == null
 			|| surface.isDisposed()) throw new Exception("Build context requires a live NativeKit surface");
 		platformSurface = surface;
@@ -534,7 +530,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Installs the logical viewport used while building the current frame. */
-	public function setViewport(width:Float, height:Float):Void {
+	internal function setViewport(width:Float, height:Float):Void {
 		if (width <= 0.0 || height <= 0.0
 			|| !finite(width)
 			|| !finite(height)) throw new Exception("Build viewport dimensions must be positive and finite");
@@ -635,7 +631,7 @@ class BuildContext implements Disposable {
 	 * Which build of the current submit this is: 0 for the frame's first build, then one more for every feedback
 	 * rebuild. Views that request feedback from geometry use it to settle within a bounded number of passes.
 	 */
-	public var buildFeedbackPass(default, null):Int = 0;
+	internal var buildFeedbackPass(default, null):Int = 0;
 
 	/** Requests a rebuild before another layout pass can consume geometry from a view the callback just changed. */
 	public function requestBuildFeedbackBeforeLayout():Void {
@@ -656,7 +652,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Bounded-run diagnostics for retained key path caches. */
-	public function diagnosticKeyCounts():{ids:Int, paths:Int} return {
+	internal function diagnosticKeyCounts():{ids:Int, paths:Int} return {
 		ids: rootSlot.cachedIds(),
 		paths: rootSlot.cachedEntries()
 	};
@@ -780,7 +776,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Pending run-once binding work asks the host for a frame without rebuilding its owner. */
-	public var bindingRequestRevision(default, null):Int = 0;
+	internal var bindingRequestRevision(default, null):Int = 0;
 
 	internal var onBindingFrameRequested:Null<Void->Void>;
 
@@ -891,7 +887,7 @@ class BuildContext implements Disposable {
 	 * Brings the text and style bindings of the nodes under `root` up to date; hidden retained bindings keep dirty
 	 * dependencies until their nodes are mounted again.
 	 */
-	public function flushBindings(root:RenderNode):Void {
+	internal function flushBindings(root:RenderNode):Void {
 		var queue = pendingBindings;
 		var reapply = reapplyBindings;
 		if ((queue == null || queue.length == 0) && (reapply == null || reapply.length == 0)) return;
@@ -953,7 +949,7 @@ class BuildContext implements Disposable {
 	final retainedEditCacheIds:Array<Int> = [];
 
 	/** Start the lifetime of geometry feedback priors after event edits for this submission have been captured. */
-	public function beginLayoutSubmission(previousInstances:IntNodeMap<RenderNode>):Void {
+	internal function beginLayoutSubmission(previousInstances:IntNodeMap<RenderNode>):Void {
 		if (previousInstances == null)
 			throw new Exception("A layout submission requires its previous physical instances");
 		submittedInstances = previousInstances;
@@ -963,10 +959,10 @@ class BuildContext implements Disposable {
 	final retainedEditPriors:Array<RenderNode> = [];
 
 	/** Bumped by each first edit of a node between frames; a different value from the submitted one means a frame is due. */
-	public var retainedEditRevision(default, null):Int = 0;
+	internal var retainedEditRevision(default, null):Int = 0;
 
 	/** Bumped by each request for a layout; a different value from the submitted one means a frame is due. */
-	public var layoutRequestRevision(default, null):Int = 0;
+	internal var layoutRequestRevision(default, null):Int = 0;
 
 	/**
 	 * Asks for the tree to be laid out again without changing it, because something layout reads outside it changed, such
@@ -997,7 +993,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Input normalization runs after fingerprint checks, but its prior still belongs to the pre-feedback phase. */
-	public function comparisonPrior(node:RenderNode):RenderNode return captureEditPrior(node, retainedEditEpoch - 1);
+	internal function comparisonPrior(node:RenderNode):RenderNode return captureEditPrior(node, retainedEditEpoch - 1);
 
 	function captureEditPrior(node:RenderNode, epoch:Int):RenderNode {
 		var cache = retainedEditCaches.get(node.id.value);
@@ -1018,7 +1014,7 @@ class BuildContext implements Disposable {
 	inline function get_hasRetainedEdits():Bool return retainedEdits.length > 0;
 
 	/** Hands the frame comparison the prior state of edited nodes still in the submitted tree, and forgets the rest. */
-	public function takeRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
+	internal function takeRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
 		for (index in 0...retainedEdits.length) {
 			var node = retainedEdits[index];
 			if (mounted.get(node.id.value) == node && !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
@@ -1030,7 +1026,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The nodes component reruns and announced edits replaced this frame, by ID, so the frame comparison can see what changed. */
-	public function patchedPriors():IntNodeMap<RenderNode> return patchPriors;
+	internal function patchedPriors():IntNodeMap<RenderNode> return patchPriors;
 
 	/**
 	 * The nodes this frame touched besides the priors: those whose children changed, and live text a binding set. With
@@ -1061,7 +1057,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Forgets the edit priors of nodes absent from the committed render tree. */
-	public function pruneRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
+	internal function pruneRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
 		var cacheIndex = 0;
 		while (cacheIndex < retainedEditCacheIds.length) {
 			var id = retainedEditCacheIds[cacheIndex];
@@ -1083,7 +1079,7 @@ class BuildContext implements Disposable {
 	 * beyond the mounted widgets at a constant cost per ID cached; `force` walks now. Scopes that hold no widget are
 	 * made by a build, a few every frame, and wait until `SCOPE_GROWTH_PRUNE` of them have collected.
 	 */
-	public function pruneKeyCaches(mounted:IntNodeMap<RenderNode>, force:Bool = false):Void {
+	internal function pruneKeyCaches(mounted:IntNodeMap<RenderNode>, force:Bool = false):Void {
 		// Entries counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var ids = rootSlot.cachedIds();
 		var scopes = rootSlot.cachedEntries() - ids;
@@ -1126,7 +1122,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
-	public function dispose():Void {
+	internal function dispose():Void {
 		releasedKept.clear();
 		clearComponentScopes();
 		clearCommandFlags();
@@ -1209,7 +1205,7 @@ class BuildContext implements Disposable {
 	 * Debug check that every caller left component roots to their bodies, passing a modifier instead of editing one. It runs
 	 * with retention verification, or always when this is set (`UiDiagnostics.checkComponentRoots`).
 	 */
-	public var checkComponentRoots:Bool = false;
+	internal var checkComponentRoots:Bool = false;
 
 	@:allow(haxeon.ui.core.UiContext) function verifyComponentRoots():Void {
 		for (owner in componentScopes) {
@@ -1387,11 +1383,6 @@ class BuildContext implements Disposable {
 		if (componentScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
 	}
 
-	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
-	public function mountedComponent(root:RenderNode):Null<ScopedView> {
-		var owner = root.scopeOwner();
-		return owner == null ? null : owner.component;
-	}
 
 	/**
 	 * For a struct component's body: the newest description of the component whose body is running, as handlers
@@ -1587,7 +1578,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
-	public function retainComponentScopeState(mounted:IntNodeMap<RenderNode>):Void {
+	internal function retainComponentScopeState(mounted:IntNodeMap<RenderNode>):Void {
 		if (!stateStore.frameActive) return;
 		for (owner in componentScopes) {
 			var ownerRoot = owner.root;
@@ -1626,7 +1617,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** A pending cached body waits for remount without requesting work while hidden. */
-	public function hasPendingComponentScopes():Bool {
+	internal function hasPendingComponentScopes():Bool {
 		for (owner in pendingScopes) if (owner.mounted && owner.pending) return true;
 		return false;
 	}
@@ -1776,7 +1767,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Releases subscriptions when the owning state is no longer retained by mounted or cached bodies. */
-	public function pruneComponentScopes(mounted:IntNodeMap<RenderNode>):Void {
+	internal function pruneComponentScopes(mounted:IntNodeMap<RenderNode>):Void {
 		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
 		var index = 0;
 		while (index < componentScopes.length) {
@@ -1917,7 +1908,7 @@ class BuildContext implements Disposable {
 	public function retainDependencies(dependencies:Dependencies):Void activeObserved.addAll(dependencies);
 
 	/** Called as a frame starts: the log only links reads to the subtrees built in one frame. */
-	public function resetObserved():Void observed.clear();
+	internal function resetObserved():Void observed.clear();
 
 	/**
 	 * Keeps the component of kind `kind`, built in this slot in an earlier frame but not in this one, as a resource of
