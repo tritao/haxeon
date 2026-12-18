@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Stateful;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -29,7 +28,7 @@ import haxeon.ui.theme.ThemeTokens;
  * The caller owns the value: an edit updates the slider's adopted state, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements Stateful<SliderState> {
+struct Slider implements Stateful<SliderState> implements Equatable {
 	/** The style type of Slider's nodes, "slider". */
 	public static final Kind = new StyleType("slider");
 
@@ -103,9 +102,8 @@ class Slider implements Stateful<SliderState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Slider)) return false;
-		var other:Slider = cast previous;
+	/** Whether `other` describes the same Slider. */
+	public function equals(other:Slider):Bool {
 		return styleId == other.styleId && accessibleName == other.accessibleName && value == other.value
 			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && style == other.style;
@@ -140,7 +138,7 @@ class Slider implements Stateful<SliderState> {
 		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		node.semantics = semantics;
 
-		var latest = context.latestOf(this);
+		var latest:Void->Slider = context.latest();
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
 			var bounded = next.clamp(minimum, maximum);

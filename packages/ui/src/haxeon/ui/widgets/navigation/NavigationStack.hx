@@ -27,7 +27,7 @@ import haxeon.ui.widgets.navigation.NavigationController;
  * old one out (220 ms) via style bindings so neither screen rebuilds during the slide. Dragging right from the left
  * edge interactively pops the top screen. Back is `NavigationController.handleBack`.
  */
-class NavigationStack implements Stateful<NavigationStackState> {
+struct NavigationStack implements Stateful<NavigationStackState> implements Equatable {
 	/** The style type of its root, "navigation-stack". */
 	public static final Kind = new StyleType("navigation-stack");
 
@@ -76,12 +76,11 @@ class NavigationStack implements Stateful<NavigationStackState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
+	/** Whether `other` describes the same NavigationStack. */
+	public function equals(other:NavigationStack):Bool {
 		// Screens come from callbacks that may read application state, so the stack is rebuilt with its parent
 		// while idle. While a push/pop slide is in flight, skip rebuilding both screens when the stack's own
 		// configuration did not change; style bindings move the sliding layer in place.
-		if (!(previous is NavigationStack)) return false;
-		var other:NavigationStack = cast previous;
 		if (controller.transitionKind == 0) return false;
 		return controller == other.controller
 			&& swipeBackEnabled == other.swipeBackEnabled
@@ -103,7 +102,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 
 	function buildStack(context:BuildContext, id:NodeId, slide:NavigationStackState,
 			shown:Array<String>):RenderNode {
-		var latest = context.latestOf(this);
+		var latest:Void->NavigationStack = context.latest();
 		startTransition(context, slide);
 		var rootStyle = new LayoutStyle().overriddenBy(style);
 		rootStyle.width = LayoutAxis.grow();
@@ -310,7 +309,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 }
 
 /** A screen of the stack, a component in its entry's scope so the stack can keep it alive while it is not shown. */
-private class NavigationScreen implements Component {
+private struct NavigationScreen implements Component implements Equatable {
 	/** The kind of component it is, "navigation-screen". */
 	public static final Kind = new StyleType("navigation-screen");
 
@@ -321,6 +320,10 @@ private class NavigationScreen implements Component {
 
 	public function kind():StyleType
 		return Kind;
+
+	/** Never equal: its entry's view reads the caller's state as it is now. */
+	public function equals(other:NavigationScreen):Bool
+		return false;
 
 	public function body(context:BuildContext):ViewRoot
 		return entry.build().build(context);

@@ -13,12 +13,11 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.Radio;
 
 /** Exclusive radio options with stable selected state and arrow-key traversal. */
-class RadioGroup implements Stateful<ChosenValue<String>> {
+struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable {
 	/** The kind of component it is, "radio-group". */
 	public static final Kind = new StyleType("radio-group");
 
@@ -33,7 +32,7 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 
 	/** Called with the newly chosen value when the user picks another option. */
 	public final onChange:String->Void;
-	var hasChangeHandler:Bool;
+	final hasChangeHandler:Bool;
 
 	/** A group of radio buttons for `options`, with `value` chosen. Throws when two options share a key or a value. */
 	public function new(options:Array<RadioOption>,
@@ -60,9 +59,8 @@ class RadioGroup implements Stateful<ChosenValue<String>> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is RadioGroup)) return false;
-		var other:RadioGroup = cast previous;
+	/** Whether `other` describes the same RadioGroup. */
+	public function equals(other:RadioGroup):Bool {
 		if (options.length != other.options.length) return false;
 		for (index in 0...options.length) {
 			var option = options[index], was = other.options[index];

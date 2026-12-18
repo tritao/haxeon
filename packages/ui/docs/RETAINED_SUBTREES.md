@@ -22,9 +22,9 @@ each kind needs no key. A caller placing two of one kind side by side gives each
 at the same slot is the same mount, so it keeps the state; a caller that shows something else there keys it apart.
 
 A component's body is **kept** while its parent describes it again with equal inputs and nothing the body read has
-changed. Inputs compare by value when both descriptions are `Equatable` structs, and otherwise by the class's
-`inputsEqual` (`BuildContext.sameInputs`). A kept body still records the newest description, which handlers that
-outlive a run read through `BuildContext.latestOf`.
+changed. Inputs compare by value when both descriptions are `Equatable` structs (`BuildContext.sameInputs`); a
+description that is not is never equal. A kept body still records the newest description, which handlers that outlive
+a run read through `BuildContext.latest` or `latestHandler`.
 
 A component also **runs alone**: when something its body read changes, its scope is marked and the next frame runs just
 that body, without its parent. A frame whose only work is such runs builds no other view. The frame's root is mounted as

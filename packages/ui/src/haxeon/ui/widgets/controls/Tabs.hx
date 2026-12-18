@@ -34,7 +34,7 @@ import haxeon.ui.theme.ThemeTokens;
  * Scrollable tab strip over the selected tab's page. A local strip keeps the user's selection itself; a controlled one
  * shows the caller's `selectedKey` and only reports the user's choice through `onChange`.
  */
-class Tabs implements Stateful<TabsState> {
+struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** The style type of Tabs's nodes, "tabs". */
 	public static final Kind = new StyleType("tabs");
 
@@ -72,7 +72,7 @@ class Tabs implements Stateful<TabsState> {
 	 * The key of the selected tab; an empty or unknown key selects the first enabled tab. A local strip starts from it
 	 * and then shows the user's choice here.
 	 */
-	public var selectedKey(default, null):String;
+	public final selectedKey:String;
 	/** Whether selection is kept by the strip or supplied by the caller. */
 	public final selectionMode:TabsSelectionMode;
 	/** The box holding the header strip and the selected page. */
@@ -146,9 +146,8 @@ class Tabs implements Stateful<TabsState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Tabs)) return false;
-		var other:Tabs = cast previous;
+	/** Whether `other` describes the same Tabs. */
+	public function equals(other:Tabs):Bool {
 		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
@@ -169,15 +168,12 @@ class Tabs implements Stateful<TabsState> {
 		var rootId = context.rootId("tabs");
 		var active = selectionMode == TabsSelectionMode.Controlled ? selectedKey : state.selected;
 		if (!isEnabled(active)) active = firstEnabled();
-		selectedKey = active;
-		var latest = context.latestOf(this);
+		var latest:Void->Tabs = context.latest();
 		var select = (next:String) -> {
 			var tabs = latest();
-			if (next == tabs.selectedKey) return;
-			if (tabs.selectionMode == TabsSelectionMode.Local) {
-				tabs.selectedKey = next;
-				state.selected = next;
-			}
+			var local = tabs.selectionMode == TabsSelectionMode.Local;
+			if (next == (local ? state.selected : tabs.selectedKey)) return;
+			if (local) state.selected = next;
 			var handler = tabs.onChange;
 			if (handler != null) handler(next);
 		};
@@ -541,7 +537,7 @@ internal class TabCloseTarget implements Observable {
 }
 
 /** A tab's page, a component in its panel's scope so the strip can keep it alive while another tab is selected. */
-private class TabPage implements Component {
+private struct TabPage implements Component implements Equatable {
 	/** The kind of component it is, "tab-page". */
 	public static final Kind = new StyleType("tab-page");
 
@@ -553,9 +549,8 @@ private class TabPage implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TabPage)) return false;
-		var other:TabPage = cast previous;
+	/** Whether `other` describes the same TabPage. */
+	public function equals(other:TabPage):Bool {
 		return item.label == other.item.label && Child.same(item.content, other.item.content);
 	}
 
@@ -645,7 +640,7 @@ enum TabsSelectionMode {
 	Controlled;
 }
 
-private class TabCloseSlot implements Component {
+private struct TabCloseSlot implements Component implements Equatable {
 	/** The kind of component it is, "tab-close-slot". */
 	public static final Kind = new StyleType("tab-close-slot");
 
@@ -667,9 +662,8 @@ private class TabCloseSlot implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TabCloseSlot)) return false;
-		var other:TabCloseSlot = cast previous;
+	/** Whether `other` describes the same TabCloseSlot. */
+	public function equals(other:TabCloseSlot):Bool {
 		return tabKey == other.tabKey && label == other.label && enabled == other.enabled
 			&& target == other.target;
 	}
@@ -683,7 +677,7 @@ private class TabCloseSlot implements Component {
 			height = LayoutAxis.fixed(24),
 			padding = new Insets(4, 4, 4, 4)
 		};
-		var latestSlot = context.latestOf(this);
+		var latestSlot:Void->TabCloseSlot = context.latest();
 		var close = new Button("",
 			closeStyle,
 			enabled:,

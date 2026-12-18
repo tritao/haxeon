@@ -16,7 +16,6 @@ import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
@@ -31,7 +30,7 @@ import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
 /** Typed editable selection control with filtered, keyboard-navigable options. */
-class ComboBox<T> implements Stateful<ComboBoxState<T>> {
+struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 	/** The kind of component it is, "combo-box". */
 	public static final Kind = new StyleType("combo-box");
 
@@ -92,10 +91,10 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 	public final onQueryChange:String->Void;
 
 	/** Whether the caller passed `onChange`, which otherwise does nothing. */
-	var hasChangeHandler:Bool;
+	final hasChangeHandler:Bool;
 
 	/** Whether the caller passed `onQueryChange`, which otherwise does nothing. */
-	var hasQueryChangeHandler:Bool;
+	final hasQueryChangeHandler:Bool;
 
 	/**
 	 * A field that filters `options` by what the user types and selects one, showing `value` to start with. Throws when
@@ -129,9 +128,8 @@ class ComboBox<T> implements Stateful<ComboBoxState<T>> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ComboBox)) return false;
-		var other:ComboBox<T> = cast previous;
+	/** Whether `other` describes the same ComboBox. */
+	public function equals(other:ComboBox<T>):Bool {
 		if (options.length != other.options.length) return false;
 		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
 		return sameValue(value, other.value) && enabled == other.enabled

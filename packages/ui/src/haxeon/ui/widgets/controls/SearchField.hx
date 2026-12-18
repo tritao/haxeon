@@ -16,7 +16,6 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.style.Density;
 import haxeon.ui.widgets.Icon;
@@ -26,7 +25,7 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
-class SearchField implements Stateful<ChosenValue<String>> {
+struct SearchField implements Stateful<ChosenValue<String>> implements Equatable {
 	/** The kind of component it is, "search-field". */
 	public static final Kind = new StyleType("search-field");
 
@@ -84,9 +83,8 @@ class SearchField implements Stateful<ChosenValue<String>> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is SearchField)) return false;
-		var other:SearchField = cast previous;
+	/** Whether `other` describes the same SearchField. */
+	public function equals(other:SearchField):Bool {
 		return value == other.value && placeholder == other.placeholder && label == other.label
 			&& enabled == other.enabled && onChange == other.onChange && onSubmit == other.onSubmit
 			&& (style == null

@@ -15,7 +15,6 @@ import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
@@ -28,7 +27,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
-class Select<T> implements Stateful<SelectState<T>> {
+struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	/** The kind of component it is, "select". */
 	public static final Kind = new StyleType("select");
 
@@ -66,7 +65,7 @@ class Select<T> implements Stateful<SelectState<T>> {
 
 	/** Called with the value of the option the user picks. */
 	public final onChange:T->Void;
-	var hasChangeHandler:Bool;
+	final hasChangeHandler:Bool;
 
 	/** The control's accessible name; without one it is named by the selected option. */
 	public final accessibilityLabel:Null<String>;
@@ -96,9 +95,8 @@ class Select<T> implements Stateful<SelectState<T>> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Select)) return false;
-		var other:Select<T> = cast previous;
+	/** Whether `other` describes the same Select. */
+	public function equals(other:Select<T>):Bool {
 		if (options.length != other.options.length) return false;
 		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
 		return sameValue(value, other.value) && enabled == other.enabled

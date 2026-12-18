@@ -82,7 +82,7 @@ class Scene implements View {
 	public final shown = new Signal<Bool>(true);
 	public final scaled = new Signal<Bool>(false);
 	public final modal = new Signal<Bool>(false);
-	public final scroller = new ScrollController();
+	public final scroller:ScrollController = new ScrollController();
 	public final counted = new Signal<Int>(12);
 	public final plain = new Signal<Int>(3);
 
@@ -134,7 +134,7 @@ class Scene implements View {
 }
 
 /** A live-region component that patches independently so `patchOnly` reaches `canDefer`. */
-class LiveRegion implements Component {
+struct LiveRegion implements Component implements Equatable {
 	public static final Kind = new StyleType("live-region");
 
 	final key:String;
@@ -150,9 +150,8 @@ class LiveRegion implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is LiveRegion)) return false;
-		var other:LiveRegion = cast previous;
+	/** Whether `other` describes the same LiveRegion. */
+	public function equals(other:LiveRegion):Bool {
 		return key == other.key && role == other.role && label == other.label;
 	}
 
@@ -165,19 +164,24 @@ class LiveRegion implements Component {
 }
 
 /** A scene with a scroll view, a focusable control, and Status/Alert live regions for coalescing checks. */
-class CoalesceScene implements Component {
+struct CoalesceScene implements Component implements Equatable {
 	public static final Kind = new StyleType("coalesce-scene");
 
-	public final scroller = new ScrollController();
-	public final status = new Signal<String>("Ready");
-	public final alert = new Signal<String>("None");
+	public final scroller:ScrollController;
+	public final status:Signal<String>;
+	public final alert:Signal<String>;
 
-	public function new() {}
+	public function new() {
+		scroller = new ScrollController();
+		status = new Signal<String>("Ready");
+		alert = new Signal<String>("None");
+	}
 
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function equals(other:CoalesceScene):Bool
+		return scroller == other.scroller && status == other.status && alert == other.alert;
 
 	public function body(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("coalesce-root"), LayoutVisualKind.Box,

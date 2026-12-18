@@ -9,7 +9,6 @@ import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
@@ -162,7 +161,7 @@ import std.test.Expect;
 @:test function componentScopes():Void
 	ComponentScopeMain.componentScopes();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
-@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements Component {
+@:access(haxeon.ui.core.ViewRoot) private struct NativeScopeFixture implements Component implements Equatable {
 	public static final Kind = new StyleType("native-scope-fixture");
 
 	final key:String;
@@ -176,6 +175,7 @@ import std.test.Expect;
 	// Each fixture is placed at its own key, as a caller placing several would with `buildKeyed`.
 	public function place(context:BuildContext, ?modifier:RootModifier):ViewRoot
 		return context.buildKeyed(new Key(key), this, modifier);
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function equals(other:NativeScopeFixture):Bool
+		return key == other.key && make == other.make;
 	public function body(context:BuildContext):ViewRoot return make(context);
 }

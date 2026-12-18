@@ -60,11 +60,11 @@ import std.process.OperatingSystem;
 #end
 /**
  * A text editor composed from a Haxe box and a native text primitive. A component: its inputs are its
- * configuration, compared as `inputsEqual` says, and its body also depends on its editor state, which wakes it on
+ * configuration, compared as its `equals` says, and its body also depends on its editor state, which wakes it on
  * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
  * building are inputs, compared by identity.
  */
-class TextField implements Stateful<TextFieldState> {
+struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
 	public static final Kind = new StyleType("text-field");
 
@@ -331,9 +331,8 @@ class TextField implements Stateful<TextFieldState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TextField)) return false;
-		var other:TextField = cast previous;
+	/** Whether `other` describes the same TextField. */
+	public function equals(other:TextField):Bool {
 		if (styleId != other.styleId || value != other.value || renderWhitespace != other.renderWhitespace
 			|| !haxeon.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
 			|| placeholder != other.placeholder || ellipsizeWhenUnfocused != other.ellipsizeWhenUnfocused
@@ -378,7 +377,7 @@ class TextField implements Stateful<TextFieldState> {
 		return buildField(context, context.rootId("field"), state);
 
 	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
-		var latest = context.latestOf(this);
+		var latest:Void->TextField = context.latest();
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
 		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
@@ -683,15 +682,21 @@ class TextField implements Stateful<TextFieldState> {
 		var drag = state.drag;
 		var touchPan = readOnly && multiline ? state.touchPan() : null;
 		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
+		// Runs on every layout, so it reads the newest description in its box through the running scope, at each use: a
+		// local held across calls, or a closure argument as `latestHandler` passes it, would copy it each time.
+		final owner = context.runningScope();
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			drag.layoutResolved();
-			var resolvedHandler = latest().onLayoutResolved;
+			var resolvedHandler = (cast owner.latest:TextField).onLayoutResolved;
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			if (multiline && !readOnly
 				&& editorContent.resolved != null
 				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
-			latest().syncCursor(editor, context, id, geometry);
+			// A call copies the description out of its box: make it only when the caret is used (see syncCursor).
+			if (editor.focused || (cast owner.latest:TextField).onCaretRect != null
+				|| (cast owner.latest:TextField).onDiagnostics != null)
+				(cast owner.latest:TextField).syncCursor(editor, context, id, geometry);
 		});
 		node.on(UiEventKind.Focus, _ -> {
 			if (!enabled) return;

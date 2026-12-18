@@ -26,7 +26,7 @@ import haxeon.ui.widgets.collections.VirtualWindow;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 /** Fixed-row virtual grid with optional variable-width columns. */
-class VirtualGrid implements Stateful<VirtualGridState> {
+struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	static final SlotKey = new haxeon.ui.core.Key("virtual-grid");
 
 	/** The kind of component it is, "virtual-grid". */
@@ -119,9 +119,8 @@ class VirtualGrid implements Stateful<VirtualGridState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualGrid)) return false;
-		var other:VirtualGrid = cast previous;
+	/** Whether `other` describes the same VirtualGrid. */
+	public function equals(other:VirtualGrid):Bool {
 		return rowCount == other.rowCount && columnCount == other.columnCount
 			&& rowHeight == other.rowHeight && columnWidth == other.columnWidth && cellBuilder == other.cellBuilder
 			&& keyForCell == other.keyForCell && controller == other.controller
@@ -226,7 +225,7 @@ class VirtualGrid implements Stateful<VirtualGridState> {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-private class VirtualGridRow implements Component {
+private struct VirtualGridRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-grid-row". */
 	public static final Kind = new StyleType("virtual-grid-row");
 
@@ -287,6 +286,10 @@ private class VirtualGridRow implements Component {
 	/** A row is a component, so what its cells read runs it again alone; a new description always builds it again. */
 	public function kind():StyleType
 		return Kind;
+
+	/** Never equal: its cell builders read the caller's state as it is now. */
+	public function equals(other:VirtualGridRow):Bool
+		return false;
 
 	public function body(context:BuildContext):ViewRoot {
 		{

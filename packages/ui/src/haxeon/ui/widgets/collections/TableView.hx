@@ -24,7 +24,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
-class TableView implements Stateful<TableState> {
+struct TableView implements Stateful<TableState> implements Equatable {
 	static final SlotKey = new haxeon.ui.core.Key("table-view");
 
 	/** The kind of component it is, "table-view". */
@@ -154,9 +154,8 @@ class TableView implements Stateful<TableState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TableView)) return false;
-		var other:TableView = cast previous;
+	/** Whether `other` describes the same TableView. */
+	public function equals(other:TableView):Bool {
 		if (columns.length != other.columns.length) return false;
 		for (index in 0...columns.length) if (columns[index] != other.columns[index]) return false;
 		return rowCount == other.rowCount && rowHeight == other.rowHeight
@@ -448,7 +447,7 @@ private class TableHeader implements View {
 	}
 }
 
-private class TableHeaderCell implements Stateful<TableColumnResizeState> {
+private struct TableHeaderCell implements Stateful<TableColumnResizeState> implements Equatable {
 	/** The kind of component it is, "table-header-cell". */
 	public static final Kind = new StyleType("table-header-cell");
 
@@ -475,6 +474,10 @@ private class TableHeaderCell implements Stateful<TableColumnResizeState> {
 
 	public function kind():StyleType
 		return Kind;
+
+	/** Never equal: its callbacks and column read the table's state as it is now. */
+	public function equals(other:TableHeaderCell):Bool
+		return false;
 
 	public function createState(context:BuildContext):TableColumnResizeState
 		return new TableColumnResizeState();

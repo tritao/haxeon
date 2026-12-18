@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Component;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -30,7 +29,7 @@ import haxeon.ui.LayoutStyle.LayoutAlignmentX;
  * reports the opposite of `checked` through `onChange`, and the control shows the new value once the caller keeps it in
  * tracked state (a `Signal` or an `Observable` field) and describes the control again with it.
  */
-class BinaryControl implements Component {
+struct BinaryControl implements Component implements Equatable {
 	/** The kind of component it is, "binary-control". */
 	public static final Kind = new StyleType("binary-control");
 
@@ -117,9 +116,8 @@ class BinaryControl implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is BinaryControl)) return false;
-		var other:BinaryControl = cast previous;
+	/** Whether `other` describes the same BinaryControl. */
+	public function equals(other:BinaryControl):Bool {
 		return styleId == other.styleId && label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& checked == other.checked && indeterminate == other.indeterminate && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && toggle == other.toggle
@@ -210,7 +208,7 @@ class BinaryControl implements Component {
 		Text.styleText(context, labelNode, TextRole.Body, null, null, computed);
 		node.add(labelNode);
 
-		var latest = context.latestOf(this);
+		var latest:Void->BinaryControl = context.latest();
 		var activate = (event:UiEvent) -> {
 			var current = latest();
 			if (!current.enabled) return;

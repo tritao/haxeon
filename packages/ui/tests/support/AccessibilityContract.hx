@@ -63,8 +63,7 @@ class AccessibilityContract {
 		var firstTabSelected = firstTabRecord.states.contains(AccessibilityState.Selected);
 		if (tabOrientation != expectedTabOrientation || !tabHasSelect || !firstTabSelected) return 1;
 		if (!context.accessibilityAction(secondTabNode.id.value,
-			AccessibilityRequestAction.Select, null, -1, -1, 1) || tabs.selectedKey != "second"
-			|| changes != 1) return 2;
+			AccessibilityRequestAction.Select, null, -1, -1, 1) || changes != 1) return 2;
 		tabsRoot = context.submit(tabs, frame);
 		var selectedTab:Null<Semantics> = cast findAccessibleNode(tabsRoot, AccessibilityRole.Tab, "Second").semantics;
 		if (selectedTab == null || !selectedTab.states.contains(AccessibilityState.Selected)) return 3;

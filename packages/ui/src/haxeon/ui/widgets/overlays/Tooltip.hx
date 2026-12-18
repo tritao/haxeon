@@ -29,7 +29,7 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Informational tooltip layered above its anchor. Content never participates in pointer hit testing. */
-class Tooltip implements Stateful<TooltipState> {
+struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	/** The style type of the tip, "tooltip". */
 	public static final Kind = new StyleType("tooltip");
 
@@ -189,9 +189,8 @@ class Tooltip implements Stateful<TooltipState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Tooltip)) return false;
-		var other:Tooltip = cast previous;
+	/** Whether `other` describes the same Tooltip. */
+	public function equals(other:Tooltip):Bool {
 		return styleId == other.styleId && Child.same(anchor, other.anchor) && Child.same(content, other.content)
 			&& x == other.x
 			&& y == other.y
@@ -612,7 +611,7 @@ private class TooltipGroupWait implements DelayedAnimation {
 }
 
 /** Lift tooltip surfaces out of clipped stacking contexts before layout. */
-class TooltipOverlayHost implements Stateful<LiftedTooltips> {
+struct TooltipOverlayHost implements Stateful<LiftedTooltips> implements Equatable {
 	/** The kind of component it is, "tooltip-overlay-host". */
 	public static final Kind = new StyleType("tooltip-overlay-host");
 
@@ -624,8 +623,9 @@ class TooltipOverlayHost implements Stateful<LiftedTooltips> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is TooltipOverlayHost && content == (cast previous:TooltipOverlayHost).content;
+	/** Whether `other` shows the same content (`Child.same`). */
+	public function equals(other:TooltipOverlayHost):Bool
+		return Child.same(content, other.content);
 
 	public function createState(context:BuildContext):LiftedTooltips
 		return new LiftedTooltips();

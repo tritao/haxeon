@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.Component;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -16,7 +15,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
-class Chip implements Component {
+struct Chip implements Component implements Equatable {
 	/** The style type of its root, "chip". */
 	public static final Kind = new StyleType("chip");
 
@@ -57,9 +56,8 @@ class Chip implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Chip)) return false;
-		var other:Chip = cast previous;
+	/** Whether `other` describes the same Chip. */
+	public function equals(other:Chip):Bool {
 		return styleId == other.styleId && label == other.label && (onClick == null) == (other.onClick == null)
 			&& active == other.active
 			&& sameTrailing(trailing, other.trailing) && haxeon.Diff.mask(style, other.style) == 0;
@@ -98,7 +96,7 @@ class Chip implements Component {
 		if (active) semantics.states |= AccessibilityState.Selected;
 		node.semantics = semantics;
 		if (onClick != null) {
-			var latest = context.latestOf(this);
+			var latest:Void->Chip = context.latest();
 			node.onActivate((_:UiEvent) -> {
 				var handler = latest().onClick;
 				if (handler != null) handler();

@@ -119,9 +119,9 @@ Decided 2026-11-27, after every widget became a component and the self-updating 
 
 **A component is an immutable description, built in one call.** Every input is a `final` field set by its constructor,
 which callers call with [named arguments](../../../docs/design/NAMED_ARGUMENTS.md); no configuration is set afterwards.
-The class has identity, which `latestOf`, a kept body's newest description and the same-instance fast path use.
-`inputsEqual` compares the inputs: values by `==` (arrays element by element), the style by `Diff.mask`, event
-callbacks by presence (called through the newest description) and callbacks the body calls while building by identity.
+It is an `Equatable` struct, whose `equals` compares the inputs: values by `==` (arrays element by element), the style
+by `Diff.mask`, child views by `Child.same`, event callbacks by presence (called through the newest description,
+`BuildContext.latest` and `latestHandler`) and callbacks the body calls while building by identity.
 
 ```haxe
 new TextField(key: "name", placeholder: "Name", onChange: next -> name = next);
@@ -131,7 +131,7 @@ This is the call shape of the [end state below](#beyond-the-end-state-descriptio
 an `Equatable` struct and its constructor the memberwise initializer, with the same names in the same order: callers
 change once. A separate inputs struct (`new TextField(new TextFieldProps(...))`) was considered and left out: callers
 would change to it and back, and the struct would be deleted when the component becomes one; its only gain meanwhile is
-a synthesized `inputsEqual`.
+synthesized equality.
 
 The rules the whole UI follows:
 
@@ -211,26 +211,30 @@ conversion is per component:
 - **Fields, by kind.** A style is a `LayoutStyle` (a value); an event callback a `Null<Handler<F>>` (presence); a child
   a `Child`; a list of children an `Array<Child>` (element by element); anything else its type's equality.
 - **`Child`, a struct around a `View`.** Two are equal when both views are `Equatable` and equal, or when they are the
-  same view: a class component still compares by identity, so a description holding one keeps its body only when the
-  child is the same instance, as today. As components convert, more children compare by value and more bodies keep.
+  same view: a plain view class still compares by identity, so a description holding one keeps its body only when the
+  child is the same instance.
 - **Order.** Leaves first (`Text`, `Icon`, `Spacer`, `Divider`, `Button`), then the containers that hold them (`Row`,
   `Column`, `Padding`, `Stack`), so each conversion makes the next one's children comparable.
 - **A struct view has no identity.** It boxes anew each time it becomes a `View`, so `==` on two `View`s is false for
-  the same description passed twice. Code comparing views compares them with `Child.same`, as every `inputsEqual`
-  that holds a view does. (Done: `Child`, `Keyed`, and the leaves `Text`, `TextStyleOverride`, `Icon`, `Spacer` and
-  `Divider`.)
-- **Components wait for the compiler.** An interface call on a boxed struct copies the struct out of its box, and a
-  component's default `build` boxes that copy again to mount it, so a struct component allocates more on each build
-  than the class it replaces (measured on `Button` with the showcase soak's allocation census). Components convert
-  once an interface call borrows the boxed value and mounting reuses its box.
+  the same description passed twice. Code comparing views compares them with `Child.same`, as every `equals` that
+  holds a view does.
+- **Mounting from the view given.** `BuildContext.build` mounts a component from the view it is given, so no default
+  `build` copies a struct out of its box and boxes it again; a placement of a component's own is its caller's
+  (`Keyed`). The compiler builds a struct holding structs in place, so one held in a local before it is built is not
+  copied besides its box. A struct component then costs one box where the class cost one instance (measured on
+  `Button` with the showcase soak's allocation census).
 
 **Measured before and after each batch**, on the showcase's pages and the UI framework suite: the share of scope
 bodies kept on a parent rerun (the retention rate this is for), allocations per frame (a struct boxes when it becomes
 a `View`, as a class description allocates today), and frame time. A batch lands when retention rises and the other
 two do not regress.
 
-Until then each component writes `inputsEqual` by the rules above; a shared base class for its few common terms was
-considered and left out. The conversion changes no caller, since the constructor becomes the memberwise initializer.
+Done (ADR 0044 step 5): every component that compared its inputs is an `Equatable` struct with a written `equals`
+that compares what its `inputsEqual` did, and `inputsEqual` is gone. A description that is not `Equatable` is never
+equal to another, so its body runs whenever its parent's does: the few class components left (`ScrollView`,
+`TextInput`, `PlotView` among them) never compared their inputs, and converting them is where retention grows next.
+State a description kept (the dock's drag, `Tabs`' shown key) moved to the mount's state; `Checkbox` and `Toggle` are
+abstracts over `BinaryControl`, as a struct has no subclasses.
 
 ## Next steps
 
@@ -243,5 +247,5 @@ considered and left out. The conversion changes no caller, since the constructor
 3. The `willEditRetained` survey, then ADR 0002 stages 6 and 7.
 4. The `View`/`ScopeView` merge (done, and split again by ADR 0044 into plain `View` and `Component`) and the frame
    pipeline (the frame's root is a component, so every frame builds one way).
-5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)), which replaces generating parts of
-   `inputsEqual`.
+5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)) (done but for the class components
+   that never compared their inputs).

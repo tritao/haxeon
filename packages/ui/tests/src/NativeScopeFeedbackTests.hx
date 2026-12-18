@@ -18,7 +18,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
-class FeedbackBody implements Stateful<FeedbackBar> {
+struct FeedbackBody implements Stateful<FeedbackBar> implements Equatable {
 	public static final Kind = new StyleType("body");
 
 	final value:Int;
@@ -29,9 +29,8 @@ class FeedbackBody implements Stateful<FeedbackBar> {
 	}
 	public function kind():StyleType
 		return Kind;
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is FeedbackBody)) return false;
-		var other:FeedbackBody = cast previous;
+	/** Whether `other` describes the same FeedbackBody. */
+	public function equals(other:FeedbackBody):Bool {
 		return value == other.value && revision == other.revision;
 	}
 	public function createState(context:BuildContext):FeedbackBar

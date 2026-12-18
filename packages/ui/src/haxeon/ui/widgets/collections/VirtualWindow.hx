@@ -61,7 +61,7 @@ internal interface VirtualRows {
  * scroll runs it alone; while its collection's generation is the same, it moves the rows it has, builds only the rows
  * that enter and lets go of those that leave.
  */
-internal class VirtualWindow implements Stateful<VirtualWindowState> {
+internal struct VirtualWindow implements Stateful<VirtualWindowState> implements Equatable {
 	/** The kind of component it is, "virtual-window". */
 	public static final Kind = new StyleType("virtual-window");
 
@@ -81,9 +81,8 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualWindow)) return false;
-		var other:VirtualWindow = cast previous;
+	/** Whether `other` describes the same VirtualWindow. */
+	public function equals(other:VirtualWindow):Bool {
 		return other.rows == rows && other.generation == generation;
 	}
 
@@ -105,8 +104,7 @@ internal class VirtualWindow implements Stateful<VirtualWindowState> {
 			keys.push(key);
 		}
 		// The column is the scope's root: the state keeps no node, so a released tree is not kept alive by it.
-		var owner = context.activeScopeFor(this);
-		var column = owner == null ? null : owner.root;
+		var column = context.runningScope().root;
 		var root = column != null && !context.bypassRetention && !range.rowsChanged && state.generation == generation
 			&& state.styleRevision == context.styleRevision
 			&& column.children.length == state.keys.length + 2 ? patch(context, state, column) : buildAll(context,

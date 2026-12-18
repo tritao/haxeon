@@ -1233,7 +1233,7 @@ class BuildContext {
 			previous.placedRun = bodyRun;
 			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
-			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
+			// observe. Its handlers call the new description's callbacks through latest; the caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
 			previous.keep(component, slot, styleParent, scopedSheets);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
@@ -1334,18 +1334,14 @@ class BuildContext {
 
 	/**
 	 * Whether `next` describes what `previous` did: by value when both are `Equatable` (structs, whose `==` the compiler
-	 * writes), else by the class component's `inputsEqual`.
+	 * writes or their `equals` gives). A description that is not `Equatable` is never the same as another.
 	 */
 	internal static function sameInputs(previous:View, next:ScopedView):Bool {
-		if (isEquatable(previous) && isEquatable(next)) {
-			var before:Equatable = cast previous, after:Equatable = cast next;
-			return before == after;
-		}
-		return next.inputsEqual(previous);
+		if (!(previous is Equatable) || !(next is Equatable))
+			return false;
+		var before:Equatable = cast previous, after:Equatable = cast next;
+		return before == after;
 	}
-
-	static inline function isEquatable(view:View):Bool
-		return view is Equatable;
 
 	function addComponentScope(owner:ComponentScope):Void {
 		componentScopeIndex.set(owner.resourceId.rawValue, componentScopes.length);
@@ -1376,7 +1372,7 @@ class BuildContext {
 	 * For a component's body: a handler that calls `handle` with the newest description of the component whose body is
 	 * running, and its argument. A handler outlives the body run that made it, and a parent run with equal inputs keeps the
 	 * body while recording a new description, whose callbacks the handler must call. A struct description is a new box each
-	 * time it is a `View`, so it is found by the running scope, not by identity as `latestOf` finds a class instance.
+	 * time it is a `View`, so it is found by the running scope.
 	 */
 	public function latestHandler<T:View, A>(@:escaping handle:(T, A) -> Void):A->Void {
 		var current = activeComponentScope;
@@ -1387,20 +1383,23 @@ class BuildContext {
 	}
 
 	/**
-	 * For a component's body: the newest description of `component`, as handlers that outlive this run must read callbacks.
-	 * A parent run with equal inputs keeps the body and only records its new description.
+	 * For a component's body: a reader of the newest description of the component whose body is running, for handlers
+	 * that outlive this run and read more than one callback (`latestHandler` for one handler).
 	 */
-	public function latestOf<T:ScopedView>(component:T):Void->T {
+	public function latest<T:View>():Void->T {
 		var current = activeComponentScope;
-		if (current == null || current.component != component) return () -> component;
+		if (current == null)
+			throw new Exception("latest is for a component's body");
 		final owner:ComponentScope = current;
 		return () -> cast owner.latest;
 	}
 
-	/** The active scope owning `component`, or null outside its component scope; lets internal widgets read `owner.latest` without an extra closure. */
-	internal function activeScopeFor(component:ScopedView):Null<ComponentScope> {
+	/** The scope of the component whose body is running; for a component's body. */
+	internal function runningScope():ComponentScope {
 		var current = activeComponentScope;
-		return current != null && current.component == component ? current : null;
+		if (current == null)
+			throw new Exception("runningScope is for a component's body");
+		return current;
 	}
 
 	internal function deferRootIdentity():Null<NodeId> {

@@ -13,7 +13,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component kept while its key and value are equal, whatever builder each description brings. */
-@:access(haxeon.ui.core.ViewRoot) class PropsChild implements Component {
+@:access(haxeon.ui.core.ViewRoot) struct PropsChild implements Component implements Equatable {
 	public static final Kind = new StyleType("props-child");
 
 	final key:String;
@@ -26,9 +26,8 @@ import std.test.Expect;
 	}
 	public function kind():StyleType
 		return Kind;
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PropsChild)) return false;
-		var other:PropsChild = cast previous;
+	/** Whether `other` describes the same PropsChild. */
+	public function equals(other:PropsChild):Bool {
 		return key == other.key && value == other.value;
 	}
 	public function body(context:BuildContext):ViewRoot return make().build(context).node();

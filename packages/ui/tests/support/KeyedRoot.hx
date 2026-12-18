@@ -9,7 +9,7 @@ import haxeon.ui.style.StyleType;
  * the frame reused, while nothing its body read changed; another key runs its body again. The body builds the view
  * `make` returns, so a test can rebuild on purpose by changing the key, or hold the frame by keeping it.
  */
-class KeyedRoot implements Component {
+struct KeyedRoot implements Component implements Equatable {
 	public static final Kind = new StyleType("keyed-root");
 
 	public final key:String;
@@ -24,8 +24,8 @@ class KeyedRoot implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is KeyedRoot && (cast previous:KeyedRoot).key == key;
+	public function equals(other:KeyedRoot):Bool
+		return key == other.key;
 
 	public function body(context:BuildContext):ViewRoot
 		return make().build(context);

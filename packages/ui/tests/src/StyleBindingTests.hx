@@ -19,7 +19,7 @@ import std.test.Expect;
  * A component whose body reads `label` and binds its box's background to `shade` and its width to `wide`: what the
  * binding reads is the binding's, so a change to it runs no body.
  */
-@:access(haxeon.ui.core.ViewRoot) class ShadedBox implements Component {
+@:access(haxeon.ui.core.ViewRoot) struct ShadedBox implements Component implements Equatable {
 	public static final Kind = new StyleType("shaded");
 
 	public static var bodies = 0;
@@ -38,7 +38,8 @@ import std.test.Expect;
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool return previous is ShadedBox;
+	public function equals(other:ShadedBox):Bool
+		return true;
 
 	public function body(context:BuildContext):ViewRoot {
 		bodies++;
@@ -144,7 +145,7 @@ function shadedScenario(verify:Bool):Void {
 #end
 
 /** A component that, once built, writes what its binding reads from `afterBuild`, as a widget syncing its state does. */
-@:access(haxeon.ui.core.ViewRoot) class SyncedBox implements Component {
+@:access(haxeon.ui.core.ViewRoot) struct SyncedBox implements Component implements Equatable {
 	public static final Kind = new StyleType("synced");
 
 	public static var box:Null<RenderNode> = null;
@@ -156,7 +157,8 @@ function shadedScenario(verify:Bool):Void {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool return previous is SyncedBox;
+	public function equals(other:SyncedBox):Bool
+		return true;
 
 	public function body(context:BuildContext):ViewRoot {
 		var node = context.createNode(context.rootId("synced-box"), LayoutVisualKind.Box);
@@ -182,7 +184,7 @@ function shadedScenario(verify:Bool):Void {
 #end
 
 /** A component whose binding styles its own root, which its caller sizes through a modifier. */
-@:access(haxeon.ui.core.ViewRoot) class BoundRoot implements Component {
+@:access(haxeon.ui.core.ViewRoot) struct BoundRoot implements Component implements Equatable {
 	public static final Kind = new StyleType("bound-root");
 
 	public static var root:Null<RenderNode> = null;
@@ -194,7 +196,8 @@ function shadedScenario(verify:Bool):Void {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool return previous is BoundRoot;
+	public function equals(other:BoundRoot):Bool
+		return true;
 
 	public function body(context:BuildContext):ViewRoot {
 		var node = context.createNode(context.rootId("bound-root"), LayoutVisualKind.Box);

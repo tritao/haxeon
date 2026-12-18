@@ -30,7 +30,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * window. Unmeasured rows use the model estimate until they enter that
  * window, so variable-height scroll positions can converge as rows are seen.
  */
-class ListView implements Stateful<ListViewState> {
+struct ListView implements Stateful<ListViewState> implements Equatable {
 	/** The kind of component it is, "list-view". */
 	public static final Kind = new StyleType("list-view");
 
@@ -119,9 +119,8 @@ class ListView implements Stateful<ListViewState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ListView)) return false;
-		var other:ListView = cast previous;
+	/** Whether `other` describes the same ListView. */
+	public function equals(other:ListView):Bool {
 		return model == other.model && controller == other.controller
 			&& listController == other.listController && selectedIndex == other.selectedIndex
 			&& onSelectionChanged == other.onSelectionChanged && onItemActivated == other.onItemActivated
@@ -535,7 +534,7 @@ private class ListRows implements VirtualRows {
  * One row, a scope of its own: it holds what it shows and calls its list for the rest, so a row that stays in the
  * window with the same item, place and state is kept, and only rows that come into view build.
  */
-private class ListViewRow implements Component {
+private struct ListViewRow implements Component implements Equatable {
 	/** The kind of component it is, "list-view-row". */
 	public static final Kind = new StyleType("list-view-row");
 
@@ -565,9 +564,8 @@ private class ListViewRow implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ListViewRow)) return false;
-		var other:ListViewRow = cast previous;
+	/** Whether `other` describes the same ListViewRow. */
+	public function equals(other:ListViewRow):Bool {
 		return other.list == list && other.model == model && other.itemKey == itemKey && other.setSize == setSize
 			&& other.index == index
 			&& other.extent == extent && other.selected == selected && other.label == label

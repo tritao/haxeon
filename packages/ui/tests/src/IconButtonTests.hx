@@ -3,7 +3,6 @@ import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
@@ -82,7 +81,7 @@ import std.test.Expect;
 }
 
 /** A component whose only input is the model its undo button calls. */
-@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements Component {
+@:access(haxeon.ui.core.ViewRoot) private struct HistoryRow implements Component implements Equatable {
 	public static final Kind = new StyleType("history");
 
 	public static var builds = 0;
@@ -94,9 +93,8 @@ import std.test.Expect;
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		return (previous is HistoryRow) && (cast previous:HistoryRow).owner == owner;
-	}
+	public function equals(other:HistoryRow):Bool
+		return owner == other.owner;
 
 
 	public function body(context:BuildContext):ViewRoot {

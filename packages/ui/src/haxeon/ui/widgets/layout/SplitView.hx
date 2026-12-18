@@ -25,7 +25,7 @@ import haxeon.ui.theme.ThemeTokens;
 	Two-pane composition with a controlled, draggable leading or trailing
 	pane. The caller owns persistence, routing, and responsive collapse policy.
 */
-class SplitView implements Stateful<SplitState> {
+struct SplitView implements Stateful<SplitState> implements Equatable {
 	/** The kind of component it is, "split-view". */
 	public static final Kind = new StyleType("split-view");
 
@@ -125,9 +125,8 @@ class SplitView implements Stateful<SplitState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is SplitView)) return false;
-		var other:SplitView = cast previous;
+	/** Whether `other` describes the same SplitView. */
+	public function equals(other:SplitView):Bool {
 		return Child.same(leading, other.leading) && Child.same(trailing, other.trailing)
 			&& orientation == other.orientation && resizableSide == other.resizableSide && extent == other.extent
 			&& minimumExtent == other.minimumExtent && maximumExtent == other.maximumExtent
@@ -241,7 +240,7 @@ class SplitView implements Stateful<SplitState> {
 				numericMaximum = maximumExtent
 			};
 			divider.semantics = dividerSemantics;
-			installDividerHandlers(divider, horizontal, pane, context.latestOf(this));
+			installDividerHandlers(divider, horizontal, pane, context.latest());
 			if (dividerHairline) {
 				// A zero-sized flow anchor marks the shared pane edge. Only the
 				// absolute hit target overlaps the panes; no resize gutter is reserved.

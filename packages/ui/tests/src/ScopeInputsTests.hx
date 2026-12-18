@@ -44,13 +44,15 @@ class ScopeInputsMain {
 			labelView: new Text("Saved"))) return Expect.fail("check 16");
 		var icon = new IconButton(IconName.Check, "Save", activate);
 		var equalIcon = new IconButton(IconName.Check, "Save", activate);
-		if (!icon.inputsEqual(equalIcon) || icon.inputsEqual(left)) return Expect.fail("check 7");
-		if (!icon.inputsEqual(new IconButton(IconName.Check, "Save", alternate)))
+		// Descriptions of two kinds are never equal, as the framework compares them through `Equatable`.
+		var iconValue:Equatable = icon, buttonValue:Equatable = left;
+		if (icon != equalIcon || iconValue == buttonValue) return Expect.fail("check 7");
+		if (icon != new IconButton(IconName.Check, "Save", alternate))
 			return Expect.fail("check 8");
 		var unequal = false;
 		Expect.noAllocations("scope-inputs", () -> {
 			for (_ in 0...1024)
-				if (left != equal || !icon.inputsEqual(equalIcon))
+				if (left != equal || icon != equalIcon)
 					unequal = true;
 		});
 		if (unequal) return Expect.fail("check 9");

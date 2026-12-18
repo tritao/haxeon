@@ -33,7 +33,7 @@ import haxeon.ui.theme.ThemeTokens;
  * stable sections and delegates row editing to PropertyEditor, preserving the
  * same binding, validation, custom-extension, and undo behavior.
  */
-class PropertyInspector implements Stateful<PropertyInspectorState> {
+struct PropertyInspector implements Stateful<PropertyInspectorState> implements Equatable {
 	/** The kind of component it is, "property-inspector". */
 	public static final Kind = new StyleType("property-inspector");
 
@@ -136,9 +136,8 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PropertyInspector)) return false;
-		var other:PropertyInspector = cast previous;
+	/** Whether `other` describes the same PropertyInspector. */
+	public function equals(other:PropertyInspector):Bool {
 		if (registry != other.registry || controller != other.controller || enabled != other.enabled
 			|| labelWidth != other.labelWidth || stackedRows != other.stackedRows || searchQuery != other.searchQuery
 			|| scrollable != other.scrollable || showScrollbar != other.showScrollbar || label != other.label

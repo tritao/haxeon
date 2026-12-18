@@ -166,8 +166,11 @@ class UiContext implements Disposable {
 	/** The root `submit` is building, set only while it builds. */
 	var submittingView:Null<View>;
 
-	/** The component over the root `submit` builds: the frame's tree is its body (`BuildContext.frameRootNode`). */
-	final rootView:RootView;
+	/**
+	 * The component over the root `submit` builds: the frame's tree is its body (`BuildContext.frameRootNode`). Boxed
+	 * once, so a frame does not box it again.
+	 */
+	final rootView:ScopedView;
 	final hitTestIds:Array<Int>;
 
 	/** Picks the hit path from the submitted tree; made once, so a frame allocates no picker closure. */
@@ -1810,14 +1813,16 @@ class UiContext implements Disposable {
  * The frame's root component: its body builds the view `submit` was given, so what that reads and builds are a
  * component's subscriptions and body, run again like any other.
  */
-private class RootView implements Component {
+private struct RootView implements Component implements Equatable {
 	final submitting:Void->View;
 
 	public function new(@:escaping submitting:Void->View) this.submitting = submitting;
 
 	public function kind():StyleType return ThemeRules.RootType;
 
-	public function inputsEqual(previous:View):Bool return previous == this;
+	/** Always: a context has one, built again only when what its body read changes. */
+	public function equals(other:RootView):Bool
+		return true;
 
 	public function body(context:BuildContext):ViewRoot return submitting().build(context);
 }

@@ -238,6 +238,14 @@ class FrameworkSmoke {
 		them puts them: the layout matches one with every group shaped, wherever its shaped groups are. A group shaped
 		above the scroll anchor reports how far it moved the content there. */
 	/** A frame whose feedback passes never settle fails naming the code that kept writing what it read. */
+	/** The drag over the dock workspace mounted at `root`, which its mount's state holds. */
+	static function dockInteraction(ui:UiContext, root:Null<RenderNode>):haxeon.ui.docking.DockWorkspaceInteraction {
+		var state = root == null ? null : @:privateAccess ui.buildContext.mountStateOf(root,
+			haxeon.ui.docking.DockWorkspace.DockWorkspaceState);
+		if (state == null) throw new haxe.Exception("No dock workspace is mounted there");
+		return @:privateAccess state.interaction;
+	}
+
 	static function unsettledFeedbackNamesItsWriter(fonts:FontCollection):Bool {
 		var context = new UiContext(null, fonts);
 		context.diagnose(diagnostics);
@@ -3056,7 +3064,7 @@ class FrameworkSmoke {
 		var secondTabGeometry:ResolvedLayoutItem = cast secondTab.resolved;
 		context.pointerDown(secondTabGeometry.x + 2.0, secondTabGeometry.y + 2.0, 0);
 		context.pointerUp(secondTabGeometry.x + 2.0, secondTabGeometry.y + 2.0, 0);
-		if (tabs.selectedKey != "second" || tabChanges != 1) return 95;
+		if (tabChanges != 1) return 95;
 		tabsRoot = context.submit(tabs, tabsFrame);
 		var secondPage:Semantics = cast tabsRoot.children[1].semantics;
 		if (secondPage.role != AccessibilityRole.TabPanel || secondPage.label != "Second"
@@ -6676,11 +6684,12 @@ class FrameworkSmoke {
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		if (tabPlatformCaptureStates.length != 0) return failDock();
 		uiContext.pointerMove(ownPaneX, ownPaneY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerUp(ownPaneX, ownPaneY, 0);
-		if (singletonWorkspace.interaction.preview != null || uiContext.events.hasPointerCapture(singletonSourceId)
+		if (dockInteraction(uiContext, singletonRoot).preview != null
+			|| uiContext.events.hasPointerCapture(singletonSourceId)
 			|| tabPlatformCaptureStates.length != 0) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Split(_, _, DockNode.Panel("single-source"), DockNode.Panel("single-target")):
@@ -6690,11 +6699,11 @@ class FrameworkSmoke {
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
@@ -6733,16 +6742,16 @@ class FrameworkSmoke {
 		targetY = targetBounds.y + targetBounds.height * 0.5;
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerLeave();
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
@@ -6781,10 +6790,10 @@ class FrameworkSmoke {
 		targetY = targetBounds.y + targetBounds.height * 0.5;
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null
+		if (dockInteraction(uiContext, singletonRoot).preview == null
 			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		// A header needs a drop indicator only while it is the current tab drop target.
-		var tabPreview = singletonWorkspace.interaction.preview;
+		var tabPreview = dockInteraction(uiContext, singletonRoot).preview;
 		if (tabPreview == null || tabPreview.targetPanelId != "single-target"
 			|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter))
 			return failDock();
@@ -6803,7 +6812,8 @@ class FrameworkSmoke {
 			&& child.style.zIndex == 2) sawTabIndicator = true;
 		if (!sawTabIndicator) return failDock();
 		uiContext.key(UiEventKind.KeyDown, UiKey.Escape);
-		if (singletonWorkspace.interaction.draggingPanelId != null || singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).draggingPanelId != null
+			|| dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.setPointerCaptureHandler(null);
 		var changes = 0;
@@ -6829,11 +6839,11 @@ class FrameworkSmoke {
 		var tabsBounds = tabsNode.globalBounds();
 		var centerX = tabsBounds.x + tabsBounds.width * 0.5;
 		var centerY = tabsBounds.y + tabsBounds.height * 0.5;
-		if (!workspace.interaction.beginTabDrag("inspector", 11, centerX, centerY)
-			|| !workspace.interaction.moveTabDrag("inspector",
+		if (!dockInteraction(uiContext, workspaceRoot).beginTabDrag("inspector", 11, centerX, centerY)
+			|| !dockInteraction(uiContext, workspaceRoot).moveTabDrag("inspector",
 			11,
 			centerX,
-			centerY) || workspace.interaction.preview == null) return failDock();
+			centerY) || dockInteraction(uiContext, workspaceRoot).preview == null) return failDock();
 		// The drag preview must submit while the pointer is held, including when
 		// the target panel's own root is a Text or Box render node.
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
@@ -6842,7 +6852,8 @@ class FrameworkSmoke {
 			if (node.styleType == "dock-drop-preview"
 				&& node.visualKind == LayoutVisualKind.Custom) sawDropPreview = true;
 		});
-		if (!sawDropPreview || !workspace.interaction.endTabDrag("inspector", 11, centerX, centerY)) return failDock();
+		if (!sawDropPreview || !dockInteraction(uiContext, workspaceRoot).endTabDrag("inspector", 11, centerX, centerY))
+			return failDock();
 		if (!model.restore(snapshot)) return failDock();
 		var snapshotJson = model.snapshotJson();
 		if (snapshotJson == null || snapshotJson.length == 0 || !model.restoreJson(snapshotJson)) return failDock();
@@ -6897,7 +6908,7 @@ class FrameworkSmoke {
 		uiContext.pointerDown(inspectorX, inspectorY, 0);
 		uiContext.pointerMove(inspectorX + 12.0, inspectorY);
 		uiContext.pointerUp(inspectorX + 12.0, inspectorY, 0);
-		if (workspace.interaction.draggingPanelId != null
+		if (dockInteraction(uiContext, workspaceRoot).draggingPanelId != null
 			|| model.activePanelId != "inspector" || !model.restore(snapshot)) return failDock();
 		if (!model.close("console") || model.isOpen("console") || !model.open("console", "viewport")) return failDock();
 		if (!model.restore(snapshot) || !model.isOpen("console") || model.activePanelId != "console") return failDock();

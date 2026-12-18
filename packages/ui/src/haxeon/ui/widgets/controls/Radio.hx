@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Component;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -21,7 +20,7 @@ import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
-class Radio implements Component {
+struct Radio implements Component implements Equatable {
 	/** The style type of a radio button, "radio". */
 	public static final Kind = new StyleType("radio");
 
@@ -69,7 +68,7 @@ class Radio implements Component {
 
 	/** Called with `value` when the user chooses this button. */
 	public final onSelect:String->Void;
-	var hasSelectHandler:Bool;
+	final hasSelectHandler:Bool;
 
 	/**
 	 * A single radio button; `RadioGroup` lays out a set of them and keeps one chosen. Throws when `value` is empty.
@@ -95,9 +94,8 @@ class Radio implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Radio)) return false;
-		var other:Radio = cast previous;
+	/** Whether `other` describes the same Radio. */
+	public function equals(other:Radio):Bool {
 		return styleId == other.styleId && label == other.label && value == other.value && selected == other.selected
 			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler
 			&& style == other.style;
@@ -162,7 +160,7 @@ class Radio implements Component {
 		Text.styleText(context, text, TextRole.Body, null, null, computed);
 		node.add(text);
 		if (enabled && hasSelectHandler) {
-			var latest = context.latestOf(this);
+			var latest:Void->Radio = context.latest();
 			var select = (_:UiEvent) -> {
 				latest().onSelect(value);
 			};

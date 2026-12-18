@@ -30,12 +30,9 @@ import haxeon.ui.docking.DockWorkspaceInteraction;
 import haxeon.platform.PlatformClock;
 
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
-class DockWorkspace implements Stateful<DockWorkspaceState> {
+struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatable {
 	/** The kind of component it is, "dock-workspace". */
 	public static final Kind = new StyleType("dock-workspace");
-
-	/** Where the workspace keeps its panels, apart from the split path to their panes. */
-	static final PanelsKey = new Key("dock-panels");
 
 	/** The style type of the node it draws, "dock-drop-preview". */
 	public static final DropPreviewType = new StyleType("dock-drop-preview");
@@ -52,18 +49,6 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 
 	/** The layout: the panels and how they are split and grouped. */
 	public final model:DockWorkspaceModel;
-	var _interaction:Null<DockWorkspaceInteraction> = null;
-	internal var interaction(get, never):DockWorkspaceInteraction;
-
-	function get_interaction():DockWorkspaceInteraction {
-		var current = _interaction;
-		if (current == null) {
-			current = new DockWorkspaceInteraction(model);
-			_interaction = current;
-		}
-		return current;
-	}
-
 	/** The workspace's box. */
 	public final style:LayoutStyle;
 	/** Available content height when the workspace sits below application chrome. */
@@ -80,11 +65,7 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	public final hiddenPanels:Array<String>;
 	/** Presentation-only zoom onto one panel's pane; preserves the full underlying split tree. */
 	public final zoomedPanel:Null<String>;
-	final panelContents:Map<String, DockPanelContent>;
-	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
-	final paneKeyHash:KeyHash = new KeyHash();
-	/** The scope the workspace builds in: panels are keyed under it, by panel ID (see DockPanelView). */
-	var workspaceSlot:Null<Slot> = null;
+	internal final panelContents:Map<String, DockPanelContent>;
 
 	/**
 	 * A workspace laying out `model`'s panels, `panelContents` building their views. Throws when `key` is empty or
@@ -122,10 +103,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is DockWorkspace)) return false;
-		var other:DockWorkspace = cast previous;
-		if (other == this) return true;
+	/** Whether `other` describes the same DockWorkspace. */
+	public function equals(other:DockWorkspace):Bool {
 		if (model != other.model || availableHeight != other.availableHeight || availableWidth != other.availableWidth
 			|| headerActions != other.headerActions || headerActionsRevision != other.headerActionsRevision
 			|| zoomedPanel != other.zoomedPanel || !sameIds(expandedGroup, other.expandedGroup)
@@ -146,13 +125,61 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		return new DockWorkspaceState(model);
 
 	public function body(context:BuildContext, mount:DockWorkspaceState):ViewRoot {
+		mount.bind(model);
+		return new DockWorkspaceBuild(this, mount.interaction, context.currentSlot()).build(context, mount.labelWidths);
+	}
+
+	static function defaultStyle():LayoutStyle {
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		return result;
+	}
+
+}
+
+/**
+ * One run of a workspace's body: the description, its mount's drag and the slot it builds in. Its panes build their
+ * content with it again when they run by themselves.
+ */
+private class DockWorkspaceBuild {
+	/** Where the workspace keeps its panels, apart from the split path to their panes. */
+	static final PanelsKey = new Key("dock-panels");
+
+	internal final model:DockWorkspaceModel;
+	final style:LayoutStyle;
+	final availableHeight:Null<Float>;
+	final availableWidth:Null<Float>;
+	final headerActions:Null<Array<String>->String->Null<View>>;
+	final headerActionsRevision:String;
+	final expandedGroup:Null<Array<String>>;
+	final hiddenPanels:Array<String>;
+	final zoomedPanel:Null<String>;
+	final panelContents:Map<String, DockPanelContent>;
+	/** The drag in progress over the model, its mount's. */
+	internal final interaction:DockWorkspaceInteraction;
+	/** The scope the workspace builds in: panels are keyed under it, by panel ID (see DockPanelView). */
+	final workspaceSlot:Slot;
+	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
+	final paneKeyHash = new KeyHash();
+
+	public function new(workspace:DockWorkspace, interaction:DockWorkspaceInteraction, workspaceSlot:Slot) {
+		model = workspace.model;
+		style = workspace.style;
+		availableHeight = workspace.availableHeight;
+		availableWidth = workspace.availableWidth;
+		headerActions = workspace.headerActions;
+		headerActionsRevision = workspace.headerActionsRevision;
+		expandedGroup = workspace.expandedGroup;
+		hiddenPanels = workspace.hiddenPanels;
+		zoomedPanel = workspace.zoomedPanel;
+		panelContents = workspace.panelContents;
+		this.interaction = interaction;
+		this.workspaceSlot = workspaceSlot;
+	}
+
+	internal function build(context:BuildContext, labelWidths:DockTextWidthCache):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
-		mount.bind(model);
-		_interaction = mount.interaction;
-		var labelWidths = mount.labelWidths;
-		var baseSlot = context.currentSlot();
-		workspaceSlot = baseSlot;
+		var baseSlot = workspaceSlot;
 		var effectiveRoot = model.root;
 		var isZoomed = false;
 		var zoomed = zoomedPanel;
@@ -421,8 +448,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		var horizontal = axis == DockSplitAxis.Horizontal;
 		var available = horizontal ? availableWidth : availableHeight;
 		if (available <= 0.0) available = 1000.0;
-		var minimum = horizontal ? MinimumHorizontalExtent : MinimumVerticalExtent;
-		var divider = DividerExtent;
+		var minimum = horizontal ? DockWorkspace.MinimumHorizontalExtent : DockWorkspace.MinimumVerticalExtent;
+		var divider = DockWorkspace.DividerExtent;
 		var maximum = available - minimum;
 		if (maximum < minimum) maximum = minimum;
 		var extent = (ratio * available).clamp(minimum, maximum);
@@ -482,19 +509,12 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 
 	function panelView(panelId:String, availableWidth:Float):View {
 		var scope = workspaceSlot;
-		if (scope == null) throw new Exception("Dock panels build only inside a workspace build");
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
 		return descriptor == null ? new Text("Missing panel: " + panelId)
 			: content == null ? new Text("Missing panel content: " + panelId)
 			: new DockPanelPlacement(new DockPanelView(model, descriptor, content, availableWidth, scope, PanelsKey));
 	}
-
-	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		return result;
-	}
-
 }
 
 /** A dock workspace's state while it is mounted: the drag in progress over its model, and its tab labels' widths. */
@@ -520,7 +540,7 @@ class DockWorkspaceState {
  * A panel's content, as a component keyed under the workspace rather than the split path to its pane, so a panel keeps
  * its state when the layout around it changes: a neighbour closing, or the panel moving to another split.
  */
-private class DockPanelView implements Component {
+private struct DockPanelView implements Component implements Equatable {
 	/** The kind of component it is, "dock-panel". */
 	public static final Kind = new StyleType("dock-panel");
 
@@ -554,9 +574,7 @@ private class DockPanelView implements Component {
 	 * A panel that observes what it reads is kept while its model and width are the same; any other builds again. Its
 	 * callbacks belong to its model, even when another has a panel of the same ID.
 	 */
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is DockPanelView)) return false;
-		var other:DockPanelView = cast previous;
+	public function equals(other:DockPanelView):Bool {
 		return content.observed && other.content.observed && model == other.model
 			&& descriptor.id == other.descriptor.id && availableWidth == other.availableWidth;
 	}
@@ -583,11 +601,11 @@ private class DockPanelView implements Component {
 }
 
 /** One pane showing one selected panel; kept while its tab strip, panel and interaction are the same. */
-private class DockPaneView implements Stateful<DockPaneTargets> {
+private struct DockPaneView implements Stateful<DockPaneTargets> implements Equatable {
 	/** The kind of component it is, "dock-pane". */
 	public static final Kind = new StyleType("dock-pane");
 
-	final workspace:DockWorkspace;
+	final workspace:DockWorkspaceBuild;
 	final panelIds:Array<String>;
 	final activePanelId:Null<String>;
 	final selected:Null<String>;
@@ -599,7 +617,7 @@ private class DockPaneView implements Stateful<DockPaneTargets> {
 	final keyA:Int;
 	final keyB:Int;
 
-	public function new(workspace:DockWorkspace,
+	public function new(workspace:DockWorkspaceBuild,
 			panelIds:Array<String>,
 			activePanelId:Null<String>,
 			selected:Null<String>,
@@ -629,9 +647,8 @@ private class DockPaneView implements Stateful<DockPaneTargets> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is DockPaneView)) return false;
-		var other:DockPaneView = cast previous;
+	/** Whether `other` describes the same DockPaneView. */
+	public function equals(other:DockPaneView):Bool {
 		return keepable && other.keepable && keyA == other.keyA && keyB == other.keyB
 			&& activePanelId == other.activePanelId && workspace.model == other.workspace.model
 			&& workspace.interaction == other.workspace.interaction;
@@ -735,7 +752,7 @@ private class DockDropTargetView implements View {
 }
 
 /** Component-isolated outer-edge drop overlay so `interaction.preview` only invalidates this overlay, never the whole workspace. */
-private class DockOuterDropOverlay implements Component {
+private struct DockOuterDropOverlay implements Component implements Equatable {
 	/** The kind of component it is, "dock-outer-drop-overlay". */
 	public static final Kind = new StyleType("dock-outer-drop-overlay");
 
@@ -746,9 +763,8 @@ private class DockOuterDropOverlay implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is DockOuterDropOverlay)) return false;
-		var other:DockOuterDropOverlay = cast previous;
+	/** Whether `other` describes the same DockOuterDropOverlay. */
+	public function equals(other:DockOuterDropOverlay):Bool {
 		return interaction == other.interaction;
 	}
 

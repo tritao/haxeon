@@ -14,7 +14,7 @@ import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
-private class Body implements Component {
+private struct Body implements Component implements Equatable {
 	public static final Kind = new StyleType("body");
 
 	final size:Signal<Int>;
@@ -24,7 +24,8 @@ private class Body implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool return false;
+	public function equals(other:Body):Bool
+		return false;
 
 	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(size.value), height = LayoutAxis.fixed(20)};

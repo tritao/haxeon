@@ -41,7 +41,7 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
+internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> implements Equatable {
 	/** The style type of the options list, "selection-popup". */
 	public static final Kind = new StyleType("selection-popup");
 
@@ -103,9 +103,8 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is SelectionPopup)) return false;
-		var other:SelectionPopup = cast previous;
+	/** Whether `other` describes the same SelectionPopup. */
+	public function equals(other:SelectionPopup):Bool {
 		if (link != other.link || !sameValue(selectedValue, other.selectedValue) || activeIndex != other.activeIndex
 			|| !trigger.equals(other.trigger) || options.length != other.options.length
 			|| visibleIndices.length != other.visibleIndices.length)
@@ -121,7 +120,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 
 	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
 		var dropdownId = context.rootId("selection-popup");
-		var latest = context.latestOf(this);
+		var latest:Void->SelectionPopup = context.latest();
 		link.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);

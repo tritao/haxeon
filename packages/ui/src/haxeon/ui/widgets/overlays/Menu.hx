@@ -36,7 +36,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
-class Menu implements Stateful<MenuState> {
+struct Menu implements Stateful<MenuState> implements Equatable {
 	/** The kind of component it is, "menu". */
 	public static final Kind = new StyleType("menu");
 
@@ -71,7 +71,7 @@ class Menu implements Stateful<MenuState> {
 
 	/** Called when the menu closes without a choice, by Escape or a click outside. */
 	public final onDismiss:Void->Void;
-	internal var hasDismissHandler(default, null):Bool;
+	internal final hasDismissHandler:Bool;
 	/** Keyboard invocation selects an item; pointer invocation focuses only the menu. */
 	public final selectFirstOnOpen:Bool;
 
@@ -91,9 +91,8 @@ class Menu implements Stateful<MenuState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Menu)) return false;
-		var other:Menu = cast previous;
+	/** Whether `other` describes the same Menu. */
+	public function equals(other:Menu):Bool {
 		if (items.length != other.items.length) return false;
 		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
 		return x == other.x && y == other.y && onDismiss == other.onDismiss

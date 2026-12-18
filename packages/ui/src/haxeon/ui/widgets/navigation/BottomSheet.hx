@@ -53,7 +53,7 @@ class SheetMotion implements Observable implements Disposable {
  * Slides up from the bottom over a scrim; drag the handle down or tap the scrim (or press Escape) to dismiss. It is an
  * overlay like Dialog, so place it last among the siblings it covers; the caller removes it in `onDismiss`.
  */
-class BottomSheet implements Stateful<SheetMotion> {
+struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	/** The style type of its root, "bottom-sheet". */
 	public static final Kind = new StyleType("bottom-sheet");
 
@@ -108,10 +108,9 @@ class BottomSheet implements Stateful<SheetMotion> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		// The content view is rebuilt with its caller's state.
+	/** Never equal: the content view is rebuilt with its caller's state, which a description does not show. */
+	public function equals(other:BottomSheet):Bool
 		return false;
-	}
 
 	public function createState(context:BuildContext):SheetMotion
 		return new SheetMotion(context.animations);

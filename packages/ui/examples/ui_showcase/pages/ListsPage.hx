@@ -103,7 +103,7 @@ private class ShowcaseListModel implements ListViewModel {
 }
 
 /** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
-private class ListRangeStatus implements Component {
+private struct ListRangeStatus implements Component implements Equatable {
 	public static final Kind = new StyleType("list-range-status");
 
 	final explorer:UiExplorer;
@@ -115,8 +115,9 @@ private class ListRangeStatus implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return (previous is ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
+	/** Whether `other` shows the same explorer. */
+	public function equals(other:ListRangeStatus):Bool
+		return explorer == other.explorer;
 
 	public function body(context:BuildContext):ViewRoot {
 		var controller = explorer.state.listScroll;

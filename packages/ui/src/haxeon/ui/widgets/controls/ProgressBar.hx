@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Stateful;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -28,7 +27,7 @@ import std.reactive.ReactiveRuntime;
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
  * `mode` reruns the bar's scope.
  */
-class ProgressBar implements Stateful<ProgressPainter> {
+struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
 	public static final Kind = new StyleType("progress-bar");
 
@@ -94,9 +93,8 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ProgressBar)) return false;
-		var other:ProgressBar = cast previous;
+	/** Whether `other` describes the same ProgressBar. */
+	public function equals(other:ProgressBar):Bool {
 		return styleId == other.styleId && label == other.label && value == other.value && minimum == other.minimum
 			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
 			&& style == other.style;

@@ -9,7 +9,7 @@ import haxeon.ui.theme.TextRole;
 import std.text.TextCursor;
 
 /** Search marking without splitting text runs or changing their wrapping. */
-class HighlightedText implements Stateful<HighlightedTextState> {
+struct HighlightedText implements Stateful<HighlightedTextState> implements Equatable {
 	/** The kind of component it is, "highlighted-text". */
 	public static final Kind = new StyleType("highlighted-text");
 
@@ -79,9 +79,8 @@ class HighlightedText implements Stateful<HighlightedTextState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is HighlightedText)) return false;
-		var other:HighlightedText = cast previous;
+	/** Whether `other` describes the same HighlightedText. */
+	public function equals(other:HighlightedText):Bool {
 		return value == other.value && query == other.query && color == other.color && textStyle == other.textStyle
 			&& role == other.role
 			&& (style == null

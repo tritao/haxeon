@@ -22,7 +22,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.widgets.commands.SearchPicker;
 
 /** Searchable, virtualized command launcher suitable for editor key palettes. */
-class CommandPalette implements Stateful<CommandPaletteState> {
+struct CommandPalette implements Stateful<CommandPaletteState> implements Equatable {
 	/** The kind of component it is, "command-palette". */
 	public static final Kind = new StyleType("command-palette");
 
@@ -67,9 +67,8 @@ class CommandPalette implements Stateful<CommandPaletteState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is CommandPalette)) return false;
-		var other:CommandPalette = cast previous;
+	/** Whether `other` describes the same CommandPalette. */
+	public function equals(other:CommandPalette):Bool {
 		return registry == other.registry && invocationContext == other.invocationContext
 			&& x == other.x && y == other.y && query == other.query && centered == other.centered
 			&& onDismiss == other.onDismiss && onResult == other.onResult;

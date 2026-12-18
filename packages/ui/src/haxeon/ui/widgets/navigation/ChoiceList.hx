@@ -20,7 +20,7 @@ import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
-class ChoiceList implements Stateful<ChoiceListState> {
+struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	/** The style type of its root, "choice-list". */
 	public static final Kind = new StyleType("choice-list");
 
@@ -82,9 +82,8 @@ class ChoiceList implements Stateful<ChoiceListState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ChoiceList)) return false;
-		var other:ChoiceList = cast previous;
+	/** Whether `other` describes the same ChoiceList. */
+	public function equals(other:ChoiceList):Bool {
 		if (styleId != other.styleId || multi != other.multi || onChange != other.onChange
 			|| searchPlaceholder != other.searchPlaceholder || items.length != other.items.length
 			|| selected.length != other.selected.length) return false;

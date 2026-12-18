@@ -22,7 +22,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component showing one text, counting its body's runs: a scope that is kept unless its context changes. */
-private class Label implements Component {
+private struct Label implements Component implements Equatable {
 	public static final Kind = new StyleType("label");
 
 	public static var runs = 0;
@@ -34,8 +34,8 @@ private class Label implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is Label && (cast previous:Label).value == value;
+	public function equals(other:Label):Bool
+		return value == other.value;
 
 	public function body(context:BuildContext):ViewRoot {
 		runs++;

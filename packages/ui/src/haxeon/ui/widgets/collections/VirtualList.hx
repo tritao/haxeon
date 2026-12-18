@@ -25,7 +25,7 @@ import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
-class VirtualList implements Stateful<VirtualListState> {
+struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	/** The kind of component it is, "virtual-list". */
 	public static final Kind = new StyleType("virtual-list");
 
@@ -109,9 +109,8 @@ class VirtualList implements Stateful<VirtualListState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualList)) return false;
-		var other:VirtualList = cast previous;
+	/** Whether `other` describes the same VirtualList. */
+	public function equals(other:VirtualList):Bool {
 		return itemCount == other.itemCount && itemHeight == other.itemHeight
 			&& itemBuilder == other.itemBuilder && slotBuilder == other.slotBuilder && keyForIndex == other.keyForIndex
 			&& itemMetadata == other.itemMetadata && controller == other.controller
@@ -321,7 +320,7 @@ class VirtualListState {
 }
 
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */
-private class VirtualCollectionRow implements Component {
+private struct VirtualCollectionRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-row". */
 	public static final Kind = new StyleType("virtual-list-row");
 
@@ -338,9 +337,8 @@ private class VirtualCollectionRow implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualCollectionRow)) return false;
-		var other:VirtualCollectionRow = cast previous;
+	/** Whether `other` describes the same VirtualCollectionRow. */
+	public function equals(other:VirtualCollectionRow):Bool {
 		return other.list == list && other.index == index && other.scopedKey == scopedKey;
 	}
 
@@ -368,7 +366,7 @@ private class VirtualCollectionRow implements Component {
 }
 
 /** A retained row slot whose structure builds once and updates in place via `slotIndex`. */
-private class VirtualBoundSlot implements Component {
+private struct VirtualBoundSlot implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-slot". */
 	public static final Kind = new StyleType("virtual-list-slot");
 
@@ -391,9 +389,8 @@ private class VirtualBoundSlot implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualBoundSlot)) return false;
-		var other:VirtualBoundSlot = cast previous;
+	/** Whether `other` describes the same VirtualBoundSlot. */
+	public function equals(other:VirtualBoundSlot):Bool {
 		return other.list == list && other.slotId == slotId;
 	}
 

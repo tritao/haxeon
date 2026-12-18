@@ -4,7 +4,7 @@ Date: 2026-12-17
 
 ## Status
 
-Proposed. Builds on [ADR 0002](0002-reactive-ui-model.md) (tracked values, re-running component scopes) and on the
+Accepted; steps 1 to 6 have landed. Builds on [ADR 0002](0002-reactive-ui-model.md) (tracked values, re-running component scopes) and on the
 value descriptions decided in `packages/ui/docs/ARCHITECTURE_NOTES.md` ("Beyond the end state: descriptions as values").
 It decides the part those leave open: where a component keeps what it remembers, for how long, and by what identity.
 
@@ -184,7 +184,9 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
 
 6. **Names.** `ValueView` merges into `Component`. This reverses the "one kind of view" merge of 2026-11-27 in name: a view
    is a component by its type, not by a nullable `scopeKey`. Class components that name a key and `Component` structs
-   coexist until the last class converts (ARCHITECTURE_NOTES' order); then `inputsEqual` goes. `WidgetId` and
+   coexist until the last class converts (ARCHITECTURE_NOTES' order); then `inputsEqual` goes. (As landed: it went with
+   the last class that compared its inputs; a description that is not `Equatable` is never equal, which the few class
+   components that never compared theirs, `ScrollView` and `TextInput` among them, already were.) `WidgetId` and
    `WidgetPath` become `NodeId` and `NodePath`. `RenderScope` becomes `ComponentScope`, and `KeyScope`, the path a build
    is placing into, becomes `Slot` (with `currentSlot`; `withScopeUnder` becomes `buildAt(slot, view)`), so "scope"
    means only a component's scope. The closure-free `buildKeyed(key, view)` is the public keyed form and

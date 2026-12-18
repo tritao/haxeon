@@ -15,7 +15,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component that counts how often its body runs. */
-private class Counted implements Component {
+private struct Counted implements Component implements Equatable {
 	public static final Kind = new StyleType("counted");
 
 	public static var runs = 0;
@@ -31,9 +31,8 @@ private class Counted implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Counted)) return false;
-		var other:Counted = cast previous;
+	/** Whether `other` describes the same Counted. */
+	public function equals(other:Counted):Bool {
 		return label == other.label && own == other.own;
 	}
 

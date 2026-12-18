@@ -102,7 +102,8 @@ import std.test.Expect;
 	var bounds = tabD.globalBounds();
 	ui.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 	ui.pointerMove(400.0, 595.0);
-	var preview = @:privateAccess unzoomed.interaction.preview;
+	var state = @:privateAccess ui.buildContext.mountStateOf(root, haxeon.ui.docking.DockWorkspace.DockWorkspaceState);
+	var preview = state == null ? null : @:privateAccess state.interaction.preview;
 	Expect.that(preview != null && preview.outer && preview.zone == DockDropZone.Bottom,
 		"dragging near workspace bottom edge should preview outer bottom dock");
 	ui.pointerUp(400.0, 595.0, 0);

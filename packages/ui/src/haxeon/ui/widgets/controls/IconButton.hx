@@ -1,7 +1,6 @@
 package haxeon.ui.widgets.controls;
 
 import haxeon.ui.core.Component;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -18,7 +17,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
-class IconButton implements Component {
+struct IconButton implements Component implements Equatable {
 	/** The kind of component it is, "icon-button". */
 	public static final Kind = new StyleType("icon-button");
 
@@ -65,9 +64,8 @@ class IconButton implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is IconButton)) return false;
-		var other:IconButton = cast previous;
+	/** Whether `other` describes the same IconButton. */
+	public function equals(other:IconButton):Bool {
 		return styleId == other.styleId && haxeon.Equality.equals(icon, other.icon) && label == other.label
 			&& haxeon.Diff.mask(style,
 			other.style) == 0 && enabled == other.enabled && (onClick == null) == (other.onClick == null);
@@ -90,7 +88,7 @@ class IconButton implements Component {
 		if (!enabled) semantics.states |= AccessibilityState.Disabled;
 		node.semantics = semantics;
 		if (enabled && onClick != null) {
-			var latest = context.latestOf(this);
+			var latest:Void->IconButton = context.latest();
 			var activate = (_:UiEvent) -> {
 				var handler = latest().onClick;
 				if (handler != null) handler();

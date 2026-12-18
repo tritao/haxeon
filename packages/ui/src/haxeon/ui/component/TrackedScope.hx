@@ -31,7 +31,7 @@ class TrackedScope implements View {
 }
 
 /** The component a `TrackedScope` mounts: it runs the body and returns what the body describes. */
-private class TrackedBody implements Component {
+private struct TrackedBody implements Component implements Equatable {
 	final describeView:Void->View;
 	final style:Null<LayoutStyle>;
 
@@ -42,9 +42,8 @@ private class TrackedBody implements Component {
 
 	public function kind():StyleType return TrackedScope.Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TrackedBody)) return false;
-		var other:TrackedBody = cast previous;
+	/** Whether `other` describes the same TrackedBody. */
+	public function equals(other:TrackedBody):Bool {
 		return describeView == other.describeView && style == other.style;
 	}
 

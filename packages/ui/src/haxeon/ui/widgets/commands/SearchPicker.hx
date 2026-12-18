@@ -25,7 +25,7 @@ import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
 
 /** Search input and virtualized results with input-owned keyboard focus. Retain across builds. */
-class SearchPicker implements Stateful<SearchPickerState> {
+struct SearchPicker implements Stateful<SearchPickerState> implements Equatable {
 	/** The kind of component it is, "search-picker". */
 	public static final Kind = new StyleType("search-picker");
 
@@ -138,10 +138,11 @@ class SearchPicker implements Stateful<SearchPickerState> {
 	public function kind():StyleType
 		return Kind;
 
-	/** Never: the model may have changed in place, so each description builds the picker again. */
-	public function inputsEqual(previous:View):Bool
+	/** Never equal: its row builder reads the caller's state as it is now. */
+	public function equals(other:SearchPicker):Bool
 		return false;
 
+	/** Never: the model may have changed in place, so each description builds the picker again. */
 	public function createState(context:BuildContext):SearchPickerState
 		return new SearchPickerState(selectQuery);
 

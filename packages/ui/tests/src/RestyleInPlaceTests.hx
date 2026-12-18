@@ -42,7 +42,7 @@ import std.reactive.Signal;
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
 /** Text whose equality can lie: a dishonest probe calls every description equal, so its body keeps a stale label. */
-private class LabelProbe implements Component {
+private struct LabelProbe implements Component implements Equatable {
 	public static final Kind = new StyleType("labelled");
 
 	final label:String;
@@ -53,9 +53,8 @@ private class LabelProbe implements Component {
 	}
 	public function kind():StyleType
 		return Kind;
-	public function inputsEqual(previous:View):Bool {
-		return (previous is LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
-	}
+	public function equals(other:LabelProbe):Bool
+		return !honest || other.label == label;
 	public function body(context:BuildContext):ViewRoot return new haxeon.ui.widgets.text.Text(label)
 		.build(context);
 }
@@ -334,17 +333,29 @@ private class Rig {
 	}
 }
 
+private class GaugeEdits {
+	public var offset = 0.0;
+
+	public function new() {}
+}
+
 /** A component whose label a caller edits in place between frames, announcing it, while its level makes it run again. */
-private class EditedGauge implements Component {
+private struct EditedGauge implements Component implements Equatable {
 	public static final Kind = new StyleType("edited-gauge");
 
 	final key:String;
-	public final level = new Signal(1);
-	public var offset = 0.0;
-	public function new(key:String) this.key = key;
+	public final level:Signal<Int>;
+	/** What a caller edits in place between frames. */
+	public final edits:GaugeEdits;
+	public function new(key:String) {
+		this.key = key;
+		level = new Signal(1);
+		edits = new GaugeEdits();
+	}
 	public function kind():StyleType
 		return Kind;
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function equals(other:EditedGauge):Bool
+		return key == other.key && level == other.level && edits == other.edits;
 	public function body(context:BuildContext):ViewRoot {
 		var shown = level.value;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(30.0), zIndex = shown};
@@ -352,7 +363,7 @@ private class EditedGauge implements Component {
 		var label = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		label.text = "level " + shown;
 		var labelStyle = label.style;
-		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -offset);
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -edits.offset);
 		label.style = labelStyle;
 		node.add(label);
 		return node;
@@ -1578,7 +1589,7 @@ private class PopupHost implements View {
 			check(left.id.equals(root.id) && left.children.indexOf(caller) >= 0 && left.style.zIndex == 3,
 				"Tabs lost their identity or caller additions at step " + steps);
 			check(signature(left) == signature(right), "Tabs differ from a full rebuild at step " + steps);
-			check(patched.tabs.selectedKey == reference.tabs.selectedKey && patched.changes == reference.changes
+			check(patched.changes == reference.changes
 				&& patched.closes == reference.closes && patched.decorated.presses == reference.decorated.presses,
 				"Tab callbacks or selection differ at step " + steps);
 		}
@@ -1723,10 +1734,10 @@ private class PopupHost implements View {
 		var build = () -> view;
 		var root = ui.submit(new KeyedRoot("edited-composite", build), frame);
 		var label = gauge.label(root);
-		gauge.offset = 20;
+		gauge.edits.offset = 20;
 		@:privateAccess ui.buildContext.recordPrior(label);
 		var labelStyle = label.style;
-		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.offset);
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.edits.offset);
 		label.style = labelStyle;
 		// The component runs again in the same frame as the announced edit to its child.
 		gauge.level.value = 2;

@@ -41,7 +41,7 @@ import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.Insets;
 
 /** Descriptor-driven inspector that routes edits through the active document. */
-class PropertyEditor implements Stateful<PropertyEditorState> {
+struct PropertyEditor implements Stateful<PropertyEditorState> implements Equatable {
 	/** The kind of component it is, "property-editor". */
 	public static final Kind = new StyleType("property-editor");
 
@@ -141,9 +141,8 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PropertyEditor)) return false;
-		var other:PropertyEditor = cast previous;
+	/** Whether `other` describes the same PropertyEditor. */
+	public function equals(other:PropertyEditor):Bool {
 		if (registry != other.registry || enabled != other.enabled || labelWidth != other.labelWidth
 			|| stackedRows != other.stackedRows || searchQuery != other.searchQuery
 			|| showCategories != other.showCategories || descriptors.length != other.descriptors.length
@@ -342,7 +341,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
  * One property's row, as a component: its inputs are the editor options it lays out with, and its body depends on the
  * property's value and on the error and pending edit of its row state.
  */
-private class PropertyEditorRow implements Component {
+private struct PropertyEditorRow implements Component implements Equatable {
 	/** The kind of component it is, "property-editor-row". */
 	public static final Kind = new StyleType("property-editor-row");
 
@@ -359,9 +358,8 @@ private class PropertyEditorRow implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PropertyEditorRow)) return false;
-		var other:PropertyEditorRow = cast previous;
+	/** Whether `other` describes the same PropertyEditorRow. */
+	public function equals(other:PropertyEditorRow):Bool {
 		return state == other.state && descriptor == other.descriptor && owner.registry == other.owner.registry
 			&& owner.enabled == other.owner.enabled && owner.labelWidth == other.owner.labelWidth
 			&& owner.stackedRows == other.owner.stackedRows && owner.searchQuery == other.owner.searchQuery;

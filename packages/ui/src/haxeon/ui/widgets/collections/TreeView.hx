@@ -37,7 +37,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * Model-backed virtual tree with lazy visible-branch indexing. Its selection and expansion live in a `TreeController`:
  * the caller's, which outlives the tree's mount, or else the tree's own, which lives as long as its mount.
  */
-class TreeView implements Stateful<TreeViewState> {
+struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	static final SlotKey = new haxeon.ui.core.Key("tree-view");
 
 	/** The kind of component it is, "tree-view". */
@@ -225,9 +225,8 @@ class TreeView implements Stateful<TreeViewState> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TreeView)) return false;
-		var other:TreeView = cast previous;
+	/** Whether `other` describes the same TreeView. */
+	public function equals(other:TreeView):Bool {
 		return model == other.model && controller == other.controller
 			&& treeController == other.treeController && selectedKey == other.selectedKey
 			&& sameKeys(expandedKeys, other.expandedKeys) && onSelectionChanged == other.onSelectionChanged
@@ -1293,7 +1292,7 @@ internal class TreeGuideVisibility implements Disposable {
 	}
 }
 
-private class TreeViewRow implements Component {
+private struct TreeViewRow implements Component implements Equatable {
 	/** The kind of component it is, "tree-view-row". */
 	public static final Kind = new StyleType("tree-view-row");
 
@@ -1348,6 +1347,10 @@ private class TreeViewRow implements Component {
 	/** A row is a component, so what its item reads runs it again alone; a new description always builds it again. */
 	public function kind():StyleType
 		return Kind;
+
+	/** Never equal: its child and callbacks read the tree's state as it is now. */
+	public function equals(other:TreeViewRow):Bool
+		return false;
 
 	public function body(context:BuildContext):ViewRoot {
 		{

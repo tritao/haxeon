@@ -16,7 +16,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A row of a page, a component of its own: a change to its value rebuilds it and nothing else. */
-class ValueRow implements Component {
+struct ValueRow implements Component implements Equatable {
 	public static final Kind = new StyleType("value-row");
 
 	final key:String;
@@ -32,8 +32,8 @@ class ValueRow implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is ValueRow && (cast previous:ValueRow).value == value;
+	public function equals(other:ValueRow):Bool
+		return value == other.value;
 
 	public function body(context:BuildContext):ViewRoot
 		return new Row([new Keyed("label", new Text(label)), new Keyed("value", new Text(value.value))])

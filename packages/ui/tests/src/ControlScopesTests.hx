@@ -40,7 +40,7 @@ private class PlainPanel implements View implements Observable {
 		};
 		var root = context.createNode(context.rootId("panel"), LayoutVisualKind.Box, style);
 		root.add(new Slider("", level, 0.0, 1.0, 0.1, next -> level = next).build(context));
-		root.add(new Checkbox("", advanced, next -> advanced = next).build(context));
+		root.add(context.build(new Checkbox("", advanced, next -> advanced = next)));
 		if (advanced) {
 			var marker = context.createNode(context.rootId("advanced-section"), LayoutVisualKind.Box,
 				new LayoutStyle());

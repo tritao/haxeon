@@ -15,11 +15,10 @@ import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
-import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
-class Spinner implements Stateful<SpinnerPainter> {
+struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	/** The kind of component it is, "spinner". */
 	public static final Kind = new StyleType("spinner");
 
@@ -60,9 +59,8 @@ class Spinner implements Stateful<SpinnerPainter> {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Spinner)) return false;
-		var other:Spinner = cast previous;
+	/** Whether `other` describes the same Spinner. */
+	public function equals(other:Spinner):Bool {
 		return label == other.label && variant == other.variant && color == other.color
 			&& speed == other.speed && running == other.running
 			&& (style == null

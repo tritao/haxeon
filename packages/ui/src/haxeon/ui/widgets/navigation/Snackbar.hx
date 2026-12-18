@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.Component;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -14,7 +13,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
 
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
-class Snackbar implements Component {
+struct Snackbar implements Component implements Equatable {
 	/** The style type of its root, "snackbar". */
 	public static final Kind = new StyleType("snackbar");
 
@@ -50,9 +49,8 @@ class Snackbar implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Snackbar)) return false;
-		var other:Snackbar = cast previous;
+	/** Whether `other` describes the same Snackbar. */
+	public function equals(other:Snackbar):Bool {
 		return styleId == other.styleId && text == other.text && actionLabel == other.actionLabel
 			&& (onAction == null) == (other.onAction == null)
 			&& haxeon.Diff.mask(style, other.style) == 0;
@@ -97,7 +95,7 @@ class Snackbar implements Component {
 				buttonSemantics.actions = AccessibilityAction.Activate;
 				button.semantics = buttonSemantics;
 				if (onAction != null) {
-					var latest = context.latestOf(this);
+					var latest:Void->Snackbar = context.latest();
 					button.onActivate((_:UiEvent) -> {
 						var handler = latest().onAction;
 						if (handler != null) handler();
