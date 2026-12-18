@@ -3,9 +3,9 @@ package haxeon.ui.widgets.collections;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
@@ -58,7 +58,7 @@ internal interface VirtualRows {
  * scroll runs it alone; while its collection's generation is the same, it moves the rows it has, builds only the rows
  * that enter and lets go of those that leave.
  */
-internal class VirtualWindow implements Component {
+internal class VirtualWindow implements Stateful<VirtualWindowState> {
 	static final ContentKey = new Key("virtual-content");
 	static final BeforeKey = new Key("before");
 	static final AfterKey = new Key("after");
@@ -80,8 +80,10 @@ internal class VirtualWindow implements Component {
 		return other.rows == rows && other.generation == generation;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var state = context.lazyState(context.id("window-state"), () -> new VirtualWindowState()).value;
+	public function createState(context:BuildContext):VirtualWindowState
+		return new VirtualWindowState();
+
+	public function body(context:BuildContext, state:VirtualWindowState):ViewRoot {
 		var range = state.range;
 		range.rowsChanged = false;
 		rows.measureRows(context, range);
@@ -182,7 +184,7 @@ internal class VirtualWindow implements Component {
 }
 
 /** What a window keeps between its runs, to patch its column. */
-private class VirtualWindowState {
+internal class VirtualWindowState {
 	public final range:VirtualRange = new VirtualRange();
 	/** The keys of the rows in the column, in order. */
 	public var keys:Array<String> = [];

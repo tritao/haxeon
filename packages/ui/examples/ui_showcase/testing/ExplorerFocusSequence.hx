@@ -33,7 +33,7 @@ class ExplorerFocusSequence {
 				focused = explorer.context.focusWidget(widgetId);
 				if (focused && (selectTextArea || showComposition)) {
 					var editorState:TextFieldState =
-						explorer.context.mountState(widgetId);
+						explorer.context.mountState(widgetId, TextFieldState);
 					var editor:TextEditorState = cast editorState.editor;
 					if (selectTextArea && !editor.setSelection(6, 15))
 						throw new Exception("UI visual test could not select TextArea text");

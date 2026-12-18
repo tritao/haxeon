@@ -1,10 +1,9 @@
 package haxeon.ui.widgets.navigation;
-import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import std.reactive.Signal;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -21,7 +20,7 @@ import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
-class ChoiceList implements Component {
+class ChoiceList implements Stateful<ChoiceListState> {
 	/** The style type of its root, "choice-list". */
 	public static final WidgetType = new StyleType("choice-list");
 
@@ -97,9 +96,12 @@ class ChoiceList implements Component {
 		return true;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function createState(context:BuildContext):ChoiceListState
+		return new ChoiceListState();
+
+	public function body(context:BuildContext, state:ChoiceListState):ViewRoot {
 		var id = context.rootId(WidgetType.name);
-		return buildList(context, id);
+		return buildList(context, id, state);
 	}
 
 
@@ -116,9 +118,9 @@ class ChoiceList implements Component {
 		onChange(next);
 	}
 
-	function buildList(context:BuildContext, id:WidgetId):RenderNode {
-		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
-		var needle = query.value.toLowerCase();
+	function buildList(context:BuildContext, id:WidgetId, state:ChoiceListState):RenderNode {
+		var query = state.query;
+		var needle = query.toLowerCase();
 
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
 		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
@@ -137,8 +139,8 @@ class ChoiceList implements Component {
 			radiusBottomLeft = 10.0,
 			radiusBottomRight = 10.0
 		};
-		var search = new SearchField("search", query.value, (next:String) -> {
-			query.value = next;
+		var search = new SearchField("search", query, (next:String) -> {
+			state.query = next;
 		}, fieldStyle, searchPlaceholder);
 		searchWrap.add(context.withScope(new Key("search-field"), () -> search.build(context)));
 		root.add(searchWrap);
@@ -259,3 +261,10 @@ typedef ChoiceItem = {
 	?detail:String,
 	?depth:Int
 };
+
+/** A choice list's state while it is mounted: the text its search filters by. */
+class ChoiceListState implements Observable {
+	internal var query:String = "";
+
+	internal function new() {}
+}

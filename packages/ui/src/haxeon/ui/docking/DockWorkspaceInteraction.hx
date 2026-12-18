@@ -161,16 +161,27 @@ internal class DockDropTargets {
 		var db = (bounds.y + bounds.height) - y;
 		var bestDist = OuterEdgeBand;
 		var result:Null<DockDropZone> = null;
-		if (dl >= 0.0 && dl < bestDist) { bestDist = dl; result = DockDropZone.Left; }
-		if (dr >= 0.0 && dr < bestDist) { bestDist = dr; result = DockDropZone.Right; }
-		if (dt >= 0.0 && dt < bestDist) { bestDist = dt; result = DockDropZone.Top; }
-		if (db >= 0.0 && db < bestDist) { result = DockDropZone.Bottom; }
+		if (dl >= 0.0 && dl < bestDist) {
+			bestDist = dl;
+			result = DockDropZone.Left;
+		}
+		if (dr >= 0.0 && dr < bestDist) {
+			bestDist = dr;
+			result = DockDropZone.Right;
+		}
+		if (dt >= 0.0 && dt < bestDist) {
+			bestDist = dt;
+			result = DockDropZone.Top;
+		}
+		if (db >= 0.0 && db < bestDist) {
+			result = DockDropZone.Bottom;
+		}
 		return result;
 	}
 }
 
 /** The drop targets one pane's build made: its panel area and its tab headers. Released with the pane. */
-internal class DockPaneTargets {
+internal class DockPaneTargets implements Disposable {
 	public var target(default, null):Null<DockDropTarget> = null;
 	public final tabTargets:Array<DockTabDropTarget> = [];
 	public var released(default, null):Bool = false;
@@ -196,7 +207,8 @@ internal class DockPaneTargets {
 		tabTargets.push(next);
 	}
 
-	public function release():Void {
+	/** The pane is unmounted: its targets stop counting. */
+	public function dispose():Void {
 		released = true;
 		reset();
 	}

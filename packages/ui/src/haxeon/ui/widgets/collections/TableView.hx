@@ -444,7 +444,7 @@ private class TableHeader implements View {
 	}
 }
 
-private class TableHeaderCell implements View {
+private class TableHeaderCell implements Stateful<TableColumnResizeState> {
 	final key:String;
 	final column:TableColumn;
 	final columnIndex:Int;
@@ -469,64 +469,67 @@ private class TableHeaderCell implements View {
 		this.onSort = onSort;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle {
-				width = LayoutAxis.fixed(column.width),
-				height = LayoutAxis.fixed(headerHeight),
-				background = context.theme.tokens.borderStrong
-			};
-			var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
-			node.focusable = true;
-			var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label) {
-				columnIndex = columnIndex,
-				actions = AccessibilityAction.Activate
-			};
-			node.semantics = semantics;
-			var drag = context.lazyState(context.id("resize-drag"), () -> new TableColumnResizeState()).value;
-			node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
-				drag.didResize = false;
-				if (event.button != 0 || event.localX < column.width - 8.0) return;
-				drag.resizing = true;
-				drag.didResize = false;
-				drag.lastX = event.globalX;
-				event.capturePointer();
-				event.preventDefault();
-			});
-			node.on(UiEventKind.PointerMove, (event:UiEvent) -> {
-				if (!drag.resizing) return;
-				var delta = event.globalX - drag.lastX;
-				drag.lastX = event.globalX;
-				if (delta != 0.0) {
-					onResize(delta);
-					drag.didResize = true;
-				}
-				event.preventDefault();
-			});
-			var finishResize = (event:UiEvent) -> {
-				if (!drag.resizing) return;
-				drag.resizing = false;
-				event.releasePointer();
-				event.preventDefault();
-			};
-			node.on(UiEventKind.PointerUp, finishResize);
-			node.on(UiEventKind.PointerCancel, finishResize);
-			node.onActivate((event:UiEvent) -> {
-				if (event.kind == UiEventKind.Click && drag.didResize) {
-					drag.didResize = false;
-					return;
-				}
-				onSort();
-			});
-			node.add(context.withScope(new Key("content"), () -> {
-				return new Text(column.label + sortSuffix).build(context);
-			}));
-			return node;
+	public function scopeKey():String
+		return key;
+
+	public function createState(context:BuildContext):TableColumnResizeState
+		return new TableColumnResizeState();
+
+	public function body(context:BuildContext, drag:TableColumnResizeState):ViewRoot {
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(column.width),
+			height = LayoutAxis.fixed(headerHeight),
+			background = context.theme.tokens.borderStrong
+		};
+		var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
+		node.focusable = true;
+		var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label) {
+			columnIndex = columnIndex,
+			actions = AccessibilityAction.Activate
+		};
+		node.semantics = semantics;
+		node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
+			drag.didResize = false;
+			if (event.button != 0 || event.localX < column.width - 8.0) return;
+			drag.resizing = true;
+			drag.didResize = false;
+			drag.lastX = event.globalX;
+			event.capturePointer();
+			event.preventDefault();
 		});
+		node.on(UiEventKind.PointerMove, (event:UiEvent) -> {
+			if (!drag.resizing) return;
+			var delta = event.globalX - drag.lastX;
+			drag.lastX = event.globalX;
+			if (delta != 0.0) {
+				onResize(delta);
+				drag.didResize = true;
+			}
+			event.preventDefault();
+		});
+		var finishResize = (event:UiEvent) -> {
+			if (!drag.resizing) return;
+			drag.resizing = false;
+			event.releasePointer();
+			event.preventDefault();
+		};
+		node.on(UiEventKind.PointerUp, finishResize);
+		node.on(UiEventKind.PointerCancel, finishResize);
+		node.onActivate((event:UiEvent) -> {
+			if (event.kind == UiEventKind.Click && drag.didResize) {
+				drag.didResize = false;
+				return;
+			}
+			onSort();
+		});
+		node.add(context.withScope(new Key("content"), () -> {
+			return new Text(column.label + sortSuffix).build(context);
+		}));
+		return node;
 	}
 }
 
-private class TableColumnResizeState {
+internal class TableColumnResizeState {
 	public var resizing:Bool = false;
 	public var didResize:Bool = false;
 	public var lastX:Float = 0.0;

@@ -20,9 +20,9 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.State;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.theme.TextRole;
@@ -30,7 +30,7 @@ import haxeon.ui.docking.DockWorkspaceInteraction;
 import haxeon.platform.PlatformClock;
 
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
-class DockWorkspace implements View {
+class DockWorkspace implements Stateful<DockWorkspaceState> {
 	/** The style type of the node it draws, "dock-drop-preview". */
 	public static final DropPreviewType = new StyleType("dock-drop-preview");
 
@@ -118,19 +118,38 @@ class DockWorkspace implements View {
 		this.zoomedPanel = zoomedPanel;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String
+		return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is DockWorkspace)) return false;
+		var other:DockWorkspace = cast previous;
+		if (other == this) return true;
+		if (model != other.model || availableHeight != other.availableHeight || availableWidth != other.availableWidth
+			|| headerActions != other.headerActions || headerActionsRevision != other.headerActionsRevision
+			|| zoomedPanel != other.zoomedPanel || !sameIds(expandedGroup, other.expandedGroup)
+			|| !sameIds(hiddenPanels, other.hiddenPanels) || haxeon.Diff.mask(style, other.style) != 0) return false;
+		for (id => content in panelContents) if (other.panelContents.get(id) != content) return false;
+		for (id in other.panelContents.keys()) if (!panelContents.exists(id)) return false;
+		return true;
+	}
+
+	static function sameIds(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
+		if (a == null || b == null) return a == b;
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
+	}
+
+	public function createState(context:BuildContext):DockWorkspaceState
+		return new DockWorkspaceState(model);
+
+	public function body(context:BuildContext, mount:DockWorkspaceState):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
-		var mounted:State<DockWorkspaceMount> = context.resourceState(context.id("workspace-mount:" + key), () -> {
-			return new DockWorkspaceMount(model, new DockWorkspaceInteraction(model));
-		}, value -> {
-			value.dispose();
-		});
-		var mount = mounted.value;
 		mount.bind(model);
 		_interaction = mount.interaction;
-		var labelWidths:DockTextWidthCache = context.lazyState(context.id("tab-label-width-cache"),
-			() -> new DockTextWidthCache()).value;
+		var labelWidths = mount.labelWidths;
 		var baseScope = context.currentScope();
 		workspaceScope = baseScope;
 		var effectiveRoot = model.root;
@@ -485,24 +504,23 @@ class DockWorkspace implements View {
 
 }
 
-/** One subscription pair per mounted workspace, independent of rebuilt View instances. */
-private class DockWorkspaceMount implements Disposable {
-	public var model(default, null):DockWorkspaceModel;
-	public var interaction(default, null):DockWorkspaceInteraction;
+/** A dock workspace's state while it is mounted: the drag in progress over its model, and its tab labels' widths. */
+class DockWorkspaceState {
+	internal var model(default, null):DockWorkspaceModel;
+	internal var interaction(default, null):DockWorkspaceInteraction;
+	internal final labelWidths = new DockTextWidthCache();
 
-	public function new(model:DockWorkspaceModel, interaction:DockWorkspaceInteraction) {
+	internal function new(model:DockWorkspaceModel) {
 		this.model = model;
-		this.interaction = interaction;
+		interaction = new DockWorkspaceInteraction(model);
 	}
 
 	/** Follows the workspace's model: a new one starts a new interaction. */
-	public function bind(nextModel:DockWorkspaceModel):Void {
+	internal function bind(nextModel:DockWorkspaceModel):Void {
 		if (model == nextModel) return;
 		model = nextModel;
 		interaction = new DockWorkspaceInteraction(nextModel);
 	}
-
-	public function dispose():Void {}
 }
 
 /**
@@ -565,7 +583,7 @@ private class DockPanelView implements Component {
 }
 
 /** One pane showing one selected panel; kept while its tab strip, panel and interaction are the same. */
-private class DockPaneView implements Component {
+private class DockPaneView implements Stateful<DockPaneTargets> {
 	final workspace:DockWorkspace;
 	final panelIds:Array<String>;
 	final activePanelId:Null<String>;
@@ -621,10 +639,10 @@ private class DockPaneView implements Component {
 		return context.mountComponent(this);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var targets = context.resourceState(context.id("drop-targets"),
-			() -> new DockPaneTargets(),
-			pane -> pane.release()).value;
+	public function createState(context:BuildContext):DockPaneTargets
+		return new DockPaneTargets();
+
+	public function body(context:BuildContext, targets:DockPaneTargets):ViewRoot {
 		targets.reset();
 		workspace.interaction.dropTargets.addPane(targets);
 		return workspace.paneContent(panelIds, activePanelId, context, nodeKey, availableWidth, labelWidths, targets)
@@ -779,7 +797,7 @@ private class DockTextWidthEntry {
 	}
 }
 
-private class DockTextWidthCache {
+internal class DockTextWidthCache {
 	static inline var MAX_ENTRIES:Int = 128;
 	var fonts:Null<FontCollection>;
 	final buckets:Map<Int, Array<DockTextWidthEntry>>;

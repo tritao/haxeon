@@ -66,8 +66,9 @@ Run the picker interaction tests with the package's tests project:
 scripts/haxeon test --project packages/ui -- --filter SearchPicker
 ```
 
-Virtualized trees, lists and grids set `ScrollView.contentFollowsOffset`: offset
-changes invalidate their tracked content owner so the visible window is rebuilt.
+Virtualized trees, lists and grids describe their visible window from the
+offset and follow it (`ScrollController.follow`), so offset changes run their
+body again and the window is rebuilt.
 Ordinary scroll views move their retained content in place. Viewport resizing and
 offset clamping settle virtual content before painting. The regression tests in
 `tests/src/VirtualScrollTests.hx` cover cached views, wheel and animated scrolling,

@@ -122,7 +122,7 @@ class TextEditorBenchmark {
 			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:TextFieldState = ui.mountState(root.id);
+		var editorState:TextFieldState = ui.mountState(root.id, TextFieldState);
 		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);
@@ -364,7 +364,7 @@ class TextEditorBenchmark {
 			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:TextFieldState = ui.mountState(root.id);
+		var editorState:TextFieldState = ui.mountState(root.id, TextFieldState);
 		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);

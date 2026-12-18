@@ -5,9 +5,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.LiveTextBinding;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.theme.TextRole;
@@ -34,10 +32,7 @@ class BoundText implements View {
 		this.role = role;
 	}
 	public function build(context:BuildContext):ViewRoot {
-		var state:State<LiveTextBinding> = context.resourceState(context.id("bound-text:" + key),
-			() -> new LiveTextBinding(read, context),
-			binding -> binding.dispose());
-		var binding = state.value;
+		var binding = context.liveTextBinding(key, read);
 		binding.rebind(read);
 		var node = new BoundTextPrimitive(binding.value, style, color, textStyle, role).build(context);
 		binding.attach(cast node);

@@ -11,14 +11,13 @@ import haxeon.ui.Path;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.plotting.PlotModel;
 import haxeon.ui.semantics.Semantics;
 
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
-class PlotView implements View {
+class PlotView implements Stateful<PlotPaintWatch> {
 	/** The style type of PlotView's nodes, "plot". */
 	public static final WidgetType = new StyleType("plot");
 
@@ -85,24 +84,25 @@ class PlotView implements View {
 		this.padding = padding;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var nodeId = context.rootId("plot");
-			var identity = new StyleIdentity(WidgetType, key, key);
-			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
-			context.applyStyled(node, identity, computed);
-			node.enabled = enabled;
-			node.hitTestSelf = enabled;
-			node.cachePolicy = CachePolicy.Raster;
-			node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
-			var watch = context.resourceState(context.id("plot-paint-watch"),
-				() -> new PlotPaintWatch(model),
-				value -> value.dispose()).value;
-			watch.update(model, node);
-			node.onPaint((canvas, geometry) -> paint(canvas, geometry));
-			return node;
-		});
+	public function scopeKey():String
+		return key;
+
+	public function createState(context:BuildContext):PlotPaintWatch
+		return new PlotPaintWatch(model);
+
+	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
+		var nodeId = context.rootId("plot");
+		var identity = new StyleIdentity(WidgetType, key, key);
+		var computed = context.resolveStyled(nodeId, identity, style);
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
+		context.applyStyled(node, identity, computed);
+		node.enabled = enabled;
+		node.hitTestSelf = enabled;
+		node.cachePolicy = CachePolicy.Raster;
+		node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
+		watch.update(model, node);
+		node.onPaint((canvas, geometry) -> paint(canvas, geometry));
+		return node;
 	}
 
 	function paint(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
@@ -160,12 +160,13 @@ class PlotView implements View {
 
 }
 
-private class PlotPaintWatch implements Disposable {
+/** A plot's state while it is mounted: the effect that repaints it when its model's data changes. */
+class PlotPaintWatch implements Disposable {
 	var model:PlotModel;
 	var node:Null<RenderNode>;
 	final effect:std.reactive.Effect;
 
-	public function new(model:PlotModel) {
+	internal function new(model:PlotModel) {
 		this.model = model;
 		effect = new std.reactive.Effect(() -> {
 			this.model.trackPaintData();
@@ -174,7 +175,7 @@ private class PlotPaintWatch implements Disposable {
 		});
 	}
 
-	public function update(model:PlotModel, node:RenderNode):Void {
+	internal function update(model:PlotModel, node:RenderNode):Void {
 		this.node = node;
 		if (this.model != model) {
 			this.model = model;

@@ -1172,16 +1172,16 @@ class UiContext implements Disposable {
 	}
 
 	/**
-	 * The state of the stateful component whose root is the node `id` in the last frame (ADR 0044), for a test or tool
-	 * that inspects it. Throws when there is no such node or it is not a stateful component's root.
+	 * The state, of type `type`, of the stateful component whose root is the node `id` in the last frame (ADR 0044), for
+	 * a test or tool that inspects it. Throws when there is no such node or no component rooted there has such a state.
 	 */
-	public function mountState<T>(id:WidgetId):T {
+	public function mountState<T>(id:WidgetId, type:Class<T>):T {
 		var root = this.root;
 		var node = root == null ? null : root.find(id);
 		if (node == null) throw new Exception('No node $id in the last frame');
-		var state = buildContext.mountStateOf(node);
-		if (state == null) throw new Exception('Node $id is not the root of a stateful component');
-		return cast state;
+		var state = buildContext.mountStateOf(node, type);
+		if (state == null) throw new Exception('Node $id is not the root of a component with that state');
+		return state;
 	}
 
 	/** Moves keyboard focus to the widget `id`, if it can take focus. Returns whether it did. */

@@ -34,7 +34,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
-class Menu implements Stateful<MenuFocusState> {
+class Menu implements Stateful<MenuState> {
 	/** The class of each item's button. */
 	public static final ItemClass = new StyleClass("menu-item");
 
@@ -97,10 +97,10 @@ class Menu implements Stateful<MenuFocusState> {
 			&& onOutsideClick == other.onOutsideClick && selectFirstOnOpen == other.selectFirstOnOpen;
 	}
 
-	public function createState(context:BuildContext):MenuFocusState
-		return new MenuFocusState();
+	public function createState(context:BuildContext):MenuState
+		return new MenuState();
 
-	public function body(context:BuildContext, focusState:MenuFocusState):haxeon.ui.core.ViewRoot {
+	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
 		var fonts = context.fonts;
 		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
@@ -112,9 +112,9 @@ class Menu implements Stateful<MenuFocusState> {
 			if (item.shortcut != null) widthCacheKey.addString(item.shortcut);
 		}
 		var measureWidths = fonts != null
-			&& (focusState.cachedFonts != fonts || focusState.cachedWidthKeyA != widthCacheKey.a
-			|| focusState.cachedWidthKeyB != widthCacheKey.b);
-		var widestItem = measureWidths ? 160.0 : focusState.cachedWidestItem;
+			&& (state.cachedFonts != fonts || state.cachedWidthKeyA != widthCacheKey.a
+			|| state.cachedWidthKeyB != widthCacheKey.b);
+		var widestItem = measureWidths ? 160.0 : state.cachedWidestItem;
 		// The enabled items, in order, as their modifiers report them: the keyboard moves through these.
 		var itemIds:Array<Null<WidgetId>> = [];
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];
@@ -196,7 +196,7 @@ class Menu implements Stateful<MenuFocusState> {
 					var id = itemIds[index];
 					if (id == null) return;
 					itemMove = event;
-					focusState.pointerSelection = true;
+					state.pointerSelection = true;
 					context.requestFocus(id);
 				});
 				anchor = itemModifier.modify(button);
@@ -206,10 +206,10 @@ class Menu implements Stateful<MenuFocusState> {
 			children.push(new KeyedView(item.key, tooltip));
 		}
 		if (measureWidths) {
-			focusState.cachedFonts = fonts;
-			focusState.cachedWidthKeyA = widthCacheKey.a;
-			focusState.cachedWidthKeyB = widthCacheKey.b;
-			focusState.cachedWidestItem = widestItem;
+			state.cachedFonts = fonts;
+			state.cachedWidthKeyA = widthCacheKey.a;
+			state.cachedWidthKeyB = widthCacheKey.b;
+			state.cachedWidestItem = widestItem;
 		}
 		var menuStyle = new LayoutStyle();
 		// Include popup padding in the 360px cap and leave 8px at each window edge.
@@ -226,7 +226,7 @@ class Menu implements Stateful<MenuFocusState> {
 			width = menuStyle.width,
 			height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0))
 		};
-		var scroll = new ScrollView("menu-scroll", content, scrollStyle);
+		var scroll = new ScrollView("menu-scroll", content, scrollStyle, controller: state.scroll);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;
 		var scrollModifier = new RootModifier();
@@ -242,16 +242,16 @@ class Menu implements Stateful<MenuFocusState> {
 		menu.focusable = true;
 		if (selectFirstOnOpen) menu.tabIndex = -1;
 		menu.onResolved(_ -> {
-			if (!focusState.initialFocusPending) return;
-			focusState.initialFocusPending = false;
+			if (!state.initialFocusPending) return;
+			state.initialFocusPending = false;
 			var initial = selectFirstOnOpen && itemIds.length > 0 ? itemIds[0] : rootId;
 			if (initial != null) context.requestFocusAfterLayout(initial);
 		});
 		// Blank space clears a pointer selection. Keyboard selection survives movement outside the items.
 		menu.on(UiEventKind.PointerMove, event -> {
 			var currentRootId = rootId;
-			if (itemMove == event || !focusState.pointerSelection || currentRootId == null) return;
-			focusState.pointerSelection = false;
+			if (itemMove == event || !state.pointerSelection || currentRootId == null) return;
+			state.pointerSelection = false;
 			context.requestFocus(currentRootId);
 		});
 		var navigate = (event:haxeon.ui.core.UiEvent) -> {
@@ -274,7 +274,7 @@ class Menu implements Stateful<MenuFocusState> {
 				var next = event.key == UiKey.Down ? current + 1 : current - 1;
 				if (next < 0) next = itemIds.length - 1;
 				if (next >= itemIds.length) next = 0;
-				focusState.pointerSelection = false;
+				state.pointerSelection = false;
 				var target = itemIds[next];
 				var targetGeometry = itemGeometry[next];
 				var viewportGeometry = viewportGeometry;
@@ -282,11 +282,11 @@ class Menu implements Stateful<MenuFocusState> {
 					var bounds = targetGeometry.viewportBounds();
 					var top = viewportGeometry.viewportToLocalY(bounds.x, bounds.y);
 					var bottom = viewportGeometry.viewportToLocalY(bounds.x + bounds.width, bounds.y + bounds.height);
-					var offset = scroll.controller.offsetY;
+					var offset = state.scroll.offsetY;
 					if (top < 0.0) offset += top;
-					else if (bottom > scroll.controller.viewportHeight) offset += bottom
-						- scroll.controller.viewportHeight;
-					scroll.controller.jumpTo(scroll.controller.offsetX, offset.max(0.0));
+					else if (bottom > state.scroll.viewportHeight) offset += bottom
+						- state.scroll.viewportHeight;
+					state.scroll.jumpTo(state.scroll.offsetX, offset.max(0.0));
 				}
 				if (target != null && !context.requestFocus(target)) context.requestFocusAfterLayout(target);
 			}
@@ -311,10 +311,11 @@ class Menu implements Stateful<MenuFocusState> {
 
 
 /**
- * A menu's state while it is mounted: whether it still has to focus its first item, whether the pointer selects, and
- * the widest item it measured.
+ * A menu's state while it is mounted: its scroll position, whether it still has to focus its first item, whether the
+ * pointer selects, and the widest item it measured.
  */
-class MenuFocusState {
+class MenuState {
+	internal final scroll = new haxeon.ui.widgets.scroll.ScrollController();
 	internal var initialFocusPending:Bool = true;
 	internal var pointerSelection:Bool = false;
 	internal var cachedFonts:Null<haxeon.ui.FontCollection> = null;

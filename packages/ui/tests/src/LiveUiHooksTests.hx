@@ -226,7 +226,7 @@ class LiveUiHooksTests {
 		frame.deltaSeconds = 0.0;
 		var progressNode = progressContext.submit(new ProgressBar("live-progress", 0.0, 0.0, 1.0,
 			animationDuration: 0.4), frame);
-		var painter:ProgressPainter = progressContext.mountState(progressNode.id);
+		var painter:ProgressPainter = progressContext.mountState(progressNode.id, ProgressPainter);
 		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		frame.deltaSeconds = 0.15;
 		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);

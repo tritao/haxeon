@@ -1541,15 +1541,25 @@ class BuildContext implements Disposable {
 
 	static inline final MountStateKey = "$mount-state";
 
-	/** The state of the mount whose root is `root`, or null when `root` is not a stateful component's root. */
-	internal function mountStateOf(root:RenderNode):Null<Dynamic> {
+	/**
+	 * The state of type `type` of a mount whose root is `root`: components nested by returning each other's body share
+	 * that root, and the innermost one whose state has the type answers. Null when there is none.
+	 */
+	internal function mountStateOf<T>(root:RenderNode, type:Class<T>):Null<T> {
 		var owner = root.scopeOwner();
-		if (owner == null || owner.root != root || !isStateful(owner.component)) return null;
-		var keys = owner.capturedScope, path = keys.widgetPath(MountStateKey);
-		var id = path.id ?? stateStore.resolveWidgetId(keys.localHash(MountStateKey), path);
-		if (!stateStore.contains(id)) return null;
-		var handle:State<Dynamic> = stateStore.handle(id);
-		return handle.peek();
+		while (owner != null && owner.root == root) {
+			if (isStateful(owner.component)) {
+				var keys = owner.capturedScope, path = keys.widgetPath(MountStateKey);
+				var id = path.id ?? stateStore.resolveWidgetId(keys.localHash(MountStateKey), path);
+				if (stateStore.contains(id)) {
+					var handle:State<Dynamic> = stateStore.handle(id);
+					var state:Dynamic = handle.peek();
+					if (Std.isOfType(state, type)) return cast state;
+				}
+			}
+			owner = owner.parentScope;
+		}
+		return null;
 	}
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
@@ -1985,6 +1995,17 @@ class BuildContext implements Disposable {
 			() -> (new SemanticsLabelBinding(this):Dynamic),
 			binding -> (cast binding:SemanticsLabelBinding).dispose());
 		state.value.bind(node, read);
+	}
+
+	/**
+	 * The live text binding of the text keyed `key` in the current scope, made by its first build with `read` and released
+	 * with its node: a per-node binding, which is not component state (ADR 0044).
+	 */
+	internal function liveTextBinding(key:String, @:escaping read:Void->String):LiveTextBinding {
+		var state:State<LiveTextBinding> = cast resourceStateRaw(id("bound-text:" + key),
+			() -> (new LiveTextBinding(read, this):Dynamic),
+			binding -> (cast binding:LiveTextBinding).dispose());
+		return state.value;
 	}
 
 	/** Lazily creates widget state that is released automatically when its widget unmounts (no disposer needed). */

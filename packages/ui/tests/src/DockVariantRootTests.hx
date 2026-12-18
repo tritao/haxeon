@@ -60,8 +60,10 @@ class DockVariantRootMain {
 		var first = uiContext.submit(workspace, frame), firstTabs = tabs(first);
 		var originalNative:Array<RenderNode> = [];
 		var originalParents:Array<Null<RenderNode>> = [];
+		// The panes' scopes, not the workspace's own: a tab click changes its model, so its scope is replaced (its mount
+		// state is kept), while the pane it caches must stay as it was.
 		first.walk(node -> {
-			if (node.scopeOwner() != null) {
+			if (node != first && node.scopeOwner() != null) {
 				originalNative.push(node);
 				originalParents.push(node.parent);
 			}

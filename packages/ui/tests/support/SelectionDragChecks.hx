@@ -152,7 +152,7 @@ class SelectionDragChecks {
 		var edgeArea = new TextField("selection-edge-scroll", edgeText, null, edgeStyle, multiline: true);
 		var edgeFrame = new LayoutFrame(200.0, 64.0);
 		var edgeRoot = context.submit(edgeArea, edgeFrame);
-		var edgeState:TextFieldState = context.mountState(edgeRoot.id);
+		var edgeState:TextFieldState = context.mountState(edgeRoot.id, TextFieldState);
 		var edgeEditor:TextEditorState = cast edgeState.editor;
 		edgeEditor.placeCaret(0, false);
 		edgeEditor.scrollBy(-100000.0);

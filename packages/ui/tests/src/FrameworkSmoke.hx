@@ -1099,7 +1099,7 @@ class FrameworkSmoke {
 			|| fieldRoot.children[0].children[0].style.zIndex != 1) return 201;
 		if (fieldRoot.semantics == null || fieldRoot.semantics.role != AccessibilityRole.TextField
 			|| fieldRoot.semantics.label != "Message" || !fieldRoot.focusable) return 40;
-		var fieldState:TextFieldState = context.mountState(fieldRoot.id);
+		var fieldState:TextFieldState = context.mountState(fieldRoot.id, TextFieldState);
 		var fieldEditor:TextEditorState = cast fieldState.editor;
 		if (!context.focusWidget(fieldRoot.id)) return 41;
 		checkKeyboardRouting(context);
@@ -1126,7 +1126,7 @@ class FrameworkSmoke {
 		var historyDocument = new TextDocument("");
 		var historyField = new TextField("field-history", document: historyDocument);
 		var historyRoot = context.submit(historyField, new LayoutFrame(256.0, 192.0));
-		var historyState:TextFieldState = context.mountState(historyRoot.id);
+		var historyState:TextFieldState = context.mountState(historyRoot.id, TextFieldState);
 		var historyEditor:TextEditorState = cast historyState.editor;
 		if (!context.focusWidget(historyRoot.id)) throw new Exception("history field did not focus");
 		var historyModifier =
@@ -1227,7 +1227,7 @@ class FrameworkSmoke {
 		var wordDocument = new TextDocument("café hello");
 		var wordField = new TextField("word-delete-field", document: wordDocument);
 		var wordRoot = context.submit(wordField, new LayoutFrame(256.0, 192.0));
-		var wordState:TextFieldState = context.mountState(wordRoot.id);
+		var wordState:TextFieldState = context.mountState(wordRoot.id, TextFieldState);
 		var wordDeleteEditor:TextEditorState = cast wordState.editor;
 		if (!context.focusWidget(wordRoot.id)) throw new Exception("word deletion field did not focus");
 		var wordModifier =
@@ -1260,7 +1260,7 @@ class FrameworkSmoke {
 		var sharedField = new TextField("shared-document-field", document: sharedDocument,
 			onEdit: edit -> sharedEdit = edit);
 		var sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
-		var sharedEditorState:TextFieldState = context.mountState(sharedRoot.id);
+		var sharedEditorState:TextFieldState = context.mountState(sharedRoot.id, TextFieldState);
 		var sharedEditor:TextEditorState = cast sharedEditorState.editor;
 		if (sharedEditor.text != "start" || sharedEditor.layout.text != "start") return 298;
 		if (!context.focusWidget(sharedRoot.id)) return 292;
@@ -1303,7 +1303,7 @@ class FrameworkSmoke {
 				}, onEditIntent:, selectionProvider: () -> controlledSelection.value);
 		var controlledField = controlled();
 		var controlledRoot = context.submit(controlledField, new LayoutFrame(256.0, 192.0));
-		var controlledState:TextFieldState = context.mountState(controlledRoot.id);
+		var controlledState:TextFieldState = context.mountState(controlledRoot.id, TextFieldState);
 		var controlledEditor:TextEditorState = cast controlledState.editor;
 		if (controlledEditor.selectionAnchor != 4 || controlledEditor.selectionFocus != 1) return 340;
 		context.focusWidget(controlledRoot.id);
@@ -1340,7 +1340,7 @@ class FrameworkSmoke {
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		if (!context.focusWidget(fieldRoot.id)) return 297;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		fieldState = context.mountState(fieldRoot.id);
+		fieldState = context.mountState(fieldRoot.id, TextFieldState);
 		fieldEditor = cast fieldState.editor;
 		if (fieldRoot.children[0].children.length != 2 || fieldRoot.children[0].children[1].visualKind
 			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].style.zIndex != 2) return 230;
@@ -1427,8 +1427,8 @@ class FrameworkSmoke {
 		var multiRoot = context.submit(multiFields, new LayoutFrame(320.0, 240.0));
 		var arabicRoot = multiRoot.children[0];
 		var hebrewRoot = multiRoot.children[1];
-		var arabicState:TextFieldState = context.mountState(arabicRoot.id);
-		var hebrewState:TextFieldState = context.mountState(hebrewRoot.id);
+		var arabicState:TextFieldState = context.mountState(arabicRoot.id, TextFieldState);
+		var hebrewState:TextFieldState = context.mountState(hebrewRoot.id, TextFieldState);
 		var arabicEditor:TextEditorState = cast arabicState.editor;
 		var hebrewEditor:TextEditorState = cast hebrewState.editor;
 		var arabicLength = arabicEditor.text.codePointCount();
@@ -1452,7 +1452,7 @@ class FrameworkSmoke {
 		SelectionDragChecks.run(fonts, context);
 		var wordArea = new TextField("word-navigation", "one two\nthree four", multiline: true);
 		var wordAreaRoot = context.submit(wordArea, new LayoutFrame(256.0, 192.0));
-		var wordAreaState:TextFieldState = context.mountState(wordAreaRoot.id);
+		var wordAreaState:TextFieldState = context.mountState(wordAreaRoot.id, TextFieldState);
 		var wordEditor:TextEditorState = cast wordAreaState.editor;
 		if (!context.focusWidget(wordAreaRoot.id)) return 190;
 		var wordRange = wordEditor.layout.wordRangeAt(5);
@@ -1517,7 +1517,7 @@ class FrameworkSmoke {
 			var pageArea = new TextField("page-navigation-" + readOnly, pageText, multiline: true, readOnly:,
 				pageHeightProvider: () -> 80.0);
 			var pageRoot = context.submit(pageArea, new LayoutFrame(256.0, 192.0));
-			var pageState:TextFieldState = context.mountState(pageRoot.id);
+			var pageState:TextFieldState = context.mountState(pageRoot.id, TextFieldState);
 			var pageEditor:TextEditorState = cast pageState.editor;
 			if (!context.focusWidget(pageRoot.id)) throw new Exception("page navigation field did not focus");
 			pageEditor.placeCaret(3, false);
@@ -1538,7 +1538,7 @@ class FrameworkSmoke {
 		}
 		var lineArea = new TextField("visual-line-navigation", "first line\nsecond\nthird line", multiline: true);
 		var lineRoot = context.submit(lineArea, new LayoutFrame(256.0, 192.0));
-		var lineState:TextFieldState = context.mountState(lineRoot.id);
+		var lineState:TextFieldState = context.mountState(lineRoot.id, TextFieldState);
 		var lineEditor:TextEditorState = cast lineState.editor;
 		var lineTextGeometry:ResolvedLayoutItem = cast lineRoot.children[0].children[0].resolved;
 		lineEditor.updateLayout(lineTextGeometry.width);
@@ -1564,7 +1564,7 @@ class FrameworkSmoke {
 		var keyboardArea = new TextField("keyboard-line-navigation",
 			"one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve", multiline: true);
 		var keyboardRoot = context.submit(keyboardArea, new LayoutFrame(256.0, 192.0));
-		var keyboardState:TextFieldState = context.mountState(keyboardRoot.id);
+		var keyboardState:TextFieldState = context.mountState(keyboardRoot.id, TextFieldState);
 		var keyboardEditor:TextEditorState = cast keyboardState.editor;
 		if (!context.focusWidget(keyboardRoot.id)) return 214;
 		keyboardEditor.placeCaret(0, false);
@@ -1588,7 +1588,7 @@ class FrameworkSmoke {
 		if (keyboardEditor.selectionFocus != 0 || keyboardEditor.scrollOffsetY != 0.0) return 218;
 		var clickField = new TextField("single-double-click", "first last", null, null, "Click selection");
 		var clickFieldRoot = context.submit(clickField, new LayoutFrame(256.0, 192.0));
-		var clickFieldState:TextFieldState = context.mountState(clickFieldRoot.id);
+		var clickFieldState:TextFieldState = context.mountState(clickFieldRoot.id, TextFieldState);
 		var clickEditor:TextEditorState = cast clickFieldState.editor;
 		var clickTextGeometry:ResolvedLayoutItem = cast clickFieldRoot.children[0].resolved;
 		var clickY = clickTextGeometry.y + clickTextGeometry.height * 0.5;
@@ -2309,24 +2309,24 @@ class FrameworkSmoke {
 		var scrollFrame = new LayoutFrame(256.0, 80.0);
 		var scrollRoot = context.submit(scrollView, scrollFrame);
 		var contentGeometry:ResolvedLayoutItem = cast scrollRoot.children[0].resolved;
-		if (scrollView.controller.maxScrollY != 320.0
+		if (scrollController.maxScrollY != 320.0
 			|| contentGeometry == null || contentGeometry.clipBounds.height != 80.0) return 25;
 		// Scrollbar geometry must match the new viewport on the first resize frame.
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		var resizedTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
-		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 249;
+		if (scrollController.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 249;
 		// A changed window frame must also invalidate native layout without a style edit.
 		scrollView = scrollViewWithHeight(LayoutAxis.grow());
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		resizedTrack = cast scrollRoot.children[1].resolved;
-		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 250;
+		if (scrollController.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 250;
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		context.scroll(4.0, 4.0, 0.0, 50.0);
-		if (scrollView.controller.offsetY != 50.0 || !context.isDirty()) return 26;
+		if (scrollController.offsetY != 50.0 || !context.isDirty()) return 26;
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		contentGeometry = cast scrollRoot.children[0].resolved;
 		if (contentGeometry.transform.ty != -50.0) return 27;
@@ -2336,9 +2336,9 @@ class FrameworkSmoke {
 		});
 		if (!context.focusWidget(nestedScrollControl.id)) return 229;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (scrollView.controller.offsetY != 50.0) return 230;
-		scrollView.controller.jumpTo(0.0, 500.0);
-		if (scrollView.controller.offsetY != 320.0 || !context.isDirty()) return 28;
+		if (scrollController.offsetY != 50.0) return 230;
+		scrollController.jumpTo(0.0, 500.0);
+		if (scrollController.offsetY != 320.0 || !context.isDirty()) return 28;
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		if (scrollRoot.children.length != 2 || scrollRoot.children[1].children.length != 2) return 242;
 		var scrollbarThumb = scrollRoot.children[1].children[0];
@@ -2349,11 +2349,11 @@ class FrameworkSmoke {
 			null,
 			-1,
 			-1,
-			1) || scrollView.controller.offsetY >= 320.0) return 243;
+			1) || scrollController.offsetY >= 320.0) return 243;
 		var scrollbarTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
 		context.pointerDown(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		context.pointerUp(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
-		if (scrollView.controller.offsetY != 0.0) return 246;
+		if (scrollController.offsetY != 0.0) return 246;
 		// A browser may deliver the entire swipe in a single move before lift.
 		var finger = UiEventData.Touch(new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0));
 		context.pointerDown(100, 65, 0, UiModifier.empty(), 7, finger);
@@ -2386,7 +2386,7 @@ class FrameworkSmoke {
 		context.pointerCancel(7, edgeX, edgeY + 10, UiModifier.empty(), finger);
 		scrollbarCheck(!scrollController.isDraggingScrollbar, "cancel releases the scrollbar range");
 		// Keep a captured thumb responsive when a resize clamps the old offset.
-		scrollView.controller.jumpTo(0.0, 320.0);
+		scrollController.jumpTo(0.0, 320.0);
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		var heldThumb:ResolvedLayoutItem = cast scrollRoot.children[1].children[0].resolved;
 		var heldX = heldThumb.x + heldThumb.width * 0.5;
@@ -2399,15 +2399,15 @@ class FrameworkSmoke {
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		context.pointerMove(heldX, heldY - 2.0);
-		if (scrollView.controller.offsetY >= 240.0 || scrollView.controller.offsetY < 230.0) return 270;
+		if (scrollController.offsetY >= 240.0 || scrollController.offsetY < 230.0) return 270;
 		context.pointerUp(heldX, heldY - 2.0, 0);
 		scrollbarCheck(!scrollController.isDraggingScrollbar, "lifting releases the scrollbar range");
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
-		scrollView.controller.jumpTo(0.0, 160.0);
+		scrollController.jumpTo(0.0, 160.0);
 		if (!context.focusWidget(scrollRoot.id)) return 244;
 		context.key(UiEventKind.KeyDown, UiKey.Home);
-		if (scrollView.controller.offsetY != 0.0) return 245;
+		if (scrollController.offsetY != 0.0) return 245;
 		// Stopping an active touch fling must consume the tap so releasing does not click a child button.
 		var flingTapClicks = 0;
 		var flingTapController = new ScrollController();
@@ -2444,7 +2444,7 @@ class FrameworkSmoke {
 		shortScroll = shortScrollWithHeight(LayoutAxis.fixed(200.0));
 		var shortRoot = context.submit(shortScroll, new LayoutFrame(256.0, 200.0));
 		var shortTrack:ResolvedLayoutItem = cast shortRoot.children[1].resolved;
-		if (shortScroll.controller.maxScrollY != 0.0 || shortTrack.visible) return 269;
+		if (shortController.maxScrollY != 0.0 || shortTrack.visible) return 269;
 		var ownedFirst = new ScrollController(0.0, 40.0);
 		var ownedFirstView = new ScrollView("owned-scroll",
 			new Column("owned-content", [], longContentStyle),
@@ -3995,7 +3995,7 @@ class FrameworkSmoke {
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 19.0) return 216;
 		inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(23.0)),
 			new LayoutFrame(320.0, 192.0));
-		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id);
+		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id, TextFieldState);
 		var inheritedEditor:TextEditorState = cast inheritedEditorState.editor;
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 23.0
 			|| inheritedEditor.textStyle.fontSize != 23.0) return 217;
@@ -5590,7 +5590,8 @@ class FrameworkSmoke {
 		var inspectorRoot = uiContext.submit(new PropertyEditor("inspector",
 			[massProperty, modeProperty, mixedProperty]),
 			new LayoutFrame(480.0, 320.0));
-		var inspector:Null<PropertyEditorState> = inspectorRoot == null ? null : uiContext.mountState(inspectorRoot.id);
+		var inspector:Null<PropertyEditorState> = inspectorRoot == null ? null : uiContext.mountState(inspectorRoot.id,
+			PropertyEditorState);
 		if (inspectorRoot == null || inspector == null || inspectorRoot.children.length < 4
 			|| !PropertyValue.same(PropertyValue.Float(2.0),
 			PropertyValue.Float(2.0))) return false;
@@ -5605,7 +5606,7 @@ class FrameworkSmoke {
 				});
 		var composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
 		var composedState:Null<PropertyInspectorState> = composedRoot == null
-			? null : uiContext.mountState(composedRoot.id);
+			? null : uiContext.mountState(composedRoot.id, PropertyInspectorState);
 		if (composedRoot == null || composedState == null || composedRoot.semantics == null
 			|| composedRoot.semantics.label != "Inspector"
 			|| !composedState.isExpanded("display")) return false;
@@ -5617,7 +5618,7 @@ class FrameworkSmoke {
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
 			|| sectionChanges != 1 || composedState.isExpanded("display")) return false;
 		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
-		var remounted:Null<PropertyInspectorState> = uiContext.mountState(composedRoot.id);
+		var remounted:Null<PropertyInspectorState> = uiContext.mountState(composedRoot.id, PropertyInspectorState);
 		if (remounted != composedState || composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
 			|| composedRoot.children[0].children[0].children.length != 3) return false;
@@ -5708,7 +5709,8 @@ class FrameworkSmoke {
 		var customRoot = uiContext.submit(new PropertyEditor("custom-inspector", [vectorProperty], null,
 			customRegistry),
 			new LayoutFrame(480.0, 120.0));
-		var customInspector:Null<PropertyEditorState> = customRoot == null ? null : uiContext.mountState(customRoot.id);
+		var customInspector:Null<PropertyEditorState> = customRoot == null ? null : uiContext.mountState(customRoot.id,
+			PropertyEditorState);
 		var customPresentationValid = customInspector != null && customRegistry.display(PropertyValue.Custom("vec3",
 			vector)) == "1, 2, 3" && customRegistry.editableText(PropertyValue.Custom("vec3",
 			vector)) == "1,2,3";
@@ -6949,10 +6951,11 @@ class FrameworkSmoke {
 		if (!model.restore(snapshot) || !model.isOpen("console")) return failDock();
 		var retainedInteraction:Null<DockWorkspaceInteraction> = null;
 		for (index in 0...20) {
-			var rebuilt = new DockWorkspace("editor-workspace", model, panelContents);
-			uiContext.submit(rebuilt, new LayoutFrame(640.0, 480.0));
-			if (index == 0) retainedInteraction = rebuilt.interaction;
-			else if (rebuilt.interaction != retainedInteraction) return failDock();
+			var rebuiltRoot = uiContext.submit(new DockWorkspace("editor-workspace", model, panelContents),
+				new LayoutFrame(640.0, 480.0));
+			var mounted = uiContext.mountState(rebuiltRoot.id, DockWorkspaceState).interaction;
+			if (index == 0) retainedInteraction = mounted;
+			else if (mounted != retainedInteraction) return failDock();
 		}
 		if (model.listenerCount != 1 || retainedInteraction == null) return failDock();
 		uiContext.submit(new Text("workspace unmounted"), new LayoutFrame(640.0, 480.0));

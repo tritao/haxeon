@@ -109,7 +109,7 @@ class PropertyTests {
 		defer ui.dispose();
 		ui.buildContext.setCommandContext(new CommandContext(document));
 		var root = ui.submit(new PropertyEditor("editor", [descriptor]), new LayoutFrame(320.0, 120.0));
-		var editor:Null<PropertyEditorState> = ui.mountState(root.id);
+		var editor:Null<PropertyEditorState> = ui.mountState(root.id, PropertyEditorState);
 		if (editor == null) throw new Exception("A property editor keeps its rows in its mount");
 		var context = ui.buildContext;
 		check(!editor.applyValue(context, descriptor, PropertyValue.Int(3)), "Pending is not reported as applied");

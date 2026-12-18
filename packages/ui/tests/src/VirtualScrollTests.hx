@@ -161,8 +161,9 @@ class VirtualScrollTests {
 		// Fully materialized content continues scrolling by moving its retained nodes.
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
+		var plainController = new ScrollController();
 		var plain = new ScrollView("plain", new Spacer("document", LayoutAxis.fixed(200), LayoutAxis.fixed(10000)),
-			style);
+			style, controller: plainController);
 		var builds = 0;
 		var retained = new TrackedScope("plain-pane", () -> {
 			builds++;
@@ -170,10 +171,10 @@ class VirtualScrollTests {
 		});
 		var frame = new LayoutFrame(240, 240);
 		ui.submit(new KeyedRoot("plain", () -> retained), frame);
-		plain.controller.jumpTo(0, 2400);
+		plainController.jumpTo(0, 2400);
 		ui.submit(new KeyedRoot("plain", () -> retained), frame);
 		check(builds == 1, "ordinary scrolling rebuilt fully materialized content");
-		check(plain.controller.offsetY == 2400, "ordinary scroll fixture did not actually move");
+		check(plainController.offsetY == 2400, "ordinary scroll fixture did not actually move");
 		ui.dispose();
 		// Shrinking data clamps the offset during layout; the same frame must rebuild the visible window.
 		var shrinkingUi = new UiContext(null, fonts);
