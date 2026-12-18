@@ -185,6 +185,7 @@ class CompilationUnitReuseMain {
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
 			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
+			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -1041,6 +1042,76 @@ class CompilationUnitReuseMain {
 			throw error;
 		}
 		Sys.putEnv(CompilationUnitCache.READONLY_ENV, previousRo ?? "");
+	}
+
+	/**
+	 * A unit holds its modules as typed, with what null safety found in them, so the null-safety rules that may reach its modules
+	 * are in its key: a dependency built under "warn" is not reused once its package is strict again, as a unit compile, a seed
+	 * or a `--unit-input`, and is reused while the rules stay. A rule on another package keeps it from no unit.
+	 */
+	static function testNullSafetyRulesKeyUnits(workDir:String):Void {
+		var appDir = Path.join([workDir, "app"]),
+			libDir = Path.join([workDir, "nullkit"]),
+			cacheDir = Path.join([workDir, "unit-cache"]),
+			stamp = Path.join([workDir, "nullkit.hxcu.stamp"]),
+			unusedOut = Path.join([workDir, "unit-unused.hl"]);
+		FileSystem.createDirectory(appDir);
+		FileSystem.createDirectory(libDir);
+		var valuePath = Path.join([libDir, "Value.hx"]), mainPath = Path.join([appDir, "Main.hx"]);
+		File.saveContent(valuePath, "package nullkit;\n\nclass Value {\n"
+			+ "\tpublic static function size():Int {\n"
+			+ "\t\tvar text:Null<String> = maybe();\n"
+			+ "\t\treturn text.length;\n"
+			+ "\t}\n"
+			+ "\tstatic function maybe():Null<String>\n"
+			+ "\t\treturn null;\n"
+			+ "}\n");
+		File.saveContent(mainPath, "function main():Int\n\treturn nullkit.Value.size();\n");
+		var packageFlags = ['--root=$libDir', '--package-root=nullkit=$libDir', '--dependency-root=$libDir'];
+		function unitCompile(rules:Array<String>):Void
+			CompilerDriver.compileUnit(CompilerArguments.parse([
+				"--stdlib=stdlib",
+				"--compile-unit=nullkit",
+				'--unit-cache=$cacheDir',
+				'--unit-stamp=$stamp',
+				'--output=$unusedOut'
+			].concat(packageFlags)
+				.concat(rules).concat([valuePath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		function appCompile(rules:Array<String>, unitInput:Bool):compiler.Compiler.CompileResult
+			return CompilerDriver.compile(CompilerArguments.parse([
+				"--stdlib=stdlib",
+				'--root=$appDir',
+				"--entry=Main",
+				'--output=${Path.join([workDir, "app.hl"])}',
+				'--unit-cache=$cacheDir'
+			].concat(packageFlags)
+				.concat(unitInput ? ['--unit-input=$stamp'] : []).concat(rules).concat([mainPath])), _ -> {},
+				new CompilerSession(COMPILER_VERSION));
+		function reusesUnit(result:compiler.Compiler.CompileResult):Bool
+			return restoredModules(result) > 0 && result.retyped.indexOf("nullkit.Value.size") < 0;
+		function nullSafetyError(compile:() -> Void):Bool
+			return try {
+				compile();
+				false;
+			} catch (error:compiler.core.Diagnostic.CompileError) {
+				StringTools.startsWith(error.diagnostic.message, "Null safety:");
+			};
+		var warn = ["--null-safety=warn:nullkit", "--null-safety=off:elsewhere"];
+		unitCompile(warn);
+		// The first build saves the bundle of the units it loads, which the ones after it restore whole.
+		appCompile(warn, true);
+		assert(reusesUnit(appCompile(warn, true)), "the app reuses the unit built under the rules it has");
+		assert(reusesUnit(appCompile(warn, false)), "a fresh session seeds from the unit under the same rules");
+		assert(reusesUnit(appCompile(["--null-safety=warn:nullkit"], true)),
+			"a rule that reaches none of the unit's modules does not keep it from being reused");
+		assert(nullSafetyError(() -> unitCompile([])),
+			"a unit compile under strict rules checks the unit again, not reusing the one built under warn");
+		assert(nullSafetyError(() -> appCompile([], false)),
+			"a build under strict rules does not seed from the unit built under warn");
+		assert(nullSafetyError(() -> appCompile([], true)),
+			"a build under strict rules does not load the unit built under warn from its stamp");
+		unitCompile(warn);
+		assert(reusesUnit(appCompile(warn, true)), "the unit built under warn again is reused under warn");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

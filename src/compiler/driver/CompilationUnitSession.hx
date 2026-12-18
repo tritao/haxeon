@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.modules.CompilationUnitArtifact;
@@ -51,12 +52,12 @@ class CompilationUnitSession {
 			if (!cache.hasUnitDirectory(STDLIB_UNIT_NAME))
 				return null;
 			var targetProfile = targetProfileKey(request);
-			var stdOpts = stdlibOptionsKey(request);
 			var pkgOpts = packageOptionsKey(request);
+			var rules = scopedNullSafety(request);
 
-			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				stdOpts, stdDigest, []);
+				unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames), stdScan.sourceDigest, []);
 			if (stdArtifact == null)
 				return null;
 
@@ -66,7 +67,8 @@ class CompilationUnitSession {
 			var unitInputs = request.unitInputs;
 			var loadedDirect = false;
 			if (unitInputs != null && unitInputs.length > 0) {
-				var directUnits = loadDirectUnitInputs(unitInputs, compilerVersion, targetProfile, pkgOpts);
+				var directUnits = loadDirectUnitInputs(request, unitInputs, compilerVersion, targetProfile, pkgOpts,
+					rules);
 				if (directUnits != null) {
 					for (unit in directUnits)
 						if (!interfaceDigests.exists(unit.header.unitName)) {
@@ -82,7 +84,7 @@ class CompilationUnitSession {
 					if (depInterfaces == null)
 						continue;
 					var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-						pkgOpts, pkg.sourceDigest, depInterfaces);
+						unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg)), pkg.sourceDigest, depInterfaces);
 					if (pkgArtifact != null) {
 						matched.push(pkgArtifact);
 						interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
@@ -112,8 +114,8 @@ class CompilationUnitSession {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir);
 			var targetProfile = targetProfileKey(request);
-			var stdOpts = stdlibOptionsKey(request);
 			var pkgOpts = packageOptionsKey(request);
+			var rules = scopedNullSafety(request);
 
 			var unitArtifacts:Array<CompilationUnitArtifact> = [];
 			var unitFilters:Array<ModuleState->Bool> = [];
@@ -123,9 +125,10 @@ class CompilationUnitSession {
 
 			// 1. Standard library unit.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
-			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
+			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				stdOpts, stdDigest, []);
+				stdOpts, stdScan.sourceDigest, []);
 			if (stdArtifact == null) {
 				stdArtifact = CompilationUnitBuilder.capture(active.state, {
 					unitName: STDLIB_UNIT_NAME,
@@ -133,7 +136,7 @@ class CompilationUnitSession {
 					targetProfileKey: targetProfile,
 					optionsKey: stdOpts,
 					dependencyInterfaces: [],
-					sourceDigest: stdDigest,
+					sourceDigest: stdScan.sourceDigest,
 					moduleFilter: stdFilter
 				});
 				pendingStores.push(stdArtifact);
@@ -153,14 +156,15 @@ class CompilationUnitSession {
 				if (depInterfaces == null)
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
+				var unitOpts = unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg));
 				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-					pkgOpts, pkg.sourceDigest, resolvedDeps);
+					unitOpts, pkg.sourceDigest, resolvedDeps);
 				if (pkgArtifact == null) {
 					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
 						unitName: pkg.unitName,
 						compilerVersion: compilerVersion,
 						targetProfileKey: targetProfile,
-						optionsKey: pkgOpts,
+						optionsKey: unitOpts,
 						dependencyInterfaces: resolvedDeps,
 						sourceDigest: pkg.sourceDigest,
 						moduleFilter: pkg.moduleFilter
@@ -214,16 +218,17 @@ class CompilationUnitSession {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir);
 			var targetProfile = targetProfileKey(request);
-			var stdOpts = stdlibOptionsKey(request);
 			var pkgOpts = packageOptionsKey(request);
+			var rules = scopedNullSafety(request);
 			var pendingStores:Array<CompilationUnitArtifact> = [];
 			var keepKeys:Map<String, Bool> = [];
 
 			// 1. Ensure standard library unit is available in the cache.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
-			var stdDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
+			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				stdOpts, stdDigest, []);
+				stdOpts, stdScan.sourceDigest, []);
 			if (stdArtifact == null) {
 				stdArtifact = CompilationUnitBuilder.capture(active.state, {
 					unitName: STDLIB_UNIT_NAME,
@@ -231,7 +236,7 @@ class CompilationUnitSession {
 					targetProfileKey: targetProfile,
 					optionsKey: stdOpts,
 					dependencyInterfaces: [],
-					sourceDigest: stdDigest,
+					sourceDigest: stdScan.sourceDigest,
 					moduleFilter: stdFilter
 				});
 				pendingStores.push(stdArtifact);
@@ -256,14 +261,15 @@ class CompilationUnitSession {
 				if (depInterfaces == null)
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
+				var unitOpts = unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg));
 				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-					pkgOpts, pkg.sourceDigest, resolvedDeps);
+					unitOpts, pkg.sourceDigest, resolvedDeps);
 				if (pkgArtifact == null && (pkg.unitName == unitName || hasCompiledModules(active, pkg.moduleFilter))) {
 					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
 						unitName: pkg.unitName,
 						compilerVersion: compilerVersion,
 						targetProfileKey: targetProfile,
-						optionsKey: pkgOpts,
+						optionsKey: unitOpts,
 						dependencyInterfaces: resolvedDeps,
 						sourceDigest: pkg.sourceDigest,
 						moduleFilter: pkg.moduleFilter
@@ -290,7 +296,8 @@ class CompilationUnitSession {
 					unitName: unitName,
 					compilerVersion: compilerVersion,
 					targetProfileKey: targetProfile,
-					optionsKey: pkgOpts,
+					optionsKey: unitOptionsKey(pkgOpts, rules,
+						[for (name => mod in active.modules) if (filter(mod)) name]),
 					dependencyInterfaces: stdOnly,
 					moduleFilter: filter
 				});
@@ -312,10 +319,16 @@ class CompilationUnitSession {
 	/**
 	 * Loads pre-resolved `.hxcu` artifacts from `--unit-input=` entries (either direct `.hxcu` files or
 	 * `--unit-stamp` files containing the `.hxcu` path). Returns `null` if any entry is missing, stale,
-	 * or mismatches `(compilerVersion, targetProfile, optionsKey)` so the caller falls back cleanly.
+	 * or mismatches `(compilerVersion, targetProfile, optionsKey)` so the caller falls back cleanly. An entry's options key holds
+	 * the null-safety `rules` that may reach its modules (`unitOptionsKey`): those of its package as the request names it, or of
+	 * the modules it holds for a unit the request names no package for.
 	 */
-	static function loadDirectUnitInputs(inputs:Array<String>, compilerVersion:String, targetProfile:String,
-			optionsKey:String):Null<Array<CompilationUnitArtifact>> {
+	static function loadDirectUnitInputs(request:CompilerRequest, inputs:Array<String>, compilerVersion:String,
+			targetProfile:String, optionsKey:String, rules:Array<NullSafetyRule>):Null<Array<CompilationUnitArtifact>> {
+		var packagePaths:Map<String, Array<String>> = [];
+		if (rules.length > 0)
+			for (pkg in discoverDependencyPackages(request))
+				packagePaths.set(pkg.unitName, packageModulePaths(pkg));
 		var loaded:Array<CompilationUnitArtifact> = [];
 		for (entry in inputs) {
 			var hxcuPath = resolveUnitInputPath(entry);
@@ -324,9 +337,12 @@ class CompilationUnitSession {
 			var artifact = CompilationUnitCache.loadFile(hxcuPath);
 			if (artifact == null)
 				return null;
+			var paths = packagePaths.get(artifact.header.unitName);
+			if (paths == null)
+				paths = [for (module in artifact.unitInterface.modules) module.moduleName];
 			if (artifact.header.compilerVersion != compilerVersion
 				|| artifact.header.targetProfileKey != targetProfile
-				|| artifact.header.optionsKey != optionsKey)
+				|| artifact.header.optionsKey != unitOptionsKey(optionsKey, rules, paths))
 				return null;
 			if (CompilationUnitLoader.extractSegmentBytes(artifact) == null)
 				return null;
@@ -671,6 +687,34 @@ class CompilationUnitSession {
 		if (request.ffiInterfaces.length == 0 && request.ffiProjections.length == 0)
 			return base;
 		return base + "\nffi:" + computeFfiDigest(request).toHex();
+	}
+
+	/** The null-safety rules of `request` that name a path, which `CompileOptions.baseKey` leaves out (`unitOptionsKey`). */
+	static function scopedNullSafety(request:CompilerRequest):Array<NullSafetyRule>
+		return [for (rule in request.options.nullSafety) if (rule.path != "") rule];
+
+	/**
+	 * The options key of a unit whose modules are at `modulePaths`: `baseKey` (`stdlibOptionsKey`, `packageOptionsKey`) and the
+	 * `rules` that may reach those modules (`NullSafetyRule.mayReachModule`), in order. A unit holds its modules as typed, with what
+	 * null safety found in them, which the rules that reach them decide; `baseKey` leaves out the rules that name a path, which
+	 * most units are out of reach of, so a package's rules keep no other unit from being reused. A unit compile and a whole
+	 * program's compile give a unit the same key when the same rules reach it, though the program's compile has every package's.
+	 */
+	static function unitOptionsKey(baseKey:String, rules:Array<NullSafetyRule>, modulePaths:Array<String>):String {
+		var reaching:Array<String> = [];
+		for (rule in rules)
+			for (path in modulePaths)
+				if (rule.mayReachModule(path)) {
+					reaching.push(rule.argument());
+					break;
+				}
+		return reaching.length == 0 ? baseKey : baseKey + "\nnull-safety:" + reaching.join(" ");
+	}
+
+	/** The paths of `pkg`'s modules, and its package (which every module of a package unit is in), for `unitOptionsKey`. */
+	static function packageModulePaths(pkg:DependencyPackageUnit):Array<String> {
+		var prefix = pkg.packagePrefix;
+		return prefix == null ? pkg.moduleNames : pkg.moduleNames.concat([prefix]);
 	}
 
 	static function computeFfiDigest(request:CompilerRequest):UnitDigest {

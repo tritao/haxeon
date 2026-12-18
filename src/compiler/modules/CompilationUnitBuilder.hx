@@ -193,7 +193,11 @@ class CompilationUnitBuilder {
 	 * Computes the deterministic source digest for the standard library at `stdlibPath` (including
 	 * its sibling `lib/portable` root when present, matching `ModuleSourceLoader.addPortableLibraryRoot`).
 	 */
-	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest {
+	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest
+		return scanStdlib(stdlibPath).sourceDigest;
+
+	/** The standard library's source digest (`computeStdlibSourceDigest`) and the names of its modules, sorted. */
+	public static function scanStdlib(stdlibPath:String):{sourceDigest:UnitDigest, moduleNames:Array<String>} {
 		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
 		var seen:Map<String, Bool> = [];
 		collectDirectorySources(stdlibPath, null, entries, seen, null, null);
@@ -203,7 +207,9 @@ class CompilationUnitBuilder {
 		var portable = Path.join([Path.directory(trimmed), "lib", "portable"]);
 		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
 			collectDirectorySources(portable, null, entries, seen, null, null);
-		return finishHashedSources(entries);
+		var moduleNames = [for (entry in entries) entry.name];
+		moduleNames.sort(Reflect.compare);
+		return {sourceDigest: finishHashedSources(entries), moduleNames: moduleNames};
 	}
 
 	/**
