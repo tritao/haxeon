@@ -7,10 +7,10 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * A compile session's query store on disk (`--query-store`, ADR 0025): a session writes it after a build it answered (the compile
+ * A compile session's query store on disk (`--build-cache`, ADR 0025): a session writes it after a build it answered (the compile
  * server once requests pause, `deferQueryStore`), a segment of what
  * changed while it is in step with the store; a session that starts again loads it and goes on adding segments; a session of
- * another configuration keeps a store of its own beside it. A store read only (`--query-store-read`) is loaded, never written.
+ * another configuration keeps a store of its own beside it. A store read only (`--base-cache`) is loaded, never written.
  */
 class QueryStoreSessionMain {
 	static function main():Void {
@@ -26,7 +26,7 @@ class QueryStoreSessionMain {
 				+ "}\n");
 			var arguments = ["--target=hl", "--entry=Main", "--root=" + root, "--output=" + root + "/main.hl"];
 			if (stored != false)
-				arguments.push((readOnly ? "--query-store-read=" : "--query-store=") + stores);
+				arguments.push((readOnly ? "--base-cache=" : "--build-cache=") + stores);
 			if (define != null)
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
@@ -100,14 +100,14 @@ class QueryStoreSessionMain {
 			"--entry=Main",
 			"--root=" + root,
 			"--no-keep-session",
-			"--query-store=" + stores,
+			"--build-cache=" + stores,
 			main
 		])
 			.options.keepSession,
 			"a query store keeps the session");
-		expect(CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, "--query-store=off",
+		expect(CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, "--build-cache=off",
 			main]).queryStore.match(Off),
-			"--query-store=off keeps no store");
+			"--build-cache=off keeps no store");
 	}
 
 	/** The size of the store's segment at `index`, oldest first. */

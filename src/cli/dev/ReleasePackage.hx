@@ -31,14 +31,14 @@ typedef ReleasePackageOptions = {
  * made in three steps:
  *
  * - the install: a copy of the checkout's out/sdk as its native build staged it (CMakeLists.txt, `haxeon-sdk`), which is the one
- *   definition of the layout, without what a release has of its own (its manifest, registry, and build cache) and without the
+ *   definition of the layout, without what a release has of its own (its manifest, registry, and stdlib unit cache) and without the
  *   leftovers of publishing by rename;
  * - the named roots materialized: the standard library, the templates, and the registry, each first-party package published from
  *   the checkout's at its version (`publishRegistry`), at the relative roots the release's manifest names;
  * - what only a release has: the programs a checkout builds from the compiler's sources when a command needs them, prebuilt and
  *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, with the pinned Haxe as the CLI builds the
- *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib base
- *   build cache (`build-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
+ *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib unit
+ *   cache (`unit-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
  *   manifest, which records that digest and names no `source`, which makes the directory a release (`build.Sdk`).
  *
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
@@ -89,9 +89,9 @@ class ReleasePackage {
 		return entry != Sdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "unit-cache"
 			&& entry != "queries";
 
-	/** Arguments passed to `StdlibStoreBuild.run` to pre-warm `<releaseRoot>/build-cache`. */
+	/** Arguments passed to `StdlibStoreBuild.run` to pre-warm `<releaseRoot>/unit-cache`. */
 	public static function stdlibCacheArguments(releaseRoot:String):Array<String>
-		return ["--output=" + Sdk.buildCache(releaseRoot), "--all-targets", "--build-mode=all"];
+		return ["--output=" + Sdk.unitCache(releaseRoot), "--all-targets", "--build-mode=all"];
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
@@ -164,7 +164,7 @@ class ReleasePackage {
 		if (options.stdlibCache) {
 			var cacheStatus = StdlibStoreBuild.run(stdlibCacheArguments(root), home);
 			if (cacheStatus != 0)
-				throw new InternalError('Failed to build stdlib build cache for release (exit $cacheStatus)');
+				throw new InternalError('Failed to build stdlib unit cache for release (exit $cacheStatus)');
 		}
 		// The stamps hold the digest of what the release holds: no source changed while it was made.
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest)

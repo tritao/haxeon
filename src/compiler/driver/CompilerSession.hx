@@ -735,10 +735,10 @@ class CompilerSession {
 	}
 
 	/**
-	 * Seeds a new compiler from a read-only base query store (`--query-store-base`): scans `baseRoot` (itself or its store
+	 * Seeds a new compiler from a read-only base query store (`--base-cache`): scans `baseRoot` (itself or its store
 	 * subdirectories) for segments whose stored identity starts with `basePrefix` (same compiler build, target, build mode,
 	 * defines, options, stdlib, and FFI). Never modifies or discards `baseRoot`, and leaves `queryStoreTip = 0` so the
-	 * project's own `--query-store` writes a complete self-contained segment.
+	 * project's own `--build-cache` writes a complete self-contained segment.
 	 */
 	function seedFromBaseStore(request:CompilerRequest, baseRoot:String, basePrefix:String,
 			report:String->Void):Null<Compiler> {

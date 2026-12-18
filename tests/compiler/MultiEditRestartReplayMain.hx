@@ -124,7 +124,7 @@ class MultiEditRestartReplayMain {
 				"--entry=Main",
 				"--root=" + src,
 				"--output=" + coldOut,
-				"--query-store=off",
+				"--build-cache=off",
 				"--keep-ir",
 				mainPath
 			];
@@ -145,7 +145,7 @@ class MultiEditRestartReplayMain {
 				"--entry=Main",
 				"--root=" + src,
 				"--output=" + warmOut,
-				"--query-store=" + stores,
+				"--build-cache=" + stores,
 				"--keep-ir"
 			];
 			if (useCheckAndShift) {
@@ -310,7 +310,7 @@ class MultiEditRestartReplayMain {
 				"--entry=Main",
 				"--root=" + src,
 				"--output=" + outPath,
-				useStore ? "--query-store=" + stores : "--query-store=off",
+				useStore ? "--build-cache=" + stores : "--build-cache=off",
 				"--keep-ir",
 				mainPath
 			];

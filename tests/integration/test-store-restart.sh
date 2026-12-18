@@ -26,7 +26,7 @@ build() {
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
 		"--entry=$compiler_entry" "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
-		"--query-store=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
+		"--build-cache=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
 		exit 1
@@ -107,8 +107,8 @@ build_plain() {
 	fi
 }
 store=$work/plain-store
-build_plain plain-cold "--query-store=$store"
-build_plain plain-restart "--query-store=$store"
+build_plain plain-cold "--build-cache=$store"
+build_plain plain-restart "--build-cache=$store"
 compare_outputs plain-cold plain-restart
 plain=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/stored bodies decoded: //' || true)
 plain_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-restart.log" | grep -o '[0-9]*$' || true)
@@ -137,7 +137,7 @@ done
 awk '{ if (!done && sub(/var arguments = Sys\.args\(\);/, "var arguments = Sys.args(); var _restartEditCheck = arguments.length;")) done = 1; print }' \
 	"$overlay_entry" > "$overlay_entry.tmp"
 mv "$overlay_entry.tmp" "$overlay_entry"
-build_plain plain-edit-restart "--query-store=$store"
+build_plain plain-edit-restart "--build-cache=$store"
 build_plain plain-edit-cold
 edit_retyped=$(grep -o 'retyped functions: [0-9]*' "$work/plain-edit-restart.log" | grep -o '[0-9]*$' || true)
 edit_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-edit-restart.log" | grep -o '[0-9]*$' || true)

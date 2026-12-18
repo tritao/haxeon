@@ -815,13 +815,13 @@ class CompilerClient {
 	/**
 	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),
 	 * so a worker that starts again builds on the work of the one before: unless the request names a cache mode
-	 * (`--build-cache=off` / `--query-store=off` among them) or is live, whose sessions keep their history otherwise.
+	 * (`--build-cache=off` among them) or is live, whose sessions keep their history otherwise.
 	 * A build without a worker keeps none.
 	 *
-	 * Build cache precedence: explicit `--build-cache=` / `--query-store=` flag > `HAXEON_BUILD_CACHE` env var
+	 * Build cache precedence: explicit `--build-cache=` flag > `HAXEON_BUILD_CACHE` env var
 	 * > `HAXEON_QUERY_STORE` env var > `<buildRoot>/.haxeon/queries`.
-	 * Base cache precedence: explicit `--base-cache=` / `--query-store-base=` flag > `HAXEON_BASE_CACHE` env var
-	 * > `HAXEON_QUERY_STORE_BASE` env var > `<home>/build-cache` > `<home>/queries` when that directory exists.
+	 * Base cache precedence: explicit `--base-cache=` flag > `HAXEON_BASE_CACHE` env var
+	 * > `HAXEON_QUERY_STORE_BASE` env var > `<home>/build-cache` when that directory exists.
 	 * Unit cache precedence: explicit `--unit-cache=` flag > `HAXEON_UNIT_CACHE` env var
 	 * > `<buildRoot>/.haxeon/unit-cache` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
 	 */
@@ -830,12 +830,9 @@ class CompilerClient {
 		for (argument in arguments) {
 			if (argument == "--live")
 				live = true;
-			else if (StringTools.startsWith(argument, "--base-cache=")
-				|| StringTools.startsWith(argument, "--query-store-base="))
+			else if (StringTools.startsWith(argument, "--base-cache="))
 				hasBase = true;
-			else if (StringTools.startsWith(argument, "--build-cache=")
-				|| StringTools.startsWith(argument, "--query-store=")
-				|| StringTools.startsWith(argument, "--query-store-read="))
+			else if (StringTools.startsWith(argument, "--build-cache="))
 				hasStore = true;
 			else if (StringTools.startsWith(argument, "--unit-cache="))
 				hasUnit = true;
@@ -858,11 +855,6 @@ class CompilerClient {
 				var sdkBase = build.Sdk.buildCache(home);
 				if (FileSystem.exists(sdkBase) && FileSystem.isDirectory(sdkBase))
 					result = result.concat(["--base-cache=" + sdkBase]);
-				else {
-					var legacyBase = build.Sdk.queryStore(home);
-					if (FileSystem.exists(legacyBase) && FileSystem.isDirectory(legacyBase))
-						result = result.concat(["--base-cache=" + legacyBase]);
-				}
 			}
 		}
 		if (!hasUnit) {

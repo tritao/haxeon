@@ -595,6 +595,8 @@ class CompilerDriver {
 		if (status.hasPendingRevision && status.pendingRevision == result.revision)
 			owner.acknowledgePublication(result.revision);
 		report('wrote ${files.length} C sources ($changed changed) -> $directory');
+		if (request.unitCache != null)
+			session.saveUnitCache(request);
 		return result;
 	}
 

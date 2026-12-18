@@ -124,7 +124,7 @@ class SourceManifestChangeMain {
 		save(dir, "Main.hx", "class Main { public static function main():Int return Util.value(); }");
 		save(dir, "Util.hx", "class Util { public static function value():Int return 1; }");
 		save(dir, "Extra.hx", "class Extra { public static function value():Int return 4; }");
-		var store = ["--query-store=" + dir + "/cache"];
+		var store = ["--build-cache=" + dir + "/cache"];
 		function stored(files:Array<String>):{answered:Bool, restored:Bool, bytes:haxe.io.Bytes} {
 			// As a one-shot build (`CompilerDriver.compileOnce`), keeping the result to see what the store restored.
 			var request = CompilerArguments.parse(arguments(dir, files, "main.hl", store)),

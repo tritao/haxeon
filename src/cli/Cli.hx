@@ -102,7 +102,7 @@ private typedef BuildOptions = {
 	final noInline:Bool;
 
 	/**
-	 * `--build-cache=<dir>|off` (alias `--query-store=<dir>|off`): where the compile worker keeps its build cache, or `"off"`
+	 * `--build-cache=<dir>|off`: where the compile worker keeps its build cache, or `"off"`
 	 * to disable it; null keeps the default under the build directory so a restarted worker builds on prior work (ADR 0025).
 	 */
 	final buildCache:Null<String>;
@@ -2125,18 +2125,13 @@ class Cli {
 				noInline = true;
 			else if (StringTools.startsWith(argument, "--build-cache="))
 				buildCache = parseCacheOption("--build-cache", argument.substr("--build-cache=".length), true);
-			else if (StringTools.startsWith(argument, "--query-store="))
-				buildCache = parseCacheOption("--query-store", argument.substr("--query-store=".length), true);
-			else if (argument == "--build-cache" || argument == "--query-store") {
+			else if (argument == "--build-cache") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				buildCache = parseCacheOption(argument, arguments[index++], true);
 			} else if (StringTools.startsWith(argument, "--base-cache="))
 				baseCache = parseCacheOption("--base-cache", argument.substr("--base-cache=".length), false);
-			else if (StringTools.startsWith(argument, "--query-store-base="))
-				baseCache = parseCacheOption("--query-store-base", argument.substr("--query-store-base=".length),
-					false);
-			else if (argument == "--base-cache" || argument == "--query-store-base") {
+			else if (argument == "--base-cache") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				baseCache = parseCacheOption(argument, arguments[index++], false);

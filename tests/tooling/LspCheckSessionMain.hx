@@ -250,7 +250,7 @@ class LspCheckSessionMain {
 
 		// The query store holds what is on disk: one owed before an overlay is written first, none is owed after, and a session
 		// restarted from it reads the files.
-		var stored = check.concat(["--query-store=" + Path.join([base, "store"])]);
+		var stored = check.concat(["--build-cache=" + Path.join([base, "store"])]);
 		expectStatus("a check that writes the query store", request(statePath, Compile(stored)), 0);
 		expectErrorAt("an overlay in the stored session",
 			analyze(statePath, stored, files, [overlay(util, BROKEN_UTIL)]), util,

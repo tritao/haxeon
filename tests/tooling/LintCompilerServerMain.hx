@@ -170,7 +170,7 @@ class LintCompilerServerMain {
 		expectAnswer("a check after a refused lint", request(statePath, Compile(check)), 0);
 
 		// A server started on the query store a check wrote reads the facts its modules were stored with.
-		var stored = check.concat(["--query-store=" + Path.join([base, "store"])]);
+		var stored = check.concat(["--build-cache=" + Path.join([base, "store"])]);
 		expectAnswer("a check that writes the query store", request(statePath, Compile(stored)), 0);
 		expectAnswer("shutdown", request(statePath, Shutdown), 0);
 		var restartedPath = Path.join([base, "restarted.json"]);

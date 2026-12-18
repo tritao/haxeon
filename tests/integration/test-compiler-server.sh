@@ -247,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
             assert once_descriptor.get('idleSeconds') == 0, once_descriptor
             with socket.create_connection(('127.0.0.1', once_descriptor['port']), timeout=120) as client:
                 arguments = ['--target=hl', '--entry=Main', '--root=' + str(root / 'src'),
-                             '--output=' + str(once_output), '--query-store=' + str(once_store), str(main)]
+                             '--output=' + str(once_output), '--build-cache=' + str(once_store), str(main)]
                 body = json.dumps({'token': once_descriptor['token'], 'arguments': arguments}).encode()
                 client.sendall(struct.pack('<i', len(body)) + body)
                 with client.makefile() as responses:

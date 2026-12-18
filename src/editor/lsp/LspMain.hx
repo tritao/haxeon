@@ -24,13 +24,8 @@ class LspMain {
 				stdlib = argument.substr("--stdlib=".length);
 			else if (StringTools.startsWith(argument, "--build-cache=") && argument.length > "--build-cache=".length)
 				buildCache = argument.substr("--build-cache=".length);
-			else if (StringTools.startsWith(argument, "--query-store=") && argument.length > "--query-store=".length)
-				buildCache = argument.substr("--query-store=".length);
 			else if (StringTools.startsWith(argument, "--base-cache=") && argument.length > "--base-cache=".length)
 				baseCache = argument.substr("--base-cache=".length);
-			else if (StringTools.startsWith(argument, "--query-store-base=")
-				&& argument.length > "--query-store-base=".length)
-				baseCache = argument.substr("--query-store-base=".length);
 			else if (argument == "--no-server")
 				checkSessions = false;
 			else

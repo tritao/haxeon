@@ -15,7 +15,7 @@ enum abstract CompileSessionMode(String) to String {
 }
 
 /**
- * Whether a session keeps a query store (`--query-store`), and where: under the directory given, one store per identity (the
+ * Whether a session keeps a query store (`--build-cache`), and where: under the directory given, one store per identity (the
  * compiler build and the configuration, `CompilerSession.storeIdentity`), so builds of other configurations keep theirs.
  */
 enum QueryStoreMode {

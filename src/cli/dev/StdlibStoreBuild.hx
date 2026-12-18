@@ -20,18 +20,19 @@ typedef StdlibStoreBuildOptions = {
 
 /**
  * `haxeon dev build-stdlib-cache [--output=<dir>] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]`:
- * prebuilds a read-only base build cache (defaulting to `<sdk>/build-cache`) by compiling a minimal stdlib seed program with
- * the SDK's compiler for each requested `(target, build-mode)` pair. Cold project builds using this SDK auto-detect
- * `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
+ * prebuilds a read-only stdlib compilation unit cache (defaulting to `<sdk>/unit-cache`, containing `stdlib/*.hxcu`) by
+ * compiling a minimal stdlib seed program with the SDK's compiler for each requested `(target, build-mode)` pair. Cold
+ * project builds using this SDK auto-detect `<sdk>/unit-cache` via `CompilationUnitCache.defaultReadOnlyRoots` and restore
+ * unchanged stdlib modules from it.
  */
 class StdlibStoreBuild {
-	/** All backend targets supported for stdlib base cache prebuilding. */
+	/** All backend targets supported for stdlib unit cache prebuilding. */
 	public static final ALL_TARGETS = ["hl", "hlc", "wasm32", "wasm-gc"];
 
-	/** All build modes supported for stdlib base cache prebuilding. */
+	/** All build modes supported for stdlib unit cache prebuilding. */
 	public static final ALL_BUILD_MODES = ["development", "release"];
 
-	/** Minimal stdlib seed program compiled into the base build cache. */
+	/** Minimal stdlib seed program compiled into the stdlib unit cache. */
 	public static final SEED_SOURCE = [
 		"import haxe.Json;",
 		"import haxe.ds.ObjectMap;",
@@ -149,30 +150,28 @@ class StdlibStoreBuild {
 		return Path.join([workDir, 'seed-$target-$buildMode$suffix']);
 	}
 
-/** Compiler arguments for compiling `StdlibSeed` into `cacheDir` (and optional `unitCacheDir`) for one `(target, buildMode)` pair. */
+	/** Compiler arguments for compiling `StdlibSeed` into `unitCacheDir` for one `(target, buildMode)` pair. */
 	public static function seedCompileArguments(target:String, buildMode:String, workDir:String, stdlib:String,
-			cacheDir:String, seedSource:String, ?unitCacheDir:String):Array<String> {
-		var args = [
+			unitCacheDir:String, seedSource:String):Array<String> {
+		return [
 			"--target=" + target,
 			"--build-mode=" + buildMode,
 			"--entry=StdlibSeed",
 			"--root=" + workDir,
 			"--stdlib=" + stdlib,
 			"--session=fresh",
-			"--build-cache=" + cacheDir,
+			"--build-cache=off",
 			"--base-cache=off",
-			"--output=" + seedOutputPath(workDir, target, buildMode)
+			"--unit-cache=" + unitCacheDir,
+			"--output=" + seedOutputPath(workDir, target, buildMode),
+			seedSource
 		];
-		if (unitCacheDir != null && unitCacheDir != "")
-			args.push("--unit-cache=" + unitCacheDir);
-		args.push(seedSource);
-		return args;
 	}
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
 		var sdk = Sdk.ofCheckout(home),
-			options = parseArguments(arguments, Sdk.buildCache(sdk));
+			options = parseArguments(arguments, Sdk.unitCache(sdk));
 
 		var vm = HashLinkPath.executable(sdk);
 		if (!FileSystem.exists(vm))
@@ -188,8 +187,6 @@ class StdlibStoreBuild {
 			workDir = Path.join([home, "out", ".stdlib-store-seed-" + nonce]),
 			seedSource = Path.join([workDir, "StdlibSeed.hx"]),
 			stagingOutput = options.output + ".tmp-" + nonce,
-			unitCacheOutput = Path.join([Path.directory(options.output), "unit-cache"]),
-			stagingUnitCache = unitCacheOutput + ".tmp-" + nonce,
 			startedAt = Sys.time();
 
 		try {
@@ -198,40 +195,59 @@ class StdlibStoreBuild {
 			Directories.ensure(Path.directory(options.output));
 			removeTree(stagingOutput);
 			Directories.ensure(stagingOutput);
-			removeTree(stagingUnitCache);
-			Directories.ensure(stagingUnitCache);
 			for (target in options.targets) {
 				for (buildMode in options.buildModes) {
 					var pairStartedAt = Sys.time();
-					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, stagingOutput,
-						seedSource, stagingUnitCache);
+					// Stage each (target, buildMode) pair into its own unit cache directory before merging into
+					// `stagingOutput` so per-unit cache pruning (DEFAULT_MAX_ENTRIES_PER_UNIT) never evicts earlier pairs.
+					var pairUnitCache = Path.join([workDir, 'unit-cache-$target-$buildMode']);
+					removeTree(pairUnitCache);
+					Directories.ensure(pairUnitCache);
+					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, pairUnitCache,
+						seedSource);
 					var status = CompilerClient.runOneShotServer(vm, sources, compileArgs, workDir,
 						() -> CompilerClient.runOneShot(vm, sources, compileArgs, workDir,
 						CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
 						null, true);
 					if (status != 0) {
 						removeTree(stagingOutput);
-						removeTree(stagingUnitCache);
 						removeTree(workDir);
 						return status;
 					}
+					mergeUnitCache(pairUnitCache, stagingOutput);
+					removeTree(pairUnitCache);
 					var elapsedMs = Math.round((Sys.time() - pairStartedAt) * 1000);
 					Sys.println('  seeded $target ($buildMode) in ${elapsedMs} ms');
 				}
 			}
 			removeTree(options.output);
 			FileSystem.rename(stagingOutput, options.output);
-			removeTree(unitCacheOutput);
-			FileSystem.rename(stagingUnitCache, unitCacheOutput);
 			removeTree(workDir);
 			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
-			Sys.println('Built stdlib build cache in ${options.output} and unit cache in $unitCacheOutput (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
+			Sys.println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:Dynamic) {
 			removeTree(stagingOutput);
-			removeTree(stagingUnitCache);
 			removeTree(workDir);
 			throw error;
+		}
+	}
+
+	static function mergeUnitCache(sourceRoot:String, destinationRoot:String):Void {
+		if (!FileSystem.exists(sourceRoot) || !FileSystem.isDirectory(sourceRoot))
+			return;
+		for (unitDir in FileSystem.readDirectory(sourceRoot)) {
+			var srcUnit = Path.join([sourceRoot, unitDir]);
+			if (!FileSystem.isDirectory(srcUnit))
+				continue;
+			var dstUnit = Path.join([destinationRoot, unitDir]);
+			Directories.ensure(dstUnit);
+			for (entry in FileSystem.readDirectory(srcUnit)) {
+				var srcFile = Path.join([srcUnit, entry]);
+				if (FileSystem.isDirectory(srcFile))
+					continue;
+				File.copy(srcFile, Path.join([dstUnit, entry]));
+			}
 		}
 	}
 

@@ -42,7 +42,7 @@ import haxe.io.Path;
  *       Stage this checkout's release for this platform and archive it (ReleasePackage, docs/DEVELOPMENT.md, Releases).
  *
  *   haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]
- *       Prebuild a read-only stdlib base build cache in DIR (default: <sdk>/build-cache) for cold project builds (StdlibStoreBuild).
+ *       Prebuild a read-only stdlib unit cache in DIR (default: <sdk>/unit-cache) for cold project builds (StdlibStoreBuild).
  *
  *   haxeon dev check-tests
  *       Fail on a test file under tests/ that no suite, test driver case or workflow runs (TestRegistration).
@@ -236,7 +236,7 @@ class DevCommand {
 		},
 		{
 			usage: "build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]",
-			summary: "Prebuild a read-only stdlib base build cache in DIR (default <sdk>/build-cache; default target=hl, build-mode=release)"
+			summary: "Prebuild a read-only stdlib unit cache in DIR (default <sdk>/unit-cache; default target=hl, build-mode=release)"
 		},
 		{
 			usage: "check-tests",

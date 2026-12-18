@@ -571,7 +571,7 @@ class CompilationUnitReuseMain {
 			output = Path.join([workDir, "main.hl"]);
 		var request = CompilerArguments.parse([
 			"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=$output',
-			'--unit-cache=$cache', '--query-store=$store', main
+			'--unit-cache=$cache', '--build-cache=$store', main
 		]);
 		var session = new CompilerSession(COMPILER_VERSION);
 		File.saveContent(main, STDLIB_APP_V1);

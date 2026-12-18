@@ -114,7 +114,7 @@ def main(arguments):
     warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"]
     if restart:
         # Each restart numbers the identity tables otherwise than the server that wrote the store: an id the store leaks fails.
-        warm_arguments += ["--query-store=" + os.path.abspath(os.path.join(out, "store")), "--shift-store-ids",
+        warm_arguments += ["--build-cache=" + os.path.abspath(os.path.join(out, "store")), "--shift-store-ids",
                            "--verbosity=detailed"]
 
     def start(step):

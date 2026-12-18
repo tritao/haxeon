@@ -490,10 +490,10 @@ class CompileServer:
         # `arguments`: what each build asks for (cli_request), with the query store the CLI gives a build its worker serves
         # (build.execution.CompilerClient.withQueryStore), empty at the start: a session measures from a cold build.
         # An explicit store belongs to the caller. Restart replay carries it between servers.
-        if not any(arg.startswith(("--query-store=", "--query-store-read=", "--build-cache=")) for arg in arguments):
+        if not any(arg.startswith("--build-cache=") for arg in arguments):
             store = os.path.join(tree, "build", ".haxeon", "queries")
             shutil.rmtree(store, ignore_errors=True)
-            arguments = arguments + [f"--query-store={store}"]
+            arguments = arguments + [f"--build-cache={store}"]
         self.tree, self.arguments, self.log_path, self.reports = tree, arguments, log_path, reports
         state = os.path.join(tree, "server.json")
         env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900",

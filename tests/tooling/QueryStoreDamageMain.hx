@@ -79,7 +79,7 @@ class QueryStoreDamageMain {
 			"--root=" + root,
 			"--root=stdlib",
 			"--verbosity=normal",
-			"--query-store=" + root + "/stores",
+			"--build-cache=" + root + "/stores",
 			"--output=" + root + "/main.hl",
 			root + "/Main.hx",
 			root + "/Lib.hx"
