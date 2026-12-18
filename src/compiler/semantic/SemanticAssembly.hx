@@ -335,7 +335,7 @@ class SemanticAssembly {
 				reads.push(compiler.query.QueryKind.QueryRead.of(session.inputs.sources.index, moduleId));
 			return reads;
 		}
-		var universeDigest = aliasUniverseDigest(programNames.universe);
+		var universeDigest = programNames.universeDigest;
 		var sameRestoredUniverse = session.storedModules.sameRestoredUniverse(session, entryModule, universeDigest);
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
 			entryModule, context.nativeLayoutTarget(), universeDigest);
@@ -1979,13 +1979,6 @@ class SemanticAssembly {
 			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 		};
 		return result;
-	}
-
-	static function aliasUniverseDigest(universe:String):String {
-		var digest = new compiler.query.WideDigest();
-		digest.string(universe);
-		digest.finish();
-		return digest.first + ":" + digest.second + ":" + digest.third + ":" + digest.fourth;
 	}
 
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */

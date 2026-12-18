@@ -444,6 +444,9 @@ class ProgramNames {
 	/** The alias universe: every name a canonicalization can resolve differently, sorted and joined. */
 	public var universe(default, null):String;
 
+	/** A digest of `universe`, which a restarted session compares where it has no universe yet (`LastBuild.aliasUniverseDigest`). */
+	public var universeDigest(default, null):String;
+
 	/**
 	 * The typedef each other name (`OtherName`) declares, by its source spelling: where it is visible from without an import, and
 	 * by what simple name, which its target's declaration does not say.
@@ -495,6 +498,7 @@ class ProgramNames {
 			moduleMembers = same.moduleMembers;
 			privateTypeModules = same.privateTypeModules;
 			universe = same.universe;
+			universeDigest = same.universeDigest;
 			otherNameDeclarations = same.otherNameDeclarations;
 			otherNameTargets = same.otherNameTargets;
 			staticExtensions = same.staticExtensions;
@@ -514,6 +518,7 @@ class ProgramNames {
 			otherNameTargets = [];
 			staticExtensions = StaticExtensionTable.build(states, moduleOrder);
 			universe = "";
+			universeDigest = "";
 			var parts = [for (contribution in contributions) contribution.parts()];
 			for (index in 0...moduleOrder.length)
 				parts[index].addTo(this, moduleOrder[index]);
@@ -531,6 +536,10 @@ class ProgramNames {
 				part.addUniverse(names);
 			names.sort(Reflect.compare);
 			universe = names.join(";");
+			var digest = new compiler.query.WideDigest();
+			digest.string(universe);
+			digest.finish();
+			universeDigest = digest.first + ":" + digest.second + ":" + digest.third + ":" + digest.fourth;
 		}
 	}
 
