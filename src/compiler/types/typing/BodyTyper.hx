@@ -812,7 +812,9 @@ class BodyTyper implements BodyTyping {
 			dispatchEntry = !isConstructor && !takesReceiver && arguments.length == fn.arguments.length
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations) ? DefaultArguments.dispatchName(name) : null,
-			keptWarnings = warnings.length == 0 ? EMPTY_WARNINGS : warnings.copy();
+			// A constructor's own array: the class's initialization check adds its findings to it after it is typed
+			// (`NullSafetyInitialization.check`), and the array every other function without warnings shares must stay empty.
+			keptWarnings = warnings.length == 0 && !isConstructor ? EMPTY_WARNINGS : warnings.copy();
 		if (origin == null)
 			return {
 				name: name,

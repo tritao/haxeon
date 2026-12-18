@@ -148,6 +148,16 @@ class NullSafetyMain {
 		if (warned.failed || warned.diagnostics.length != 1 || warned.diagnostics[0].code != "W1003"
 			|| !warned.diagnostics[0].severity.match(Warning))
 			throw 'a warn rule should build with one W1003 warning, got ${describe(warned.diagnostics)}';
+		// A constructor's initialization findings are its own: the array typed functions without warnings share stays empty, so
+		// each compile, in the same process, reports them once.
+		var early = "class Main {\n\tfinal name:String;\n\tfunction new() {\n\t\tvar early = name;\n\t\tthis.name = \"p\" + early;\n\t}\n"
+			+ "\tstatic function helper():Int return 1;\n\tstatic function main():Void {\n\t\tnew Main();\n\t\thelper();\n\t}\n}\n";
+		for (round in 0...2) {
+			var once = compile(early, [new NullSafetyRule("Main", Warn)]),
+				findings = [for (diagnostic in once.diagnostics) if (diagnostic.code == "W1003") diagnostic];
+			if (once.failed || findings.length != 1)
+				throw 'compile $round of a constructor reading a field early should give one W1003, got ${describe(once.diagnostics)}';
+		}
 		// A rebuild that does not type a checked class's constructor again leaves its fields as that constructor set them: what
 		// it has of the constructor is its signature alone.
 		var session = new Compiler("stdlib");
