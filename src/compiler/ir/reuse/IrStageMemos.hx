@@ -1232,8 +1232,14 @@ class IrContributionSummary<T> {
 	/** The contribution of every function that names nothing, most of them: one array, not one each. */
 	final none:Array<Int> = [];
 
-	/** The last function list collected, for skipping unchanged runs without rescanning all contributors. */
-	var lastFunctions:Null<Array<IrFunction>> = null;
+	/**
+	 * The functions last collected, by place: each one's key and version, for skipping unchanged runs without rescanning all
+	 * contributors. A version names one function object, so the functions themselves are not held: a step that answers from a
+	 * cache collects nothing, and would keep every function an edit replaced since.
+	 */
+	var lastKeys:Null<Array<Int>> = null;
+
+	var lastVersions:Array<Int> = [];
 
 	public function new(keys:compiler.query.QuerySummary)
 		this.keys = keys;
@@ -1277,16 +1283,16 @@ class IrContributionSummary<T> {
 			read:IrFunction->haxe.ds.ReadOnlyArray<T>,
 			text:T->String, checks:Bool, what:String):Array<T> {
 		var summary = keys;
-		var prev = lastFunctions;
+		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length;
-		if (!checks && prev != null && prev.length == count) {
+		if (!checks && prevKeys != null && prevKeys.length == count) {
 			var dirty:Null<Array<Int>> = null;
 			var canPatch = true;
 			for (index in 0...count) {
 				var fn = functions[index];
-				if (fn == prev[index])
+				if (fn.version == prevVersions[index])
 					continue;
-				if (fn.symbol.functionKey() != prev[index].symbol.functionKey()) {
+				if (fn.symbol.functionKey() != prevKeys[index]) {
 					canPatch = false;
 					break;
 				}
@@ -1300,7 +1306,7 @@ class IrContributionSummary<T> {
 						var fn = functions[index], key = fn.symbol.functionKey();
 						if (!summary.hasFrom(key, fn.version))
 							summary.updateExisting(database, key, keysOf(read(fn), text), fn.version);
-						prev[index] = fn;
+						prevVersions[index] = fn.version;
 					}
 				return [for (key in summary.keys(database)) items[key]];
 			}
@@ -1317,7 +1323,8 @@ class IrContributionSummary<T> {
 			summary.contribute(database, key, keysOf(read(fn), text), fn.version);
 		}
 		summary.close(database);
-		lastFunctions = functions.copy();
+		lastKeys = [for (fn in functions) fn.symbol.functionKey()];
+		lastVersions = [for (fn in functions) fn.version];
 		return [for (key in summary.keys(database)) items[key]];
 	}
 
@@ -2017,6 +2024,9 @@ typedef IrRuntimeSurfaceCache = {
 	final staticsIn:Array<compiler.ir.Ir.IrStaticField>;
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
+
+	/** What the needs' walk was given with these natives (`IrRuntimeSurface.NEEDS_STEP`). */
+	final givenNatives:Array<String>;
 	final functionsIn:Array<IrFunction>;
 	final sensitiveEntryNames:SymbolMap<Bool>;
 	final cNativeCallerNames:SymbolMap<Bool>;

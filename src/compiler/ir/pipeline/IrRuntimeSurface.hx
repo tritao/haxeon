@@ -124,6 +124,15 @@ class IrRuntimeSurface {
 						break;
 					}
 			if (ok) {
+				// The needs' walk is settled with these functions as a build that makes the surface settles it: it holds the functions
+				// it last settled, and would keep those an edit replaced for as long as the cache answers.
+				var walkProgram = new IrProgram("__entry");
+				walkProgram.cNatives = cNatives;
+				ok = NEEDS_STEP.of(stageMemos).kept(stageMemos.database, walkProgram, allFunctions, cache.givenNatives,
+					[],
+					fn -> IrRuntimeNeeds.of(fn, stageMemos)) != null;
+			}
+			if (ok) {
 				var outProgram = new IrProgram("__entry");
 				outProgram.prunedFunctions = removedByPrune;
 				outProgram.stubbedFunctions = context.stubbed;
@@ -372,6 +381,7 @@ class IrRuntimeSurface {
 				staticsIn: staticFields.copy(),
 				nativesIn: natives.copy(),
 				cNativesIn: cNatives.copy(),
+				givenNatives: givenNatives,
 				functionsIn: functionsInputCopy,
 				sensitiveEntryNames: sensitiveEntryNames,
 				cNativeCallerNames: cNativeCallerNames,
