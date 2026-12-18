@@ -171,13 +171,10 @@ class IrPipeline {
 		for (stage in target.stages)
 			if (stage.memoizes && stages.indexOf(stage.name) < 0)
 				stages.push(stage.name);
-		var packed = packedStages(stages);
-		// The stages that run a pass with memos from within another stage: the value array rewrite, which packs its forms.
+		// The stages that run a pass with memos from within another stage: the value array rewrite.
 		for (name in VALUE_ARRAY_STAGES)
-			if (stages.indexOf(name) < 0) {
+			if (stages.indexOf(name) < 0)
 				stages.push(name);
-				packed.push(name);
-			}
 		var steps:Array<compiler.ir.reuse.IrStageMemos.IrStepDeclaration> = [
 			IrEntryPrune.DISPATCH_WALK,
 			IrEntryPrune.PRUNE_WALK,
@@ -231,7 +228,7 @@ class IrPipeline {
 			compiler.ir.passes.objects.IrTypedDispatch.AT_DISPATCH.requests,
 			compiler.ir.passes.objects.IrInterfaceDispatch.CALL_REQUESTS,
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.ARRAY_TYPES
-		], stages, IrFunctionStages.sharedStages(), packed, IrInlineEnumLayout.configurations());
+		], stages, IrFunctionStages.sharedStages(), IrInlineEnumLayout.configurations());
 	}
 
 	@:processWide("a declaration, only ever read")
@@ -240,20 +237,6 @@ class IrPipeline {
 		compiler.ir.passes.arrays.IrValueArrayScalarLowering.STAGE,
 		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.STAGE
 	];
-
-	/**
-	 * The stages of `stages`, in pipeline order, whose forms a session holds packed between builds (`IrStageMemos.pack`): from the
-	 * type creation scan (`IrUninstantiatedTypeNulls`) to the last stage before the inliner, and the value array rewrite's within
-	 * it (`VALUE_ARRAY_STAGES`). The forms these make are all but never read again unless an edit rewrites their function, while
-	 * an edit that changes the program's functions reads the others whole: the generated forms in the frontend's call and type
-	 * scans, those before the type creation scan in it, and those from the inliner on in inlining, argument clones, the null fold
-	 * and lowering.
-	 */
-	static function packedStages(stages:Array<String>):Array<String> {
-		var from = stages.indexOf(IrUninstantiatedTypeNulls.STAGE),
-			to = stages.indexOf(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE);
-		return from < 0 || to < from ? [] : stages.slice(from, to + 1);
-	}
 
 	/** The names the prune check of a stage reports when it covers more than the stage. */
 	static inline final REFLECTION = "object-reflection and nullable-scalar-fields";

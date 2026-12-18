@@ -129,7 +129,7 @@ class IrStageMemos {
 		runOutputsB.truncate(0);
 	}
 
-	/** The forms the stages that pack (`IrStageQueries.packs`) kept in this build, which `pack` holds packed once it ends. */
+	/** The forms the stages kept in their own kinds in this build (`kept`), which `pack` holds packed once it ends. */
 	final madeToPack:Array<IrFunction> = [];
 
 	/** The functions held packed that the build's thread holds decoded for a stage (`unpack`), which `pack` lets go again. */
@@ -145,9 +145,13 @@ class IrStageMemos {
 	public function ended(functions:Array<IrFunction>):Void
 		endedWith = functions;
 
-	/** Notes that `stage` kept `kept` for the function it was given, `input`: a form a stage that packs made is packed at the end. */
+	/**
+	 * Notes that `stage` kept `kept` for the function it was given, `input`: a form a stage made of a function is packed at the
+	 * end. Not one of a kind the stages share: those are the functions they generate, which the frontend's call and type scans
+	 * read whole when the program's functions change.
+	 */
 	public inline function kept(stage:IrStageQueries, input:IrFunction, kept:IrFunction):Void
-		if (stage.packs && kept != input)
+		if (!stage.shared && kept != input)
 			madeToPack.push(kept);
 
 	/** Takes out of `made` the forms the build ended with (`ended`): only those made as late as the earliest of `made` can be. */
@@ -182,7 +186,7 @@ class IrStageMemos {
 		}
 
 	/**
-	 * Holds the forms the build's packing stages made packed (`IrFunction.holdPacked`), and lets go of the bodies it decoded for a
+	 * Holds the forms the build's stages made (`kept`) packed (`IrFunction.holdPacked`), and lets go of the bodies it decoded for a
 	 * stage: what the session keeps for the next build, which reads few of them again, decoding each when it does. The forms are
 	 * packed on the IR threads, which only read them; the calling thread then holds each, so it is the only thread that changes
 	 * how a function holds its body. Called between builds, when no thread reads a function: by the session's host once a build's
@@ -330,10 +334,10 @@ class IrStageMemos {
 		stageOverlays = new IrWarmCache<compiler.ir.pipeline.IrFunctionStages.IrStageOverlay>(warmCaches,
 			"ir-warm stage-overlays");
 		for (name in declarations.stages)
-			declareStage(name, false, false, declarations.packedStages.indexOf(name) >= 0);
+			declareStage(name, false, false);
 		for (shared in declarations.sharedStages)
-			declareStage(shared.name, shared.settles, true, false);
-		declareStage(SETTLED, true, true, false);
+			declareStage(shared.name, shared.settles, true);
+		declareStage(SETTLED, true, true);
 	}
 
 	/** Last build's settled input function list for skipping unchanged `inputs.put` calls in `startBuild`. */
@@ -413,9 +417,9 @@ class IrStageMemos {
 	public function sharedStage(name:String, settles:Bool):IrStageQueries
 		return queriesOf(name, settles, true);
 
-	function declareStage(name:String, settles:Bool, shared:Bool, packs:Bool):Void
+	function declareStage(name:String, settles:Bool, shared:Bool):Void
 		queries.set(SymbolTable.intern(name),
-			new IrStageQueries(database, name, settles, shared, packs, table, stageRuns, warmSite));
+			new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
 
 	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(SymbolTable.intern(name));
@@ -853,9 +857,6 @@ class IrStageQueries {
 	/** Whether this stage keys its memos by `(part, function)` rather than by function alone. */
 	public final parted:Bool;
 
-	/** Whether a session holds the forms this stage makes packed between builds (`IrStageMemos.pack`). */
-	public final packs:Bool;
-
 	/** What divides a key's part from its function's name, in the name a report gives the key: no function name holds it. */
 	static inline final PART_END = "\n";
 
@@ -864,12 +865,11 @@ class IrStageQueries {
 	 * and part, a value by its number in `table`, with what the memo was made from (`made`) beside it: a function by its version,
 	 * which the table maps to the function's number (`IrFunctionTable.version`).
 	 */
-	public function new(database:compiler.query.QueryDatabase, name:String, settles:Bool, shared:Bool, packs:Bool,
+	public function new(database:compiler.query.QueryDatabase, name:String, settles:Bool, shared:Bool,
 			table:compiler.ir.codec.IrFunctionTable, runs:IrWarmCache<IrStageRunState>,
 			@:escaping siteOf:String->Int) {
 		this.settles = settles;
 		this.shared = shared;
-		this.packs = packs;
 		this.runs = runs;
 		this.siteOf = siteOf;
 		runName = name;
@@ -2257,21 +2257,17 @@ class IrMemoDeclarations {
 	/** The kinds the stages share (`IrStageMemos.sharedStage`). */
 	public final sharedStages:Array<IrSharedStage>;
 
-	/** The stages of `stages` whose forms a session holds packed between builds (`IrStageQueries.packs`). */
-	public final packedStages:Array<String>;
-
 	/** The configurations inline enum lanes are laid out in (`IrInlineEnumLayout.configurations`). */
 	public final laneConfigurations:Array<String>;
 
 	public function new(contributions:Array<IrContributionDeclaration>, steps:Array<IrStepDeclaration>,
 			summaries:Array<IrSummaryDeclaration>, stages:Array<String>, sharedStages:Array<IrSharedStage>,
-			packedStages:Array<String>, laneConfigurations:Array<String>) {
+			laneConfigurations:Array<String>) {
 		this.contributions = contributions;
 		this.steps = steps;
 		this.summaries = summaries;
 		this.stages = stages;
 		this.sharedStages = sharedStages;
-		this.packedStages = packedStages;
 		this.laneConfigurations = laneConfigurations;
 	}
 }
