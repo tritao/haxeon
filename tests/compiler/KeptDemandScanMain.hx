@@ -1,0 +1,87 @@
+using compiler.compilation.BackendArtifact.BackendArtifacts;
+
+import compiler.CompileOptions;
+import compiler.Compiler;
+
+/**
+ * The demand walk reads a body to learn what it names once (`DemandedBodies.keptScan`): a function typed again because
+ * something it read changed is the function its last scan read, so the walk follows that scan. A body an edit changed, or
+ * moved to other lines, is read again. Each warm module is a fresh build's, as it is and checking its reuse, which makes every
+ * kept scan again and compares.
+ */
+class KeptDemandScanMain {
+	static final libSource = "class Lib { public static function a(x:Int):Int return x + 1; "
+		+ "public static function b():Int return 2; }";
+	static final helperSource = "class Helper { public static function h():Int return 3; "
+		+ "public static function unused():Int return 4; }";
+	static final userSource = "class User { public static function use():Int return Lib.a(1) + Helper.h(); "
+		+ "public static function other():Int return Lib.b(); }";
+	static final mainSource = "class Main { static function main():Int return User.use() + User.other(); }";
+
+	static function initialSources():Map<String, String>
+		return [
+			"Lib.hx" => libSource,
+			"Helper.hx" => helperSource,
+			"User.hx" => userSource,
+			"Main.hx" => mainSource
+		];
+
+	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.developmentMetadata = true;
+		compiler.options = new CompileOptions({checkReuse: check});
+		compiler.addSourceRoot("stdlib");
+		for (path => text in files)
+			compiler.update(path, text);
+		return compiler;
+	}
+
+	/**
+	 * Builds `files` warm and checks the module against a fresh build's; `scans` is how many bodies the walk may read, where
+	 * the build does not check its reuse (a checked one walks whole as well).
+	 */
+	static function step(compiler:Compiler, files:Map<String, String>, check:Bool, label:String, scans:Int,
+			retyped:Int):Void {
+		for (path => text in files)
+			compiler.update(path, text);
+		var warm = compiler.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+		var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+		if (warmBytes.compare(freshBytes) != 0)
+			throw '$label: the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+		if (warm.metrics.retypedFunctions < retyped)
+			throw '$label: typed ${warm.metrics.retypedFunctions} functions again, expected at least $retyped';
+		if (!check && warm.metrics.scannedBodies != scans)
+			throw '$label: the walk read ${warm.metrics.scannedBodies} bodies, expected $scans';
+	}
+
+	static function run(check:Bool):Void {
+		var files = initialSources(), compiler = newCompiler(files, check);
+		var cold = compiler.compile("Main");
+		if (cold.metrics.scannedBodies < 6)
+			throw 'the first build read ${cold.metrics.scannedBodies} bodies, expected every one the program reaches';
+		// `User.use` reads the signature that changed and is typed again; its body is the one the first build scanned.
+		files.set("Lib.hx",
+			StringTools.replace(libSource, "a(x:Int):Int return x + 1", "a(x:Int, y:Int = 0):Int return x + y + 1"));
+		step(compiler, files, check, "a signature its caller reads changes", 1, 2);
+		// The caller's own body changes: it is read again, and no other.
+		files.set("User.hx", StringTools.replace(userSource, "Lib.a(1) + Helper.h()", "Lib.a(1) + Helper.unused()"));
+		step(compiler, files, check, "the caller names another function", 1, 1);
+		// The signature changes back while the caller keeps its new body: the scan the last build kept of it is followed.
+		files.set("Lib.hx", libSource);
+		step(compiler, files, check, "the signature changes back", 1, 2);
+		// A line more above the functions of a module: each is at other lines, and is read again.
+		files.set("User.hx", "\n" + (files.get("User.hx") ?? ""));
+		step(compiler, files, check, "a module's functions move a line", 2, 2);
+		// A signature the module's other function reads, after the move: that function is typed again and not read.
+		files.set("Lib.hx", StringTools.replace(libSource, "b():Int return 2", "b(k:Int = 5):Int return 2 + k"));
+		step(compiler, files, check, "another signature changes after the move", 1, 2);
+	}
+
+	static function main():Void {
+		run(false);
+		run(true);
+		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed");
+	}
+}

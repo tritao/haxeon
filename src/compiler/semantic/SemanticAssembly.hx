@@ -187,6 +187,9 @@ typedef SemanticAssemblyResult = {
 	final contributionRebuildMs:Float;
 	final invalidationMs:Float;
 	final allocatedBytes:Float;
+
+	/** How many bodies the demand walk read to learn what they name (`DemandedBodies`); the others it followed by a kept scan. */
+	final scannedBodies:Int;
 }
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
@@ -277,7 +280,8 @@ class SemanticAssembly {
 			contributionReuseMs: result.contributionReuseMs,
 			contributionRebuildMs: result.contributionRebuildMs,
 			invalidationMs: result.invalidationMs,
-			allocatedBytes: result.allocatedBytes
+			allocatedBytes: result.allocatedBytes,
+			scannedBodies: result.scannedBodies
 		};
 
 	/** `lowers`: the build lowers what it types, so what lowering calls is typed with it (`DemandedBodies`). */
@@ -1504,7 +1508,9 @@ class SemanticAssembly {
 			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 			invalidModules,
 			false, null, retainScanned, settledWarm, keptClasses, derivedByModule,
-			demandScope != null && givers == null, givers);
+			demandScope != null && givers == null, givers, context.session == null ? null : facts,
+			context.options.checkReuse);
+		var scannedBodies = walk.scans;
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.lastBuild.demandRoots) {
 			reachMayDrop = reachMayDrop || session.lastBuild.demandRoots != "";
@@ -1543,7 +1549,8 @@ class SemanticAssembly {
 				programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept,
 				invalid,
 				invalidModules, true,
-				walk.scanned.copy()).reached;
+				walk.scanned.copy(), true, false, null, null, false, null, context.session == null ? null : facts,
+				true).reached;
 			// Walked whole again, the program reaches what the record says it does.
 			if (knownReach != null) {
 				var held = knownReach;
@@ -1636,18 +1643,22 @@ class SemanticAssembly {
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 				invalidModules,
 				true,
-				walk.scanned, true, false, null, null, demandScope != null);
+				walk.scanned, true, false, null, null, demandScope != null, null,
+				context.session == null ? null : facts,
+				context.options.checkReuse);
+			scannedBodies += walk.scans;
 			wholeReach = walk.reached;
 			if (demandScope != null)
 				demandScope.demandWalkGivers = walk.givers;
 		} else if (demandScope != null && heldGivers == null && (givers != null || walk.givers != null))
 			demandScope.demandWalkGivers = walk.givers;
-		// The next walk follows what this one scanned; a compile that keeps no session has no next walk.
+		// The next walk follows what this one scanned; a compile that keeps no session has no next walk. A scan the walk took
+		// from the module is the module's already, and leaves it the module the last build ended with.
 		var scope = context.session;
 		if (scope != null)
 			for (name => references in walk.scanned) {
-				var owner = owners.get(name);
-				if (owner != null && modules.exists(owner)) {
+				var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+				if (owner != null && state != null && state.bodyReferencesOf(name) != references) {
 					var writable = context.state.writableState(owner, rollbackModules);
 					scope.moduleRecord(writable).bodyReferences.set(name, references);
 				}
@@ -1976,7 +1987,8 @@ class SemanticAssembly {
 			contributionReuseMs: contributionReuseMs,
 			contributionRebuildMs: contributionRebuildMs,
 			invalidationMs: invalidatedAt - canonicalizedAt,
-			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
+			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart,
+			scannedBodies: scannedBodies
 		};
 		return result;
 	}

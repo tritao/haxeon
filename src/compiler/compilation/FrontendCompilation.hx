@@ -68,6 +68,7 @@ typedef FrontendResult = {
 	final semanticContributionRebuildMs:Float;
 	final semanticInvalidationMs:Float;
 	final semanticAllocatedBytes:Float;
+	final scannedBodies:Int;
 	final graphParseMs:Float;
 	final graphDependencyMs:Float;
 	final graphInitializationMs:Float;
@@ -912,6 +913,7 @@ class FrontendCompilation {
 			semanticContributionRebuildMs: semanticAssembly.contributionRebuildMs,
 			semanticInvalidationMs: semanticAssembly.invalidationMs,
 			semanticAllocatedBytes: semanticAssembly.allocatedBytes,
+			scannedBodies: semanticAssembly.scannedBodies,
 			graphParseMs: build.graphParseMs,
 			graphDependencyMs: build.graphDependencyMs,
 			graphInitializationMs: build.graphInitializationMs,

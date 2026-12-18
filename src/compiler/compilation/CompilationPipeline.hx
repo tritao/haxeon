@@ -227,6 +227,7 @@ class CompilationPipeline {
 				modules: names.length,
 				retypedFunctions: retyped.length,
 				invalidatedArtifacts: frontend.invalidations.length,
+				scannedBodies: frontend.scannedBodies,
 				factsMoved: context.state.declarationFacts.movedInBuild,
 				modulesParsed: context.modulesParsed - parsedBefore,
 				invalidationReasons: invalidationReasonCount,

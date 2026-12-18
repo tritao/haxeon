@@ -148,6 +148,9 @@ typedef CompileMetrics = {
 	final modules:Int;
 	final retypedFunctions:Int;
 	final invalidatedArtifacts:Int;
+
+	/** How many bodies the build read to learn what they reach (`DemandedBodies`): one it types again and did not change is not among them. */
+	final scannedBodies:Int;
 	final invalidationReasons:Int;
 	final regeneratedFunctions:Int;
 	final changedFunctions:Int;
@@ -1171,6 +1174,7 @@ class Compiler {
 						modules: cached.metrics.modules,
 						retypedFunctions: 0,
 						invalidatedArtifacts: 0,
+						scannedBodies: 0,
 						factsMoved: 0,
 						modulesParsed: 0,
 						invalidationReasons: 0,

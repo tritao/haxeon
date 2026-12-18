@@ -75,6 +75,7 @@ class TestCatalog {
 		"TypedRuntimeModulesMain",
 		"ReachabilityPruneMain",
 		"ReachabilityWarmEditMain",
+		"KeptDemandScanMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
 		"SourceAnchorReuseMain",

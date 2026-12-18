@@ -2,6 +2,8 @@ package compiler.semantic;
 
 import compiler.core.StdlibNames;
 import compiler.modules.ModuleState;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.ScannedDependencies.BodyReferences;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.syntax.Ast;
@@ -27,6 +29,9 @@ import compiler.syntax.Ast.AstType;
  * A settled body, one an earlier build typed (`ModuleUnit.typedBody`) that has not changed since, is reached and not
  * scanned: what it reaches was typed with it. A build walks what changed, and a build where nothing did walks nothing. A
  * settled module is one whose last good revision is its current one, and whose static initializers are settled too.
+ *
+ * A body that is to be typed again because something it read changed is not settled, and is the body its last scan read: the
+ * walk follows what that scan found (`keptScan`) and reads no body an edit left alone.
  *
  * A whole walk (`whole`) is asked for when an edit can have stopped the program reaching a library body: it reaches everything
  * the program does, settled or not, as a fresh build's walk would, following a settled body's references as its last scan
@@ -69,8 +74,14 @@ class DemandedBodies {
 	/** Whether scanned bodies are compacted into `StoredReferences` for session retention (`keepSession` / `checkReuse`). */
 	final retainScanned:Bool;
 
-	/** The references each body this walk scanned has, and those a whole walk follows in place of scans of its own. */
+	/**
+	 * The references of each body this walk scanned or took the kept scan of, and those a whole walk follows in place of scans
+	 * of its own.
+	 */
 	final scanned:Map<String, StoredReferences>;
+
+	/** How many bodies the walk read. */
+	var scans = 0;
 
 	/** Reached settled bodies whose stored references are still to be followed. */
 	final replays:Array<String> = [];
@@ -100,6 +111,12 @@ class DemandedBodies {
 	/** The session's record, which the walk tells whether it reached beyond (`beyond`). */
 	final within:Null<EdgeGivers>;
 
+	/** The declarations' facts, which tell whether a function is the one its kept scan read (`keptScan`); null without a session. */
+	final facts:Null<DeclarationFacts>;
+
+	/** Whether a kept scan the walk follows is made again and compared (`--check-reuse`). */
+	final checksKept:Bool;
+
 	/** Whether the walk reached a body `within` did not, settled or not. */
 	var beyond = false;
 
@@ -113,9 +130,12 @@ class DemandedBodies {
 			owners:Map<String, String>,
 			modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>, names:ProgramNames,
 			invalid:Map<String, Bool>, invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool,
-			scanned:Map<String, StoredReferences>, retainScanned:Bool, records:Bool, within:Null<EdgeGivers>) {
+			scanned:Map<String, StoredReferences>, retainScanned:Bool, records:Bool, within:Null<EdgeGivers>,
+			facts:Null<DeclarationFacts>, checksKept:Bool) {
 		this.whole = whole;
 		this.within = within;
+		this.facts = facts;
+		this.checksKept = checksKept;
 		givers = records ? new EdgeGivers(reached) : null;
 		this.lowers = lowers;
 		var pendingIr = false;
@@ -157,6 +177,40 @@ class DemandedBodies {
 			return false;
 		partial = true;
 		return true;
+	}
+
+	/**
+	 * The references the last scan of function `fn` found, when `fn` is what that scan read: neither its signature nor its body
+	 * changed after it (`StoredReferences.scannedAt`). Null for a function a store gave the references of, and for one no unit
+	 * read yet, whose facts tell nothing.
+	 */
+	function keptScan(fn:AstFunction):Null<StoredReferences> {
+		var known = facts;
+		if (known == null)
+			return null;
+		var name = fn.name, own = scanned.get(name);
+		if (own != null)
+			return own;
+		if (!retainScanned)
+			return null;
+		var owner = owners.get(name),
+			state = owner == null ? null : modules.get(owner),
+			references = state == null ? null : state.bodyReferencesOf(name);
+		if (references == null || references.scannedAt == 0)
+			return null;
+		var body = known.existing(Body, name), signature = known.existing(Signature, name);
+		if (body < 0 || signature < 0 || known.changedRevision(body) > references.scannedAt
+			|| known.changedRevision(signature) > references.scannedAt)
+			return null;
+		if (checksKept) {
+			var again = scanFunctionInto(fn, new ScannedDependencies(true), 0);
+			if (!again.same(references))
+				throw new compiler.core
+					.InternalError('--check-reuse: the kept scan of $name is not what its body names now');
+		}
+		// The scan of the body as it is: what the build does with a body it scanned, it does with this one.
+		scanned.set(name, references);
+		return references;
 	}
 
 	/** The references `name`'s last scan found: this walk's, else its module's; null when no scan was kept. */
@@ -224,15 +278,17 @@ class DemandedBodies {
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
-			?derivedNamesByModule:Map<String, Array<String>>, records = false, ?within:EdgeGivers):DemandedWalk {
+			?derivedNamesByModule:Map<String, Array<String>>, records = false, ?within:EdgeGivers,
+			?facts:DeclarationFacts, checksKept = false):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, canonicalOf, names, invalid,
-			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within);
+			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within, facts, checksKept);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule);
 		var givers = walk.givers;
 		return {
 			reached: walk.reached,
 			scanned: walk.scanned,
+			scans: walk.scans,
 			givers: givers == null || walk.partial ? null : givers.done(),
 			beyond: walk.beyond
 		};
@@ -363,7 +419,7 @@ class DemandedBodies {
 						scanField(field, declaration.typeParameters, declaration.name, false);
 			}
 		}
-		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(), stamp = scanStamp();
 		while (pending.length > 0 || replays.length > 0) {
 			if (replays.length > 0) {
 				var name = replays.pop();
@@ -389,11 +445,13 @@ class DemandedBodies {
 				var batchRefs:Array<Null<StoredReferences>> = [];
 				batchRefs.resize(batchFns.length);
 				compiler.core.Parallel.forEachWith(batchFns.length, threads, () -> new ScannedDependencies(true),
-					(index, dependencies) -> batchRefs[index] = scanFunctionInto(batchFns[index], dependencies), 32);
+					(index, dependencies) -> batchRefs[index] = scanFunctionInto(batchFns[index], dependencies, stamp),
+					32);
 				for (index in 0...batchFns.length) {
 					var fn = batchFns[index], stored = batchRefs[index];
 					if (stored == null)
 						continue;
+					scans++;
 					if (retainScanned)
 						scanned.set(fn.name, stored);
 					follow(stored, owners.get(fn.name), ownerOf(fn.name), fn.name);
@@ -427,13 +485,15 @@ class DemandedBodies {
 				beyond = true;
 			return;
 		}
-		if (functionNamed(name) == null)
+		var fn = functionNamed(name);
+		if (fn == null)
 			return;
 		if (known != null && !known.followed(name))
 			beyond = true;
 		reached.set(name, true);
-		// A settled body a whole walk reaches is followed by its last scan; one only typed code reached was never scanned.
-		if (isSettled && storedReferences(name) != null)
+		// A settled body a whole walk reaches is followed by its last scan; one only typed code reached was never scanned. So is
+		// one to be typed again that is the body its last scan read.
+		if (isSettled ? storedReferences(name) != null : keptScan(fn) != null)
 			replays.push(name);
 		else
 			pending.push(name);
@@ -554,7 +614,13 @@ class DemandedBodies {
 		scanners.push(dependencies);
 	}
 
-	static function scanFunctionInto(fn:AstFunction, dependencies:ScannedDependencies):StoredReferences {
+	/** The revision this walk's scans are made at (`StoredReferences.scannedAt`), 0 without the facts that tell a later change. */
+	inline function scanStamp():Int {
+		var known = facts;
+		return known == null ? 0 : known.revision;
+	}
+
+	static function scanFunctionInto(fn:AstFunction, dependencies:ScannedDependencies, scannedAt:Int):StoredReferences {
 		var references = required(dependencies),
 			typeParameters = fn.typeParameters;
 		for (argument in fn.arguments) {
@@ -571,7 +637,7 @@ class DemandedBodies {
 		if (fn.isAsync == true)
 			DependencyScanner.scanAsyncDependencies(dependencies);
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
-		var stored = StoredReferences.of(references);
+		var stored = StoredReferences.of(references, scannedAt);
 		dependencies.clear();
 		return stored;
 	}
@@ -594,8 +660,9 @@ class DemandedBodies {
 		if (fn.isAsync == true)
 			DependencyScanner.scanAsyncDependencies(dependencies);
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
+		scans++;
 		if (retainScanned) {
-			var stored = StoredReferences.of(references);
+			var stored = StoredReferences.of(references, scanStamp());
 			release(dependencies);
 			scanned.set(fn.name, stored);
 			follow(stored, owners.get(fn.name), ownerOf(fn.name), fn.name);
@@ -833,7 +900,12 @@ private class ModuleLookup {
  */
 typedef DemandedWalk = {
 	final reached:Map<String, Bool>;
+
+	/** What each body the walk had to know the references of names: read from the body, or its kept scan (`keptScan`). */
 	final scanned:Map<String, StoredReferences>;
+
+	/** How many of them the walk read the body for. */
+	final scans:Int;
 	final givers:Null<EdgeGivers>;
 
 	/** Whether it reached a body the session's record did not (`DemandedBodies.of`, `within`). */

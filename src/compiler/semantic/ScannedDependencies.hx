@@ -63,24 +63,36 @@ class StoredReferences {
 	final typesStart:Int;
 	final methodsStart:Int;
 
-	function new(values:haxe.ds.ReadOnlyArray<String>, typesStart:Int, methodsStart:Int) {
+	/**
+	 * The revision of the declarations' facts the scan was made at (`DeclarationFacts.revision`), 0 for one a store gave back.
+	 * A scan reads the function's signature and body alone, so it stands while neither changed after that revision
+	 * (`DemandedBodies.keptScan`).
+	 */
+	public final scannedAt:Int;
+
+	function new(values:haxe.ds.ReadOnlyArray<String>, typesStart:Int, methodsStart:Int, scannedAt = 0) {
 		this.values = values;
 		this.typesStart = typesStart;
 		this.methodsStart = methodsStart;
+		this.scannedAt = scannedAt;
 	}
 
-	public static function of(references:BodyReferences):StoredReferences {
+	public static function of(references:BodyReferences, scannedAt = 0):StoredReferences {
 		if (compiler.core.Maps.isEmpty(references.names) && compiler.core.Maps.isEmpty(references.types)
 			&& compiler.core.Maps.isEmpty(references.methods))
-			return EMPTY;
+			return scannedAt == 0 ? EMPTY : new StoredReferences(EMPTY_VALUES, 0, 0, scannedAt);
 		var values = [for (name in references.names.keys()) name], typesStart = values.length;
 		for (type in references.types.keys())
 			values.push(type);
 		var methodsStart = values.length;
 		for (method in references.methods.keys())
 			values.push(method);
-		return new StoredReferences(values, typesStart, methodsStart);
+		return new StoredReferences(values, typesStart, methodsStart, scannedAt);
 	}
+
+	/** Whether `other` names what these do, in whatever order. */
+	public function same(other:StoredReferences):Bool
+		return other == this || (!anyLeftOutOf(other) && !other.anyLeftOutOf(this));
 
 	public inline function namesCount():Int
 		return typesStart;
