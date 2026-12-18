@@ -392,6 +392,12 @@ class WasmLayout {
 	public static inline final STRING_DATA_OFFSET = 16;
 
 	/**
+	 * A string block's size beyond its bytes: the header, and a byte after them that the zeroing allocator leaves NUL,
+	 * so native code can borrow a string's bytes as a C string, as on HashLink.
+	 */
+	public static inline final STRING_BLOCK_OVERHEAD = STRING_DATA_OFFSET + 1;
+
+	/**
 	 * A string's count of UTF-16 units, set when it is made, in the word where an array keeps its capacity (a string
 	 * never grows): the integer methods read it, and a string whose count is its byte length is ASCII, indexed directly.
 	 */

@@ -389,7 +389,8 @@ const cases = [
       const bytes = new TextEncoder().encode("é🙂\0");
       const write = () => { pointer = moduleInstance.exports.memory.buffer.byteLength - 256; new Uint8Array(moduleInstance.exports.memory.buffer, pointer, bytes.length).set(bytes); return pointer; };
       imports.utf8_result = {borrowed_text: write, optional_text: enabled => enabled ? write() : 0,
-        overwrite_text: () => new Uint8Array(moduleInstance.exports.memory.buffer, pointer, bytes.length).fill(120)};
+        overwrite_text: () => new Uint8Array(moduleInstance.exports.memory.buffer, pointer, bytes.length).fill(120),
+        byte_length: text => new Uint8Array(moduleInstance.exports.memory.buffer).indexOf(0, text) - text};
     }
     if (relative.endsWith("cnative-import.wasm"))
       imports.fixture = {fixture_add: (left, right) => left + right};
@@ -807,7 +808,7 @@ const cases = [
       if ((!ffiBytes && !shortStruct && !valueRecords && !utf8Results && !borrowedArray && !nestedArray && !rawPointer && foreignImports.length !== 0)
           || (rawPointer && WebAssembly.Module.imports(compiled).length !== 1)
           || (!ffiBytes && !shortStruct && !valueRecords && !utf8Results && !borrowedArray && !nestedArray && hasMemory)
-          || (utf8Results && (!hasMemory || WebAssembly.Module.imports(compiled).length !== 3))
+          || (utf8Results && (!hasMemory || WebAssembly.Module.imports(compiled).length !== 4))
           || (borrowedArray && (WebAssembly.Module.imports(compiled).length !== 2 || !hasMemory))
           || (nestedArray && (WebAssembly.Module.imports(compiled).length !== 1 || !hasMemory))
           || (valueRecords && !hasMemory)

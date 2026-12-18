@@ -11,5 +11,18 @@ function main():Int {
 	Utf8Result.overwrite();
 	if (text != "é🙂" || optional != "é🙂" || Bytes.ofString(text).length != 6)
 		return 3;
+	// Strings made at run time reach C terminated at every length, the ones that fill their block included.
+	var made = "";
+	for (length in 1...64) {
+		made += "a";
+		var sliced = ("é" + made).substring(1);
+		var number = Std.string(length * 1000003);
+		if (Utf8Result.byteLength(made) != length)
+			return 4;
+		if (Utf8Result.byteLength(sliced) != length)
+			return 5;
+		if (Utf8Result.byteLength(number) != number.length)
+			return 6;
+	}
 	return 42;
 }

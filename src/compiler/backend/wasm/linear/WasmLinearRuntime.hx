@@ -638,7 +638,7 @@ class WasmLinearRuntime {
 		builder.emit(I32LtS);
 		builder.ifElse(failure.by(NegativeByteLength), _ -> {});
 		builder.localGet(length);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -863,7 +863,7 @@ class WasmLinearRuntime {
 			result = builder.local("result", I32);
 		builder.localGet(bytes);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -1179,7 +1179,7 @@ class WasmLinearRuntime {
 			length = builder.parameter("length", 1),
 			result = builder.local("result", I32);
 		builder.localGet(length);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -1566,7 +1566,7 @@ class WasmLinearRuntime {
 				});
 			});
 			builder.localGet(index);
-			builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+			builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 			builder.i32Add();
 			builder.call(builder.functionRef(allocator));
 			builder.localSet(result);
@@ -2053,7 +2053,7 @@ class WasmLinearRuntime {
 			I32Sub,
 			LocalSet(size),
 			LocalGet(size),
-			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 			I32Add,
 			Call(allocator),
 			LocalSet(result),
@@ -2159,7 +2159,7 @@ class WasmLinearRuntime {
 			End,
 			End,
 			LocalGet(1),
-			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 			I32Add,
 			Call(allocator),
 			LocalSet(2),
@@ -2209,7 +2209,7 @@ class WasmLinearRuntime {
 			LocalGet(2),
 			LocalGet(3),
 			I32Add,
-			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 			I32Add,
 			Call(allocator),
 			LocalSet(4),
@@ -2263,7 +2263,7 @@ class WasmLinearRuntime {
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localSet(length);
 		builder.localGet(length);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -2373,7 +2373,7 @@ class WasmLinearRuntime {
 		builder.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.substring(utf8String(0),
 			() -> builder.local("utf16-" + builder.locals.length, I32), 1, 2, size -> [
 				LocalGet(size),
-				I32Const(WasmLayout.STRING_DATA_OFFSET),
+				I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 				I32Add,
 				Call(allocator),
 				LocalSet(result)
@@ -2454,7 +2454,7 @@ class WasmLinearRuntime {
 		builder.localGet(end);
 		builder.localGet(start);
 		builder.emit(I32Sub);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -2739,7 +2739,7 @@ class WasmLinearRuntime {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			result = builder.local("result", I32);
 		builder.i32Const(1);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -2798,7 +2798,7 @@ class WasmLinearRuntime {
 		builder.localGet(digitCount);
 		builder.localGet(isNegative);
 		builder.i32Add();
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
@@ -3001,7 +3001,7 @@ class WasmLinearRuntime {
 		builder.localGet(isNegative);
 		builder.i32Add();
 		builder.localTee(length);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
