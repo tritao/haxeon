@@ -341,17 +341,14 @@ class CompilerProvider {
 		}
 		var localWarnings:Array<compiler.WarningRule> = [], fetchedWarnings:Array<compiler.WarningRule> = [];
 		for (pkg in unitPackages) {
-			var unscopedRoots:Array<String> = [];
 			for (sourceRoot in pkg.sourceRoots) {
 				arguments.push("--root=" + sourceRoot);
 				arguments.push("--dependency-root=" + sourceRoot);
 				if (pkg.manifest.scopeSourceRoots && pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 					arguments.push('--package-root=${pkg.name}=$sourceRoot');
-				else
-					unscopedRoots.push(sourceRoot);
 			}
 			// Each package's settings hold in the unit as in a whole program's compile.
-			var rules = CompilerInputs.packageRules(pkg, unscopedRoots.length < pkg.sourceRoots.length, unscopedRoots);
+			var rules = CompilerInputs.packageRules(pkg);
 			for (rule in rules.nullSafety)
 				arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
 			for (rule in rules.localWarnings)

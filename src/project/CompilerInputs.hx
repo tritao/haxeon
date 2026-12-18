@@ -153,14 +153,10 @@ class CompilerInputs {
 				&& (resolvedPackage.name != project.rootPackage.name
 				|| entry == resolvedPackage.name
 				|| (entry != null && StringTools.startsWith(entry, resolvedPackage.name + ".")));
-			var unscopedRoots:Array<String> = [];
 			for (sourceRoot in resolvedPackage.sourceRoots)
 				if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 					packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
-				else
-					unscopedRoots.push(sourceRoot);
-			var rules = packageRules(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
-				unscopedRoots);
+			var rules = packageRules(resolvedPackage);
 			for (rule in rules.nullSafety)
 				nullSafety.push(rule);
 			for (rule in rules.localWarnings)
@@ -203,13 +199,12 @@ class CompilerInputs {
 	}
 
 	/**
-	 * What `resolvedPackage`'s manifest says about its own modules (`ownPaths`, with `scoped` and `unscopedRoots`) as
+	 * What `resolvedPackage`'s manifest says about its own modules (`ownPaths`) as
 	 * compiler rules: a whole program's compile and a package's compilation unit both state them, so a package's setting
 	 * holds however it is compiled. Strict, the default, needs no rule.
 	 */
-	public static function packageRules(resolvedPackage:ResolvedPackage, scoped:Bool,
-			unscopedRoots:Array<String>):PackageRules {
-		var paths = ownPaths(resolvedPackage, scoped, unscopedRoots),
+	public static function packageRules(resolvedPackage:ResolvedPackage):PackageRules {
+		var paths = ownPaths(resolvedPackage),
 			mode = resolvedPackage.manifest.nullSafety,
 			nullSafety:Array<NullSafetyRule> = [],
 			localWarnings:Array<compiler.WarningRule> = [],
@@ -233,60 +228,48 @@ class CompilerInputs {
 	}
 
 	/**
-	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: its
-	 * package name when its `scoped` roots hold sources, and for its `unscopedRoots` each top-level entry they hold, a
-	 * directory as a package and a file as a module (rules on them reach every module below). A manifest that lists its
-	 * `sources` compiles those, but its roots still serve the modules they import, so what the roots hold counts as well. A
-	 * package without sources (a native provider, whose name need not be a dot path) has none.
+	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: for
+	 * each top-level package its files declare, the longest package they all share, and each file that declares none as a
+	 * module (rules on them reach every module below). Rules match the package a type declares, which neither the package's
+	 * name (no dot path, it may be) nor where its roots sit decides. A manifest that lists its `sources` compiles those, but
+	 * its roots still serve the modules they import, so what the roots hold counts as well. A package without sources (a
+	 * native provider) has none.
 	 */
-	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
-		var scopedSources = false,
-			entries:Array<String> = [],
-			dirGroups:Map<String, Array<Array<String>>> = [],
-			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))],
+	static function ownPaths(resolvedPackage:ResolvedPackage):Array<String> {
+		var entries:Array<String> = [],
+			packageGroups:Map<String, Array<Array<String>>> = [],
 			files = resolvedPackage.sources;
 		if (resolvedPackage.manifest.legacySources.length > 0 && resolvedPackage.sources.length > 0) {
 			var listed:Map<String, Bool> = [for (source in resolvedPackage.sources) source => true];
 			files = resolvedPackage.sources.copy();
-			for (file in PackageResolver.collectSources(unscopedRoots))
+			for (file in PackageResolver.collectSources(resolvedPackage.sourceRoots))
 				if (!listed.exists(file))
 					files.push(file);
 		}
 		for (source in files) {
-			var path = Path.normalize(source), owner:Null<String> = null;
-			// The innermost root holding the file, as nested roots would name its module.
-			for (root in roots)
-				if (StringTools.startsWith(path, root) && (owner == null || root.length > owner.length))
-					owner = root;
-			if (owner == null) {
-				scopedSources = true;
+			var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(source));
+			if (declared == "") {
+				var module = Path.withoutExtension(Path.withoutDirectory(source));
+				if (entries.indexOf(module) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(module))
+					entries.push(module);
 				continue;
 			}
-			var relative = path.substr(owner.length),
-				slash = relative.indexOf("/");
-			if (slash < 0) {
-				var entry = Path.withoutExtension(relative);
-				if (entries.indexOf(entry) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(entry))
-					entries.push(entry);
-				continue;
-			}
-			var dirParts = relative.substr(0, relative.lastIndexOf("/")).split("/"),
-				valid = true;
-			for (part in dirParts)
+			var parts = declared.split("."), valid = true;
+			for (part in parts)
 				if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)) {
 					valid = false;
 					break;
 				}
 			if (!valid)
 				continue;
-			var top = dirParts[0], group = dirGroups.get(top);
+			var group = packageGroups.get(parts[0]);
 			if (group == null) {
 				group = [];
-				dirGroups.set(top, group);
+				packageGroups.set(parts[0], group);
 			}
-			group.push(dirParts);
+			group.push(parts);
 		}
-		for (_ => group in dirGroups) {
+		for (_ => group in packageGroups) {
 			var prefix = group[0].copy();
 			for (i in 1...group.length) {
 				var parts = group[i], limit = prefix.length < parts.length ? prefix.length : parts.length, common = 0;
@@ -300,7 +283,7 @@ class CompilerInputs {
 				entries.push(dotted);
 		}
 		entries.sort(Reflect.compare);
-		return scoped && scopedSources ? [resolvedPackage.name].concat(entries) : entries;
+		return entries;
 	}
 
 	/** The compiler's name for what a build target runs: Wasm modules for a Wasm target, HashLink code otherwise. */
