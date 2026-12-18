@@ -1040,7 +1040,7 @@ class IrBodyLowering {
 			else
 				builder.fieldSet(v0, name, v1);
 		} else if (observableBit != null) {
-			var v0 = lowerExpr(gen, body, objId, builder, localTypes);
+			var v0 = lowerOwnerReceiver(gen, body, objId, builder, localTypes);
 			if (builder.isTerminated())
 				return;
 			var v1 = lowerExpr(gen, body, valId, builder, localTypes);
@@ -1049,8 +1049,9 @@ class IrBodyLowering {
 			if (gen.scratch.observableConstructorInitialization && isCurrentObjectInBody(body, objId))
 				builder.fieldSet(v0, name, v1);
 			else {
-				var before = builder.fieldGet(v0, name, gen.lowerType(valType));
-				gen.lowerObservableFieldWrite(v0, name, observableBit, valType, before, v1, builder, localTypes);
+				var before = gen.observableOwnerGet(builder, v0, objType, name, gen.lowerType(valType));
+				gen.lowerObservableFieldWrite(v0, objType, name, observableBit, valType, before, v1, builder,
+					localTypes);
 			}
 		} else {
 			var arrayPlace = arrayValuePlaceInBody(gen, body, objId),
@@ -3349,7 +3350,8 @@ class IrBodyLowering {
 				var objType = body.types[body.exprTypeAt(objId)];
 				var observableBit = gen.observableFieldBit(objType, name);
 				if (observableBit != null)
-					gen.lowerObservableFieldReadValue(lowerExpr(gen, body, objId, builder, localTypes), name,
+					gen.lowerObservableFieldReadValue(lowerOwnerReceiver(gen, body, objId, builder, localTypes),
+						objType, name,
 						observableBit, gen.lowerType(exprType), builder, localTypes);
 				else {
 					var receiver = lowerOwnerReceiver(gen, body, objId, builder, localTypes);
@@ -3885,11 +3887,12 @@ class IrBodyLowering {
 			return oldValue;
 		}
 		if (observableBit != null) {
-			var receiver = lowerExpr(gen, body, objId, builder, localTypes),
-				before = builder.fieldGet(receiver, name, gen.lowerType(exprType)),
+			var receiver = lowerOwnerReceiver(gen, body, objId, builder, localTypes),
+				before = gen.observableOwnerGet(builder, receiver, objType, name, gen.lowerType(exprType)),
 				one = gen.incrementOne(exprType, builder),
 				after = gen.stepped(exprType, before, one, delta, builder);
-			return gen.lowerObservableFieldWrite(receiver, name, observableBit, exprType, before, after, builder,
+			return gen.lowerObservableFieldWrite(receiver, objType, name, observableBit, exprType, before, after,
+				builder,
 				localTypes);
 		}
 		if (optionalPlace != null) {

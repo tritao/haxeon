@@ -1158,20 +1158,25 @@ class IrGenerator {
 		return IrValueAndArrayLowering.lowerNullableEnumEqualityFlags(this, leftNull, rightNull, left, right, builder,
 			localTypes);
 
-	inline function lowerObservableFieldReadValue(receiverValue:IrValue, field:String, fieldBit:Int, resultType:IrType,
-			builder:IrBuilder, localTypes:IrLocalTypes):IrValue
-		return IrValueAndArrayLowering.lowerObservableFieldReadValue(this, receiverValue, field, fieldBit, resultType,
-			builder, localTypes);
+	inline function lowerObservableFieldReadValue(receiverValue:IrValue, ownerType:CompilerType, field:String,
+			fieldBit:Int, resultType:IrType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue
+		return IrValueAndArrayLowering.lowerObservableFieldReadValue(this, receiverValue, ownerType, field, fieldBit,
+			resultType, builder, localTypes);
 
 	inline function observableFieldChanged(type:CompilerType, before:IrValue, after:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.observableFieldChanged(this, type, before, after, builder, localTypes);
 
-	inline function lowerObservableFieldWrite(receiver:IrValue, field:String, fieldBit:Int, fieldType:CompilerType,
-			before:IrValue, after:IrValue,
-			builder:IrBuilder, localTypes:IrLocalTypes):IrValue
-		return IrValueAndArrayLowering.lowerObservableFieldWrite(this, receiver, field, fieldBit, fieldType, before,
-			after, builder, localTypes);
+	inline function lowerObservableFieldWrite(receiver:IrValue, ownerType:CompilerType, field:String, fieldBit:Int,
+			fieldType:CompilerType, before:IrValue, after:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):IrValue
+		return IrValueAndArrayLowering.lowerObservableFieldWrite(this, receiver, ownerType, field, fieldBit, fieldType,
+			before, after, builder, localTypes);
+
+	/** Reads `field` of `owner`, through the erased generic owner's operation when `owner` is a `Dyn` of one. */
+	inline function observableOwnerGet(builder:IrBuilder, owner:IrValue, ownerType:CompilerType, field:String,
+			type:IrType):IrValue
+		return IrValueAndArrayLowering.observableOwnerGet(this, builder, owner,
+			IrValueAndArrayLowering.erasedObservableOwner(this, owner, ownerType), field, type);
 
 	inline function arrayValueElement(type:IrType)
 		return IrValueAndArrayLowering.arrayValueElement(this, type);
