@@ -1,11 +1,11 @@
 package testing;
 
 import haxeon.platform.input.TextEdit;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 
 import haxeon.ui.widgets.text.TextField;
 
 import UiExplorer;
-import haxeon.ui.core.State;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextEditorState;
@@ -32,9 +32,9 @@ class ExplorerFocusSequence {
 				var widgetId = new WidgetId(record.id);
 				focused = explorer.context.focusWidget(widgetId);
 				if (focused && (selectTextArea || showComposition)) {
-					var editorState:State<TextEditorState> =
-						explorer.context.buildContext.existingState(widgetId);
-					var editor:TextEditorState = cast editorState.value;
+					var editorState:TextFieldState =
+						explorer.context.mountState(widgetId);
+					var editor:TextEditorState = cast editorState.editor;
 					if (selectTextArea && !editor.setSelection(6, 15))
 						throw new Exception("UI visual test could not select TextArea text");
 					if (showComposition) {
@@ -47,7 +47,7 @@ class ExplorerFocusSequence {
 						if (editor.compositionStart != 6 || editor.compositionEnd != 15)
 							throw new Exception("UI visual test could not set composition range");
 					}
-					editorState.update(editor);
+					editor.changed();
 				}
 			}
 		if (!focused)

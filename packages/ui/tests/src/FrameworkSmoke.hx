@@ -1,5 +1,6 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 import DockVariantRootTests.DockVariantRootMain;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
@@ -1098,8 +1099,8 @@ class FrameworkSmoke {
 			|| fieldRoot.children[0].children[0].style.zIndex != 1) return 201;
 		if (fieldRoot.semantics == null || fieldRoot.semantics.role != AccessibilityRole.TextField
 			|| fieldRoot.semantics.label != "Message" || !fieldRoot.focusable) return 40;
-		var fieldState:State<TextEditorState> = context.buildContext.existingState(fieldRoot.id);
-		var fieldEditor:TextEditorState = cast fieldState.value;
+		var fieldState:TextFieldState = context.mountState(fieldRoot.id);
+		var fieldEditor:TextEditorState = cast fieldState.editor;
 		if (!context.focusWidget(fieldRoot.id)) return 41;
 		checkKeyboardRouting(context);
 		if (fieldDiagnostics == null
@@ -1125,8 +1126,8 @@ class FrameworkSmoke {
 		var historyDocument = new TextDocument("");
 		var historyField = new TextField("field-history", document: historyDocument);
 		var historyRoot = context.submit(historyField, new LayoutFrame(256.0, 192.0));
-		var historyState:State<TextEditorState> = context.buildContext.existingState(historyRoot.id);
-		var historyEditor:TextEditorState = cast historyState.value;
+		var historyState:TextFieldState = context.mountState(historyRoot.id);
+		var historyEditor:TextEditorState = cast historyState.editor;
 		if (!context.focusWidget(historyRoot.id)) throw new Exception("history field did not focus");
 		var historyModifier =
 		#if (mac || ios)
@@ -1226,8 +1227,8 @@ class FrameworkSmoke {
 		var wordDocument = new TextDocument("café hello");
 		var wordField = new TextField("word-delete-field", document: wordDocument);
 		var wordRoot = context.submit(wordField, new LayoutFrame(256.0, 192.0));
-		var wordState:State<TextEditorState> = context.buildContext.existingState(wordRoot.id);
-		var wordDeleteEditor:TextEditorState = cast wordState.value;
+		var wordState:TextFieldState = context.mountState(wordRoot.id);
+		var wordDeleteEditor:TextEditorState = cast wordState.editor;
 		if (!context.focusWidget(wordRoot.id)) throw new Exception("word deletion field did not focus");
 		var wordModifier =
 		#if (mac || ios)
@@ -1259,8 +1260,8 @@ class FrameworkSmoke {
 		var sharedField = new TextField("shared-document-field", document: sharedDocument,
 			onEdit: edit -> sharedEdit = edit);
 		var sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
-		var sharedEditorState:State<TextEditorState> = context.buildContext.existingState(sharedRoot.id);
-		var sharedEditor:TextEditorState = cast sharedEditorState.value;
+		var sharedEditorState:TextFieldState = context.mountState(sharedRoot.id);
+		var sharedEditor:TextEditorState = cast sharedEditorState.editor;
 		if (sharedEditor.text != "start" || sharedEditor.layout.text != "start") return 298;
 		if (!context.focusWidget(sharedRoot.id)) return 292;
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
@@ -1302,8 +1303,8 @@ class FrameworkSmoke {
 				}, onEditIntent:, selectionProvider: () -> controlledSelection.value);
 		var controlledField = controlled();
 		var controlledRoot = context.submit(controlledField, new LayoutFrame(256.0, 192.0));
-		var controlledState:State<TextEditorState> = context.buildContext.existingState(controlledRoot.id);
-		var controlledEditor:TextEditorState = cast controlledState.value;
+		var controlledState:TextFieldState = context.mountState(controlledRoot.id);
+		var controlledEditor:TextEditorState = cast controlledState.editor;
 		if (controlledEditor.selectionAnchor != 4 || controlledEditor.selectionFocus != 1) return 340;
 		context.focusWidget(controlledRoot.id);
 		context.text(UiEventKind.TextInput, "x");
@@ -1339,8 +1340,8 @@ class FrameworkSmoke {
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		if (!context.focusWidget(fieldRoot.id)) return 297;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		fieldState = context.buildContext.existingState(fieldRoot.id);
-		fieldEditor = cast fieldState.value;
+		fieldState = context.mountState(fieldRoot.id);
+		fieldEditor = cast fieldState.editor;
 		if (fieldRoot.children[0].children.length != 2 || fieldRoot.children[0].children[1].visualKind
 			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].style.zIndex != 2) return 230;
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
@@ -1381,7 +1382,7 @@ class FrameworkSmoke {
 		if (!context.accessibilityAction(fieldRoot.id.value,
 			AccessibilityRequestAction.SetValue, "done", -1, -1, 1) || fieldEditor.text != "done") return 47;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		fieldEditor = cast fieldState.value;
+		fieldEditor = cast fieldState.editor;
 		if (fieldEditor.layout.selectionRects(new TextPosition(0, 0), new TextPosition(4, 0)).length == 0) return 48;
 		var fieldTextGeometry:ResolvedLayoutItem = cast fieldRoot.children[0].children[1].resolved;
 		var fieldY = fieldTextGeometry.y + fieldTextGeometry.height * 0.5;
@@ -1426,10 +1427,10 @@ class FrameworkSmoke {
 		var multiRoot = context.submit(multiFields, new LayoutFrame(320.0, 240.0));
 		var arabicRoot = multiRoot.children[0];
 		var hebrewRoot = multiRoot.children[1];
-		var arabicState:State<TextEditorState> = context.buildContext.existingState(arabicRoot.id);
-		var hebrewState:State<TextEditorState> = context.buildContext.existingState(hebrewRoot.id);
-		var arabicEditor:TextEditorState = cast arabicState.value;
-		var hebrewEditor:TextEditorState = cast hebrewState.value;
+		var arabicState:TextFieldState = context.mountState(arabicRoot.id);
+		var hebrewState:TextFieldState = context.mountState(hebrewRoot.id);
+		var arabicEditor:TextEditorState = cast arabicState.editor;
+		var hebrewEditor:TextEditorState = cast hebrewState.editor;
 		var arabicLength = arabicEditor.text.codePointCount();
 		var hebrewLength = hebrewEditor.text.codePointCount();
 		arabicEditor.setSelection(0, arabicLength);
@@ -1451,8 +1452,8 @@ class FrameworkSmoke {
 		SelectionDragChecks.run(fonts, context);
 		var wordArea = new TextField("word-navigation", "one two\nthree four", multiline: true);
 		var wordAreaRoot = context.submit(wordArea, new LayoutFrame(256.0, 192.0));
-		var wordAreaState:State<TextEditorState> = context.buildContext.existingState(wordAreaRoot.id);
-		var wordEditor:TextEditorState = cast wordAreaState.value;
+		var wordAreaState:TextFieldState = context.mountState(wordAreaRoot.id);
+		var wordEditor:TextEditorState = cast wordAreaState.editor;
 		if (!context.focusWidget(wordAreaRoot.id)) return 190;
 		var wordRange = wordEditor.layout.wordRangeAt(5);
 		if (wordRange.start != 4 || wordRange.end != 7) return 191;
@@ -1516,8 +1517,8 @@ class FrameworkSmoke {
 			var pageArea = new TextField("page-navigation-" + readOnly, pageText, multiline: true, readOnly:,
 				pageHeightProvider: () -> 80.0);
 			var pageRoot = context.submit(pageArea, new LayoutFrame(256.0, 192.0));
-			var pageState:State<TextEditorState> = context.buildContext.existingState(pageRoot.id);
-			var pageEditor:TextEditorState = cast pageState.value;
+			var pageState:TextFieldState = context.mountState(pageRoot.id);
+			var pageEditor:TextEditorState = cast pageState.editor;
 			if (!context.focusWidget(pageRoot.id)) throw new Exception("page navigation field did not focus");
 			pageEditor.placeCaret(3, false);
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, haxeon.ui.core.UiEvent.UiModifier.empty());
@@ -1537,8 +1538,8 @@ class FrameworkSmoke {
 		}
 		var lineArea = new TextField("visual-line-navigation", "first line\nsecond\nthird line", multiline: true);
 		var lineRoot = context.submit(lineArea, new LayoutFrame(256.0, 192.0));
-		var lineState:State<TextEditorState> = context.buildContext.existingState(lineRoot.id);
-		var lineEditor:TextEditorState = cast lineState.value;
+		var lineState:TextFieldState = context.mountState(lineRoot.id);
+		var lineEditor:TextEditorState = cast lineState.editor;
 		var lineTextGeometry:ResolvedLayoutItem = cast lineRoot.children[0].children[0].resolved;
 		lineEditor.updateLayout(lineTextGeometry.width);
 		lineEditor.placeCaret(15, false);
@@ -1563,8 +1564,8 @@ class FrameworkSmoke {
 		var keyboardArea = new TextField("keyboard-line-navigation",
 			"one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve", multiline: true);
 		var keyboardRoot = context.submit(keyboardArea, new LayoutFrame(256.0, 192.0));
-		var keyboardState:State<TextEditorState> = context.buildContext.existingState(keyboardRoot.id);
-		var keyboardEditor:TextEditorState = cast keyboardState.value;
+		var keyboardState:TextFieldState = context.mountState(keyboardRoot.id);
+		var keyboardEditor:TextEditorState = cast keyboardState.editor;
 		if (!context.focusWidget(keyboardRoot.id)) return 214;
 		keyboardEditor.placeCaret(0, false);
 		context.key(UiEventKind.KeyDown, UiKey.End);
@@ -1587,8 +1588,8 @@ class FrameworkSmoke {
 		if (keyboardEditor.selectionFocus != 0 || keyboardEditor.scrollOffsetY != 0.0) return 218;
 		var clickField = new TextField("single-double-click", "first last", null, null, "Click selection");
 		var clickFieldRoot = context.submit(clickField, new LayoutFrame(256.0, 192.0));
-		var clickFieldState:State<TextEditorState> = context.buildContext.existingState(clickFieldRoot.id);
-		var clickEditor:TextEditorState = cast clickFieldState.value;
+		var clickFieldState:TextFieldState = context.mountState(clickFieldRoot.id);
+		var clickEditor:TextEditorState = cast clickFieldState.editor;
 		var clickTextGeometry:ResolvedLayoutItem = cast clickFieldRoot.children[0].resolved;
 		var clickY = clickTextGeometry.y + clickTextGeometry.height * 0.5;
 		var clickX = clickTextGeometry.x + clickTextGeometry.width - 2.0;
@@ -3994,8 +3995,8 @@ class FrameworkSmoke {
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 19.0) return 216;
 		inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(23.0)),
 			new LayoutFrame(320.0, 192.0));
-		var inheritedEditorState:State<TextEditorState> = context.buildContext.existingState(inheritedFieldRoot.id);
-		var inheritedEditor:TextEditorState = cast inheritedEditorState.value;
+		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id);
+		var inheritedEditor:TextEditorState = cast inheritedEditorState.editor;
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 23.0
 			|| inheritedEditor.textStyle.fontSize != 23.0) return 217;
 		var paragraphField = new TextField("paragraph-field", "edit", tabWidth: 8, wrap: TextWrap.None);

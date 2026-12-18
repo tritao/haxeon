@@ -7,7 +7,7 @@ import haxeon.ui.theme.TextRole;
 import std.text.TextCursor;
 
 /** Search marking without splitting text runs or changing their wrapping. */
-class HighlightedText implements View {
+class HighlightedText implements Stateful<HighlightedTextState> {
 	final value:String;
 	final query:String;
 	final style:Null<LayoutStyle>;
@@ -71,15 +71,29 @@ class HighlightedText implements View {
 	static inline function isWhitespace(code:Int):Bool
 		return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String
+		return "highlighted-text";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is HighlightedText)) return false;
+		var other:HighlightedText = cast previous;
+		return value == other.value && query == other.query && color == other.color && textStyle == other.textStyle
+			&& role == other.role
+			&& (style == null
+			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+	}
+
+	public function createState(context:BuildContext):HighlightedTextState
+		return new HighlightedTextState();
+
+	public function body(context:BuildContext, state:HighlightedTextState):ViewRoot {
 		var node = new Text(value, style, color, textStyle, role).makeNode(context);
 		var ranges = matches(value, query);
 		var fonts = context.fonts;
 		if (ranges.length == 0 || fonts == null) return node;
 		var text = node.textStyle, paragraph = node.paragraphStyle;
 		var foreground = node.textColor, accent = context.theme.tokens.accent;
-		var resource = context.resourceState(context.id("highlight-layout"),
-			() -> new SearchTextLayout(fonts), layout -> layout.dispose()).value;
+		var resource = state.layout(fonts);
 		resource.update(value, text, paragraph, foreground,
 			Color.rgba(accent.red, accent.green, accent.blue, 0.20), ranges, query);
 		node.visualKind = LayoutVisualKind.Custom;
@@ -88,7 +102,29 @@ class HighlightedText implements View {
 	}
 }
 
-private class SearchTextLayout implements Disposable {
+/** A highlighted text's state while it is mounted: the layout it draws its marked text with, once it has a match. */
+class HighlightedTextState implements Disposable {
+	var made:Null<SearchTextLayout> = null;
+
+	internal function new() {}
+
+	/** The layout, made with `fonts` when first asked for. */
+	internal function layout(fonts:FontCollection):SearchTextLayout {
+		var current = made;
+		if (current != null) return current;
+		var layout = new SearchTextLayout(fonts);
+		made = layout;
+		return layout;
+	}
+
+	public function dispose():Void {
+		var current = made;
+		if (current != null) current.dispose();
+		made = null;
+	}
+}
+
+internal class SearchTextLayout implements Disposable {
 	public final content:LayoutRenderableContent;
 	final layout:TextLayout;
 	final measurement:LayoutMeasuredContent;

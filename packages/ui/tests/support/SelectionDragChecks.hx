@@ -9,6 +9,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 
 /** Drag boundaries and selection synchronization after scroll layout. */
 class SelectionDragChecks {
@@ -151,8 +152,8 @@ class SelectionDragChecks {
 		var edgeArea = new TextField("selection-edge-scroll", edgeText, null, edgeStyle, multiline: true);
 		var edgeFrame = new LayoutFrame(200.0, 64.0);
 		var edgeRoot = context.submit(edgeArea, edgeFrame);
-		var edgeState:State<TextEditorState> = context.buildContext.existingState(edgeRoot.id);
-		var edgeEditor:TextEditorState = cast edgeState.value;
+		var edgeState:TextFieldState = context.mountState(edgeRoot.id);
+		var edgeEditor:TextEditorState = cast edgeState.editor;
 		edgeEditor.placeCaret(0, false);
 		edgeEditor.scrollBy(-100000.0);
 		context.submit(edgeArea, edgeFrame);

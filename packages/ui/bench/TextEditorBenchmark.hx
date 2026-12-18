@@ -9,7 +9,6 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextStyle;
-import haxeon.ui.core.State;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiFrameMetrics;
@@ -17,6 +16,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextDecoration;
 import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 import std.process.Environment;
 
 /**
@@ -122,8 +122,8 @@ class TextEditorBenchmark {
 			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:State<TextEditorState> = ui.buildContext.existingState(root.id);
-		var editor:TextEditorState = cast editorState.value;
+		var editorState:TextFieldState = ui.mountState(root.id);
+		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);
 
@@ -364,8 +364,8 @@ class TextEditorBenchmark {
 			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:State<TextEditorState> = ui.buildContext.existingState(root.id);
-		var editor:TextEditorState = cast editorState.value;
+		var editorState:TextFieldState = ui.mountState(root.id);
+		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);
 

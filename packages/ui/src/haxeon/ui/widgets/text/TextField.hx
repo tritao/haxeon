@@ -30,11 +30,10 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.RenderScope;
-import haxeon.ui.core.State;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.AccessibilityRequest;
@@ -63,7 +62,7 @@ import std.process.OperatingSystem;
  * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
  * building are inputs, compared by identity.
  */
-class TextField implements Component {
+class TextField implements Stateful<TextFieldState> {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
 	public static final WidgetType = new StyleType("text-field");
 
@@ -369,9 +368,13 @@ class TextField implements Component {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot return buildField(context, context.rootId("field"));
+	public function createState(context:BuildContext):TextFieldState
+		return new TextFieldState();
 
-	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	public function body(context:BuildContext, state:TextFieldState):ViewRoot
+		return buildField(context, context.rootId("field"), state);
+
+	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId, state:TextFieldState):RenderNode {
 		var latest = context.latestOf(this);
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
@@ -380,8 +383,10 @@ class TextField implements Component {
 		var paragraph = inherited.paragraphStyle();
 		if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
 		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
-		var stored:State<TextEditorState> = acquireState(context, id, value, resolvedTextStyle, paragraph, document);
-		var editor:TextEditorState = stored.value;
+		var fonts = context.fonts;
+		if (fonts == null
+			|| fonts.isDisposed()) throw new Exception("Text fields require fonts on their build context");
+		var editor = state.editorFor(fonts, value, resolvedTextStyle, paragraph, document);
 		// The editor is a mutable resource: the body depends on its version, which every change below bumps.
 		editor.version.value;
 		var refresh = () -> editor.changed();
@@ -673,12 +678,8 @@ class TextField implements Component {
 				} else if (editor.resolveCaretReveal(geometry.height)) refresh();
 			}
 		});
-		var drag = context.resourceState(context.id("selection-drag"),
-			() -> new SelectionDragController(),
-			value -> value.dispose()).value;
-		var touchPan:Null<ReadOnlyTouchPanController> = readOnly && multiline
-			? context.resourceState(context.id("touch-pan"), () -> new ReadOnlyTouchPanController(),
-			value -> value.dispose()).value : null;
+		var drag = state.drag;
+		var touchPan = readOnly && multiline ? state.touchPan() : null;
 		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
@@ -1249,23 +1250,6 @@ class TextField implements Component {
 		return changed;
 	}
 
-	static function acquireState(context:BuildContext,
-			id:haxeon.ui.core.WidgetId,
-			value:String,
-			textStyle:TextStyle,
-			paragraphStyle:ParagraphStyle,
-			document:Null<TextDocument>):State<TextEditorState> {
-		if (context.fonts == null
-			|| context.fonts.isDisposed()) throw new Exception("Text fields require fonts on their build context");
-		if (context.stateStore.contains(id)) return context.existingState(id);
-		var fonts = context.fonts;
-		return context.resourceState(id, () -> {
-			return new TextEditorState(cast fonts, value, textStyle, paragraphStyle, document);
-		}, (editor:TextEditorState) -> {
-			editor.dispose();
-		});
-	}
-
 	static function copySelection(clipboard:haxeon.ui.core.ClipboardService, editor:TextEditorState):Void {
 		if (editor.selectionStart != editor.selectionEnd)
 			clipboard.writeText(editor.documentOffsets().sliceCodepoints(editor.selectionStart,
@@ -1408,7 +1392,7 @@ class FieldControl implements View {
 }
 
 /** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
-private class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
+internal class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
 	public static inline var TouchSlop:Float = 8.0;
 
 	public var tracking:Bool = false;
@@ -1499,5 +1483,53 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 
 	public function dispose():Void {
 		releaseBuild();
+	}
+}
+
+/** A text field's state while it is mounted: its editor, made by its first build, and its pointer gestures. */
+class TextFieldState implements Disposable implements BuildCallbacks {
+	/** The field's editor, with its text, selection, history and layout; null until the field's first build. */
+	public var editor(default, null):Null<TextEditorState> = null;
+
+	@:allow(haxeon.ui.widgets.text.TextField) final drag = new SelectionDragController();
+	var pan:Null<ReadOnlyTouchPanController> = null;
+
+	@:allow(haxeon.ui.widgets.text.TextField) function new() {}
+
+	/** The editor, made from the first build's text and style. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function editorFor(fonts:haxeon.ui.FontCollection, value:String, textStyle:TextStyle, paragraph:ParagraphStyle,
+			document:Null<TextDocument>):TextEditorState {
+		var current = editor;
+		if (current != null) return current;
+		var made = new TextEditorState(fonts, value, textStyle, paragraph, document);
+		editor = made;
+		return made;
+	}
+
+	/** The touch pan of a read-only multiline field, made when one first asks. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function touchPan():ReadOnlyTouchPanController {
+		var current = pan;
+		if (current != null) return current;
+		var made = new ReadOnlyTouchPanController();
+		pan = made;
+		return made;
+	}
+
+	public function releaseBuild():Void {
+		drag.releaseBuild();
+		var current = pan;
+		if (current != null) current.releaseBuild();
+	}
+
+	public function dispose():Void {
+		var current = editor;
+		if (current != null) current.dispose();
+		editor = null;
+		drag.dispose();
+		var touch = pan;
+		if (touch != null) touch.dispose();
+		pan = null;
 	}
 }
