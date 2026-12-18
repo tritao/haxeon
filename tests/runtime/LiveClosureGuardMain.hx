@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import std.code.CodeError;
 import std.code.LoadedModule;
@@ -382,7 +383,9 @@ class LiveClosureGuardMain {
 				+ "    Work.finished = true;\n  });\n  while (!Work.ready) Sys.sleep(0.001);\n  return 0;\n}\n"
 				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.finished) Sys.sleep(0.001);\n  return Work.result;\n}\n"
 				+ "function main():Int return 0;\n";
-		var session = start(program(true), true);
+		// Built without inlining: the inliner would turn the thread's call through `held` into the handler's body, and the
+		// thread would hold no closure for the guard to find.
+		var session = start(program(true), false);
 		var finish:Int = session.live.requireFunctionId("Main.finish");
 		expect(session.live.callInt(session.live.requireFunctionId("Main.start")), 0, "starting the thread");
 		var changed = compileEdit(session, program(false), "the handler a thread holds deleted");
@@ -421,7 +424,7 @@ class LiveClosureGuardMain {
 	}
 
 	/** The program `source` compiled and loaded; `stdlib` lets it use the standard library (`Sys`, threads). */
-	static function start(source:String, stdlib:Bool = false):{
+	static function start(source:String, inlining:Bool = true):{
 		compiler:Compiler,
 		build:Dynamic,
 		live:std.code.LoadedModule,
@@ -431,7 +434,7 @@ class LiveClosureGuardMain {
 		compiler.livePatching = true;
 		// The test calls these as the live host does, by name: nothing in the programs reaches them.
 		compiler.setExportedFunctions(["Main.finish", "Main.liveRebuild", "Main.liveRelease", "Main.start"]);
-		if (stdlib) {}
+		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
 		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
