@@ -59,8 +59,9 @@ class RegistryPublisher {
 	/**
 	 * The text of the manifest at `manifestPath` as its package is published under `name` at `version`: `package.name` and
 	 * `package.version` set, `publish` gone (it is done), and each path dependency on one of `registryPackages` (by directory) a
-	 * dependency on that package of the haxeon registry, `^MAJOR.MINOR` of its version, under its registry name. A checkout's haxeon
-	 * registry resolves its packages with this manifest too, so a project resolves to the same graph either way.
+	 * dependency on that package of the haxeon registry, `^MAJOR.MINOR` of its version, under its registry name, as is each of its
+	 * `friends` that is one of them. A checkout's haxeon registry resolves its packages with this manifest too, so a project resolves
+	 * to the same graph either way.
 	 */
 	public static function publishedManifest(manifestPath:String, name:String, version:String,
 			registryPackages:Map<String, RegistryPackage>):String {
@@ -104,8 +105,27 @@ class RegistryPublisher {
 			}
 			Reflect.setField(raw, "dependencies", published);
 		}
+		var friends:Null<Array<String>> = Reflect.field(packageData, "friends");
+		if (friends != null && friends.length > 0) {
+			var renamed = registryNames(registryPackages);
+			Reflect.setField(packageData, "friends", [for (friend in friends) {
+				var name = renamed.get(friend);
+				name == null ? friend : name;
+			}]);
+		}
 		return PackageManifest.isToml(manifestPath) ? PackageManifest.toToml(raw) : Json.stringify(raw, null,
 			"\t") + "\n";
+	}
+
+	/** The registry name of each of `registryPackages`, by the name its own manifest gives it. */
+	static function registryNames(registryPackages:Map<String, RegistryPackage>):Map<String, String> {
+		var names:Map<String, String> = [];
+		for (directory => target in registryPackages) {
+			var manifest = PackageManifest.find(directory);
+			if (manifest != null)
+				names.set(PackageManifest.parse(manifest, File.getContent(manifest)).packageName, target.name);
+		}
+		return names;
 	}
 
 	/**

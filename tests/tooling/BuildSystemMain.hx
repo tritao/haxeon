@@ -128,6 +128,7 @@ class BuildSystemMain {
 		testProjectDiscovery();
 		testCompilationUnitDagActions();
 		testCompilationUnitsAfterTheirDependencies();
+		testShaderPackagesCompileWithTheProject();
 		testFfiProjectIntegration();
 		testCompilerInputs();
 		testOfflineGitResolution();
@@ -2229,6 +2230,30 @@ class BuildSystemMain {
 		FileTree.remove(root);
 	}
 
+	/** A package with shaders, and one that reads it, take no unit: their generated modules are the project's. */
+	static function testShaderPackagesCompileWithTheProject():Void {
+		var root = temporaryDirectory("cu-shaders"),
+			plain = Path.join([root, "plain"]),
+			drawn = Path.join([root, "drawn"]),
+			scene = Path.join([root, "scene"]),
+			app = Path.join([root, "app"]);
+		writePackage(plain, '{"version":1,"package":{"name":"plain"},"sourceRoots":["src"]}', ["src/Plain.hx"]);
+		writePackage(drawn, '{"version":1,"package":{"name":"drawn"},"sourceRoots":["src"]}',
+			["src/Drawn.hx", "src/shaders/Quad.glsl"]);
+		writePackage(scene,
+			'{"version":1,"package":{"name":"scene"},"sourceRoots":["src"],"dependencies":{"drawn":{"path":"../drawn"}}}',
+			["src/Scene.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"plain":{"path":"../plain"},"scene":{"path":"../scene"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
+			units = [for (a in plan.artifacts) if (a.id.kind == ArtifactKind.CompilationUnit) a.id.packageId];
+		expect(units.join(",") == "plain", 'only plain should compile as a unit, got ${units.join(",")}');
+		FileTree.remove(root);
+	}
+
 	/** A unit is lowered after the units it reads, whatever their names: the plan keeps its artifacts in key order. */
 	static function testCompilationUnitsAfterTheirDependencies():Void {
 		var root = temporaryDirectory("cu-order"),
@@ -2824,7 +2849,7 @@ class BuildSystemMain {
 			'{"package":{"name":"repo-foo"},"dependencies":{"repo-bar":{"path":"../bar"}},'
 			+ '"publish":{"exclude":["tests","vendor/*/tests"]}}',
 			["src/Foo.hx", "tests/FooTest.hx", "vendor/lib/src/Lib.hx", "vendor/lib/tests/LibTest.hx"]);
-		writePackage(bar, '{"package":{"name":"repo-bar"}}', ["src/Bar.hx"]);
+		writePackage(bar, '{"package":{"name":"repo-bar","friends":["repo-foo","foo-tests"]}}', ["src/Bar.hx"]);
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":"^0.3"}}', []);
 		ensureDirectory(registry);
 		File.saveContent(Path.join([registry, "index.json"]),
@@ -2856,6 +2881,11 @@ class BuildSystemMain {
 			&& Reflect.field(published, "package").version == "0.3.0"
 			&& Reflect.field(published.dependencies, "bar") == "^0.3" && Reflect.field(published, "publish") == null,
 			"publishing should rename the package and turn its path dependency into a registry range");
+		var publishedBar = Json.parse(RegistryPublisher.publishedManifest(Path.join([bar, "haxeon.json"]), "bar",
+			"0.3.0",
+			loadedIndex.liveDirectories()));
+		expect((Reflect.field(publishedBar, "package").friends:Array<String>).join(",") == "foo,foo-tests",
+			"publishing should name a friend that is a registry package by its registry name, and keep any other friend's name");
 		var release = Path.join([root, "release-registry"]),
 			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();
 		RegistryPublisher.publish(Path.join([bar, "haxeon.json"]), release, "bar", "0.3.0", directories);
